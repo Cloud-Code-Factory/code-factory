@@ -29,18 +29,24 @@ export default defineConfig({
       // A broken internal link fails `astro build`.
       plugins: [starlightLinksValidator()],
       sidebar,
-      head: analyticsToken
-        ? [
-            {
-              tag: "script",
-              attrs: {
-                defer: true,
-                src: "https://static.cloudflareinsights.com/beacon.min.js",
-                "data-cf-beacon": JSON.stringify({ token: analyticsToken }),
+      head: [
+        // Fallbacks for clients that can't use Starlight's /favicon.svg link. The .ico also holds a
+        // 16x16, but with that in its sizes, or no sizes at all, Chrome takes it over the SVG.
+        { tag: "link", attrs: { rel: "icon", href: "/favicon.ico", sizes: "32x32" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
+        ...(analyticsToken
+          ? [
+              {
+                tag: /** @type {const} */ ("script"),
+                attrs: {
+                  defer: true,
+                  src: "https://static.cloudflareinsights.com/beacon.min.js",
+                  "data-cf-beacon": JSON.stringify({ token: analyticsToken }),
+                },
               },
-            },
-          ]
-        : [],
+            ]
+          : []),
+      ],
     }),
   ],
 });
