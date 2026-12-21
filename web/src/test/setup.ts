@@ -39,8 +39,12 @@ if (typeof dialog.close !== "function") {
   };
 }
 
-beforeEach(() => {
+// Terminals show at once, as they do after a page's first: TerminalLoading.test.tsx is what tests the first. Imported
+// here, not above, so the live terminal gets the test file's own mocks.
+beforeEach(async () => {
   resetTerminals();
+  const { loadTerminal } = await import("../loadTerminal");
+  await loadTerminal();
 });
 
 afterEach(() => {
