@@ -1,15 +1,15 @@
 // @ts-check
 // The licence and the link to the source, for the footer (components/Footer.astro) and the FAQ's "Is Code
-// Factory open source?" entry. The repo isn't public yet, so the link to it stays off until `sourcePublic`
-// is turned on: that one line puts it in the footer, the FAQ page and the FAQ's Markdown copy. The wording around it
-// ("Source available under FSL-1.1-ALv2") reads right either way.
+// Factory open source?" entry. `sourcePublic` puts the link to the repo in the footer, the FAQ page and the FAQ's
+// Markdown copy; turn it off if the repo stops being public. The wording around it ("Source available under
+// FSL-1.1-ALv2") reads right either way.
 
 export const licence = { id: "FSL-1.1-ALv2", url: "https://fsl.software/" };
 
 export const sourceRepo = "https://github.com/Cloud-Code-Factory/code-factory";
 
-// Off until the repo goes public. Turn it on when the repo's visibility switches.
-export const sourcePublic = false;
+// Whether the site links the source repo. Keep it in step with the repo's visibility.
+export const sourcePublic = true;
 
 // A page marks where the source link goes with this MDX component, alone on its line (the FAQ does). On the page,
 // components/SourceLink.astro renders it; in the page's Markdown copy, withSourceLink below stands in for it. With
