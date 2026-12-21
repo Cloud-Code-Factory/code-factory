@@ -74,18 +74,50 @@ describe("Home", () => {
     // the beacon out rather than shipping a dead token.
     expect(JSON.parse(beacon!.getAttribute("data-cf-beacon")!)).toEqual({ token: process.env.CF_WEB_ANALYTICS_TOKEN });
   });
+});
 
-  // The tab icon: the console's 🤖, as a file the build ships.
-  it("links a favicon that is in the build output, the console's 🤖", () => {
-    const links = [...page("index.html").head.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]')];
-    expect(links.length).toBeGreaterThan(0);
-    for (const link of links) {
-      const href = link.getAttribute("href")!;
-      expect(href).toMatch(/^\//);
-      const file = join(import.meta.dirname, "../dist", href);
-      expect(existsSync(file), href).toBe(true);
-      expect(readFileSync(file, "utf8")).toContain("🤖");
-    }
+// The site's icons: the console's 🤖 as an SVG, with an .ico and an apple-touch-icon for clients that can't use an SVG.
+describe("Icons", () => {
+  const dist = (href: string) => join(import.meta.dirname, "../dist", href);
+  const PNG = "89504e470d0a1a0a";
+
+  it.each(["index.html", "install/index.html", "404.html"])("links the three icons on %s, each in the build output", (path) => {
+    const links = [...page(path).head.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
+    const hrefs = links.map((link) => link.getAttribute("href")!);
+    expect([...hrefs].sort()).toEqual(["/apple-touch-icon.png", "/favicon.ico", "/favicon.svg"]);
+    for (const href of hrefs) expect(existsSync(dist(href)), href).toBe(true);
+  });
+
+  it("draws the 🤖 in the SVG", () => {
+    expect(readFileSync(dist("/favicon.svg"), "utf8")).toContain("🤖");
+  });
+
+  // Seen in Chrome: it takes the .ico over the SVG when the link's sizes are "16x16 32x32", "any" or left out.
+  it("gives the .ico link the one size that keeps Chrome on the SVG", () => {
+    expect(page("index.html").head.querySelector('link[href="/favicon.ico"]')?.getAttribute("sizes")).toBe("32x32");
+  });
+
+  it("ships a real .ico holding 16x16 and 32x32 images", () => {
+    const ico = readFileSync(dist("/favicon.ico"));
+    expect([ico.readUInt16LE(0), ico.readUInt16LE(2)]).toEqual([0, 1]); // reserved, then type 1: an icon
+    const images = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+      const entry = 6 + 16 * i;
+      const [size, offset] = [ico.readUInt32LE(entry + 8), ico.readUInt32LE(entry + 12)];
+      const png = ico.subarray(offset, offset + size);
+      expect(png.length).toBe(size);
+      expect(png.toString("hex", 0, 8)).toBe(PNG);
+      // The directory's size and the image's own agree.
+      expect([ico[entry], ico[entry + 1]]).toEqual([png.readUInt32BE(16), png.readUInt32BE(20)]);
+      return `${ico[entry]}x${ico[entry + 1]}`;
+    });
+    expect(images).toEqual(["16x16", "32x32"]);
+  });
+
+  it("ships a 180x180 PNG with no transparency as the apple-touch-icon", () => {
+    const png = readFileSync(dist("/apple-touch-icon.png"));
+    expect(png.toString("hex", 0, 8)).toBe(PNG);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([180, 180]);
+    expect(png[25]).toBe(2); // colour type 2: RGB, no alpha channel (iOS fills transparency with black)
   });
 });
 
@@ -132,9 +164,9 @@ describe("Updating and uninstalling", () => {
   });
 });
 
-// The sidebar's links on a page, by their path.
+// The sidebar's links on a page, by their path. Only its page list: on a phone the menu also holds the header's icons.
 function sidebarLinks(path: string): string[] {
-  return [...page(path).querySelectorAll("#starlight__sidebar a[href]")].map((a) => a.getAttribute("href")!);
+  return [...page(path).querySelectorAll("#starlight__sidebar .top-level a[href]")].map((a) => a.getAttribute("href")!);
 }
 
 describe("Remote access", () => {
