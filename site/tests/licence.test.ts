@@ -1,5 +1,5 @@
 // The licence and the source link: the footer and the FAQ name the licence on every build; the link to the
-// source repo shows only while `sourcePublic` in src/licence.mjs is on, which stays off until the repo goes public.
+// source repo shows only while `sourcePublic` in src/licence.mjs is on.
 // The first block checks both states of the flag for the Markdown copy; the rest read the HTML and Markdown
 // `astro build` wrote to dist/, built with the flag as committed (components/SourceLink.astro renders the page's).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
