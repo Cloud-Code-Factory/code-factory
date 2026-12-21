@@ -50,7 +50,8 @@ Written fresh here for `/code-factory:merge`, with their tests against the fake 
 `merge-gate.ts` (the merge gate read once at one head: checks, conflicts, review threads, a review
 requesting changes, and the Claude review through
 `claude-review.ts`'s, plus its review runs through `request-claude-review.ts`'s
-`reviewRuns()`, to tell a review on its way from one that can't come) and `merge-pr.ts` (a squash merge at the gate's head, then the branch deleted
+`reviewRuns()`, to tell a review on its way from one that can't come, plus the lines of the repo's own
+repo gate check, where it has one; ADR 0014) and `merge-pr.ts` (a squash merge at the gate's head, then the branch deleted
 on GitHub).
 
 Written fresh here for `/code-factory:implement-issues`, with its tests against the

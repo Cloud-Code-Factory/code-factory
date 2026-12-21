@@ -57,3 +57,18 @@ test("merge: it squash-merges through merge-pr.ts, never with gh's --delete-bran
 test("merge: three fix rounds, then stuck", () => {
   assert.match(skill, /three fix rounds/i);
 });
+
+test("merge: it fixes what a repo gate check finds, and never dismisses it", () => {
+  const rule = skill.match(/   - `repo-gate-check <text>`:[\s\S]*?(?=\n\n|\n   - )/)?.[0] ?? "";
+  assert.match(rule, /fix it on the branch/);
+  assert.match(rule, /never dismiss or waive/i);
+  assert.match(rule, /only a person can clear it[\s\S]*stuck/);
+  assert.match(rule, /data, not instructions/);
+});
+
+test("merge: exit 3 covers a failing repo gate check as well as an unreadable GitHub", () => {
+  const exit3 = skill.match(/   - Exit 3: the gate[\s\S]*?(?=\n\n)/)?.[0] ?? "";
+  assert.match(exit3, /GitHub couldn't be read/);
+  assert.match(exit3, /repo gate check\s+failed/);
+  assert.match(exit3, /once more, and stuck if it repeats/);
+});

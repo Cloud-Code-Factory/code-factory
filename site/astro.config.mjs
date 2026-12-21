@@ -4,6 +4,7 @@
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
+import { sourcePublic, sourceRepo } from "./src/licence.mjs";
 import { description, sidebar, title } from "./src/site-settings.mjs";
 
 // Cloudflare Web Analytics: cookieless page views, no consent banner. The token is public; it comes from the
@@ -21,21 +22,31 @@ export default defineConfig({
       description,
       // The footer: Starlight's own, then a "Made by BK Software Development" line.
       components: { Footer: "./src/components/Footer.astro" },
+      // The header's GitHub icon, while the repo is public (src/licence.mjs).
+      social: sourcePublic ? [{ icon: "github", label: "GitHub", href: sourceRepo }] : [],
+      // The home page's temporary banner.
+      routeMiddleware: "./src/source-banner.ts",
       // A broken internal link fails `astro build`.
       plugins: [starlightLinksValidator()],
       sidebar,
-      head: analyticsToken
-        ? [
-            {
-              tag: "script",
-              attrs: {
-                defer: true,
-                src: "https://static.cloudflareinsights.com/beacon.min.js",
-                "data-cf-beacon": JSON.stringify({ token: analyticsToken }),
+      head: [
+        // Fallbacks for clients that can't use Starlight's /favicon.svg link. The .ico also holds a
+        // 16x16, but with that in its sizes, or no sizes at all, Chrome takes it over the SVG.
+        { tag: "link", attrs: { rel: "icon", href: "/favicon.ico", sizes: "32x32" } },
+        { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
+        ...(analyticsToken
+          ? [
+              {
+                tag: /** @type {const} */ ("script"),
+                attrs: {
+                  defer: true,
+                  src: "https://static.cloudflareinsights.com/beacon.min.js",
+                  "data-cf-beacon": JSON.stringify({ token: analyticsToken }),
+                },
               },
-            },
-          ]
-        : [],
+            ]
+          : []),
+      ],
     }),
   ],
 });
