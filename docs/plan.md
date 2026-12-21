@@ -65,7 +65,7 @@ The name is `code-factory`, taking over from your old project of that name on Gi
 ## Pull request and merge
 - **The pull request** opens as a draft. `/code-review --fix` runs on it in every repo, then it is marked ready.
 - **The Claude review:** where the repo's `docs/agents/claude-review.md` describes one (the work repo does, the personal one doesn't), the skill posts `@claude review` once, as the internal repo's skill does, because the CI doesn't always run it by itself. It then fixes or answers each finding. A review made stale by later fixes doesn't block, and the report says it was stale.
-- **The merge gate,** the same under Ask and Auto: every check that ran is green, every review finding from Claude or a person is fixed or answered, and the Claude review has posted where the repo has one. The work repo has no branch protection, so the skill holds the gate itself.
+- **The merge gate,** the same under Ask and Auto: every check that ran is green, every review finding from Claude or a person is fixed or answered, and the Claude review has posted where the repo has one. The work repo has no branch protection, so the skill holds the gate itself. A repo can add its own **repo gate check** (ADR 0014), which can block a merge but never allow one.
 - **`/code-factory:merge` fixes what fails and pushes again,** up to three rounds. After that the merge is stuck: the job waits under Needs you with the reason, frees its slot, and counts as a failed job.
 - **The merge is a squash,** and the branch is deleted.
 

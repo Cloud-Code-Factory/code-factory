@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,7 +65,11 @@ const summary = (verdict: string, sha: string, createdAt = "2026-12-01T11:00:00Z
   url: "https://github.test/o/r/pull/12#issuecomment-1",
 });
 
-/** Everything clean: no checks failing, no threads, and no Claude review summary. */
+/** Where the gate reads the repo gate check: no `ref`, so GitHub answers from the default branch. */
+const REPO_GATE_CHECK = "api repos/{owner}/{repo}/contents/.code-factory/merge-gate";
+const NOT_FOUND: Reply = { stderr: "gh: Not Found (HTTP 404)\n", status: 1 };
+
+/** Everything clean: no checks failing, no threads, no Claude review summary, no repo gate check. */
 function clean(overrides: Scenario = {}): Scenario {
   return {
     "pr view": [prView()],
@@ -73,6 +77,7 @@ function clean(overrides: Scenario = {}): Scenario {
     "api graphql": [threads([])],
     "api repos/{owner}/{repo}/issues/12/comments": [lines([])],
     "run list": [{ stdout: "[]" }],
+    [REPO_GATE_CHECK]: [NOT_FOUND],
     ...overrides,
   };
 }
@@ -405,4 +410,126 @@ it("exits 3 when GitHub can't be read, and 64 on a bad argument", () => {
   expect(unreadable.status).toBe(3);
   expect(unreadable.stdout).not.toContain("gate: pass");
   expect(gate(clean(), plainDir(), ["twelve"]).status).toBe(64);
+});
+
+/** A repo whose default branch has this sh script as its repo gate check. */
+const withRepoCheck = (body: string, overrides: Scenario = {}) =>
+  clean({ [REPO_GATE_CHECK]: [{ stdout: `#!/bin/sh\n${body}\n` }], ...overrides });
+
+it("passes when the repo gate check prints nothing, or only blank lines", () => {
+  for (const body of ["exit 0", "echo; echo '  '"]) {
+    const ran = gate(withRepoCheck(body));
+    expect(ran.stderr).toBe("");
+    expect(ran.stdout).toBe(`gate: pass\nhead: ${HEAD}\n`);
+    expect(ran.status).toBe(0);
+  }
+});
+
+it("asks to fix what the repo gate check says to, marked as the check's", () => {
+  const ran = gate(withRepoCheck("echo 'fix: 2 open findings https://scan.test/1'"));
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toBe(`gate: fix\nhead: ${HEAD}\nfix: repo-gate-check 2 open findings https://scan.test/1\n`);
+});
+
+it("waits on what the repo gate check waits for", () => {
+  const ran = gate(withRepoCheck("echo 'wait: the scan is running'"));
+  expect(ran.status).toBe(4);
+  expect(ran.stdout).toBe(`gate: wait\nhead: ${HEAD}\nwait: repo-gate-check the scan is running\n`);
+});
+
+it("fixes before it waits when the repo gate check prints both", () => {
+  const ran = gate(withRepoCheck("echo 'wait: scan b'; echo 'fix: finding a'; echo 'fix: finding c'"));
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toBe(
+    `gate: fix\nhead: ${HEAD}\nfix: repo-gate-check finding a\nfix: repo-gate-check finding c\nwait: repo-gate-check scan b\n`,
+  );
+});
+
+it("adds the repo gate check's lines to its own, never replacing one", () => {
+  const failing = { "pr checks": [{ ...checks([{ name: "Test", bucket: "fail" }]), status: 1 }] };
+  const both = gate(withRepoCheck("echo 'fix: finding a'; echo 'wait: scan b'", failing));
+  expect(both.status).toBe(1);
+  expect(both.stdout).toContain("fix: check Test https://ci.test/Test\n");
+  expect(both.stdout).toContain("fix: repo-gate-check finding a\n");
+  expect(both.stdout).toContain("wait: repo-gate-check scan b\n");
+
+  const silent = gate(withRepoCheck("exit 0", failing));
+  expect(silent.status).toBe(1);
+  expect(silent.stdout).toContain("fix: check Test");
+
+  const builtInFix = gate(withRepoCheck("echo 'wait: scan b'", failing));
+  expect(builtInFix.stdout.split("\n")[0]).toBe("gate: fix");
+});
+
+it("gives the repo gate check the pull request number, the head and a working gh, in the checkout", () => {
+  const repo = reviewedRepo();
+  const sub = join(repo, "docs");
+  const ran = gate(
+    withRepoCheck('echo "fix: args=$* cwd=$(pwd -P) draft=$(gh api scan)"', {
+      "api scan": [{ stdout: "from-gh" }],
+      [COMMENTS]: [lines([summary("✅ Ready to approve", "abc1234")])],
+    }),
+    sub,
+  );
+  expect(ran.stdout).toContain(`fix: repo-gate-check args=12 ${HEAD} cwd=${realpathSync(repo)} draft=from-gh\n`);
+});
+
+it("runs the default branch's repo gate check, not the checkout's changed or missing copy", () => {
+  const changed = plainDir();
+  execFileSync("git", ["init", "-q"], { cwd: changed });
+  mkdirSync(join(changed, ".code-factory"));
+  writeFileSync(join(changed, ".code-factory", "merge-gate"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  for (const dir of [changed, plainDir()]) {
+    const ran = gate(withRepoCheck("echo 'fix: from the default branch'"), dir);
+    expect(ran.status).toBe(1);
+    expect(ran.stdout).toContain("fix: repo-gate-check from the default branch");
+  }
+  // A copy only the checkout has isn't a repo gate check yet.
+  writeFileSync(join(changed, ".code-factory", "merge-gate"), "#!/bin/sh\necho 'fix: not merged yet'\n");
+  expect(gate(clean(), changed).stdout.split("\n")[0]).toBe("gate: pass");
+});
+
+it("doesn't read or run the repo gate check for a merged or closed pull request", () => {
+  for (const state of ["MERGED", "CLOSED"]) {
+    const ran = gate(withRepoCheck("echo 'fix: never'", { "pr view": [prView({ state })] }));
+    expect(ran.stdout).toContain(`gate: ${state.toLowerCase()}`);
+    expect(ran.stdout).not.toContain("never");
+    expect(ran.calls.some((c) => c[1].includes(".code-factory"))).toBe(false);
+  }
+});
+
+it("waits when a push lands while the repo gate check runs", () => {
+  const ran = gate(withRepoCheck("exit 0", { "pr view": [prView(), twoCommits] }));
+  expect(ran.status).toBe(4);
+  expect(ran.stdout).toContain("wait: push");
+});
+
+it.each<[string, Reply, RegExp]>([
+  ["can't be read", { stderr: "gh: Server Error (HTTP 502)\n", status: 1 }, /HTTP 502/],
+  ["has no shebang", { stdout: "echo hello\n" }, /#!/],
+  ["is empty", {}, /#!/],
+  ["can't start", { stdout: "#!/no/such/interpreter\n" }, /couldn't start/],
+  ["exits non-zero, whatever it printed", { stdout: "#!/bin/sh\necho 'fix: a'\necho 'no token' >&2\nexit 7\n" }, /exited 7: no token/],
+  ["is killed", { stdout: "#!/bin/sh\nkill -9 $$\n" }, /SIGKILL/],
+  ["prints any other line", { stdout: "#!/bin/sh\necho 'fix: a'\necho 'gate: pass'\n" }, /gate: pass/],
+  ["prints a fix with no text", { stdout: "#!/bin/sh\necho 'fix: '\n" }, /fix:/],
+])("exits 3, never passing, when the repo gate check %s", (_what, reply, reason) => {
+  const ran = gate(clean({ [REPO_GATE_CHECK]: [reply] }));
+  expect(ran.status).toBe(3);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toMatch(/^merge-gate: repo gate check /);
+  expect(ran.stderr).toMatch(reason);
+});
+
+it("exits 3 when the repo gate check runs past its time, and leaves no copy behind", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "gate-tmp-"));
+  const ran = runWithFakeGh(script, withRepoCheck("trap '' TERM\nwhile :; do sleep 0.1; done"), {
+    args: ["12"],
+    cwd: plainDir(),
+    env: { REPO_GATE_CHECK_TIMEOUT_MS: "500", TMPDIR: tmp },
+  });
+  expect(ran.status).toBe(3);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toMatch(/repo gate check ran past/);
+  expect(readdirSync(tmp).filter((name) => name.includes("repo-gate-check"))).toEqual([]);
 });
