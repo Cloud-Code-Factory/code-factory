@@ -42,6 +42,8 @@ type Server struct {
 	mux   *http.ServeMux
 	// rules are who may call each route remotely, by its pattern (routes.go).
 	rules map[string]rule
+	// zipped are the built assets sent gzipped so far (compress.go).
+	zipped zippedFiles
 	// Jobs starts and keeps jobs, and Terms serves their terminals. Without them (the guard's tests) the server
 	// shows queues only.
 	Jobs  *jobs.Manager
@@ -218,10 +220,12 @@ func jobView(j state.Job) Job {
 	return v
 }
 
+// state is the whole of what the page shows, GET /api/state, gzipped where accepted: see State on what that asks of
+// its fields.
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	cs := s.ConfigStatus()
 	if cs.Status != ConfigLoaded {
-		writeJSON(w, http.StatusOK, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+		writeJSONGzip(w, r, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
 			NeedsYou: []NeedsYou{}, Accounts: []Account{}, Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
 			OpenAtLogin: s.offersOpenAtLogin(r), Update: s.versionInfo(r)})
 		return
@@ -298,7 +302,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	st.Estimate = globalEstimate(ests, estOK, held)
-	writeJSON(w, http.StatusOK, st)
+	writeJSONGzip(w, r, st)
 }
 
 // triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.
@@ -536,8 +540,8 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 // underscores or hyphens. It keeps paths such as .. and hidden files out.
 var assetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
-// asset serves one of the built page's files, GET /assets/{file}. Their names are content-hashed, so a browser
-// may keep one for good.
+// asset serves one of the built page's files, GET /assets/{file}, its JS and CSS gzipped where accepted. Their names are
+// content-hashed, so a browser may keep one for good.
 func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if !assetName.MatchString(name) {
@@ -555,6 +559,9 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	if ext := path.Ext(name); (ext == ".js" || ext == ".css") && negotiateGzip(w, r) {
+		body = s.zipped.get(name, body)
+	}
 	w.WriteHeader(http.StatusOK)
 	w.Write(body)
 }
