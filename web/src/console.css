@@ -1596,6 +1596,10 @@ section.terminal [role="status"] {
   margin: 0 0 var(--s1);
   color: #f5d27a;
 }
+/* in the terminal's place when its code couldn't be downloaded (Terminal.tsx) */
+button.terminal-reload {
+  align-self: flex-start;
+}
 .terminal-screen {
   flex: 1;
   min-height: 0;
