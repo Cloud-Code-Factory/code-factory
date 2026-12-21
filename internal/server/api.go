@@ -15,7 +15,9 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// State is everything the page shows.
+// State is everything the page shows. It must never carry a secret (a token, an enrollment code, a passkey session): it
+// is gzipped and polled, and holds text strangers write (issue titles), so whoever watches the encrypted traffic could
+// work a secret in it out from the answers' sizes (BREACH).
 type State struct {
 	// Config is whether a config is loaded (setup.go); with none, everything else is empty and the page shows setup.
 	Config ConfigStatus `json:"config"`
