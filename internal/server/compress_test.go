@@ -133,6 +133,7 @@ func TestAcceptEncoding(t *testing.T) {
 		{[]string{"identity"}, false},
 		{[]string{"br, deflate"}, false},
 		{[]string{"gzip;q=0"}, false},
+		{[]string{"gzip;foo=bar;q=0"}, false},
 		{[]string{"gzip; Q=0.000"}, false},
 		{[]string{"*, gzip;q=0"}, false},
 		{[]string{"*;q=0"}, false},

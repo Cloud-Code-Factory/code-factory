@@ -544,3 +544,15 @@ it("exits 3 when the repo gate check runs past its time, and leaves no copy behi
   expect(ran.stderr).toMatch(/repo gate check ran past/);
   expect(readdirSync(tmp).filter((name) => name.includes("repo-gate-check"))).toEqual([]);
 });
+
+it("exits 3 at the time limit when something the repo gate check left running holds its output open", () => {
+  const started = Date.now();
+  const ran = runWithFakeGh(script, withRepoCheck("sleep 20 &\nexit 0"), {
+    args: ["12"],
+    cwd: plainDir(),
+    env: { REPO_GATE_CHECK_TIMEOUT_MS: "500" },
+  });
+  expect(ran.status).toBe(3);
+  expect(ran.stderr).toMatch(/repo gate check ran past/);
+  expect(Date.now() - started).toBeLessThan(15_000);
+}, 20_000);

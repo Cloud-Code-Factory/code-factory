@@ -17,7 +17,7 @@ import (
 // negotiateGzip says whether r's answer goes out gzipped, and sets the headers that say so. Vary is set either way:
 // the answer depends on what the client accepts.
 func negotiateGzip(w http.ResponseWriter, r *http.Request) bool {
-	w.Header().Set("Vary", "Accept-Encoding")
+	w.Header().Add("Vary", "Accept-Encoding")
 	if !acceptsGzip(r) {
 		return false
 	}
@@ -32,9 +32,11 @@ func acceptsGzip(r *http.Request) bool {
 	for _, entry := range strings.Split(strings.Join(r.Header.Values("Accept-Encoding"), ","), ",") {
 		coding, params, _ := strings.Cut(entry, ";")
 		takes := true
-		if k, v, ok := strings.Cut(params, "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
-			q, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-			takes = err == nil && q > 0
+		for _, param := range strings.Split(params, ";") {
+			if k, v, ok := strings.Cut(param, "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				q, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+				takes = err == nil && q > 0
+			}
 		}
 		switch strings.ToLower(strings.TrimSpace(coding)) {
 		case "gzip":
