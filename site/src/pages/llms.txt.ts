@@ -1,0 +1,20 @@
+// /llms.txt: the llmstxt.org index of the site for answer engines and agents. Every sidebar page, in sidebar
+// order, at its Markdown copy, with its title and description.
+import type { APIRoute } from "astro";
+import { getEntry } from "astro:content";
+import { llmsTxt, sidebarIds } from "../markdown-copy";
+import { description, sidebar, title } from "../site-settings.mjs";
+
+export const GET: APIRoute = async ({ site }) => {
+  if (!site) throw new Error("astro.config.mjs sets no site");
+  const pages = await Promise.all(
+    sidebarIds(sidebar).map(async (id) => {
+      const entry = await getEntry("docs", id);
+      if (!entry) throw new Error(`the sidebar names ${id}, which isn't a docs page`);
+      return { id, title: entry.data.title, description: entry.data.description };
+    }),
+  );
+  return new Response(llmsTxt(site.href, title, description, pages), {
+    headers: { "Content-Type": "text/plain; charset=utf-8" },
+  });
+};

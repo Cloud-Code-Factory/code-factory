@@ -1,0 +1,592 @@
+// Package server is code-factory's HTTP API and the page it serves: on the Mac's loopback address, and, while the
+// config file turns remote access on, on a second listener behind its own guard (remote.go).
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
+	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
+	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/passkey"
+	"github.com/Cloud-Code-Factory/code-factory/internal/picker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/push"
+	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/scheduler"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/term"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/update"
+)
+
+// Server answers the page's API calls and serves the page. Every request passes the Guard first.
+type Server struct {
+	cfg   *config.Config
+	page  fs.FS // the built page: index.html and assets/
+	guard *Guard
+	mux   *http.ServeMux
+	// rules are who may call each route remotely, by its pattern (routes.go).
+	rules map[string]rule
+	// Jobs starts and keeps jobs, and Terms serves their terminals. Without them (the guard's tests) the server
+	// shows queues only.
+	Jobs  *jobs.Manager
+	Terms *term.Terminals
+	// Sched is Auto and the pauses (auto.go); nil: no Auto.
+	Sched *scheduler.Scheduler
+	// Accounts is each account's plan, login and usage (config.go); nil: none shown.
+	Accounts *accounts.Watcher
+	// Logins signs accounts in from the page (login.go); nil: no Sign in.
+	Logins *login.Manager
+	// Resources samples resource use on each state read (resources.go); nil: no figures.
+	Resources *resources.Sampler
+	// WorkerResources samples each ready worker's resource use, over its connection, in the background
+	// (WatchWorkerUse); a state read serves the last sample (resources.go). nil: no worker figures.
+	WorkerResources *resources.Remotes
+	samplesMu       sync.Mutex
+	samples         map[string]workerSample // each worker's last sample, by alias
+	// Chooser shows the folder picker for a repo's Folder or an account's Config folder (choosefolder.go); nil: not
+	// on the Mac.
+	Chooser  picker.FolderChooser
+	choosing sync.Mutex // held while a picker is open
+	// Version is code-factory's version, which the page shows.
+	Version string
+	// Updates is the update check (update.go): its last result goes in the state and GET /api/version. nil: none.
+	Updates *update.Checker
+	// Upgrader is the Update button's brew upgrade and restart, offered while Updatable (a cask install). nil: none.
+	Upgrader  *update.Updater
+	Updatable bool
+	// OnLoad runs once a config is first loaded by Finish setup or Reload (setup.go): the restart check and the
+	// background work that waited for it. nil: nothing to start.
+	OnLoad func()
+	// RemoteLevel is the level of remote access listening now, such as LAN ("" or nil: off), which the Remote chip shows;
+	// RemoteLinks are the remote links (the LAN one with the remote token), that only the Mac's console shows
+	// (remotelink.go).
+	RemoteLevel func() string
+	RemoteLinks func() ([]RemoteLink, error)
+	// InternetHost is the public level's address (publichost.go: where passkeys sign in, the Internet level's or the
+	// relay hostname) as a browser writes it while it listens, "" when none does: RemoteListener.PublicHost. Passkeys are its passkeys
+	// (passkeys.go, ADR 0005). nil: none.
+	InternetHost func() string
+	Passkeys     *passkey.Store
+	// PushKeys are push notifications' VAPID keys (pushnotify.go, ADR 0008): the page gets the public one only. nil:
+	// no push notifications.
+	PushKeys *push.Keys
+	// RemoteAccess is the console's Remote access settings (remotesettings.go): it applies a narrowing change and
+	// keeps any other waiting for the Mac to confirm. nil: no settings.
+	RemoteAccess *RemoteSwitch
+	// OpenAtLogin is the setup wizard's Open at login (setup.go): nil outside Code Factory.app, where the wizard
+	// doesn't offer it. Never offered to a remote device, and Finish setup is the only route that sets it.
+	OpenAtLogin *OpenAtLogin
+	// Workers runs the workers' readiness checks and keeps their last results (workers.go); nil: none run.
+	// SSHAliases are the Hosts in ~/.ssh/config, offered when adding a worker; nil: none.
+	Workers    WorkerChecker
+	SSHAliases func() []string
+	// CloudDir is code-factory's folder, which holds the Code Factory Cloud token (cloud.go); "": no Code Factory
+	// Cloud section.
+	CloudDir    string
+	cloudMu     sync.Mutex
+	cloudSignIn cloudSignIns
+	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:
+	// after a cloud worker is added or removed. nil: no file (a cloud worker can't be added).
+	WriteSSHConfig func() error
+	// cloudWorkers are the cloud workers being made or checked after Add cloud worker, by alias (cloudworkers.go).
+	cloudWorkers map[string]cloudWorkerState
+	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
+	cloudAvail *cloud.Availability
+	// app is the Code Factory GitHub App as the account last said (githubapp.go).
+	app appCache
+
+	statusMu sync.Mutex
+	status   ConfigStatus
+}
+
+// New is the server for cfg, serving page (the built page's files), behind guard.
+func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
+	s := &Server{cfg: cfg, page: page, guard: guard, mux: http.NewServeMux(), rules: map[string]rule{}, status: ConfigStatus{Status: ConfigLoaded}}
+	s.handle("GET /api/state", anyDevice, s.state)
+	s.handle("POST /api/setup", macOnly, s.finishSetup)
+	s.handle("GET /api/setup/default-account", anyDevice, s.setupDefaultAccount)
+	s.handle("GET /api/setup/claude-folders", macOnly, s.setupClaudeFolders)
+	s.handle("POST /api/config/reload", anyDevice, s.reloadConfig)
+	s.handle("POST /api/start", anyDevice, s.configured(s.start))
+	s.handle("GET /api/term", terminalOnly, s.terminal)
+	s.handle("POST /api/terminal", terminalOnly, s.openTerminal)
+	// Closing a blank terminal goes with opening one, and Open in Claude's Remote Control link isn't the terminal:
+	// both rules were decided together.
+	s.handle("POST /api/terminal/close", terminalOnly, s.closeTerminal)
+	s.handle("GET /api/remote-control", anyDevice, s.remoteControl)
+	s.handle("POST /hook/{id}", macPage, s.hook)
+	s.handle("POST /api/refresh", anyDevice, s.configured(s.refresh))
+	s.handle("POST /api/skip", anyDevice, s.configured(s.skip))
+	s.handle("POST /api/unskip", anyDevice, s.configured(s.unskip))
+	s.handle("POST /api/stop", anyDevice, s.stop)
+	s.handle("POST /api/dismiss", anyDevice, s.dismiss)
+	s.handle("POST /api/clear-finished", anyDevice, s.clearFinished)
+	s.handle("POST /api/auto", anyDevice, s.configured(s.auto))
+	s.handle("POST /api/pause", anyDevice, s.configured(s.pause))
+	s.handle("POST /api/merge", anyDevice, s.configured(s.merge))
+	s.handle("POST /api/send", terminalOnly, s.send)
+	s.handle("POST /api/repo", macForFolder, s.configured(s.editRepo))
+	s.handle("POST /api/repos", macOnly, s.configured(s.addRepo))
+	s.handle("POST /api/remove-repo", anyDevice, s.configured(s.removeRepo))
+	s.handle("POST /api/labels", anyDevice, s.configured(s.createLabel))
+	s.handle("POST /api/accounts", macOnly, s.configured(s.addAccount))
+	s.handle("POST /api/account", macForFolder, s.configured(s.editAccount))
+	s.handle("POST /api/account/remove", anyDevice, s.configured(s.removeAccount))
+	s.handle("POST /api/choose-folder", macOnly, s.chooseFolder)
+	s.handle("POST /api/login", terminalOnly, s.startLogin)
+	s.handle("GET /api/login", terminalOnly, s.loginState)
+	s.handle("POST /api/login/code", terminalOnly, s.loginCode)
+	s.handle("POST /api/login/cancel", terminalOnly, s.cancelLogin)
+	s.handle("GET /api/login/check", anyDevice, s.loginCheck)
+	s.handle("GET /api/version", anyDevice, s.version)
+	s.handle("POST /api/update", macOnly, s.upgrade)
+	s.handle("POST /api/version/check", macOnly, s.checkVersion)
+	s.handle("GET /api/guide", anyDevice, s.guide)
+	s.handle("POST /api/guide/seen", anyDevice, s.markGuideSeen)
+	s.handle("GET /assets/{file}", consoleAsset, s.asset)
+	s.handle("GET /remote-link", macPage, s.remoteLinkPage)
+	s.handle("GET /enroll", enrollPage, s.enrollPage)
+	s.handle("GET /login", signInPage, s.loginPage)
+	s.handle("GET /passkey.js", enrollPage, s.passkeyScript)
+	s.handle("POST /api/passkey/enroll/begin", enrollCall, s.enrollBegin)
+	s.handle("POST /api/passkey/enroll/finish", enrollCall, s.enrollFinish)
+	s.handle("POST /api/passkey/login/begin", signInCall, s.loginBegin)
+	s.handle("POST /api/passkey/login/finish", signInCall, s.loginFinish)
+	s.handle("POST /api/passkey/signout", anyDevice, s.signOut)
+	s.handle("GET /api/passkeys", macOnly, s.listPasskeys)
+	s.handle("POST /api/passkeys/enroll", macOnly, s.newEnrollment)
+	s.handle("POST /api/passkeys/revoke", macOnly, s.revokePasskey)
+	s.handle("POST /api/passkeys/signout", macOnly, s.signOutPasskey)
+	s.handle("GET /api/remote-access", anyDevice, s.remoteAccess)
+	s.handle("POST /api/remote-access", macOnly, s.proposeRemoteAccess)
+	s.handle("GET /api/workers", anyDevice, s.configured(s.listWorkers))
+	s.handle("POST /api/workers", macOnly, s.configured(s.addWorker))
+	s.handle("POST /api/workers/cloud", macOnly, s.configured(s.withCloud(s.addCloudWorker)))
+	s.handle("POST /api/worker", macOnly, s.configured(s.editWorker))
+	s.handle("POST /api/worker/check", macOnly, s.configured(s.checkWorkerReq))
+	s.handle("POST /api/worker/remove", macOnly, s.configured(s.removeWorker))
+	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))
+	s.handle("GET /manifest.webmanifest", installFile, s.manifest)
+	s.handle("GET /icons/{file}", installFile, s.icon)
+	s.handle("GET /sw.js", serviceWorker, s.serviceWorker)
+	s.handle("GET /api/push", anyDevice, s.pushStatus)
+	s.handle("POST /api/push/subscribe", anyDevice, s.pushSubscribe)
+	s.handle("POST /api/push/unsubscribe", anyDevice, s.pushUnsubscribe)
+	s.handle("GET /api/cloud", macOnly, s.withCloud(s.getCloud))
+	s.handle("POST /api/cloud/sign-in", macOnly, s.withCloud(s.startCloudSignIn))
+	s.handle("POST /api/cloud/sign-out", macOnly, s.withCloud(s.cloudSignOut))
+	s.handle("GET /{$}", consolePage, s.index)
+	return s
+}
+
+// queueView is a repo's queue items as the page shows them, each with what Auto waits on for it.
+func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
+	out := make([]QueueItem, len(items))
+	for i, it := range items {
+		out[i] = QueueItem{Item: it}
+		if s.Sched != nil {
+			out[i].WaitsForChange = s.Sched.WaitsOn(repo, it)
+		}
+	}
+	return out
+}
+
+func jobView(j state.Job) Job {
+	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Account: j.Account, Worker: j.Worker,
+		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
+		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note,
+		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
+	if !j.Since.IsZero() {
+		v.Since = j.Since.Format("2006-01-02T15:04:05Z")
+	}
+	return v
+}
+
+func (s *Server) state(w http.ResponseWriter, r *http.Request) {
+	cs := s.ConfigStatus()
+	if cs.Status != ConfigLoaded {
+		writeJSON(w, http.StatusOK, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+			NeedsYou: []NeedsYou{}, Accounts: []Account{}, Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
+			OpenAtLogin: s.offersOpenAtLogin(r), Update: s.versionInfo(r)})
+		return
+	}
+	repos := s.cfg.ReposByName()
+	st := State{Config: cs, Repos: make([]RepoState, len(repos)), Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+		Version: s.Version, Update: s.versionInfo(r), Remote: s.remoteStatus(r)}
+	var all []state.Job
+	var terms []state.Terminal
+	if s.Jobs != nil {
+		all = s.Jobs.Store.Jobs()
+		st.Paused = s.Jobs.Store.Paused()
+		st.MemoryPaused = s.Jobs.Store.MemoryPaused()
+		if s.Sched != nil {
+			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
+		}
+		st.QueuesReadAt = s.queuesReadAt()
+		for _, j := range all {
+			if !j.Dismissed {
+				v := jobView(j)
+				if since, down := s.Jobs.Unreachable(j); down {
+					v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
+				}
+				st.Jobs = append(st.Jobs, v)
+			}
+		}
+		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
+		for _, t := range terms {
+			v := terminalView(t)
+			if since, down := s.Jobs.TerminalUnreachable(t); down {
+				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
+			}
+			st.Terminals = append(st.Terminals, v)
+		}
+		st.UnknownWindows = s.unknownWindows(r.Context())
+		s.resourceUse(r.Context(), &st, all, terms)
+	}
+	st.NeedsYou = needsYou(st.Jobs)
+	st.Accounts = s.accountsView()
+	st.CanChooseFolder = s.canChooseFolder(r)
+	st.GuideSeen = s.guideSeen()
+	now := time.Now().UTC()
+	// A memory pause holds every repo back as the global Pause does: no finish estimate under either.
+	held := st.Paused || st.MemoryPaused
+	ests, estOK := make([]estimate.Repo, len(repos)), make([]bool, len(repos))
+	var wg sync.WaitGroup
+	for i, repo := range repos {
+		wg.Go(func() {
+			rs := RepoState{RepoConfig: repoConfigView(repo), Queue: []QueueItem{}, Held: []tracker.Held{}, Skipped: s.skipped(repo.Name),
+				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}}
+			s.autoView(&rs, repo, all)
+			s.appView(&rs, repo)
+			q, read, err := s.peekQueue(r.Context(), repo)
+			switch {
+			case !read:
+				rs.QueueReading = true
+				rs.Triage = openTriage(repo.Name, terms)
+			case err != nil:
+				rs.Error = err.Error()
+				rs.Triage = openTriage(repo.Name, terms)
+			default:
+				rs.Queue = append(rs.Queue, s.queueView(repo.Name, q.Items)...)
+				rs.Held = append(rs.Held, q.Held...)
+				rs.MissingLabels = append(rs.MissingLabels, q.MissingLabels...)
+				rs.Triage = triageView(repo.Name, q.Triage, terms)
+			}
+			qErr := err
+			if !read {
+				qErr = errQueueNotRead
+			}
+			ests[i], estOK[i] = s.repoEstimate(&rs, repo, all, q, qErr, held, now)
+			st.Repos[i] = rs
+		})
+	}
+	wg.Wait()
+	st.Estimate = globalEstimate(ests, estOK, held)
+	writeJSON(w, http.StatusOK, st)
+}
+
+// triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.
+func triageView(repo string, issues []tracker.Issue, terms []state.Terminal) []TriageIssue {
+	out := make([]TriageIssue, len(issues))
+	for i, is := range issues {
+		out[i] = TriageIssue{Number: is.Number, Title: is.Title}
+		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == is.Number }); j >= 0 {
+			out[i].Terminal = terms[j].ID
+		}
+	}
+	return out
+}
+
+// openTriage is the triage list while repo's queue isn't read (being read, or its read failed): only the issues whose
+// triage terminal is open, by the issue number each terminal keeps, with no title, so Open its terminal stays offered.
+func openTriage(repo string, terms []state.Terminal) []TriageIssue {
+	out := []TriageIssue{}
+	for _, t := range terms {
+		if t.Repo == repo && t.Issue > 0 {
+			out = append(out, TriageIssue{Number: t.Issue, Terminal: t.ID})
+		}
+	}
+	slices.SortFunc(out, func(a, b TriageIssue) int { return a.Number - b.Number })
+	return out
+}
+
+// queue is repo's queue as last read (the refresh reads it from GitHub); a server without jobs reads it each time.
+func (s *Server) queue(ctx context.Context, repo config.Repo) (tracker.Queue, error) {
+	if s.Jobs == nil {
+		return tracker.Read(ctx, repo, nil)
+	}
+	return s.Jobs.Queue(ctx, repo)
+}
+
+// errQueueNotRead stands for a queue not read yet in its estimate: like one that couldn't be read, it isn't empty.
+var errQueueNotRead = errors.New("its queue is being read")
+
+// peekQueue is repo's queue as last read, without waiting on GitHub for a repo never read: read is false then, and
+// its first read goes on in the background (state never waits on GitHub). A server without jobs reads it each time.
+func (s *Server) peekQueue(ctx context.Context, repo config.Repo) (q tracker.Queue, read bool, err error) {
+	if s.Jobs == nil {
+		q, err = tracker.Read(ctx, repo, nil)
+		return q, true, err
+	}
+	return s.Jobs.PeekQueue(ctx, repo)
+}
+
+// refreshQueue reads repo's queue from GitHub again after a change made here (a skip, a repo's settings).
+func (s *Server) refreshQueue(ctx context.Context, repo config.Repo) {
+	if s.Jobs != nil {
+		_, _ = s.Jobs.RefreshQueue(ctx, repo)
+	}
+}
+
+// startAccount names the account a start ran on, for its log line: the job's, or the one asked for, or the repo's;
+// "default" for the default account (a name the config keeps for it).
+func (s *Server) startAccount(repo string, asked *string, j state.Job) string {
+	name := j.Account
+	switch {
+	case j.ID != "":
+	case asked != nil:
+		name = *asked
+	default:
+		if r, ok := s.cfg.Repo(repo); ok {
+			name = r.Account
+		}
+	}
+	if name == "" {
+		return "default"
+	}
+	return name
+}
+
+// start claims a queue item and starts its job. A refusal before anything reached GitHub is 409; a job that failed
+// (the sign-in check among the reasons) is recorded as failed and answered 409 or 502 with it.
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		itemRequest
+		// Account picks the account for this job alone ("" is the default account); left out, the repo's.
+		Account *string `json:"account,omitempty"`
+		// Worker runs the job's session on the worker with this alias (ADR 0007); left out, on the Mac. The
+		// repo must be allowed on workers, and the machine must have a free slot of its own.
+		Worker string `json:"worker,omitempty"`
+	}
+	if !decode(w, r, &req) || !s.needJobs(w) {
+		return
+	}
+	kind, numbers := req.item()
+	if repo, ok := s.cfg.Repo(req.Repo); ok && s.Sched != nil {
+		if err := s.Sched.CanTake(repo, req.Worker); err != nil {
+			logAction("start", err, "repo", req.Repo, "kind", kind, "numbers", fmt.Sprint(numbers), "worker", req.Worker)
+			httpError(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
+	j, err := s.Jobs.StartItemOn(r.Context(), req.Repo, kind, numbers, req.Account, req.Worker)
+	args := []any{"repo", req.Repo, "kind", kind, "numbers", fmt.Sprint(numbers), "account", s.startAccount(req.Repo, req.Account, j)}
+	if j.ID != "" {
+		args = append(args, "job", j.Name)
+	}
+	if req.Worker != "" {
+		args = append(args, "worker", req.Worker)
+	}
+	logAction("start", err, args...)
+	var refused jobs.Refused
+	var failed jobs.Failed
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"job": jobView(j)})
+	case errors.As(err, &refused):
+		httpError(w, http.StatusConflict, refused.Msg)
+	case errors.As(err, &failed):
+		code := http.StatusBadGateway
+		if errors.Is(err, jobs.SignInRefused) {
+			code = http.StatusConflict
+		}
+		writeJSON(w, code, map[string]any{"error": err.Error(), "job": jobView(failed.Job)})
+	default:
+		httpError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// terminal is the browser terminal on a working job's session: GET /api/term?job=<id>&cols=&rows=, a WebSocket. With
+// window=<tmux id> instead, it's on a window in code-factory's tmux session that no job owns: viewed and typed into
+// through its own view session, never killed or moved. With terminal=<id>, it's on a blank terminal (terminals.go).
+func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
+	if s.Jobs == nil || s.Terms == nil {
+		httpError(w, http.StatusNotFound, "no terminals here")
+		return
+	}
+	if id := r.URL.Query().Get("terminal"); id != "" {
+		t, ok := s.Jobs.Terminal(r.Context(), id)
+		if !ok {
+			httpError(w, http.StatusNotFound, "no running blank terminal with that id")
+			return
+		}
+		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane)
+		return
+	}
+	if id := r.URL.Query().Get("window"); id != "" {
+		worker := r.URL.Query().Get("worker") // none: the Mac's
+		ws, err := s.Jobs.Unknown(r.Context())
+		i := slices.IndexFunc(ws, func(x jobs.UnknownWindow) bool { return x.ID == id && x.Worker == worker })
+		if err != nil || i < 0 {
+			httpError(w, http.StatusNotFound, "no window with that id that no job owns")
+			return
+		}
+		if worker != "" {
+			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane)
+			return
+		}
+		s.Terms.Serve(w, r, ws[i].Pane)
+		return
+	}
+	j, ok := s.Jobs.Store.Job(r.URL.Query().Get("job"))
+	if !ok || !j.Status.Live() || j.Pane == "" {
+		httpError(w, http.StatusNotFound, "no running job with that id")
+		return
+	}
+	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane)
+}
+
+// decode reads a JSON body (at most 64 KiB, no unknown fields) into v, or answers 400 or 415 and is false.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if ct, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(ct) != "application/json" {
+		httpError(w, http.StatusUnsupportedMediaType, "send JSON")
+		return false
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		httpError(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return false
+	}
+	return true
+}
+
+// needJobs answers 503 and is false when this server runs no jobs (the guard's tests build one without).
+func (s *Server) needJobs(w http.ResponseWriter) bool {
+	if s.Jobs == nil {
+		httpError(w, http.StatusServiceUnavailable, "this server runs no jobs")
+		return false
+	}
+	return true
+}
+
+// jobAnswer answers a jobs.Manager call on one job: the job (200); 404 for an unknown job; 409 for a refusal, with
+// nothing touched; otherwise 502 with the error and the job as it stands (tmux or GitHub failed part way).
+func jobAnswer(w http.ResponseWriter, j state.Job, err error) {
+	var notFound jobs.NotFound
+	var refused jobs.Refused
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"job": jobView(j)})
+	case errors.As(err, &notFound):
+		httpError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &refused):
+		httpError(w, http.StatusConflict, refused.Msg)
+	default:
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "job": jobView(j)})
+	}
+}
+
+// ServeHTTP puts the security headers on every response, refusals included, then lets the Guard decide whether the
+// request reaches the routes.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	setSecurityHeaders(w)
+	if code, reason := s.guard.Admit(r); code != 0 {
+		httpError(w, code, reason)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+// notBuilt stands in for the page when this binary was built without it.
+const notBuilt = `<!doctype html>
+<html><head><meta charset="utf-8"><title>Code Factory</title></head>
+<body><p>This copy of Code Factory has no page built into it. Build the page with <code>make build</code>, then
+start Code Factory again.</p></body></html>
+`
+
+// index serves the page, GET / exactly.
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	body, err := fs.ReadFile(s.page, "index.html")
+	if err != nil {
+		body = []byte(notBuilt)
+	}
+	w.WriteHeader(http.StatusOK)
+	w.Write(body)
+}
+
+// assetName is the shape of a file name under /assets/: a letter or digit, then up to 127 letters, digits, dots,
+// underscores or hyphens. It keeps paths such as .. and hidden files out.
+var assetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// asset serves one of the built page's files, GET /assets/{file}. Their names are content-hashed, so a browser
+// may keep one for good.
+func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("file")
+	if !assetName.MatchString(name) {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := fs.ReadFile(s.page, path.Join("assets", name))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ct := mime.TypeByExtension(path.Ext(name))
+	if ct == "" {
+		ct = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.WriteHeader(http.StatusOK)
+	w.Write(body)
+}
+
+// contentSecurityPolicy lets only the page's own files load and run, and no other site frame it: issue titles and
+// session screens are text other people wrote. Favicons are data: URIs; the manifest and service worker make the
+// console installable.
+const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// setSecurityHeaders sets the headers every response carries, on both listeners. Cache-Control defaults to
+// no-store; the asset handler overrides it.
+func setSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", contentSecurityPolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cache-Control", "no-store")
+}
+
+// httpError answers code with {"error": msg}, the shape of every refusal the page reads.
+func httpError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// writeJSON answers code with v as JSON. Once the status is out an encoding error can't be reported, so it is
+// dropped.
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

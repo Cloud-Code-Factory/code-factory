@@ -1,0 +1,196 @@
+name: Release
+
+# The release (ADR 0002), on each v* tag: `make release` builds a universal Code Factory.app, signed with the Developer
+# ID, notarized and stapled, and zips it; then the zip goes on a release of the public tap repo, and the tap's cask
+# (packaging/code-factory.rb.in, filled in by packaging/cask.sh) gets the new version and sha256. The tap release's
+# notes are the ones GitHub generates for this repo's tag: the PRs merged since the tag before it.
+#
+# Repo secrets:
+#   MACOS_CERTIFICATE_P12       the Developer ID Application certificate and its key, a .p12, base64
+#   MACOS_CERTIFICATE_PASSWORD  that .p12's password
+#   NOTARY_API_KEY_P8           the App Store Connect API key notarytool signs in with: the .p8 file's text
+#   NOTARY_API_KEY_ID           that key's ID
+#   NOTARY_API_ISSUER_ID        that key's issuer ID
+#   HOMEBREW_TAP_TOKEN          a token that can create releases on and push to Cloud-Code-Factory/homebrew-tap
+#
+# Without the signing secrets (a fork, or before they are set) it's a dry run: `make release SKIP_NOTARIZE=1`, signed ad hoc,
+# and nothing is published. Without the tap token, or when run by hand (workflow_dispatch), it builds and signs but
+# doesn't publish. The zip is kept as the run's artifact either way.
+# Trust: the signing, notarization and tap secrets are reached only from a v* tag push or a run by hand, both of which
+# need write access; a fork's pull request never starts it. Never pull_request, pull_request_target or workflow_run.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# write only for the generate-notes API, which needs it even though it changes nothing here.
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TAP: Cloud-Code-Factory/homebrew-tap
+
+jobs:
+  release:
+    name: Release
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      # The whole history, so make's git describe names a hand-run build.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: plugin/package.json
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Secrets can't appear in `if:`, so this step says which are set, as outputs.
+      - name: Which secrets are set
+        id: secrets
+        env:
+          P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          sign=false publish=false
+          if [ -n "$P12" ] && [ -n "$P12_PASSWORD" ] && [ -n "$KEY_P8" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ]; then
+            sign=true
+          else
+            echo "::notice::No signing secrets: a dry run (SKIP_NOTARIZE=1, signed ad hoc), nothing published."
+          fi
+          if [ "$sign" = true ] && [ -n "$TAP_TOKEN" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            publish=true
+          elif [ "$sign" = true ]; then
+            echo "::notice::Not publishing: needs HOMEBREW_TAP_TOKEN and a pushed v* tag (not a run by hand)."
+          fi
+          echo "sign=$sign" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      # A keychain of its own for the certificate, deleted at the end; codesign finds the identity on the search list.
+      - name: Import the Developer ID certificate
+        if: steps.secrets.outputs.sign == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          kc_password=$(openssl rand -hex 24)
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$kc_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$kc_password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_password" "$keychain" > /dev/null
+          security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
+          rm "$RUNNER_TEMP/cert.p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -n 1)
+          [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in MACOS_CERTIFICATE_P12"; exit 1; }
+          printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "KEYCHAIN=$keychain"
+            echo "CODESIGN_IDENTITY=$identity"
+            echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY_ID=$KEY_ID"
+            echo "NOTARY_ISSUER=$ISSUER_ID"
+          } >> "$GITHUB_ENV"
+
+      - name: make release
+        env:
+          # Not `sign == 'true' && '' || '1'`: '' is falsy in an expression, so that would always give '1'.
+          SKIP_NOTARIZE: ${{ steps.secrets.outputs.sign != 'true' && '1' || '' }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then make release VERSION="$GITHUB_REF_NAME"; else make release; fi
+          zip=$(ls bin/release/code-factory-*.zip)
+          echo "ZIP=$zip" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: code-factory-release
+          path: bin/release/code-factory-*.zip
+          if-no-files-found: error
+
+      # The PRs merged in this repo since the previous v* tag, as GitHub writes them, with the install line on top.
+      # If GitHub can't generate them, the release goes out with the install line alone.
+      - name: Release notes
+        if: steps.secrets.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          printf 'Code Factory %s. Install or upgrade with brew install --cask cloud-code-factory/tap/code-factory.\n\n' \
+            "${GITHUB_REF_NAME#v}" > "$notes"
+          args=(-f tag_name="$GITHUB_REF_NAME")
+          # The v* tag just below this one by version, not by history: a re-tag can share a commit with the one before.
+          # The first tag has none below it, and GitHub then covers the whole history.
+          prev=$(git tag --list 'v*' --sort=-v:refname | sed -n "/^${GITHUB_REF_NAME//./\\.}\$/{n;p;q;}")
+          if [ -n "$prev" ]; then args+=(-f previous_tag_name="$prev"); fi
+          if body=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body); then
+            printf '%s\n' "$body" >> "$notes"
+          else
+            echo "::warning::Couldn't generate the release notes; the release has the install line only."
+          fi
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+
+      - name: Release on the tap
+        if: steps.secrets.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        # The cask is rendered first: a tag cask.sh refuses (not v<version>) stops here, before anything is published.
+        run: |
+          sha=$(shasum -a 256 "$ZIP" | cut -d ' ' -f 1)
+          packaging/cask.sh "${GITHUB_REF_NAME#v}" "$sha" > "$RUNNER_TEMP/code-factory.rb"
+          # Idempotent, so a re-run after a failed cask push goes on: an existing release gets the zip and notes replaced.
+          if gh release view "$GITHUB_REF_NAME" --repo "$TAP" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$ZIP" --repo "$TAP" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$TAP" --notes-file "$NOTES"
+          else
+            gh release create "$GITHUB_REF_NAME" "$ZIP" --repo "$TAP" --title "Code Factory ${GITHUB_REF_NAME#v}" \
+              --notes-file "$NOTES"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.secrets.outputs.publish == 'true'
+        with:
+          repository: ${{ env.TAP }}
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Update the cask
+        if: steps.secrets.outputs.publish == 'true'
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          mkdir -p tap/Casks
+          cp "$RUNNER_TEMP/code-factory.rb" tap/Casks/code-factory.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/code-factory.rb
+          # A re-run finds the cask already at this version: nothing to commit.
+          if git diff --cached --quiet; then echo "The cask is already at $version."; exit 0; fi
+          git commit -m "code-factory $version"
+          # The tap's main may have moved since the checkout.
+          git pull --rebase
+          git push
+
+      - name: Delete the keychain
+        if: always() && steps.secrets.outputs.sign == 'true'
+        run: |
+          security delete-keychain "$KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary.p8"

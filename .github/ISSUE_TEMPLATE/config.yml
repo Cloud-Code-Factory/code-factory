@@ -1,0 +1,6 @@
+# Every issue comes through a template, so it's filed as needs-triage (packaging/issue_templates_test.mjs).
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Cloud-Code-Factory/code-factory/security/advisories/new
+    about: Report it privately, never in a public issue (SECURITY.md).

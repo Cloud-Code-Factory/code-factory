@@ -1,0 +1,782 @@
+import { vi } from "vitest";
+import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type Workers } from "../api";
+import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf } from "./builders";
+import type { Refusal } from "./refusals";
+
+// A fake of code-factory's HTTP API, installed as the page's fetch. It answers as the Go server does: 401 without
+// the token, the state it is given, and records every call. Add routes here as the server grows them.
+//
+// It doesn't decide when to refuse (ADR 0011): a call succeeds, with only the effects a test needs to render the next
+// state, unless the test gives its refusal option a recording of the server's own (test/refusals.ts), such as
+// api.stopRefusal = refusals.stopNotRunning.
+export const FAKE_TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+export interface FakeCall {
+  method: string;
+  path: string;
+  token: string | null;
+  body?: unknown;
+}
+
+export interface FakeApi {
+  calls: FakeCall[];
+  state: State;
+  fail?: { status: number; error: string }; // every authorised call answers this instead
+  // What POST /api/start answers instead of starting the job (a refusal, a failed sign-in check, which lists the
+  // failed job too).
+  startRefusal?: Refusal & { job?: Job };
+  // What POST /api/stop answers instead of stopping the job.
+  stopRefusal?: Refusal;
+  // What POST /api/dismiss answers instead of dismissing the job.
+  dismissRefusal?: Refusal;
+  // What POST /api/merge answers instead of starting the merge.
+  mergeRefusal?: Refusal;
+  // What POST /api/terminal answers instead of opening a blank terminal.
+  terminalRefusal?: Refusal;
+  // What POST /api/repo answers instead of saving the edit.
+  repoRefusal?: Refusal;
+  // What POST /api/repos answers instead of adding the repo.
+  addRepoRefusal?: Refusal;
+  // What POST /api/setup answers instead of writing the first config.
+  setupRefusal?: Refusal;
+  // What POST /api/accounts answers instead of adding the account.
+  addAccountRefusal?: Refusal;
+  // What POST /api/account answers instead of saving the edit.
+  accountRefusal?: Refusal;
+  // What POST /api/account/remove answers instead of removing the account.
+  removeAccountRefusal?: Refusal;
+  // What POST /api/remote-access answers instead of applying or proposing the change.
+  remoteRefusal?: Refusal;
+  // What the Workers POSTs (/api/workers, /api/workers/cloud, /api/worker, /api/worker/remove, /api/machine) answer
+  // instead of saving. Add cloud worker adds the worker Creating: a test moves it on by changing api.workers.
+  workerRefusal?: Refusal;
+  // What POST /api/choose-folder answers: the folder chosen, Cancel, or a failure (500 by default: nothing chosen).
+  folderPick?: { folder: string } | { cancelled: true } | { status: number; error: string };
+  // When given, the picker stays open (the answer waits) until it resolves.
+  folderPickOpen?: Promise<void>;
+  // Requests held open, by path: a POST to one of these paths waits until its promise resolves, then answers.
+  hold: Record<string, Promise<void>>;
+  // When given, GET /api/state (the page's load) waits until it resolves.
+  holdState?: Promise<void>;
+  // When given, GET /api/cloud (the Code Factory Cloud section's status) waits until it resolves.
+  holdCloud?: Promise<void>;
+  // What GitHub holds now for each repo's queue (by repo name), read into the state by POST /api/refresh, which also
+  // sets the state's queuesReadAt to now; left out: the queues as they are.
+  onGitHub?: Record<string, RepoState["queue"]>;
+  // What POST /api/refresh answers instead of making the pass.
+  refreshRefusal?: Refusal;
+  // What the config file holds when POST /api/config/reload reads it again; left out: the same as now.
+  reloadsTo?: { config: ConfigStatus; repos?: RepoState[] };
+  // What POST /api/remove-repo answers instead of removing the repo.
+  removeRefusal?: Refusal;
+  // What GET /api/guide finds: the accounts (by name, "" the default) with mattpocock-skills installed, and the repos
+  // whose checkout is set up for the skills. Missing labels come from the state's repos, as the server's do.
+  guide: { installed: Record<string, boolean>; setUp: Record<string, boolean> };
+  // Why Finish setup couldn't set Open at login; left out: it could.
+  openAtLoginError?: string;
+  // What GET /api/setup/default-account finds; left out: signed in, on no plan in particular.
+  defaultAccount?: Account;
+  // What GET /api/setup/claude-folders finds; left out: none.
+  claudeFolders?: ClaudeFolder[];
+  // The Internet level's passkeys (GET /api/passkeys), and the hostname it listens by; Revoke removes one.
+  passkeys: Passkey[];
+  internetHostname: string;
+  // The signed-in passkey's push notifications (GET /api/push): the public key a device subscribes with, and the
+  // endpoints of its devices' subscriptions; a browser's are on when its endpoint is one.
+  push: { publicKey: string; endpoints: string[] };
+  // The Remote access settings (GET /api/remote-access). POST applies a narrowing change to them, and makes any other
+  // the pending change, as the server does; a test confirms or declines one by changing these itself.
+  remoteAccess: RemoteAccess;
+  // Settings' Workers (GET /api/workers), changed by the POSTs. A check answers readiness[alias], or Unreachable for
+  // an alias it hasn't got.
+  workers: Workers;
+  readiness: Record<string, Readiness>;
+  // Where a request with no token is sent to sign in, as the Internet level answers one with no passkey session.
+  signIn?: string;
+  // The Sign in logins, by config folder ("" the default account), as GET /api/login answers them; a worker's by
+  // loginKey(worker, folder). POST /api/login starts one (waiting, with FAKE_LOGIN_URL) unless one runs; loginRefusal
+  // makes it fail with that error instead. A code signs it in (the account with that folder then shows signed in, here
+  // or in the worker's readiness) unless it is "bad", as claude refuses one; loginRuns counts starts.
+  logins: Record<string, LoginState>;
+  loginRuns: number;
+  loginRefusal?: string;
+  // loginChecks keeps a login a good code signed in checking (claude exited signed in; the account is being checked)
+  // until it is false again: the next GET /api/login then finishes it.
+  loginChecks?: boolean;
+  // The config folders claude is signed in to already, as GET /api/login/check finds them; a login signed in
+  // here counts too. Left out: none.
+  signedInFolders?: string[];
+  // The Remote Control links GET /api/remote-control answers, by "job:<id>" or "terminal:<id>"; any other
+  // job or Claude terminal answers the session list, https://claude.ai/code.
+  remoteControl?: Record<string, string>;
+  // The Mac's Code Factory Cloud section (GET /api/cloud). POST /api/cloud/sign-in starts a pending sign-in (GitHub's
+  // code and page); a test finishes it by changing this itself. POST /api/cloud/sign-out signs out, turning the Relay
+  // level off first as the server does (LAN + Relay to LAN, Relay to off).
+  cloud: CloudStatus;
+}
+
+// FAKE_LOGIN_URL is the sign-in link the fake API's logins give.
+export const FAKE_LOGIN_URL = "https://claude.ai/oauth/authorize?code=true&client_id=fake";
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+// refused is the answer to a call a test refuses, with the server's recording.
+function refused(r: Refusal): Response {
+  return json(r.status, { error: r.error });
+}
+
+// installFakeApi installs the fake with the state given, built with the test builders' state (test/builders.ts): what
+// the test leaves out is as the server sends it with nothing to say.
+export function installFakeApi(state: Partial<State> = {}): FakeApi {
+  const api: FakeApi = {
+    calls: [],
+    hold: {},
+    logins: {},
+    loginRuns: 0,
+    guide: { installed: {}, setUp: {} },
+    passkeys: [],
+    internetHostname: "cf.example.net",
+    push: { publicKey: "BPublicVapidKey", endpoints: [] },
+    remoteAccess: {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false,
+      canEdit: true,
+      pending: null,
+      passkeys: 0,
+      approvedPasskeys: 0,
+      internet: false,
+      relay: { state: "" },
+    },
+    workers: { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] },
+    readiness: {},
+    cloud: { signedIn: false, accountPage: "https://cloud.example.net/account" },
+    state: stateOf(state),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://127.0.0.1:7390");
+      const headers = new Headers(init?.headers);
+      const token = headers.get("Authorization")?.replace(/^Bearer /, "") ?? null;
+      const method = init?.method ?? "GET";
+      const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      api.calls.push(body === undefined ? { method, path: url.pathname, token } : { method, path: url.pathname, token, body });
+      if (token !== FAKE_TOKEN) {
+        if (api.signIn) return json(401, { error: "no passkey session, or it ended", signIn: api.signIn });
+        return json(401, { error: "no token or the wrong one: open the link Code Factory printed when it started" });
+      }
+      if (method === "POST" && url.pathname in api.hold) await api.hold[url.pathname];
+      if (method === "GET" && url.pathname === "/api/state" && api.holdState) await api.holdState;
+      if (method === "GET" && url.pathname === "/api/cloud" && api.holdCloud) await api.holdCloud;
+      if (api.fail) return json(api.fail.status, { error: api.fail.error });
+      if (method === "GET" && url.pathname === "/api/state") return json(200, api.state);
+      if (method === "POST" && url.pathname === "/api/start") return start(api, body as ItemRequest);
+      if (method === "POST" && url.pathname === "/api/skip") return skip(api, body as ItemRequest);
+      if (method === "POST" && url.pathname === "/api/unskip") return unskip(api, body as ItemRequest);
+      if (method === "POST" && url.pathname === "/api/stop") return stop(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/dismiss") return dismiss(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/clear-finished") return clearFinished(api);
+      if (method === "POST" && url.pathname === "/api/auto") return auto(api, body as { repo: string; on: boolean });
+      if (method === "POST" && url.pathname === "/api/pause") return pause(api, body as { on: boolean });
+      if (method === "POST" && url.pathname === "/api/refresh") return refresh(api);
+      if (method === "POST" && url.pathname === "/api/merge") return merge(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/repo") return editRepo(api, body as RepoEdit & { name: string });
+      if (method === "POST" && url.pathname === "/api/repos") return addRepo(api, body as RepoAdd);
+      if (method === "POST" && url.pathname === "/api/choose-folder") return chooseFolder(api);
+      if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; worker?: string });
+      if (method === "GET" && url.pathname === "/api/remote-control") {
+        const job = url.searchParams.get("job");
+        const key = job ? `job:${job}` : `terminal:${url.searchParams.get("terminal") ?? ""}`;
+        return json(200, { url: api.remoteControl?.[key] ?? "https://claude.ai/code" });
+      }
+      if (method === "POST" && url.pathname === "/api/terminal/close") return closeTerminal(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/accounts") return addAccount(api, body as { name: string; configDir: string });
+      if (method === "POST" && url.pathname === "/api/account") return editAccount(api, body as AccountEdit & { name: string });
+      if (method === "POST" && url.pathname === "/api/account/remove") return removeAccount(api, body as { name: string });
+      if (method === "POST" && url.pathname === "/api/setup") return finishSetup(api, body as Setup);
+      if (method === "POST" && url.pathname === "/api/config/reload") return reloadConfig(api);
+      if (method === "POST" && url.pathname === "/api/remove-repo") return removeRepo(api, body as { name: string });
+      if (method === "GET" && url.pathname === "/api/setup/default-account")
+        return json(200, api.defaultAccount ?? accountOf());
+      if (method === "GET" && url.pathname === "/api/setup/claude-folders") return json(200, api.claudeFolders ?? []);
+      if (method === "POST" && url.pathname === "/api/login") return startLogin(api, body as LoginRequest);
+      if (method === "GET" && url.pathname === "/api/login")
+        return json(200, { login: readLogin(api, url.searchParams.get("configDir") ?? "", url.searchParams.get("worker") ?? "") });
+      if (method === "POST" && url.pathname === "/api/login/code") return loginCode(api, body as LoginRequest & { code: string });
+      if (method === "GET" && url.pathname === "/api/login/check") return json(200, { signedIn: folderSignedIn(api, url.searchParams.get("configDir") ?? "") });
+      if (method === "POST" && url.pathname === "/api/login/cancel") return cancelLogin(api, body as LoginRequest);
+      if (method === "GET" && url.pathname === "/api/guide") return json(200, guide(api));
+      if (method === "POST" && url.pathname === "/api/guide/seen") {
+        api.state = { ...api.state, guideSeen: true };
+        return json(200, { guideSeen: true });
+      }
+      if (method === "GET" && url.pathname === "/api/passkeys") return json(200, { hostname: api.internetHostname, passkeys: api.passkeys });
+      if (method === "POST" && url.pathname === "/api/passkeys/enroll") {
+        const link = `https://${api.internetHostname}/enroll#00112233445566778899aabbccddeeff`;
+        return json(200, { link, qr: `<svg xmlns="http://www.w3.org/2000/svg"></svg>`, expires: "2026-12-18T12:05:00Z" });
+      }
+      if (method === "POST" && url.pathname === "/api/passkeys/revoke") {
+        const { id } = body as { id: string };
+        api.passkeys = api.passkeys.filter((p) => p.id !== id);
+        return json(200, { ok: true });
+      }
+      if (method === "POST" && url.pathname === "/api/passkeys/signout") {
+        const { id } = body as { id: string };
+        api.passkeys = api.passkeys.map((p) => (p.id === id ? { ...p, push: [] } : p));
+        return json(200, { ok: true });
+      }
+      // Sign out: the Internet level's own passkey session.
+      if (method === "POST" && url.pathname === "/api/passkey/signout") return json(200, { ok: true });
+      if (url.pathname.startsWith("/api/push")) {
+        const endpoint = (body as { endpoint?: string } | undefined)?.endpoint ?? "";
+        if (method === "GET" && url.pathname === "/api/push") {
+          const mine = url.searchParams.get("endpoint") ?? "";
+          return json(200, { publicKey: api.push.publicKey, on: mine !== "" && api.push.endpoints.includes(mine) });
+        }
+        if (method === "POST" && url.pathname === "/api/push/subscribe") {
+          api.push = { ...api.push, endpoints: [...api.push.endpoints.filter((e) => e !== endpoint), endpoint] };
+          return json(200, { on: true });
+        }
+        if (method === "POST" && url.pathname === "/api/push/unsubscribe") {
+          api.push = { ...api.push, endpoints: api.push.endpoints.filter((e) => e !== endpoint) };
+          return json(200, { on: false });
+        }
+      }
+      if (method === "POST" && url.pathname === "/api/update") {
+        const u = api.state.update!;
+        api.state = { ...api.state, update: { ...u, upgrade: { state: "running" } } };
+        return json(202, api.state.update);
+      }
+      if (method === "GET" && url.pathname === "/api/version") return json(200, api.state.update);
+      if (method === "GET" && url.pathname === "/api/remote-access") return json(200, api.remoteAccess);
+      if (method === "POST" && url.pathname === "/api/remote-access") return proposeRemote(api, body as RemoteSettings);
+      if (method === "GET" && url.pathname === "/api/workers") return json(200, api.workers);
+      if (method === "POST" && (url.pathname.startsWith("/api/worker") || url.pathname === "/api/machine"))
+        return workerCall(api, url.pathname, body as WorkerReq);
+      if (method === "GET" && url.pathname === "/api/cloud") return json(200, api.cloud);
+      if (method === "POST" && url.pathname === "/api/cloud/sign-in") {
+        api.cloud = { ...api.cloud, signIn: { state: "pending", userCode: "WDJB-MJHT", verificationUri: "https://github.com/login/device" } };
+        return json(200, api.cloud);
+      }
+      if (method === "POST" && url.pathname === "/api/cloud/sign-out") {
+        const level = { Relay: "", "LAN and Relay": "LAN" }[api.remoteAccess.settings.level];
+        if (level !== undefined) {
+          api.remoteAccess = { ...api.remoteAccess, settings: { ...api.remoteAccess.settings, level }, relay: { state: "" }, relayQr: undefined };
+        }
+        api.cloud = { signedIn: false, accountPage: api.cloud.accountPage };
+        return json(200, api.cloud);
+      }
+      if (method === "POST" && url.pathname === "/api/labels") return createLabel(api, body as { repo: string; name: string });
+      return json(404, { error: "404 page not found" });
+    }),
+  );
+  return api;
+}
+
+interface ItemRequest {
+  repo: string;
+  account?: string;
+  worker?: string;
+  kind?: "issues";
+  number?: number;
+  numbers?: number[];
+}
+
+// matches says whether a request names this queue item.
+function matches(req: ItemRequest, it: QueueItem): boolean {
+  const want = req.kind === "issues" ? (req.numbers ?? []) : [req.number];
+  return (req.kind ?? "spec") === it.kind && JSON.stringify(numbers(it)) === JSON.stringify(want);
+}
+
+// start: the item leaves its repo's queue and a working job appears; or the test's refusal, which lists its job.
+function start(api: FakeApi, req: ItemRequest): Response {
+  if (api.startRefusal) {
+    const { status, error, job } = api.startRefusal;
+    if (job) api.state = { ...api.state, jobs: [...api.state.jobs, job] };
+    return json(status, job ? { error, job } : { error });
+  }
+  const repo = api.state.repos.find((r) => r.name === req.repo);
+  const item = repo?.queue.find((it) => matches(req, it));
+  const kind = item?.kind ?? req.kind ?? "spec";
+  const ns = item ? numbers(item) : (req.numbers ?? [req.number ?? 0]);
+  const name = `${req.repo.split("/")[1]}-${kind}-${ns[0]}`;
+  const job = jobOf({
+    id: `job-${ns[0]}`,
+    repo: req.repo,
+    kind,
+    numbers: ns,
+    name,
+    account: req.account ?? repo?.account ?? "",
+    ...(req.worker ? { worker: req.worker } : {}),
+    worktree: `/repos/${name}`,
+    branch: `code-factory/${name}`,
+  });
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) => ({ ...r, queue: r.queue.filter((it) => it !== item) })),
+    jobs: [...api.state.jobs, job],
+  };
+  return json(200, { job });
+}
+
+// skip moves a queued item to the repo's skipped list, as the server's state file keeps it.
+function skip(api: FakeApi, req: ItemRequest): Response {
+  const repo = api.state.repos.find((r) => r.name === req.repo);
+  const item = repo?.queue.find((it) => matches(req, it));
+  if (!repo || !item) return json(200, {});
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) =>
+      r === repo ? { ...r, queue: r.queue.filter((it) => it !== item), skipped: [...r.skipped, item] } : r,
+    ),
+  };
+  return json(200, { skipped: item });
+}
+
+// unskip puts a skipped item back at the end of its repo's queue.
+function unskip(api: FakeApi, req: ItemRequest): Response {
+  const repo = api.state.repos.find((r) => r.name === req.repo);
+  const item = repo?.skipped.find((it) => matches(req, it));
+  if (!repo || !item) return json(200, {});
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) =>
+      r === repo ? { ...r, queue: [...r.queue, item], skipped: r.skipped.filter((it) => it !== item) } : r,
+    ),
+  };
+  return json(200, {});
+}
+
+// stop: the job becomes stopped and its spec goes back in its repo's queue.
+function stop(api: FakeApi, req: { id: string }): Response {
+  if (api.stopRefusal) return refused(api.stopRefusal);
+  const job = api.state.jobs.find((j) => j.id === req.id);
+  if (!job) return json(200, {});
+  const stopped: Job = { ...job, status: "stopped", live: false };
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) =>
+      r.name === job.repo
+        ? { ...r, queue: [...r.queue, ...requeued(job)] }
+        : r,
+    ),
+    jobs: api.state.jobs.map((j) => (j === job ? stopped : j)),
+  };
+  return json(200, { job: stopped });
+}
+
+// dismiss: the job leaves the jobs list.
+function dismiss(api: FakeApi, req: { id: string }): Response {
+  if (api.dismissRefusal) return refused(api.dismissRefusal);
+  const job = api.state.jobs.find((j) => j.id === req.id);
+  api.state = { ...api.state, jobs: api.state.jobs.filter((j) => j !== job) };
+  return json(200, { job });
+}
+
+// clearFinished dismisses every finished job, as the server does.
+function clearFinished(api: FakeApi): Response {
+  const dismissed = api.state.jobs.filter((j) => !j.live).map((j) => j.id);
+  api.state = { ...api.state, jobs: api.state.jobs.filter((j) => j.live) };
+  return json(200, { dismissed });
+}
+
+// requeued is what a stopped job puts back in its repo's queue: its spec, or its issue group.
+function requeued(job: Job): QueueItem[] {
+  if (job.kind === "issues") {
+    return [{ kind: "issues", issues: job.numbers.map((n) => ({ number: n, title: `Issue #${n}` })) }];
+  }
+  return job.numbers.map((n) => ({ kind: "spec" as const, number: n, title: `Spec #${n}` }));
+}
+
+// auto switches a repo's Auto as the server does: turning it on lifts a pause for failed jobs.
+function auto(api: FakeApi, req: { repo: string; on: boolean }): Response {
+  const repo = api.state.repos.find((r) => r.name === req.repo);
+  if (!repo) return json(200, { repo: req.repo, auto: req.on });
+  const pauses = req.on ? repo.pauses.filter((p) => p.kind !== "failed-jobs") : repo.pauses;
+  api.state = { ...api.state, repos: api.state.repos.map((r) => (r === repo ? { ...r, auto: req.on, pauses } : r)) };
+  return json(200, { repo: req.repo, auto: req.on });
+}
+
+// pause turns the global Pause on or off.
+function pause(api: FakeApi, req: { on: boolean }): Response {
+  api.state = { ...api.state, paused: req.on };
+  return json(200, { paused: req.on });
+}
+
+// merge: the job whose pull request waits for the click is merging, and out of Needs you.
+function merge(api: FakeApi, req: { id: string }): Response {
+  if (api.mergeRefusal) return refused(api.mergeRefusal);
+  const job = api.state.jobs.find((j) => j.id === req.id);
+  if (!job) return json(200, {});
+  const merging: Job = {
+    ...job,
+    status: "merging",
+    failed: false,
+    waitsOnYou: false,
+    canMerge: false,
+    error: undefined,
+    waiting: undefined,
+  };
+  api.state = {
+    ...api.state,
+    jobs: api.state.jobs.map((j) => (j === job ? merging : j)),
+    needsYou: api.state.needsYou.filter((n) => n.job !== job.id),
+  };
+  return json(200, { job: merging });
+}
+
+// editRepo changes a repo's config.
+function editRepo(api: FakeApi, req: RepoEdit & { name: string }): Response {
+  if (api.repoRefusal) return refused(api.repoRefusal);
+  const repo = api.state.repos.find((r) => r.name === req.name);
+  if (!repo) return json(200, {});
+  const { name: _name, ...edit } = req;
+  const changed: RepoState = { ...repo, ...edit };
+  api.state = { ...api.state, repos: api.state.repos.map((r) => (r === repo ? changed : r)) };
+  return json(200, { repo: changed });
+}
+
+// byName lists repos as the server's state does: by owner/name with letter case ignored, two names differing only
+// in case by their code units. A repo added, or the repos a reload reads, come back in this order; the repos a test
+// gives installFakeApi are taken as the server answered them.
+function byName(repos: RepoState[]): RepoState[] {
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...repos].sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.name, b.name));
+}
+
+// addRepo adds a repo, its owner/name standing in for the checkout's GitHub remote: acme/<the folder's last part>.
+function addRepo(api: FakeApi, req: RepoAdd): Response {
+  if (api.addRepoRefusal) return refused(api.addRepoRefusal);
+  const name = `acme/${req.folder.split("/").filter(Boolean).pop()}`;
+  const repo = repoOf(name, {
+    folder: req.folder,
+    account: req.account,
+    sessionsAtOnce: req.sessionsAtOnce || 1,
+    issuesPerGroup: req.issuesPerGroup || 5,
+    onlyAssignedToMe: req.onlyAssignedToMe,
+  });
+  api.state = { ...api.state, repos: byName([...api.state.repos, repo]) };
+  return json(200, { repo });
+}
+
+// finishSetup writes the first config, the accounts and the repo in one save: they are added and the config is
+// loaded.
+function finishSetup(api: FakeApi, req: Setup): Response {
+  if (api.setupRefusal) return refused(api.setupRefusal);
+  for (const a of req.accounts ?? []) addAccount(api, a);
+  const r = addRepo(api, req.repo);
+  api.state = { ...api.state, config: { status: "loaded" } };
+  if (req.openAtLogin !== undefined && api.state.openAtLogin && api.openAtLoginError) {
+    return json(200, { openAtLoginError: api.openAtLoginError });
+  }
+  return r;
+}
+
+// reloadConfig reads the config file again: the status (and, once loaded, the repos) become what the file holds
+// (reloadsTo), and it answers with the status.
+function reloadConfig(api: FakeApi): Response {
+  const file = api.reloadsTo ?? { config: api.state.config! };
+  api.state = { ...api.state, config: file.config, repos: file.config.status === "loaded" ? byName(file.repos ?? []) : [] };
+  return json(200, file.config);
+}
+
+// removeRepo takes a repo out of the config: it leaves the state, its jobs stay.
+function removeRepo(api: FakeApi, req: { name: string }): Response {
+  if (api.removeRefusal) return refused(api.removeRefusal);
+  api.state = { ...api.state, repos: api.state.repos.filter((r) => r.name !== req.name) };
+  return json(200, { removed: req.name });
+}
+
+// createLabel creates a repo's missing label: its warning clears.
+function createLabel(api: FakeApi, req: { repo: string; name: string }): Response {
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) => (r.name === req.repo ? { ...r, missingLabels: r.missingLabels.filter((l) => l.name !== req.name) } : r)),
+  };
+  return json(200, { repo: req.repo, created: req.name });
+}
+
+// guide is the getting-started guide's checklist as the server reports it: the default account first, then the
+// named ones; each repo with its checkout's setup and its missing labels.
+function guide(api: FakeApi): Guide {
+  const named = api.state.accounts.filter((a) => a.name !== "");
+  return {
+    accounts: [{ name: "", installed: api.guide.installed[""] ?? false }].concat(
+      named.map((a) => ({ name: a.name, configDir: a.configDir, installed: api.guide.installed[a.name] ?? false })),
+    ),
+    repos: api.state.repos.map((r) => ({
+      name: r.name,
+      folder: r.folder,
+      setUp: api.guide.setUp[r.name] ?? false,
+      missingLabels: r.missingLabels,
+    })),
+  };
+}
+
+// chooseFolder answers as the server's folder picker does, once folderPickOpen (if any) resolves.
+async function chooseFolder(api: FakeApi): Promise<Response> {
+  if (api.folderPickOpen) await api.folderPickOpen;
+  const pick = api.folderPick ?? { status: 500, error: "the folder picker failed: no folderPick in the fake" };
+  if ("status" in pick) return json(pick.status, { error: pick.error });
+  return json(200, pick);
+}
+
+// openTerminal opens a blank terminal as the server does: listed in the state's terminals, apart from the jobs. With
+// an issue it is that issue's triage terminal: the one open already, if any, and its triage row names it.
+function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["kind"]; issue?: number; worker?: string }): Response {
+  if (api.terminalRefusal) return refused(api.terminalRefusal);
+  const terminals = api.state.terminals;
+  const open = req.issue ? terminals.find((t) => t.repo === req.repo && t.issue === req.issue) : undefined;
+  if (open) return json(200, { terminal: open });
+  const id = `t${terminals.length + 100}`;
+  const terminal: BlankTerminal = { id, repo: req.repo, kind: req.kind, name: `${req.repo.split("/")[1]}-${req.kind}-${id}`, created: "2026-12-17T12:00:00Z" };
+  if (req.issue) terminal.issue = req.issue;
+  if (req.worker) terminal.worker = req.worker;
+  api.state = { ...api.state, terminals: [...terminals, terminal] };
+  setTriageTerminal(api, req.repo, req.issue, id);
+  return json(200, { terminal });
+}
+
+// setTriageTerminal names a triage terminal on its issue's row (id undefined: none open), as the server's state does.
+function setTriageTerminal(api: FakeApi, repo: string, issue: number | undefined, id: string | undefined) {
+  if (!issue) return;
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) => (r.name === repo ? { ...r, triage: r.triage.map((is) => (is.number === issue ? { ...is, terminal: id } : is)) } : r)),
+  };
+}
+
+// closeTerminal kills a blank terminal as the server does: it leaves the list.
+function closeTerminal(api: FakeApi, req: { id: string }): Response {
+  const terminals = api.state.terminals;
+  const t = terminals.find((t) => t.id === req.id);
+  if (t) setTriageTerminal(api, t.repo, t.issue, undefined);
+  api.state = { ...api.state, terminals: terminals.filter((t) => t.id !== req.id) };
+  return json(200, { closed: req.id });
+}
+
+// addAccount adds a named account; it shows not yet checked.
+function addAccount(api: FakeApi, req: { name: string; configDir: string }): Response {
+  if (api.addAccountRefusal) return refused(api.addAccountRefusal);
+  const account = accountOf({ name: req.name, configDir: req.configDir, checked: false, loggedIn: false });
+  api.state = { ...api.state, accounts: [...api.state.accounts, account] };
+  return json(200, { account: { name: req.name, configDir: req.configDir } });
+}
+
+// editAccount renames a named account, changes its config folder, sets its usage cap or its CLAUDE.md switches.
+function editAccount(api: FakeApi, req: AccountEdit & { name: string }): Response {
+  if (api.accountRefusal) return refused(api.accountRefusal);
+  const account = api.state.accounts.find((a) => a.name === req.name);
+  if (!account) return json(200, {});
+  const newName = req.newName || req.name;
+  const changed: Account = { ...account, name: newName, configDir: req.configDir || account.configDir, usageCap: req.usageCap ?? account.usageCap,
+    loadHomeClaudeMd: req.loadHomeClaudeMd ?? account.loadHomeClaudeMd, loadHomeClaudeMdOnWorkers: req.loadHomeClaudeMdOnWorkers ?? account.loadHomeClaudeMdOnWorkers };
+  if (req.newName || req.configDir) changed.checked = false;
+  api.state = { ...api.state, accounts: api.state.accounts.map((a) => (a === account ? changed : a)) };
+  return json(200, { account: { name: changed.name, configDir: changed.configDir } });
+}
+
+// removeAccount takes a named account out.
+function removeAccount(api: FakeApi, req: { name: string }): Response {
+  if (api.removeAccountRefusal) return refused(api.removeAccountRefusal);
+  api.state = { ...api.state, accounts: api.state.accounts.filter((a) => a.name !== req.name) };
+  return json(200, {});
+}
+
+// loginFolder is the folder the server keys a login on: ~/.claude is the default account's, "".
+function loginFolder(dir: string): string {
+  const d = dir.trim().replace(/(.)\/+$/, "$1");
+  return d === "~/.claude" ? "" : d;
+}
+
+interface LoginRequest {
+  configDir: string;
+  worker?: string;
+}
+
+// loginKey is what api.logins keys a login on: the folder here, or the worker and the folder there.
+export function loginKey(worker: string, dir: string): string {
+  return worker ? `${worker}:${dir}` : dir;
+}
+
+function blankLogin(dir: string, worker: string): LoginState {
+  return worker ? { worker, configDir: dir, phase: "" } : { configDir: dir, phase: "" };
+}
+
+function loginOf(api: FakeApi, dir: string, worker = ""): LoginState {
+  return api.logins[loginKey(worker, loginFolder(dir))] ?? blankLogin(loginFolder(dir), worker);
+}
+
+// readLogin is GET /api/login: a checking login finishes once loginChecks is off.
+function readLogin(api: FakeApi, dir: string, worker = ""): LoginState {
+  const cur = loginOf(api, dir, worker);
+  if (cur.phase === "checking" && !api.loginChecks) signedIn(api, cur.configDir, worker);
+  return loginOf(api, dir, worker);
+}
+
+// signedIn ends the login for dir signed in: the account with that folder shows signed in, on pro; on a worker, its
+// readiness checked again: the account signed in there, and Ready once nothing else is missing.
+function signedIn(api: FakeApi, dir: string, worker = "") {
+  api.logins = { ...api.logins, [loginKey(worker, dir)]: { ...loginOf(api, dir, worker), phase: "done" } };
+  if (worker) {
+    api.workers = {
+      ...api.workers,
+      workers: api.workers.workers.map((w) => {
+        if (w.alias !== worker || !w.readiness) return w;
+        const shown = dir === "" ? "~/.claude" : dir;
+        const missing = (w.readiness.missing ?? []).filter((m) => !m.includes(`(${shown} on ${worker}`));
+        const accounts = (w.readiness.accounts ?? []).map((a) => (a.dir === shown ? { ...a, signedIn: true, signIn: undefined } : a));
+        return { ...w, readiness: { ...w.readiness, missing, accounts, status: missing.length === 0 ? "ready" : "not-ready" } };
+      }),
+    };
+    return;
+  }
+  api.state = {
+    ...api.state,
+    accounts: api.state.accounts.map((a) =>
+      (a.configDir ?? "") === dir ? { ...a, checked: true, loggedIn: true, plan: "pro", loginEnded: undefined, signIn: undefined } : a,
+    ),
+  };
+  if (dir === "" && api.defaultAccount) api.defaultAccount = { ...api.defaultAccount, loggedIn: true, plan: "pro" };
+}
+
+// folderSignedIn is GET /api/login/check: claude is signed in to the folder already, or a login here signed it in.
+function folderSignedIn(api: FakeApi, dir: string): boolean {
+  const d = loginFolder(dir);
+  return (api.signedInFolders ?? []).some((f) => loginFolder(f) === d) || api.logins[d]?.phase === "done";
+}
+
+function running(l: LoginState): boolean {
+  return l.phase === "starting" || l.phase === "waiting";
+}
+
+function startLogin(api: FakeApi, req: LoginRequest): Response {
+  const dir = loginFolder(req.configDir);
+  const worker = req.worker ?? "";
+  const key = loginKey(worker, dir);
+  const cur = api.logins[key];
+  if (cur && running(cur)) return json(200, { login: cur });
+  api.loginRuns++;
+  const login: LoginState = api.loginRefusal
+    ? { ...blankLogin(dir, worker), phase: "failed", error: api.loginRefusal }
+    : { ...blankLogin(dir, worker), phase: "waiting", url: FAKE_LOGIN_URL };
+  api.logins = { ...api.logins, [key]: login };
+  return json(200, { login });
+}
+
+// loginCode signs the login in, as claude does with a good code: the account with that folder shows signed in.
+function loginCode(api: FakeApi, req: LoginRequest & { code: string }): Response {
+  const dir = loginFolder(req.configDir);
+  const worker = req.worker ?? "";
+  const key = loginKey(worker, dir);
+  const cur = api.logins[key] ?? blankLogin(dir, worker);
+  const login: LoginState =
+    req.code === "bad"
+      ? { ...blankLogin(dir, worker), phase: "failed", url: cur.url, error: "claude auth login failed (exit status 1): Login failed: Invalid code" }
+      : { ...blankLogin(dir, worker), phase: "checking", url: cur.url };
+  api.logins = { ...api.logins, [key]: login };
+  if (login.phase === "checking" && !api.loginChecks) signedIn(api, dir, worker);
+  return json(200, { login: cur });
+}
+
+function cancelLogin(api: FakeApi, req: LoginRequest): Response {
+  const dir = loginFolder(req.configDir);
+  const worker = req.worker ?? "";
+  const key = loginKey(worker, dir);
+  const cur = api.logins[key];
+  if (!cur) return json(200, { login: blankLogin(dir, worker) });
+  const login: LoginState = running(cur) ? { ...cur, phase: "failed", error: "the sign-in was canceled" } : cur;
+  api.logins = { ...api.logins, [key]: login };
+  return json(200, { login });
+}
+
+// A level's [LAN, Internet, Relay]: a change narrows when it turns none of them on.
+const levelRank: Record<string, [number, number, number]> = {
+  "": [0, 0, 0],
+  LAN: [1, 0, 0],
+  Internet: [0, 1, 0],
+  "LAN and Internet": [1, 1, 0],
+  Relay: [0, 0, 1],
+  "LAN and Relay": [1, 0, 1],
+};
+
+// proposeRemote is POST /api/remote-access: a narrowing change applied, any other kept as the pending change (the
+// first hostname also turning on LAN + Internet).
+function proposeRemote(api: FakeApi, req: RemoteSettings): Response {
+  if (api.remoteRefusal) return refused(api.remoteRefusal);
+  const cur = api.remoteAccess.settings;
+  const port = req.port || 443;
+  const to = { ...req, port, listenPort: req.listenPort === port ? 0 : req.listenPort };
+  const firstSetup = cur.hostname === "" && to.hostname !== "";
+  if (firstSetup) to.level = "LAN and Internet";
+  const [cl, ci, cr] = levelRank[cur.level]!;
+  const [nl, ni, nr] = levelRank[to.level]!;
+  const narrows = cur.hostname === to.hostname && cur.port === to.port && (cur.listenPort || cur.port) === (to.listenPort || to.port) && cur.certFile === to.certFile && cur.keyFile === to.keyFile &&
+    cur.trustForwardedFor === to.trustForwardedFor && nl <= cl && ni <= ci && nr <= cr && (!to.allowTerminal || cur.allowTerminal);
+  if (narrows) {
+    api.remoteAccess = { ...api.remoteAccess, settings: to, ownCert: to.certFile !== "" };
+    return json(200, { applied: true });
+  }
+  const pending = { id: `c${api.calls.length}`, from: cur, to, firstSetup };
+  api.remoteAccess = { ...api.remoteAccess, pending };
+  return json(200, { applied: false, pending });
+}
+
+type WorkerReq = { alias?: string; sessionsAtOnce?: number; implementersAtOnce?: number };
+
+// workerCall is a Workers POST: implementers at once 0 or left out is 5 on add, kept on a change. A check is never
+// refused; the others answer workerRefusal when the test gives one.
+function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
+  const w = api.workers;
+  if (api.workerRefusal && path !== "/api/worker/check") return refused(api.workerRefusal);
+  const alias = req.alias ?? "";
+  const check = () => {
+    const r: Readiness = api.readiness[alias] ?? { status: "unreachable", error: `ssh ${alias}: Connection refused`, checked: "2026-12-18T12:00:00Z" };
+    return { ...r, suggestedSessionsAtOnce: Math.max(1, Math.floor((r.cpus ?? 0) / 2)) };
+  };
+  const has = w.workers.some((x) => x.alias === alias);
+  const impl = req.implementersAtOnce;
+  switch (path) {
+    case "/api/machine":
+      api.workers = { ...w, machineSessionsAtOnce: req.sessionsAtOnce ?? w.machineSessionsAtOnce, machineImplementersAtOnce: impl ? impl : impl === 0 ? 5 : w.machineImplementersAtOnce };
+      return json(200, req);
+    case "/api/worker/check": {
+      const r = check();
+      if (has) api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, readiness: r } : x)) };
+      return json(200, r);
+    }
+    case "/api/workers": {
+      const r = check();
+      api.workers = { ...w, workers: [...w.workers, { alias, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl || 5, readiness: r, jobs: [] }] };
+      return json(200, r);
+    }
+    case "/api/worker":
+      api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl === undefined ? x.implementersAtOnce : impl || 5 } : x)) };
+      return json(200, req);
+    case "/api/workers/cloud": {
+      const name = (req as { name?: string }).name ?? "";
+      const added = { alias: name, sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], cloud: true, state: "creating" as const };
+      api.workers = { ...w, workers: [...w.workers, added] };
+      return json(200, added);
+    }
+    case "/api/worker/remove":
+      api.workers = { ...w, workers: w.workers.filter((y) => y.alias !== alias) };
+      return json(200, { removed: alias });
+  }
+  return json(404, { error: "404 page not found" });
+}
+
+// refresh is the refresh icon's pass: each repo's queue as GitHub holds it now (onGitHub), read just now.
+function refresh(api: FakeApi): Response {
+  if (api.refreshRefusal) return refused(api.refreshRefusal);
+  const onGitHub = api.onGitHub ?? {};
+  const queuesReadAt = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+  api.state = {
+    ...api.state,
+    queuesReadAt,
+    repos: api.state.repos.map((r) => ({ ...r, queue: onGitHub[r.name] ?? r.queue })),
+  };
+  return json(200, { queuesReadAt });
+}

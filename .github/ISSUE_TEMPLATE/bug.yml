@@ -1,0 +1,42 @@
+# Labels here are applied for anyone who files the issue, so only needs-triage and the category: a maintainer decides
+# what happens next (packaging/issue_templates_test.mjs checks this).
+name: Bug report
+description: Something in code-factory doesn't work as it should.
+labels: [needs-triage, bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. A security problem doesn't go here: report it privately, as SECURITY.md says.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the console
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "What `code-factory -version` prints."
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS version and Mac (Apple silicon or Intel)
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Anything that helps. Take out tokens and private repo names first.

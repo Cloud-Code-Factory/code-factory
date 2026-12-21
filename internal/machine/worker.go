@@ -1,0 +1,287 @@
+package machine
+
+// A worker's gate and its opening of a window (ADR 0007): the readiness check, then code-factory's binary (built for
+// the worker's OS and CPU) and its plugin copied to ~/.code-factory there, each once per version, and the window
+// opened in code-factory's tmux session there through the copied binary's launcher.
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workerbin"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// gate on a worker: its readiness check, for a job's account and its repo's tools a worker needs, for a blank
+// Claude terminal's account, and for a shell with no account. It notes whether the worker answered.
+func (w worker) gate(ctx context.Context, wh What) (gated, error) {
+	if w.ssh == nil {
+		return gated{}, errNoWorkers
+	}
+	var accts []workers.Account
+	if wh.Kind != Shell {
+		accts = []workers.Account{workers.AccountFor(wh.Account, w.macHome)}
+	}
+	var needs []workers.RepoTools
+	if wh.Kind == Job && len(wh.Repo.WorkerTools) > 0 {
+		needs = append(needs, workers.RepoTools{Repo: wh.Repo.Name, Tools: wh.Repo.WorkerTools})
+	}
+	r := w.ssh.Check(ctx, w.alias, accts, needs...)
+	switch r.Status {
+	case workers.Unreachable:
+		w.reach.Note(w.alias, workers.UnreachableError{Msg: r.Error})
+		return gated{}, refusal{ErrUnreachable, r.Error}
+	case workers.Ready:
+		w.reach.Note(w.alias, nil)
+		if wh.Kind == Job {
+			if lacks := r.Lacks(wh.Repo.WorkerTools); len(lacks) > 0 {
+				return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready for %s: it needs %s (the repo's \"Commands its jobs need on a worker\" setting)",
+					w.alias, wh.Repo.Name, strings.Join(lacks, ", "))}
+			}
+		}
+	default:
+		w.reach.Note(w.alias, nil)
+		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready: it needs %s", w.alias, strings.Join(r.Missing, ", "))}
+	}
+	if !strings.HasPrefix(r.Home, "/") {
+		return gated{}, fmt.Errorf("worker %s has no home folder (HOME is %q)", w.alias, r.Home)
+	}
+	return gated{ready: r, home: r.Home}, nil
+}
+
+// starting on a worker counts the start in Starts.
+func (w worker) starting() func() { return w.starts.add(w.alias) }
+
+// tmuxServer is code-factory's tmux server on the worker, reached over its shared connection.
+func (w worker) tmuxServer() *tmux.Tmux {
+	ssh, alias := w.ssh, w.alias
+	return &tmux.Tmux{Bin: "tmux", Socket: w.socket, Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
+		return ssh.Cmd(ctx, alias, script, tty)
+	}}
+}
+
+// terminalShell is a shell blank terminal's command on a worker: its login shell there, $SHELL run with -l, so it
+// reads the worker's profile as a login over ssh would.
+var terminalShell = []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}
+
+// open on a worker: code-factory copied over, then the launch file written and the window opened through the copied
+// binary's launcher. The window's environment is the worker's own, cleaned by the launcher, with the account's
+// config folder there. A job's session gets hooks that append to its spool there, the account's own status line
+// (ownStatusLine), and the name "<job> @ <alias>"; once its window has opened on a Fly Sprite, the Sprite's
+// keep-awake hold is taken.
+func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
+	acct, job := s.what.Account, s.what.Kind == Job
+	home := s.gated.home
+	cf := path.Join(home, ".code-factory")
+	configDir := workers.AccountFor(acct, w.macHome).Dir
+	settingsFile := ""
+	if job {
+		switch dir := configDir; {
+		case dir == "":
+			settingsFile = path.Join(home, ".claude", "settings.json")
+		case strings.HasPrefix(dir, "~/"):
+			settingsFile = path.Join(home, strings.TrimPrefix(dir, "~/"), "settings.json")
+		default:
+			settingsFile = path.Join(dir, "settings.json")
+		}
+	}
+	bin, plugin, settings, err := w.copyOver(ctx, cf, s.gated.ready, settingsFile)
+	if err != nil {
+		return Opened{}, err
+	}
+	l := sessions.Launch{Dir: o.Dir, OwnEnv: true}
+	switch {
+	case strings.HasPrefix(configDir, "~/"):
+		l.Env = []string{"CLAUDE_CONFIG_DIR=$HOME/" + strings.TrimPrefix(configDir, "~/")}
+	case configDir != "":
+		l.Env = []string{"CLAUDE_CONFIG_DIR=" + configDir}
+	}
+	l.Env = append(l.Env, s.grantEnv...) // a job's or blank terminal's GitHub access on a cloud worker
+	var got Opened
+	id, keepDead, terminal := "term-"+o.Terminal, false, o.Terminal
+	if job {
+		got.PluginDir, got.Spool = plugin, path.Join(cf, "spool", o.JobID+".jsonl")
+		statusLine := quote(bin) + " statusline " + quote(accounts.UsageFile(cf, acct.Name))
+		if own := w.ownStatusLine(ctx, cf, acct, settings); own != "" {
+			statusLine += " " + quote(own)
+		}
+		spec := sessions.Spec{
+			Name: o.Name, ClaudeName: sessions.WorkerClaudeName(o.Name, w.alias), Dir: o.Dir, SessionID: o.SessionID,
+			Claude: "claude", PluginDir: plugin, Prompt: o.Prompt,
+			Settings: sessions.SpoolSettings(quote(bin)+" spool "+quote(got.Spool), statusLine),
+		}
+		// HomeInstructions: the worker's own ~/.claude/CLAUDE.md and rules, read there as the job launches.
+		l.Argv, l.HomeInstructions = spec.Argv(), acct.LoadHomeClaudeMdOnWorkers
+		id, keepDead, terminal = o.SessionID, true, ""
+	} else {
+		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, o.Issue)
+	}
+	b, err := json.Marshal(l)
+	if err != nil {
+		return got, err
+	}
+	file := path.Join(cf, "launch", id+".json")
+	if _, err := w.run(ctx, fmt.Sprintf("umask 077; mkdir -p %s && cat > %s", quote(path.Dir(file)), quote(file)), bytes.NewReader(b)); err != nil {
+		return got, fmt.Errorf("writing the launch file: %w", err)
+	}
+	// tmux runs the window's command with no shell: sh puts the usual places of claude and its tools on its PATH,
+	// whatever the worker's tmux server was started with.
+	argv := []string{"/bin/sh", "-c", fmt.Sprintf(`PATH="%s:$PATH"; export PATH; exec %s launch %s`, w.ssh.SearchPath(), quote(bin), quote(file))}
+	win, err := w.tmuxServer().NewWindow(ctx, sessions.TmuxSession, tmux.WindowName(o.Name), o.Dir, keepDead, terminal, argv)
+	if err != nil {
+		// No launch file is left there: a prompt and its settings don't sit in a file nobody reads.
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endLimit)
+		defer cancel()
+		if _, rerr := w.run(rctx, "rm -f "+quote(file), nil); rerr != nil {
+			slog.Warn("a launch file left on a worker", "worker", w.alias, "file", file, "error", rerr)
+		}
+		if workers.IsUnreachable(err) || errors.Is(err, context.DeadlineExceeded) {
+			w.reach.Note(w.alias, workers.UnreachableError{Msg: err.Error()})
+			return got, fmt.Errorf("worker %s %w: %w", w.alias, ErrUnreachable, err)
+		}
+		return got, err
+	}
+	got.Window = win
+	if job && s.gated.ready.Sprite {
+		// A Fly Sprite holds itself awake while it has jobs. Without the hold the job still runs, and pauses
+		// only while the Mac sleeps past the Sprite's idle timeout, so a failure is logged, not the job's.
+		// It runs beside the start, so a slow fly (minting a token) doesn't hold the job up.
+		ssh, alias, socket := w.ssh, w.alias, w.socket
+		go func() {
+			hctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+			defer cancel()
+			if herr := ssh.HoldAwake(hctx, alias, socket); herr != nil {
+				slog.Warn("a Fly Sprite's keep-awake hold: its jobs pause while the Mac sleeps", "worker", alias, "error", herr)
+			}
+		}()
+	}
+	return got, nil
+}
+
+// copyOver copies code-factory's binary for the worker's OS and CPU, and its plugin, to cf on the worker, each under
+// a folder named for its content, so one already there (this version's) isn't copied again, and returns their paths
+// there. The round trip that looks for them also reads settingsFile there, when one is named ("": none).
+func (w worker) copyOver(ctx context.Context, cf string, r workers.Readiness, settingsFile string) (bin, plugin string, settings []byte, err error) {
+	find := w.bin
+	if find == nil {
+		find = workerbin.Path
+	}
+	local, err := find(r.OS, r.Arch)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("code-factory for worker %s: %w", w.alias, err)
+	}
+	binKey, err := fileHash(local)
+	if err != nil {
+		return "", "", nil, err
+	}
+	pluginKey, err := treeHash(w.plugin)
+	if err != nil {
+		return "", "", nil, fmt.Errorf("the plugin: %w", err)
+	}
+	bin = path.Join(cf, "bin", binKey, "code-factory")
+	plugin = path.Join(cf, "plugin", pluginKey)
+	script := fmt.Sprintf(`[ -x %s ] || echo bin; [ -e %s/.complete ] || echo plugin; `, quote(bin), quote(plugin))
+	if settingsFile != "" {
+		script += fmt.Sprintf(`echo settings; cat %s 2>/dev/null; `, quote(settingsFile))
+	}
+	out, err := w.run(ctx, script+"exit 0", nil)
+	if err != nil {
+		return "", "", nil, err
+	}
+	head, rest, found := strings.Cut(string(out), "settings\n")
+	if found {
+		settings = []byte(rest)
+	}
+	for _, n := range strings.Fields(head) {
+		switch n {
+		case "bin":
+			f, err := os.Open(local)
+			if err != nil {
+				return "", "", nil, err
+			}
+			_, err = w.run(ctx, fmt.Sprintf(`b=%s; mkdir -p "$(dirname "$b")" && cat > "$b.$$" && chmod 755 "$b.$$" && mv -f "$b.$$" "$b"`, quote(bin)), f)
+			f.Close()
+			if err != nil {
+				return "", "", nil, fmt.Errorf("copying code-factory over: %w", err)
+			}
+		case "plugin":
+			pr, pw := io.Pipe()
+			go func() { pw.CloseWithError(writeTar(pw, w.plugin)) }()
+			_, err := w.run(ctx, fmt.Sprintf(`p=%s; t="$p.tmp.$$"; rm -rf "$t"; mkdir -p "$t" && tar -xf - -C "$t" && touch "$t/.complete" && `+
+				`if [ -e "$p" ]; then rm -rf "$t"; else mv "$t" "$p"; fi`, quote(plugin)), pr)
+			pr.Close()
+			if err != nil {
+				return "", "", nil, fmt.Errorf("copying the plugin over: %w", err)
+			}
+		}
+	}
+	return bin, plugin, settings, nil
+}
+
+// fileHash is the first 16 hex digits of the file's SHA-256.
+func fileHash(p string) (string, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// treeHash is fileHash for a folder: every file's path, mode and content.
+func treeHash(dir string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%s\x00%o\x00", filepath.ToSlash(rel), info.Mode().Perm())
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = io.Copy(h, f)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16], nil
+}
+
+// writeTar writes dir's files and folders to w as a tar archive.
+func writeTar(w io.Writer, dir string) error {
+	tw := tar.NewWriter(w)
+	if err := tw.AddFS(os.DirFS(dir)); err != nil {
+		return err
+	}
+	return tw.Close()
+}

@@ -1,0 +1,144 @@
+import type { Account, BlankTerminal, Job, Passkey, RemoteStatus, RepoState, State, Worker, WorkerMachine } from "../api";
+
+// Builders for the API types the console's tests build most. Each fills in what a test doesn't care about and takes
+// the fields it does as overrides, so a test names only what matters to it.
+
+const ENDED = ["failed", "stopped", "merged"];
+
+// job is a job in acme/widgets, working unless status says otherwise. What follows from its id and status does unless
+// overridden: its number is the id's digits (1 without), its name the repo's short name, kind and number, it is live
+// until it failed, stopped or merged, failed when it failed, and it waits on you when it has a waiting.
+export function job(more: Partial<Job> = {}): Job {
+  const id = more.id ?? "j1";
+  const repo = more.repo ?? "acme/widgets";
+  const kind = more.kind ?? "spec";
+  const numbers = more.numbers ?? [Number(id.replace(/\D/g, "")) || 1];
+  const status = more.status ?? "working";
+  return {
+    id,
+    repo,
+    kind,
+    numbers,
+    name: `${repo.split("/")[1]}-${kind}-${numbers[0]}`,
+    account: "",
+    status,
+    failed: status === "failed",
+    live: !ENDED.includes(status),
+    waitsOnYou: more.waiting !== undefined,
+    canMerge: false,
+    started: "2026-12-17T12:00:00Z",
+    ...more,
+  };
+}
+
+// repo is a repo with an empty queue, on the default account, its checkout under /code, with the default labels and
+// settings, Auto off, Merge on Ask, and nothing held, skipped, missing, in triage or placed.
+export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
+  return {
+    name,
+    account: "",
+    folder: `/code/${name.split("/")[1]}`,
+    sessionsAtOnce: 1,
+    issuesPerGroup: 5,
+    onlyAssignedToMe: false,
+    labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+    skipLabels: [],
+    merge: "ask",
+    mayRunOnWorkers: false,
+    workerTools: [],
+    queue: [],
+    held: [],
+    skipped: [],
+    queueReading: false,
+    missingLabels: [],
+    triage: [],
+    auto: false,
+    slotsHeld: 0,
+    pauses: [],
+    machines: [],
+    ...more,
+  };
+}
+
+// state is the server's state with a config loaded and the guide seen, no repos, jobs, terminals, windows, waits or
+// accounts, nothing paused, no update, and remote access off.
+export function state(more: Partial<State> = {}): State {
+  return {
+    config: { status: "loaded" },
+    repos: [],
+    jobs: [],
+    terminals: [],
+    unknownWindows: [],
+    needsYou: [],
+    paused: false,
+    memoryPaused: false,
+    accounts: [],
+    canChooseFolder: false,
+    version: "",
+    update: { current: "", newer: false, updatable: false, command: "", upgrade: { state: "idle" } },
+    remote: remote(),
+    guideSeen: true,
+    ...more,
+  };
+}
+
+// account is a signed-in account with no usage and nothing capping Auto: the default account unless named.
+export function account(more: Partial<Account> = {}): Account {
+  return {
+    name: "",
+    checked: true,
+    loggedIn: true,
+    usage: [],
+    noCap: true,
+    usageCap: 70,
+    loadHomeClaudeMd: false,
+    loadHomeClaudeMdOnWorkers: false,
+    ...more,
+  };
+}
+
+// terminal is a blank shell terminal in acme/widgets, on the Mac.
+export function terminal(more: Partial<BlankTerminal> = {}): BlankTerminal {
+  const id = more.id ?? "t1";
+  const repo = more.repo ?? "acme/widgets";
+  const kind = more.kind ?? "shell";
+  return {
+    id,
+    repo,
+    kind,
+    name: `${repo.split("/")[1]}-${kind}-${id}`,
+    created: "2026-12-17T12:00:00Z",
+    ...more,
+  };
+}
+
+// remote is remote access as this device sees it: off, on this machine's console, with the live terminal.
+export function remote(more: Partial<RemoteStatus> = {}): RemoteStatus {
+  return { level: "", remote: false, terminal: true, internet: false, push: false, ...more };
+}
+
+// worker is a worker as Settings lists it, named gpu-box unless aliased: one session at once, the default
+// implementers, no jobs, and no readiness check finished yet.
+export function worker(more: Partial<Worker> = {}): Worker {
+  return { alias: "gpu-box", sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], ...more };
+}
+
+// workerMachine is a worker's resource use as last sampled, for gpu-box unless named: none read yet.
+export function workerMachine(more: Partial<WorkerMachine> = {}): WorkerMachine {
+  return { worker: "gpu-box", sampled: "2026-12-17T12:00:00Z", ...more };
+}
+
+// passkey is an approved passkey for cf.example.net, the hostname set now, with no device getting push notifications.
+export function passkey(more: Partial<Passkey> = {}): Passkey {
+  return {
+    id: "pk1",
+    name: "Safari on iPhone",
+    address: "203.0.113.7",
+    hostname: "cf.example.net",
+    added: "2026-12-17T12:00:00Z",
+    approved: true,
+    current: true,
+    push: [],
+    ...more,
+  };
+}

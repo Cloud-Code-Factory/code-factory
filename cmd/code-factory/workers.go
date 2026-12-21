@@ -1,0 +1,313 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+const workersUsage = `usage: code-factory workers <command> [-dir <folder>]
+  list                         the workers, each checked now, and the Mac's own caps
+  add <alias> [-sessions N] [-implementers N]
+                               add a worker by its Host in ~/.ssh/config and check it; sessions at once defaults to
+                               half its CPUs, implementers at once to 5
+  test <alias>                 run a worker's readiness check
+  set <alias> [-sessions N] [-implementers N]
+                               change a worker's sessions at once or implementers at once
+  remove <alias>               remove a worker (refused while it has jobs or terminals)
+  machine [-sessions N] [-implementers N]
+                               the Mac's own sessions at once across every repo (0: no cap) or implementers
+                               at once
+
+Implementers at once (1 to 10; 0 is the default, 5) is how many implementer subagents a job on that machine runs
+together.`
+
+// workersCommand is `code-factory workers <command>`: what this machine's console does in Settings' Workers, from the
+// shell (ADR 0007). Its changes go in the config file, which a running code-factory takes in within seconds. It
+// returns the exit code.
+func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, workersUsage)
+		return 2
+	}
+	cmd, rest := args[0], args[1:]
+	takesAlias := cmd == "add" || cmd == "test" || cmd == "set" || cmd == "remove"
+	var alias string
+	if takesAlias && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		alias, rest = rest[0], rest[1:]
+	}
+	fs := flag.NewFlagSet("workers "+cmd, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dir := fs.String("dir", defaultDir, "Code Factory's folder")
+	cfgPath := fs.String("config", "", "config file (default <dir>/config.json)")
+	sessions := fs.Int("sessions", -1, "sessions at once")
+	implementers := fs.Int("implementers", -1, "implementers at once")
+	sshBin := fs.String("ssh", "", "the ssh binary (default ssh on PATH)")
+	sshInclude := fs.String("ssh-config", "", "the ssh config file Code Factory's own ssh config includes, as the app's -ssh-config (default ~/.ssh/config)")
+	workerPath := fs.String("worker-path", "", "what goes in front of a worker's PATH for the check (default where tmux, gh and claude usually are)")
+	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 || (takesAlias && alias == "") {
+		fmt.Fprintln(stderr, workersUsage)
+		return 2
+	}
+	if *cfgPath == "" {
+		*cfgPath = filepath.Join(*dir, "config.json")
+	}
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "code-factory: reading the config: %v\n", err)
+		return 1
+	}
+	ctx := context.Background()
+	// This machine's login for each account, asked once, so the check can tell a worker signed in as another.
+	local := sync.OnceValue(func() []accounts.Status {
+		return (&accounts.Watcher{Cfg: cfg, Dir: *dir, Env: os.Environ()}).Check(ctx)
+	})
+	// Workers are reached with code-factory's own ssh config file, written here as the app writes it at its
+	// start, from the same -ssh-config: whatever an earlier run left in it, the CLI reaches workers as the app does.
+	sshConfig, err := workers.WriteSSHConfig(*dir, *sshInclude, workers.CloudHostsOf(cfg, *dir)...)
+	if err != nil {
+		fmt.Fprintf(stderr, "code-factory: writing its ssh config: %v\n", err)
+		return 1
+	}
+	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
+		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok }},
+		Accounts: func() []workers.Account { return workerAccounts(cfg, local()) },
+		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
+	fail := func(err error) int {
+		fmt.Fprintf(stderr, "code-factory: workers %s: %v\n", cmd, err)
+		return 1
+	}
+	switch cmd {
+	case "list":
+		list := cfg.WorkerList()
+		results := make([]workers.Readiness, len(list))
+		var wg sync.WaitGroup
+		for i, w := range list {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				results[i] = monitor.Check(ctx, w.Alias)
+			}()
+		}
+		wg.Wait()
+		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ALIAS\tSESSIONS AT ONCE\tIMPLEMENTERS AT ONCE\tREADINESS")
+		for i, w := range list {
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\n", w.Alias, w.SessionsAtOnce, w.Implementers(), readinessLine(w.Alias, results[i]))
+		}
+		_ = tw.Flush()
+		machine := "no cap"
+		if n := cfg.MachineSessionsAtOnce(); n > 0 {
+			machine = fmt.Sprint(n)
+		}
+		fmt.Fprintf(stdout, "The Mac's sessions at once: %s\n", machine)
+		fmt.Fprintf(stdout, "The Mac's implementers at once: %d\n", cfg.MachineImplementersAtOnce())
+		return 0
+	case "add":
+		// Implementers at once left out is the default; below that is refused, as set and machine refuse it.
+		if *implementers < -1 {
+			fmt.Fprintln(stderr, workersUsage)
+			return 2
+		}
+		if err := config.CheckWorkerAlias(alias); err != nil {
+			return fail(err)
+		}
+		if _, ok := cfg.Worker(alias); ok {
+			return fail(fmt.Errorf("there is already a worker %s", alias))
+		}
+		r := monitor.Check(ctx, alias)
+		n := *sessions
+		if n < 0 {
+			n = r.SuggestedSessions()
+		}
+		w := config.Worker{Alias: alias, SessionsAtOnce: n, ImplementersAtOnce: max(*implementers, 0)} // -1: left out, the default
+		if err := cfg.AddWorker(w); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "code-factory: added worker %s, %d sessions at once, %d implementers at once. %s\n", alias, n,
+			w.Implementers(), readinessLine(alias, r))
+		printNotes(stdout, r)
+		return 0
+	case "test":
+		r := monitor.Check(ctx, alias)
+		fmt.Fprintf(stdout, "%s: %s\n", alias, readinessLine(alias, r))
+		printNotes(stdout, r)
+		if r.Status != workers.Ready {
+			return 1
+		}
+		return 0
+	case "set":
+		// Each flag left out keeps the worker's value; at least one is given, and sessions at once is at least 1.
+		if *sessions == 0 || *sessions < -1 || *implementers < -1 || *sessions < 0 && *implementers < 0 {
+			fmt.Fprintln(stderr, workersUsage)
+			return 2
+		}
+		w, ok := cfg.Worker(alias)
+		if !ok {
+			return fail(fmt.Errorf("no worker %s in the config", alias))
+		}
+		if *sessions > 0 {
+			w.SessionsAtOnce = *sessions
+		}
+		if *implementers >= 0 {
+			w.ImplementersAtOnce = *implementers
+		}
+		if err := cfg.SetWorker(w); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "code-factory: worker %s runs %d sessions at once, %d implementers at once.\n", alias,
+			w.SessionsAtOnce, w.Implementers())
+		return 0
+	case "remove":
+		if w, ok := cfg.Worker(alias); ok && w.Cloud != nil {
+			// Removing it here would leave it at Code Factory Cloud, billed.
+			return fail(fmt.Errorf("%s is a cloud worker: remove it in the console's Settings › Workers, which deletes it at Code Factory Cloud", alias))
+		}
+		inUse := func(alias string) []string {
+			store, err := state.Open(filepath.Join(*dir, "state.json"))
+			if err != nil {
+				// Its jobs and terminals can't be told: refuse rather than remove a worker that may still run some.
+				return []string{"(unknown: the state file can't be read: " + err.Error() + ")"}
+			}
+			return workers.InUse(store.Jobs(), store.Terminals(), alias)
+		}
+		if err := cfg.RemoveWorker(alias, inUse); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(stdout, "code-factory: removed worker %s.\n", alias)
+		return 0
+	case "machine":
+		// Each flag left out keeps this machine's value; at least one is given.
+		if *sessions < -1 || *implementers < -1 || *sessions < 0 && *implementers < 0 {
+			fmt.Fprintln(stderr, workersUsage)
+			return 2
+		}
+		var impl *int
+		if *implementers >= 0 {
+			impl = implementers
+		}
+		var sess *int
+		changedSessions := *sessions >= 0
+		if changedSessions {
+			sess = sessions
+		}
+		if err := cfg.SetMachine(sess, impl); err != nil {
+			return fail(err)
+		}
+		if impl != nil {
+			fmt.Fprintf(stdout, "code-factory: a job on the Mac runs %d implementers at once.\n", cfg.MachineImplementersAtOnce())
+		}
+		if !changedSessions {
+			return 0
+		}
+		if *sessions == 0 {
+			fmt.Fprintln(stdout, "code-factory: the Mac has no sessions at once of its own.")
+		} else {
+			fmt.Fprintf(stdout, "code-factory: the Mac runs %d sessions at once across every repo.\n", *sessions)
+		}
+		return 0
+	}
+	fmt.Fprintln(stderr, workersUsage)
+	return 2
+}
+
+// readinessLine is a readiness check as the CLI prints it: Ready, Not ready with each missing item, Unreachable
+// with what ssh said, or Asleep. A missing sign-in has the command that signs the account in on the worker
+// alias.
+func readinessLine(alias string, r workers.Readiness) string {
+	switch r.Status {
+	case workers.Ready:
+		return fmt.Sprintf("Ready (%s/%s, %d CPUs)", r.OS, r.Arch, r.CPUs)
+	case workers.NotReady:
+		return "Not ready: missing " + strings.Join(r.MissingWithSignIn(alias), ", ")
+	case workers.Asleep:
+		return "Asleep: a Fly Sprite with no jobs, checked when one starts"
+	}
+	return "Unreachable: " + r.Error
+}
+
+func printNotes(w io.Writer, r workers.Readiness) {
+	for _, n := range r.Notes {
+		fmt.Fprintln(w, "Note: "+n)
+	}
+	for _, n := range r.Warnings {
+		fmt.Fprintln(w, "Warning: "+n)
+	}
+}
+
+// watchWorkers takes in the workers the CLI writes to the config file (every reload), checks a worker that has no
+// check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
+// machine's logins were first read), and checks every worker every recheck, until ctx ends.
+func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, reload, recheck time.Duration) {
+	var mu sync.Mutex
+	checking := map[string]bool{}
+	check := func(alias string) {
+		mu.Lock()
+		if checking[alias] {
+			mu.Unlock()
+			return
+		}
+		checking[alias] = true
+		mu.Unlock()
+		go func() {
+			defer func() { mu.Lock(); delete(checking, alias); mu.Unlock() }()
+			m.Check(ctx, alias)
+		}()
+	}
+	last := time.Time{}
+	for {
+		_, _ = cfg.ReloadWorkers()
+		all := time.Since(last) >= recheck
+		if all {
+			last = time.Now()
+		}
+		for _, w := range cfg.WorkerList() {
+			// An asleep Fly Sprite isn't checked: its shared connection is closed instead, so it can suspend.
+			if m.Rest(ctx, w.Alias) {
+				continue
+			}
+			// An unreachable worker is checked again as soon as its backoff allows (Reach), so it shows Ready again
+			// once it is back.
+			if r, ok := m.Last(w.Alias); all || !ok || m.Stale(w.Alias) || r.Status == workers.Unreachable && m.Reach.Due(w.Alias) {
+				check(w.Alias)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(reload):
+		}
+	}
+}
+
+// home is the user's home folder ("" when it can't be read).
+func home() string {
+	h, _ := os.UserHomeDir()
+	return h
+}
+
+// workerAccounts are the accounts cfg's repos use, as a worker has them (workers.AccountsOf), each with this
+// machine's login for it from statuses, so a worker's check can warn of another login there.
+func workerAccounts(cfg *config.Config, statuses []accounts.Status) []workers.Account {
+	out := workers.AccountsOf(cfg)
+	for i, a := range out {
+		for _, st := range statuses {
+			if st.Name == a.Name && st.LoggedIn {
+				out[i].Local = workers.Identity{Email: st.Email, OrgID: st.OrgID, OrgName: st.OrgName}
+			}
+		}
+	}
+	return out
+}

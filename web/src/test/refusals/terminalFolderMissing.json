@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "error": "acme/widgets's folder /nonexistent/acme/widgets is missing or isn't a folder: no terminal opened"
+}

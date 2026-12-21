@@ -1,0 +1,45 @@
+# code-factory
+
+Code Factory is a Mac app for developers who use Claude Code on GitHub repos. It finds the ready work in your repos
+(issues and specs you've labelled for an agent), runs each piece in a Claude Code session on a branch of its own, and
+shows those sessions in a console in your browser, where you watch them, answer them when they need you, and merge what
+they finish. It runs as a menu bar app, `Code Factory.app`, and as `code-factory` in a terminal.
+
+![The Code Factory console: jobs running, one waiting on you, and the queue of ready work](site/src/assets/shots/console-busy.png)
+
+- **Install:** `brew install --cask cloud-code-factory/tap/code-factory` (more [below](#install)).
+- **Docs:** [codefactory.cloud](https://codefactory.cloud).
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md); report security problems as [SECURITY.md](SECURITY.md) says.
+- **Licence:** [FSL-1.1-ALv2](LICENSE), source available: you can read, run, self-host and change it, but not use it to
+  build a competing commercial product, and each release becomes Apache-2.0 two years after it ships.
+
+## Install
+
+```sh
+brew install --cask cloud-code-factory/tap/code-factory
+```
+
+This puts `Code Factory.app` in `/Applications` and links its binary onto your PATH as `code-factory`. Upgrade with `brew upgrade --cask code-factory`.
+
+### Requirements
+
+- macOS 13 (Ventura) or later, on Apple silicon or Intel.
+- `tmux`, `gh` and `node`. The cask installs them.
+- Claude Code, signed in with a claude.ai account. The cask doesn't install it:
+
+  ```sh
+  curl -fsSL https://claude.ai/install.sh | bash
+  claude    # sign in
+  ```
+
+- GitHub CLI signed in: `gh auth login`.
+
+### First run
+
+Open Code Factory from `/Applications`, and choose **Open console** from its robot in the menu bar (or run `code-factory` in a terminal, which serves the same console). The console starts with the setup wizard: it shows the Claude login it found, then asks for the first repo. After that, a getting-started checklist walks you through starting the first job.
+
+The state, the token and the jobs' files live in `~/.config/code-factory`. `brew uninstall --zap --cask code-factory` removes them too.
+
+## Development
+
+`make test` runs every suite. `make build` writes `bin/code-factory`; `make app` builds `bin/Code Factory.app` for this Mac, and `make install-app` puts it in `/Applications`. Releases are built by `make release` (see the top of the `Makefile`) in the Release workflow on each `v*` tag; see [ADR 0002](docs/adr/0002-ship-as-a-homebrew-cask.md).

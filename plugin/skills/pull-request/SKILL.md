@@ -1,0 +1,128 @@
+---
+name: pull-request
+description: "Take the current branch through its pull request: open it as a draft, review it with /code-review --fix, mark it ready, request the repo's Claude review once where it has one, wait for its checks, and handle the Claude review. Use when /code-factory:pull-request is typed, or when an implement skill hands its finished branch over. It never merges (that is /code-factory:merge)."
+disable-model-invocation: true
+---
+
+# Pull request
+
+The work is committed on the current branch. This skill takes it from there to a pull request that
+is ready for the **merge gate**: every check that ran is green, every review finding is fixed or
+answered, and the **Claude review** has posted where the repo has one. It never merges: that is
+`/code-factory:merge`, which runs steps 5 to 7 again before it merges.
+
+You run in a **job**'s **session**, usually with nobody watching. The dispatcher holds the
+**claim** on the work, so never add or remove labels or claim comments. When something is the
+user's call (below), stop and say what you need in one short message: the job then waits under
+Needs you until they answer.
+
+**The repo's own rules** come from its `CLAUDE.md` and `docs/agents/`: its check commands, its
+branch and commit conventions, and whether it has a Claude review. Read them first. Where they and
+this skill differ on how a pull request goes up, this skill wins (ADR 0001); on what to check and
+how to build, the repo wins.
+
+The scripts are in `${CLAUDE_PLUGIN_ROOT}/scripts`. Run them from the repo's checkout, so `gh` and
+`git` see this repo. Each prints its result as `key: value` lines and says what each exit status
+means in its first lines; read a script's header if a status isn't covered here.
+
+**Node first.** Before any script, run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/needs-node.sh`. It is silent
+when `node` is on this machine at the version the scripts need (`engines.node` in
+`${CLAUDE_PLUGIN_ROOT}/package.json`). When it prints a `NEEDS NODE:` line, stop and say that line
+as your one short message: it is the user's call. Never work around it: no downloading or
+installing node or any toolchain, no requesting the Claude review or waiting on checks by hand
+with `gh` instead of the scripts.
+
+1. **Is there a pull request already?** `gh pr view --json number,url,isDraft,state` on the
+   branch. If an open one exists, keep it and go to step 4 (or step 5 if it is already ready and
+   step 4's review ran on it). Never open a second one. Done when you know its number, or that
+   there is none.
+2. **Bring the base in, check, push.** `git fetch origin && git merge origin/<base>` (the base is
+   the repo's default branch, `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`),
+   resolving any conflict keeping both sides' intent. Run the checks the repo's `CLAUDE.md` names
+   for a pull request (format, lint, typecheck, tests), and fix and commit what they refuse.
+   Commit messages name the issue (`(#<n>)`) and end with the attribution lines the session gives.
+   Check `git status` first: no `.env`, no stray files. Then `git push -u origin HEAD`.
+3. **Open it as a draft.** `gh pr create --draft --base <base> --title "<what it does> (#<issue>)"
+   --body-file <file>`. The body says what changed and why, ends with a `Closes #<n>` line for
+   each issue it closes, then the pull request attribution line the session gives. Add what the
+   repo's own docs ask of a pull request body or labels (trip-eagle's `changelog:*` labels, for
+   example). Done when the command prints the pull request's URL.
+4. **Review, fix, mark ready, request the Claude review.**
+   - Run `/code-review --fix` on the branch. Commit what it applied as its own commit, run step
+     2's checks, and push. When that pass changed the branch, run `/code-review --fix` once more,
+     telling it to look hardest at the fix commit, and commit that too. No third round: what it
+     still reports goes in the report, unfixed.
+   - If the pull request is a draft, `gh pr ready <n>`, as its own command after the push
+     returned.
+   - **Only if the repo has `docs/agents/claude-review.md`**, request the Claude review:
+     `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>` (in the background: it can
+     take a minute). It posts `@claude review` at most once per pull request, and nothing at all
+     when the repo has no such doc. It prints `review:` and `url:`:
+     - `requested`, `already-requested`, `running`, `exists`: the review is on its way or there.
+     - `not-configured`: the repo has no Claude review. Skip step 6.
+     - `failed` (an earlier run ended without a summary) or `not-started` (the comment started no
+       run): say so in the report, with the link. The merge gate goes ahead without it. A re-run
+       spends the token owner's plan, so it is the user's call: **never post `@claude review`
+       yourself**, and never run the script to ask again.
+     - `draft`: `gh pr ready <n>` didn't take; mark it ready and run the script again.
+     - Exit 3: GitHub couldn't be read; run it once more.
+   Done when the pull request is ready and, where the repo has a Claude review, the script printed
+   one of the first four.
+5. **Wait for the checks** with `node ${CLAUDE_PLUGIN_ROOT}/scripts/wait-for-checks.ts <n>` (in
+   the background), never a bare `gh pr checks --watch`, which waits just as happily on checks
+   that will never start. It watches every check GitHub reports on the head commit. Its exit
+   status says what next:
+   - **0**: green (a skipped check doesn't count against it).
+   - **1**: a check failed; its `failed:` lines name each with its link. Read the run
+     (`gh run view <run> --log-failed`), fix on the branch, run step 2's checks, push, wait again.
+     A flaky or unrelated failure gets one rerun (`gh run rerun <run> --failed`).
+   - **2**: it conflicts with the base, so no checks will run. Merge the base in as step 2 says,
+     push, wait again.
+   - **3**: no check started for the head commit. If the repo has no CI that runs on pull
+     requests (no workflow under `.github/workflows` with a `pull_request` trigger), that is
+     green. Otherwise push an empty commit (`git commit --allow-empty -m "Run the checks"`) and
+     wait again.
+   - **4**: still pending after an hour; **5**: GitHub couldn't be read. Run it again once; if it
+     repeats, say so in the report.
+   Count the pushes made to fix each failing check: after the third that leaves the same check
+   failing, stop and report what failed and what each attempt tried.
+6. **Handle the Claude review**, only where step 4 requested one (not `not-configured`). Run
+   `node ${CLAUDE_PLUGIN_ROOT}/scripts/claude-review.ts <n>` (in the background: it waits up to 5
+   minutes for the summary). It prints `verdict: ready | changes-needed | none`, then `url:` and
+   `stale:`, and exits 3 when GitHub couldn't be read (run it once more).
+   - **`verdict: none`**: no summary yet. While `request-claude-review.ts` would still print
+     `running` or `requested`, the review is on its way: run this step again. Otherwise (`failed`,
+     `not-started`) say so in the report, with the link: the review didn't run, and the merge gate
+     goes ahead without it.
+   - **`verdict: changes-needed`**: read the summary at `url:`. Each Correctness item, clear
+     Standards break and Spec gap is fixed on the branch, or, when it's wrong or out of scope,
+     answered in **one** pull request comment (`gh pr comment <n>`) giving the reason for each. An
+     item only the user can decide goes to the user. Smells and scope creep don't make the
+     verdict and needn't be handled. A fix is a push: go back to step 5. Handle each item once:
+     after a fix push the same summary reads as stale and isn't handled again.
+   - **`stale: yes`**: commits came after the head it reviewed. It doesn't block. Say so in the
+     report; a fresh review is the user's call, so never post `@claude review`.
+   - **Its inline comments** are review threads: fix or reply in each, then resolve it. List the
+     open ones:
+     ```bash
+     gh api graphql -F n=<n> -F owner='{owner}' -F repo='{repo}' -f query='query($owner: String!, $repo: String!, $n: Int!) {
+       repository(owner: $owner, name: $repo) { pullRequest(number: $n) { reviewThreads(first: 100) {
+         nodes { id isResolved path line comments(first: 1) { nodes { databaseId author { login } body } } } } } } }' \
+       --jq '.data.repository.pullRequest.reviewThreads.nodes[]
+         | select(.isResolved | not)'
+     ```
+     Reply with `gh api -X POST repos/{owner}/{repo}/pulls/<n>/comments/<databaseId>/replies -f body='…'`
+     (what changed, naming the commit, or why not), then resolve with
+     `gh api graphql -f id=<thread id> -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }'`.
+     The same goes for threads a person opened.
+   Done when every item is fixed or answered and no review thread is open.
+7. **Report** in a few lines: the pull request's URL, the checks, the Claude
+   review's verdict and whether it was stale (or that the repo has none), the items answered
+   rather than fixed, and anything waiting on the user. Don't merge.
+
+## Guardrails
+
+- Never commit to the default branch, never force-push, never merge.
+- Never post `@claude review` by hand: `request-claude-review.ts` asks once, and a re-run is the
+  user's call.
+- Never add or remove the `in-progress` label or claim comments: the dispatcher owns the claim.

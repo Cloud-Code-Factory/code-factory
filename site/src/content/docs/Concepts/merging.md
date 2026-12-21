@@ -1,0 +1,98 @@
+---
+title: Merging
+description: When a job's pull request merges, what it must pass first, and what to do when a merge gets stuck.
+---
+
+Every job ends in a pull request. Code Factory merges it for you, but only once it passes the **merge gate**, and only
+when the repo's **Merge** setting says it may. This page covers both, and what to do when a merge gets stuck.
+
+![The Code Factory console: one job's pull request awaiting merge, one merge stuck in Needs you, and one job merging](../../../assets/shots/console-merging.png)
+
+## From finished work to a pull request
+
+When a job's session finishes its work, Code Factory has the same session open the pull request: as a draft first,
+then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Where the repo has a Claude review, the
+session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/concepts/jobs/)).
+
+## Ask or Auto
+
+Each repo has a **Merge** setting, in its settings (the gear beside its name). The repo's card shows which one is on.
+
+- **Ask: wait for my Merge click** (the default). Once the pull request is open, the job shows as **awaiting merge**
+  in **Needs you**, with a **Merge** button. Nothing merges until you click it.
+- **Auto: merge once the gate passes.** Code Factory starts the merge step by itself as soon as the pull request is
+  open. If a prompt on the session's screen is in the way, the job shows as **PR open** in **Needs you**: answer
+  the prompt, or click **Merge** there.
+
+Either way, the merge step runs in the job's own session (the job shows as **merging**), and the merge gate is the
+same. Ask only adds your click before it.
+
+A job awaiting merge doesn't hold a slot: while it waits for your click, the repo can start another job.
+
+## The merge gate
+
+The merge gate is what a pull request must pass before Code Factory merges it, under Ask or Auto alike:
+
+- **Every check that ran is green.** A repo with no checks on pull requests passes this.
+- **Every review finding is fixed or answered.** Each review comment is fixed, or answered with why not, and
+  resolved. A reviewer who requested changes must have their points handled.
+- **The Claude review, where the repo has one, has posted or can't come.** A review that asks for changes has them
+  fixed, or answered in a comment on the pull request. A review that can't come doesn't hold the merge up (see below).
+
+A conflict with the base branch is merged in on the way. The merge step waits for checks and the Claude review to
+finish, then reads the gate. When something is left to fix, it fixes it on the branch and pushes: that's one round.
+It gets **three rounds**. Then it squash-merges exactly the commit that passed the gate, and deletes the branch.
+
+Code Factory never takes the session's word that it merged: only GitHub's. Once GitHub says the pull request is
+merged, the job shows as **merged**, its claim comes off, its terminal closes, and its worktree is removed when
+nothing in it is unsaved (otherwise it's kept, and the job says so).
+
+## The Claude review
+
+The Claude review is the review a repo's CI runs when a comment on a pull request says `@claude review`. A repo has
+one when its docs describe it (`docs/agents/claude-review.md` in the repo). Code Factory asks for it **once per pull
+request**; it never asks again by itself, since each review spends someone's Claude plan.
+
+A review that later commits made stale doesn't block the merge: the merge step reports that it's stale, and asking
+for a fresh one is up to you (comment `@claude review` on the pull request).
+
+A review that can't come doesn't block it either. The merge step waits while the review is on its way (just asked
+for, or its run queued or running). When the review's run finished without posting a review (a missing secret, an
+expired token, plan limits), or the `@claude review` comment started no run at all (the workflow is off), it merges
+without the review and says so plainly in its report, with a link to the run or the comment. Code Factory still never
+asks for the review a second time.
+
+Only the repo's owner, the members of its organization and its collaborators can start one: the review workflow
+checks who wrote the comment (GitHub's `author_association`), and anyone else's `@claude review` starts nothing and
+spends nothing. Code Factory's request comes from your own GitHub account, so it counts. That's how Code Factory's own
+review workflow (`.github/workflows/claude-review.yml`) works, and a repo that copies it gets the same check.
+
+## Stuck merges
+
+A merge is stuck when the merge step can't get the pull request through the gate on its own:
+
+- the gate still fails after three rounds of fixes;
+- a check never finishes;
+- a finding needs a decision only you can make (a review thread it can't settle, or a reviewer who still requests
+  changes);
+- the pull request was closed, or GitHub refused the merge twice;
+- the merge step stopped without saying it merged or got stuck, its pull request still open. **Needs you** then says
+  so; the job's window shows where it stopped. A merge step that is waiting on the checks or the Claude review in the
+  background hasn't stopped: its window says "· 2 shells still running" (or agents), and the job stays **merging**
+  until it's done.
+
+The job then shows as **merge stuck** in **Needs you**, with the reason in one line. It keeps its session, so you can
+see what was tried. A stuck merge counts as a failed job, and it doesn't hold a slot. Two failed jobs in a row in a
+repo pause its Auto; click **Resume Auto** once you've dealt with them.
+
+To get a stuck merge moving, pick one:
+
+- **Fix it and merge again.** Click **Show window** to bring the job's terminal forward, and tell the session what to
+  do, or fix the problem on GitHub. Then click **Merge**: the merge step runs again, with three fresh rounds.
+- **Merge it yourself** on GitHub. Code Factory sees the merge on its next refresh and finishes the job as if the
+  session had merged it.
+- **Stop the job.** Its terminal closes and its claim comes off; its worktree and branch stay, and so does the pull
+  request.
+
+A job can also show as **stalled**: Code Factory couldn't move it on for a reason that's no prompt on its screen
+(GitHub couldn't be read, say). **Needs you** says why. Typing anything into its session sets it working again.

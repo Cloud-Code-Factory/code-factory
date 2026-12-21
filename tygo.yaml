@@ -1,0 +1,49 @@
+# tygo (make gen; ADR 0011): the console's API types, generated from the Go types the server sends and decodes, each
+# package's from its api.go, into web/src/generated/. web/src/api.ts re-exports them. A field without omitempty is
+# required in TypeScript; one with omitempty, or a pointer, is optional. TestGeneratedTypes (web/types_test.go,
+# package web) fails when the committed files are stale.
+type_mappings:
+  time.Time: string
+  # The other packages' types, as server.ts imports them.
+  config.Account: config.Account
+  config.Labels: config.Labels
+  resources.Machine: resources.Machine
+  resources.Use: resources.Use
+  scheduler.Machine: scheduler.Machine
+  tracker.Held: tracker.Held
+  tracker.Item: tracker.Item
+  tracker.MissingLabel: tracker.MissingLabel
+  update.Upgrade: update.Upgrade
+  workers.Readiness: workers.Readiness
+packages:
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/server
+    output_path: web/src/generated/server.ts
+    include_files: [api.go]
+    frontmatter: |
+      import type * as config from "./config";
+      import type * as resources from "./resources";
+      import type * as scheduler from "./scheduler";
+      import type * as tracker from "./tracker";
+      import type * as update from "./update";
+      import type * as workers from "./workers";
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/config
+    output_path: web/src/generated/config.ts
+    include_files: [api.go]
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/login
+    output_path: web/src/generated/login.ts
+    include_files: [api.go]
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/resources
+    output_path: web/src/generated/resources.ts
+    include_files: [api.go]
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/scheduler
+    output_path: web/src/generated/scheduler.ts
+    include_files: [api.go]
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/tracker
+    output_path: web/src/generated/tracker.ts
+    include_files: [api.go]
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/update
+    output_path: web/src/generated/update.ts
+    include_files: [api.go]
+  - path: github.com/Cloud-Code-Factory/code-factory/internal/workers
+    output_path: web/src/generated/workers.ts
+    include_files: [api.go]

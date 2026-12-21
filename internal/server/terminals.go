@@ -1,0 +1,92 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+)
+
+func terminalView(t state.Terminal) BlankTerminal {
+	return BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
+		Issue: t.Issue, Worker: t.Worker}
+}
+
+// openTerminal opens a blank terminal (a shell in a repo's checkout, a Claude in a worktree of its own): POST /api/terminal {repo, kind: shell|claude}. With issue
+// (kind claude), it is that issue's triage terminal, its first prompt /triage <issue>: Start triage, which answers
+// the one already open for the issue, if any, rather than open a second. 404 for a repo the config hasn't got, 400 for
+// another kind, a shell for triage or a negative issue, 409 when the repo's folder is missing or a Claude's worktree can't be
+// made, or on a worker when it isn't in the config, can't be reached, or (for a Claude) fails its readiness check for
+// the repo's account (nothing opens). With worker, it opens on that worker (jobs.Manager.OpenTerminal).
+func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo  string `json:"repo"`
+		Kind  string `json:"kind"`
+		Issue int    `json:"issue,omitempty"`
+		// Worker opens it on the worker with this alias: the repo panel's Machine picker, as shown; left out, on this
+		// machine.
+		Worker string `json:"worker,omitempty"`
+	}
+	if !decode(w, r, &req) || !s.needJobs(w) {
+		return
+	}
+	t, err := s.Jobs.OpenTerminal(r.Context(), req.Repo, req.Kind, req.Issue, req.Worker)
+	var unknown jobs.UnknownRepo
+	var bad jobs.BadKind
+	var badTriage jobs.BadTriage
+	var refused jobs.Refused
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"terminal": terminalView(t)})
+	case errors.As(err, &unknown):
+		httpError(w, http.StatusNotFound, err.Error())
+	case errors.As(err, &bad), errors.As(err, &badTriage):
+		httpError(w, http.StatusBadRequest, err.Error())
+	case errors.As(err, &refused):
+		httpError(w, http.StatusConflict, refused.Msg)
+	default:
+		httpError(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+// closeTerminal kills a blank terminal's window: POST /api/terminal/close {id}. 404 for one that isn't listed.
+func (s *Server) closeTerminal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if !decode(w, r, &req) || !s.needJobs(w) {
+		return
+	}
+	err := s.Jobs.CloseTerminal(r.Context(), req.ID)
+	var none jobs.NoTerminal
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"closed": req.ID})
+	case errors.As(err, &none):
+		httpError(w, http.StatusNotFound, err.Error())
+	default:
+		httpError(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+// remoteControl answers Open in Claude: the Remote Control link of the Claude window of ?job=<id> or
+// ?terminal=<id> (a blank Claude terminal), {"url": ...}, the session list when its session can't be found; 404 for
+// no such job or terminal, or a shell.
+func (s *Server) remoteControl(w http.ResponseWriter, r *http.Request) {
+	if !s.needJobs(w) {
+		return
+	}
+	var url string
+	var ok bool
+	if id := r.URL.Query().Get("job"); id != "" {
+		url, ok = s.Jobs.JobRemoteControl(r.Context(), id)
+	} else if id := r.URL.Query().Get("terminal"); id != "" {
+		url, ok = s.Jobs.TerminalRemoteControl(r.Context(), id)
+	}
+	if !ok {
+		httpError(w, http.StatusNotFound, "no Claude window for that job or terminal")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"url": url})
+}

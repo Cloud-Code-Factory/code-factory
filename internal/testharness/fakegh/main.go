@@ -1,0 +1,510 @@
+// Command fakegh stands in for GitHub's `gh` in tests. It serves the issues in $FAKE_GH_DIR/issues.json and
+// appends every call it gets, as a JSON array of its arguments, to $FAKE_GH_DIR/calls.jsonl.
+//
+// It answers only the calls code-factory makes; anything else exits 1 naming the call, so a test fails loudly
+// when the server starts using a gh command the fake doesn't know yet. Add commands here as tickets need them.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Issue is one issue as the fake keeps it.
+type Issue struct {
+	Number    int      `json:"number"`
+	Title     string   `json:"title"`
+	State     string   `json:"state"` // OPEN or CLOSED
+	Labels    []string `json:"labels"`
+	Assignees []string `json:"assignees,omitempty"`
+	Body      string   `json:"body,omitempty"`
+	BlockedBy []int    `json:"blockedBy,omitempty"` // native dependencies, served by gh api .../dependencies/blocked_by
+	SubIssues []int    `json:"subIssues,omitempty"` // served by gh api .../sub_issues
+	// RefuseComments makes every gh issue comment on it fail.
+	RefuseComments bool      `json:"refuseComments,omitempty"`
+	Comments       []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
+
+	pr bool // an open pull request, listed among the issues by the REST issues list
+}
+
+// Comment is a comment posted on an issue.
+type Comment struct {
+	ID   int    `json:"id"`
+	Body string `json:"body"`
+}
+
+// World is everything the fake serves, by repo (owner/name): its issues, or the error every call about it fails with.
+// Me is the signed-in login (gh api user).
+type World struct {
+	Issues   map[string][]Issue `json:"issues"`
+	Failures map[string]string  `json:"failures"`
+	Pulls    map[string][]PR    `json:"pulls"`
+	// PRFailures makes every gh pr call about a repo fail, with this message.
+	PRFailures map[string]string `json:"prFailures"`
+	Me         string            `json:"me"`
+	// Labels are each repo's labels; a repo with no entry has every label (and gh label create says it exists).
+	Labels map[string][]string `json:"labels"`
+	// GraphQLErrors makes the GraphQL query about a repo answer with this error in its errors field (and no data),
+	// as GitHub does for a field the token or the GitHub version doesn't offer; gh prints the answer, says the
+	// error on stderr and exits 1, as the real one does.
+	GraphQLErrors map[string]string `json:"graphqlErrors"`
+	// Clones are the folders gh repo clone clones each repo from, by repo name (a worker's checkout, ADR 0007).
+	Clones map[string]string `json:"clones"`
+	// WorkerSignedOut leaves gh on the fake worker signed out: it works there only with a token (signIn).
+	WorkerSignedOut bool `json:"workerSignedOut,omitempty"`
+	// DelayMs makes every call wait this many milliseconds before it answers, as a slow GitHub does.
+	DelayMs int `json:"delayMs"`
+}
+
+// PR is one pull request as the fake keeps it.
+type PR struct {
+	Number int    `json:"number"`
+	Head   string `json:"headRefName"`
+	State  string `json:"state"` // OPEN, MERGED or CLOSED
+	URL    string `json:"url"`
+}
+
+func main() {
+	dir := os.Getenv("FAKE_GH_DIR")
+	if dir == "" {
+		fail("FAKE_GH_DIR isn't set")
+	}
+	args := os.Args[1:]
+	record(dir, args)
+	var w World
+	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
+		if err := json.Unmarshal(b, &w); err != nil {
+			fail("issues.json: " + err.Error())
+		}
+	}
+	time.Sleep(time.Duration(w.DelayMs) * time.Millisecond)
+	me := signIn(dir, w, args)
+	switch {
+	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
+		authStatus(me)
+	case len(args) >= 2 && args[0] == "pr" && args[1] == "create":
+		prCreate(dir, w, args[2:])
+	case len(args) >= 3 && args[0] == "issue" && args[1] == "edit":
+		issueEdit(dir, w, args[2], args[3:])
+	case len(args) >= 3 && args[0] == "issue" && args[1] == "comment":
+		issueComment(dir, w, args[2], args[3:])
+	case len(args) >= 3 && args[0] == "label" && args[1] == "create":
+		labelCreate(dir, w, args[2], args[3:])
+	case len(args) >= 2 && args[0] == "pr" && args[1] == "list":
+		prList(w, args[2:])
+	case len(args) >= 3 && args[0] == "pr" && args[1] == "view":
+		prView(w, args[2], args[3:])
+	case len(args) >= 4 && args[0] == "repo" && args[1] == "clone":
+		repoClone(w, args[2], args[3], args[4:])
+	case len(args) >= 2 && args[0] == "api" && args[1] == "graphql":
+		graphql(w, args[2:])
+	case len(args) >= 2 && args[0] == "api" && slices.Contains(args, "DELETE"):
+		deleteComment(dir, w, args[1:])
+	case len(args) >= 2 && args[0] == "api":
+		api(w, args[1:])
+	default:
+		fail("fake gh doesn't know: gh " + strings.Join(args, " "))
+	}
+}
+
+// repoClone answers gh repo clone REPO DIR [-- git flags]: a git clone of the repo's folder in Clones.
+func repoClone(w World, repo, dir string, rest []string) {
+	src, ok := w.Clones[repo]
+	if !ok {
+		fail("GraphQL: Could not resolve to a Repository with the name '" + repo + "'.")
+	}
+	args := []string{"clone"}
+	if len(rest) > 0 && rest[0] == "--" {
+		args = append(args, rest[1:]...)
+	}
+	cmd := exec.Command("git", append(args, src, dir)...)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fail("git clone: " + err.Error())
+	}
+}
+
+var labelPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/labels/([^/?]+)$`)
+
+// label answers gh api repos/R/labels/NAME: the label, or a 404 as gh prints it when the repo hasn't got it. A repo
+// with no labels of its own in the world has every label.
+func label(w World, m []string) {
+	repo := m[1]
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	name, err := url.PathUnescape(m[2])
+	if err != nil {
+		fail("bad label name " + m[2])
+	}
+	if have, ok := w.Labels[repo]; ok && !slices.Contains(have, name) {
+		fail("gh: Not Found (HTTP 404)")
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"name": name})
+}
+
+// labelCreate adds a label to a repo with labels of its own in the world; one it has already (or any, for a repo with every label)
+// fails as gh does.
+func labelCreate(dir string, w World, name string, args []string) {
+	f := flags(args, "--repo", "--color", "--description")
+	repo := one(f, "--repo")
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	have, ok := w.Labels[repo]
+	if !ok || slices.Contains(have, name) {
+		fail(fmt.Sprintf("label with name \"%s\" already exists; use `--force` to update its color and description", name))
+	}
+	w.Labels[repo] = append(have, name)
+	save(dir, w)
+	fmt.Printf("✓ Label %q created in %s\n", name, repo)
+}
+
+// flags reads --flag value and --flag=value pairs; any flag not in known fails the call.
+func flags(args []string, known ...string) map[string][]string {
+	m := map[string][]string{}
+	for i := 0; i < len(args); i++ {
+		flag, val, hasVal := strings.Cut(args[i], "=")
+		if !hasVal && i+1 < len(args) {
+			val = args[i+1]
+			i++
+		}
+		if !slices.Contains(known, flag) {
+			fail("fake gh doesn't know " + flag)
+		}
+		m[flag] = append(m[flag], val)
+	}
+	return m
+}
+
+// issueEdit adds and removes labels, and keeps the change: the next issue list sees it.
+func issueEdit(dir string, w World, number string, args []string) {
+	f := flags(args, "--repo", "--add-label", "--remove-label")
+	repo := one(f, "--repo")
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	n, _ := strconv.Atoi(number)
+	i := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return is.Number == n })
+	if i < 0 {
+		fail(fmt.Sprintf("GraphQL: Could not resolve to an issue or pull request with the number of %d.", n))
+	}
+	is := &w.Issues[repo][i]
+	for _, v := range f["--add-label"] {
+		for _, l := range strings.Split(v, ",") {
+			if !slices.Contains(is.Labels, l) {
+				is.Labels = append(is.Labels, l)
+			}
+		}
+	}
+	for _, v := range f["--remove-label"] {
+		for _, l := range strings.Split(v, ",") {
+			is.Labels = slices.DeleteFunc(is.Labels, func(x string) bool { return x == l })
+		}
+	}
+	save(dir, w)
+	fmt.Printf("https://github.com/%s/issues/%d\n", repo, n)
+}
+
+// save writes the world back, whole: the next call sees the change.
+func save(dir string, w World) {
+	b, _ := json.Marshal(w)
+	tmp := filepath.Join(dir, "issues.json.fake")
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		fail(err.Error())
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, "issues.json")); err != nil {
+		fail(err.Error())
+	}
+}
+
+// issueComment keeps the comment on the issue, with a new id, and prints its URL as gh does.
+func issueComment(dir string, w World, number string, args []string) {
+	f := flags(args, "--repo", "--body")
+	repo := one(f, "--repo")
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	body := one(f, "--body")
+	if body == "" {
+		fail("gh issue comment without --body")
+	}
+	n, _ := strconv.Atoi(number)
+	i := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return is.Number == n })
+	if i < 0 {
+		fail(fmt.Sprintf("GraphQL: Could not resolve to an issue or pull request with the number of %d.", n))
+	}
+	if w.Issues[repo][i].RefuseComments {
+		fail("GraphQL: You can't comment on this issue right now.")
+	}
+	id := 1000
+	for _, is := range w.Issues[repo] {
+		for _, c := range is.Comments {
+			id = max(id, c.ID+1)
+		}
+	}
+	w.Issues[repo][i].Comments = append(w.Issues[repo][i].Comments, Comment{ID: id, Body: body})
+	save(dir, w)
+	fmt.Printf("https://github.com/%s/issues/%d#issuecomment-%d\n", repo, n, id)
+}
+
+var commentPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/comments/(\d+)$`)
+
+// deleteComment answers `gh api --method DELETE repos/R/issues/comments/ID` (or -X DELETE): the comment goes.
+func deleteComment(dir string, w World, args []string) {
+	var path string
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--method", "-X":
+			i++
+		default:
+			path = args[i]
+		}
+	}
+	m := commentPath.FindStringSubmatch(path)
+	if m == nil {
+		fail("fake gh doesn't know: gh api DELETE " + path)
+	}
+	repo := m[1]
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	id, _ := strconv.Atoi(m[2])
+	for i := range w.Issues[repo] {
+		is := &w.Issues[repo][i]
+		if j := slices.IndexFunc(is.Comments, func(c Comment) bool { return c.ID == id }); j >= 0 {
+			is.Comments = slices.Delete(is.Comments, j, j+1)
+			save(dir, w)
+			return
+		}
+	}
+	fail(`{"message":"Not Found","status":"404"}`)
+}
+
+func one(f map[string][]string, flag string) string {
+	if v := f[flag]; len(v) == 1 {
+		return v[0]
+	}
+	fail("gh: want exactly one " + flag)
+	return ""
+}
+
+func state(is Issue) string {
+	if is.State == "" {
+		return "OPEN"
+	}
+	return is.State
+}
+
+var apiIssuePath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/(\d+)/(dependencies/blocked_by|sub_issues)(?:\?per_page=(\d+))?$`)
+
+// api answers the REST calls code-factory makes: the signed-in user, an issue's native blockers and a spec's
+// sub-issues, each listed as the REST API does (number, title, state in lower case). Lists come a page at a time
+// (30, or ?per_page= up to 100): without --paginate only the first page, with it every page, each as its own JSON
+// array one after the other, as gh prints them.
+func api(w World, args []string) {
+	var path string
+	paginate := false
+	for _, a := range args {
+		switch {
+		case a == "--paginate":
+			paginate = true
+		case strings.HasPrefix(a, "-") || path != "":
+			fail("fake gh api doesn't know " + a)
+		default:
+			path = a
+		}
+	}
+	if path == "user" {
+		if w.Me == "" {
+			fail("gh: not signed in")
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"login": w.Me})
+		return
+	}
+	if m := labelPath.FindStringSubmatch(path); m != nil {
+		label(w, m)
+		return
+	}
+	if m := issuesPath.FindStringSubmatch(path); m != nil {
+		issuesREST(w, m, paginate)
+		return
+	}
+	m := apiIssuePath.FindStringSubmatch(path)
+	if m == nil {
+		fail("fake gh doesn't know: gh api " + path)
+	}
+	repo := m[1]
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	n, _ := strconv.Atoi(m[2])
+	i := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return is.Number == n })
+	if i < 0 {
+		fail(`{"message":"Not Found","status":"404"}`)
+	}
+	refs := w.Issues[repo][i].BlockedBy
+	if m[3] == "sub_issues" {
+		refs = w.Issues[repo][i].SubIssues
+	}
+	perPage := 30
+	if m[4] != "" {
+		perPage, _ = strconv.Atoi(m[4])
+		perPage = min(max(perPage, 1), 100)
+	}
+	out := []map[string]any{}
+	for _, r := range refs {
+		st, title := "open", ""
+		if j := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return is.Number == r }); j >= 0 {
+			st, title = strings.ToLower(state(w.Issues[repo][j])), w.Issues[repo][j].Title
+		}
+		out = append(out, map[string]any{"number": r, "title": title, "state": st})
+	}
+	pages(out, perPage, paginate)
+}
+
+// pages prints a REST list a page at a time: without paginate only the first page, with it every page, each as its
+// own JSON array one after the other, as gh prints them.
+func pages(out []map[string]any, perPage int, paginate bool) {
+	enc := json.NewEncoder(os.Stdout)
+	for page := 0; ; page += perPage {
+		_ = enc.Encode(out[page:min(page+perPage, len(out))])
+		if !paginate || page+perPage >= len(out) {
+			return
+		}
+	}
+}
+
+var issuesPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues\?state=open&per_page=(\d+)$`)
+
+// issuesREST answers gh api repos/R/issues?state=open&per_page=N: the repo's open issues, newest first, as the REST
+// API lists them (labels and assignees as objects), with its open pull requests among them, each marked with a
+// pull_request field, as GitHub does. per_page is at most 100.
+func issuesREST(w World, m []string, paginate bool) {
+	repo := m[1]
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	perPage, _ := strconv.Atoi(m[2])
+	perPage = min(max(perPage, 1), 100)
+	out := []map[string]any{}
+	issues := slices.Clone(w.Issues[repo])
+	for _, pr := range w.Pulls[repo] {
+		if pr.State == "OPEN" && !slices.ContainsFunc(issues, func(is Issue) bool { return is.Number == pr.Number }) {
+			issues = append(issues, Issue{Number: pr.Number, Title: "PR " + pr.Head, State: "OPEN", pr: true})
+		}
+	}
+	sort.Slice(issues, func(a, b int) bool { return issues[a].Number > issues[b].Number })
+	for _, is := range issues {
+		if state(is) != "OPEN" {
+			continue
+		}
+		labels := []map[string]string{}
+		for _, l := range is.Labels {
+			labels = append(labels, map[string]string{"name": l})
+		}
+		assignees := []map[string]string{}
+		for _, a := range is.Assignees {
+			assignees = append(assignees, map[string]string{"login": a})
+		}
+		var body any
+		if is.Body != "" {
+			body = is.Body
+		}
+		item := map[string]any{"number": is.Number, "title": is.Title, "state": "open", "labels": labels,
+			"assignees": assignees, "body": body, "comments": len(is.Comments)}
+		if is.pr {
+			item["pull_request"] = map[string]string{"url": fmt.Sprintf("https://api.github.com/repos/%s/pulls/%d", repo, is.Number)}
+		}
+		out = append(out, item)
+	}
+	pages(out, perPage, paginate)
+}
+
+// graphql answers the one GraphQL query code-factory makes: a repo's open issues, each with its sub-issue summary
+// (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
+func graphql(w World, args []string) {
+	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F")
+	vars := map[string]string{}
+	for _, kv := range f["-F"] {
+		k, v, _ := strings.Cut(kv, "=")
+		vars[k] = v
+	}
+	query := ""
+	for _, kv := range f["-f"] {
+		if k, v, _ := strings.Cut(kv, "="); k == "query" {
+			query = v
+		}
+	}
+	if !strings.Contains(query, "subIssuesSummary") || !strings.Contains(query, "parent") {
+		fail("fake gh doesn't know the GraphQL query " + query)
+	}
+	repo := vars["owner"] + "/" + vars["name"]
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	if msg, ok := w.GraphQLErrors[repo]; ok {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": nil},
+			"errors": []map[string]any{{"type": "UNDEFINED", "message": msg}}})
+		fail("gh: " + msg)
+	}
+	issues := w.Issues[repo]
+	find := func(n int) int { return slices.IndexFunc(issues, func(is Issue) bool { return is.Number == n }) }
+	nodes := []map[string]any{}
+	for _, is := range issues {
+		if state(is) != "OPEN" {
+			continue
+		}
+		completed := 0
+		for _, n := range is.SubIssues {
+			if j := find(n); j >= 0 && state(issues[j]) == "CLOSED" {
+				completed++
+			}
+		}
+		var parent any
+		for _, p := range issues {
+			if slices.Contains(p.SubIssues, is.Number) {
+				parent = map[string]any{"number": p.Number, "repository": map[string]string{"nameWithOwner": repo}}
+			}
+		}
+		nodes = append(nodes, map[string]any{"number": is.Number,
+			"subIssuesSummary": map[string]int{"total": len(is.SubIssues), "completed": completed}, "parent": parent})
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+		"issues": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}}}}})
+}
+
+// authStatus is `gh auth status`, which a worker's readiness check asks: signed in to github.com as Me, or not signed
+// in (exit 1) when Me is unset, as gh api user is.
+func authStatus(me string) {
+	if me == "" {
+		fail("You are not logged into any GitHub hosts. To log in, run: gh auth login")
+	}
+	fmt.Printf("github.com\n  ✓ Logged in to github.com account %s (keyring)\n  - Active account: true\n"+
+		"  - Git operations protocol: https\n  - Token: gho_************************************\n", me)
+}
+
+func record(dir string, args []string) {
+	b, _ := json.Marshal(args)
+	f, err := os.OpenFile(filepath.Join(dir, "calls.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		fail(err.Error())
+	}
+	defer f.Close()
+	_, _ = f.Write(append(b, '\n'))
+}
+
+func fail(msg string) {
+	fmt.Fprintln(os.Stderr, msg)
+	os.Exit(1)
+}

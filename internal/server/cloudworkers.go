@@ -1,0 +1,259 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// Cloud workers (ADR 0013): Add cloud worker in Settings › Workers asks Code Factory Cloud for a worker, sending
+// the public half of code-factory's cloud-worker key, saves it as a cloud worker with its control plane ID, writes its
+// Host entry in code-factory's own ssh config, then runs the usual readiness check: its card shows Creating, then
+// Checking, then its readiness. Remove deletes it at Code Factory Cloud, then its alias. Both are the Mac's only.
+
+// cloudWorkerPoll is how often a cloud worker being made is asked after; cloudWorkerWait is how long it may take.
+const (
+	cloudWorkerPoll = time.Second
+	cloudWorkerWait = 15 * time.Minute
+)
+
+// cloudWorkerState is a cloud worker's card while it is made and checked: creating, checking, or failed with Error.
+type cloudWorkerState struct {
+	State string
+	Error string
+}
+
+func (s *Server) cloudWorkerState(alias string) (cloudWorkerState, bool) {
+	s.cloudMu.Lock()
+	defer s.cloudMu.Unlock()
+	st, ok := s.cloudWorkers[alias]
+	return st, ok
+}
+
+func (s *Server) setCloudWorker(alias string, st cloudWorkerState) {
+	s.cloudMu.Lock()
+	defer s.cloudMu.Unlock()
+	if s.cloudWorkers == nil {
+		s.cloudWorkers = map[string]cloudWorkerState{}
+	}
+	s.cloudWorkers[alias] = st
+}
+
+func (s *Server) forgetCloudWorker(alias string) {
+	s.cloudMu.Lock()
+	defer s.cloudMu.Unlock()
+	delete(s.cloudWorkers, alias)
+}
+
+// cloudWorkersAllowed is what the account allows for cloud workers, read from Code Factory Cloud while this Mac is
+// signed in; nil when it isn't, or has no Code Factory Cloud here.
+func (s *Server) cloudWorkersAllowed(ctx context.Context) *CloudWorkers {
+	c := s.cloudClient()
+	if c == nil || !c.SignedIn() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	a, err := s.cloudAccount(ctx)
+	switch {
+	case cloud.Is(err, cloud.CodeSignedOut):
+		return nil
+	case err != nil:
+		return &CloudWorkers{Error: err.Error()}
+	}
+	return &CloudWorkers{Included: a.Workers, Limit: a.WorkerLimit}
+}
+
+func (s *Server) writeSSHConfig() error {
+	if s.WriteSSHConfig == nil {
+		return errors.New("no ssh config of Code Factory's own here")
+	}
+	return s.WriteSSHConfig()
+}
+
+// cloudRefusal answers err from Code Factory Cloud: its refusals (signed out, workers not included, the worker limit
+// or the spend cap reached) a Conflict with its sentence, anything else a Bad Gateway.
+func cloudRefusal(w http.ResponseWriter, err error) {
+	var ce *cloud.Error
+	switch {
+	case errors.As(err, &ce) && (ce.Code == cloud.CodeSignedOut || ce.Code == cloud.CodeWorkersNotIncluded ||
+		ce.Code == cloud.CodeWorkerLimit || ce.Code == cloud.CodeSpendCap):
+		httpError(w, http.StatusConflict, ce.Message)
+	case errors.As(err, new(config.Conflict)), errors.As(err, new(config.NotFound)), errors.As(err, new(config.Invalid)):
+		configError(w, err)
+	default:
+		httpError(w, http.StatusBadGateway, err.Error())
+	}
+}
+
+type cloudWorkerRequest struct {
+	Name string `json:"name"`
+	// SessionsAtOnce is its sessions at once; 0: suggested from its CPUs once checked.
+	SessionsAtOnce int `json:"sessionsAtOnce,omitempty"`
+}
+
+// addCloudWorker is Add cloud worker: made at Code Factory Cloud, saved, its alias written, then checked in the
+// background while its card shows Creating and Checking.
+func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud.Client) {
+	var req cloudWorkerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := config.CheckCloudWorkerName(req.Name); err != nil {
+		configError(w, err)
+		return
+	}
+	if req.SessionsAtOnce < 0 {
+		configError(w, config.Invalid{Msg: "sessions at once can't be negative"})
+		return
+	}
+	if _, ok := s.cfg.Worker(req.Name); ok {
+		configError(w, config.Conflict{Msg: "there is already a worker " + req.Name})
+		return
+	}
+	if s.WriteSSHConfig == nil {
+		httpError(w, http.StatusNotFound, "no cloud workers here")
+		return
+	}
+	pub, err := workers.CloudKey(s.CloudDir)
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, "making the cloud-worker key: "+err.Error())
+		return
+	}
+	// Not the request's context: once Code Factory Cloud has made the worker, the answer is saved here (or the worker
+	// deleted there) even if the request goes meanwhile, so no worker is left that the operator pays for and the Mac
+	// doesn't know.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	cw, err := c.CreateWorker(ctx, req.Name, pub)
+	logAction("add cloud worker", err, "worker", req.Name)
+	if err != nil {
+		cloudRefusal(w, err)
+		return
+	}
+	sessions := max(req.SessionsAtOnce, 1)
+	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions,
+		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port}}
+	if err := s.cfg.AddWorker(wk); err != nil {
+		// Not kept here, so not kept there either: the operator would pay for a worker the Mac doesn't know.
+		if derr := c.DeleteWorker(context.WithoutCancel(ctx), cw.ID); derr != nil {
+			slog.Error("deleting a cloud worker the config refused", "worker", req.Name, "error", derr.Error())
+		}
+		configError(w, err)
+		return
+	}
+	st := cloudWorkerState{State: "checking"}
+	if cw.State != cloud.WorkerReady {
+		st.State = "creating"
+	}
+	s.setCloudWorker(req.Name, st)
+	if err := s.writeSSHConfig(); err != nil {
+		s.setCloudWorker(req.Name, cloudWorkerState{State: "failed", Error: "writing its alias in Code Factory's ssh config: " + err.Error()})
+	} else {
+		go s.finishCloudWorker(c, req.Name, cw, req.SessionsAtOnce == 0)
+	}
+	v := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: []string{},
+		Cloud: true}
+	v.State, v.Error = s.cloudState(req.Name)
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) cloudState(alias string) (string, string) {
+	st, _ := s.cloudWorkerState(alias)
+	return st.State, st.Error
+}
+
+// finishCloudWorker waits for Code Factory Cloud to have the worker ready, then runs its readiness check: with
+// suggest, its sessions at once then follow its CPUs. A worker removed meanwhile is left alone, as is another added
+// since under the same alias: only the worker with this ID is this wait's.
+func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worker, suggest bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), cloudWorkerWait)
+	defer cancel()
+	mine := func() bool {
+		wk, ok := s.cfg.Worker(alias)
+		_, tracked := s.cloudWorkerState(alias)
+		return ok && tracked && wk.Cloud != nil && wk.Cloud.ID == cw.ID
+	}
+	set := func(st cloudWorkerState) {
+		if mine() {
+			s.setCloudWorker(alias, st)
+		}
+	}
+	for cw.State != cloud.WorkerReady {
+		if cw.State == cloud.WorkerFailed {
+			set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't make it: remove it and add it again."})
+			return
+		}
+		select {
+		case <-ctx.Done():
+			set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud didn't have it ready in time: remove it and add it again."})
+			return
+		case <-time.After(cloudWorkerPoll):
+		}
+		if !mine() {
+			return // removed
+		}
+		next, err := c.Worker(ctx, cw.ID)
+		if err != nil {
+			if cloud.Is(err, cloud.CodeNotFound) {
+				set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud no longer has it: remove it."})
+				return
+			}
+			continue // a blip: ask again
+		}
+		cw = next
+	}
+	if !mine() {
+		return
+	}
+	if wk, ok := s.cfg.Worker(alias); ok && wk.Cloud != nil &&
+		(wk.Cloud.Host != cw.Host || wk.Cloud.User != cw.User || wk.Cloud.Port != cw.Port) {
+		wk.Cloud = &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port}
+		if err := s.cfg.SetWorker(wk); err == nil {
+			_ = s.writeSSHConfig()
+		}
+	}
+	set(cloudWorkerState{State: "checking"})
+	rd := s.checkWorker(ctx, alias)
+	if !mine() {
+		return
+	}
+	if wk, ok := s.cfg.Worker(alias); ok && suggest && rd.SuggestedSessionsAtOnce > 0 {
+		wk.SessionsAtOnce = rd.SuggestedSessionsAtOnce
+		_ = s.cfg.SetWorker(wk)
+	}
+	s.forgetCloudWorker(alias)
+	s.kick()
+}
+
+// removeCloudWorker takes wk out of the config, refused as any worker is while it has jobs or terminals, then deletes
+// it at Code Factory Cloud. The config goes first, in the same step as that refusal, so no job can start on it while
+// it is deleted there; a delete that fails puts it back.
+func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error {
+	c := s.cloudClient()
+	if c == nil {
+		return errors.New("no Code Factory Cloud here to delete it at")
+	}
+	if err := s.cfg.RemoveWorker(wk.Alias, s.inUse); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	if err := c.DeleteWorker(ctx, wk.Cloud.ID); err != nil {
+		if aerr := s.cfg.AddWorker(wk); aerr != nil {
+			slog.Error("putting back a cloud worker Code Factory Cloud didn't delete", "worker", wk.Alias, "error", aerr.Error())
+		} else if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "failed" {
+			// Its wait (finishCloudWorker) may have found it gone meanwhile and ended: its card says so rather than
+			// staying Creating or Checking. A wait still going sets it again.
+			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't delete it: remove it again."})
+		}
+		return err
+	}
+	return nil
+}

@@ -1,0 +1,20 @@
+package scheduler
+
+// The types of this package the console's API sends and decodes, as JSON: web/src/generated/scheduler.ts is generated from
+// this file (make gen; ADR 0011).
+
+// Machine is a machine a repo's job could start on: this machine (Worker "") or a worker, its own slots, and why it
+// can't take the job now ("" when it can).
+type Machine struct {
+	Worker string `json:"worker"` // "" is this machine
+	// SessionsAtOnce is its own sessions at once across every repo; 0 is no cap (this machine only).
+	SessionsAtOnce int    `json:"sessionsAtOnce"`
+	SlotsHeld      int    `json:"slotsHeld"` // its slots held now, by every repo's jobs
+	Why            string `json:"why,omitempty"`
+	// Unreachable is a worker its last readiness check couldn't reach: it keeps a blank terminal off it, as a
+	// repo that may not run on workers does (jobs.OpenTerminal). A worker Why keeps from jobs for any other reason can
+	// still open one.
+	Unreachable bool `json:"unreachable,omitempty"`
+	// Pick is the machine Auto would start the repo's next job on: Start by hand's default.
+	Pick bool `json:"pick,omitempty"`
+}

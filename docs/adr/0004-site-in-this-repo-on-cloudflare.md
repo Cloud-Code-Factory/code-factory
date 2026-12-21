@@ -1,0 +1,14 @@
+# The public site lives in site/ of this repo and deploys to Cloudflare
+
+code-factory needs a public site at `codefactory.cloud` that says what Code Factory is and how to install it. It's a small docs site, built with Astro and Starlight, and it lives in `site/` in this repo. The repo is private, but only the built site is public. A GitHub Action deploys it to Cloudflare on pushes to `main` that touch `site/`. The bare domain serves it, and `www` redirects there.
+
+The site's pages describe behavior defined here: install steps, requirements, remote access, the queue, jobs, merging and accounts. Keeping them in the same repo lets one PR change the behavior and its page together. CLAUDE.md asks for that, and the Claude review checks it. A Go binary next to a TypeScript site is no reason to split: `web/` is already TypeScript, and this isn't a pnpm or turbo monorepo; `site/` is just one more folder with its own `package.json`.
+
+Screenshots of the console come from `make site-shots`: Playwright opens the built `web/` page with `/api` and the terminal WebSocket answered from fixtures in `site/`, so the screenshots don't vary from run to run and nothing private appears in them. The PNGs are committed. CI doesn't regenerate them. The latest version is read in the browser from the public `homebrew-tap` releases, so the site doesn't need redeploying for each release.
+
+## Considered options
+
+- **A separate public repo:** anyone could read it and send fixes, but the docs would drift from the code, and it's a second repo to look after.
+- **In `homebrew-tap`:** it's already public, but it would mix the site with the cask that brew reads.
+- **GitHub Pages:** needs a paid plan on a private repo, and it ties the site to the repo's visibility.
+- **The version read when the site builds:** stale after every release unless the release workflow also deploys the site, and then a site problem could fail a release.

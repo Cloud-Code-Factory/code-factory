@@ -1,0 +1,62 @@
+---
+title: Code Factory
+description: Code Factory finds the ready work in your GitHub repos, runs each piece in a Claude Code session, and shows those sessions in a console on your Mac.
+hero:
+  tagline: Ready work in your GitHub repos, done in Claude Code sessions you can watch.
+---
+
+import { Card, CardGrid } from "@astrojs/starlight/components";
+import LatestVersion from "../../components/LatestVersion.astro";
+
+Code Factory is a Mac app that finds the ready work in your GitHub repos: specs and issues. It starts a
+Claude Code session for each piece, on a branch of its own, and shows those sessions in a console in your
+browser. Each job ends in a pull request.
+
+![The Code Factory console: repos with their queues, two jobs working, and one that needs you](../../assets/shots/console-busy.png)
+
+## What it does
+
+<CardGrid>
+  <Card title="The queue" icon="list-format">
+    Each repo you add has a queue: the specs and issue groups in its GitHub issues that are ready to start. Code
+    Factory reads it from GitHub every few minutes. [The queue](/concepts/queue/)
+  </Card>
+  <Card title="Jobs and sessions" icon="laptop">
+    Each job runs in a Claude Code session of its own, in its own worktree and branch. You watch it, and type into
+    it, in a window on the console's desktop. [Jobs and sessions](/concepts/jobs/)
+  </Card>
+  <Card title="Merging" icon="approve-check">
+    Every job ends in a pull request, merged only once it passes the merge gate: green checks, review findings handled.
+    Ask waits for your Merge click; Auto merges once the gate passes. [Merging](/concepts/merging/)
+  </Card>
+  <Card title="Accounts and usage" icon="seti:clock">
+    Spread repos over several Claude accounts. Auto pauses a repo when its account reaches the usage cap, and each repo's
+    card estimates when its work will be done. [Accounts and usage](/concepts/accounts-and-usage/)
+  </Card>
+  <Card title="Remote access" icon="phone">
+    Open the console from a tablet, a phone or another computer, on your own network or over the internet. It's off
+    until you turn it on. [Remote access](/remote-access/)
+  </Card>
+  <Card title="Workers" icon="random">
+    Run jobs' sessions on another Mac or Linux machine, reached over SSH by an alias from your `~/.ssh/config`. Nothing
+    is installed there. [Workers](/workers/)
+  </Card>
+  <Card title="Claude terminals" icon="seti:shell">
+    Open a shell or a Claude session in a repo by hand. A Claude terminal gets a worktree and branch of its own, and
+    shows up in Remote Control. [Blank terminals](/concepts/jobs/#blank-terminals)
+  </Card>
+  <Card title="Update checks" icon="rocket">
+    Code Factory checks for a new release when it starts and once a day after. The console shows a banner, and an
+    Update button where brew installed it. [Updating](/updating/)
+  </Card>
+</CardGrid>
+
+## Install
+
+```sh
+brew install --cask cloud-code-factory/tap/code-factory
+```
+
+<LatestVersion />
+
+See [Install](/install/) for what you need first and how to get from here to a running console.

@@ -1,0 +1,178 @@
+import { vi } from "vitest";
+
+// Stand-ins for xterm.js (it needs a canvas jsdom hasn't got) and the terminal's WebSocket. The test setup
+// (test/setup.ts) puts them in place of @xterm/xterm, @xterm/addon-fit and ./socket for every test file, so no test
+// mocks them itself: a test reads what the page did through terms, sockets and fit, and calls resetTerminals before
+// each test.
+
+export const terms: FakeTerm[] = [];
+
+// sockets is every terminal socket the page opened, in order: a job's (job), a tmux window's code-factory doesn't own
+// (window, on worker or none for the Mac's) or a blank terminal's (terminal), with the size it asked for and the URL the real one would open.
+export const sockets: {
+  job: string;
+  window?: string;
+  worker?: string;
+  terminal?: string;
+  cols: number;
+  rows: number;
+  url: string;
+  socket: FakeSocket;
+}[] = [];
+
+// fit is the fit addon's state: propose, when set, is the size a terminal's box holds (the real one measures it; jsdom
+// lays nothing out, so by default it proposes nothing), and fits counts how many times it was asked.
+export const fit: {
+  propose: ((t: FakeTerm) => { cols: number; rows: number } | undefined) | null;
+  fits: number;
+} = { propose: null, fits: 0 };
+
+type Size = { cols: number; rows: number };
+
+export class FakeTerm {
+  cols = 100;
+  rows = 30;
+  options: { fontSize?: number; [k: string]: unknown };
+  focused = 0; // how many times it was given the keyboard
+  disposed = false;
+  helper?: HTMLTextAreaElement;
+  written: string[] = []; // what was written to the screen, decoded
+  onDataFn?: (d: string) => void; // xterm's typed-input handler: a test types by calling it
+  onResizeFns: ((s: Size) => void)[] = [];
+  // the modes the app has asked for, as xterm reports them (a test sets them as the app would)
+  modes = { applicationCursorKeysMode: false, bracketedPasteMode: false };
+  // the OSC handlers addons registered (the clipboard addon's 52): a test sends an app's OSC sequence with osc
+  oscHandlers = new Map<number, (data: string) => boolean | Promise<boolean>>();
+  parser = {
+    registerOscHandler: (id: number, fn: (data: string) => boolean | Promise<boolean>) => {
+      this.oscHandlers.set(id, fn);
+      return { dispose: () => this.oscHandlers.delete(id) };
+    },
+  };
+  constructor(opts: { fontSize?: number; [k: string]: unknown } = {}) {
+    this.options = { ...opts };
+    terms.push(this);
+  }
+  loadAddon(a: { activate?: (t: FakeTerm) => void }) {
+    a.activate?.(this);
+  }
+  open(el: HTMLElement) {
+    this.helper = document.createElement("textarea");
+    el.appendChild(this.helper);
+  }
+  // xterm's helper textarea, where its keyboard input goes
+  get textarea() {
+    return this.helper;
+  }
+  resize(cols: number, rows: number) {
+    if (cols === this.cols && rows === this.rows) return;
+    this.cols = cols;
+    this.rows = rows;
+    for (const fn of this.onResizeFns) fn({ cols, rows });
+  }
+  write(d: string | Uint8Array) {
+    this.written.push(typeof d === "string" ? d : new TextDecoder().decode(d));
+  }
+  // osc is an app in the pane sending OSC id;data, as xterm's parser hands it to the handler registered for id.
+  osc(id: number, data: string): boolean | Promise<boolean> | undefined {
+    return this.oscHandlers.get(id)?.(data);
+  }
+  // input is data sent to the app as if typed (an OSC 52 query's reply): like xterm's, it goes out through onData.
+  input(d: string) {
+    this.onDataFn?.(d);
+  }
+  onData(fn: (d: string) => void) {
+    this.onDataFn = fn;
+    return { dispose() {} };
+  }
+  onResize(fn: (s: Size) => void) {
+    this.onResizeFns.push(fn);
+    return { dispose() {} };
+  }
+  focus() {
+    this.focused++;
+    this.helper?.focus();
+  }
+  dispose() {
+    this.disposed = true;
+  }
+}
+
+export class FakeFit {
+  term?: FakeTerm;
+  activate(t: FakeTerm) {
+    this.term = t;
+  }
+  fit() {}
+  proposeDimensions() {
+    fit.fits++;
+    return this.term && fit.propose ? fit.propose(this.term) : undefined;
+  }
+}
+
+export class FakeSocket {
+  binaryType = "blob";
+  readyState = 1;
+  closed = false;
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: ((e: { code: number; reason?: string }) => void) | null = null;
+  sent: (string | Uint8Array)[] = [];
+  send(d: string | Uint8Array) {
+    this.sent.push(d);
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+// frames is what the page sent on a socket as text frames (resize, scroll and the like), parsed.
+export function frames(s: FakeSocket): Record<string, unknown>[] {
+  return s.sent.filter((d): d is string => typeof d === "string").map((d) => JSON.parse(d) as Record<string, unknown>);
+}
+
+export function openFakeSocket(job: string, cols: number, rows: number): FakeSocket {
+  const socket = new FakeSocket();
+  sockets.push({ job, cols, rows, url: `/api/term?job=${job}&cols=${cols}&rows=${rows}`, socket });
+  return socket;
+}
+
+// openFakeWindowSocket stands for the terminal on a tmux window code-factory doesn't own.
+// worker is the worker it is on; none for the Mac's.
+export function openFakeWindowSocket(window: string, cols: number, rows: number, worker?: string): FakeSocket {
+  const socket = new FakeSocket();
+  const on = worker ? `&worker=${worker}` : "";
+  sockets.push({ job: "", window, worker, cols, rows, url: `/api/term?window=${window}${on}&cols=${cols}&rows=${rows}`, socket });
+  return socket;
+}
+
+// openFakeBlankSocket stands for the terminal on a blank terminal.
+export function openFakeBlankSocket(terminal: string, cols: number, rows: number): FakeSocket {
+  const socket = new FakeSocket();
+  sockets.push({
+    job: "",
+    terminal,
+    cols,
+    rows,
+    url: `/api/term?terminal=${terminal}&cols=${cols}&rows=${rows}`,
+    socket,
+  });
+  return socket;
+}
+
+export function resetTerminals() {
+  terms.length = 0;
+  sockets.length = 0;
+  fit.propose = null;
+  fit.fits = 0;
+}
+
+// The desktop measured at width by height (jsdom lays nothing out): only the desk element has a size.
+export function sizeTheDesk(width = 1200, height = 800) {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+    return this.classList.contains("desk") ? width : 0;
+  });
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+    return this.classList.contains("desk") ? height : 0;
+  });
+}

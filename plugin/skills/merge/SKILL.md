@@ -1,0 +1,118 @@
+---
+name: merge
+description: "Take the current branch's pull request through the merge gate and squash-merge it, deleting the branch: every check that ran green, every Claude review and reviewer finding fixed or answered, the Claude review posted where the repo has one (or reported missing when it can't come). Fixes and pushes up to three rounds, then reports a stuck merge. Use when /code-factory:merge is typed (the dispatcher types it once Merge is clicked or set to Auto)."
+disable-model-invocation: true
+---
+
+# Merge
+
+Typing this command is the go-ahead to merge: under Merge Ask the user clicked Merge, under Merge
+Auto the repo's setting said so. The **merge gate** is the same either way, and this skill holds it
+itself (a repo may have no branch protection to hold it for you). Nothing here relaxes it.
+
+You run in a **job**'s **session**, with nobody watching. **Never ask a person anything, and never
+wait for an answer**: not to approve, not to decide a finding, not to sign in somewhere. Whatever
+you can't fix or answer yourself ends the run as a **stuck merge** (step 6). The dispatcher then
+shows it under Needs you, frees the slot and counts a failed job; the user picks it up from there.
+
+The dispatcher holds the **claim**: never add or remove the `in-progress` label or claim comments,
+before or after the merge. It releases them itself once `gh pr view` says merged.
+
+**The repo's own rules** come from its `CLAUDE.md` and `docs/agents/`: its check commands, and
+whether it has a Claude review (`docs/agents/claude-review.md`). On how the merge goes, this skill
+wins (ADR 0001); on what to check and how to build, the repo wins.
+
+The scripts are in `${CLAUDE_PLUGIN_ROOT}/scripts`; run them from the repo's checkout. Each prints
+`key: value` lines and explains its exit statuses in its first lines.
+
+**Node first.** Before any script, run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/needs-node.sh`. It is silent
+when `node` is on this machine at the version the scripts need (`engines.node` in
+`${CLAUDE_PLUGIN_ROOT}/package.json`). When it prints a `NEEDS NODE:` line, the merge is stuck
+right there: end with `MERGE STUCK: <that line>`. Never work around it: no downloading or
+installing node or any toolchain, no posting, waiting or merging by hand with `gh` instead of the
+scripts.
+
+## Steps
+
+1. **Find the pull request.** `gh pr view --json number,state,url,isDraft,headRefOid` on the
+   branch.
+   - None, or only a closed one: there is nothing to merge. Stuck: `no open pull request for
+     <branch>`.
+   - `MERGED`: run `merge-pr.ts` (step 5) so the branch is deleted, then report.
+   - `OPEN`: go on. A draft whose review step never ran gets the pull-request skill's step 4 first
+     (`/code-review --fix`, then `gh pr ready <n>`, then the Claude review request). Never open a
+     second pull request.
+2. **Make sure the Claude review was asked for**, only where the repo has
+   `docs/agents/claude-review.md`: `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>`.
+   It posts `@claude review` at most once per pull request, so running it again is safe. Note what
+   it prints; `failed` and `not-started` mean no review is coming: the gate then goes ahead
+   without it (a `missing:` line) and the report says so. **Never post `@claude review` yourself.**
+3. **Wait for everything to settle on the head**, each in the background:
+   - `node ${CLAUDE_PLUGIN_ROOT}/scripts/wait-for-checks.ts <n>` (exit 0 green, 1 failed, 2 conflict,
+     3 no check started: green where the repo has no CI on pull requests, otherwise push an empty
+     commit once; 4 or 5 run it once more).
+   - Where the repo has a Claude review: `node ${CLAUDE_PLUGIN_ROOT}/scripts/claude-review.ts <n>`
+     (it waits up to 5 minutes for the summary).
+4. **Read the gate**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate.ts <n>`. Its first line is
+   `gate: pass | fix | wait | merged | closed`, then `head: <sha>`, a `fix:` line for each thing
+   to fix or answer, a `wait:` line for each thing still on its way, a `stale:` line when the
+   Claude review is stale, and a `missing: claude-review <url> (failed | not-started)` line when
+   the Claude review can't come (its run finished with no summary, or the request started no run).
+   Neither `stale:` nor `missing:` blocks.
+   - **`pass`** (exit 0): go to step 5 with its `head:`.
+   - **`fix`** (exit 1): handle every `fix:` line as below, push once, and go back to step 3.
+     That push is one **fix round**.
+   - **`wait`** (exit 4): go back to step 3. Waiting is not a round, but the same `wait:` line
+     three times running is stuck (a check that never finishes).
+     `wait: claude-review` means the review is still on its way (just requested, or its run is
+     queued or running); one that can't come is a `missing:` line instead, never a wait.
+   - **`merged`**: step 5. **`closed`** (exit 6): stuck, `the pull request was closed`.
+   - Exit 3: GitHub couldn't be read; run it once more, and stuck if it repeats.
+
+   **Handling each `fix:` line** (each item once; the gate lists only what is still open):
+   - `check <name> <link>`: read the failed run (`gh run view <run> --log-failed`), fix it on the
+     branch and run the repo's checks locally. A failure that isn't the branch's (flaky, an
+     outage) gets one rerun, `gh run rerun <run> --failed`, instead of a fix.
+   - `conflict`: `git fetch origin && git merge origin/<base>`, keeping both sides' intent.
+   - `draft`: `gh pr ready <n>`.
+   - `thread <id> <path:line> @<who>: …`: a reviewer's or Claude's inline comment. Fix the point,
+     or when it is wrong or out of scope reply why
+     (`gh api -X POST repos/{owner}/{repo}/pulls/<n>/comments/<comment id>/replies -f body='…'`),
+     then resolve it:
+     `gh api graphql -f id=<id> -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }'`.
+     A thread that needs a decision only the user can make is stuck, not a guess.
+   - `changes-requested`: a reviewer requested changes. Fix or answer each of their points; only
+     they can lift the request, so if the gate still shows it after your fixes, it is stuck.
+   - `claude-review <url>`: read the summary. Fix each Correctness item, clear Standards break and
+     Spec gap; answer what is wrong or out of scope in **one** pull request comment
+     (`gh pr comment <n>`) giving the reason for each. Smells and scope creep needn't be handled.
+
+   **Three fix rounds**, then stop: if the gate still says `fix` after the third fix push, the
+   merge is stuck, with what is still failing and what each round tried. Commit each round with a
+   message naming the issue (`(#<n>)`) and the session's attribution lines, and push with
+   `git push` (never force).
+5. **Merge**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-pr.ts <n> <head>`, with the `head:` from
+   the gate that passed. It squash-merges only that head (`--match-head-commit`) and then deletes
+   the branch on GitHub. It never passes gh's `--delete-branch`, which fails in a worktree.
+   - Exit 0: `merged: <url>` and `branch: deleted | already-gone`. Done.
+   - Exit 1: GitHub refused (most often a push landed after the gate read it). Back to step 3; if
+     it refuses twice, stuck with its reason.
+   - Exit 2: merged, but the branch couldn't be deleted: say so in the report; the merge stands.
+   Don't remove the worktree or touch the claim: the dispatcher does both.
+6. **Report** in a few lines: the pull request's URL, the checks, the Claude review's verdict
+   (and, when `stale:` said so, that it was stale: a fresh one is the user's call, so don't ask
+   for it; when `missing:` said so, say plainly that it merged without a Claude review, because
+   the review didn't run, with the `missing:` line's link), the items answered rather than fixed, and the fix rounds used. Then end the message
+   with **exactly one** of these as its **last line**, alone on the line, nothing after it:
+   - `MERGED: <pull request URL>`
+   - `MERGE STUCK: <reason>`: one line, saying what blocks the merge and what it needs from the
+     user (for example `MERGE STUCK: check Test still fails after three fix rounds (flaky
+     timeout in auth.test.ts?) https://…`).
+
+## Guardrails
+
+- Never ask a person to approve or decide, and never wait for one: that is a stuck merge.
+- Never force-push, never commit to the default branch, never merge by any route but
+  `merge-pr.ts` after a passing gate.
+- Never post `@claude review`, and never dismiss a review.
+- Never add or remove the `in-progress` label or claim comments.

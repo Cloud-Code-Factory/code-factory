@@ -1,0 +1,346 @@
+import { ClipboardAddon } from "@xterm/addon-clipboard";
+import { FitAddon } from "@xterm/addon-fit";
+import { Terminal } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { statusWord } from "./NeedsYou";
+import { openBlankSocket, openTerminalSocket, openWindowSocket } from "./socket";
+import { ASKED_MS, writeOnlyClipboard } from "./terminalClipboard";
+import { attachGestures, loadFontSize } from "./terminalGestures";
+import { type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
+
+// A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
+// binary frames to the session's own pane. Written fresh after the console's TerminalPane (SOURCE.md), without its
+// reconnects (but for a worker that can't be reached) and link handling. Copying works two ways: what tmux copies
+// (a drag in a shell, with tmux's mouse on) arrives as OSC 52 and goes on the clipboard (terminalClipboard.ts), and on a
+// Mac, Option-drag makes xterm's own selection, which Cmd-C copies, whoever has the mouse.
+const ENDED = 4000; // internal/term CloseEnded: the session ended, and its window closes
+const SETUP = 4001; // internal/term CloseSetup: the terminal couldn't be set up (the reason says why); the window stays
+// internal/term CloseUnreachable: the job's worker can't be reached. Its session carries on there: the terminal
+// connects again, on the same screen, waiting longer each time (RETRY_FIRST doubled, up to RETRY_LAST).
+const UNREACHABLE = 4002;
+const RETRY_FIRST = 2000;
+const RETRY_LAST = 30000;
+// The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
+// it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
+// least (narrower than any phone) shows the terminal cut off, rather than drawn wrong.
+const COLS = [40, 400] as const;
+const ROWS = [8, 200] as const;
+const within = (n: number, [lo, hi]: readonly [number, number]) => Math.min(Math.max(n, lo), hi);
+
+// Prompts like oh-my-posh and starship draw their icons from a Nerd Font's private-use glyphs, which plain monospace
+// fonts lack (they show as boxes). The page can't read the user's own terminal font, so it tries the common Nerd Fonts
+// first (the Mono variants, whose icons keep one cell's width) and falls back to the console's own monospace stack.
+const TERMINAL_FONTS = [
+  '"FiraCode Nerd Font Mono"',
+  '"CaskaydiaCove Nerd Font Mono"',
+  '"JetBrainsMono Nerd Font Mono"',
+  '"MesloLGS Nerd Font Mono"',
+  '"MesloLGS NF"',
+  '"Hack Nerd Font Mono"',
+  '"Symbols Nerd Font Mono"',
+  "ui-monospace",
+  "SFMono-Regular",
+  "Menlo",
+  "Consolas",
+  "monospace",
+].join(", ");
+
+// outcome is how the job stands now, from the page's state: once its session has ended, the terminal says how the
+// job ended and why (a failed job's window is closed by code-factory, so the terminal is where you see it go).
+export type Outcome = { status: string; error?: string; live: boolean };
+
+// TerminalAllowed is whether this device may use the terminal: not a remote device, unless the config allows it.
+export const TerminalAllowed = createContext(true);
+
+type TerminalProps = Parameters<typeof LiveTerminal>[0];
+
+// JobTerminal is the terminal the page shows: the live terminal (LiveTerminal) where TerminalAllowed, else a note
+// in its place saying it isn't available from this device.
+export function JobTerminal(props: TerminalProps) {
+  const allowed = useContext(TerminalAllowed);
+  if (!allowed) {
+    return (
+      <section aria-label={`Terminal: ${props.name}`} className="terminal">
+        <p role="status">The live terminal isn't available from another device. Everything else works here.</p>
+      </section>
+    );
+  }
+  return <LiveTerminal {...props} />;
+}
+
+// LiveTerminal is the live terminal itself, its socket open while it is mounted.
+// It never takes the keyboard by itself (a job starting mustn't interrupt your typing): a focusTick above 0 is a
+// request from the page for the keyboard, which it takes (on a change, or on mounting with one pending) and then
+// reports with onFocused, so the page drops the request and a later mount (a remount crossing the narrow breakpoint)
+// doesn't take it again. onEnded is called once its session has ended. With tmuxWindow, it is that tmux window's terminal
+// instead (one code-factory doesn't own), and jobId is only its key; with blankTerminal, that blank terminal's (its id).
+function LiveTerminal({
+  jobId,
+  name,
+  outcome,
+  focusTick = 0,
+  onFocused,
+  onEnded,
+  tmuxWindow,
+  tmuxWorker,
+  blankTerminal,
+}: {
+  jobId: string;
+  name: string;
+  outcome?: Outcome;
+  focusTick?: number;
+  onFocused?: () => void;
+  onEnded?: () => void;
+  tmuxWindow?: string;
+  tmuxWorker?: string; // the worker tmuxWindow is on; none for the Mac's
+  blankTerminal?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const endedRef = useRef(onEnded);
+  endedRef.current = onEnded;
+  const focusedRef = useRef(onFocused);
+  focusedRef.current = onFocused;
+  const [closed, setClosed] = useState<{ how: "ended" | "setup" | "lost" | "unreachable"; why?: string } | null>(null);
+  // Whether tmux's copy mode is on in the pane (the server's mode frames): a swipe scrolled back through its history
+  // (terminalGestures.ts). leaveCopyMode takes it back to the live screen: Back to live calls it, and anything that
+  // sends what you write (a compose box) should call it first, as tmux reads keys in copy mode as its own commands.
+  // A worker's terminal sends no mode frames, so having scrolled back counts as in copy mode too, for leaving.
+  const [inMode, setInMode] = useState(false);
+  const inModeRef = useRef(false);
+  const scrolledBack = useRef(false);
+  const leaveCopyMode = useRef<() => void>(() => {});
+  // send writes bytes to the session as if typed, for input from outside xterm (TouchKeys); set while connected. What
+  // the key bar or compose box sends leaves copy mode first, so it reaches the session, not tmux's history.
+  const sendRef = useRef<(data: string) => boolean>(() => false);
+  const coarse = useCoarsePointer();
+  const [input] = useState<TerminalInput>(() => ({
+    send: (d) => {
+      leaveCopyMode.current();
+      return sendRef.current(d);
+    },
+    modes: () => termRef.current?.modes ?? { applicationCursorKeysMode: false, bracketedPasteMode: false },
+  }));
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const term = new Terminal({
+      convertEol: false,
+      cursorBlink: true,
+      fontSize: loadFontSize(),
+      fontFamily: TERMINAL_FONTS,
+      macOptionClickForcesSelection: true,
+      // With Option-click now xterm's own, a quick Option-click would otherwise send the app arrow keys to move its
+      // cursor there (recalling history in a shell or Claude Code) instead of the click tmux used to get.
+      altClickMovesCursor: false,
+    });
+    termRef.current = term;
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    // A copy is put on the clipboard only just after a click or key in this terminal (terminalClipboard.ts), its key
+    // bar included (a copy-mode key on a phone), and only one copy per click or key. Caught on the way down, before
+    // xterm handles (and may stop) the event. A drag that starts in the terminal counts wherever it is let go: tmux
+    // copies it then, even released outside the window.
+    const zone = el.parentElement ?? el;
+    let lastAsked = -Infinity;
+    const asked = () => {
+      lastAsked = performance.now();
+    };
+    const mayCopy = () => {
+      const ok = performance.now() - lastAsked < ASKED_MS;
+      if (ok) lastAsked = -Infinity;
+      return ok;
+    };
+    let pressed = false;
+    const press = () => {
+      pressed = true;
+    };
+    const release = () => {
+      if (pressed) asked();
+      pressed = false;
+    };
+    zone.addEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", release, true);
+    zone.addEventListener("keydown", asked, true);
+    term.loadAddon(new ClipboardAddon(undefined, writeOnlyClipboard(mayCopy)));
+    term.open(el);
+    // A phone's autocorrect and predictive text would rewrite what is typed into xterm's hidden input.
+    const helper = term.textarea;
+    helper?.setAttribute("autocorrect", "off");
+    helper?.setAttribute("autocapitalize", "off");
+    helper?.setAttribute("spellcheck", "false");
+    // Fitted to its box, within the sizes the server takes. Before it is laid out, the server's size stands.
+    const fitBox = () => {
+      try {
+        const d = fit.proposeDimensions();
+        if (d && d.cols > 0 && d.rows > 0) term.resize(within(d.cols, COLS), within(d.rows, ROWS));
+      } catch {
+        /* not laid out yet */
+      }
+    };
+    fitBox();
+    const open = () =>
+      blankTerminal
+        ? openBlankSocket(blankTerminal, term.cols, term.rows)
+        : tmuxWindow
+          ? openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker)
+          : openTerminalSocket(jobId, term.cols, term.rows);
+    let socket: WebSocket;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let wait = RETRY_FIRST;
+    const connect = () => {
+      socket = open();
+      socket.binaryType = "arraybuffer";
+      // A pane scrolled back before the socket dropped may still be in copy mode (a worker's sends no mode frame to
+      // say so): scrolledBack is kept, so what is sent next still leaves it first.
+      inModeRef.current = false;
+      setInMode(false);
+      socket.onmessage = (e: MessageEvent) => {
+        // Text frames: {"type":"mode"} says whether copy mode is on ({"type":"pong"} needs nothing); the rest is the
+        // screen.
+        if (typeof e.data === "string") {
+          const m = parseFrame(e.data);
+          if (m?.type === "mode") {
+            inModeRef.current = m.in_mode === true;
+            if (!inModeRef.current) scrolledBack.current = false;
+            setInMode(inModeRef.current);
+          }
+        } else {
+          wait = RETRY_FIRST;
+          setClosed((c) => (c?.how === "unreachable" ? null : c));
+          term.write(new Uint8Array(e.data as ArrayBuffer));
+        }
+      };
+      socket.onclose = (e: CloseEvent) => {
+        if (e.code === ENDED) {
+          setClosed({ how: "ended" });
+          endedRef.current?.();
+        } else if (e.code === UNREACHABLE) {
+          setClosed({ how: "unreachable" });
+          retry = setTimeout(connect, wait);
+          wait = Math.min(2 * wait, RETRY_LAST);
+        } else setClosed(e.code === SETUP ? { how: "setup", why: e.reason } : { how: "lost" });
+      };
+    };
+    connect();
+    const enc = new TextEncoder();
+    const send = (d: string) => {
+      if (socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(enc.encode(d));
+      return true;
+    };
+    sendRef.current = send;
+    // Typed into xterm (a phone's own keyboard) after a swipe scrolled back: copy mode is left first, as for the key
+    // bar, or tmux would read the keys as its own commands. Not for xterm's focus reports, which a tap sends.
+    const typed = term.onData((d) => {
+      if (scrolledBack.current && !/^\x1b\[[IO]$/.test(d)) leaveCopyMode.current();
+      send(d);
+    });
+    const sendText = (m: object) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
+    };
+    leaveCopyMode.current = () => {
+      if (inModeRef.current || scrolledBack.current) sendText({ type: "leave" });
+      scrolledBack.current = false;
+    };
+    const sendSize = ({ cols, rows }: { cols: number; rows: number }) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "resize", cols, rows }));
+    };
+    const resized = term.onResize(sendSize);
+    // Fitted again whenever its box changes size: its window resized, snapped or maximized, or the browser's.
+    const refit = () => fitBox();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refit);
+    ro?.observe(el);
+    window.addEventListener("resize", refit);
+    const detachGestures = attachGestures(el, {
+      scroll: (lines) => {
+        if (lines > 0) scrolledBack.current = true;
+        sendText({ type: "scroll", lines });
+      },
+      fontSize: () => term.options.fontSize ?? 12,
+      setFontSize: (n) => {
+        term.options.fontSize = n;
+        refit();
+      },
+      lineHeight: () =>
+        el.clientHeight > 0 && term.rows > 0 ? el.clientHeight / term.rows : (term.options.fontSize ?? 12) + 2,
+    });
+    // Back into view, or taking focus, it sends its size again, unchanged too: another client (a terminal on the Mac)
+    // may have resized the window meanwhile (window-size latest), and the resize makes tmux draw at this size again.
+    const resend = () => {
+      fitBox();
+      sendSize(term);
+    };
+    const shown = () => {
+      if (document.visibilityState === "visible") resend();
+    };
+    document.addEventListener("visibilitychange", shown);
+    el.addEventListener("focusin", resend);
+    return () => {
+      detachGestures();
+      leaveCopyMode.current = () => {};
+      ro?.disconnect();
+      window.removeEventListener("resize", refit);
+      document.removeEventListener("visibilitychange", shown);
+      el.removeEventListener("focusin", resend);
+      zone.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", release, true);
+      zone.removeEventListener("keydown", asked, true);
+      termRef.current = null;
+      sendRef.current = () => false;
+      clearTimeout(retry);
+      typed.dispose();
+      resized.dispose();
+      socket.onclose = null;
+      socket.close();
+      term.dispose();
+    };
+  }, [jobId, tmuxWindow, tmuxWorker, blankTerminal]);
+
+  useEffect(() => {
+    if (focusTick === 0 || !termRef.current) return;
+    termRef.current.focus();
+    focusedRef.current?.();
+  }, [focusTick]);
+
+  return (
+    <section aria-label={`Terminal: ${name}`} className="terminal">
+      {closed && (
+        <p role="status">
+          {closed.how === "ended"
+            ? endedText(outcome)
+            : closed.how === "setup"
+              ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: reload the page to connect again.`
+              : closed.how === "unreachable"
+                ? "The worker can't be reached: the terminal connects again once it's back."
+                : "The connection was lost: reload the page to connect again."}
+        </p>
+      )}
+      <div ref={box} className="terminal-screen" />
+      {inMode && (
+        <button type="button" className="terminal-live" onClick={() => leaveCopyMode.current()}>
+          Back to live
+        </button>
+      )}
+      {coarse && !closed && <TouchKeys input={input} />}
+    </section>
+  );
+}
+
+// endedText says the session has ended and, once the page has seen the job move on, how it ended and why.
+function endedText(outcome?: Outcome): string {
+  if (!outcome || outcome.live) return "The session has ended.";
+  const why = outcome.error ? `: ${outcome.error}` : ".";
+  return `The session has ended. The job is ${statusWord(outcome.status)}${why}`;
+}
+
+// parseFrame is a text frame from the server, or null for one that isn't JSON.
+function parseFrame(data: string): { type?: string; in_mode?: boolean } | null {
+  try {
+    return JSON.parse(data) as { type?: string; in_mode?: boolean };
+  } catch {
+    return null;
+  }
+}

@@ -1,0 +1,316 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import { REVIEWER, VERDICTS, type Comment } from "./claude-review.ts";
+import {
+  REQUEST,
+  requestReview,
+  reviewState,
+  LOOKBACK_MS,
+  runName,
+  watch,
+  type RequestDeps,
+  type ReviewRun,
+} from "./request-claude-review.ts";
+import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
+
+const NOW = Date.parse("2026-12-17T12:00:00Z");
+const run = (review: ReviewRun["review"], url = "https://run/1"): ReviewRun => ({
+  createdAt: "2026-12-17T12:00:01Z",
+  url,
+  review,
+});
+
+/**
+ * Fakes for a ready PR with `comments`; `before` is what the runs read finds before any comment,
+ * and `after` what each look after a comment finds, one per look (the last repeats).
+ */
+function fakes(
+  opts: {
+    isDraft?: boolean;
+    comments?: Comment[] | null;
+    before?: ReviewRun[] | null;
+    after?: (ReviewRun[] | null)[];
+    post?: boolean;
+    configured?: boolean;
+  } = {},
+) {
+  const calls = {
+    posts: 0,
+    sleeps: 0,
+    since: [] as number[],
+    lines: [] as string[],
+    errors: [] as string[],
+  };
+  let look = 0;
+  const after = opts.after ?? [[]];
+  const deps: RequestDeps = {
+    configured: () => opts.configured ?? true,
+    pr: () => ({ isDraft: opts.isDraft ?? false }),
+    comments: () => (opts.comments === undefined ? [] : opts.comments),
+    runs: (since) => {
+      calls.since.push(since);
+      if (calls.posts === 0) return opts.before === undefined ? [] : opts.before;
+      return after[Math.min(look++, after.length - 1)]!;
+    },
+    post: () => {
+      calls.posts++;
+      return opts.post ?? true;
+    },
+    now: () => NOW,
+    sleep: () => {
+      calls.sleeps++;
+    },
+    log: (line) => calls.lines.push(line),
+    warn: (line) => calls.errors.push(line),
+  };
+  return { deps, calls };
+}
+
+describe("requestReview", () => {
+  it("posts once and reports the run it started", () => {
+    const { deps, calls } = fakes({ after: [[], [run("active")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines).toEqual(["review: requested", "url: https://run/1"]);
+    // Runs are matched from just before the comment, not from earlier ones.
+    expect(calls.since.at(-1)).toBeLessThanOrEqual(NOW);
+    expect(calls.since.at(-1)).toBeGreaterThan(NOW - 60_000);
+  });
+
+  it("never posts a second comment when GitHub starts no run for the first (code-factory: once per PR)", () => {
+    const { deps, calls } = fakes({
+      after: [...Array<ReviewRun[]>(watch.attempts).fill([run("skipped")]), [run("done")]],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines[0]).toBe("review: not-started");
+  });
+
+  it("posts nothing when the repo doesn't describe a Claude review, and reads nothing", () => {
+    const { deps, calls } = fakes({ configured: false });
+    deps.pr = () => {
+      throw new Error("read the pull request");
+    };
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines[0]).toBe("review: not-configured");
+  });
+
+  it("posts nothing when `@claude review` was already asked for on the pull request", () => {
+    const asked: Comment = {
+      author: "someone",
+      createdAt: "2026-12-17T11:00:00Z",
+      body: REQUEST,
+      url: "https://earlier-request",
+    };
+    const { deps, calls } = fakes({ comments: [asked] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines).toEqual(["review: already-requested", "url: https://earlier-request"]);
+  });
+
+  it("doesn't post again while its run's jobs aren't listed yet", () => {
+    const { deps, calls } = fakes({ after: [[run("unknown", "pending")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines).toEqual(["review: requested", "url: pending"]);
+  });
+
+  it("posts nothing over an earlier review run that finished without a summary", () => {
+    const { deps, calls } = fakes({ before: [run("skipped", "draft"), run("done", "failed")] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: failed", "url: failed"]);
+    expect(calls.lines[2]).toContain("The merge goes ahead without it.");
+    expect(calls.since[0]).toBe(NOW - LOOKBACK_MS);
+  });
+
+  it("takes an earlier cancelled run as no failure, and a cancelled run after its post as started", () => {
+    const { deps, calls } = fakes({
+      before: [run("cancelled", "replaced")],
+      after: [[run("cancelled", "mine")]],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines).toEqual(["review: requested", "url: mine"]);
+  });
+
+  it("posts over earlier runs that never reviewed: skipped, or long stuck with no jobs", () => {
+    const stuck: ReviewRun = { ...run("unknown", "stuck"), createdAt: "2026-12-17T10:00:00Z" };
+    const { deps, calls } = fakes({
+      before: [run("skipped", "draft"), stuck],
+      after: [[run("active", "fresh")]],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines).toEqual(["review: requested", "url: fresh"]);
+  });
+
+  it("reports `not-started` after its posts all go unanswered, and posts no more", () => {
+    const { deps, calls } = fakes({ after: [[]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(watch.posts);
+    expect(calls.sleeps).toBe(watch.posts * watch.attempts);
+    expect(calls.lines[0]).toBe("review: not-started");
+    expect(calls.lines[1]).toContain("The merge goes ahead without it.");
+  });
+
+  it("posts nothing when a summary is already there, stale or not", () => {
+    const summary: Comment = {
+      author: REVIEWER,
+      createdAt: "2026-12-17T11:00:00Z",
+      body: `${VERDICTS.ready}\n…`,
+      url: "https://summary",
+    };
+    const { deps, calls } = fakes({ comments: [summary] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines).toEqual(["review: exists", "url: https://summary"]);
+  });
+
+  it("posts nothing while a review run is under way", () => {
+    const { deps, calls } = fakes({ before: [run("skipped", "other"), run("active", "live")] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines).toEqual(["review: running", "url: live"]);
+  });
+
+  it("posts nothing over a recent run whose jobs aren't listed yet", () => {
+    const { deps, calls } = fakes({ before: [run("unknown", "pending")] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines).toEqual(["review: running", "url: pending"]);
+  });
+
+  it("posts nothing on a draft, which the review skips", () => {
+    const { deps, calls } = fakes({ isDraft: true });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines[0]).toBe("review: draft");
+  });
+
+  it("exits 3 when GitHub can't be read or written", () => {
+    const unread = fakes();
+    unread.deps.pr = () => null;
+    expect(requestReview(unread.deps)).toBe(3);
+    expect(requestReview(fakes({ comments: null }).deps)).toBe(3);
+    expect(requestReview(fakes({ before: null }).deps)).toBe(3);
+    expect(requestReview(fakes({ after: [null] }).deps)).toBe(3);
+    const unposted = fakes({ post: false });
+    expect(requestReview(unposted.deps)).toBe(3);
+    expect(unposted.calls.lines).toEqual([]);
+  });
+});
+
+describe("reviewState", () => {
+  const reply = { name: "Reply", status: "completed", conclusion: "skipped" };
+  it("reads the Review job, not the Reply job beside it", () => {
+    expect(reviewState([reply])).toBe("unknown");
+    expect(reviewState([{ name: "Review", status: "queued", conclusion: "" }, reply])).toBe(
+      "active",
+    );
+    expect(reviewState([{ name: "Review", status: "in_progress", conclusion: "" }])).toBe("active");
+    expect(reviewState([{ name: "Review", status: "completed", conclusion: "skipped" }])).toBe(
+      "skipped",
+    );
+    expect(reviewState([{ name: "Review", status: "completed", conclusion: "failure" }])).toBe(
+      "done",
+    );
+    expect(reviewState([{ name: "Review", status: "completed", conclusion: "cancelled" }])).toBe(
+      "cancelled",
+    );
+  });
+});
+
+describe("the command", () => {
+  const script = fileURLToPath(new URL("./request-claude-review.ts", import.meta.url));
+
+  it("loads in plain Node, whose type stripping refuses what vitest's transform accepts", () => {
+    const loaded = spawnSync(
+      process.execPath,
+      ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(script).href)})`],
+      { encoding: "utf8" },
+    );
+    expect(loaded.stderr).toBe("");
+    expect(loaded.status).toBe(0);
+  });
+
+  it("exits 2 with its usage on a missing or non-numeric argument", () => {
+    for (const args of [[], ["not-a-number"]]) {
+      const ran = spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+      expect(ran.status).toBe(2);
+      expect(ran.stderr).toContain("usage:");
+    }
+  });
+
+  /** A git checkout to run the command in, with or without docs/agents/claude-review.md. */
+  function checkout(withReviewDoc: boolean): string {
+    const dir = mkdtempSync(join(tmpdir(), "repo-"));
+    spawnSync("git", ["init", "-q", dir]);
+    if (withReviewDoc) {
+      mkdirSync(join(dir, "docs/agents"), { recursive: true });
+      writeFileSync(join(dir, "docs/agents/claude-review.md"), "# The Claude review\n");
+    }
+    mkdirSync(join(dir, "sub"));
+    return join(dir, "sub");
+  }
+
+  it("asks GitHub nothing and posts nothing in a repo without docs/agents/claude-review.md", () => {
+    const ran = runWithFakeGh(script, {}, { args: ["7"], cwd: checkout(false) });
+    expect(ran.stdout).toContain("review: not-configured");
+    expect(ran.status).toBe(0);
+    expect(ran.calls).toEqual([]);
+  });
+
+  it("takes a run the pull request's own events started (a workflow that also runs on ready_for_review) as running", () => {
+    const now = new Date().toISOString();
+    const ran = runWithFakeGh(
+      script,
+      {
+        "pr view": [{ stdout: JSON.stringify({ isDraft: false, headRefName: "feat/x" }) }],
+        "api --paginate": [{ stdout: "" }],
+        "run list": [
+          {
+            stdout: JSON.stringify([
+              // Another pull request's run, and this one's, which names it only by its branch.
+              { databaseId: 1, displayTitle: "Other", event: "pull_request", headBranch: "feat/y", createdAt: now, url: "https://run/1" },
+              { databaseId: 2, displayTitle: "Add x", event: "pull_request", headBranch: "feat/x", createdAt: now, url: "https://run/2" },
+            ]),
+          },
+        ],
+        "run view": [{ stdout: JSON.stringify({ jobs: [{ name: "Review", status: "in_progress", conclusion: "" }] }) }],
+      },
+      { args: ["7"], cwd: checkout(true) },
+    );
+    expect(ran.stderr).toBe("");
+    expect(ran.stdout).toBe("review: running\nurl: https://run/2\n");
+    expect(ran.calls.some((call) => call[0] === "pr" && call[1] === "comment")).toBe(false);
+    // --all: a disabled workflow is found by name only with it, so turning the review off reads
+    // as runs that never start rather than an error.
+    const list = ran.calls.find((call) => call[0] === "run" && call[1] === "list");
+    expect(list).toContain("--all");
+    expect(ran.calls.filter((call) => call[1] === "view" && call[0] === "run")).toEqual([
+      ["run", "view", "2", "--json", "jobs"],
+    ]);
+  });
+});
+
+it("posts the comment the workflow's Review job answers, as its job name", () => {
+  const workflow = readFileSync(
+    new URL("./testdata/claude-review.yml", import.meta.url),
+    "utf8",
+  );
+  expect(workflow).toContain(`github.event.comment.body == '${REQUEST}'`);
+  expect(workflow).toMatch(/^ {4}name: Review$/m);
+  expect(workflow).not.toMatch(/^ {2}pull_request:/m);
+  // The run name is how a comment's run is matched to its pull request.
+  expect(workflow).toContain(
+    `run-name: ${runName("${{ github.event.issue.number || github.event.pull_request.number }}")}`,
+  );
+});

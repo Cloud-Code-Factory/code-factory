@@ -1,0 +1,422 @@
+package login_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+)
+
+// The sign-in link claude prints, inside an OSC 8 hyperlink, as `claude auth login` does with no terminal attached.
+const link = "https://claude.ai/oauth/authorize?code=true&client_id=abc&state=xyz"
+
+// fakeClaude writes a stand-in for claude into a new folder and returns it. Each run appends a line to runs (its
+// CLAUDE_CONFIG_DIR) and writes its pid to pid. body is the shell after that.
+func fakeClaude(t *testing.T, body string) (bin, runs, pid string) {
+	t.Helper()
+	dir := t.TempDir()
+	runs, pid = filepath.Join(dir, "runs"), filepath.Join(dir, "pid")
+	script := "#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-unset} $*\" >> '" + runs + "'\necho $$ > '" + pid + "'\n" + body
+	bin = filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return bin, runs, pid
+}
+
+// prompt is what claude auth login prints before it waits for a code.
+const prompt = `printf 'Opening browser to sign in\342\200\246\nIf the browser didn'"'"'t open, visit: \033]8;;` + link + `\007` + link + `\033]8;;\007\nPaste code here if prompted > '
+`
+
+// waitsForCode signs in when the code typed is good, and fails otherwise.
+const waitsForCode = prompt + `read code
+if [ "$code" = good ]; then echo 'Login successful.'; exit 0; fi
+echo "Invalid code: $code" >&2
+exit 1
+`
+
+func manager(bin string) *login.Manager {
+	return &login.Manager{Claude: func() string { return bin }, Env: []string{"PATH=" + os.Getenv("PATH"), "CLAUDE_CONFIG_DIR=/not/this", "ANTHROPIC_API_KEY=sk"},
+		Dir: os.TempDir(), Timeout: time.Minute, LinkTimeout: 10 * time.Second}
+}
+
+// waitPhase polls the login for folder until it reaches phase, failing the test after about five seconds.
+func waitPhase(t *testing.T, m *login.Manager, folder string, phase login.Phase) login.State {
+	t.Helper()
+	var st login.State
+	for range 250 {
+		st, _ = m.State(folder)
+		if st.Phase == phase {
+			return st
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("login for %q never reached %s: %+v", folder, phase, st)
+	return st
+}
+
+func gone(pidFile string) bool {
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		return false
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+}
+
+func TestTheLinkComesFromTheOSC8OutputAndAGoodCodeSignsIn(t *testing.T) {
+	bin, runs, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := filepath.Join(t.TempDir(), ".claude-work")
+	var signedIn []string
+	var mu sync.Mutex
+	m.OnSignedIn = func(dir string) { mu.Lock(); signedIn = append(signedIn, dir); mu.Unlock() }
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	st := waitPhase(t, m, folder, login.Waiting)
+	if st.URL != link {
+		t.Fatalf("the link is %q, want %q", st.URL, link)
+	}
+	if err := m.Code(folder, "good"); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Done)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(signedIn) != 1 || signedIn[0] != folder {
+		t.Fatalf("OnSignedIn got %v, want [%s]", signedIn, folder)
+	}
+	b, _ := os.ReadFile(runs)
+	if got := strings.TrimSpace(string(b)); got != folder+" auth login" {
+		t.Fatalf("claude ran as %q, want %q (with the account's own CLAUDE_CONFIG_DIR)", got, folder+" auth login")
+	}
+}
+
+func TestTheConfigFolderIsCreatedPrivate(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := filepath.Join(t.TempDir(), "new", ".claude-new")
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Fatalf("the folder's mode is %v, want 0700", fi.Mode().Perm())
+	}
+}
+
+func TestTheDefaultAccountSignsInWithCLAUDE_CONFIG_DIRUnset(t *testing.T) {
+	bin, runs, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	if _, err := m.Start(""); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, "", login.Waiting)
+	b, _ := os.ReadFile(runs)
+	if got := strings.TrimSpace(string(b)); got != "unset auth login" {
+		t.Fatalf("claude ran as %q, want CLAUDE_CONFIG_DIR unset", got)
+	}
+}
+
+func TestASecondSignInForTheSameFolderRejoinsTheFirst(t *testing.T) {
+	bin, runs, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Waiting)
+	st, err := m.Start(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Phase != login.Waiting || st.URL != link {
+		t.Fatalf("the second Sign in got %+v, want the first one's login", st)
+	}
+	b, _ := os.ReadFile(runs)
+	if n := strings.Count(string(b), "\n"); n != 1 {
+		t.Fatalf("claude auth login ran %d times, want 1", n)
+	}
+}
+
+func TestABadCodeFailsWithClaudesLastOutput(t *testing.T) {
+	bin, _, pid := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Waiting)
+	if err := m.Code(folder, "nope"); err != nil {
+		t.Fatal(err)
+	}
+	st := waitPhase(t, m, folder, login.Failed)
+	if !strings.Contains(st.Error, "Invalid code: nope") {
+		t.Fatalf("the error is %q, want claude's last output", st.Error)
+	}
+	if !gone(pid) {
+		t.Fatal("claude auth login is still running")
+	}
+}
+
+func TestACodeIsRefusedWhenNoLoginWaits(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	if err := m.Code(t.TempDir(), "good"); err == nil {
+		t.Fatal("a code with no login running was taken")
+	}
+}
+
+func TestCancelKillsTheLogin(t *testing.T) {
+	bin, _, pid := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Waiting)
+	st := m.Cancel(folder)
+	if st.Phase != login.Failed || !strings.Contains(st.Error, "canceled") {
+		t.Fatalf("after Cancel the login is %+v, want failed, canceled", st)
+	}
+	if !gone(pid) {
+		t.Fatal("claude auth login is still running after Cancel")
+	}
+}
+
+func TestALoginPastItsTimeoutIsKilled(t *testing.T) {
+	bin, _, pid := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	m.Timeout = 300 * time.Millisecond
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	st := waitPhase(t, m, folder, login.Failed)
+	if !strings.Contains(st.Error, "timed out") {
+		t.Fatalf("the error is %q, want a timeout", st.Error)
+	}
+	if !gone(pid) {
+		t.Fatal("claude auth login is still running past its timeout")
+	}
+}
+
+func TestNoLinkInTimeFailsWithTheOutput(t *testing.T) {
+	bin, _, pid := fakeClaude(t, "echo 'Something went wrong starting the login'\nsleep 30\n")
+	m := manager(bin)
+	m.LinkTimeout = 300 * time.Millisecond
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	st := waitPhase(t, m, folder, login.Failed)
+	if !strings.Contains(st.Error, "no sign-in link") || !strings.Contains(st.Error, "Something went wrong starting the login") {
+		t.Fatalf("the error is %q, want no link, with claude's output", st.Error)
+	}
+	if !gone(pid) {
+		t.Fatal("claude auth login is still running")
+	}
+}
+
+func TestAnExitWithAnErrorFails(t *testing.T) {
+	bin, _, _ := fakeClaude(t, "echo 'claude: not able to sign in here' >&2\nexit 3\n")
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	st := waitPhase(t, m, folder, login.Failed)
+	if !strings.Contains(st.Error, "not able to sign in here") {
+		t.Fatalf("the error is %q, want claude's output", st.Error)
+	}
+}
+
+func TestCloseKillsEveryLogin(t *testing.T) {
+	bin, _, pid := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Waiting)
+	m.Close()
+	if !gone(pid) {
+		t.Fatal("claude auth login is still running after Close")
+	}
+	if _, err := m.Start(folder); err == nil {
+		t.Fatal("a login started after Close")
+	}
+}
+
+func TestAPlainLinkIsFoundWithoutOSC8(t *testing.T) {
+	bin, _, _ := fakeClaude(t, "printf 'visit: \\033[1m"+link+"\\033[0m\\n'\nread code\n")
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	if st := waitPhase(t, m, folder, login.Waiting); st.URL != link {
+		t.Fatalf("the link is %q, want %q", st.URL, link)
+	}
+}
+
+// Once claude exits signed in, the login takes no more code and no Cancel while OnSignedIn checks the account: it
+// says checking, a code is refused, and Cancel leaves it signed in. It says done once the check is over.
+func TestASignedInExitTakesEffectBeforeTheCheck(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	checking, release := make(chan struct{}), make(chan struct{})
+	m.OnSignedIn = func(string) { close(checking); <-release }
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Waiting)
+	if err := m.Code(folder, "good"); err != nil {
+		t.Fatal(err)
+	}
+	<-checking
+	if st, _ := m.State(folder); st.Phase != login.Checking {
+		t.Fatalf("while the account is checked the login is %+v, want checking", st)
+	}
+	if err := m.Code(folder, "again"); !errors.Is(err, login.ErrNotWaiting) {
+		t.Errorf("a code after claude exited: %v, want ErrNotWaiting", err)
+	}
+	if st := m.Cancel(folder); st.Phase != login.Checking || st.Error != "" {
+		t.Errorf("Cancel after claude exited signed in: %+v, want it still checking, not canceled", st)
+	}
+	close(release)
+	waitPhase(t, m, folder, login.Done)
+}
+
+// remote is a Manager's Remote that runs bin here as a worker would, with the folder it was given as its
+// CLAUDE_CONFIG_DIR ("" unset), and records each worker it was asked for in workers.
+func remote(bin string, workers *[]string, mu *sync.Mutex) func(ctx context.Context, worker, configDir string) *exec.Cmd {
+	return func(ctx context.Context, worker, configDir string) *exec.Cmd {
+		mu.Lock()
+		*workers = append(*workers, worker)
+		mu.Unlock()
+		cmd := exec.CommandContext(ctx, bin, "auth", "login")
+		cmd.Env = sessions.CleanEnv([]string{"PATH=" + os.Getenv("PATH")}, configDir)
+		return cmd
+	}
+}
+
+// A login on a worker runs through Remote, is kept apart from a local login for the same folder and from the same
+// folder on another worker, and runs OnWorkerSignedIn, not OnSignedIn, once signed in.
+func TestALoginOnAWorkerIsKeptApartAndChecksTheWorker(t *testing.T) {
+	bin, runs, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	var mu sync.Mutex
+	var asked, local []string
+	var checked []login.Target
+	m.Remote = remote(bin, &asked, &mu)
+	m.OnSignedIn = func(dir string) { mu.Lock(); local = append(local, dir); mu.Unlock() }
+	m.OnWorkerSignedIn = func(w, dir string) {
+		mu.Lock()
+		checked = append(checked, login.Target{Worker: w, ConfigDir: dir})
+		mu.Unlock()
+	}
+	folder := filepath.Join(t.TempDir(), ".claude-work")
+	a, b := login.Target{Worker: "mini", ConfigDir: folder}, login.Target{Worker: "studio", ConfigDir: folder}
+	for _, tg := range []login.Target{{ConfigDir: folder}, a, b} {
+		if _, err := m.StartAt(tg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tg := range []login.Target{{ConfigDir: folder}, a, b} {
+		waitPhaseAt(t, m, tg, login.Waiting)
+	}
+	if st, _ := m.StartAt(a); st.Worker != "mini" || st.ConfigDir != folder {
+		t.Fatalf("rejoining the login on mini got %+v", st)
+	}
+	if err := m.CodeAt(a, "good"); err != nil {
+		t.Fatal(err)
+	}
+	waitPhaseAt(t, m, a, login.Done)
+	if st, _ := m.StateAt(b); st.Phase != login.Waiting {
+		t.Errorf("the login on studio is %+v after mini's signed in, want still waiting", st)
+	}
+	if st, _ := m.State(folder); st.Phase != login.Waiting {
+		t.Errorf("the local login is %+v after mini's signed in, want still waiting", st)
+	}
+	mu.Lock()
+	if !slices.Equal(asked, []string{"mini", "studio"}) || len(local) != 0 || !slices.Equal(checked, []login.Target{a}) {
+		t.Errorf("Remote asked for %v, OnSignedIn got %v, OnWorkerSignedIn got %v", asked, local, checked)
+	}
+	mu.Unlock()
+	if b, _ := os.ReadFile(runs); strings.Count(string(b), "\n") != 3 {
+		t.Errorf("claude auth login ran:\n%s\nwant 3 times", b)
+	}
+	if st := m.CancelAt(b); st.Phase != login.Failed || !strings.Contains(st.Error, "canceled") {
+		t.Errorf("Cancel on studio: %+v", st)
+	}
+}
+
+// A worker ssh can't reach fails at once with what ssh said.
+func TestAnUnreachableWorkerFailsWithWhatSSHSaid(t *testing.T) {
+	ssh, _, _ := fakeClaude(t, "echo 'ssh: connect to host mini port 22: Connection refused' >&2\nexit 255\n")
+	m := manager(ssh)
+	defer m.Close()
+	var mu sync.Mutex
+	var asked []string
+	m.Remote = remote(ssh, &asked, &mu)
+	tg := login.Target{Worker: "mini"}
+	if _, err := m.StartAt(tg); err != nil {
+		t.Fatal(err)
+	}
+	st := waitPhaseAt(t, m, tg, login.Failed)
+	if !strings.Contains(st.Error, "ssh mini didn't get through") || !strings.Contains(st.Error, "Connection refused") {
+		t.Fatalf("the error is %q, want ssh's", st.Error)
+	}
+}
+
+func TestNoRemoteNoWorkerLogin(t *testing.T) {
+	m := manager("/bin/false")
+	defer m.Close()
+	if _, err := m.StartAt(login.Target{Worker: "mini"}); !errors.Is(err, login.ErrNoWorkers) {
+		t.Fatalf("a worker login with no Remote: %v, want ErrNoWorkers", err)
+	}
+}
+
+func waitPhaseAt(t *testing.T, m *login.Manager, tg login.Target, phase login.Phase) login.State {
+	t.Helper()
+	var st login.State
+	for range 250 {
+		st, _ = m.StateAt(tg)
+		if st.Phase == phase {
+			return st
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("login for %+v never reached %s: %+v", tg, phase, st)
+	return st
+}

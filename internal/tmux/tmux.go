@@ -1,0 +1,595 @@
+// Package tmux runs tmux for code-factory, on this Mac or on a worker over ssh: it opens, lists and kills the jobs'
+// windows, reads a pane's screen to tell what the Claude Code session in it is doing, types into panes, and makes the
+// views a browser terminal attaches to.
+//
+// Only a pane id (%N) or a window id (@N), as tmux printed it, is ever a -t target: a string from a browser could be
+// a target expression, so every exported function taking an id checks its form before running anything.
+package tmux
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Tmux is one tmux server: this machine's, or a worker's when Over is set.
+type Tmux struct {
+	Bin    string   // the tmux binary ("tmux", or a fake in tests)
+	Socket string   // when set, a server of its own: tmux -L <Socket>
+	Env    []string // when set, the environment tmux runs with; nil inherits this process's
+	// Over, when set, runs a shell script on another machine (over ssh), with a terminal when tty is true.
+	Over func(ctx context.Context, script string, tty bool) *exec.Cmd
+}
+
+var (
+	paneID   = regexp.MustCompile(`^%[0-9]{1,6}$`)
+	windowID = regexp.MustCompile(`^@[0-9]{1,6}$`)
+)
+
+// IsPane says whether s is a pane id as tmux prints it.
+func IsPane(s string) bool { return paneID.MatchString(s) }
+
+func checkPane(pane string) error {
+	if !paneID.MatchString(pane) {
+		return fmt.Errorf("%q is not a pane id", pane)
+	}
+	return nil
+}
+
+func checkWindow(w string) error {
+	if !windowID.MatchString(w) {
+		return fmt.Errorf("%q is not a window id", w)
+	}
+	return nil
+}
+
+// Time limits on one tmux call: a worker's may first have to wait for ssh to connect.
+const (
+	localLimit  = 5 * time.Second
+	remoteLimit = 20 * time.Second
+)
+
+// Remote says whether this tmux runs on another machine.
+func (t *Tmux) Remote() bool { return t.Over != nil }
+
+// argv is tmux's arguments for a call: -L <Socket> first when there is a socket, then a as given.
+func (t *Tmux) argv(a []string) []string {
+	if t.Socket == "" {
+		return a
+	}
+	return append([]string{"-L", t.Socket}, a...)
+}
+
+// shellQuote quotes s for a POSIX shell, as one word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// execLine is a shell line that runs Bin with args, each quoted so the shell passes exactly these words.
+func (t *Tmux) execLine(args []string) string {
+	var b strings.Builder
+	b.WriteString("exec ")
+	b.WriteString(shellQuote(t.Bin))
+	for _, a := range args {
+		b.WriteByte(' ')
+		b.WriteString(shellQuote(a))
+	}
+	return b.String()
+}
+
+// Command is the command that runs tmux with a, here or on the other machine.
+func (t *Tmux) Command(ctx context.Context, a ...string) *exec.Cmd {
+	args := t.argv(a)
+	if t.Over != nil {
+		return t.Over(ctx, t.execLine(args), false)
+	}
+	cmd := exec.CommandContext(ctx, t.Bin, args...)
+	cmd.Env = t.Env
+	return cmd
+}
+
+// Run runs tmux with a, within a time limit, and returns what it printed. A failure returns nothing printed, names the
+// subcommand, carries tmux's own message, and wraps the underlying error (and, past the time limit,
+// context.DeadlineExceeded).
+func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
+	limit := localLimit
+	if t.Over != nil {
+		limit = remoteLimit
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	cmd := t.Command(ctx, a...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = time.Second
+	}
+	err := cmd.Run()
+	if err == nil {
+		return stdout.String(), nil
+	}
+	sub := ""
+	if len(a) > 0 {
+		sub = a[0]
+	}
+	msg := strings.TrimSpace(stderr.String())
+	if msg != "" {
+		msg = ": " + msg
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+		return "", fmt.Errorf("tmux %s%s: %w (%w)", sub, msg, err, ctxErr)
+	}
+	return "", fmt.Errorf("tmux %s%s: %w", sub, msg, err)
+}
+
+// Unreachable says whether err means the other machine couldn't be reached: ssh failed to connect (exit status 255)
+// or the call timed out. Never for this machine's tmux.
+func (t *Tmux) Unreachable(err error) bool {
+	if t.Over == nil || err == nil {
+		return false
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 255 {
+		return true
+	}
+	return errors.Is(err, context.DeadlineExceeded)
+}
+
+// literalArg makes s arrive as itself: tmux reads a word ending in ; as a command separator and drops the ;.
+func literalArg(s string) string {
+	if strings.HasSuffix(s, ";") {
+		return s[:len(s)-1] + `\;`
+	}
+	return s
+}
+
+func literalArgs(a []string) []string {
+	out := make([]string, len(a))
+	for i, s := range a {
+		out[i] = literalArg(s)
+	}
+	return out
+}
+
+// Pane states.
+const (
+	StateBusy       = "busy"
+	StatePermission = "needs-permission"
+	StateInput      = "needs-input"
+	StateTrust      = "needs-trust"
+	StateFirstRun   = "needs-setup"
+	StateIdle       = "idle"
+	StateDead       = "dead"
+	StateGone       = "gone"
+)
+
+// Capture is pane's screen as plain text, with tmux's own line wraps joined, and with history lines of scrollback
+// above it when history > 0.
+func (t *Tmux) Capture(ctx context.Context, pane string, history int) (string, error) {
+	if err := checkPane(pane); err != nil {
+		return "", err
+	}
+	args := []string{"capture-pane", "-p", "-J", "-t", pane}
+	if history > 0 {
+		args = append(args, "-S", "-"+strconv.Itoa(history))
+	}
+	return t.Run(ctx, args...)
+}
+
+// PaneState is what the session in pane is doing.
+func (t *Tmux) PaneState(ctx context.Context, pane string) string {
+	state, _, _, _ := t.PaneStateServer(ctx, pane)
+	return state
+}
+
+// PaneStateAgents is PaneStateServer without the server's pid.
+func (t *Tmux) PaneStateAgents(ctx context.Context, pane string) (state string, agents bool, screen string) {
+	state, agents, screen, _ = t.PaneStateServer(ctx, pane)
+	return state, agents, screen
+}
+
+// PaneStateServer reads pane: its state, whether background agents or shells are still running after the last turn,
+// the screen it read, and the pid of the tmux server that answered (0 when none did).
+func (t *Tmux) PaneStateServer(ctx context.Context, pane string) (state string, agents bool, screen string, server int) {
+	if !IsPane(pane) {
+		return StateGone, false, "", 0
+	}
+	out, err := t.Run(ctx, "display-message", "-p", "-t", pane, "#{pane_dead} #{pid}")
+	if err != nil {
+		return StateGone, false, "", 0
+	}
+	f := strings.Fields(out)
+	if len(f) == 0 {
+		return StateGone, false, "", 0
+	}
+	if len(f) > 1 {
+		server, _ = strconv.Atoi(f[1])
+	}
+	if f[0] == "1" {
+		return StateDead, false, "", server
+	}
+	screen, err = t.Capture(ctx, pane, 0)
+	if err != nil {
+		return StateGone, false, "", server
+	}
+	return screenState(screen), agentsRunning(screen), screen, server
+}
+
+// SendKeys sends keys into pane: as literal characters, or as one named tmux key (such as Enter).
+func (t *Tmux) SendKeys(ctx context.Context, pane, keys string, literal bool) error {
+	if err := checkPane(pane); err != nil {
+		return err
+	}
+	if literal {
+		_, err := t.Run(ctx, "send-keys", "-t", pane, "-l", "--", literalArg(keys))
+		return err
+	}
+	_, err := t.Run(ctx, "send-keys", "-t", pane, keys)
+	return err
+}
+
+// Most text one tmux call carries, and most one send-keys word carries: tmux refuses a command over its message size
+// (about 16 KiB).
+const (
+	maxChunk = 8 << 10
+	maxBatch = 8 << 10
+)
+
+// keyNames are the escape sequences Type gives tmux as keys, so tmux encodes them as the pane's app asked.
+var keyNames = map[string]string{
+	"\x1bOA": "Up", "\x1bOB": "Down", "\x1bOC": "Right", "\x1bOD": "Left", "\x1bOH": "Home", "\x1bOF": "End",
+	"\x1b[A": "Up", "\x1b[B": "Down", "\x1b[C": "Right", "\x1b[D": "Left", "\x1b[H": "Home", "\x1b[F": "End",
+	"\x1bOP": "F1", "\x1bOQ": "F2", "\x1bOR": "F3", "\x1bOS": "F4",
+}
+
+// Type sends a browser terminal's keystrokes into pane, in order.
+func (t *Tmux) Type(ctx context.Context, pane string, data []byte) error {
+	if err := checkPane(pane); err != nil {
+		return err
+	}
+	var batch []string
+	size := 0
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		_, err := t.Run(ctx, batch...)
+		batch, size = nil, 0
+		return err
+	}
+	add := func(n int, cmd ...string) error {
+		if len(batch) > 0 && size+n > maxBatch {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		if len(batch) > 0 {
+			batch = append(batch, ";")
+		}
+		batch = append(batch, cmd...)
+		size += n
+		return nil
+	}
+	var text []byte
+	sendText := func() error {
+		for len(text) > 0 {
+			n := min(len(text), maxChunk)
+			for n < len(text) && n > 0 && !isRuneStart(text[n]) {
+				n--
+			}
+			if n == 0 {
+				n = min(len(text), maxChunk)
+			}
+			if err := add(n, "send-keys", "-t", pane, "-l", "--", literalArg(string(text[:n]))); err != nil {
+				return err
+			}
+			text = text[n:]
+		}
+		return nil
+	}
+	for i := 0; i < len(data); {
+		key := ""
+		width := 1
+		if data[i] == 0 {
+			key = "C-Space"
+		} else if data[i] == 0x1b && i+3 <= len(data) {
+			key = keyNames[string(data[i:i+3])]
+			width = 3
+		}
+		if key == "" {
+			text = append(text, data[i])
+			i++
+			continue
+		}
+		if err := sendText(); err != nil {
+			return err
+		}
+		if err := add(len(key), "send-keys", "-t", pane, key); err != nil {
+			return err
+		}
+		i += width
+	}
+	if err := sendText(); err != nil {
+		return err
+	}
+	return flush()
+}
+
+// isRuneStart says whether b can begin a UTF-8 character (it isn't a continuation byte).
+func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
+
+// Locate finds the session and window holding pane.
+func (t *Tmux) Locate(ctx context.Context, target string) (session, window string, err error) {
+	if err := checkPane(target); err != nil {
+		return "", "", err
+	}
+	out, err := t.Run(ctx, "display-message", "-p", "-t", target, "#{window_id} #{session_name}")
+	if err != nil {
+		return "", "", err
+	}
+	window, session, _ = strings.Cut(strings.TrimRight(out, "\r\n"), " ")
+	if !windowID.MatchString(window) || session == "" {
+		return "", "", fmt.Errorf("tmux gave %q for %s", out, target)
+	}
+	return session, window, nil
+}
+
+// ViewPrefix begins every view's session name.
+const ViewPrefix = "web-"
+
+// placeholder is the command of a view's throwaway first window, given to tmux as words so it runs with no shell
+// (a shell killed while starting can hang opening its terminal and keep its pty).
+var placeholder = []string{"sleep", "30"}
+
+// viewName is window's view: the same for the same window, always, and the name views had before the rewrite,
+// so those are found again rather than left behind.
+func viewName(window string) string { return ViewPrefix + "w" + strings.TrimPrefix(window, "@") }
+
+// viewStatus is the commands that give view a blank, quiet status row.
+func viewStatus(view string) []string {
+	t := "=" + view + ":" // set-option reads a pane target, where an exact session name needs its colon
+	return []string{
+		"set-option", "-t", t, "status", "on", ";",
+		"set-option", "-t", t, "status-format[0]", "", ";",
+		"set-option", "-t", t, "status-style", "bg=default,fg=colour244",
+	}
+}
+
+// holds says whether view exists and has window in it.
+func (t *Tmux) holds(ctx context.Context, view, window string) bool {
+	out, err := t.Run(ctx, "list-windows", "-t", "="+view, "-F", "#{window_id}")
+	if err != nil {
+		return false
+	}
+	for _, w := range strings.Fields(out) {
+		if w == window {
+			return true
+		}
+	}
+	return false
+}
+
+// NewView returns the view of window, making it when there is none: a session of its own holding just that window,
+// linked in, for a browser terminal to attach to.
+func (t *Tmux) NewView(ctx context.Context, window string) (string, error) {
+	if err := checkWindow(window); err != nil {
+		return "", err
+	}
+	view := viewName(window)
+	if t.holds(ctx, view, window) {
+		// The status row is cosmetic: a view that exists is still one to attach to when restyling it fails.
+		_, _ = t.Run(ctx, viewStatus(view)...)
+		return view, nil
+	}
+	args := append([]string{"new-session", "-d", "-s", view}, literalArgs(placeholder)...)
+	args = append(args, ";", "link-window", "-a", "-d", "-s", window, "-t", "="+view+":^",
+		";", "kill-window", "-t", "="+view+":^")
+	_, err := t.Run(ctx, args...)
+	if err == nil || t.holds(ctx, view, window) { // a failure with the window linked in: another terminal made it
+		// Styled in a call of its own: tmux stops a command sequence at its first error, and a status row that can't
+		// be set mustn't keep the window from being linked in.
+		_, _ = t.Run(ctx, viewStatus(view)...)
+		return view, nil
+	}
+	// The window is gone, or the view couldn't be made: leave no half-made view, and so no placeholder, behind.
+	_, _ = t.Run(ctx, "kill-session", "-t", "="+view)
+	return "", err
+}
+
+// AttachArgs is the tmux argv a browser terminal runs to attach to view.
+func (t *Tmux) AttachArgs(view string) []string {
+	return t.argv([]string{"-u", "-T", "hyperlinks,clipboard", "attach-session", "-E", "-t", "=" + view})
+}
+
+// Attach is the command a browser terminal runs, on its pty, to attach to view.
+func (t *Tmux) Attach(ctx context.Context, view string) *exec.Cmd {
+	if t.Over != nil {
+		return t.Over(ctx, "TERM=xterm-256color; export TERM; "+t.execLine(t.AttachArgs(view)), true)
+	}
+	cmd := exec.CommandContext(ctx, t.Bin, t.AttachArgs(view)...)
+	env := t.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd.Env = append(append([]string(nil), env...), "TERM=xterm-256color")
+	return cmd
+}
+
+// PanesInMode says, for every pane on the server, whether it is in a mode (such as copy mode).
+func (t *Tmux) PanesInMode(ctx context.Context) (map[string]bool, error) {
+	out, err := t.Run(ctx, "list-panes", "-a", "-F", "#{pane_id} #{pane_in_mode}")
+	if err != nil {
+		return nil, err
+	}
+	modes := map[string]bool{}
+	for _, l := range strings.Split(out, "\n") {
+		id, mode, _ := strings.Cut(strings.TrimSpace(l), " ")
+		if IsPane(id) {
+			modes[id] = mode == "1"
+		}
+	}
+	return modes, nil
+}
+
+// TerminalOption is the window option holding a blank terminal's id on its window; a rename by hand keeps it.
+// Scripts on workers read and set it by this name.
+const TerminalOption = "@code-factory-terminal"
+
+// Window is one tmux window.
+type Window struct {
+	ID       string // "@3"
+	Name     string
+	Pane     string // "%12"
+	Dead     bool
+	Terminal string // the TerminalOption value; "" when unset
+}
+
+// windowPlaceholder is what a new window runs until its options are set, as words so no shell runs.
+var windowPlaceholder = []string{"sleep", "60"}
+
+// NewWindow opens a window named name in session (made when missing), running argv (no shell) in dir. With keepDead
+// the window stays, dead, when the command exits; otherwise it goes. terminal, when set, marks the window with a
+// blank terminal's id.
+func (t *Tmux) NewWindow(ctx context.Context, session, name, dir string, keepDead bool, terminal string, argv []string) (Window, error) {
+	if len(argv) == 0 {
+		return Window{}, errors.New("no command for the window")
+	}
+	if _, err := t.Run(ctx, "has-session", "-t", "="+session); err != nil {
+		if _, err := t.Run(ctx, "new-session", "-d", "-s", literalArg(session), "-n", "home", "-x", "200", "-y", "50"); err != nil {
+			if _, again := t.Run(ctx, "has-session", "-t", "="+session); again != nil {
+				return Window{}, err
+			}
+		}
+	}
+	args := []string{"new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", "=" + session + ":",
+		"-n", literalArg(name), "-c", literalArg(dir)}
+	out, err := t.Run(ctx, append(args, windowPlaceholder...)...)
+	if err != nil {
+		return Window{}, err
+	}
+	id, pane, _ := strings.Cut(strings.TrimSpace(out), " ")
+	if !windowID.MatchString(id) || !paneID.MatchString(pane) {
+		return Window{}, fmt.Errorf("tmux new-window gave %q", out)
+	}
+	remain := "off"
+	if keepDead {
+		remain = "on"
+	}
+	set := []string{
+		"set-option", "-w", "-t", id, "remain-on-exit", remain, ";",
+		"set-option", "-w", "-t", id, "window-size", "latest", ";",
+	}
+	if terminal != "" {
+		set = append(set, "set-option", "-w", "-t", id, TerminalOption, literalArg(terminal), ";")
+	}
+	set = append(set, "respawn-pane", "-k", "-t", pane, "-c", literalArg(dir))
+	set = append(set, literalArgs(argv)...)
+	if _, err := t.Run(ctx, set...); err != nil {
+		_, _ = t.Run(ctx, "kill-window", "-t", id)
+		return Window{}, err
+	}
+	return Window{ID: id, Name: name, Pane: pane, Terminal: terminal}, nil
+}
+
+// SizeToLatest makes window take the size of the client that used it last.
+func (t *Tmux) SizeToLatest(ctx context.Context, w string) error {
+	if err := checkWindow(w); err != nil {
+		return err
+	}
+	_, err := t.Run(ctx, "set-option", "-w", "-t", w, "window-size", "latest")
+	return err
+}
+
+// WindowsFormat is the list-windows format ParseWindows reads: window id, pane id, pane-dead flag, the TerminalOption
+// value, and the name last, since a name can hold spaces.
+const WindowsFormat = "#{window_id} #{pane_id} #{pane_dead} #{" + TerminalOption + "} #{window_name}"
+
+// ParseWindows reads list-windows output in WindowsFormat, skipping lines it can't read.
+func ParseWindows(out string) []Window {
+	var ws []Window
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.SplitN(l, " ", 5)
+		if len(f) != 5 || !windowID.MatchString(f[0]) || !paneID.MatchString(f[1]) {
+			continue
+		}
+		ws = append(ws, Window{ID: f[0], Pane: f[1], Dead: f[2] == "1", Terminal: f[3], Name: f[4]})
+	}
+	return ws
+}
+
+// Windows lists session's windows in order; none when there is no such session or no server.
+func (t *Tmux) Windows(ctx context.Context, session string) ([]Window, error) {
+	out, err := t.Run(ctx, "list-windows", "-t", "="+session, "-F", WindowsFormat)
+	if err != nil {
+		if _, herr := t.Run(ctx, "has-session", "-t", "="+session); herr != nil && !t.Unreachable(herr) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return ParseWindows(out), nil
+}
+
+// KillWindow kills a window, by its id only.
+func (t *Tmux) KillWindow(ctx context.Context, window string) error {
+	if err := checkWindow(window); err != nil {
+		return err
+	}
+	_, err := t.Run(ctx, "kill-window", "-t", window)
+	return err
+}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+// maxWindowName is the longest name WindowName gives.
+const maxWindowName = 40
+
+// WindowName makes label safe as a window name: tmux reads : and . in a target.
+func WindowName(label string) string {
+	s := strings.Trim(unsafeName.ReplaceAllString(label, "-"), "-")
+	if len(s) > maxWindowName {
+		s = strings.TrimRight(s[:maxWindowName], "-")
+	}
+	return s
+}
+
+// ServerPID is the tmux server's pid, or 0 when no server runs.
+func (t *Tmux) ServerPID(ctx context.Context) (int, error) {
+	out, err := t.Run(ctx, "display-message", "-p", "#{pid}")
+	if err != nil {
+		if msg := err.Error(); strings.Contains(msg, "no server running") || strings.Contains(msg, "error connecting to") {
+			return 0, nil
+		}
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("tmux gave %q for its pid", out)
+	}
+	return pid, nil
+}
+
+// PanePIDs maps every live pane on the server to its root process's pid.
+func (t *Tmux) PanePIDs(ctx context.Context) (map[string]int, error) {
+	out, err := t.Run(ctx, "list-panes", "-a", "-F", "#{pane_id} #{pane_dead} #{pane_pid}")
+	if err != nil {
+		return nil, err
+	}
+	pids := map[string]int{}
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 3 || !IsPane(f[0]) || f[1] == "1" {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[2]); err == nil && pid > 0 {
+			pids[f[0]] = pid
+		}
+	}
+	return pids, nil
+}

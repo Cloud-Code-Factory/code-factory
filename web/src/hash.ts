@@ -1,0 +1,108 @@
+import { useSyncExternalStore } from "react";
+
+// Where the page is: the desktop (#/), one job's window full window (#/job/<id>), the Settings modal open over the
+// desktop (#/settings/<tab>, one of its tabs), or the getting-started guide in place of the console (#/guide). A hash, so
+// Back leaves full window and Settings, and a reload keeps them. After the console's hash.ts (SOURCE.md), written fresh.
+
+export function parseFull(hash: string): string | null {
+  const m = /^#\/job\/(.+)$/.exec(hash);
+  if (!m?.[1]) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+const fullRoute = (id: string) => `#/job/${encodeURIComponent(id)}`;
+
+// goFull puts a window full window. fromList marks the new history entry as opened from a phone's Windows list,
+// so leaving it (leaveFull) steps Back to the list rather than adding an entry. Already there, no entry is
+// added, so none is marked: Back from it would leave the page.
+export function goFull(id: string, fromList = false): void {
+  const route = fullRoute(id);
+  if (window.location.hash === route) return;
+  window.location.hash = route;
+  if (fromList) window.history.replaceState({ fromList: true }, "");
+}
+
+// leaveFull is a phone's back chevron: Back to the Windows list behind the window, as the browser's Back and the OS
+// gesture do, or to the list anew when nothing is behind it (the window reached some other way).
+export function leaveFull(): void {
+  if ((window.history.state as { fromList?: boolean } | null)?.fromList) window.history.back();
+  else goDesktop();
+}
+
+// putListBehind is for a page loaded on a phone at a window's route (a reload, a push notification's tap): the
+// Windows list goes in the history behind it, so Back lands on the list rather than off the page. Once: run again
+// (React's StrictMode runs a state initializer twice) it finds the list already behind and adds nothing.
+export function putListBehind(): void {
+  if (parseFull(window.location.hash) === null) return;
+  if ((window.history.state as { fromList?: boolean } | null)?.fromList) return;
+  const route = window.location.hash;
+  window.history.replaceState(null, "", "#/");
+  window.history.pushState({ fromList: true }, "", route);
+}
+
+// goDesktop goes to the desktop (a phone's Windows list). replace swaps the current entry rather than adding one:
+// for a route that names a window that's gone, so Back doesn't land on it again.
+export function goDesktop(replace = false): void {
+  if (!replace) {
+    window.location.hash = "#/";
+    return;
+  }
+  window.history.replaceState(null, "", "#/");
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+// SettingsTab is one of the Settings modal's tabs, in their order; its route is #/settings/<tab>. remote and workers
+// are the menu bar's and the site's links, so their slugs stay.
+export const SETTINGS_TABS = ["accounts", "repos", "workers", "remote"] as const;
+export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+// parseSettings is the Settings tab the address opens, or null when Settings is shut: #/settings and an unknown tab
+// (#/settings/foo) open the first, Accounts.
+export function parseSettings(hash: string): SettingsTab | null {
+  const m = /^#\/settings(?:\/([^/]*))?$/.exec(hash);
+  if (!m) return null;
+  return SETTINGS_TABS.find((t) => t === m[1]) ?? SETTINGS_TABS[0];
+}
+
+// goSettings opens Settings, at tab when one is given (the first tab when not).
+export function goSettings(tab?: SettingsTab): void {
+  window.location.hash = tab ? `#/settings/${tab}` : "#/settings";
+}
+
+// selectSettingsTab moves open Settings to tab in place: the address changes without a new history entry, so Back
+// closes Settings rather than stepping back through its tabs.
+export function selectSettingsTab(tab: SettingsTab): void {
+  window.history.replaceState(window.history.state, "", `#/settings/${tab}`);
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+// Back fires popstate, and hashchange as the fragment changes; both are listened to, as either can come first.
+const subscribe = (cb: () => void) => {
+  window.addEventListener("hashchange", cb);
+  window.addEventListener("popstate", cb);
+  return () => {
+    window.removeEventListener("hashchange", cb);
+    window.removeEventListener("popstate", cb);
+  };
+};
+
+const useHash = () => useSyncExternalStore(subscribe, () => window.location.hash);
+
+// useFull is the job the address puts full window, or null.
+export function useFull(): string | null {
+  return parseFull(useHash());
+}
+
+// useSettingsTab is the Settings tab the address opens, or null when Settings is shut.
+export function useSettingsTab(): SettingsTab | null {
+  return parseSettings(useHash());
+}
+
+// useGuide says whether the address opens the getting-started guide.
+export function useGuide(): boolean {
+  return useHash() === "#/guide";
+}

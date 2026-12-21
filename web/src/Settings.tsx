@@ -1,0 +1,247 @@
+import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
+import { type AccountEditing, AccountsPanel } from "./Accounts";
+import type { Account, CloudStatus, RepoAdd, RepoEdit, RepoState } from "./api";
+import { SETTINGS_TABS, type SettingsTab, selectSettingsTab } from "./hash";
+import { Modal } from "./Modal";
+import { AddRepo, RepoSettings } from "./Repos";
+import { InstallSection } from "./Install";
+import { PushNotifications } from "./PushNotifications";
+import { SignOut } from "./SignOut";
+import { RemoteAccessSettings } from "./RemoteSettings";
+import { CloudSettings } from "./CloudSettings";
+import type { ConsoleLevel } from "./webInstall";
+import { WorkersSettings } from "./Workers";
+
+const tabLabels: Record<SettingsTab, string> = {
+  accounts: "Accounts",
+  repos: "Repos",
+  workers: "Workers",
+  remote: "Remote access",
+};
+
+// Settings is the app-wide Settings modal, open while the address is #/settings… (the menu bar's Settings… opens it
+// there): a tab per section, the tab in the route (#/settings/<tab>, hash.ts), only the open tab's panel shown. A
+// panel is made when its tab is first opened and then stays, hidden while another tab is open, until Settings closes:
+// an edit not yet saved on one (an account, Add worker, Remote access) is still there after a look at another tab.
+// Accounts, added, edited and removed here; Repos, each with a button to its own Settings modal (where it can also be
+// removed), and Add repo, the side panel's own; Workers (Workers.tsx); Remote access (RemoteSettings.tsx), with Install the
+// console (Install.tsx) above it, and on the Mac's console only, Code Factory Cloud (CloudSettings.tsx) below it. Closing it
+// clears the route.
+export function Settings({
+  open,
+  tab,
+  onClose,
+  repos,
+  accounts,
+  onSave,
+  onRemove,
+  onAdd,
+  accountEditing,
+  onSignedIn,
+  push,
+  level,
+  mac,
+}: {
+  open: boolean;
+  tab: SettingsTab;
+  onClose: () => void;
+  repos: RepoState[] | null;
+  accounts: Account[];
+  onSave: (repo: string, edit: RepoEdit) => Promise<void>;
+  onRemove: (repo: string) => Promise<void>;
+  onAdd: (add: RepoAdd) => Promise<void>;
+  accountEditing: AccountEditing;
+  onSignedIn?: () => Promise<void> | void;
+  push?: boolean; // this device came through the Internet level: Remote access offers its push notifications
+  level?: ConsoleLevel; // where the page came from: Remote access offers to install the console, but not at the LAN level
+  mac?: boolean; // this page is the Mac's own console: Remote access has the Code Factory Cloud sign-in
+}) {
+  // The Mac's Code Factory Cloud status: the Code Factory Cloud section loads and changes it, Remote access offers the
+  // Relay level by it, so a sign-in or sign-out shows in both at once.
+  const [cloud, setCloud] = useState<CloudStatus | null>(null);
+  // App keeps Settings mounted while it is closed: the status is forgotten on closing, so reopening reads it again
+  // (Loading…, or the reason it can't be read) rather than show the last one.
+  useEffect(() => {
+    if (!open) setCloud(null);
+  }, [open]);
+  return (
+    <Modal open={open} onClose={onClose} title="Settings">
+      <SettingsTabs tab={tab} />
+      <SettingsPanels tab={tab}>
+        {{
+          accounts: () =>
+            accounts.length === 0 && repos === null ? <p>Loading…</p> : <AccountsPanel accounts={accounts} edit={accountEditing} onSignedIn={onSignedIn} />,
+          repos: () => <ReposSection repos={repos} accounts={accounts} onSave={onSave} onRemove={onRemove} onAdd={onAdd} />,
+          workers: () => <WorkersSettings />,
+          remote: () => (
+            <>
+              {level && <InstallSection level={level} />}
+              {push && <PushNotifications />}
+              {push && <SignOut />}
+              <RemoteAccessSettings mac={mac} cloud={cloud} />
+              {mac && <CloudSettings status={cloud} onStatus={setCloud} />}
+            </>
+          ),
+        }}
+      </SettingsPanels>
+      <div className="actions modal-actions">
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+const tabId = (t: SettingsTab) => `settings-tab-${t}`;
+const panelId = (t: SettingsTab) => `settings-panel-${t}`;
+
+// SettingsTabs is the tab bar: one line, scrolling sideways when the window is narrow, with the open tab kept in view.
+// Arrow keys, Home and End move between tabs, and only the open tab is in the tab order.
+function SettingsTabs({ tab }: { tab: SettingsTab }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bar.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [tab]);
+  const key = (e: KeyboardEvent) => {
+    const at = SETTINGS_TABS.indexOf(tab);
+    const last = SETTINGS_TABS.length - 1;
+    const to = { ArrowRight: Math.min(at + 1, last), ArrowLeft: Math.max(at - 1, 0), Home: 0, End: last }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    const next = SETTINGS_TABS[to]!;
+    selectSettingsTab(next);
+    document.getElementById(tabId(next))?.focus();
+  };
+  return (
+    <div role="tablist" aria-label="Settings sections" className="tabs" ref={bar} onKeyDown={key}>
+      {SETTINGS_TABS.map((t) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          id={tabId(t)}
+          aria-selected={t === tab}
+          aria-controls={panelId(t)}
+          tabIndex={t === tab ? 0 : -1}
+          onClick={() => selectSettingsTab(t)}
+        >
+          {tabLabels[t]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// SettingsPanels is a panel for each tab opened so far (its content, made by children), only tab's shown. It is
+// inside the Modal, which renders it only while open, so each opening starts with the open tab's alone.
+function SettingsPanels({ tab, children }: { tab: SettingsTab; children: Record<SettingsTab, () => ReactNode> }) {
+  // Adding the open tab while rendering is safe to repeat: a tab once opened stays.
+  const opened = useRef(new Set<SettingsTab>());
+  opened.current.add(tab);
+  return SETTINGS_TABS.filter((t) => opened.current.has(t)).map((t) => (
+    <SettingsPanel key={t} tab={t} open={tab}>
+      {children[t]()}
+    </SettingsPanel>
+  ));
+}
+
+// SettingsPanel is tab's panel, hidden unless tab is the open one; the open one is the part of the modal that scrolls.
+// On a touch screen a sideways swipe on it moves to the next or previous tab (swipeTab).
+function SettingsPanel({ tab, open, children }: { tab: SettingsTab; open: SettingsTab; children: ReactNode }) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const touchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    start.current = e.touches.length === 1 && t && swipeCanStart(e.target, e.currentTarget) ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const touchEnd = (e: TouchEvent<HTMLDivElement>) => {
+    const from = start.current;
+    start.current = null;
+    const t = e.changedTouches[0];
+    if (!from || !t) return;
+    const next = swipeTab(tab, t.clientX - from.x, t.clientY - from.y);
+    if (next) selectSettingsTab(next);
+  };
+  return (
+    <div
+      role="tabpanel"
+      id={panelId(tab)}
+      aria-labelledby={tabId(tab)}
+      className="tab-panel"
+      hidden={tab !== open}
+      tabIndex={-1}
+      onTouchStart={touchStart}
+      onTouchEnd={touchEnd}
+      onTouchCancel={() => (start.current = null)}
+    >
+      {children}
+    </div>
+  );
+}
+
+// SWIPE_PX is how far sideways a swipe goes before it counts.
+export const SWIPE_PX = 50;
+
+// swipeTab is the tab a touch swipe of (dx, dy) on tab's panel moves to, or null: it must be clearly sideways (more
+// than SWIPE_PX, and more sideways than up or down). Leftward is the next tab, rightward the previous; there is no
+// wrap-around past the first or last.
+export function swipeTab(tab: SettingsTab, dx: number, dy: number): SettingsTab | null {
+  if (Math.abs(dx) <= SWIPE_PX || Math.abs(dx) <= Math.abs(dy)) return null;
+  const to = SETTINGS_TABS.indexOf(tab) + (dx < 0 ? 1 : -1);
+  return SETTINGS_TABS[to] ?? null;
+}
+
+// swipeCanStart says whether a touch that began on target, inside panel, may swipe between tabs: not on a control
+// that takes typing or a choice, and not on anything between it and the panel that scrolls sideways (a long ssh error,
+// a remote link), whose own sideways scroll it is.
+export function swipeCanStart(target: EventTarget, panel: HTMLElement): boolean {
+  // A modal opened from the panel (a repo's Settings, a sign-in) is portaled out of it, but React still passes its
+  // touches up here: only a touch inside the panel itself may swipe.
+  if (!(target instanceof Element) || !panel.contains(target)) return false;
+  if (target.closest("input, textarea, select, [contenteditable='true']")) return false;
+  for (let el: Element | null = target; el && el !== panel; el = el.parentElement) {
+    const x = getComputedStyle(el).overflowX;
+    if ((x === "auto" || x === "scroll") && el.scrollWidth > el.clientWidth) return false;
+  }
+  return true;
+}
+
+// ReposSection is the Repos tab: the repos, each with a button to its own Settings modal, and Add repo. It waits on
+// the repos list, which the other tabs don't: Loading… until the list comes, hidden or not.
+function ReposSection({
+  repos,
+  accounts,
+  onSave,
+  onRemove,
+  onAdd,
+}: {
+  repos: RepoState[] | null;
+  accounts: Account[];
+  onSave: (repo: string, edit: RepoEdit) => Promise<void>;
+  onRemove: (repo: string) => Promise<void>;
+  onAdd: (add: RepoAdd) => Promise<void>;
+}) {
+  return (
+    <section aria-labelledby="settings-repos">
+      <h3 id="settings-repos">Repos</h3>
+      {repos === null ? (
+        <p>Loading…</p>
+      ) : (
+        <>
+          {repos.length === 0 ? (
+            <p>No repos in the config yet.</p>
+          ) : (
+            <ul aria-labelledby="settings-repos">
+              {repos.map((r) => (
+                <li key={r.name}>
+                  <span>{r.name}</span> <RepoSettings repo={r} accounts={accounts} onSave={onSave} onRemove={onRemove} label={`Settings for ${r.name}`} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <AddRepo accounts={accounts} onAdd={onAdd} />
+        </>
+      )}
+    </section>
+  );
+}

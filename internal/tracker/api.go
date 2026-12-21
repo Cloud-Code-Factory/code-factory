@@ -1,0 +1,39 @@
+package tracker
+
+// The types of this package the console's API sends and decodes, as JSON: web/src/generated/tracker.ts is generated from
+// this file (make gen; ADR 0011).
+
+// Item is one queue item: a spec, or an issue group.
+type Item struct {
+	Kind   string  `json:"kind" tstype:"'spec' | 'issues'"` // "spec" or "issues"
+	Number int     `json:"number,omitempty"`                // the spec's
+	Title  string  `json:"title,omitempty"`                 // the spec's
+	Issues []Issue `json:"issues,omitempty"`                // the group's, in dependency order (blockers first)
+	// Stamp changes when any of its issues' (a spec's tickets too) labels (but the claim label), comment count or
+	// open sub-issue count does: Auto waits for that after the item's job failed with no pull request.
+	Stamp string `json:"-"`
+}
+
+// Issue is one issue of a group.
+type Issue struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+}
+
+// Held is an issue that would be available but stays out of the queue, and why.
+type Held struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Reason string `json:"reason"`
+	// WaitsOutside marks a spec held because none of its ready tickets can start (NoTicketCanStart) where one of them
+	// waits on an open blocker outside the spec: that blocker closing can bring the spec back with nothing of its own
+	// changed.
+	WaitsOutside bool `json:"-"`
+}
+
+// MissingLabel is one of the label names a repo is configured with that the repo hasn't got on GitHub. Role is the
+// config's name for it: ready, inProgress (the claim label) or triage.
+type MissingLabel struct {
+	Role string `json:"role" tstype:"'ready' | 'inProgress' | 'triage'"`
+	Name string `json:"name"`
+}

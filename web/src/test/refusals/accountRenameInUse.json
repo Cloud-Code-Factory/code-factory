@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "error": "the work account can't be renamed while acme/widgets use it"
+}

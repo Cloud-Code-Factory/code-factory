@@ -1,0 +1,727 @@
+// The console's screenshots, one scene each: what GET /api/state answers, what each job's terminal shows, and where
+// the page is. make site-shots shoots every scene into src/assets/shots/<name>.png. To add a screenshot, add fixture
+// data and a scene here, then run make site-shots.
+import type { Page } from "playwright";
+import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State, Workers } from "../../web/src/api";
+import { account, ago, GB, issues, job, later, ORG, passkey, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine } from "./fixtures.ts";
+
+export interface Scene {
+  name: string; // the PNG's name: src/assets/shots/<name>.png
+  state: State; // GET /api/state
+  terminals?: Record<string, string>; // what each job's terminal shows (by job id): text with ANSI escapes
+  route?: string; // the page's route after the token, such as /settings; left out: the desktop
+  viewport?: { width: number; height: number }; // left out: 1600 × 1000
+  colorScheme?: "light" | "dark"; // left out: dark
+  then?: (page: Page) => Promise<void>; // what to do on the page once it's loaded, before the shot (open a dialog, say)
+  api?: Record<string, unknown>; // other GET answers, by path (/api/passkeys, say); left out: an empty success
+}
+
+// Terminal text: ESC sequences for the colours Claude Code's screen uses.
+const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
+const bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
+const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
+const blue = (s: string) => `\x1b[34m${s}\x1b[0m`;
+const screen = (...lines: string[]) => lines.join("\r\n");
+
+// A busy console: a few queue items, two jobs working, one waiting on you. Shown on Home.
+const checkout = job("j1", "storefront", "issues", [212, 214], 18);
+const invoices = job("j2", "billing-api", "spec", [57], 41, { account: "work" });
+const search = waiting(job("j3", "storefront", "issues", [219], 9), "Run npm test -- search?", 2);
+
+const busy: Scene = {
+  name: "console-busy",
+  state: state({
+    repos: [
+      repo("storefront", {
+        auto: true,
+        sessionsAtOnce: 3,
+        slotsHeld: 2,
+        queue: [
+          spec(205, "Saved carts"),
+          issues([221, "Gift cards at checkout"], [222, "Show the gift card balance on the receipt"]),
+          issues([224, "Search results lose their filters on Back"]),
+        ],
+        estimate: { rate: 1.6, workLeft: 4, held: 0, finish: later(150) },
+      }),
+      repo("billing-api", {
+        account: "work",
+        slotsHeld: 1,
+        queue: [issues([61, "Retry failed webhooks with backoff"]), spec(63, "Usage-based plans")],
+      }),
+      repo("docs-site", { queue: [issues([18, "Dark mode for code blocks"])] }),
+    ],
+    jobs: [checkout, invoices, search.job],
+    needsYou: [search.needsYou],
+    accounts: [account("", 38, 52), account("work", 21, 44)],
+    estimate: { rate: 1.6, finish: later(150), notEstimated: 0, paused: 0, autoOff: 0 },
+  }),
+  terminals: {
+    j1: screen(
+      `${blue("●")} Gift card fields first, then the totals.`,
+      "",
+      `${green("●")} ${bold("Read")}(src/checkout/CheckoutForm.tsx)`,
+      dim("  ⎿  Read 184 lines"),
+      "",
+      `${green("●")} ${bold("Update")}(src/checkout/totals.ts)`,
+      dim("  ⎿  14 additions, 3 removals"),
+      "",
+      `${green("●")} ${bold("Bash")}(npm test -- checkout)`,
+      dim("  ⎿  Tests: 42 passed, 42 total"),
+      "",
+      `${blue("✻")} Writing the receipt line… ${dim("(1m 12s)")}`,
+    ),
+    j2: screen(
+      `${blue("●")} Invoices per billing period: the model first.`,
+      "",
+      `${green("●")} ${bold("Write")}(internal/invoice/invoice.go)`,
+      dim("  ⎿  Wrote 96 lines to internal/invoice/invoice.go"),
+      "",
+      `${green("●")} ${bold("Bash")}(go test ./internal/invoice/...)`,
+      dim("  ⎿  ok  internal/invoice  0.214s"),
+      "",
+      `${blue("✻")} Adding period boundaries… ${dim("(3m 40s)")}`,
+    ),
+    j3: screen(
+      `${green("●")} ${bold("Update")}(src/search/filters.ts)`,
+      dim("  ⎿  Updated src/search/filters.ts with 9 additions"),
+      "",
+      `╭──────────────────────────────────────────────╮`,
+      `│ ${bold("Bash command")}                                 │`,
+      `│                                              │`,
+      `│   npm test -- search                         │`,
+      `│                                              │`,
+      `│ Do you want to proceed?                      │`,
+      `│ ${blue("❯ 1. Yes")}                                     │`,
+      `│   2. No, and tell Claude what to do          │`,
+      `╰──────────────────────────────────────────────╯`,
+    ),
+  },
+};
+
+// The queue page: one repo's card, its filter, the queue's first 10 items (a spec and issue groups, one Auto waits on
+// for a change) with Show all,
+// Held out opened to show why, Skipped collapsed under its count, and Triage opened, each issue with Start triage.
+const queue: Scene = {
+  name: "queue",
+  viewport: { width: 1100, height: 1650 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        sessionsAtOnce: 2,
+        queue: [
+          spec(205, "Saved carts"),
+          issues([221, "Gift cards at checkout"], [222, "Show the gift card balance on the receipt"]),
+          issues([224, "Search results lose their filters on Back"]),
+          { ...issues([229, "Lazy-load product images"]), waitsForChange: "storefront-issues-229" },
+          issues([231, "Keep the cart across devices"]),
+          issues([233, "Size guide on product pages"]),
+          issues([234, "Email receipts as PDF"]),
+          issues([236, "Sort reviews by most helpful"]),
+          issues([238, "Hide sold-out sizes"]),
+          issues([240, "Store pickup times"]),
+          issues([241, "Coupon codes in the cart"]),
+          issues([243, "Recently viewed products"]),
+        ],
+        held: [
+          { number: 226, title: "Reorder from past orders", reason: "blocked by #225, which isn't labelled ready-for-agent" },
+          { number: 228, title: "Wish list sharing", reason: "blocked by #212, which is in progress" },
+        ],
+        skipped: [issues([218, "Move the footer links into a menu"])],
+        triage: [
+          { number: 244, title: "Checkout button does nothing on Safari 17" },
+          { number: 246, title: "Support Apple Pay?" },
+        ],
+      }),
+    ],
+    accounts: [account("", 38, 52)],
+  }),
+  then: async (page) => {
+    await page.getByRole("button", { name: "Held out (2)" }).click();
+    await page.getByRole("button", { name: "Triage (2)" }).click();
+  },
+};
+
+// The jobs page: the side panel's Terminals view, with a job in each common state and a blank terminal open.
+const listed = [
+  job("j1", "storefront", "issues", [212, 214], 18),
+  waiting(job("j2", "storefront", "issues", [219], 9), "Run npm test -- search?", 2).job,
+  job("j3", "billing-api", "spec", [57], 95, {
+    account: "work", status: "awaiting-merge", waiting: "its pull request waits for your Merge click", waitsOnYou: true, canMerge: true,
+    pr: 64, prUrl: `https://github.com/${ORG}/billing-api/pull/64`,
+  }),
+  job("j4", "storefront", "issues", [216], 130, {
+    status: "merged", live: false, pr: 231, prUrl: `https://github.com/${ORG}/storefront/pull/231`,
+  }),
+  job("j5", "docs-site", "issues", [15], 70, {
+    status: "failed", live: false, failed: true,
+    error: "its turn ended with no pull request from code-factory/docs-site-issues-15",
+  }),
+  job("j6", "billing-api", "issues", [59], 40, { account: "work", status: "stopped", live: false }),
+];
+
+const jobs: Scene = {
+  name: "jobs",
+  viewport: { width: 1400, height: 1800 },
+  state: state({
+    repos: [
+      repo("storefront", { auto: true, sessionsAtOnce: 2, slotsHeld: 2, queue: [spec(205, "Saved carts")] }),
+      repo("billing-api", { account: "work", queue: [] }),
+      repo("docs-site", { queue: [] }),
+    ],
+    jobs: listed,
+    needsYou: [
+      { job: "j2", name: listed[1].name, repo: listed[1].repo, why: "Run npm test -- search?", since: ago(2), waitKind: "permission_prompt" },
+      { job: "j3", name: listed[2].name, repo: listed[2].repo, why: "its pull request waits for your Merge click", since: ago(20), waitKind: "merge" },
+    ],
+    terminals: [terminal({ repo: `${ORG}/storefront`, name: "storefront-shell", created: ago(5), resources: use(0, 0.004) })],
+    accounts: [account("", 38, 52), account("work", 21, 44)],
+  }),
+  terminals: {
+    j1: busy.terminals!.j1,
+    j2: busy.terminals!.j3,
+    j3: screen(
+      `${green("●")} ${bold("Bash")}(gh pr checks 64 --watch)`,
+      dim("  ⎿  All checks were successful"),
+      "",
+      `${blue("●")} Pull request #64 is ready: checks green, review findings answered.`,
+    ),
+  },
+  then: (page) => page.getByRole("navigation", { name: "Side panel views" }).getByRole("button", { name: "Terminals", exact: true }).click(),
+};
+
+export const scenes: Scene[] = [busy, queue, jobs];
+
+// Merging (the Merging page): one pull request awaiting your Merge click, one stuck merge, one job merging.
+import type { Job } from "../../web/src/api";
+
+// inNeedsYou is a job's entry in Needs you, from the job.
+const inNeedsYou = (j: Job) => ({ job: j.id, name: j.name, repo: j.repo, why: j.waiting ?? "", since: j.since, waitKind: j.waitKind });
+
+const awaiting = job("m1", "storefront", "issues", [212, 214], 64, {
+  status: "awaiting-merge",
+  waiting: "its pull request waits for your Merge click",
+  waitKind: "flow",
+  since: ago(6),
+  pr: 231,
+  prUrl: `https://github.com/${ORG}/storefront/pull/231`,
+  waitsOnYou: true,
+  canMerge: true,
+});
+const stuckWhy = "check Test still fails after three fix rounds (timeout in search.test.ts?)";
+const stuck = job("m2", "billing-api", "spec", [57], 120, {
+  account: "work",
+  status: "merge-stuck",
+  waiting: stuckWhy,
+  waitKind: "flow",
+  error: stuckWhy,
+  since: ago(14),
+  pr: 66,
+  prUrl: `https://github.com/${ORG}/billing-api/pull/66`,
+  failed: true,
+  waitsOnYou: true,
+  canMerge: true,
+});
+const merging = job("m3", "docs-site", "issues", [18], 35, {
+  status: "merging",
+  since: ago(3),
+  pr: 20,
+  prUrl: `https://github.com/${ORG}/docs-site/pull/20`,
+});
+
+scenes.push({
+  name: "console-merging",
+  state: state({
+    repos: [
+      repo("storefront", { queue: [issues([224, "Search results lose their filters on Back"])] }),
+      repo("billing-api", { account: "work", queue: [spec(63, "Usage-based plans")] }),
+      repo("docs-site", { merge: "auto", auto: true, slotsHeld: 1 }),
+    ],
+    jobs: [awaiting, stuck, merging],
+    needsYou: [inNeedsYou(awaiting), inNeedsYou(stuck)],
+    accounts: [account("", 38, 52), account("work", 21, 44)],
+  }),
+  terminals: {
+    m1: screen(
+      `${green("●")} Pull request #231 is ready: checks green, Claude review ✅ Ready to approve.`,
+      "",
+      dim("  https://github.com/acme/storefront/pull/231"),
+    ),
+    m2: screen(
+      `${green("●")} ${bold("Bash")}(node scripts/merge-gate.ts 66)`,
+      dim("  ⎿  gate: fix"),
+      dim("     fix: check Test https://github.com/acme/billing-api/actions/runs/4182"),
+      "",
+      `${blue("●")} Three fix rounds used; Test still times out in search.test.ts.`,
+      "",
+      `MERGE STUCK: ${stuckWhy}`,
+    ),
+    m3: screen(
+      `${blue("●")} Through the merge gate for #20.`,
+      "",
+      `${green("●")} ${bold("Bash")}(node scripts/wait-for-checks.ts 20)`,
+      dim("  ⎿  checks: green"),
+      "",
+      `${green("●")} ${bold("Bash")}(node scripts/merge-gate.ts 20)`,
+      dim("  ⎿  gate: pass"),
+      "",
+      `${blue("✻")} Squash-merging… ${dim("(12s)")}`,
+    ),
+  },
+});
+
+// Accounts and usage (the Accounts and usage page): two accounts, the work one over its usage cap, so Auto is paused
+// in its repo; another repo's Auto rate, work left and finish estimate; a repo with Auto off, merged jobs of about 55m
+// and a job started 17m ago, so its typical job length and running jobs' finish; and the sum over all three.
+const capped = "the work account's 5-hour window is at 74% (the cap is 70%; it resets Mar 10 16:50): Auto resumes by itself when it drops back";
+
+scenes.push({
+  name: "console-accounts",
+  viewport: { width: 1600, height: 1800 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        auto: true,
+        sessionsAtOnce: 2,
+        slotsHeld: 1,
+        queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
+        held: [{ number: 226, title: "Apple Pay at checkout", reason: "blocked by #205" }],
+        estimate: { rate: 1.6, workLeft: 3, held: 1, finish: later(113) },
+      }),
+      repo("billing-api", {
+        account: "work",
+        auto: true,
+        queue: [issues([61, "Retry failed webhooks with backoff"]), spec(63, "Usage-based plans")],
+        pauses: [{ kind: "usage-cap", reason: capped, since: ago(12) }],
+        estimate: { rate: 0.8, workLeft: 2, held: 0, why: "paused" },
+      }),
+      repo("docs-site", {
+        queue: [issues([18, "Dark mode for code blocks"])],
+        slotsHeld: 1,
+        estimate: { autoOff: true, jobLength: 55 * 60, workLeft: 1, held: 0, finish: later(38) },
+      }),
+    ],
+    jobs: [job("a1", "storefront", "issues", [212, 214], 22), job("a2", "docs-site", "issues", [15], 17)],
+    accounts: [account("", 38, 52), account("work", 74, 61, { capped })],
+    estimate: { rate: 2.4, finish: later(113), notEstimated: 0, paused: 1, autoOff: 1 },
+  }),
+  terminals: {
+    a1: screen(
+      `${green("●")} ${bold("Bash")}(npm test -- checkout)`,
+      dim("  ⎿  Tests: 42 passed, 42 total"),
+      "",
+      `${blue("✻")} Writing the receipt line… ${dim("(48s)")}`,
+    ),
+    a2: screen(
+      `${green("●")} ${bold("Update")}(src/styles/code.css)`,
+      dim("  ⎿  12 additions, 2 removals"),
+      "",
+      `${blue("✻")} Checking contrast in dark mode… ${dim("(31s)")}`,
+    ),
+  },
+  // billing-api has no job and docs-site's Auto is off, so their panels start collapsed: open them to show the
+  // usage-cap pause and the Auto-off estimate, then hover the pause's ⚠ to show its reason.
+  then: async (page) => {
+    await page.getByRole("button", { name: "acme/billing-api", exact: true }).click();
+    await page.getByRole("button", { name: "acme/docs-site", exact: true }).click();
+    await page.getByRole("button", { name: /^Auto paused: / }).hover();
+  },
+});
+
+// A memory pause (Jobs, "Why isn't anything starting?"): this Mac's memory pressure is critical, so Auto starts nothing
+// new in any repo, while the running jobs carry on.
+scenes.push({
+  name: "console-memory-pause",
+  viewport: { width: 1600, height: 900 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        auto: true,
+        sessionsAtOnce: 3,
+        slotsHeld: 2,
+        queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
+      }),
+      repo("billing-api", { account: "work", auto: true, queue: [spec(63, "Usage-based plans")] }),
+    ],
+    jobs: [checkout, invoices],
+    accounts: [account("", 38, 52), account("work", 21, 44)],
+    memoryPaused: true,
+    machine: { cpuPercent: 61, memoryUsedBytes: Math.round(31.2 * GB), memoryTotalBytes: 32 * GB, pressure: "critical" },
+  }),
+  terminals: { j1: busy.terminals!.j1, j2: busy.terminals!.j2 },
+});
+
+// The memory pause on each machine (Workers, "Memory pause on each machine"): two workers, the header's Machines chip
+// red and naming box, opened to each machine's figures, box's red at critical pressure; Auto places nothing new on box
+// while this Mac and mini carry on.
+scenes.push({
+  name: "workers-memory-pause",
+  viewport: { width: 1600, height: 900 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        auto: true,
+        sessionsAtOnce: 4,
+        slotsHeld: 3,
+        mayRunOnWorkers: true,
+        queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
+      }),
+    ],
+    jobs: [
+      job("j1", "storefront", "issues", [212, 214], 18, { worker: "mini", resources: use(84, 1.9) }),
+      job("j2", "storefront", "issues", [219], 9, { worker: "box", resources: use(112, 3.4) }),
+      job("j3", "storefront", "spec", [201], 31, { resources: use(41, 1.2) }),
+    ],
+    accounts: [account("", 38, 52)],
+    memoryPausedOn: ["box"],
+    machine: { cpuPercent: 22, memoryUsedBytes: Math.round(14.8 * GB), memoryTotalBytes: 32 * GB, pressure: "normal" },
+    workerMachines: [
+      workerMachine({ worker: "mini", machine: { cpuPercent: 18, memoryUsedBytes: Math.round(7.1 * GB), memoryTotalBytes: 16 * GB, pressure: "normal" } }),
+      workerMachine({
+        worker: "box",
+        machine: { cpuPercent: 71, memoryUsedBytes: Math.round(7.7 * GB), memoryTotalBytes: 8 * GB, pressure: "critical", level: "critical" },
+      }),
+    ],
+  }),
+  then: (page) => page.getByRole("button", { name: "Machines" }).click(),
+});
+
+// Remote access's Passkeys dialog (Remote access, "Passkeys at the Internet level"): one passkey in use, and one
+// waiting for approval in the menu bar or the CLI.
+scenes.push({
+  name: "remote-passkeys",
+  viewport: { width: 1400, height: 900 },
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+    remote: remote({ level: "LAN and Internet", internet: true }),
+  }),
+  api: {
+    "/api/passkeys": {
+      hostname: "factory.example.com",
+      passkeys: [
+        passkey({
+          id: "k7f2", name: "Safari on iPhone", address: "203.0.113.24", hostname: "factory.example.com",
+          added: ago(60 * 24 * 6), lastUsed: ago(35),
+          push: [{ device: "Safari on iPhone", added: ago(60 * 24 * 5) }],
+        }),
+        passkey({
+          id: "q81c", name: "Chrome on iPad", address: "198.51.100.7", hostname: "factory.example.com",
+          added: ago(2), approved: false,
+        }),
+      ],
+    } satisfies Passkeys,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /Remote access/ }).click();
+    await page.getByRole("button", { name: "Passkeys", exact: true }).click();
+  },
+});
+
+// A phone's own push notifications (Remote access, "Push notifications"): the console opened at the Internet level,
+// signed in with a passkey, in Settings' Remote access tab, where it offers to turn them on for this phone.
+const internetSettings = { level: "LAN and Internet", hostname: "factory.example.com", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
+scenes.push({
+  name: "remote-push",
+  viewport: { width: 390, height: 844 },
+  route: "/settings/remote",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true }),
+  }),
+  api: {
+    "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/push": { publicKey: "BPublicVapidKey", on: false } satisfies PushStatus,
+    "/api/remote-access": {
+      settings: internetSettings,
+      ownCert: false,
+      canEdit: false,
+      pending: null,
+      passkeys: 1,
+      approvedPasskeys: 1,
+      internet: true,
+      relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+});
+
+// The console's Remote access settings (Remote access, "In the console's Settings"): a first Internet setup saved in
+// the console, waiting for confirmation in the menu bar or the CLI.
+const proposedFrom = { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
+const proposedTo = { ...proposedFrom, level: "LAN and Internet", hostname: "factory.example.com" };
+scenes.push({
+  name: "remote-settings",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/remote",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+    remote: remote({ level: "LAN" }),
+  }),
+  api: {
+    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/remote-access": {
+      settings: proposedFrom,
+      ownCert: false,
+      canEdit: true,
+      pending: { id: "c1", from: proposedFrom, to: proposedTo, firstSetup: true, expires: later(4) },
+      passkeys: 0,
+      approvedPasskeys: 0,
+      internet: false,
+      relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+});
+
+// The relay link's QR code, as the server draws it (internal/server qrSVG): https://sam.relay.example.net at level M,
+// one row of 29 modules to a hex number, the leftmost module the highest bit.
+const relayQrRows = [
+  "1fc9427f", "10518b41", "174b245d", "1742945d", "17569e5d", "10457f41", "1fd5557f", "00022a00", "15441912", "0c32b949",
+  "08e57147", "17b3ded2", "18506ecb", "0e1361e9", "087f88fb", "0fac2b1a", "09eb19cb", "0a02b1cd", "115279b3", "0fa6d9aa",
+  "15536bf0", "00136b17", "1fc2835b", "104b2f18", "175c19f2", "17403c34", "175e7039", "10471992", "1fddf7db",
+];
+const relayQr = (() => {
+  const size = relayQrRows.length;
+  const n = size + 8;
+  let d = "";
+  relayQrRows.forEach((row, y) => {
+    const bits = parseInt(row, 16);
+    for (let x = 0; x < size; x++) if (bits & (1 << (size - 1 - x))) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><path fill="#000" d="${d}"/></svg>`;
+})();
+
+// The Relay level in the console's Remote access settings (Remote access, "The Relay level"): this Mac signed in to Code
+// Factory Cloud with an account that includes the relay, at LAN + Relay, the relay tunnel connected, with the relay
+// link and its QR code; Code Factory Cloud's section below.
+const relaySettings = { level: "LAN and Relay", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
+scenes.push({
+  name: "remote-relay",
+  viewport: { width: 1400, height: 1300 },
+  route: "/settings/remote",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+    remote: remote({ level: "LAN and Relay" }),
+  }),
+  api: {
+    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/remote-access": {
+      settings: relaySettings,
+      ownCert: false,
+      canEdit: true,
+      pending: null,
+      passkeys: 1,
+      approvedPasskeys: 1,
+      internet: false,
+      relay: { state: "connected", hostname: "sam.relay.example.net" },
+      relayQr,
+    } satisfies RemoteAccess,
+    "/api/cloud": {
+      signedIn: true,
+      account: { login: "sam", id: 1, relay: true, relayHostname: "sam.relay.example.net" },
+      accountPage: "https://cloud.example.net/account",
+    } satisfies CloudStatus,
+  },
+});
+
+// The console's Workers settings (Workers, "Add a worker"): a ready Mac mini running a job, a Linux box missing tmux
+// and gh's sign-in, and a Sprite with its keep-awake note. The mini lists its account: its folder there, signed in.
+const checkedAt = ago(3);
+scenes.push({
+  name: "workers-settings",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/workers",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": {
+      canEdit: true,
+      machineSessionsAtOnce: 0,
+      machineImplementersAtOnce: 5,
+      aliases: ["box", "mini", "sprite"],
+      workers: [
+        worker({
+          alias: "mini", sessionsAtOnce: 5, jobs: ["storefront-212"],
+          readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt,
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", missing: ["tmux", "gh sign-in"], os: "linux", arch: "amd64", cpus: 4, checked: checkedAt } }),
+        worker({
+          alias: "sprite", sessionsAtOnce: 4,
+          readiness: { status: "asleep", lastStatus: "ready", os: "linux", arch: "amd64", cpus: 8, checked: checkedAt,
+            notes: ["This worker is a Fly Sprite that can't hold itself awake while it has jobs: while the Mac sleeps, a job there pauses once the Sprite's idle timeout runs out, and carries on when the Mac connects again. To keep jobs running, install fly on the Sprite and sign in to fly on the Mac (fly auth login), or start Code Factory with SPRITE_TOKEN set."] },
+        }),
+      ],
+    } satisfies Workers,
+    "/api/remote-access": {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+});
+
+// Cloud workers in the console's Workers settings (Workers, "Cloud workers"): this Mac signed in to Code Factory Cloud
+// with an account that includes up to 3, one cloud worker ready, running a job, with its usage this month, one being
+// made, and Add cloud worker below.
+scenes.push({
+  name: "workers-cloud",
+  viewport: { width: 1400, height: 2000 },
+  route: "/settings/workers",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": {
+      canEdit: true,
+      machineSessionsAtOnce: 0,
+      machineImplementersAtOnce: 5,
+      aliases: ["mini"],
+      cloud: { included: true, limit: 3 },
+      workers: [
+        worker({
+          alias: "forge", cloud: true, sessionsAtOnce: 4, jobs: ["storefront-212"], usageCents: 1840,
+          readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 8, checked: checkedAt,
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+        worker({ alias: "anvil", cloud: true, sessionsAtOnce: 4, state: "creating" }),
+      ],
+    } satisfies Workers,
+    "/api/remote-access": {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+  then: (page) => page.getByRole("button", { name: "Add cloud worker" }).scrollIntoViewIfNeeded(),
+});
+
+// Code Factory Cloud's section of the Remote access settings (Workers, "Usage and the spend cap"): an account that
+// includes cloud workers, their usage this month against the spend cap, and where the Code Factory GitHub App is
+// installed.
+scenes.push({
+  name: "cloud-settings",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/remote",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/remote-access": {
+      settings: { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 1, approvedPasskeys: 1, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+    "/api/cloud": {
+      signedIn: true,
+      account: {
+        login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 2315,
+        app: { installed: true, repos: [`${ORG}/storefront`, `${ORG}/billing-api`], installUrl: "https://github.com/apps/code-factory/installations/new" },
+      },
+      accountPage: "https://cloud.example.net/account",
+    } satisfies CloudStatus,
+  },
+  then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
+});
+
+// Placement (Workers, "Start by hand"): a repo that may run on workers, its card's Machine menu on Auto's pick (the
+// Mac mini with the most free slots), and the box that isn't ready greyed out with why.
+scenes.push({
+  name: "workers-placement",
+  viewport: { width: 1100, height: 700 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        sessionsAtOnce: 4,
+        slotsHeld: 2,
+        mayRunOnWorkers: true,
+        machines: [
+          { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
+          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
+          { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
+        ],
+        queue: [
+          spec(205, "Saved carts"),
+          issues([221, "Gift cards at checkout"], [222, "Show the gift card balance on the receipt"]),
+          issues([224, "Search results lose their filters on Back"]),
+        ],
+      }),
+    ],
+    jobs: [
+      job("j1", "storefront", "issues", [212, 214], 18, { worker: "mini" }),
+      job("j2", "storefront", "issues", [219], 9),
+    ],
+    accounts: [account("", 38, 52)],
+  }),
+});
+
+// A repo's settings (Workers, "Tools a repo needs"): its form, with Issues per group and Commands its jobs need on a
+// worker each under its hint, their labels level with the input.
+scenes.push({
+  name: "repo-settings",
+  viewport: { width: 1100, height: 1150 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        sessionsAtOnce: 4,
+        mayRunOnWorkers: true,
+        workerTools: ["go", "make"],
+        machines: [
+          { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
+          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
+        ],
+        queue: [spec(205, "Saved carts")],
+      }),
+    ],
+    accounts: [account("", 38, 52)],
+  }),
+  then: (page) => page.getByRole("button", { name: `Settings for ${ORG}/storefront` }).click(),
+});
+
+// Settings' tabs: Accounts and Repos alongside the Workers and Remote access scenes above, then each of the four
+// again at a phone's width, where Settings fills the screen, the tab bar at the top and Close at the bottom.
+const scene = (name: string): Scene => {
+  const s = scenes.find((x) => x.name === name);
+  if (!s) throw new Error(`no scene ${name}`);
+  return s;
+};
+const settingsState = state({
+  repos: [
+    repo("storefront", { queue: [spec(205, "Saved carts")] }),
+    repo("billing-api", { account: "work" }),
+    repo("docs-site"),
+  ],
+  accounts: [account("", 38, 52), account("work", 21, 44)],
+});
+scenes.push(
+  { name: "settings-accounts", viewport: { width: 1400, height: 1000 }, route: "/settings/accounts", state: settingsState, api: scene("workers-settings").api },
+  { name: "settings-repos", viewport: { width: 1400, height: 1000 }, route: "/settings/repos", state: settingsState, api: scene("workers-settings").api },
+);
+const PHONE = { width: 390, height: 844 };
+for (const name of ["settings-accounts", "settings-repos", "workers-settings", "remote-settings"]) {
+  scenes.push({ ...scene(name), name: `${name}-phone`, viewport: PHONE });
+}
+
+// A remote device's Accounts (Remote access, "What a remote device can and can't do"): a phone at the LAN level with
+// the live terminal off. No Add account, the config folder read-only with where it changes, and the signed-out work
+// account saying where to sign it in, in place of Sign in.
+scenes.push({
+  name: "remote-device-accounts",
+  viewport: PHONE,
+  route: "/settings/accounts",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] }), repo("billing-api", { account: "work" })],
+    accounts: [account("", 38, 52), account("work", 0, 0, {
+      loggedIn: false, plan: undefined, loginEndsAt: undefined, usage: [], noCap: true,
+      signIn: "the work account isn't signed in: use Sign in beside it in the console, and Auto resumes by itself",
+    })],
+    remote: remote({ level: "LAN", remote: true, terminal: false }),
+  }),
+  api: {
+    ...scene("workers-settings").api,
+    "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+  },
+});

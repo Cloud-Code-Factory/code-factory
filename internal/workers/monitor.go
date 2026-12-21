@@ -1,0 +1,274 @@
+package workers
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+)
+
+// Monitor runs the readiness check for each worker, on add, on Test and periodically (Watch), and keeps each one's
+// last result for the console.
+type Monitor struct {
+	SSH SSH
+	// Accounts are the accounts whose claude sign-in is checked on a worker.
+	Accounts func() []Account
+	// Tools are the repos' tools a worker needs (ToolsOf), looked for on each worker; nil: none.
+	Tools func() []RepoTools
+	// Reach is where each worker's checks note whether it got through, and where Last reads a worker that dropped off
+	// since its last check (the jobs' own commands to it note that too); nil: none.
+	Reach *Reach
+	// Busy says whether the worker has jobs, or one starting: a Fly Sprite without is Asleep. nil: every worker
+	// has, so none sleeps.
+	Busy func(alias string) bool
+
+	mu     sync.Mutex
+	last   map[string]Readiness
+	with   map[string][]Account   // the accounts, and this machine's logins for them, each worker's last check ran with
+	tools  map[string][]RepoTools // the repos' tools each worker's last check looked for
+	sprite map[string]bool        // whether each worker's SSH host is a Fly Sprite, as last looked up
+	rested map[string]time.Time   // when each asleep worker's shared connection was last closed (Rest)
+}
+
+// Check runs the readiness check on the worker now and keeps its result.
+func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
+	var accounts []Account
+	if m.Accounts != nil {
+		accounts = m.Accounts()
+	}
+	var tools []RepoTools
+	if m.Tools != nil {
+		tools = m.Tools()
+	}
+	r := m.SSH.Check(ctx, alias, accounts, tools...)
+	if r.Status == Unreachable {
+		m.Reach.Note(alias, UnreachableError{r.Error})
+	} else {
+		m.Reach.Note(alias, nil)
+	}
+	sprite := r.Sprite
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last == nil {
+		m.last, m.with, m.tools = map[string]Readiness{}, map[string][]Account{}, map[string][]RepoTools{}
+	}
+	m.last[alias], m.with[alias], m.tools[alias] = r, accounts, tools
+	if m.sprite == nil {
+		m.sprite = map[string]bool{}
+	}
+	m.sprite[alias] = sprite
+	delete(m.rested, alias) // the check opened its connection: an asleep Sprite's is closed again (Rest)
+	return r
+}
+
+// isSprite says whether the worker's SSH host is a Fly Sprite: as its last check found, or else looked up in the ssh
+// config here (ssh -G, which reaches no worker), once.
+func (m *Monitor) isSprite(alias string) bool {
+	m.mu.Lock()
+	sprite, ok := m.sprite[alias]
+	m.mu.Unlock()
+	if ok {
+		return sprite
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	host := m.SSH.Hostname(ctx, alias)
+	sprite = IsSprite(host)
+	if host == "" {
+		return false // ssh -G failed or timed out: look again next time rather than keep a wrong answer
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sprite == nil {
+		m.sprite = map[string]bool{}
+	}
+	m.sprite[alias] = sprite
+	return sprite
+}
+
+// asleep says whether the worker is a Fly Sprite with no jobs, none starting.
+func (m *Monitor) asleep(alias string) bool {
+	return m.Busy != nil && !m.Busy(alias) && m.isSprite(alias)
+}
+
+// restAgain is how often an asleep Sprite's shared connection is closed again, in case a command since (a job's
+// cleanup there) opened it.
+const restAgain = time.Minute
+
+// Rest says whether the worker is asleep (Last), and closes its shared connection when it falls asleep (its last job
+// ended, a check by hand ran) and every restAgain while it sleeps, so the Sprite can reach its idle timeout rather than
+// stay connected for ControlPersist.
+func (m *Monitor) Rest(ctx context.Context, alias string) bool {
+	if r, _ := m.Last(alias); r.Status != Asleep {
+		m.mu.Lock()
+		delete(m.rested, alias)
+		m.mu.Unlock()
+		return false
+	}
+	m.mu.Lock()
+	at, ok := m.rested[alias]
+	due := !ok || time.Since(at) >= restAgain
+	if due {
+		if m.rested == nil {
+			m.rested = map[string]time.Time{}
+		}
+		m.rested[alias] = time.Now()
+	}
+	m.mu.Unlock()
+	if due {
+		m.SSH.Close(ctx, alias)
+	}
+	return true
+}
+
+// Stale says whether the worker's last check ran with other accounts than now, other logins for them here, or other
+// repos' tools a worker needs: one that ran before this machine's logins were known couldn't tell a worker
+// signed in as another. False when no check ran yet.
+func (m *Monitor) Stale(alias string) bool {
+	m.mu.Lock()
+	with, ok := m.with[alias]
+	tools := m.tools[alias]
+	m.mu.Unlock()
+	if !ok {
+		return false
+	}
+	var now []Account
+	if m.Accounts != nil {
+		now = m.Accounts()
+	}
+	var toolsNow []RepoTools
+	if m.Tools != nil {
+		toolsNow = m.Tools()
+	}
+	return !slices.Equal(with, now) || !slices.EqualFunc(tools, toolsNow, func(a, b RepoTools) bool {
+		return a.Repo == b.Repo && slices.Equal(a.Tools, b.Tools)
+	})
+}
+
+// Last is the worker's last readiness check; false when none ran yet. A worker that couldn't be reached since
+// (Reach) is Unreachable, with what ssh said. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
+// what its last check found in LastStatus, and the rest of that check kept; one never checked is Asleep too, so it
+// can take a job, whose start checks it.
+func (m *Monitor) Last(alias string) (Readiness, bool) {
+	m.mu.Lock()
+	r, ok := m.last[alias]
+	m.mu.Unlock()
+	if since, msg, down := m.Reach.Down(alias); down && (!ok || r.Status != Unreachable) {
+		r.Status, r.Error, r.Missing, r.Warnings, r.Accounts, ok = Unreachable, msg, nil, nil, nil, true
+		if r.Checked.Before(since) {
+			r.Checked = since
+		}
+	}
+	if (!ok || r.Status != Unreachable) && m.asleep(alias) {
+		r.LastStatus, r.Status, ok = r.Status, Asleep, true
+	}
+	return r, ok
+}
+
+// Forget drops the worker's last check: it was removed.
+func (m *Monitor) Forget(alias string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.last, alias)
+	delete(m.with, alias)
+	delete(m.tools, alias)
+	delete(m.sprite, alias)
+	delete(m.rested, alias)
+	m.Reach.Forget(alias)
+}
+
+// Watch checks every worker aliases names now and then every so often, until ctx ends; an asleep one rests (Rest)
+// instead.
+func (m *Monitor) Watch(ctx context.Context, aliases func() []string, every time.Duration) {
+	for {
+		var wg sync.WaitGroup
+		for _, a := range aliases() {
+			if m.Rest(ctx, a) {
+				continue
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				m.Check(ctx, a)
+			}()
+		}
+		wg.Wait()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
+// AccountsOf are the accounts cfg's repos use, the default account as "", each once, in the repos' order. A config
+// folder under this machine's home is the same folder under the worker's (~/…); any other is the same full path.
+func AccountsOf(cfg *config.Config) []Account {
+	home, _ := os.UserHomeDir()
+	var out []Account
+	for _, r := range cfg.RepoList() {
+		if slices.ContainsFunc(out, func(a Account) bool { return a.Name == r.Account }) {
+			continue
+		}
+		acc, _ := cfg.Account(r.Account)
+		acc.Name = r.Account
+		out = append(out, AccountFor(acc, home))
+	}
+	return out
+}
+
+// AccountFor is acc as a worker has it: a config folder under this machine's home (home) is the same folder under the
+// worker's (~/…); any other is the same full path.
+func AccountFor(acc config.Account, home string) Account {
+	a := Account{Name: acc.Name}
+	if acc.ConfigDir != "" {
+		a.Dir = acc.ConfigDir
+		if rel, err := filepath.Rel(home, acc.ConfigDir); home != "" && err == nil && !strings.HasPrefix(rel, "..") && rel != "." {
+			a.Dir = "~/" + filepath.ToSlash(rel)
+		}
+	}
+	return a
+}
+
+// JobsOn are the names of the jobs in list whose sessions run on the worker alias and are live, or whose window there
+// is still to kill once it is back (KillOnReach): those that keep it from being removed.
+func JobsOn(list []state.Job, alias string) []string {
+	var out []string
+	for _, j := range list {
+		if j.Worker == alias && (j.Status.Live() || j.KillOnReach != "") {
+			out = append(out, j.Name)
+		}
+	}
+	return out
+}
+
+// InUse is what keeps the worker alias from being removed: its jobs (JobsOn) and its open blank terminals, each
+// named "terminal <its window's name>". A terminal closed while the worker couldn't be reached (KillOnReach) doesn't
+// count: a worker gone for good would never let it go, and its record goes with the worker.
+func InUse(jobs []state.Job, terminals []state.Terminal, alias string) []string {
+	out := JobsOn(jobs, alias)
+	for _, t := range terminals {
+		if t.Worker == alias && t.KillOnReach == "" {
+			out = append(out, "terminal "+t.Name)
+		}
+	}
+	return out
+}
+
+// ToolsOf are the tools a worker needs of cfg's repos that may run on workers and list some, in the repos'
+// order.
+func ToolsOf(cfg *config.Config) []RepoTools {
+	var out []RepoTools
+	for _, r := range cfg.RepoList() {
+		if r.MayRunOnWorkers && len(r.WorkerTools) > 0 {
+			out = append(out, RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools)})
+		}
+	}
+	return out
+}

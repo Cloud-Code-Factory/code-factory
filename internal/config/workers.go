@@ -1,0 +1,299 @@
+package config
+
+import (
+	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Worker is another machine that runs sessions for this one (ADR 0007), reached by an alias from the user's
+// ~/.ssh/config. Workers are added and changed from this machine only: its console or the CLI, never a remote device.
+type Worker struct {
+	Alias string `json:"alias"` // the ssh Host it is reached by
+	// SessionsAtOnce is how many jobs, across every repo, hold a slot on it at once; at least 1.
+	SessionsAtOnce int `json:"sessionsAtOnce"`
+	// ImplementersAtOnce is how many implementer subagents a job on it runs together, 1 to MaxImplementersAtOnce; 0
+	// (not set) is DefaultImplementersAtOnce.
+	ImplementersAtOnce int `json:"implementersAtOnce,omitempty"`
+	// Cloud is set on a cloud worker: one Code Factory Cloud runs, whose Host entry code-factory writes in its
+	// own ssh config from this; nil for a worker of the operator's own.
+	Cloud *CloudWorker `json:"cloud,omitempty"`
+}
+
+// CloudWorker is how a cloud worker is known to Code Factory Cloud and reached over SSH: its ID at the control plane,
+// and the SSH host, user and port (0: 22) it answered.
+type CloudWorker struct {
+	ID   string `json:"id"`
+	Host string `json:"host"`
+	User string `json:"user"`
+	Port int    `json:"port,omitempty"`
+}
+
+// cloudWorkerName is a cloud worker's name, which is its alias, its Host in code-factory's ssh config and its
+// Sprite's name: lowercase letters, digits and hyphens.
+var cloudWorkerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+
+// CheckCloudWorkerName refuses a name a cloud worker can't have (Invalid).
+func CheckCloudWorkerName(name string) error {
+	if !cloudWorkerName.MatchString(name) {
+		return Invalid{fmt.Sprintf("%q can't name a cloud worker: use lowercase letters, digits and hyphens, up to 40, such as forge", name)}
+	}
+	return nil
+}
+
+// sshWord is a cloud worker's host or user as its ssh config entry takes it.
+var sshWord = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
+
+// Implementers is the worker's implementers at once: its own, or DefaultImplementersAtOnce.
+func (w Worker) Implementers() int {
+	return implementersOr(w.ImplementersAtOnce)
+}
+
+func implementersOr(n int) int {
+	if n <= 0 {
+		return DefaultImplementersAtOnce
+	}
+	return n
+}
+
+// workerAlias is a host as ssh takes it on its command line: no spaces or shell characters, and never starting with -,
+// which ssh would read as an option.
+var workerAlias = regexp.MustCompile(`^[A-Za-z0-9_.@%+:\[\]][A-Za-z0-9_.@%+:\[\]-]{0,252}$`)
+
+// CheckWorkerAlias refuses an alias ssh wouldn't take as a host (Invalid).
+func CheckWorkerAlias(alias string) error {
+	if !workerAlias.MatchString(alias) {
+		return Invalid{fmt.Sprintf("%q isn't an ssh alias: give a Host from ~/.ssh/config, such as mini", alias)}
+	}
+	return nil
+}
+
+func (w Worker) check() error {
+	if err := CheckWorkerAlias(w.Alias); err != nil {
+		return err
+	}
+	if c := w.Cloud; c != nil {
+		if err := CheckCloudWorkerName(w.Alias); err != nil {
+			return err
+		}
+		if c.ID == "" || !sshWord.MatchString(c.Host) || !sshWord.MatchString(c.User) || c.Port < 0 || c.Port > 65535 {
+			return Invalid{fmt.Sprintf("cloud worker %s: its id, host, user or port isn't usable", w.Alias)}
+		}
+	}
+	if w.SessionsAtOnce < 1 {
+		return Invalid{fmt.Sprintf("worker %s: sessions at once is %d: it must be at least 1", w.Alias, w.SessionsAtOnce)}
+	}
+	if w.ImplementersAtOnce != 0 {
+		if err := checkRange(w.ImplementersAtOnce, MaxImplementersAtOnce, "worker "+w.Alias+": implementers at once"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// normalizeWorkers checks the workers and this machine's sessions at once, as Load does.
+func (c *Config) normalizeWorkers() error {
+	if len(c.Workers) == 0 {
+		c.Workers = nil // none is one value, so a reload compares it as unchanged
+	}
+	seen := map[string]bool{}
+	for _, w := range c.Workers {
+		if err := w.check(); err != nil {
+			return err
+		}
+		if seen[w.Alias] {
+			return Invalid{"two workers named " + w.Alias}
+		}
+		seen[w.Alias] = true
+	}
+	if c.MachineSessions < 0 {
+		return Invalid{fmt.Sprintf("the Mac's sessions at once is %d: it can't be negative (0 is no cap)", c.MachineSessions)}
+	}
+	if c.MachineImplementers != 0 {
+		if err := checkRange(c.MachineImplementers, MaxImplementersAtOnce, "the Mac's implementers at once"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// WorkerList is every worker, in the config's order (copies).
+func (c *Config) WorkerList() []Worker {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.Clone(c.Workers)
+}
+
+// Worker is the worker with this alias.
+func (c *Config) Worker(alias string) (Worker, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	i := slices.IndexFunc(c.Workers, func(w Worker) bool { return w.Alias == alias })
+	if i < 0 {
+		return Worker{}, false
+	}
+	return c.Workers[i], true
+}
+
+// MachineSessionsAtOnce is this machine's own sessions at once across every repo: 0 is no cap (the default).
+func (c *Config) MachineSessionsAtOnce() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.MachineSessions
+}
+
+// MachineImplementersAtOnce is this machine's own implementers at once: its own, or DefaultImplementersAtOnce.
+func (c *Config) MachineImplementersAtOnce() int {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return implementersOr(c.MachineImplementers)
+}
+
+// ImplementersOn is the implementers at once of the machine a job runs on: the worker with this alias, or this
+// machine for "" (and for a worker the config no longer has, DefaultImplementersAtOnce).
+func (c *Config) ImplementersOn(worker string) int {
+	if worker == "" {
+		return c.MachineImplementersAtOnce()
+	}
+	w, _ := c.Worker(worker)
+	return w.Implementers()
+}
+
+// SetMachine sets this machine's own sessions at once (0: no cap) and its implementers at once (0: the default), each
+// unless nil, in one change: a value the checks refuse changes neither.
+func (c *Config) SetMachine(sessions, implementers *int) error {
+	return c.editWorkers(func(next *Config) error {
+		if sessions != nil {
+			next.MachineSessions = *sessions
+		}
+		if implementers != nil {
+			next.MachineImplementers = *implementers
+		}
+		return nil
+	})
+}
+
+// SetMachineImplementersAtOnce sets this machine's own implementers at once, 1 to MaxImplementersAtOnce; 0 is the
+// default.
+func (c *Config) SetMachineImplementersAtOnce(n int) error {
+	return c.editWorkers(func(next *Config) error {
+		next.MachineImplementers = n
+		return nil
+	})
+}
+
+// AddWorker adds a worker; an alias the config already has is a Conflict.
+func (c *Config) AddWorker(w Worker) error {
+	return c.editWorkers(func(next *Config) error {
+		if slices.ContainsFunc(next.Workers, func(o Worker) bool { return o.Alias == w.Alias }) {
+			return Conflict{"there is already a worker " + w.Alias}
+		}
+		next.Workers = append(next.Workers, w)
+		return nil
+	})
+}
+
+// SetWorker changes the worker with w's alias to w; an alias the config doesn't have is NotFound.
+func (c *Config) SetWorker(w Worker) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == w.Alias })
+		if i < 0 {
+			return NotFound{"no worker " + w.Alias + " in the config"}
+		}
+		next.Workers[i] = w
+		return nil
+	})
+}
+
+// RemoveWorker takes the worker out, unless jobs (nil: none) names jobs it still has: that is a Conflict naming them.
+func (c *Config) RemoveWorker(alias string, jobs func(alias string) []string) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
+		if i < 0 {
+			return NotFound{"no worker " + alias + " in the config"}
+		}
+		if err := removable(alias, jobs); err != nil {
+			return err
+		}
+		next.Workers = slices.Delete(next.Workers, i, i+1)
+		return nil
+	})
+}
+
+func removable(alias string, jobs func(alias string) []string) error {
+	if jobs != nil {
+		if names := jobs(alias); len(names) > 0 {
+			return Conflict{"worker " + alias + " can't be removed while it has jobs or terminals: " + strings.Join(names, ", ")}
+		}
+	}
+	return nil
+}
+
+// SetMachineSessionsAtOnce sets this machine's own sessions at once across every repo: 0 is no cap.
+func (c *Config) SetMachineSessionsAtOnce(n int) error {
+	return c.editWorkers(func(next *Config) error {
+		next.MachineSessions = n
+		return nil
+	})
+}
+
+// editWorkers changes the config file's workers and this machine's sessions at once, as EditRemote does the remote
+// block: under the config file's lock, from the file read again, so the CLI and the running code-factory never undo
+// each other's change. The rest of the file is kept as it is on disk; c takes the new workers in.
+func (c *Config) editWorkers(change func(next *Config) error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.path == "" {
+		next := &Config{Workers: slices.Clone(c.Workers), MachineSessions: c.MachineSessions, MachineImplementers: c.MachineImplementers}
+		if err := change(next); err != nil {
+			return err
+		}
+		if err := next.normalizeWorkers(); err != nil {
+			return err
+		}
+		c.Workers, c.MachineSessions, c.MachineImplementers = next.Workers, next.MachineSessions, next.MachineImplementers
+		return nil
+	}
+	unlock, err := c.lockFile()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	onDisk, err := Load(c.path)
+	if err != nil {
+		return fmt.Errorf("workers: the config file doesn't load, so it isn't changed: %w", err)
+	}
+	if err := change(onDisk); err != nil {
+		return err
+	}
+	if err := onDisk.normalizeWorkers(); err != nil {
+		return err
+	}
+	if err := writeFile(c.path, onDisk); err != nil {
+		return err
+	}
+	c.Workers, c.MachineSessions, c.MachineImplementers = onDisk.Workers, onDisk.MachineSessions, onDisk.MachineImplementers
+	return nil
+}
+
+// ReloadWorkers takes the config file's workers and this machine's sessions at once into memory when they differ
+// from the ones held (the CLI changed them), and says whether it did. A file that doesn't load changes nothing.
+func (c *Config) ReloadWorkers() (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.path == "" {
+		return false, nil
+	}
+	onDisk, err := Load(c.path)
+	if err != nil {
+		return false, err
+	}
+	if reflect.DeepEqual(c.Workers, onDisk.Workers) && c.MachineSessions == onDisk.MachineSessions &&
+		c.MachineImplementers == onDisk.MachineImplementers {
+		return false, nil
+	}
+	c.Workers, c.MachineSessions, c.MachineImplementers = onDisk.Workers, onDisk.MachineSessions, onDisk.MachineImplementers
+	return true, nil
+}

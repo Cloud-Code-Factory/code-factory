@@ -1,0 +1,153 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Account, RepoState } from "./api";
+import { App } from "./App";
+import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { account, repo } from "./test/builders";
+
+const accounts: Account[] = [
+  account({ checked: false, loggedIn: false }),
+  account({ name: "work", configDir: "/Users/me/.claude-work", checked: false, loggedIn: false }),
+];
+
+const labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
+const gears: RepoState = repo("acme/gears", { folder: "/code/gears", labels, queue: [], missingLabels: [] });
+const widgets: RepoState = repo("acme/widgets", {
+  folder: "/code/widgets",
+  labels,
+  queue: [],
+  missingLabels: [{ role: "inProgress", name: "in-progress" }],
+});
+
+// openLink opens code-factory's link, with a route after the token as the menu bar's links carry one.
+function openLink(route = "") {
+  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}${route ? `&${route}` : ""}`);
+}
+
+async function guide() {
+  return screen.findByRole("region", { name: "Getting started" });
+}
+
+function item(g: HTMLElement, name: string) {
+  return within(g).getByRole("listitem", { name });
+}
+
+describe("The getting-started guide", () => {
+  it("shows after Finish setup instead of the console, and Go to the console marks it seen", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: accounts.slice(0, 1), guideSeen: false });
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
+    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+
+    await guide();
+    expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go to the console" }));
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/guide/seen", token: FAKE_TOKEN, body: {} });
+    expect(api.state.guideSeen).toBe(true);
+  });
+
+  it("links Matt Pocock's skills to aihero.dev, in a new tab", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const link = within(await guide()).getByRole("link", { name: "Matt Pocock's skills" });
+    expect(link).toHaveAttribute("href", "https://www.aihero.dev");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+  });
+
+  it("isn't shown once seen: the console opens directly", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink();
+    render(<App />);
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
+  });
+
+  it("opens from the Guide link in the console header at any time", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink();
+    render(<App />);
+    await screen.findByRole("region", { name: "acme/gears" });
+    fireEvent.click(within(screen.getByRole("banner")).getByRole("link", { name: "Guide" }));
+    await guide();
+    expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go to the console" }));
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+  });
+
+  it("ticks what is done and shows how to do the rest", async () => {
+    const api = installFakeApi({ repos: [gears, widgets], accounts, guideSeen: true });
+    api.guide = { installed: { "": true }, setUp: { "acme/gears": true } };
+    openLink("/guide");
+    render(<App />);
+    const g = await guide();
+
+    const def = await within(g).findByRole("listitem", { name: "mattpocock-skills in the default account" });
+    expect(def).toHaveAttribute("data-done", "true");
+    expect(def).not.toHaveTextContent("/plugin install");
+    const work = item(g, "mattpocock-skills in the work account");
+    expect(work).toHaveAttribute("data-done", "false");
+    expect(work).toHaveTextContent("CLAUDE_CONFIG_DIR=/Users/me/.claude-work claude");
+    expect(work).toHaveTextContent("/plugin marketplace add mattpocock/skills");
+    expect(work).toHaveTextContent("/plugin install mattpocock-skills@mattpocock");
+
+    expect(item(g, "acme/gears set up for the skills")).toHaveAttribute("data-done", "true");
+    const notSetUp = item(g, "acme/widgets set up for the skills");
+    expect(notSetUp).toHaveAttribute("data-done", "false");
+    expect(notSetUp).toHaveTextContent("/setup-matt-pocock-skills");
+    expect(notSetUp).toHaveTextContent("/code/widgets");
+
+    expect(item(g, "acme/gears labels on GitHub")).toHaveAttribute("data-done", "true");
+    const noLabel = item(g, "acme/widgets labels on GitHub");
+    expect(noLabel).toHaveAttribute("data-done", "false");
+    fireEvent.click(within(noLabel).getByRole("button", { name: "Create in-progress" }));
+    await waitFor(() => expect(item(g, "acme/widgets labels on GitHub")).toHaveAttribute("data-done", "true"));
+    expect(api.calls).toContainEqual({
+      method: "POST",
+      path: "/api/labels",
+      token: FAKE_TOKEN,
+      body: { repo: "acme/widgets", name: "in-progress" },
+    });
+  });
+
+  it("shows the default account's install commands without CLAUDE_CONFIG_DIR", async () => {
+    installFakeApi({ repos: [gears], accounts: accounts.slice(0, 1), guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const def = await within(await guide()).findByRole("listitem", { name: "mattpocock-skills in the default account" });
+    expect(def).toHaveAttribute("data-done", "false");
+    expect(def).not.toHaveTextContent("CLAUDE_CONFIG_DIR");
+    expect(def).toHaveTextContent("/plugin install mattpocock-skills@mattpocock");
+  });
+
+  it("says a spec is an issue with sub-issues, and names no spec label", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const steps = within(await guide()).getByRole("list", { name: "The workflow" });
+    expect(steps).toHaveTextContent("Having sub-issues is what makes the spec a spec to Code Factory: no label says so.");
+    expect(steps.textContent).not.toMatch(/spec label|labelled spec/);
+  });
+
+  it("walks through the workflow: the skills in order, then Code Factory", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const steps = within(await guide()).getByRole("list", { name: "The workflow" });
+    const text = steps.textContent ?? "";
+    const at = (s: string) => {
+      expect(text).toContain(s);
+      return text.indexOf(s);
+    };
+    expect(at("/grill-with-docs")).toBeLessThan(at("/to-spec"));
+    expect(at("/to-spec")).toBeLessThan(at("/to-tickets"));
+    expect(at("/to-tickets")).toBeLessThan(at("/triage"));
+    expect(at("/triage")).toBeLessThan(at("Auto"));
+  });
+});

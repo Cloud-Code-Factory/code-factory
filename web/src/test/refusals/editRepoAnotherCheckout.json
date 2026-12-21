@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "/code/other is a checkout of acme/gears, not acme/widgets"
+}

@@ -1,0 +1,357 @@
+import { type Dispatch, type ReactNode, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import { cascade, inView, maximized, place, reachable, type Rect, type Size, snapRect, tile } from "./geometry";
+import { type Layout, switchedFull, type Win } from "./layout";
+import { type TaskItem, Taskbar } from "./Taskbar";
+import { useNarrow } from "./narrow";
+import { WindowFrame } from "./WindowFrame";
+import { WindowList, type Waiting } from "./WindowList";
+
+// The desktop: a window per item, each moved by its title bar, resized by its edges, snapped to a half or the whole
+// by dragging it to a side or the top, maximized, or taken full window. Tile and Cascade arrange them all. Where they
+// are is this browser's (layout.ts), held by the page so others (Needs you, the Jobs list) can raise a window.
+// Written fresh after the console's Desktop (SOURCE.md), cut down: no spaces, combined windows, Shell or laptop.
+//
+// A window seen for the first time gets a place: all tiled when none has one yet (a first visit, or a browser that
+// keeps nothing), else wherever covers the least of those showing. Placing a window never moves the keyboard.
+//
+// Auto tile (kept with the arrangement): while it's on, the windows on show are tiled again, as Tile does, each time
+// that set changes: a window opens or closes, is minimized or comes back. A new window is tiled in, not placed.
+// Moving, sizing, snapping or arranging by hand is left until the next change.
+//
+// A minimized window is in the taskbar only: its content (a terminal) isn't rendered, so its connection closes, and
+// showing it again connects anew.
+//
+// On a narrow screen (a phone) there's no desktop and no taskbar: the Windows list (WindowList.tsx) stands in
+// for them, and a row opens its window full screen, with a back chevron in place of Exit full window. The arrangement
+// is left as it was, for when the screen is wide again. Across the breakpoint the window full window stays where it is
+// in the page, so its terminal keeps its connection: a tablet rotated with a window open loses nothing.
+
+// The layout with the windows of keys that are on show (placed, not minimized) arranged by how, in keys' order:
+// what Tile and Cascade do, and Auto tile. keepMax leaves a maximized window as it is (it follows the desk), for Auto
+// tile when the desk's size changed.
+function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepMax = false): Layout {
+  const on = keys.filter((k) => l.wins[k] && !l.wins[k].min && !(keepMax && l.wins[k].max));
+  const rects = how(on.length, desk);
+  const now = Date.now();
+  const wins = { ...l.wins };
+  on.forEach((k, n) => {
+    if (rects[n]) wins[k] = { ...wins[k]!, ...rects[n], max: false, restore: undefined, side: undefined, used: now };
+  });
+  return { ...l, wins };
+}
+
+export interface DeskItem {
+  key: string;
+  label: string;
+  heading: ReactNode; // the title bar's content
+  content: ReactNode; // what the window holds: a job's terminal
+  attention?: boolean; // waiting on you: a badge on the window and its taskbar button
+  flash?: boolean; // just started waiting on you
+  closable?: boolean; // a window that isn't a job's (an unowned tmux window) comes off the desktop by its X
+  // A phone's Windows list row: the window's own name (label may add its worker), its repo, its status in words
+  // (statusKey, a job's status, colours it) and the worker it runs on.
+  name?: string;
+  repo?: string;
+  status?: string;
+  statusKey?: string;
+  worker?: string;
+  why?: string; // waiting on you: why, as Needs you says it, and what to know before answering
+  note?: string;
+  details?: ReactNode; // what else the row shows: a job's issue links, pull request, use figures and error
+}
+
+// A tmux window code-factory doesn't own and that isn't open: in the taskbar only, opened by its button.
+export interface Closed {
+  key: string;
+  label: string;
+}
+
+export function Desktop({
+  items,
+  layout,
+  setLayout,
+  full,
+  onRaise,
+  onFull,
+  onExitFull,
+  closed = [],
+  onOpen,
+  onClose,
+  list = true,
+  onRepos,
+  onBack,
+  waiting,
+  finished,
+  onShowWaiting,
+}: {
+  items: DeskItem[];
+  waiting?: Waiting[]; // a narrow screen's list: the jobs waiting on you with no window on the desktop
+  finished?: ReactNode; // a narrow screen's list: its Finished section, after the rows
+  onShowWaiting?: (key: string) => void; // a tap on one of those: Needs you's Show window
+  list?: boolean; // a narrow screen shows the Windows list: false while another tab shows
+  onRepos?: () => void; // the empty list's way to the Repos tab
+  onBack?: () => void; // a narrow screen's back chevron, from full window to the list; onExitFull when left out
+  closed?: Closed[];
+  onOpen?: (key: string) => void;
+  onClose?: (key: string) => void;
+  layout: Layout;
+  setLayout: Dispatch<SetStateAction<Layout>>;
+  full: string | null; // the window the address puts full window
+  onRaise: (key: string, withKeyboard: boolean) => void;
+  onFull: (key: string) => void;
+  onExitFull: () => void;
+}) {
+  const deskRef = useRef<HTMLDivElement>(null);
+  const [desk, setDesk] = useState<Size>({ w: 0, h: 0 });
+  const [snap, setSnap] = useState<{ rect: Rect; on: boolean } | null>(null);
+  const narrow = useNarrow();
+
+  // The desk is measured while it's there: on a wide screen.
+  useLayoutEffect(() => {
+    const el = deskRef.current;
+    if (!el) return;
+    const measure = () =>
+      setDesk((d) => (d.w === el.clientWidth && d.h === el.clientHeight ? d : { w: el.clientWidth, h: el.clientHeight }));
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [narrow]);
+
+  const keys = items.map((i) => i.key).join("\n");
+  useLayoutEffect(() => {
+    if (narrow || desk.w === 0 || items.every((i) => layout.wins[i.key])) return;
+    setLayout((l) => {
+      const wins = { ...l.wins };
+      let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
+      const now = Date.now();
+      const known = items.filter((i) => wins[i.key]);
+      if (l.autoTile) {
+        // Tiled in with the rest, below.
+        for (const i of items) if (!wins[i.key]) wins[i.key] = { x: 0, y: 0, w: 0, h: 0, z: ++z, used: now };
+        return arranged({ ...l, wins }, items.map((i) => i.key), desk, tile);
+      }
+      if (known.length === 0) {
+        tile(items.length, desk).forEach((r, k) => {
+          wins[items[k]!.key] = { ...r, z: ++z, used: now };
+        });
+      } else {
+        const open = known.filter((i) => !wins[i.key]!.min).map((i) => reachable(wins[i.key]!, desk));
+        for (const i of items) {
+          if (wins[i.key]) continue;
+          const r = place(open, desk);
+          open.push(r);
+          wins[i.key] = { ...r, z: ++z, used: now };
+        }
+      }
+      return { ...l, wins };
+    });
+    // keys stands for items.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [narrow, desk.w, desk.h, keys]);
+
+  const update = (key: string, f: (w: Win) => Win) =>
+    setLayout((l) => {
+      const w = l.wins[key];
+      return w ? { ...l, wins: { ...l.wins, [key]: f(w) } } : l;
+    });
+  // Maximized or snapped to a half, a window follows the desk as it changes size: the browser window resized, or
+  // Needs you coming or going above it.
+  const shown = (w: Win) => (w.max ? maximized(desk) : w.side ? snapRect(w.side, desk) : reachable(w, desk));
+
+  const placed = !narrow && desk.w > 0 ? items.filter((i) => layout.wins[i.key]) : [];
+  const onShow = placed.filter((i) => !layout.wins[i.key]!.min);
+  // The window full window shows on any screen, placed or not: crossing the breakpoint keeps it, and its terminal.
+  const rendered = items.filter((i) => i.key === full || (placed.includes(i) && !layout.wins[i.key]!.min));
+  const stacking = [...placed].sort((a, b) => layout.wins[a.key]!.z - layout.wins[b.key]!.z);
+  const front = [...stacking].reverse().find((i) => !layout.wins[i.key]!.min)?.key;
+
+  // Tile and Cascade arrange the windows on show.
+  const arrange = (how: typeof tile) => setLayout((l) => arranged(l, items.map((i) => i.key), desk, how));
+  const setAutoTile = (on: boolean) =>
+    setLayout((l) => (on ? arranged({ ...l, autoTile: true }, items.map((i) => i.key), desk, tile) : { ...l, autoTile: false }));
+
+  // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (Needs you coming or
+  // going). Not when the desktop first shows them (a visit or the screen wide again finds them where they were
+  // left), only on a change seen since.
+  // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
+  // window opening as Needs you appears): Needs you coming or going shouldn't undo it.
+  const onShowKeys = onShow.map((i) => i.key).join("\n");
+  const lastSize = useRef<Size | null>(null);
+  const lastKeys = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (narrow || desk.w === 0) {
+      // what changes while there's no desktop isn't a change seen: wide again, they stay put
+      lastSize.current = null;
+      lastKeys.current = null;
+      return;
+    }
+    const wasSize = lastSize.current;
+    const wasKeys = lastKeys.current;
+    lastSize.current = desk;
+    lastKeys.current = onShowKeys;
+    if (wasSize === null || wasKeys === null || !layout.autoTile) return;
+    const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
+    if (!resized && wasKeys === onShowKeys) return;
+    setLayout((l) => arranged(l, items.map((i) => i.key), desk, tile, resized));
+    // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [narrow, desk.w, desk.h, onShowKeys]);
+
+  // A taskbar button: in full window, another's takes the full window to it (the one left is minimized), and its own
+  // leaves full window, minimized; on the desktop, the window in front minimizes and any other comes forward, shown,
+  // with the keyboard.
+  const activate = (key: string) => {
+    // Only a window that isn't open is opened; a listed one with no place yet (a narrow screen's) is raised below.
+    if (closed.some((c) => c.key === key)) {
+      onOpen?.(key);
+      return;
+    }
+    if (full) {
+      if (key === full) {
+        update(key, (x) => ({ ...x, min: true }));
+        onExitFull();
+      } else {
+        setLayout((l) => switchedFull(l, full, key));
+        onFull(key);
+        onRaise(key, true);
+      }
+      return;
+    }
+    if (key === front) update(key, (x) => ({ ...x, min: true }));
+    else {
+      // Coming back from the taskbar, wholly on the desktop, which may have shrunk while it was away.
+      if (layout.wins[key]?.min && desk.w > 0) update(key, (x) => (x.min ? { ...x, ...inView(x, desk) } : x));
+      onRaise(key, true);
+    }
+  };
+  const tasks: TaskItem[] = [
+    ...items.map((i) => ({
+      key: i.key,
+      label: i.label,
+      min: !!layout.wins[i.key]?.min,
+      // In full window the full window is the current one.
+      front: full ? i.key === full : i.key === front,
+      open: true,
+      attention: i.attention,
+      flash: i.flash,
+    })),
+    ...closed.map((c) => ({ key: c.key, label: c.label, min: false, front: false, open: false })),
+  ];
+
+  const empty = items.length === 0 && <p className="desk-empty">No job is running.</p>;
+
+  // A narrow screen's list: a row opens its window full window (one not open, opened first), and coming back to the
+  // list, by the back chevron or Back, finds it scrolled where it was left.
+  const listed = narrow && !full;
+  const scrollAt = useRef(0);
+  const wasListed = useRef(listed);
+  useLayoutEffect(() => {
+    if (listed && !wasListed.current && scrollAt.current > 0) window.scrollTo(0, scrollAt.current);
+    wasListed.current = listed;
+  }, [listed]);
+  const pick = (key: string, open: boolean) => {
+    scrollAt.current = window.scrollY;
+    if (waiting?.some((w) => w.key === key)) {
+      onShowWaiting?.(key);
+      return;
+    }
+    if (!open) onOpen?.(key);
+    onFull(key);
+  };
+  const none: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  // withKeyboard raises a window with the keyboard, on a wide screen only.
+  const withKeyboard = (key: string) => {
+    if (!narrow) onRaise(key, true);
+  };
+
+  return (
+    // Hidden on a narrow screen while another tab shows and no window is full screen: it has nothing to show then, and
+    // would draw as an empty box under the Repos view. Hidden, not removed, so its windows stay mounted.
+    <section aria-label="Desktop" className="desktop" data-narrow={narrow || undefined} hidden={listed && !list}>
+      {!narrow && onShow.length > 0 && (
+        <div className="desk-tools" role="toolbar" aria-label="Arrange">
+          <button type="button" onClick={() => arrange(tile)} aria-label="Tile the windows" title="Tile: side by side">
+            Tile
+          </button>
+          <button type="button" onClick={() => arrange(cascade)} aria-label="Cascade the windows" title="Cascade: stacked, each title showing">
+            Cascade
+          </button>
+          <label className="auto-tile" title="Auto tile: tile again as windows open, close, minimize and come back">
+            <input type="checkbox" checked={!!layout.autoTile} onChange={(e) => setAutoTile(e.target.checked)} />
+            Auto tile
+          </label>
+        </div>
+      )}
+      {listed && list && <WindowList items={items} closed={closed} waiting={waiting} finished={finished} onPick={pick} onRepos={onRepos} />}
+      {/* The same element on any screen, so the window full window in it stays mounted across the breakpoint. */}
+      <div ref={deskRef} className="desk" hidden={listed}>
+        <div
+          className="snap-ghost"
+          aria-hidden
+          style={
+            snap
+              ? { left: snap.rect.x, top: snap.rect.y, width: snap.rect.w, height: snap.rect.h, opacity: snap.on ? 1 : 0 }
+              : { opacity: 0 }
+          }
+        />
+        {!narrow && empty}
+        {rendered.map((it) => {
+          const w = layout.wins[it.key];
+          return (
+            <WindowFrame
+              key={it.key}
+              label={it.label}
+              heading={it.heading}
+              rect={w ? shown(w) : none}
+              normal={w ? (w.restore ?? { x: w.x, y: w.y, w: w.w, h: w.h }) : none}
+              snapped={!!w?.max || !!w?.restore}
+              z={stacking.indexOf(it) + 1}
+              max={!!w?.max}
+              full={full === it.key}
+              front={it.key === front}
+              attention={it.attention}
+              flash={it.flash}
+              desk={desk}
+              others={onShow.filter((o) => o !== it).map((o) => shown(layout.wins[o.key]!))}
+              onBack={narrow ? (onBack ?? onExitFull) : undefined}
+              onRaise={(withKeyboard) => onRaise(it.key, withKeyboard)}
+              onGeometry={(g, s) =>
+                update(it.key, (x) => {
+                  const base = { ...x, used: Date.now(), min: false };
+                  if (s === "max") return { ...base, ...g, max: true, restore: undefined, side: undefined };
+                  if (s) return { ...base, ...snapRect(s, desk), max: false, restore: { x: g.x, y: g.y, w: g.w, h: g.h }, side: s };
+                  return { ...base, ...g, max: false, restore: undefined, side: undefined };
+                })
+              }
+              onSnapPreview={(s) => setSnap((was) => (s ? { rect: snapRect(s, desk), on: true } : was && { ...was, on: false }))}
+              // Maximize, Restore, Full window and Exit full window end with the window's terminal holding the
+              // keyboard, not the button pressed; a narrow screen's never takes it, so no on-screen keyboard pops up.
+              onToggleMax={() => {
+                update(it.key, (x) => ({ ...x, max: !x.max, used: Date.now() }));
+                withKeyboard(it.key);
+              }}
+              onMinimize={() => update(it.key, (x) => ({ ...x, min: true }))}
+              onClose={it.closable && onClose ? () => onClose(it.key) : undefined}
+              onFull={() => {
+                onFull(it.key);
+                withKeyboard(it.key);
+              }}
+              onExitFull={() => {
+                onExitFull();
+                withKeyboard(it.key);
+              }}
+            >
+              {it.content}
+            </WindowFrame>
+          );
+        })}
+      </div>
+      {!narrow && <Taskbar items={tasks} onActivate={activate} />}
+    </section>
+  );
+}

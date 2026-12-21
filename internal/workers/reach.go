@@ -1,0 +1,95 @@
+package workers
+
+import (
+	"sync"
+	"time"
+)
+
+// Reach is whether each worker can be reached, as the last command to it found, and since when. A worker
+// that drops off (the network, the worker asleep, this machine asleep) keeps its jobs: they show it unreachable,
+// and code-factory tries again with backoff (Due) until a command gets through. Its zero value is ready to use, and
+// a nil Reach has every worker reachable.
+type Reach struct {
+	mu sync.Mutex
+	m  map[string]*reachState
+}
+
+type reachState struct {
+	since time.Time // when it went unreachable
+	msg   string    // what ssh said
+	wait  time.Duration
+	next  time.Time // when to try it again
+}
+
+// Backoff between tries of an unreachable worker: the first, doubled each time, up to the last.
+const (
+	firstRetry = time.Second
+	lastRetry  = 30 * time.Second
+)
+
+// Note records what a command to alias found: an ssh that didn't get through (IsUnreachable) puts the worker down,
+// from the first such on, and makes its next try wait longer; anything else (the command ran, whether or not it
+// failed) puts it up. It is true when that changed whether the worker can be reached.
+func (r *Reach) Note(alias string, err error) (changed bool) {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.m[alias]
+	if err == nil || !IsUnreachable(err) {
+		if st == nil {
+			return false
+		}
+		delete(r.m, alias)
+		return true
+	}
+	now := time.Now()
+	if st == nil {
+		if r.m == nil {
+			r.m = map[string]*reachState{}
+		}
+		st = &reachState{since: now, wait: firstRetry / 2}
+		r.m[alias] = st
+		changed = true
+	}
+	st.msg = err.Error()
+	st.wait = min(2*st.wait, lastRetry)
+	st.next = now.Add(st.wait)
+	return changed
+}
+
+// Down is since when alias can't be reached, and what ssh said; false when it can.
+func (r *Reach) Down(alias string) (since time.Time, msg string, down bool) {
+	if r == nil {
+		return time.Time{}, "", false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.m[alias]
+	if st == nil {
+		return time.Time{}, "", false
+	}
+	return st.since, st.msg, true
+}
+
+// Due says whether to try alias now: always while it is reachable, and once its backoff has passed while it isn't.
+func (r *Reach) Due(alias string) bool {
+	if r == nil {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	st := r.m[alias]
+	return st == nil || !time.Now().Before(st.next)
+}
+
+// Forget drops what is known of alias: it was removed.
+func (r *Reach) Forget(alias string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.m, alias)
+}

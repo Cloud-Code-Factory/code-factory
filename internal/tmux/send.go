@@ -1,0 +1,224 @@
+package tmux
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// tailLines is how much of the bottom of a screen the state rules read: a dialog scrolled further up is over.
+const tailLines = 25
+
+// tail is the last tailLines lines of screen, trailing newlines dropped.
+func tail(screen string) []string {
+	lines := strings.Split(strings.TrimRight(screen, "\n"), "\n")
+	return lines[max(0, len(lines)-tailLines):]
+}
+
+// lineStart is line without its leading whitespace and box borders.
+func lineStart(line string) string {
+	return strings.TrimLeftFunc(line, func(r rune) bool { return unicode.IsSpace(r) || r == '│' || r == '|' })
+}
+
+// setupScreens begin the lines of Claude Code's first-run setup: the theme picker, signing in, the terminal
+// setup offer.
+var setupScreens = []string{
+	"Choose the text style that looks best with your terminal",
+	"Select login method",
+	"Browser didn't open? Use the url below to sign in",
+	"Paste code here if prompted",
+	"Login successful. Press Enter to continue",
+	"Use Claude Code's terminal setup?",
+}
+
+// trustOption is the folder-trust check's yes, read at a line's start.
+var trustOption = regexp.MustCompile(`^(?:❯\s*)?[0-9]\.\s+Yes, I trust this folder`)
+
+// permissionMarks, anywhere in the tail, mean a permission prompt.
+var permissionMarks = []string{
+	"Do you want to proceed",
+	"Do you want to make this edit",
+	"Do you want to create",
+	"Do you want to allow",
+	"❯ 1. Yes",
+}
+
+// menuOption is a choice menu's selected option.
+var menuOption = regexp.MustCompile(`❯ [0-9]+\.`)
+
+// workingLine is Claude Code's spinner line while a turn runs: a glyph, whitespace, a word and text up to an ellipsis,
+// then, after nothing but spaces, an elapsed time in parentheses.
+var workingLine = regexp.MustCompile(`^\s*\S\s+\S.*…\s*\([0-9]+[hms]`)
+
+// screenState is the state a captured screen shows. The rules are checked in order, as some screens match several.
+func screenState(screen string) string {
+	lines := tail(screen)
+	for _, l := range lines {
+		s := lineStart(l)
+		for _, p := range setupScreens {
+			if strings.HasPrefix(s, p) {
+				return StateFirstRun
+			}
+		}
+	}
+	for _, l := range lines {
+		s := lineStart(l)
+		if strings.HasPrefix(s, "Accessing workspace:") || trustOption.MatchString(s) {
+			return StateTrust
+		}
+	}
+	text := strings.Join(lines, "\n")
+	for _, m := range permissionMarks {
+		if strings.Contains(text, m) {
+			return StatePermission
+		}
+	}
+	if menuOption.MatchString(text) || strings.Contains(text, "Enter to select") || strings.Contains(text, "Type something") {
+		return StateInput
+	}
+	if strings.Contains(text, "esc to interrupt") {
+		return StateBusy
+	}
+	for _, l := range lines {
+		if workingLine.MatchString(l) {
+			return StateBusy
+		}
+	}
+	return StateIdle
+}
+
+// finishedLine is the line Claude Code prints when a turn ends, such as "✻ Cogitated for 1m 52s · done 11:15 AM".
+var finishedLine = regexp.MustCompile(`^\s*\S\s+\S+ for [0-9]+[hms]`)
+
+// stillRunning is the clause a finished line ends with while background agents or shells run: a bare count, or a
+// list of counts of agents and shells.
+var stillRunning = func() *regexp.Regexp {
+	typed := `[0-9]+ (?:background )?(?:agents?|shells?)`
+	sep := `(?:, | and )`
+	return regexp.MustCompile(`· (?:` + typed + `(?:` + sep + typed + `)*(?:` + sep + `[0-9]+)?|[0-9]+) still running`)
+}()
+
+// agentsRunning says whether the last finished line on screen says background agents or shells are still running,
+// reading the indented lines a narrow pane wraps it onto.
+func agentsRunning(screen string) bool {
+	lines := tail(screen)
+	last := -1
+	for i, l := range lines {
+		if finishedLine.MatchString(l) {
+			last = i
+		}
+	}
+	if last < 0 {
+		return false
+	}
+	joined := lines[last]
+	for _, l := range lines[last+1:] {
+		trimmed := strings.TrimSpace(l)
+		if !strings.HasPrefix(l, " ") || trimmed == "" || finishedLine.MatchString(l) {
+			break
+		}
+		if r, _ := utf8.DecodeRuneInString(trimmed); strings.ContainsRune("❯>─│╭╰|", r) {
+			break
+		}
+		joined += " " + l
+	}
+	return stillRunning.MatchString(strings.Join(strings.Fields(joined), " "))
+}
+
+// maxText is the most characters CleanText lets through.
+const maxText = 4000
+
+var lineBreaks = regexp.MustCompile(`\s*[\r\n]+\s*`)
+
+// CleanText makes operator text safe to type as one line: line breaks become spaces (Enter is never typed mid-message),
+// tabs become spaces, and control, bidi-reordering and unprintable characters go. Nothing left, or more than maxText
+// characters, is an error.
+func CleanText(s string) (string, error) {
+	s = lineBreaks.ReplaceAllString(s, " ")
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t':
+			return ' '
+		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
+			return -1
+		case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069, r == 0x200e, r == 0x200f, r == 0x061c:
+			return -1
+		case !unicode.IsPrint(r) && !unicode.IsSpace(r):
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", errors.New("nothing to send")
+	}
+	if n := utf8.RuneCountInString(s); n > maxText {
+		return "", fmt.Errorf("text is %d characters, more than the %d allowed", n, maxText)
+	}
+	return s, nil
+}
+
+// Blocked is a refusal to type, for a reason the operator can act on.
+type Blocked struct{ Msg string }
+
+func (b Blocked) Error() string { return b.Msg }
+
+// sendable says whether a pane in state takes typed text: at a prompt, or busy (Claude Code queues it).
+func sendable(state string) bool { return state == StateIdle || state == StateBusy }
+
+// refusal is why nothing is typed into a pane in state.
+func refusal(state string) Blocked {
+	switch state {
+	case StatePermission:
+		return Blocked{"the session is asking for permission: answer that first"}
+	case StateTrust:
+		return Blocked{"the session is asking whether to trust its folder: answer it yourself, in the terminal or with Send"}
+	case StateFirstRun:
+		return Blocked{"Claude Code is in its first-run setup on that machine: finish it yourself, in the terminal or with Send"}
+	case StateInput:
+		return Blocked{"the session is showing a choice menu: answer it in the terminal"}
+	case StateDead:
+		return Blocked{"the session has ended"}
+	}
+	return Blocked{"the session's screen couldn't be read, so nothing was typed"}
+}
+
+// TypeLine types text (already cleaned) into pane and presses Enter, only at a prompt or while busy. Anything else,
+// before or (but for Enter) while typing, is a Blocked.
+func (t *Tmux) TypeLine(ctx context.Context, pane, text string) error {
+	return t.typeLine(ctx, pane, text, false)
+}
+
+// SendLine is the operator's own Send: TypeLine, except that it also answers the folder-trust check and the first-run
+// setup.
+func (t *Tmux) SendLine(ctx context.Context, pane, text string) error {
+	return t.typeLine(ctx, pane, text, true)
+}
+
+func (t *Tmux) typeLine(ctx context.Context, pane, text string, own bool) error {
+	if err := checkPane(pane); err != nil {
+		return err
+	}
+	state := t.PaneState(ctx, pane)
+	if own && (state == StateTrust || state == StateFirstRun) {
+		if err := t.SendKeys(ctx, pane, text, true); err != nil {
+			return err
+		}
+		return t.SendKeys(ctx, pane, "Enter", false)
+	}
+	if !sendable(state) {
+		return refusal(state)
+	}
+	if err := t.SendKeys(ctx, pane, text, true); err != nil {
+		return err
+	}
+	switch t.PaneState(ctx, pane) {
+	case StatePermission, StateInput, StateTrust, StateFirstRun:
+		return Blocked{"the text was typed but not sent: a question appeared meanwhile; open the terminal to finish"}
+	}
+	return t.SendKeys(ctx, pane, "Enter", false)
+}

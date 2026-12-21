@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "give both a certificate file and a key file, or neither for Let's Encrypt"
+}

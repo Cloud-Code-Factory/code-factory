@@ -1,0 +1,583 @@
+package jobs
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+)
+
+// A live job moves between working, needs you and turn ended. Its session's hooks say so first (Hook); the screen
+// check (CheckScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
+//
+// Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, or add for
+// a new job), which saves it, sends the macOS notification when a job starts waiting on you or fails, then calls
+// OnChange (the scheduler's seam) and moves the job on in the PR and merge flow
+// (afterMove, flow.go).
+
+// HookEvent is what a Stop or Notification hook posts (Claude Code's hook input); the rest of it is ignored.
+type HookEvent struct {
+	Event            string `json:"hook_event_name"`
+	NotificationType string `json:"notification_type"`
+	Message          string `json:"message"`
+	AgentID          string `json:"agent_id"` // set inside a subagent: not the job's own turn
+	// Stop: the turn's last message, or where to read it (flow.go reads its last line for the merge's result).
+	LastAssistantMessage string `json:"last_assistant_message"`
+	TranscriptPath       string `json:"transcript_path"`
+	BackgroundTasks      []struct {
+		Status string `json:"status"`
+	} `json:"background_tasks"`
+}
+
+// HookRefused is a hook post for no job, or without that job's hook token.
+var HookRefused = errors.New("no job with that id and hook token")
+
+// waitKinds are the Notification types that mean a prompt or a question waits on you, with what the page says.
+var waitKinds = map[string]string{
+	"permission_prompt":  "a permission prompt",
+	"elicitation_dialog": "a question",
+	"idle_prompt":        "waiting for your input",
+}
+
+// WaitTrust is the wait kind of a session stopped at Claude Code's folder-trust check, which comes before any hook
+// and which only the screen check sees.
+const WaitTrust = "trust"
+
+// trustWaiting is what the page says of j stopped at the folder-trust check: the folder it asks about.
+func trustWaiting(j state.Job) string {
+	if j.Worktree == "" {
+		return "the folder-trust check: does its account trust this folder?"
+	}
+	return "the folder-trust check: does its account trust " + j.Worktree + "?"
+}
+
+// WaitSetup is the wait kind of a session on Claude Code's first-run setup (its welcome, theme picker and sign-in
+// screens), shown before any hook to an account that hasn't finished it on the machine the job runs on. Only
+// the screen check sees it.
+const WaitSetup = "setup"
+
+// setupWaiting is what the page says of j stopped at Claude Code's first-run setup: where its account isn't set up.
+func setupWaiting(j state.Job) string {
+	if j.Worker == "" {
+		return "Claude Code's first-run setup: its account isn't set up on the Mac"
+	}
+	return "Claude Code's first-run setup: its account isn't set up on " + j.Worker
+}
+
+// Hook applies one hook post from job id's session, after checking its token (in constant time).
+func (m *Manager) Hook(ctx context.Context, id, token string, ev HookEvent) error {
+	j, ok := m.Store.Job(id)
+	if !ok || j.HookToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(j.HookToken)) != 1 {
+		return HookRefused
+	}
+	return m.hook(ctx, j, ev)
+}
+
+// hook applies one hook event from j's session: posted to the hook listener (Hook), or read from its spool on its
+// worker (ReadSpools).
+func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
+	id := j.ID
+	tm := m.TmuxOf(j)
+	if ev.AgentID != "" {
+		return nil
+	}
+	if !j.Hooked {
+		// its session has started: from now on lostStop ends an idle turn after the normal grace, transcript or not
+		if _, _, err := m.Store.Update(id, func(x *state.Job) bool {
+			if x.Hooked {
+				return false
+			}
+			x.Hooked = true
+			return true
+		}); err != nil {
+			slog.Error("hook", "job", j.Name, "error", err)
+		}
+	}
+	switch ev.Event {
+	case "Notification":
+		why, ok := waitKinds[ev.NotificationType]
+		if !ok {
+			return nil
+		}
+		if ev.Message != "" {
+			why = ev.Message
+		}
+		wait := func(ctx context.Context) error {
+			return m.move(ctx, id, func(j *state.Job) bool {
+				// idle_prompt only says a session sits at its prompt: after a turn ended that is expected.
+				if !j.Status.Live() || (ev.NotificationType == "idle_prompt" && !busy(j.Status)) {
+					return false
+				}
+				j.Status, j.Waiting, j.WaitKind = state.NeedsYou, why, ev.NotificationType
+				return true
+			})
+		}
+		// A session whose turn is over while background agents or shells still run (the skills wait on CI and the
+		// Claude review in them) sits at its prompt, and Claude Code sends idle_prompt: nothing waits on you.
+		// A screen still reading busy may draw the finished line that says so only just after the hook, so it is read
+		// again, after the hook is answered, for up to stopSettle (settleStop) before the job goes to Needs you: no
+		// "needs you" notification for a wait that isn't one. One still busy then is still at work, and the hook is
+		// dropped: the screen check sees a prompt that comes up, and lostStop ends a turn left with nothing running.
+		if ev.NotificationType == "idle_prompt" && j.Pane != "" && tm != nil {
+			seen, running, _ := tm.PaneStateAgents(ctx, j.Pane)
+			switch {
+			case seen == tmux.StateGone || seen == tmux.StateDead:
+				slog.Warn("notification: can't read the screen", "job", j.Name, "pane", j.Pane, "state", seen)
+			case seen == tmux.StateIdle && running:
+				return nil
+			case seen == tmux.StateBusy:
+				key := id + " idle_prompt" // apart from a Stop's reads, so neither drops the other's hook
+				if !m.startSettle(key) {
+					return nil // an idle_prompt before this one is reading the screen again already
+				}
+				// The Manager has no lifetime of its own to stop this with; it ends within stopSettle.
+				go func() {
+					defer m.endSettle(key)
+					ctx := context.WithoutCancel(ctx)
+					if seen, running := m.settleStop(ctx, j); seen == tmux.StateBusy || seen == tmux.StateIdle && running {
+						return
+					}
+					if err := wait(ctx); err != nil {
+						slog.Error("notification", "job", j.Name, "error", err)
+					}
+				}()
+				return nil
+			}
+		}
+		return wait(ctx)
+	case "Stop":
+		// The skills run background agents, and the merge skill waits on CI and the Claude review in background shells:
+		// a Stop while either runs isn't the end of the job's turn. Any task running or pending counts, whatever
+		// its type. Whether Claude Code lists background shells in background_tasks isn't verified (its hook docs don't
+		// say; its task types include local_bash beside local_agent), so the screen is read too: a finished line ending
+		// "· 2 shells still running" (or "· 1 still running") says the same. Claude Code may run the hook before it
+		// draws that line, and may wait on the hook's answer to draw it, so a screen still reading busy is read again
+		// after the hook is answered, for up to stopSettle (settleStop); one that never settles ends the turn anyway.
+		if slices.ContainsFunc(ev.BackgroundTasks, func(t struct {
+			Status string `json:"status"`
+		}) bool {
+			return t.Status == "running" || t.Status == "pending"
+		}) {
+			// Noted on the job, so the screen check doesn't end the turn on an idle screen that doesn't say the tasks
+			// run (lostStop): the next Stop, once they finished and the session went on, ends it.
+			if _, _, err := m.Store.Update(id, func(x *state.Job) bool {
+				if !busy(x.Status) || x.Background {
+					return false
+				}
+				x.Background = true
+				return true
+			}); err != nil {
+				slog.Error("stop", "job", j.Name, "error", err)
+			}
+			return nil
+		}
+		last := lastLine(ev.LastAssistantMessage)
+		if last == "" && ev.TranscriptPath != "" {
+			// The hook names the transcript on the job's machine: read its end there.
+			if tr, err := m.machineFor(j.Worker).Transcript(ctx, machine.Session{Path: ev.TranscriptPath}, true); err == nil {
+				last = lastLine(tr.Last)
+			}
+		}
+		end := func(ctx context.Context, unmoved bool) error {
+			return m.move(ctx, id, func(x *state.Job) bool {
+				if !busy(x.Status) && x.Status != state.NeedsYou {
+					return false
+				}
+				if unmoved && (x.Status != j.Status || !x.Since.Equal(j.Since)) {
+					return false // a hook or the screen check moved it while the screen settled
+				}
+				x.Status, x.Waiting, x.WaitKind, x.LastLine, x.Background = state.TurnEnded, "", "", last, false
+				return true
+			})
+		}
+		if j.Pane == "" || tm == nil {
+			return end(ctx, false)
+		}
+		seen, running, _ := tm.PaneStateAgents(ctx, j.Pane)
+		switch {
+		case seen == tmux.StateIdle && running:
+			return nil
+		case seen == tmux.StateBusy:
+			if !m.startSettle(id) {
+				return nil // a Stop before this one is reading the screen again already
+			}
+			// The Manager has no lifetime of its own to stop this with; it ends within stopSettle.
+			go func() {
+				defer m.endSettle(id)
+				ctx := context.WithoutCancel(ctx)
+				if seen, running := m.settleStop(ctx, j); seen == tmux.StateIdle && running {
+					return
+				}
+				if err := end(ctx, true); err != nil {
+					slog.Error("stop", "job", j.Name, "error", err)
+				}
+			}()
+			return nil
+		}
+		return end(ctx, false)
+	}
+	return nil
+}
+
+// stopSettle is how long a Stop hook's screen still reading busy is given to settle (settleStop), read every
+// stopSettleEvery.
+const (
+	stopSettle      = time.Second
+	stopSettleEvery = 100 * time.Millisecond
+)
+
+// startSettle marks key (a job's id, for its Stop hook; with " idle_prompt" after it, for that Notification) as its
+// screen being read again (settleStop); it is false when it already is, so one hook's reads run at a time. With
+// " typing" after the id, it marks the flow typing the job's next step (typing).
+func (m *Manager) startSettle(key string) bool {
+	m.settleMu.Lock()
+	defer m.settleMu.Unlock()
+	if m.settling[key] {
+		return false
+	}
+	if m.settling == nil {
+		m.settling = map[string]bool{}
+	}
+	m.settling[key] = true
+	return true
+}
+
+// typing is whether the flow is typing job id's next step into its session (typeStepFrom), and moves it on itself.
+func (m *Manager) typing(id string) bool {
+	m.settleMu.Lock()
+	defer m.settleMu.Unlock()
+	return m.settling[id+" typing"]
+}
+
+// endSettle unmarks what startSettle marked.
+func (m *Manager) endSettle(key string) {
+	m.settleMu.Lock()
+	defer m.settleMu.Unlock()
+	delete(m.settling, key)
+}
+
+// settleStop reads j's screen, which read busy at a hook (Stop, or idle_prompt), again until it reads otherwise, for
+// up to stopSettle; it returns the state it last read (busy when it never settled) and whether background agents or
+// shells still run. It runs after the hook is answered, since Claude Code may draw its finished line only then.
+func (m *Manager) settleStop(ctx context.Context, j state.Job) (seen string, running bool) {
+	seen = tmux.StateBusy
+	for end := time.Now().Add(stopSettle); seen == tmux.StateBusy && time.Now().Before(end); {
+		time.Sleep(stopSettleEvery)
+		seen, running, _ = m.TmuxOf(j).PaneStateAgents(ctx, j.Pane)
+	}
+	return seen, running
+}
+
+// WatchScreens runs the screen check every interval until ctx ends.
+func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			m.CheckScreens(ctx, 3*every)
+		}
+	}
+}
+
+// CheckScreens reads each live job's screen: a prompt on it puts the job in needs you, a session working again
+// (the prompt answered, or a line typed after its turn ended) puts it back to working, a working job idle and
+// unchanged for grace has ended its turn (its Stop hook lost, lostStop), and a session that ended
+// (exited or crashed; its window gone or showing a dead pane) makes it a failed job. A job whose status changed
+// within grace is left alone, so a hook's word isn't undone by a screen that hasn't caught up yet. It reads the tmux
+// server's pid first (noteServer): a job whose session ended with the server it ran on failed for that.
+func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
+	m.noteServer(ctx)
+	for _, j := range m.Store.Jobs() {
+		if !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || m.downNow(j) || m.recoveringOnReach(j.Worker) {
+			continue // a job whose worker can't be reached is left as it is until the worker is back
+		}
+		if !m.stillLive(j) {
+			continue // stopped while the jobs before it were read
+		}
+		// A job that ran on a tmux server since gone ended with it, whatever its pane id shows now: a server in its
+		// place numbers its panes afresh, so another job's pane can have the same id. Each machine's server is its
+		// own: the Mac's, read above, and a worker's, read on the round trips made to it (the read of a screen there
+		// gives its pid too).
+		_, onLost := m.lostWith(j)
+		seen, agents, screen := "", false, ""
+		if !onLost {
+			var pid int
+			seen, agents, screen, pid = m.TmuxOf(j).PaneStateServer(ctx, j.Pane)
+			if j.Worker != "" && pid > 0 {
+				m.noteWorkerServer(j.Worker, pid)
+				_, onLost = m.lostWith(j)
+			}
+		}
+		if onLost {
+			if err := m.sessionEnded(ctx, j); err != nil {
+				slog.Error("session ended", "job", j.Name, "error", err)
+			}
+			continue
+		}
+		if seen == tmux.StateGone && !m.stillLive(j) {
+			// Stopped (its window killed) since the list above was read: asking its machine for its windows would be
+			// a round trip for nothing, and one that wakes a Sprite whose last job that was.
+			continue
+		}
+		if seen == tmux.StateDead || seen == tmux.StateGone && !m.windowAlive(ctx, j) {
+			if err := m.sessionEnded(ctx, j); err != nil {
+				slog.Error("session ended", "job", j.Name, "error", err)
+			}
+			continue
+		}
+		was := j.Status
+		if m.lostStop(ctx, j, seen == tmux.StateIdle && !agents, screen, grace) {
+			continue
+		}
+		err := m.move(ctx, j.ID, func(j *state.Job) bool {
+			if j.Status != was || m.typing(j.ID) {
+				return false // a hook moved it meanwhile, or the flow is typing its next step and moves it itself
+			}
+			switch {
+			case seen == tmux.StateTrust && j.WaitKind != WaitTrust:
+				// code-factory never answers it: trusting a folder is yours to decide.
+				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, WaitTrust, trustWaiting(*j)
+			case seen == tmux.StateFirstRun && j.WaitKind != WaitSetup:
+				// code-factory never answers it either: the account's setup and sign-in are yours.
+				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, WaitSetup, setupWaiting(*j)
+			case (seen == tmux.StatePermission || seen == tmux.StateInput) && j.Status != state.NeedsYou:
+				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, "screen", "a prompt on its screen"
+				if seen == tmux.StateInput {
+					j.Waiting = "a question on its screen"
+				}
+			case seen == tmux.StateBusy && !busy(j.Status),
+				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt) still waits, unless
+				// background agents or shells still run there
+				seen == tmux.StateIdle && j.Status == state.NeedsYou && (j.WaitKind != "idle_prompt" || agents):
+				j.Status, j.Waiting, j.WaitKind = busyStatus(*j), "", ""
+			default:
+				return false
+			}
+			return true
+		})
+		if err != nil {
+			slog.Error("screen check", "job", j.Name, "error", err)
+		}
+	}
+}
+
+// backgroundGrace is how many times the screen check's grace lostStop waits for a job whose last Stop hook came with
+// background tasks still running (Background): its screen can read idle, with nothing saying they run, for as long
+// as they take, and they end with another Stop. 300 times the default 6s is 30 minutes.
+const backgroundGrace = 300
+
+// lostStop makes up for a busy job's lost Stop hook: once its screen has read idle (idle: plain idle, no background
+// agents or shells still running) on every check for grace, with the screen and the session's transcripts (its own
+// and its subagents') unchanged all that time, its turn has ended, with its last line from the transcript, and the
+// flow moves on as after a Stop. A job whose last Stop said background tasks still ran waits backgroundGrace times
+// as long: Claude Code's line saying they run may be in a form the screen check doesn't know. A session with no
+// transcript yet, and no hook yet, hasn't submitted its first prompt (Claude Code still starting, or on its first-run
+// setup), so it has had no turn to end: its idle screen doesn't end one, short of the cap below. It is true when it ended the turn: not when a hook
+// moved the job meanwhile, nor when the move failed.
+func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen string, grace time.Duration) bool {
+	if !busy(j.Status) || !idle {
+		m.idle.forget(j.ID)
+		return false
+	}
+	wait := grace
+	if j.Background {
+		wait *= backgroundGrace
+	}
+	mc, session := m.machineFor(j.Worker), m.session(j)
+	tr, err := mc.Transcript(ctx, session, false)
+	switch {
+	case errors.Is(err, machine.ErrUnreachable):
+		return false // left as it is until its machine is back
+	case err != nil:
+		tr = machine.Transcript{Started: true, Mark: "?"} // can't tell: the clock goes on with what it saw
+	}
+	h := sha256.Sum256([]byte(screen + "\x00" + tr.Mark))
+	mark, started := fmt.Sprintf("%x", h[:8]), tr.Started
+	// No transcript holds the turn open only until the session's first hook: once one has fired, it has started, and
+	// a transcript still not found is somewhere machine.Transcript doesn't look. Before then, a screen idle and unchanged
+	// backgroundGrace times the grace still ends the turn (not more, for a job with background tasks too): the job
+	// mustn't stay busy for ever.
+	if still := m.idle.idleFor(j, true, mark, time.Now()); still < wait || !started && !j.Hooked && still < grace*backgroundGrace {
+		return false
+	}
+	m.idle.forget(j.ID)
+	last := ""
+	if tr, err := mc.Transcript(ctx, session, true); err == nil {
+		last = lastLine(tr.Last)
+	}
+	moved := false
+	err = m.move(ctx, j.ID, func(x *state.Job) bool {
+		if x.Status != j.Status || !x.Since.Equal(j.Since) {
+			return false // a hook moved it meanwhile
+		}
+		x.Status, x.Waiting, x.WaitKind, x.LastLine, x.Background = state.TurnEnded, "", "", last, false
+		moved = true
+		return true
+	})
+	if err != nil {
+		slog.Error("screen check", "job", j.Name, "error", err)
+		return false
+	}
+	if !moved {
+		return false
+	}
+	slog.Info("turn ended with no Stop hook", "job", j.Name, "repo", j.Repo, "idle", wait, "background", j.Background)
+	return true
+}
+
+// move is the one entry for a change to a job's status (with changeFrom, its form for a status the caller expects,
+// and add, a new job's first): it changes job id with change, under the store's lock, on the record as it is there.
+// When the status, or what the job waits on, changed, it notes when (Since), and the job's change goes on (afterChange).
+func (m *Manager) move(ctx context.Context, id string, change func(*state.Job) bool) error {
+	_, _, err := m.moved(ctx, id, change)
+	return err
+}
+
+// moved is move returning the job as it now is, and whether its status, or what it waits on, changed: false when
+// change made none, or there is no such job, and then nothing was written and nothing fired. A change the state file
+// couldn't save is still the store's (Store.Update keeps it), which the server goes by: it goes on all the same, and
+// the error is returned.
+func (m *Manager) moved(ctx context.Context, id string, change func(*state.Job) bool) (state.Job, bool, error) {
+	var before state.Job
+	after, ok, err := m.Store.Update(id, func(j *state.Job) bool {
+		before = *j
+		if !change(j) || j.Status == before.Status && j.Waiting == before.Waiting {
+			return false
+		}
+		j.Since = time.Now().UTC()
+		return true
+	})
+	if !ok || after.Status == before.Status && after.Waiting == before.Waiting {
+		return after, false, err
+	}
+	m.afterChange(ctx, before, after)
+	return after, true, err
+}
+
+// add is the entry for a new job's first status: it records j, Since now, and its change goes on (afterChange) from no
+// status at all, so a job that fails to start notifies you and asks Auto for a pass as a later failure does. A state
+// file that can't be saved still has j in the store, which is what the server goes by: its change goes on all the same,
+// and the error is returned.
+func (m *Manager) add(ctx context.Context, j state.Job) (state.Job, error) {
+	j.Since = time.Now().UTC()
+	err := m.Store.Put(j)
+	m.afterChange(ctx, state.Job{}, j)
+	return j, err
+}
+
+// afterChange is what follows a job's status change, saved: it notifies you when the job starts waiting on you or fails,
+// calls OnChange (the scheduler's seam), and moves the job on in the PR and merge flow (afterMove). Stop, Recover and
+// the flow call it holding m.mu, so nothing here waits on m.mu: the notification is sent on its own, OnChange only
+// asks for a pass (Scheduler.Kick doesn't block), and the flow takes m.mu on a goroutine of its own.
+func (m *Manager) afterChange(ctx context.Context, before, after state.Job) {
+	switch {
+	case after.Status.WaitsOnYou() && !before.Status.WaitsOnYou():
+		m.notify(ctx, after.Name+" needs you", after.Waiting, notify.Target{Job: after.ID})
+	case after.Status == state.Failed && before.Status != state.Failed:
+		m.notifyFailed(ctx, after)
+	}
+	if before.Status.Live() && after.Status.Finished() && after.Worker != "" {
+		// The job has ended: its grant, on a cloud worker, is revoked and its files there go.
+		go m.endGrant(context.WithoutCancel(ctx), after.Worker, after.ID)
+	}
+	if m.OnChange != nil {
+		m.OnChange(before, after)
+	}
+	m.afterMove(ctx, before, after)
+}
+
+// notify shows you a notification, on its own, when the manager has a notifier; a click on it goes to at.
+func (m *Manager) notify(ctx context.Context, title, body string, at notify.Target) {
+	if m.Notify == nil {
+		return
+	}
+	go func() {
+		if err := m.Notify.Notify(context.WithoutCancel(ctx), "Code Factory: "+title, body, at); err != nil {
+			slog.Warn("notification", "title", title, "error", err)
+		}
+	}()
+}
+
+// notifyFailed tells you a job failed, and why: a failed job waits on nobody, so without it a failure (its window
+// gone, its terminal closed) could pass unseen.
+func (m *Manager) notifyFailed(ctx context.Context, j state.Job) {
+	m.notify(ctx, j.Name+" failed", j.Error, notify.Target{Job: j.ID})
+}
+
+// stillLive is whether job seen, as an earlier read of the store had it, is still live with the same pane.
+func (m *Manager) stillLive(seen state.Job) bool {
+	j, ok := m.Store.Job(seen.ID)
+	return ok && j.Status.Live() && j.Pane == seen.Pane
+}
+
+// sessionEnded fails the live job seen whose session ended: its window goes, its claims are released, its worktree
+// and branch stay. When the tmux server it ran on, on its own machine, went (lostWith), that is the reason, and it doesn't count towards
+// the failed-jobs pause (ServerLost); otherwise the session ended by itself.
+func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, pane := seen.ID, seen.Pane
+	j, ok := m.Store.Job(id)
+	if !ok || !j.Status.Live() || j.Pane != pane {
+		return nil // something else moved it on meanwhile
+	}
+	why := "its session ended"
+	// The server's pid again, on the job's own machine: the check read it before this job's screen, and a server that
+	// went in between would otherwise pass for one still running, and its job for one whose session ended by itself.
+	if j.Worker == "" {
+		m.noteServer(ctx)
+	} else if _, lost := m.lostWith(j); !lost {
+		if pid, err := m.TmuxOf(j).ServerPID(ctx); err == nil {
+			m.noteWorkerServer(j.Worker, pid)
+		}
+	}
+	pid, lost := m.lostWith(j)
+	if lost {
+		why = lostWhy(j.Worker, pid)
+	}
+	end := m.fail(ctx, j, why)
+	end.ServerLost = lost
+	return m.move(ctx, id, func(x *state.Job) bool {
+		if x.Pane != pane {
+			return false
+		}
+		failedAs(x, end)
+		return true
+	})
+}
+
+// fail is j as a failed job, for why: its window killed, its claims released (an error doing either is added to
+// its Error), its worktree and branch kept.
+func (m *Manager) fail(ctx context.Context, j state.Job, why string) state.Job {
+	_, err := m.endJob(ctx, &j, machine.Keep)
+	errs := []error{err}
+	j.Status, j.Error, j.Waiting, j.WaitKind, j.Window, j.Pane = state.Failed, why, "", "", "", ""
+	errs = append(errs, m.release(ctx, &j, "failed: "+why))
+	if err := errors.Join(errs...); err != nil {
+		j.Error += "; " + err.Error()
+	}
+	return j
+}
+
+// failedAs applies to x, the job's record as it is now under the store's lock, what fail made of an earlier copy of
+// it (f): its status and why, its window, its claims, and whether it went with its tmux server. Nothing else is taken
+// from f, so what was saved on the job since that copy was read (a hook's last line, say) stays.
+func failedAs(x *state.Job, f state.Job) {
+	x.Status, x.Error, x.Waiting, x.WaitKind, x.Window, x.Pane = f.Status, f.Error, f.Waiting, f.WaitKind, f.Window, f.Pane
+	x.Claimed, x.ServerLost = f.Claimed, f.ServerLost
+	if f.KillOnReach != "" {
+		x.KillOnReach = f.KillOnReach
+	}
+}

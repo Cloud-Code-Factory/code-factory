@@ -1,0 +1,197 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// Triage terminals open one at a time for an issue, while another issue's opens alongside: triageMu isn't held across
+// an opening.
+func TestTriageLockIsPerIssue(t *testing.T) {
+	m := &Manager{}
+	unlock := m.triageLock("acme/widgets", 9)
+	other := make(chan struct{})
+	go func() {
+		m.triageLock("acme/widgets", 10)()
+		close(other)
+	}()
+	select {
+	case <-other:
+	case <-time.After(5 * time.Second):
+		t.Fatal("issue 10's triage waited on issue 9's")
+	}
+	same := make(chan struct{})
+	go func() {
+		m.triageLock("acme/widgets", 9)()
+		close(same)
+	}()
+	select {
+	case <-same:
+		t.Fatal("a second triage for issue 9 didn't wait for the first")
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case <-same:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second triage for issue 9 still waits once the first is done")
+	}
+	m.triageMu.Lock()
+	defer m.triageMu.Unlock()
+	if len(m.triaging) != 0 {
+		t.Errorf("locks kept: %v", m.triaging)
+	}
+}
+
+// A blank terminal closed while its worker couldn't be reached goes off the state file once the worker is out of the
+// config, as the CLI's remove leaves it: the spool pass drops it rather than wait for a worker that's gone.
+func TestClosedTerminalsOfARemovedWorkerAreDropped(t *testing.T) {
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, term := range []state.Terminal{
+		{ID: "t1", Repo: "o/r", Kind: state.TermShell, Name: "shell-1", Worker: "gone", KillOnReach: "@4"},
+		{ID: "t2", Repo: "o/r", Kind: state.TermShell, Name: "shell-2"},
+	} {
+		if err := store.PutTerminal(term); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &Manager{Store: store, Cfg: &config.Config{}, Workers: &workers.SSH{}}
+	m.ReadSpools(context.Background())
+	if ts := store.Terminals(); len(ts) != 1 || ts[0].ID != "t2" {
+		t.Errorf("terminals after the spool pass: %+v", ts)
+	}
+}
+
+// Busy counts an open blank terminal on a worker, not one closed while the worker was unreachable (KillOnReach), so a
+// Fly Sprite can still go to sleep under a closed one.
+func TestBusyCountsOnlyOpenTerminals(t *testing.T) {
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutTerminal(state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermShell, Name: "shell-1", Worker: "mini", KillOnReach: "@4"}); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Store: store, Cfg: &config.Config{}}
+	if m.Busy("mini") {
+		t.Error("a closed terminal keeps mini busy")
+	}
+	if err := store.PutTerminal(state.Terminal{ID: "t2", Repo: "o/r", Kind: state.TermShell, Name: "shell-2", Worker: "mini"}); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Busy("mini") {
+		t.Error("an open terminal doesn't keep mini busy")
+	}
+}
+
+// A Claude terminal opened on a worker before its branch was code-factory/term-<id> is on term-<id>; it still ends by
+// the same rule, on the branch its record holds: untouched, its worktree and that branch go.
+func TestAnOldWorkerTerminalEndsOnTheBranchItsRecordHolds(t *testing.T) {
+	bin, home := testharness.FakeSSH(t)
+	clone := filepath.Join(home, "code-factory", "acme", "widgets")
+	if err := os.MkdirAll(filepath.Dir(clone), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := testharness.GitRepo(t)
+	wt := filepath.Join(clone, ".claude", "worktrees", "term-abcd")
+	for _, args := range [][]string{
+		{"clone", "-q", src, clone},
+		{"-C", clone, "worktree", "add", "-q", "-b", "term-abcd", wt, "HEAD"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	base, err := exec.Command("git", "-C", wt, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Cfg: &config.Config{}, Reach: &workers.Reach{},
+		Workers: &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}}
+	if err := m.endTerminal(context.Background(), state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Worker: "cf-test",
+		Worktree: wt, Branch: "term-abcd", Base: strings.TrimSpace(string(base))}, "", machine.RemoveIfUntouched); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there: %v", err)
+	}
+	if exec.Command("git", "-C", clone, "rev-parse", "--verify", "--quiet", "refs/heads/term-abcd").Run() == nil {
+		t.Error("the branch term-abcd is still there")
+	}
+}
+
+// A Claude terminal whose window didn't open on a worker that then couldn't be reached keeps nothing there: its new
+// worktree and branch are discarded once the worker is back, as a closed terminal's window is (closeOnReach), and
+// until then it isn't listed. Its Open is refused as a worker not ready is.
+func TestAnUnopenedTerminalsWorktreeGoesOnceItsWorkerIsBack(t *testing.T) {
+	bin, home := testharness.FakeSSH(t)
+	clone := filepath.Join(home, "code-factory", "acme", "widgets")
+	if err := os.MkdirAll(filepath.Dir(clone), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src := testharness.GitRepo(t)
+	wt := filepath.Join(clone, ".claude", "worktrees", "term-abcd")
+	for _, args := range [][]string{
+		{"clone", "-q", src, clone},
+		{"-C", clone, "worktree", "add", "-q", "-b", "code-factory/term-abcd", wt, "HEAD"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{Workers: []config.Worker{{Alias: "cf-test"}}}
+	m := &Manager{Store: store, Cfg: cfg, Reach: &workers.Reach{},
+		Workers: &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}}
+	down := filepath.Join(home, "..", "down")
+	if err := os.WriteFile(down, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	term := state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Name: "widgets-claude-abcd",
+		Worker: "cf-test", Worktree: wt, Branch: "code-factory/term-abcd"}
+	m.discardTerminal(context.Background(), term)
+	if _, err := os.Stat(wt); err != nil {
+		t.Fatalf("the worktree went while its worker couldn't be reached: %v", err)
+	}
+	if ts := m.Terminals(context.Background()); len(ts) != 0 {
+		t.Errorf("listed: %+v", ts)
+	}
+	if err := os.Remove(down); err != nil {
+		t.Fatal(err)
+	}
+	m.Reach = &workers.Reach{} // due a try now
+	m.ReadSpools(context.Background())
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there once the worker is back: %v", err)
+	}
+	if exec.Command("git", "-C", clone, "rev-parse", "--verify", "--quiet", "refs/heads/code-factory/term-abcd").Run() == nil {
+		t.Error("the branch is still there")
+	}
+	if ts := store.Terminals(); len(ts) != 0 {
+		t.Errorf("still on the state file: %+v", ts)
+	}
+
+	var refused WorkerNotReady
+	if err := terminalUnreachable("cf-test", fmt.Errorf("worker cf-test %w", machine.ErrUnreachable)); !errors.As(err, &refused) {
+		t.Errorf("an unreachable worker's refusal: %T %v", err, err)
+	}
+}

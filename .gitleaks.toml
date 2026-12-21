@@ -1,0 +1,23 @@
+# gitleaks' config for this repo: its default rules, plus the test values that look like secrets and aren't.
+# Scan the whole history with:
+#   gitleaks git --log-opts=--all --redact .
+# If it says "0 commits scanned", a setting in your global git config changed git log's output: run it with
+# GIT_CONFIG_GLOBAL=/dev/null in front.
+# Each allowlist says why its values are safe. Add one only for a value that is plainly made up.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up tokens in the tests: 0123456789abcdef repeated (internal/server/log_test.go logToken, web/src/test/fakeApi.ts FAKE_TOKEN). Nothing accepts them outside a test server."
+regexTarget = "match"
+regexes = ['''(?i)(logToken|FAKE_TOKEN)\s*=\s*"(0123456789abcdef)+"''']
+
+[[allowlists]]
+description = "A made-up token in web/src/token.test.ts: the hex digits ABCDEF0123456789 twice, in a link fragment the test reads. Nothing accepts it."
+regexTarget = "match"
+regexes = ['''token=(ABCDEF0123456789){2}''']
+
+[[allowlists]]
+description = "go.sum lines: public module checksums (h1:...), not secrets."
+paths = ['''(^|/)go\.sum$''']

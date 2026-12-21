@@ -1,0 +1,21 @@
+// The site on Cloudflare Workers static assets (ADR 0004). `make site` builds dist/; the Deploy site workflow
+// (.github/workflows/site.yml) runs `wrangler deploy` with this config on pushes to main that change site/.
+{
+  "name": "code-factory-site",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // The Worker sees every request first, so www can redirect before an asset is served.
+    "run_worker_first": true
+  },
+  // Custom domains: wrangler creates their DNS records and certificates in the codefactory.cloud zone.
+  "routes": [
+    { "pattern": "codefactory.cloud", "custom_domain": true },
+    { "pattern": "www.codefactory.cloud", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false
+}

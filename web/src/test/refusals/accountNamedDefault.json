@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "\"default\" names the default account (CLAUDE_CONFIG_DIR unset): give this one another name"
+}

@@ -1,0 +1,479 @@
+// Package tracker is the gh queries for a repo: what is in its queue, and why an issue is held out of it.
+package tracker
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+)
+
+// Numbers is the spec's number, or the group's issue numbers in dependency order.
+func (it Item) Numbers() []int {
+	if it.Kind == "spec" {
+		return []int{it.Number}
+	}
+	ns := make([]int, len(it.Issues))
+	for i, is := range it.Issues {
+		ns[i] = is.Number
+	}
+	return ns
+}
+
+// NoTicketCanStart starts the Reason of a spec held because none of its ready tickets can start: each waits on an open
+// blocker outside the spec, or on a ticket that can't start itself.
+const NoTicketCanStart = "no ready ticket can start: "
+
+// Queue is a repo's queue: its specs (oldest first), then its issue groups, the issues held out, and the labels it
+// is missing.
+type Queue struct {
+	Items []Item
+	Held  []Held
+	// MissingLabels are the repo's configured labels that GitHub hasn't got: without its claim label, nothing starts.
+	MissingLabels []MissingLabel
+	// Triage is its triage queue: every open issue with its triage label, oldest first, whatever other labels it has.
+	// None of it is work left, and Auto never starts any of it.
+	Triage []Issue
+	// Started is when the read began: what it says of GitHub is no older than that.
+	Started time.Time
+}
+
+// Kinds of queue item.
+const (
+	Spec   = "spec"
+	Issues = "issues"
+)
+
+type ghIssue struct {
+	Number    int       `json:"number"`
+	Title     string    `json:"title"`
+	Labels    []ghLabel `json:"labels"`
+	Assignees []ghUser  `json:"assignees"`
+	Body      string    `json:"body"`
+	Comments  int       `json:"comments"` // how many
+	// PullRequest is set on the pull requests the REST issues list includes.
+	PullRequest *struct{} `json:"pull_request"`
+}
+
+type ghLabel struct {
+	Name string `json:"name"`
+}
+
+type ghUser struct {
+	Login string `json:"login"`
+}
+
+func (is ghIssue) has(label string) bool { return slices.Contains(is.Labels, ghLabel{label}) }
+
+// Read is the repo's queue. skipped are the numbers the operator skipped (specs and issues alike): they stay out.
+//
+// Its gh calls run side by side where they don't depend on each other (the per-issue ones in readSlots): the signed-in
+// user, the issue list, the sub-issue tree and the label checks first, then one blocked_by call per issue that could
+// go in a group and per ready ticket of a spec that could be picked. The queue is the same as one read call by call
+// would make. The tree (places.go) says which issues are specs: without it the read fails.
+func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
+	started := time.Now()
+	var (
+		me                         string
+		list                       []ghIssue
+		tree                       map[int]treeNode
+		missing                    []MissingLabel
+		userErr, listErr, labelErr error
+	)
+	var wg sync.WaitGroup
+	if r.OnlyAssignedToMe {
+		wg.Go(func() {
+			var u ghUser
+			userErr = gh(ctx, &u, "api", "user")
+			me = u.Login
+		})
+	}
+	wg.Go(func() {
+		list, listErr = openIssues(ctx, r.Name)
+	})
+	var treeErr error
+	wg.Go(func() { tree, treeErr = subIssueTree(ctx, r.Name) })
+	wg.Go(func() { missing, labelErr = MissingLabels(ctx, r) })
+	wg.Wait()
+	if userErr != nil {
+		return Queue{}, userErr
+	}
+	if listErr != nil {
+		return Queue{}, listErr
+	}
+	if treeErr != nil {
+		// Without the tree nothing says which issues are specs, and a spec's sub-issues would go into issue groups
+		// that implement-issues refuses to build.
+		return Queue{}, fmt.Errorf("reading the sub-issues, which say which issues are specs: %w", treeErr)
+	}
+	slices.SortFunc(list, func(a, b ghIssue) int { return a.Number - b.Number })
+	// The REST list pages by offset: an issue opened or closed while it pages can shift another onto two pages.
+	list = slices.CompactFunc(list, func(a, b ghIssue) bool { return a.Number == b.Number })
+	t := &tracker{ctx: ctx, repo: r, me: me, skipped: skipped, open: map[int]ghIssue{}, tree: tree, blockers: map[int][]int{}}
+	for _, is := range list {
+		t.open[is.Number] = is
+	}
+	t.places = Places(t.nodes())
+	q := Queue{Started: started}
+	for _, is := range list {
+		if is.has(r.Labels.Triage) {
+			q.Triage = append(q.Triage, Issue{Number: is.Number, Title: is.Title})
+		}
+	}
+	tickets := map[int][]int{} // each spec's open sub-issues, oldest first
+	for _, is := range list {
+		if p := t.places[is.Number]; p.Kind == PlaceBelowSpec {
+			tickets[p.Of] = append(tickets[p.Of], is.Number)
+		}
+	}
+	// The specs that could be picked, and the blockers to read: every ready ticket of theirs (buildable says why),
+	// and every issue that could go in a group by itself (blockedBecause), all side by side.
+	var specs []ghIssue
+	var toRead []int
+	for _, is := range list {
+		if t.whyNot(is.Number) == "" {
+			toRead = append(toRead, is.Number)
+		}
+		if t.places[is.Number].Kind != PlaceSpec || !is.has(r.Labels.Ready) || t.unavailable(is) != "" {
+			continue
+		}
+		specs = append(specs, is)
+		for _, n := range tickets[is.Number] {
+			if t.open[n].has(r.Labels.Ready) {
+				toRead = append(toRead, n)
+			}
+		}
+	}
+	slices.Sort(toRead)
+	if err := t.readBlockers(slices.Compact(toRead)); err != nil {
+		return Queue{}, err
+	}
+	var heldSpecs []Held
+	for _, is := range specs {
+		// Its job builds only the tickets that can start (implement-spec): with none, it would have nothing to build.
+		var ready []int
+		for _, n := range tickets[is.Number] {
+			if t.open[n].has(r.Labels.Ready) {
+				ready = append(ready, n)
+			}
+		}
+		if len(ready) == 0 {
+			heldSpecs = append(heldSpecs, Held{Number: is.Number, Title: is.Title,
+				Reason: "has no ticket labelled " + r.Labels.Ready})
+			continue
+		}
+		if why, outside := t.noneBuildable(tickets[is.Number], ready); why != "" {
+			heldSpecs = append(heldSpecs, Held{Number: is.Number, Title: is.Title, Reason: NoTicketCanStart + why,
+				WaitsOutside: outside})
+			continue
+		}
+		q.Items = append(q.Items, Item{Kind: Spec, Number: is.Number, Title: is.Title,
+			Stamp: t.stamp(append([]int{is.Number}, tickets[is.Number]...)...)})
+	}
+	groups, held, err := t.groups(list)
+	if err != nil {
+		return Queue{}, err
+	}
+	q.Items = append(q.Items, groups...)
+	q.Held = append(heldSpecs, held...)
+	if labelErr != nil {
+		return Queue{}, labelErr
+	}
+	q.MissingLabels = missing
+	return q, nil
+}
+
+// openIssues is every open issue of the repo (pull requests left out), however many there are: the REST list, page
+// after page, as gh api --paginate prints them.
+func openIssues(ctx context.Context, repo string) ([]ghIssue, error) {
+	path := "repos/" + repo + "/issues"
+	out, err := ghOut(ctx, "api", "--paginate", path+"?state=open&per_page=100")
+	if err != nil {
+		return nil, err
+	}
+	var list []ghIssue
+	d := json.NewDecoder(bytes.NewReader(out))
+	for d.More() {
+		var page []ghIssue
+		if err := d.Decode(&page); err != nil {
+			return nil, fmt.Errorf("gh api %s: %w", path, err)
+		}
+		for _, is := range page {
+			if is.PullRequest == nil {
+				list = append(list, is)
+			}
+		}
+	}
+	return list, nil
+}
+
+// readsAtOnce is how many of the per-issue gh calls run at a time, across every Read under way (several repos read
+// at once share them), so as not to meet GitHub's secondary rate limits.
+const readsAtOnce = 8
+
+// readSlots are the readsAtOnce slots fanOut's calls take.
+var readSlots = make(chan struct{}, readsAtOnce)
+
+// callTimeout is the longest one of fanOut's calls may hold its slot: a gh call stuck on a stalled network fails
+// rather than hold up every other read.
+const callTimeout = 2 * time.Minute
+
+// fanOut runs f for 0..n-1, each in one of the readSlots. The first to fail cancels the rest, and its error is the
+// answer. f never calls fanOut, so a slot is never held while waiting for another.
+func fanOut(ctx context.Context, n int, f func(ctx context.Context, i int) error) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		mu    sync.Mutex
+		first error
+		wg    sync.WaitGroup
+	)
+	for i := range n {
+		took := false
+		select {
+		case readSlots <- struct{}{}:
+			took = true
+		case <-ctx.Done():
+		}
+		if ctx.Err() != nil {
+			if took {
+				<-readSlots // the slot just taken: the slots are shared, so one kept here is gone for every read after
+			}
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-readSlots }()
+			callCtx, done := context.WithTimeout(ctx, callTimeout)
+			defer done()
+			if err := f(callCtx, i); err != nil {
+				mu.Lock()
+				if first == nil {
+					first = err
+					cancel()
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if first == nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return first
+}
+
+// treeNode is where an open issue sits among sub-issues: how many open sub-issues it has, and its parent (or 0).
+type treeNode struct {
+	openSubIssues int
+	parent        int
+}
+
+// subIssueTree is every open issue's place among sub-issues, from one paginated GraphQL query, so that finding the
+// specs doesn't take a sub_issues call per open issue.
+func subIssueTree(ctx context.Context, repo string) (map[int]treeNode, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	out, err := ghOut(ctx, "api", "graphql", "--paginate", "-f", "query="+subIssueQuery, "-F", "owner="+owner, "-F", "name="+name)
+	if err != nil {
+		return nil, err
+	}
+	return parseSubIssueTree(out, repo)
+}
+
+// parseSubIssueTree reads subIssueTree's pages, as gh api graphql --paginate prints them; an error in any page's
+// errors field (a 200 answer can carry one, with no data) is an error. A parent in another repo isn't a parent here:
+// its number names a different issue. The repos are told apart by node id, which a rename or transfer leaves alone
+// (GraphQL answers for a renamed repo under its new name), and by name, against repo, only where an id is missing.
+func parseSubIssueTree(out []byte, repo string) (map[int]treeNode, error) {
+	tree := map[int]treeNode{}
+	d := json.NewDecoder(bytes.NewReader(out))
+	for d.More() {
+		var page struct {
+			Data struct {
+				Repository struct {
+					ID     string `json:"id"`
+					Issues struct {
+						Nodes []struct {
+							Number  int `json:"number"`
+							Summary struct {
+								Total     int `json:"total"`
+								Completed int `json:"completed"`
+							} `json:"subIssuesSummary"`
+							Parent *struct {
+								Number     int `json:"number"`
+								Repository struct {
+									ID            string `json:"id"`
+									NameWithOwner string `json:"nameWithOwner"`
+								} `json:"repository"`
+							} `json:"parent"`
+						} `json:"nodes"`
+					} `json:"issues"`
+				} `json:"repository"`
+			} `json:"data"`
+			Errors []struct {
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
+		if err := d.Decode(&page); err != nil {
+			return nil, fmt.Errorf("gh api graphql: %w", err)
+		}
+		if len(page.Errors) > 0 {
+			msgs := make([]string, len(page.Errors))
+			for i, e := range page.Errors {
+				msgs[i] = e.Message
+			}
+			return nil, fmt.Errorf("gh api graphql: %s", strings.Join(msgs, "; "))
+		}
+		here := page.Data.Repository.ID
+		for _, n := range page.Data.Repository.Issues.Nodes {
+			tn := treeNode{openSubIssues: n.Summary.Total - n.Summary.Completed}
+			if p := n.Parent; p != nil {
+				pr := p.Repository
+				sameRepo := pr.ID == here
+				if here == "" || pr.ID == "" {
+					sameRepo = pr.NameWithOwner == "" || strings.EqualFold(pr.NameWithOwner, repo)
+				}
+				if sameRepo {
+					tn.parent = p.Number
+				}
+			}
+			tree[n.Number] = tn
+		}
+	}
+	return tree, nil
+}
+
+const subIssueQuery = `query($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    id
+    issues(first: 100, states: OPEN, after: $endCursor) {
+      nodes { number subIssuesSummary { total completed } parent { number repository { id nameWithOwner } } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`
+
+// stamp is Item.Stamp for these issues.
+func (t *tracker) stamp(numbers ...int) string {
+	var b strings.Builder
+	for _, n := range numbers {
+		is := t.open[n]
+		var labels []string
+		for _, l := range is.Labels {
+			if l.Name != t.repo.Labels.InProgress {
+				labels = append(labels, l.Name)
+			}
+		}
+		slices.Sort(labels)
+		fmt.Fprintf(&b, "#%d %q c%d s%d;", n, labels, is.Comments, t.tree[n].openSubIssues)
+	}
+	return b.String()
+}
+
+// tracker is one Read's view of the repo.
+type tracker struct {
+	ctx      context.Context
+	repo     config.Repo
+	me       string
+	skipped  []int
+	open     map[int]ghIssue  // every open issue, by number
+	tree     map[int]treeNode // every open issue's place among sub-issues, as GitHub says it
+	places   map[int]Place    // every open issue's place: spec, container, below one, or plain
+	blockers map[int][]int    // issue -> its open blockers, as read so far
+}
+
+// unavailable says why an open issue or spec can't be picked, or is "" when it can (its blockers aside).
+func (t *tracker) unavailable(is ghIssue) string {
+	l := t.repo.Labels
+	switch {
+	case is.has(l.InProgress):
+		return "is in progress"
+	case slices.Contains(t.skipped, is.Number):
+		return "is skipped"
+	}
+	for _, s := range t.repo.SkipLabels {
+		if is.has(s) {
+			return "has the skip label " + s
+		}
+	}
+	if t.me != "" && !slices.Contains(is.Assignees, ghUser{t.me}) {
+		return "isn't assigned to you"
+	}
+	return ""
+}
+
+type apiIssue struct {
+	Number int    `json:"number"`
+	State  string `json:"state"`
+}
+
+// apiList is every issue a REST list call returns, page after page (gh api --paginate prints each page as its own
+// JSON array).
+func apiList(ctx context.Context, path string) ([]apiIssue, error) {
+	out, err := ghOut(ctx, "api", "--paginate", path+"?per_page=100")
+	if err != nil {
+		return nil, err
+	}
+	var all []apiIssue
+	d := json.NewDecoder(bytes.NewReader(out))
+	for d.More() {
+		var page []apiIssue
+		if err := d.Decode(&page); err != nil {
+			return nil, fmt.Errorf("gh api %s: %w", path, err)
+		}
+		all = append(all, page...)
+	}
+	return all, nil
+}
+
+// callName is how an error names a gh call: its first two arguments that aren't flags (gh api and its path, without
+// the query string), so the panel says which repo and which read failed.
+func callName(args []string) []string {
+	var name []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		a, _, _ = strings.Cut(a, "?")
+		if name = append(name, a); len(name) == 2 {
+			break
+		}
+	}
+	return name
+}
+
+// gh runs gh with args and decodes its JSON output into v.
+func gh(ctx context.Context, v any, args ...string) error {
+	out, err := ghOut(ctx, args...)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(out, v)
+}
+
+// ghOut runs gh with args and returns what it prints; a failure says what gh said on stderr.
+func ghOut(ctx context.Context, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			return nil, fmt.Errorf("gh: %w", err)
+		}
+		return nil, fmt.Errorf("gh %s: %s", strings.Join(callName(args), " "), msg)
+	}
+	return out, nil
+}

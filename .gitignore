@@ -1,0 +1,9 @@
+/bin/
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+web/coverage/
+*.tsbuildinfo
+/site/dist/
+/site/.astro/
+/site/.wrangler/

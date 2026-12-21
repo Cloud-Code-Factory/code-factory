@@ -1,0 +1,613 @@
+import type * as server from "./generated/server";
+import { passkeySessionMayExist, token } from "./token";
+
+// The server's API, as internal/server answers it. Its types are generated from the Go types (web/src/generated/, make
+// gen; ADR 0011) and re-exported here, some under the console's own names; this file adds the calls, and the types
+// only the console has.
+export type {
+  Account,
+  BlankTerminal,
+  CloudAccount,
+  CloudApp,
+  CloudWorkers,
+  CloudSignIn,
+  CloudStatus,
+  ConfigStatus,
+  Enrollment,
+  GlobalEstimate,
+  Guide,
+  Job,
+  NeedsYou,
+  Passkey,
+  Passkeys,
+  Pause,
+  PendingElsewhere,
+  PushDevice,
+  PushStatus,
+  PushSubscription as PushSubscriptionInfo,
+  QueueItem,
+  RelayStatus,
+  RemoteAccess,
+  RemoteChange,
+  RemoteSettings,
+  RemoteStatus,
+  RepoAdd,
+  RepoAdded,
+  RepoConfig,
+  RepoEstimate,
+  RepoState,
+  Setup,
+  State,
+  TriageIssue,
+  UsageWindow,
+  VersionInfo,
+  Window,
+  WorkerCheck,
+  WorkerMachine,
+  WorkerView as Worker,
+  Workers,
+} from "./generated/server";
+export type { ClaudeFolder, Labels } from "./generated/config";
+export type { State as LoginState } from "./generated/login";
+export type { Machine as MachineUse, Use as TreeUse } from "./generated/resources";
+export type { Machine } from "./generated/scheduler";
+export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
+export type { Upgrade } from "./generated/update";
+export type { AccountCheck as WorkerAccount, Readiness } from "./generated/workers";
+
+import type {
+  Account,
+  BlankTerminal,
+  CloudStatus,
+  ConfigStatus,
+  Enrollment,
+  Guide,
+  Job,
+  Passkeys,
+  PushStatus,
+  PushSubscription as PushSubscriptionInfo,
+  QueueItem,
+  RemoteAccess,
+  RemoteChange,
+  RemoteSettings,
+  RepoAdd,
+  RepoAdded,
+  Setup,
+  State,
+  VersionInfo,
+  WorkerCheck,
+  WorkerView as Worker,
+  Workers,
+} from "./generated/server";
+import type { ClaudeFolder } from "./generated/config";
+import type { State as LoginState } from "./generated/login";
+import type { Item } from "./generated/tracker";
+import type { Readiness } from "./generated/workers";
+
+// Why an estimate has no finish: no job merged since Auto was turned on (not-yet), Auto is paused, or no work is left;
+// with Auto off, no job ever merged to learn a job length from (no-history) or no jobs running (no-jobs).
+export type NoFinish = NonNullable<server.RepoEstimate["why"]>;
+
+// RepoEdit is a change to a repo's config (POST /api/repo, the repo named apart): only the fields given change. Merge
+// applies to running jobs too (switched to Auto, their pull requests waiting for the Merge click merge); the rest
+// applies to jobs started after it. A folder must be a checkout of the same repo; an empty label name is its default.
+export type RepoEdit = Omit<server.RepoEdit, "name">;
+
+// AccountEdit is a change to an account (POST /api/account, the account named apart): a new name, a new config
+// folder, a new usage cap (1 to 100), either switch that loads ~/.claude/CLAUDE.md. An account repos use can't be
+// renamed; the default account's only change is its usage cap.
+export type AccountEdit = Omit<server.AccountEdit, "name">;
+
+// numbers is a spec's number, or a group's issue numbers. An item's fields depend on its kind (internal/tracker Item,
+// whose omitempty leaves out the other kind's): a spec has its number and title, a group its issues, so each is
+// optional here. An absent title or issue list is an empty one, as in Go; but no issue is numbered 0, so a spec sent
+// without its number has no numbers, and Start and Skip refuse it rather than post a made-up one.
+export function numbers(it: Item): number[] {
+  if (it.kind === "spec") return it.number ? [it.number] : [];
+  return (it.issues ?? []).map((i) => i.number);
+}
+
+// issueUrl is an issue's (or spec's) page on GitHub: repos are always on github.com.
+export function issueUrl(repo: string, n: number): string {
+  return `https://github.com/${repo}/issues/${n}`;
+}
+
+// itemRequest names a queue item to the server, as /api/start, /api/skip and /api/unskip take it.
+// An item with no numbers throws, so nothing is posted for it.
+function itemRequest(repo: string, it: QueueItem) {
+  const ns = numbers(it);
+  if (ns.length === 0) throw new Error("The server sent this item without its issue numbers.");
+  return it.kind === "spec" ? { repo, number: ns[0] } : { repo, kind: "issues", numbers: ns };
+}
+
+// getPush asks about the browser whose current subscription's endpoint is endpoint (null: it has none, so off).
+export async function getPush(endpoint: string | null): Promise<PushStatus> {
+  return call(endpoint ? `/api/push?endpoint=${encodeURIComponent(endpoint)}` : "/api/push", {});
+}
+
+export async function pushOn(sub: PushSubscriptionInfo): Promise<void> {
+  await call("/api/push/subscribe", { method: "POST", body: JSON.stringify(sub) });
+}
+
+// pushOff turns off the device whose subscription's endpoint is endpoint; its passkey's other devices keep theirs.
+export async function pushOff(endpoint: string): Promise<void> {
+  await call("/api/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint }) });
+}
+
+export async function listPasskeys(): Promise<Passkeys> {
+  return call("/api/passkeys", {});
+}
+
+export async function addPasskey(): Promise<Enrollment> {
+  return call("/api/passkeys/enroll", { method: "POST" });
+}
+
+export async function revokePasskey(id: string): Promise<void> {
+  await call("/api/passkeys/revoke", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+}
+
+// signOutPasskeyDevices is Sign out its devices on the Mac's console: every session of the passkey ends and its
+// devices' push notifications go; the passkey stays approved.
+export async function signOutPasskeyDevices(id: string): Promise<void> {
+  await call("/api/passkeys/signout", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+}
+
+// signOut is Sign out on a device at the Internet level: its own passkey session ends, and its cookie with it.
+export async function signOut(): Promise<void> {
+  await call("/api/passkey/signout", { method: "POST" });
+}
+
+export async function getRemoteAccess(): Promise<RemoteAccess> {
+  return call("/api/remote-access", {});
+}
+
+export async function saveRemoteAccess(
+  settings: RemoteSettings,
+): Promise<{ applied: boolean; pending?: RemoteChange; error?: string }> {
+  return call("/api/remote-access", {
+    method: "POST",
+    body: JSON.stringify(settings),
+  });
+}
+
+// The Mac's Code Factory Cloud section: the account this Mac is signed in to, a sign-in with GitHub's device flow
+// (its code and page, then polled here until it ends), and sign out. Never on a remote device.
+export async function getCloud(): Promise<CloudStatus> {
+  return call("/api/cloud", {});
+}
+
+export async function signInToCloud(): Promise<CloudStatus> {
+  return call("/api/cloud/sign-in", { method: "POST" });
+}
+
+export async function signOutOfCloud(): Promise<CloudStatus> {
+  return call("/api/cloud/sign-out", { method: "POST" });
+}
+
+export async function getWorkers(): Promise<Workers> {
+  return call("/api/workers", {});
+}
+
+// checkWorker runs a worker's readiness check: Test, or the check before adding one, which suggests its sessions at
+// once from its CPUs.
+export async function checkWorker(
+  alias: string,
+): Promise<Readiness & { suggestedSessionsAtOnce: number }> {
+  return call("/api/worker/check", {
+    method: "POST",
+    body: JSON.stringify({ alias }),
+  });
+}
+
+export async function addWorker(
+  alias: string,
+  sessionsAtOnce: number,
+): Promise<Readiness> {
+  return call("/api/workers", {
+    method: "POST",
+    body: JSON.stringify({ alias, sessionsAtOnce }),
+  });
+}
+
+// addCloudWorker is Add cloud worker: Code Factory Cloud makes it, then it is checked; its card shows Creating,
+// then Checking, then its readiness.
+export async function addCloudWorker(name: string): Promise<Worker> {
+  return call("/api/workers/cloud", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function editWorker(
+  alias: string,
+  sessionsAtOnce: number,
+  implementersAtOnce?: number,
+): Promise<void> {
+  await call("/api/worker", {
+    method: "POST",
+    body: JSON.stringify({ alias, sessionsAtOnce, implementersAtOnce }),
+  });
+}
+
+export async function removeWorker(alias: string): Promise<void> {
+  await call("/api/worker/remove", {
+    method: "POST",
+    body: JSON.stringify({ alias }),
+  });
+}
+
+// setMachineSessions sets the Mac's own sessions at once (0: no cap) and its implementers at once (0: the default),
+// each when given: one left out keeps the one it has.
+export async function setMachineSessions(change: { sessionsAtOnce?: number; implementersAtOnce?: number }): Promise<void> {
+  const { sessionsAtOnce, implementersAtOnce } = change;
+  await call("/api/machine", {
+    method: "POST",
+    body: JSON.stringify({ sessionsAtOnce, implementersAtOnce }),
+  });
+}
+
+export async function getGuide(): Promise<Guide> {
+  return call<Guide>("/api/guide", {});
+}
+
+// markGuideSeen is the guide's Go to the console: the page no longer opens on the guide by itself.
+export async function markGuideSeen(): Promise<void> {
+  await call("/api/guide/seen", { method: "POST", body: JSON.stringify({}) });
+}
+
+// NoToken: this browser has no token, or the server refused it. The page asks for the link again.
+// NoToken is a 401: no token, or the wrong one. At the Internet level, where a passkey session stands in for the
+// token, signIn is the page to sign in on again.
+export class NoToken extends Error {
+  constructor(readonly signIn?: string) {
+    super("no token");
+  }
+}
+
+export async function getState(signal?: AbortSignal): Promise<State> {
+  return call<State>("/api/state", { signal });
+}
+
+// startJob claims a queue item and starts its job, on the account named account ("" the default one) or, left out,
+// the repo's, and on the worker named worker ("" the Mac) or, left out, the Mac. A refusal throws with the
+// server's reason.
+export async function startJob(
+  repo: string,
+  it: QueueItem,
+  to: { account?: string; worker?: string } = {},
+): Promise<Job> {
+  const body = {
+    ...itemRequest(repo, it),
+    ...(to.account === undefined ? {} : { account: to.account }),
+    ...(to.worker === undefined ? {} : { worker: to.worker }),
+  };
+  const r = await call<{ job: Job }>("/api/start", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return r.job;
+}
+
+export async function addRepo(add: RepoAdd): Promise<void> {
+  await call("/api/repos", { method: "POST", body: JSON.stringify(add) });
+}
+
+// getSetupDefaultAccount is the setup wizard's check of the default account (GET /api/setup/default-account):
+// claude auth status run with CLAUDE_CONFIG_DIR unset, so the wizard can say whether claude's own login is signed in.
+export async function getSetupDefaultAccount(): Promise<Account> {
+  return call<Account>("/api/setup/default-account", {});
+}
+
+// getSetupClaudeFolders is the setup wizard's look for Claude config folders: the .claude* folders in the home folder
+// that claude has used as CLAUDE_CONFIG_DIR, leaving out ~/.claude (the default account).
+export async function getSetupClaudeFolders(): Promise<ClaudeFolder[]> {
+  return call<ClaudeFolder[]>("/api/setup/claude-folders", {});
+}
+
+// finishSetup is the setup wizard's Finish setup (POST /api/setup): it writes the first config, the accounts and the
+// repo in one save (replacing an invalid file with startFresh). A refused account, folder or field throws the
+// server's reason; nothing is written.
+export async function finishSetup(setup: Setup): Promise<RepoAdded> {
+  return call<RepoAdded>("/api/setup", {
+    method: "POST",
+    body: JSON.stringify(setup),
+  });
+}
+
+// reloadConfig is the setup screen's Reload (POST /api/config/reload): the server reads the config file again and
+// answers with the new config status. The file is never written.
+export async function reloadConfig(): Promise<ConfigStatus> {
+  return call<ConfigStatus>("/api/config/reload", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function editRepo(name: string, edit: RepoEdit): Promise<void> {
+  await call("/api/repo", {
+    method: "POST",
+    body: JSON.stringify({ name, ...edit }),
+  });
+}
+
+// FolderKind is which folder the picker is for: a repo's Folder, or an account's Config folder (whose picker shows
+// hidden folders, and opens at the home folder when start doesn't exist).
+export type FolderKind = "repo" | "config";
+
+// chooseFolder shows the folder picker of kind on the server's Mac, opened at start when that folder exists. It
+// resolves to the chosen folder's path, or null on Cancel; a failure throws its reason. Aborting signal ends the
+// request, which closes the picker.
+export async function chooseFolder(
+  start?: string,
+  kind: FolderKind = "repo",
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const r = await call<{ folder?: string; cancelled?: boolean }>(
+    "/api/choose-folder",
+    {
+      method: "POST",
+      body: JSON.stringify({ start: start ?? "", kind }),
+      signal,
+    },
+  );
+  return r.cancelled ? null : (r.folder ?? null);
+}
+
+// addAccount adds a named account (POST /api/accounts); a name the checks refuse, default, or a duplicate throws.
+export async function addAccount(
+  name: string,
+  configDir: string,
+): Promise<void> {
+  await call("/api/accounts", {
+    method: "POST",
+    body: JSON.stringify({ name, configDir }),
+  });
+}
+
+export async function editAccount(
+  name: string,
+  edit: AccountEdit,
+): Promise<void> {
+  await call("/api/account", {
+    method: "POST",
+    body: JSON.stringify({ name, ...edit }),
+  });
+}
+
+// loginBody is a login call's body: the folder, and the worker it is on, if any.
+function loginBody(configDir: string, worker?: string, more: Record<string, string> = {}): string {
+  return JSON.stringify(worker ? { worker, configDir, ...more } : { configDir, ...more });
+}
+
+// startLogin is Sign in (POST /api/login): it starts claude auth login for configDir on the server, or on the worker,
+// or rejoins the one running there already. The folder may start with ~; ~/.claude and "" are the default account's
+// login.
+export async function startLogin(configDir: string, worker?: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/login", {
+    method: "POST",
+    body: loginBody(configDir, worker),
+  });
+  return r.login;
+}
+
+// checkLogin is whether claude is signed in to configDir with claude.ai already (GET /api/login/check): Add account
+// asks it before Sign in, so a folder already signed in is added signed in, with no sign-in.
+export async function checkLogin(configDir: string): Promise<boolean> {
+  const r = await call<{ signedIn: boolean }>(`/api/login/check?configDir=${encodeURIComponent(configDir)}`, {});
+  return r.signedIn;
+}
+
+// getLogin is the login for configDir (on the worker, if any) as it stands now.
+export async function getLogin(configDir: string, worker?: string): Promise<LoginState> {
+  const w = worker ? `&worker=${encodeURIComponent(worker)}` : "";
+  const r = await call<{ login: LoginState }>(
+    `/api/login?configDir=${encodeURIComponent(configDir)}${w}`,
+    {},
+  );
+  return r.login;
+}
+
+// sendLoginCode types the code claude.ai showed into the login waiting for it; none waiting throws.
+export async function sendLoginCode(
+  configDir: string,
+  code: string,
+  worker?: string,
+): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/login/code", {
+    method: "POST",
+    body: loginBody(configDir, worker, { code }),
+  });
+  return r.login;
+}
+
+// cancelLogin kills the login running for configDir (on the worker, if any).
+export async function cancelLogin(configDir: string, worker?: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/login/cancel", {
+    method: "POST",
+    body: loginBody(configDir, worker),
+  });
+  return r.login;
+}
+
+// removeAccount takes a named account out; while repos use it, that throws naming them.
+export async function removeAccount(name: string): Promise<void> {
+  await call("/api/account/remove", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+// removeRepo takes a repo out of the config: its Auto goes off, its skips stay, its running jobs carry on. A
+// refusal throws.
+export async function removeRepo(name: string): Promise<void> {
+  await call("/api/remove-repo", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+// createLabel creates a repo's missing label on GitHub, in its role's colour and description. A refusal throws.
+export async function createLabel(repo: string, name: string): Promise<void> {
+  await call("/api/labels", {
+    method: "POST",
+    body: JSON.stringify({ repo, name }),
+  });
+}
+
+// skipItem holds a queue item back until unskipItem; only code-factory's state file keeps it.
+export async function skipItem(repo: string, it: QueueItem): Promise<void> {
+  await call("/api/skip", {
+    method: "POST",
+    body: JSON.stringify(itemRequest(repo, it)),
+  });
+}
+
+export async function unskipItem(repo: string, it: QueueItem): Promise<void> {
+  await call("/api/unskip", {
+    method: "POST",
+    body: JSON.stringify(itemRequest(repo, it)),
+  });
+}
+
+// stopJob kills a job's window and releases its claims; its worktree and branch stay. A refusal throws.
+export async function stopJob(id: string): Promise<Job> {
+  const r = await call<{ job: Job }>("/api/stop", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+  return r.job;
+}
+
+// dismissJob takes a finished job (failed, stopped or merged) off the Jobs list for good; its worktree and branch
+// stay, and it still counts towards the failed-jobs pause. A running job is refused, and that throws.
+export async function dismissJob(id: string): Promise<void> {
+  await call("/api/dismiss", { method: "POST", body: JSON.stringify({ id }) });
+}
+
+// clearFinished is Clear finished: it dismisses every finished job.
+export async function clearFinished(): Promise<void> {
+  await call("/api/clear-finished", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+// setAuto turns a repo's Auto on or off; turning it on lifts a pause for failed jobs.
+export async function setAuto(repo: string, on: boolean): Promise<void> {
+  await call("/api/auto", {
+    method: "POST",
+    body: JSON.stringify({ repo, on }),
+  });
+}
+
+// refreshFromGitHub is the Repos view's refresh icon: it makes a pass now (every repo's queue and triage queue read
+// from GitHub, merged pull requests noticed, Auto) and resolves once a pass begun no earlier than the call has finished,
+// with when the queues were read. A pass already under way is waited for, not doubled.
+export async function refreshFromGitHub(): Promise<{ queuesReadAt?: string }> {
+  return call<{ queuesReadAt?: string }>("/api/refresh", { method: "POST", body: JSON.stringify({}) });
+}
+
+// setPaused turns the global Pause on or off.
+export async function setPaused(on: boolean): Promise<void> {
+  await call("/api/pause", { method: "POST", body: JSON.stringify({ on }) });
+}
+
+// mergeJob is the Merge click: it types /code-factory:merge into the job's session. A refusal throws.
+export async function mergeJob(id: string): Promise<Job> {
+  const r = await call<{ job: Job }>("/api/merge", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+  return r.job;
+}
+
+// openTerminal opens a blank terminal: a shell in a repo's checkout, a Claude in a worktree of its own, on the worker
+// picked (left out: the Mac). A refusal (the repo's folder missing, no worktree could be made, the worker
+// unreachable or, for a Claude, not ready) throws.
+export async function openTerminal(
+  repo: string,
+  kind: BlankTerminal["kind"],
+  worker?: string,
+): Promise<BlankTerminal> {
+  const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
+    method: "POST",
+    body: JSON.stringify({ repo, kind, worker }),
+  });
+  return r.terminal;
+}
+
+// startTriage is Start triage: the issue's triage terminal, a Claude Code session whose first prompt is /triage <n>.
+// The server answers the one already open for the issue, on any machine, rather than open a second; a new one opens on
+// the worker picked (left out: the Mac).
+export async function startTriage(
+  repo: string,
+  issue: number,
+  worker?: string,
+): Promise<BlankTerminal> {
+  const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
+    method: "POST",
+    body: JSON.stringify({ repo, kind: "claude", issue, worker }),
+  });
+  return r.terminal;
+}
+
+// REMOTE_CONTROL_LIST is the Claude app's list of Remote Control sessions: Open in Claude's link until (or unless) the
+// server finds the window's own session.
+export const REMOTE_CONTROL_LIST = "https://claude.ai/code";
+
+// getRemoteControl is the Remote Control link of a job's Claude window or a blank Claude terminal's: its
+// session in the Claude app, or the session list when the server can't find it.
+export async function getRemoteControl(of: { job: string } | { terminal: string }): Promise<string> {
+  const q = "job" in of ? `job=${encodeURIComponent(of.job)}` : `terminal=${encodeURIComponent(of.terminal)}`;
+  const r = await call<{ url: string }>(`/api/remote-control?${q}`, { method: "GET" });
+  return r.url || REMOTE_CONTROL_LIST;
+}
+
+// closeTerminal kills a blank terminal's window.
+export async function closeTerminal(id: string): Promise<void> {
+  await call("/api/terminal/close", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+}
+
+// updateNow is the Update button: brew upgrade --cask code-factory, then a restart; the state's update follows it.
+export async function updateNow(): Promise<VersionInfo> {
+  return call<VersionInfo>("/api/update", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+async function call<T>(path: string, init: RequestInit): Promise<T> {
+  // With no token the call goes only over https, where the Internet level's passkey session cookie signs it in. Over
+  // http nothing can sign it in, and the LAN level counts it as a wrong token: polling would block this address.
+  const t = token();
+  if (!t && !passkeySessionMayExist()) throw new NoToken();
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (t) headers.Authorization = `Bearer ${t}`;
+  if (init.body !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, { ...init, headers });
+  const data: unknown = await r.json().catch(() => ({}));
+  if (r.status === 401) {
+    const signIn =
+      typeof data === "object" && data && "signIn" in data
+        ? String(data.signIn)
+        : undefined;
+    throw new NoToken(signIn);
+  }
+  if (!r.ok) {
+    const msg =
+      typeof data === "object" && data && "error" in data
+        ? String(data.error)
+        : `HTTP ${r.status}`;
+    throw new Error(msg);
+  }
+  return data as T;
+}

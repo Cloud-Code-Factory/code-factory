@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "\"https://cf.example.net\" isn't a hostname: give the name alone, such as console.example.net, with no https://, port or /"
+}

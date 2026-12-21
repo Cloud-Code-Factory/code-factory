@@ -1,0 +1,308 @@
+// The merge gate, read once, right before /code-factory:merge merges: is this pull request ready,
+// what is left to fix, and what is still on its way.
+//
+//   node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate.ts <pr number>
+//
+//   gate: pass | fix | wait | merged | closed
+//   head: <the head commit it checked>     (pass it to merge-pr.ts)
+//   fix: <what> …                          (one per thing to fix or answer, after `gate: fix`)
+//   wait: <what> …                         (one per thing still on its way)
+//   stale: yes, <k> commits after it <url> (a stale Claude review: report it, it doesn't block)
+//   missing: claude-review <url> (failed | not-started)
+//                                          (a Claude review that can't come: report it, it doesn't block)
+//
+// The gate, the same under Ask and Auto: every check that ran on the head is green, no review thread (a person's or Claude's) is unresolved, no review requests changes, and
+// where the repo describes a Claude review (docs/agents/claude-review.md) a `changes-needed` summary
+// is fixed (it reads as stale) or answered (a comment after it). With no summary, it waits while the
+// review is on its way (never requested yet, just requested, or its run queued or running) and goes
+// ahead without it when it can't come: a review run finished with no summary (a missing secret, an
+// expired token, plan limits), or the `@claude review` comment started no run. It never waits and
+// never posts: wait-for-checks.ts and claude-review.ts do the waiting.
+//
+// Exits 0 on pass (and on merged: nothing to do), 1 on fix, 4 on wait, 6 when the pull request is
+// closed, 3 when GitHub couldn't be read, 64 on a bad argument.
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
+import {
+  isRequest,
+  LOOKBACK_MS,
+  reviewRuns,
+  RUNNING_WINDOW_MS,
+  type ReviewRun,
+} from "./request-claude-review.ts";
+
+export interface Check {
+  name: string;
+  bucket: string;
+  link: string;
+}
+export interface Thread {
+  id: string;
+  isResolved: boolean;
+  path: string;
+  line: number | null;
+  comments: { nodes: { author: { login: string } | null; body: string }[] };
+}
+export interface PullRequest {
+  state: string;
+  isDraft: boolean;
+  mergeable: string;
+  headRefOid: string;
+  reviewDecision: string | null;
+  url: string;
+  headRefName?: string;
+  commits: Commit[];
+}
+
+/** Everything the gate reads about one pull request, at one head. */
+export interface GateInput {
+  pr: PullRequest;
+  checks: Check[];
+  threads: Thread[];
+  /** Conversation comments, for the Claude review summary and answers to it. */
+  comments: Comment[];
+  /** Whether the repo describes a Claude review, so the gate waits for one that is on its way. */
+  claudeReview: boolean;
+  /** The pull request's Claude review runs of the last week, read before the comments. */
+  reviewRuns: ReviewRun[];
+  /** When it was read, in ms. */
+  now: number;
+}
+
+/**
+ * How long an `@claude review` with no run is taken as one GitHub is still starting.
+ * request-claude-review.ts watches a minute for the run; this leaves room past it.
+ */
+export const NOT_STARTED_AFTER_MS = 5 * 60_000;
+/**
+ * How soon after an `@claude review` comment its own run is taken to start. A comment's run is
+ * created within seconds; kept short, so another comment's run is seldom taken for it.
+ */
+const REQUEST_RUN_WITHIN_MS = 60_000;
+
+/** Where a Claude review with no summary stands: on its way, or one that can't come. */
+export function missingReview(
+  comments: Comment[],
+  runs: ReviewRun[],
+  now: number,
+): { state: "waiting" } | { state: "failed" | "not-started"; url: string } {
+  const going = runs.some(
+    (run) =>
+      run.review === "active" ||
+      (run.review === "unknown" && Date.parse(run.createdAt) >= now - RUNNING_WINDOW_MS),
+  );
+  if (going) return { state: "waiting" };
+  // The latest request: a person may ask again after a run failed, and that ask is what counts.
+  const asked = comments
+    .filter((comment) => isRequest(comment.body))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  // Only a run that started at or after the latest request answers it: an older failed run (one
+  // before a re-request, or an earlier pull request's on the same branch) says nothing about it.
+  const failed = runs.find(
+    (run) =>
+      run.review === "done" &&
+      (asked === undefined || Date.parse(run.createdAt) >= Date.parse(asked.createdAt)),
+  );
+  if (failed !== undefined) return { state: "failed", url: failed.url };
+  // A request whose own run skipped the Review job (posted on a draft) or was cancelled did start a
+  // run, so it isn't `not-started`, and a review could still come: it stays a wait (the merge
+  // skill calls a wait that never moves stuck). Every comment starts a run whose Review job skips,
+  // so the request's own run is the first at or after it, within a minute of it; a later comment's
+  // run says nothing about the request.
+  if (asked !== undefined) {
+    const askedAt = Date.parse(asked.createdAt);
+    const own = runs
+      .filter((run) => Date.parse(run.createdAt) >= askedAt)
+      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+    if (
+      own !== undefined &&
+      (own.review === "skipped" || own.review === "cancelled") &&
+      Date.parse(own.createdAt) - askedAt <= REQUEST_RUN_WITHIN_MS
+    ) {
+      return { state: "waiting" };
+    }
+  }
+  if (asked !== undefined && Date.parse(asked.createdAt) < now - NOT_STARTED_AFTER_MS) {
+    return { state: "not-started", url: asked.url };
+  }
+  // Never requested (the skill requests it first), or requested a moment ago.
+  return { state: "waiting" };
+}
+
+export interface GateResult {
+  gate: "pass" | "fix" | "wait" | "merged" | "closed";
+  lines: string[];
+}
+
+export function decide(input: GateInput): GateResult {
+  const { pr } = input;
+  if (pr.state === "MERGED") return { gate: "merged", lines: [`url: ${pr.url}`] };
+  if (pr.state === "CLOSED") return { gate: "closed", lines: [`url: ${pr.url}`] };
+  const fix: string[] = [];
+  const wait: string[] = [];
+  const notes: string[] = [];
+
+  if (pr.isDraft) fix.push("draft the pull request is a draft: gh pr ready <n>");
+  if (pr.mergeable === "CONFLICTING") fix.push("conflict it conflicts with its base: merge the base in and push");
+  if (pr.mergeable === "UNKNOWN") wait.push("mergeable GitHub hasn't worked out whether it merges");
+
+  for (const check of input.checks) {
+    if (check.bucket === "fail" || check.bucket === "cancel") fix.push(`check ${check.name} ${check.link}`);
+    if (check.bucket === "pending") wait.push(`check ${check.name} ${check.link}`);
+  }
+
+  for (const thread of input.threads) {
+    const first = thread.comments.nodes[0];
+    const login = first?.author?.login ?? "ghost";
+    if (thread.isResolved) continue;
+    const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
+    const said = (first?.body ?? "").split("\n")[0].slice(0, 120);
+    fix.push(`thread ${thread.id} ${where} @${login}: ${said}`);
+  }
+  if (pr.reviewDecision === "CHANGES_REQUESTED") {
+    fix.push("changes-requested a review requests changes: fix or answer it, then re-request that review");
+  }
+
+  if (input.claudeReview) {
+    const found = latestSummary(input.comments);
+    if (found === undefined) {
+      const missing = missingReview(input.comments, input.reviewRuns, input.now);
+      if (missing.state === "waiting") {
+        wait.push("claude-review no summary has posted: see request-claude-review.ts and claude-review.ts");
+      } else {
+        // It can't come: merge without it, and say so. A re-run is a person's call, never ours.
+        notes.push(`missing: claude-review ${missing.url} (${missing.state})`);
+      }
+    } else {
+      const after = commitsAfter(found, pr.commits);
+      if (after.length > 0) {
+        // Commits came after it: its items were fixed by them or are answered; a fresh review is a
+        // person's call, so a stale one never blocks.
+        notes.push(`stale: yes, ${after.length} commit${after.length === 1 ? "" : "s"} after it ${found.url}`);
+      } else if (found.verdict === "changes-needed") {
+        const answered = input.comments.some(
+          (c) => c.author !== REVIEWER && Date.parse(c.createdAt) > Date.parse(found.createdAt),
+        );
+        if (!answered) fix.push(`claude-review ${found.url}`);
+      }
+    }
+  }
+
+  const gate = fix.length ? "fix" : wait.length ? "wait" : "pass";
+  return {
+    gate,
+    lines: [`head: ${pr.headRefOid}`, ...fix.map((l) => `fix: ${l}`), ...wait.map((l) => `wait: ${l}`), ...notes],
+  };
+}
+
+const EXIT = { pass: 0, merged: 0, fix: 1, wait: 4, closed: 6 } as const;
+
+class ReadError extends Error {}
+
+function gh(args: string[]): string {
+  const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+  if (result.status !== 0) throw new ReadError(`gh ${args.slice(0, 2).join(" ")}: ${result.stderr.trim()}`);
+  return result.stdout;
+}
+function json<T>(text: string, what: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ReadError(`${what}: not JSON`);
+  }
+}
+function jsonLines<T>(text: string, what: string): T[] {
+  return text
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .map((line) => json<T>(line, what));
+}
+
+function describesReview(): boolean {
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  return top.status === 0 && existsSync(join(top.stdout.trim(), "docs/agents/claude-review.md"));
+}
+
+function view(pr: string): PullRequest {
+  return json<PullRequest>(
+    gh(["pr", "view", pr, "--json", "state,isDraft,mergeable,headRefOid,reviewDecision,url,headRefName,commits"]),
+    "pr view",
+  );
+}
+
+/** Reads the pull request at one head: the head first and last, so a push in between is seen. */
+export function read(pr: string): GateInput | "moved" {
+  const first = view(pr);
+  const head = first.headRefOid;
+  const checksOut = spawnSync("gh", ["pr", "checks", pr, "--json", "name,bucket,link"], { encoding: "utf8" });
+  // gh exits 8 while checks are pending and 1 when one failed, printing the list either way.
+  const checks =
+    checksOut.stdout.trim() === "" && /no checks reported/i.test(checksOut.stderr ?? "")
+      ? []
+      : json<Check[]>(checksOut.stdout, "pr checks");
+  const threads = json<{ data: { repository: { pullRequest: { reviewThreads: { nodes: Thread[] } } } } }>(
+    gh([
+      "api",
+      "graphql",
+      "-F",
+      `n=${pr}`,
+      "-F",
+      "owner={owner}",
+      "-F",
+      "repo={repo}",
+      "-f",
+      "query=query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $n) { reviewThreads(first: 100) { nodes { id isResolved path line comments(first: 1) { nodes { author { login } body } } } } } } }",
+    ]),
+    "review threads",
+  ).data.repository.pullRequest.reviewThreads.nodes;
+  // The review runs before the comments: a run that ends between the two reads has posted its
+  // summary by then, so it is never taken for one that finished without one.
+  const claudeReview = describesReview();
+  const now = Date.now();
+  const readRuns = claudeReview ? reviewRuns(pr, first.headRefName, now - LOOKBACK_MS) : [];
+  const comments = jsonLines<Comment>(
+    gh([
+      "api",
+      `repos/{owner}/{repo}/issues/${pr}/comments`,
+      "--paginate",
+      "--jq",
+      ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+    ]),
+    "comments",
+  );
+  // The runs matter only while no summary has posted: one that has stands without them.
+  if (readRuns === null && latestSummary(comments) === undefined) {
+    throw new ReadError("claude review runs: couldn't be read");
+  }
+  const runs: ReviewRun[] = readRuns ?? [];
+  const last = view(pr);
+  if (last.headRefOid !== head) return "moved";
+  return { pr: last, checks, threads, comments, claudeReview, reviewRuns: runs, now };
+}
+
+if (import.meta.main) {
+  const pr = process.argv[2];
+  if (!pr || !/^\d+$/.test(pr)) {
+    process.stderr.write("usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate.ts <pr number>\n");
+    process.exit(64);
+  }
+  try {
+    const input = read(pr);
+    if (input === "moved") {
+      console.log("gate: wait");
+      console.log("wait: push the head moved while the gate read it; run this again");
+      process.exit(EXIT.wait);
+    }
+    const result = decide(input);
+    console.log(`gate: ${result.gate}`);
+    for (const line of result.lines) console.log(line);
+    process.exit(EXIT[result.gate]);
+  } catch (error) {
+    if (!(error instanceof ReadError)) throw error;
+    process.stderr.write(`merge-gate: ${error.message}\n`);
+    process.exit(3);
+  }
+}

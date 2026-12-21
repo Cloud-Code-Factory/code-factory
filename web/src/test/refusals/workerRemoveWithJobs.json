@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "error": "worker busy can't be removed while it has jobs or terminals: o-r-12"
+}

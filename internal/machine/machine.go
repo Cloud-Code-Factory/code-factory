@@ -1,0 +1,191 @@
+// Package machine is Machine (ADR 0010): the steps of a window's life on a machine, the Mac or a worker, each written
+// once as a POSIX sh script that runs on either through one inner seam (adapter). A machine supplies only what truly
+// differs: how it is reached, its folders, its repo (the operator's checkout, or a clone it fetches), and whether it
+// can be reached. Callers ask a machine for a step and never ask which machine it is.
+//
+// The steps move here one per change. So far: the worktree (Start.Worktree), the repo's checkout a shell works in
+// (Start.Checkout), the end of a window (End), the branch a worktree has checked out (Branch), a session's
+// transcript (Transcript), what a machine's spools have gained with its usage files and its tmux server (Collect),
+// the gate before a start (Begin), and the opening of its window through the launcher (Start.Open).
+package machine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path"
+	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// Machines gives the machine a job or a blank terminal names.
+type Machines struct {
+	// Dir is code-factory's own folder on the Mac, and Home the home folder of the environment its windows start from
+	// ("": this process's).
+	Dir, Home string
+	// Env is the environment the Mac's windows start from (cleaned of the forbidden variables), Claude the claude
+	// binary there, and Self this binary: every window runs `Self launch <file>`.
+	Env          []string
+	Claude, Self string
+	// PluginDir is code-factory's plugin, and HookBase where the Mac's jobs' hooks post (HookBase/hook/<job id>).
+	PluginDir, HookBase string
+	// SSH reaches the workers (ADR 0007), and Reach records whether each answers; a nil SSH reaches none.
+	SSH   *workers.SSH
+	Reach *workers.Reach
+	// WorkerBin finds code-factory's binary for a worker's OS and CPU (nil: workerbin.Path).
+	WorkerBin func(goos, goarch string) (string, error)
+	// Starts counts the jobs' starts under way on each worker.
+	Starts *Starts
+	// Tmux is the Mac's tmux server, and WorkerSocket the one (tmux -L) the windows are on on a worker.
+	Tmux         *tmux.Tmux
+	WorkerSocket string
+}
+
+// For is the machine a job or a blank terminal names by its worker's alias: no worker ("") is the Mac. There is always a machine to ask.
+func (ms Machines) For(alias string) Machine {
+	if alias == "" {
+		return Machine{a: mac{dir: ms.Dir, home: ms.Home, tm: ms.Tmux, env: ms.Env, claude: ms.Claude, self: ms.Self,
+			plugin: ms.PluginDir, hookBase: ms.HookBase}}
+	}
+	return Machine{a: worker{ssh: ms.SSH, reach: ms.Reach, alias: alias, socket: ms.WorkerSocket, macHome: ms.Home,
+		plugin: ms.PluginDir, bin: ms.WorkerBin, starts: ms.Starts}}
+}
+
+// Machine is the Mac or a worker.
+type Machine struct{ a adapter }
+
+// Start is a start that passed its gate (Begin): what it makes exists only on it.
+type Start struct {
+	m     Machine
+	what  What
+	repo  repoPrep
+	gated gated
+	done  func()
+	// grantEnv, once a job's or blank terminal's grant is placed (UseGrant), has its repo work and its window reach GitHub through it.
+	grantEnv []string
+}
+
+// Worktree is a window's worktree: its path, its branch, the name it settled on, and the commit its branch started at.
+type Worktree struct {
+	Path, Branch, Name, Base string
+}
+
+// Branches is the prefix of every branch code-factory makes for a window.
+const Branches = "code-factory/"
+
+// Worktree makes a worktree for the window named name, after the machine's own preparation of the repo, on a new
+// branch code-factory/<name> from the machine's base: <checkout>/.claude/worktrees/<name>. When either is taken (an
+// earlier one's, kept), the name gets -2, -3 and so on. On a worker it is one round trip.
+func (s *Start) Worktree(ctx context.Context, name string) (Worktree, error) {
+	script := s.prepare() + fmt.Sprintf(`base=$(%s)
+prefix=%s
+n=1
+while :; do
+	name=$1
+	[ "$n" -gt 1 ] && name="$name-$n"
+	wt="$d/.claude/worktrees/$name"
+	if [ ! -e "$wt" ] && ! git -C "$d" rev-parse -q --verify "refs/heads/$prefix$name" >/dev/null; then break; fi
+	n=$((n+1))
+	if [ "$n" -ge 100 ]; then echo "no free worktree name for $1" >&2; exit 1; fi
+done
+git -C "$d" worktree add -q -b "$prefix$name" "$wt" "$base" >&2
+printf '%%s\n%%s\n%%s\n' "$wt" "$name" "$base"
+`, s.repo.base, quote(Branches))
+	out, err := s.m.a.run(ctx, "set -- "+quote(name)+"\n"+script, nil)
+	if err != nil {
+		return Worktree{}, s.failed("the worktree", err)
+	}
+	f := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(f) != 3 || !path.IsAbs(f[0]) || f[2] == "" {
+		return Worktree{}, fmt.Errorf("the worktree%s: the machine said %q", s.m.a.on(), out)
+	}
+	return Worktree{Path: f[0], Name: f[1], Branch: Branches + f[1], Base: f[2]}, nil
+}
+
+// Checkout is the repo's checkout, prepared: the operator's folder on the Mac, and on a worker the clone, made on
+// first use and fetched otherwise. Its working tree and checked-out branch are left as they are.
+func (s *Start) Checkout(ctx context.Context) (string, error) {
+	out, err := s.m.a.run(ctx, s.prepare()+`printf '%s\n' "$d"`+"\n", nil)
+	if err != nil {
+		return "", s.failed("the checkout", err)
+	}
+	d := strings.TrimSpace(string(out))
+	if !path.IsAbs(d) {
+		return "", fmt.Errorf("the checkout%s: the machine said %q", s.m.a.on(), out)
+	}
+	return d, nil
+}
+
+// prepare is the sh lines that set d to the repo's checkout and prepare it.
+func (s *Start) prepare() string {
+	return "set -e\n" + shellExports(s.grantEnv) + "d=" + s.repo.checkout + "\n" + s.repo.prepare
+}
+
+// failed is a step's error: a machine that can't be reached and a failed clone as they are, anything else naming the
+// step.
+func (s *Start) failed(step string, err error) error { return s.m.failed(step, err) }
+
+func (m Machine) failed(step string, err error) error {
+	if errors.Is(err, ErrUnreachable) {
+		return err
+	}
+	if cf, ok := cloneFailed(m.a.name(), err); ok {
+		return cf
+	}
+	return fmt.Errorf("%s%s: %w", step, m.a.on(), err)
+}
+
+// ErrUnreachable is a machine that can't be reached: any call may return it on a worker, never on the Mac. A deadline
+// that passes on a worker counts.
+var ErrUnreachable = errors.New("can't be reached")
+
+// CloneFailed is a first clone of the repo on a worker that failed, with the last lines of what gh and git said.
+type CloneFailed struct {
+	Machine string // the worker's alias
+	Said    string
+}
+
+func (e CloneFailed) Error() string {
+	return fmt.Sprintf("the clone on %s failed: %s", e.Machine, e.Said)
+}
+
+// cloneFailedMark is the line a worker's preparation writes last on stderr when the first clone fails.
+const cloneFailedMark = "code-factory: the clone failed"
+
+// cloneFailedTail is how much of what gh and git said a failed clone keeps: its last lines, up to this many
+// characters.
+const cloneFailedTail = 400
+
+// cloneFailed is the CloneFailed in err, a script's failure on machine whose stderr ends with cloneFailedMark; false
+// for any other error.
+func cloneFailed(machine string, err error) (CloneFailed, bool) {
+	msg := err.Error()
+	i := strings.LastIndex(msg, cloneFailedMark)
+	if i < 0 {
+		return CloneFailed{}, false
+	}
+	said := msg[:i]
+	// What came before the stderr: "… exit status N " (a script's failure on either machine).
+	if _, after, ok := strings.Cut(said, "exit status "); ok {
+		_, said, _ = strings.Cut(after, " ")
+	}
+	var lines []string
+	for _, l := range strings.Split(said, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	tail := strings.Join(lines, "; ")
+	if r := []rune(tail); len(r) > cloneFailedTail {
+		tail = "…" + string(r[len(r)-cloneFailedTail:])
+	}
+	if tail == "" {
+		tail = "gh said nothing"
+	}
+	return CloneFailed{Machine: machine, Said: tail}, true
+}
+
+// quote is s quoted for sh.
+func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

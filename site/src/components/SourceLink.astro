@@ -1,0 +1,7 @@
+---
+// The FAQ's link to the source repo: a sentence linking it once `sourcePublic` in src/licence.mjs is on,
+// nothing until then. The page's Markdown copy gets the same from withSourceLink.
+import { SOURCE_LINK_TEXT, SOURCE_REPO_NAME, sourcePublic, sourceRepo } from "../licence.mjs";
+---
+
+{sourcePublic && <p>{SOURCE_LINK_TEXT} <a href={sourceRepo}>{SOURCE_REPO_NAME}</a>.</p>}

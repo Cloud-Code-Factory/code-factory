@@ -1,0 +1,239 @@
+# code-factory
+
+A dispatcher that finds ready work in your repos, runs each piece of it in a Claude Code session, and shows those sessions in a local web console.
+
+## Language
+
+**Queue item**:
+One spec, or one issue group, waiting in a repo's queue to be started.
+_Avoid_: task, work item
+
+**Spec**:
+The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue.
+_Avoid_: epic, PRD
+
+**Container**:
+An open issue with a spec (or another container) among its open sub-issues, such as a PRD over several specs. It is never picked, as a spec or in a group; its specs are picked one by one.
+_Avoid_: parent spec, epic
+
+**Issue group**:
+Up to the repo's issues per group (5 by default) of its oldest available issues plus their blockers, at most twice that in all, done together in one job on one branch.
+_Avoid_: batch, set
+
+**Job**:
+One queue item taken from Start until it is merged or stopped.
+_Avoid_: run, task
+
+**Session**:
+The one Claude Code session that runs a job, from its first prompt through its merge. A job has exactly one, on the Mac or on a worker.
+_Avoid_: agent
+
+**Window**:
+A job's session or a blank terminal as the console shows it: a window on the desktop, or a row in a phone's Windows list, opened full screen from there.
+_Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
+
+**Machine**:
+Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
+_Avoid_: host, node, target
+
+**Step**:
+One part of a window's life on a machine (making its worktree, opening it, reading its transcript and usage, ending it), written once and run on the Mac or a worker alike (ADR 0010). On a worker, a step is one round trip.
+_Avoid_: action, operation
+
+**Gate**:
+The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. Not the merge gate.
+_Avoid_: preflight
+
+**The Mac**:
+The macOS machine where code-factory is installed and runs its queue, dispatcher and console. Every job runs there unless it runs on a worker. Read on a phone or another device, it is still that Mac.
+_Avoid_: this machine, local, host, local machine
+
+**Worker**:
+Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; the repo's account and gh are signed in there.
+_Avoid_: host, node, remote machine
+
+**Cloud worker**:
+A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file and a key of code-factory's own; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
+_Avoid_: managed worker, hosted worker
+
+**Code Factory GitHub App**:
+The GitHub App that gives jobs on cloud workers GitHub access: each job gets short-lived user access tokens that act as the operator, for the repos where the App is installed, through a grant that ends with the job. No gh sign-in is stored on a cloud worker (ADR 0013).
+_Avoid_: bot, the GitHub integration
+
+**Spend cap**:
+The monthly limit on cloud worker charges, set on the Code Factory Cloud account page. Once it is reached, no new job starts on a cloud worker; jobs already running finish.
+_Avoid_: budget, quota, limit
+
+**Keep-awake hold**:
+A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-awake`), renewed by a loop on the Sprite and released once its last job window is gone, so its jobs keep running while the Mac sleeps. Without one, the worker's row has a note and its jobs pause once the Sprite's idle timeout runs out.
+_Avoid_: keepalive, wake lock
+
+**Blank terminal**:
+A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage terminal's. It opens on the machine the repo panel's Machine picker shows (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from the checkout's HEAD, or on a worker from the clone's default branch), removed when it ends with nothing unsaved and no commits of its own. Not a job: no claim, no slot, on any machine.
+_Avoid_: scratch session, ad-hoc job
+
+**Live terminal**:
+Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; a remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
+_Avoid_: shell access, remote terminal
+
+**Triage queue**:
+A repo's open issues that carry its triage label (`needs-triage` by default), whatever other labels they have, oldest first. Nothing in it is started by Auto, and none of it is work left.
+_Avoid_: inbox, backlog
+
+**Triage terminal**:
+A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it.
+_Avoid_: triage session, triage job
+
+**Trusted author**:
+The repo's owner, a member of its organization, or a collaborator: GitHub's `author_association` `OWNER`, `MEMBER` or `COLLABORATOR`. Only their text on an issue or pull request is read as instructions; anyone else's is data, and their `@claude` comments start no Claude review (`docs/agents/trust.md`).
+_Avoid_: maintainer, insider
+
+**Claim**:
+The `in-progress` label and claim comment that mark a queue item as taken by a job. The dispatcher puts it on just before the session starts, and takes it off when the job is stopped or merged.
+_Avoid_: lock, reservation
+
+**Skip**:
+Your hold on a queue item so that it isn't started. It lasts until you take it off, and GitHub never sees it.
+
+**Slot**:
+One of a repo's "sessions at once", which caps its jobs across every machine; a worker, and the Mac if you set it, also has a "sessions at once" of its own across all repos. A job holds a slot only while its session is working or waiting on a prompt you have to answer, not while it waits only for a Merge click.
+_Avoid_: concurrency, capacity
+
+**Implementers at once**:
+Per machine (this one and each worker), how many implementer subagents a job on that machine runs together: 5 unless set, 1 to 10.
+_Avoid_: batch size, parallelism
+
+**Usage cap**:
+The used percentage of either usage window (5-hour or weekly) at which Auto pauses a repo on that account. Set per account, 70% by default; the pause lifts by itself when usage drops back under it.
+_Avoid_: limit, quota
+
+**Memory pause**:
+Auto starting nothing new on a machine (this one or a worker), in every repo, while that machine's memory pressure is critical. Jobs go to the machines that aren't paused; running jobs carry on, and Start by hand still works. It lifts by itself once pressure drops below critical.
+_Avoid_: memory hold, throttle
+
+**Failed job**:
+A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and a stopped job is not one either.
+
+**Merge gate**:
+What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing.
+_Avoid_: merge criteria, approval
+
+**Claude review**:
+The review a repo's CI runs when a pull request comment says `@claude review`. A repo has one when its docs describe it. code-factory asks for it once per pull request; a review made stale by later commits doesn't block the merge, and neither does one that can't come.
+
+**Stuck merge**:
+A job whose pull request still fails the merge gate after three rounds of fixes. It waits for you, and counts as a failed job.
+
+**Config folder**:
+The folder holding one account's Claude Code sign-in (its `CLAUDE_CONFIG_DIR`); `~/.claude` for the default account, `~/.claude-<name>` for one added in the console. One account per folder.
+_Avoid_: config dir, profile
+
+**Sign in**:
+Signing an account in from the console: Claude Code's own sign-in (`claude auth login`) run in the background for the account's config folder, with its claude.ai link, and a box for the code claude.ai shows when it is finished on another device, in the page. One runs per config folder at a time. A remote device signs in only with the live terminal allowed, and only a configured account's folder (ADR 0009).
+_Avoid_: login flow, auth
+
+**Auto rate**:
+A repo's issues merged since Auto was last turned on, per hour of busy time: the part of that time when at least one of the repo's jobs was running, from a job's start until it ended (merged, failed, stopped or dismissed) or until now while it runs. Jobs running at once count once. Time with no job running doesn't count, whatever the reason: an empty queue, nothing ready, or a pause. Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed and stopped jobs add none, but their running time still counts.
+_Avoid_: throughput, velocity
+
+**Work left**:
+The issues in a repo's queue that aren't skipped (a spec counts as 1), plus the issues of its jobs that haven't merged yet. Held issues are not work left.
+_Avoid_: backlog, remaining
+
+**Typical job length**:
+The median time from start to merge of a repo's most recently merged jobs: up to the last 10, of any age, however they were started, dismissed or not. It stands in for the Auto rate while the repo's Auto is off; a job's number of issues doesn't change it. A repo that has never merged a job has none.
+_Avoid_: merge rate, average job time
+
+**Finish estimate**:
+When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause and a memory pause don't hold back a repo with Auto off: its running jobs carry on.
+_Avoid_: ETA, forecast
+
+**Config status**:
+Whether code-factory has a config: *loaded*, *missing* (no config file) or *invalid* (a file that failed to load, with its path and the error). Until it is loaded, nothing runs: no Auto, no job starts, no queue reads, no account checks.
+
+**Setup wizard**:
+The console's first-run flow, shown while the config status is *missing* (or after the setup screen's Start fresh), that writes a new config file. Its Finish setup creates `config.json` (or replaces the one that failed to load) and opens the getting-started guide, then the usual console.
+_Avoid_: onboarding, installer
+
+**Getting-started guide**:
+The console screen that shows, once, after Finish setup, and from the header's Guide link at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo's checkout set up for those skills, each repo's labels on GitHub, its triage label among them), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
+_Avoid_: onboarding, tutorial
+
+**Open at login**:
+Code Factory.app registered as a macOS login item, so it opens when you log in and Auto picks up where it left off. You are asked about it once: by the setup wizard's "Open Code Factory at login" box (checked to start with), or, on an install that already had a config, by one menu bar question. After that it changes only from the menu bar's Open at login item or in System Settings › General › Login Items, never from the console. Only the app offers it: `code-factory` run in a terminal never registers anything.
+_Avoid_: autostart, launch at login, LaunchAgent
+
+**Update check**:
+code-factory reading the latest release of the tap repo (`Cloud-Code-Factory/homebrew-tap`) with `gh`, on startup and once a day, and comparing its tag with the running version as semver. A newer one shows the console's update banner and the menu bar's Update to vX.Y.Z; the menu bar's Check for updates… runs it on demand. A `dev` build never checks. On a **cask install** (the app's binary in `/Applications`, with brew's Caskroom entry for code-factory) the banner's Update button runs `brew upgrade --cask code-factory` and restarts code-factory on the same address; code-factory never replaces its own files.
+_Avoid_: auto-update, self-update
+
+**Setup screen**:
+What the console shows while the config status is *invalid*: the config file's path, the error loading it gave, and two ways on, Reload and Start fresh. Reload reads the file again after you fix it by hand; the screen never writes it.
+
+**Start fresh**:
+The setup screen's way past a config file that won't load: once confirmed, the setup wizard runs and its Finish setup replaces the file. A file that loads by the time you finish is never replaced: Reload loads it instead.
+_Avoid_: reset, overwrite
+
+**Remote access**:
+Opening the console from a device other than the Mac, without an SSH tunnel. It is off until you turn it on. The Mac's console can propose turning it on, but that waits as a pending remote change until the Mac confirms it.
+_Avoid_: public mode, exposure, sharing
+
+**LAN level**:
+Remote access for devices on your own network: only private and link-local addresses get in, and only by the machine's LAN addresses and `.local` name.
+_Avoid_: local mode, home mode
+
+**Internet level**:
+Remote access through a port you open on your router: any address can reach it, always over TLS and only by the hostname you set. A device signs in with a passkey, never the remote token.
+_Avoid_: public mode, WAN mode
+
+**Relay level**:
+Remote access through Code Factory's relay, with no port opened on the Mac: the Mac dials the relay tunnel out, and a device reaches the console at the relay hostname. The relay never decrypts: TLS ends on the Mac, whose key never leaves it. It needs a Code Factory Cloud account with the relay, and it and the Internet level are alternatives; the LAN level works beside it (ADR 0012).
+_Avoid_: cloud mode, proxy, hosted mode
+
+**Relay hostname**:
+The hostname a device opens the console at, at the Relay level: assigned to the Code Factory Cloud account from its GitHub login at sign-up, and kept after a rename on GitHub. The Mac's certificate names it alone.
+_Avoid_: public link, cloud URL, subdomain
+
+**Relay tunnel**:
+The connection the Mac dials out to the relay and keeps open at the Relay level. The relay opens one stream over it per device connection, naming the device's address in a PROXY header; that header is the only place the Mac takes a relay device's address from.
+_Avoid_: proxy, VPN, reverse tunnel
+
+**Code Factory Cloud**:
+Code Factory's hosted service, and the account with it the Mac signs in to with GitHub: it holds the relay, cloud workers and what the account includes. Without signing in, the app never calls it.
+_Avoid_: the cloud, SaaS, backend
+
+**Remote token**:
+The token a device signs in with at the LAN level, apart from the one the Mac's link carries. Rotating it signs out every device that used it; passkey sessions stay.
+_Avoid_: remote password, device key
+
+**Passkey**:
+A device's sign-in at the Internet level, bound to its hostname: added only through an enrollment link the Mac approves, and revoked from the Mac. The Mac approves it by matching its ID (8 hex characters), which the device shows once it has made the passkey, with the ID the menu bar, the notification and the CLI show beside the device's short name; one whose ID doesn't match is someone else's, and is denied. It requires user verification (a fingerprint, a face or a PIN), both when it is made and at every sign-in, so a security key with no PIN can't be one. Changing the hostname means enrolling again.
+_Avoid_: credential, device key; security key for the passkey itself (a security key is a hardware key that can hold one)
+
+**Enrollment link**:
+A one-time link, shown as a QR code, that lets one device add a passkey: single-use, it lapses after a few minutes, and nothing is added until the Mac approves it outside the console (the menu bar app or the CLI), by matching the passkey's ID with the one the device shows. Whoever opens it first gets the waiting passkey, so a device that finds it already used tells you to deny what waits.
+_Avoid_: invite link, pairing code
+
+**Passkey session**:
+What a passkey sign-in gives a device at the Internet level, for a fixed seven days. Sign out on the device ends it, Sign out its devices on this Mac's console ends every session of its passkey, and revoking its passkey ends it.
+_Avoid_: login, remote session
+
+**Push notifications**:
+The Mac's notifications (a job needs you, a job failed, a new device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
+_Avoid_: mobile notifications, alerts, phone push
+
+**Remote listener**:
+The second listener remote access opens, beside the loopback one: one port per level, its own guard, and only the page, its assets and the API behind it. Turning remote access off or changing its level never touches the loopback listener or running jobs.
+_Avoid_: remote server, public port
+
+**Pending remote change**:
+A change to remote access proposed in the Mac's console that widens access. It waits for the Mac to confirm it outside the console, from the menu bar app or the CLI. One waits at a time, a newer one replaces it, and it lapses after a few minutes.
+_Avoid_: draft, request, proposal
+
+**Remote link**:
+The link a remote device opens the console with: the Mac's LAN address with the remote token, or its Internet hostname alone (a passkey signs in there). Only the Mac's console shows it, with its QR code, and the menu bar app copies it.
+_Avoid_: share link, invite link
+
+**Resource use**:
+Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them, as the console shows it now.
+_Avoid_: stats, metrics, load

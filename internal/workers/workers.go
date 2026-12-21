@@ -1,0 +1,926 @@
+// Package workers reaches the other machines that run sessions for this one (ADR 0007): each by an alias from the
+// user's ~/.ssh/config, over one shared SSH connection, and checks each is ready to run a job.
+package workers
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/plugin"
+)
+
+// SSH runs commands on workers with the ssh binary, never prompting (BatchMode), over one shared connection per
+// worker (ControlMaster) that every later command reuses.
+type SSH struct {
+	Bin string // the ssh binary; "" is ssh on PATH
+	// ControlDir holds the shared connections' sockets; "" is a folder of its own under the temporary folder.
+	ControlDir string
+	// Path goes in front of the worker's PATH for the checks and commands: a non-interactive SSH session's PATH often
+	// lacks Homebrew's and ~/.local/bin, where tmux, gh and claude are. "" is DefaultPath.
+	Path string
+	// Config is the ssh config file (ssh -F): the app's is always code-factory's own (WriteSSHConfig); "" is
+	// ssh's own (~/.ssh/config).
+	Config string
+	// Fly is the fly binary here, which gives a Fly Sprite its keep-awake token; "" is fly on PATH.
+	Fly string
+	// Tokens is where a Fly Sprite's keep-awake token comes from; nil is FlyTokens with Fly.
+	Tokens TokenSource
+	// Cloud says whether alias is a cloud worker (ADR 0013), whose jobs reach GitHub through a grant, never a
+	// gh sign-in there: its readiness doesn't ask for one. nil: none is.
+	Cloud func(alias string) bool
+}
+
+// cloud says whether alias is a cloud worker.
+func (s SSH) cloud(alias string) bool { return s.Cloud != nil && s.Cloud(alias) }
+
+// DefaultPath is where tmux, git, gh and claude usually are on a macOS or Linux worker.
+const DefaultPath = "$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"
+
+// Unreachable is an ssh that didn't get through: the worker is down, or its alias needs a password or a prompt.
+type UnreachableError struct{ Msg string }
+
+func (e UnreachableError) Error() string { return e.Msg }
+
+func (s SSH) bin() string {
+	if s.Bin == "" {
+		return "ssh"
+	}
+	return s.Bin
+}
+
+func (s SSH) controlDir() string {
+	dir := s.ControlDir
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), fmt.Sprintf("code-factory-ssh-%d", os.Getuid()))
+	}
+	// A socket's path can't be longer than 103 bytes (macOS; Linux allows 107). ssh's %C is 40, and the master
+	// first listens on the path plus a temporary "." and 16 random characters: a folder too deep for that has a
+	// short stand-in, named for it, under the temporary folder (per user on macOS) when that is short enough, else
+	// under /tmp.
+	fits := func(d string) bool { return len(d)+1+40+17 <= 103 }
+	if !fits(dir) {
+		sum := sha256.Sum256([]byte(dir))
+		name := fmt.Sprintf("cf-ssh-%d-%x", os.Getuid(), sum[:6])
+		if dir = filepath.Join(os.TempDir(), name); !fits(dir) {
+			dir = filepath.Join("/tmp", name)
+		}
+	}
+	return dir
+}
+
+// readyControlDir makes the control folder, private to this user, and returns it; "" when it isn't safe to keep
+// sockets in: a folder under a shared /tmp may have been made first by someone else, or be a link, and a socket
+// there could hand them the commands.
+func (s SSH) readyControlDir() string {
+	dir := s.controlDir()
+	_ = os.MkdirAll(dir, 0o700)
+	if !privateDir(dir) {
+		return ""
+	}
+	return dir
+}
+
+// privateDir says whether dir is a folder (not a link) of this user's that nobody else can write.
+func privateDir(dir string) bool {
+	fi, err := os.Lstat(dir)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 || fi.Mode().Perm()&0o022 != 0 {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
+}
+
+// noForwarding turns agent and X11 forwarding off and clears port forwardings: code-factory needs none (ADR
+// 0007), and on the command line they override whatever the alias's entry in ~/.ssh/config says, so a compromised
+// worker can't use the operator's keys through code-factory's connection.
+var noForwarding = []string{"-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes"}
+
+// args are the options every command to a worker goes with; with no control folder (ctl ""), no shared connection.
+func (s SSH) args(alias, ctl string) []string {
+	var a []string
+	if s.Config != "" {
+		a = append(a, "-F", s.Config)
+	}
+	a = append(a, "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15")
+	a = append(a, noForwarding...)
+	if ctl == "" {
+		a = append(a, "-o", "ControlMaster=no", "-o", "ControlPath=none")
+	} else {
+		a = append(a,
+			"-o", "ControlMaster=auto",
+			"-o", "ControlPath="+filepath.Join(ctl, "%C"),
+			"-o", "ControlPersist=10m",
+		)
+	}
+	return append(a, "--", alias)
+}
+
+// SearchPath is what goes in front of the worker's PATH: Path, or DefaultPath.
+func (s SSH) SearchPath() string {
+	if s.Path == "" {
+		return DefaultPath
+	}
+	return s.Path
+}
+
+// Cmd is the command that runs script with /bin/sh on the worker, with s.Path in front of its PATH, over the shared
+// connection; the caller sets its input and output and runs it. With tty, ssh gives the script a terminal (ssh -t),
+// as tmux attach needs. ssh exits 255 when it didn't get through (IsUnreachable tells).
+func (s SSH) Cmd(ctx context.Context, alias, script string, tty bool) *exec.Cmd {
+	script = "PATH=\"" + s.SearchPath() + ":$PATH\"; export PATH\n" + script
+	args := s.args(alias, s.readyControlDir())
+	if tty {
+		args = append([]string{"-t"}, args...)
+	}
+	// The worker's login shell may be any (fish, csh): the script always runs under sh.
+	return exec.CommandContext(ctx, s.bin(), append(args, "/bin/sh -c "+shellQuote(script))...)
+}
+
+// IsUnreachable says whether err, from running a Cmd, is ssh not getting through (exit 255) rather than the script
+// failing.
+func IsUnreachable(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 255 || errors.As(err, new(UnreachableError))
+}
+
+// Run runs script with /bin/sh on the worker and returns what it printed. An ssh that didn't get through (exit 255) is an
+// UnreachableError, with what ssh said.
+func (s SSH) Run(ctx context.Context, alias, script string) ([]byte, error) {
+	return s.RunWith(ctx, alias, script, nil)
+}
+
+// OutputCap is the most of a command's output Run keeps: no answer from a worker is read without a bound, so a
+// worker can't exhaust the Mac's memory.
+const OutputCap = 8 << 20
+
+// capped keeps what is written to it up to OutputCap; past it, it keeps nothing more and stops the command (over).
+type capped struct {
+	buf  bytes.Buffer
+	over bool
+	stop func()
+}
+
+var errOverCap = errors.New("output past the cap")
+
+// firstPart keeps the first n bytes written to it and drops the rest: what ssh or a script says on stderr, kept for
+// an error's message.
+type firstPart struct {
+	buf bytes.Buffer
+	n   int
+}
+
+func (f *firstPart) Write(p []byte) (int, error) {
+	f.buf.Write(p[:min(len(p), max(f.n-f.buf.Len(), 0))])
+	return len(p), nil
+}
+
+func (f *firstPart) String() string { return f.buf.String() }
+
+func (c *capped) Write(p []byte) (int, error) {
+	if room := OutputCap - c.buf.Len(); len(p) > room {
+		c.buf.Write(p[:room])
+		c.over = true
+		c.stop()
+		return room, errOverCap
+	}
+	return c.buf.Write(p)
+}
+
+// RunWith is Run with stdin as the script's input. A ctx whose deadline passed before the script ended is an
+// UnreachableError too. Output past OutputCap stops the script and fails the call, naming the worker and the cap: the
+// worker answered, so it isn't an UnreachableError.
+func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader) ([]byte, error) {
+	cctx, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := s.Cmd(cctx, alias, script, false)
+	stderr := &firstPart{n: 64 << 10}
+	stdout := &capped{stop: stop}
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
+	cmd.WaitDelay = time.Second // a stopped command's children may hold its output open
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		// ssh ended cleanly, but something it started (a ControlPersist master) still holds its output open: the
+		// command answered, so this is no failure.
+		err = nil
+	}
+	out := stdout.buf.Bytes()
+	if stdout.over {
+		return out, fmt.Errorf("on %s: its output passed the cap of %d MiB, so the command was stopped", alias, OutputCap>>20)
+	}
+	if err != nil {
+		var exit *exec.ExitError
+		msg := strings.TrimSpace(stderr.String())
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			// No answer in time: a connection that dropped without a word (the worker asleep, the network gone).
+			return out, UnreachableError{fmt.Sprintf("ssh %s: no answer in time", alias)}
+		}
+		if errors.As(err, &exit) && exit.ExitCode() != 255 {
+			return out, fmt.Errorf("on %s: %v %s", alias, err, msg)
+		}
+		if msg == "" {
+			msg = err.Error()
+		}
+		return out, UnreachableError{fmt.Sprintf("ssh %s: %s", alias, msg)}
+	}
+	return out, nil
+}
+
+// Close ends the worker's shared connection, if one is open, rather than leave it open for ControlPersist: an asleep
+// Fly Sprite suspends only once nothing is connected. It is ssh -O stop, not exit: the connection takes no new
+// sessions and ends once those still running (a start's check just begun, a job's last reads) are done, rather than
+// cutting them off. It talks to the connection here only, never to the worker; one that isn't open is no error.
+func (s SSH) Close(ctx context.Context, alias string) {
+	ctl := s.readyControlDir()
+	if ctl == "" {
+		return
+	}
+	var args []string
+	if s.Config != "" {
+		args = append(args, "-F", s.Config)
+	}
+	args = append(args, "-o", "ControlPath="+filepath.Join(ctl, "%C"), "-O", "stop", "--", alias)
+	_ = exec.CommandContext(ctx, s.bin(), args...).Run()
+}
+
+// Hostname is the host ssh connects to for alias, as ssh -G works it out from ~/.ssh/config; "" when it can't say.
+func (s SSH) Hostname(ctx context.Context, alias string) string {
+	host, _ := s.target(ctx, alias)
+	return host
+}
+
+// Account is an account a repo that may run on workers uses: its claude sign-in is checked on the worker.
+type Account struct {
+	Name string // "" the default account
+	// Dir is its config folder on the worker: "" for the default account (CLAUDE_CONFIG_DIR unset), ~/… for a
+	// folder under the worker's home, or a full path.
+	Dir string
+	// Local is the login the Mac's claude auth status reports for the account; zero when unknown. The check
+	// warns when the worker's login for it differs.
+	Local Identity
+}
+
+// Identity is a claude.ai login as claude auth status --json reports it: its email and organization, each "" when
+// claude didn't say.
+type Identity struct {
+	Email   string `json:"email,omitempty"`
+	OrgID   string `json:"orgId,omitempty"`
+	OrgName string `json:"orgName,omitempty"`
+}
+
+// Differs says whether a and b are different logins: a different email, or a different organization, where both say.
+func (a Identity) Differs(b Identity) bool {
+	if a.Email != "" && b.Email != "" && !strings.EqualFold(a.Email, b.Email) {
+		return true
+	}
+	switch {
+	case a.OrgID != "" && b.OrgID != "":
+		return a.OrgID != b.OrgID
+	case a.OrgName != "" && b.OrgName != "":
+		return a.OrgName != b.OrgName
+	}
+	return false
+}
+
+// String is the login as the console names it: its email, with its organization in brackets; "" when neither is
+// known.
+func (a Identity) String() string {
+	switch {
+	case a.Email != "" && a.OrgName != "":
+		return a.Email + " (" + a.OrgName + ")"
+	case a.Email != "":
+		return a.Email
+	}
+	return a.OrgName
+}
+
+// OtherLogin says whether the account is signed in on the worker to another login than here: its usage there
+// is that login's, so it isn't taken in here, and Auto places none of the account's jobs on the worker.
+func (c AccountCheck) OtherLogin() bool { return c.SignedIn && c.Differs != "" }
+
+// OtherLogin says whether the check found the account name ("" the default account) signed in to another login on
+// the worker than here (AccountCheck.OtherLogin).
+func (r Readiness) OtherLogin(name string) bool {
+	for _, c := range r.Accounts {
+		if c.Name == name {
+			return c.OtherLogin()
+		}
+	}
+	return false
+}
+
+// ShownDir is the account's config folder on the worker as the console names it: ~/.claude for the default account.
+func (a Account) ShownDir() string {
+	if a.Dir == "" {
+		return "~/.claude"
+	}
+	return a.Dir
+}
+
+// SignInCommand is the command, run on the Mac, that signs the account whose config folder on the worker alias
+// is dir ("" the default account) in to claude there, in a terminal (ssh -t). claude is where the readiness check found
+// claude on the worker, ~/… under its home: an ssh session's PATH often lacks that folder (DefaultPath). "" is claude
+// on the worker's PATH.
+func SignInCommand(alias, claude, dir string) string {
+	return claudeCommand("", alias, claude, dir, " auth login")
+}
+
+// SetupCommand is the command, run on the Mac, that runs claude in a terminal (ssh -t) on the worker alias with
+// the account's config folder dir ("" the default account), so its first-run setup can be finished there. claude
+// is as for SignInCommand.
+func SetupCommand(alias, claude, dir string) string {
+	return claudeCommand("", alias, claude, dir, "")
+}
+
+// claudeCommand is ssh -t alias running claude with args (each with a leading space) and the config folder dir. config
+// is the ssh config file the alias is in (ssh -F), as for a cloud worker, whose alias is in code-factory's own
+// file and never in ~/.ssh/config; "" is ssh's own.
+func claudeCommand(config, alias, claude, dir, args string) string {
+	if claude == "" {
+		claude = "claude"
+	} else if !plainPath(claude) {
+		claude = remotePath(claude)
+	}
+	remote := claude + args
+	if dir != "" {
+		d := dir
+		if !plainPath(d) {
+			d = remotePath(d)
+		}
+		remote = "CLAUDE_CONFIG_DIR=" + d + " " + remote
+	}
+	if !plainPath(alias) {
+		alias = shellQuote(alias)
+	}
+	ssh := "ssh"
+	if config != "" {
+		if !plainPath(config) {
+			config = shellQuote(config)
+		}
+		ssh += " -F " + config
+	}
+	return ssh + " -t " + alias + " " + shellQuote(remote)
+}
+
+// LoginScript is the script that signs the account whose config folder on the worker is dir ("" the default account,
+// CLAUDE_CONFIG_DIR unset) in to claude there, run with no terminal over the worker's connection (Cmd), as the
+// console's Sign in runs `claude auth login` here: the folder is made, private, when missing; claude's output is
+// the script's; each line the script reads goes to claude's input. ssh's end of a connection leaves a process on the
+// worker running when no terminal is there to hang up, so claude reads its input from a pipe the script feeds, and the
+// script kills claude once its own input ends: Cancel, a timeout or a dropped connection.
+func LoginScript(dir string) string {
+	var b strings.Builder
+	if dir == "" {
+		b.WriteString("unset CLAUDE_CONFIG_DIR\n")
+	} else {
+		fmt.Fprintf(&b, "CLAUDE_CONFIG_DIR=%s; export CLAUDE_CONFIG_DIR\n", remotePath(dir))
+		b.WriteString(`mkdir -p "$CLAUDE_CONFIG_DIR" && chmod 700 "$CLAUDE_CONFIG_DIR" || exit 1` + "\n")
+	}
+	b.WriteString(`d=$(mktemp -d) || exit 1
+trap 'rm -rf "$d"' EXIT
+mkfifo "$d/in" || exit 1
+exec 3<&0
+claude auth login <"$d/in" &
+pid=$!
+(while IFS= read -r l <&3; do printf '%s\n' "$l"; done; kill "$pid" 2>/dev/null) >"$d/in" &
+fwd=$!
+wait "$pid"
+rc=$?
+kill "$fwd" 2>/dev/null
+exit "$rc"
+`)
+	return b.String()
+}
+
+// plainPath says whether s needs no quoting for the shell: letters, digits and ._-/, with a ~ only as a leading ~/.
+func plainPath(s string) bool {
+	rest, _ := strings.CutPrefix(s, "~/")
+	if rest == "" {
+		return false
+	}
+	for _, c := range rest {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._-/", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// Status is where a worker stands.
+type Status string
+
+const (
+	Ready       Status = "ready"
+	NotReady    Status = "not-ready"
+	Unreachable Status = "unreachable"
+	// Asleep is a Fly Sprite with no jobs: it isn't checked, so it can suspend, until a job is about to start on
+	// it. Its readiness keeps what its last check found (LastStatus).
+	Asleep Status = "asleep"
+)
+
+// RepoTools is a repo's tools a worker needs (config.Repo.WorkerTools): the commands it looks for on a worker, beyond
+// the ones every worker needs.
+type RepoTools struct {
+	Repo  string
+	Tools []string
+}
+
+// Lacks are the tools of tools the check found missing on the worker, in their order. A tool it didn't look for isn't
+// counted: a job's start checks the worker afresh for its repo's tools.
+func (r Readiness) Lacks(tools []string) []string {
+	var out []string
+	for _, t := range tools {
+		if has, checked := r.Tools[t]; checked && !has {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// ValidToolName says whether t can be in a repo's tools a worker needs: a command's name (letters, digits and ._+-, not
+// starting with -), no path or spaces. The probe looks for no other.
+func ValidToolName(t string) bool {
+	if t == "" || t[0] == '-' {
+		return false
+	}
+	for _, c := range t {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._+-", c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// toolsOf are the tools of needs, each once, in their order.
+func toolsOf(needs []RepoTools) []string {
+	var out []string
+	for _, n := range needs {
+		for _, t := range n.Tools {
+			if !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// SuggestedSessions is the sessions at once offered for a worker with these CPUs: half of them, at least 1.
+func (r Readiness) SuggestedSessions() int {
+	return max(1, r.CPUs/2)
+}
+
+// Check is the readiness check: ssh gets through with no prompt; the worker runs macOS or Linux on amd64 or arm64;
+// tmux, git and gh are there and gh is signed in; node is there, at least the plugin's engines.node; claude is
+// there and signed in to claude.ai for each of accounts (on macOS a locked login Keychain is told apart: it is "Keychain
+// locked"), and each signed-in account has finished claude's first-run setup. It also looks for each of needs'
+// tools: one missing keeps only that repo's jobs off the worker (Lacks), with a warning naming the repo and the tool.
+// Nothing is installed or changed on the worker.
+func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	r := Readiness{Checked: time.Now()}
+	host, user := s.target(ctx, alias)
+	r.Sprite = IsSprite(host)
+	script := s.probe(accounts, toolsOf(needs))
+	if r.Sprite {
+		script = strings.Replace(script, "export PATH\n", "export PATH\n"+spriteProbe, 1)
+	}
+	out, err := s.Run(ctx, alias, script)
+	if err != nil {
+		var u UnreachableError
+		if errors.As(err, &u) {
+			r.Status, r.Error = Unreachable, u.Msg
+			return r
+		}
+		r.Status, r.Missing = NotReady, []string{"a readiness check that runs (" + err.Error() + ")"}
+		return r
+	}
+	r.noGhSignIn = s.cloud(alias)
+	if s.cloud(alias) {
+		r.sshConfig = s.Config
+	}
+	r.Missing = r.read(out, alias, accounts, needs)
+	if r.Sprite {
+		lines := strings.Split(string(out), "\n")
+		if !s.canHold(ctx, alias, user, slices.Contains(lines, "has fly"), slices.Contains(lines, "sprite-token"),
+			slices.Contains(lines, "sprite-refused")) {
+			r.Notes = append(r.Notes, SpriteNote)
+		}
+	}
+	r.Status = Ready
+	if len(r.Missing) > 0 {
+		r.Status = NotReady
+	}
+	return r
+}
+
+// probe is the script the check runs on the worker. It prints one fact a line, and each account's claude auth status
+// between claude-begin and claude-end lines. An account whose .claude.json says its first-run setup is finished
+// (hasCompletedOnboarding true) gets an onboarded line: the file itself is never printed, as it holds the account's
+// details. The default account's is ~/.claude.json, a named account's <its folder>/.claude.json. It is read by the
+// shell alone, so a worker needs no grep.
+func (s SSH) probe(accounts []Account, tools []string) string {
+	path := s.Path
+	if path == "" {
+		path = DefaultPath
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "PATH=\"%s:$PATH\"; export PATH\n", path)
+	// Each repo tool, looked for as the built-in ones are; a name that can't be a command's is never sent (ValidToolName).
+	for _, t := range tools {
+		if ValidToolName(t) {
+			fmt.Fprintf(&b, "command -v %s >/dev/null 2>&1 && echo %s\n", shellQuote(t), shellQuote("tool "+t))
+		}
+	}
+	b.WriteString(`echo "home $HOME"
+echo "os $(uname -s)"
+echo "arch $(uname -m)"
+echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
+for t in tmux git gh claude; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
+if command -v gh >/dev/null 2>&1; then gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
+if [ "$(uname -s)" = Darwin ]; then security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || echo "keychain locked"; fi
+if command -v claude >/dev/null 2>&1; then
+echo "claude-path $(command -v claude)"
+onboarded() {
+	while IFS= read -r l || [ -n "$l" ]; do
+		case "$l" in *'"hasCompletedOnboarding": true'*|*'"hasCompletedOnboarding":true'*) return 0 ;; esac
+	done <"$1"
+	return 1
+}
+`)
+	// Each sign-in check runs as the job's session will: without the forbidden variables (CLAUDE_CONFIG_DIR among
+	// them), from the one list every window uses.
+	unset := sessions.UnsetForbidden()
+	for i, a := range accounts {
+		fmt.Fprintf(&b, "echo claude-begin %d\n", i)
+		// Claude Code reads its older .config.json in the config folder in place of .claude.json when it is there.
+		file, legacy := `"$HOME/.claude.json"`, `"$HOME/.claude/.config.json"`
+		if a.Dir == "" {
+			b.WriteString("(" + unset + "claude auth status --json 2>/dev/null)\n")
+		} else {
+			fmt.Fprintf(&b, "(%sCLAUDE_CONFIG_DIR=%s; export CLAUDE_CONFIG_DIR; claude auth status --json 2>/dev/null)\n", unset, remotePath(a.Dir))
+			file = remotePath(strings.TrimSuffix(a.Dir, "/") + "/.claude.json")
+			legacy = remotePath(strings.TrimSuffix(a.Dir, "/") + "/.config.json")
+		}
+		b.WriteString("echo; echo claude-end\n")
+		fmt.Fprintf(&b, "f=%s; [ -f \"$f\" ] || f=%s; onboarded \"$f\" 2>/dev/null && echo onboarded %d\n", legacy, file, i)
+	}
+	b.WriteString("fi\nexit 0\n")
+	return b.String()
+}
+
+// remotePath is dir quoted for the worker's shell, a leading ~/ as the worker's home.
+func remotePath(dir string) string {
+	if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+		return `"$HOME"/` + shellQuote(rest)
+	}
+	return shellQuote(dir)
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// read takes in the probe's output from the worker alias and returns what is missing, in a fixed order; it notes each
+// account's findings, and warns of a login other than the Mac's.
+func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []RepoTools) []string {
+	has := map[string]bool{}
+	var osName, arch, claudePath, home string
+	ghAuth, keychainLocked := false, false
+	nodeFound, nodeVersion := false, ""
+	hasTool := map[string]bool{}
+	auths := map[int]string{}
+	onboarded := map[int]bool{}
+	cur, inClaude := 0, false
+	var body strings.Builder
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		if inClaude {
+			if line == "claude-end" {
+				auths[cur], inClaude = body.String(), false
+				body.Reset()
+				continue
+			}
+			body.WriteString(line)
+			continue
+		}
+		key, val, _ := strings.Cut(line, " ")
+		switch key {
+		case "os":
+			osName = strings.TrimSpace(val)
+		case "arch":
+			arch = strings.TrimSpace(val)
+		case "cpus":
+			r.CPUs, _ = strconv.Atoi(strings.TrimSpace(val))
+		case "has":
+			has[val] = true
+		case "node":
+			nodeFound, nodeVersion = true, strings.TrimSpace(val)
+		case "tool":
+			hasTool[val] = true
+		case "gh-auth":
+			ghAuth = true
+		case "keychain":
+			keychainLocked = true
+		case "claude-path":
+			claudePath = val
+		case "home":
+			home = val
+			r.Home = strings.TrimSpace(val)
+		case "claude-begin":
+			cur, _ = strconv.Atoi(val)
+			inClaude = true
+		case "onboarded":
+			if i, err := strconv.Atoi(val); err == nil {
+				onboarded[i] = true
+			}
+		}
+	}
+	var missing []string
+	switch osName {
+	case "Darwin":
+		r.OS = "darwin"
+	case "Linux":
+		r.OS = "linux"
+	default:
+		missing = append(missing, fmt.Sprintf("macOS or Linux (this is %s)", orUnknown(osName)))
+	}
+	switch arch {
+	case "x86_64", "amd64":
+		r.Arch = "amd64"
+	case "arm64", "aarch64":
+		r.Arch = "arm64"
+	default:
+		missing = append(missing, fmt.Sprintf("an amd64 or arm64 CPU (this is %s)", orUnknown(arch)))
+	}
+	for _, t := range []string{"tmux", "git", "gh"} {
+		if !has[t] {
+			missing = append(missing, t)
+		}
+	}
+	if has["gh"] && !ghAuth && !r.noGhSignIn {
+		missing = append(missing, "gh sign-in")
+	}
+	if need := nodeNeeded(nodeFound, nodeVersion); need != "" {
+		missing = append(missing, need)
+	}
+	r.readTools(alias, needs, hasTool)
+	if !has["claude"] {
+		return append(missing, "claude")
+	}
+	if !strings.HasPrefix(claudePath, "/") {
+		claudePath = "" // not a file (an alias, say): claude on PATH
+	} else if rest, ok := strings.CutPrefix(claudePath, strings.TrimSuffix(home, "/")+"/"); ok && home != "" {
+		claudePath = "~/" + rest
+	}
+	var signIns, setups []string
+	for i, a := range accounts {
+		in, id := signedIn(auths[i])
+		c := AccountCheck{Name: a.Name, Dir: a.ShownDir(), SignedIn: in}
+		if !in {
+			c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
+			signIns = append(signIns, missingSignIn(c, alias))
+		} else {
+			if !onboarded[i] {
+				// Signed in, but claude's first-run setup isn't finished: every interactive session there opens on
+				// the welcome screen, and a job's prompt never runs.
+				c.Setup = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, "")
+				setups = append(setups, missingSetup(c, alias))
+			}
+			c.Login = id.String()
+			if id.Differs(a.Local) {
+				c.Differs = a.Local.String()
+				c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
+				r.Warnings = append(r.Warnings, differentLogin(a.Name, alias, c.Login, c.Differs))
+			}
+		}
+		r.Accounts = append(r.Accounts, c)
+	}
+	if len(signIns) > 0 && r.OS == "darwin" && keychainLocked {
+		// claude keeps its sign-in in the login Keychain on macOS: locked, it reads as signed out, so no account is
+		// offered a sign-in that unlocking the Keychain makes needless.
+		for i := range r.Accounts {
+			r.Accounts[i].SignIn = ""
+		}
+		return append(append(missing, "Keychain locked"), setups...)
+	}
+	return append(append(missing, signIns...), setups...)
+}
+
+// missingSignIn is the missing item for account c, signed out on the worker alias: it names the account and its folder
+// there, not the command that signs it in, which the console offers beside its Sign in. The console's
+// Not-ready line says it as "Default account not signed in on <alias>" (web/src/Workers.tsx accountItems, which
+// knows this form and missingSetup's).
+func missingSignIn(c AccountCheck, alias string) string {
+	return fmt.Sprintf("claude sign-in for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
+}
+
+// missingSetup is the missing item for account c, signed in on the worker alias with claude's first-run setup not
+// finished there: like missingSignIn, it leaves the command to the console's line for the account.
+func missingSetup(c AccountCheck, alias string) string {
+	return fmt.Sprintf("claude setup not finished for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
+}
+
+// MissingWithSignIn is Missing as the CLI prints it for the worker alias: each account's missing sign-in with the
+// command that signs it in there, since the CLI has no Sign in button, and each unfinished setup with the command
+// that finishes it.
+func (r Readiness) MissingWithSignIn(alias string) []string {
+	out := slices.Clone(r.Missing)
+	for _, c := range r.Accounts {
+		if c.SignIn != "" {
+			item := missingSignIn(c, alias)
+			if i := slices.Index(out, item); i >= 0 {
+				out[i] = strings.TrimSuffix(item, ")") + "; sign in there with: " + c.SignIn + ")"
+			}
+		}
+		if c.Setup != "" {
+			item := missingSetup(c, alias)
+			if i := slices.Index(out, item); i >= 0 {
+				out[i] = strings.TrimSuffix(item, ")") + "; finish it there with: " + c.Setup + ", then /exit)"
+			}
+		}
+	}
+	return out
+}
+
+// signedIn says whether claude auth status's JSON reports a claude.ai login on Anthropic's own service, and which.
+func signedIn(status string) (bool, Identity) {
+	var st struct {
+		LoggedIn    bool   `json:"loggedIn"`
+		AuthMethod  string `json:"authMethod"`
+		APIProvider string `json:"apiProvider"`
+		Identity
+	}
+	if json.Unmarshal([]byte(status), &st) != nil {
+		return false, Identity{}
+	}
+	return st.LoggedIn && st.AuthMethod == "claude.ai" && (st.APIProvider == "" || st.APIProvider == "firstParty"), st.Identity
+}
+
+// differentLogin is the warning that the account name is signed in on the worker alias as another login than here:
+// there and here name both logins, or, both "", neither (as a remote device sees it).
+func differentLogin(name, alias, there, here string) string {
+	if there == "" || here == "" {
+		return fmt.Sprintf("%s is signed in to another login on %s than on the Mac: its jobs there run, and count usage, as that login",
+			accountLabel(name), alias)
+	}
+	return fmt.Sprintf("%s is signed in as %s on %s but %s on the Mac: its jobs there run, and count usage, as %s",
+		accountLabel(name), there, alias, here, there)
+}
+
+func accountLabel(name string) string {
+	if name == "" {
+		return "the default account"
+	}
+	return "the " + name + " account"
+}
+
+func orUnknown(s string) string {
+	if s == "" {
+		return "unknown"
+	}
+	return s
+}
+
+// Aliases are the Host aliases in the ssh config file at path and the files it includes: those without patterns
+// (*, ?, !), sorted. A file that can't be read gives none.
+func Aliases(path string) []string {
+	seen := map[string]bool{}
+	readAliases(path, filepath.Dir(path), seen, 0)
+	out := make([]string, 0, len(seen))
+	for a := range seen {
+		out = append(out, a)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func readAliases(path, base string, seen map[string]bool, depth int) {
+	if depth > 8 {
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, rest, _ := strings.Cut(line, " ")
+		if k, v, ok := strings.Cut(key, "="); ok {
+			key, rest = k, v+" "+rest
+		}
+		rest = strings.TrimLeft(strings.TrimSpace(rest), "= ")
+		switch strings.ToLower(key) {
+		case "host":
+			for _, h := range strings.Fields(rest) {
+				if !strings.ContainsAny(h, "*?!") {
+					seen[h] = true
+				}
+			}
+		case "include":
+			for _, pat := range strings.Fields(rest) {
+				if strings.HasPrefix(pat, "~/") {
+					if home, err := os.UserHomeDir(); err == nil {
+						pat = filepath.Join(home, pat[2:])
+					}
+				} else if !filepath.IsAbs(pat) {
+					pat = filepath.Join(base, pat)
+				}
+				matches, _ := filepath.Glob(pat)
+				for _, m := range matches {
+					readAliases(m, base, seen, depth+1)
+				}
+			}
+		}
+	}
+}
+
+// WithoutLogins is the readiness as a remote device sees it: which accounts are signed in on the worker, and
+// that one is signed in to another login than here, but no login's email or organization, which the page shows only
+// on the Mac. The copy shares nothing with r, which the monitor keeps.
+func (r Readiness) WithoutLogins(alias string) Readiness {
+	out := r
+	out.Accounts = make([]AccountCheck, len(r.Accounts))
+	out.Warnings = slices.Clone(r.Warnings)
+	out.Tools = maps.Clone(r.Tools)
+	for i, c := range r.Accounts {
+		if c.Differs != "" {
+			// Only this account's different-login warning changes: any other warning stays as it is.
+			named := differentLogin(c.Name, alias, c.Login, c.Differs)
+			for j, w := range out.Warnings {
+				if w == named {
+					out.Warnings[j] = differentLogin(c.Name, alias, "", "")
+				}
+			}
+			c.Differs = "another login"
+		}
+		c.Login = ""
+		out.Accounts[i] = c
+	}
+	if len(r.Accounts) == 0 {
+		out.Accounts = nil
+	}
+	return out
+}
+
+// nodeNeeded is the missing item for the worker's node, found or not and the version it printed, or "" when it is at
+// least the plugin's engines.node: the jobs' skills run the plugin's scripts with it.
+func nodeNeeded(found bool, version string) string {
+	min := plugin.NodeMinimum()
+	need := "node >=" + min
+	switch {
+	case !found:
+		return need
+	case plugin.ParseVersion(version) == nil:
+		// There, but it printed no version: Node's arm64 build without libatomic.so.1, say.
+		return need + " (the node there doesn't run)"
+	case !plugin.AtLeast(version, min):
+		return need + " (this is " + version + ")"
+	}
+	return ""
+}
+
+// readTools notes which of needs' tools the worker has (hasTool) and warns, for each repo lacking one, that none of its
+// jobs run there.
+func (r *Readiness) readTools(alias string, needs []RepoTools, hasTool map[string]bool) {
+	tools := toolsOf(needs)
+	if len(tools) == 0 {
+		return
+	}
+	r.Tools = map[string]bool{}
+	for _, t := range tools {
+		r.Tools[t] = hasTool[t] && ValidToolName(t)
+	}
+	for _, n := range needs {
+		if lacks := r.Lacks(n.Tools); len(lacks) > 0 {
+			r.Warnings = append(r.Warnings, LacksWarning(n.Repo, alias, lacks))
+		}
+	}
+}
+
+// LacksWarning is the warning that the worker alias lacks commands repo's jobs need on a worker.
+func LacksWarning(repo, alias string, tools []string) string {
+	return fmt.Sprintf("%s needs %s on %s: none of its jobs run there until %s installed there (or taken off the repo's \"Commands its jobs need on a worker\" list)",
+		repo, strings.Join(tools, ", "), alias, map[bool]string{true: "it is", false: "they are"}[len(tools) == 1])
+}

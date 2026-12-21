@@ -1,0 +1,272 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs, box lacks tmux, and anything else is down.
+func fakeSSHBin(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "ssh")
+	script := `#!/bin/sh
+alias=""; G=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-F) shift 2 ;;
+    -G) G=1; shift ;;
+    -*) shift ;;
+    *) alias="$1"; break ;;
+  esac
+done
+if [ -n "$G" ]; then echo "hostname $alias.lan"; exit 0; fi
+case "$alias" in
+  mini) printf 'os Linux\narch x86_64\ncpus 8\nhas tmux\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
+  box) printf 'os Linux\narch x86_64\ncpus 4\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
+  *) echo "ssh: connect to host $alias port 22: Connection refused" >&2; exit 255 ;;
+esac
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func runWorkers(t *testing.T, dir string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = workersCommand(append(args, "-ssh", fakeSSHBin(t)), dir, &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// The CLI adds a worker (checking it, and suggesting sessions at once from its CPUs), lists, tests, changes and
+// removes it, as the Mac's console does.
+func TestWorkersCommand(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	code, out, errOut := runWorkers(t, dir, "add", "mini")
+	if code != 0 || !strings.Contains(out, "Ready") {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
+	if w, ok := cfg.Worker("mini"); !ok || w.SessionsAtOnce != 4 {
+		t.Errorf("mini: %+v %v (sessions at once suggested from 8 CPUs)", w, ok)
+	}
+	if code, out, _ := runWorkers(t, dir, "add", "box", "-sessions", "2"); code != 0 || !strings.Contains(out, "Not ready") || !strings.Contains(out, "tmux") {
+		t.Errorf("add box: %d %q", code, out)
+	}
+	if code, out, _ := runWorkers(t, dir, "list"); code != 0 || !strings.Contains(out, "mini") || !strings.Contains(out, "box") {
+		t.Errorf("list: %d %q", code, out)
+	}
+	if code, out, _ := runWorkers(t, dir, "test", "mini"); code != 0 || !strings.Contains(out, "Ready") {
+		t.Errorf("test: %d %q", code, out)
+	}
+	if code, _, errOut := runWorkers(t, dir, "set", "mini", "-sessions", "6"); code != 0 {
+		t.Errorf("set: %d %q", code, errOut)
+	}
+	if code, _, errOut := runWorkers(t, dir, "machine", "-sessions", "3"); code != 0 {
+		t.Errorf("machine: %d %q", code, errOut)
+	}
+	cfg, _ = config.Load(filepath.Join(dir, "config.json"))
+	if w, _ := cfg.Worker("mini"); w.SessionsAtOnce != 6 || cfg.MachineSessionsAtOnce() != 3 {
+		t.Errorf("after set: %+v, the Mac %d", w, cfg.MachineSessionsAtOnce())
+	}
+	if code, _, errOut := runWorkers(t, dir, "remove", "box"); code != 0 {
+		t.Errorf("remove: %d %q", code, errOut)
+	}
+	cfg, _ = config.Load(filepath.Join(dir, "config.json"))
+	if len(cfg.WorkerList()) != 1 {
+		t.Errorf("after remove: %+v", cfg.WorkerList())
+	}
+}
+
+// A worker that can't be reached shows Unreachable, and Test exits non-zero.
+func TestWorkersCommandUnreachable(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "down", "sessionsAtOnce": 1}]}`)
+	code, out, _ := runWorkers(t, dir, "test", "down")
+	if code == 0 || !strings.Contains(out, "Unreachable") || !strings.Contains(out, "Connection refused") {
+		t.Errorf("test: %d %q", code, out)
+	}
+}
+
+// Removing a worker that still has jobs is refused, naming them.
+func TestWorkersCommandRemoveWithJobs(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1}]}`)
+	store, err := state.Open(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(state.Job{ID: "1", Repo: "o/r", Name: "o-r-12", Status: state.Working, Worker: "mini"}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runWorkers(t, dir, "remove", "mini")
+	if code == 0 || !strings.Contains(errOut, "o-r-12") {
+		t.Errorf("remove: %d %q", code, errOut)
+	}
+	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
+	if len(cfg.WorkerList()) != 1 {
+		t.Error("removed anyway")
+	}
+}
+
+// Removing a worker that still has a blank terminal is refused, naming it.
+func TestWorkersCommandRemoveWithTerminals(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1}]}`)
+	store, err := state.Open(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutTerminal(state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermShell, Name: "shell-1", Worker: "mini"}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := runWorkers(t, dir, "remove", "mini")
+	if code == 0 || !strings.Contains(errOut, "terminal shell-1") {
+		t.Errorf("remove: %d %q", code, errOut)
+	}
+	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
+	if len(cfg.WorkerList()) != 1 {
+		t.Error("removed anyway")
+	}
+}
+
+// -implementers sets a worker's implementers at once on add and set, and the Mac's on machine, keeping what a
+// command leaves out; list shows each.
+func TestWorkersCommandImplementers(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	if code, out, errOut := runWorkers(t, dir, "add", "mini", "-sessions", "2", "-implementers", "3"); code != 0 || !strings.Contains(out, "3 implementers at once") {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	if code, _, errOut := runWorkers(t, dir, "set", "mini", "-sessions", "6"); code != 0 {
+		t.Errorf("set sessions: %d %q", code, errOut)
+	}
+	if code, _, errOut := runWorkers(t, dir, "machine", "-sessions", "4"); code != 0 {
+		t.Errorf("machine sessions: %d %q", code, errOut)
+	}
+	if code, _, errOut := runWorkers(t, dir, "machine", "-implementers", "7"); code != 0 {
+		t.Errorf("machine implementers: %d %q", code, errOut)
+	}
+	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
+	if w, _ := cfg.Worker("mini"); w.SessionsAtOnce != 6 || w.Implementers() != 3 || cfg.MachineSessionsAtOnce() != 4 || cfg.ImplementersOn("") != 7 {
+		t.Errorf("after: %+v, the Mac %d sessions, %d implementers", w, cfg.MachineSessionsAtOnce(), cfg.ImplementersOn(""))
+	}
+	if code, _, errOut := runWorkers(t, dir, "set", "mini", "-implementers", "1"); code != 0 {
+		t.Errorf("set implementers: %d %q", code, errOut)
+	}
+	code, out, _ := runWorkers(t, dir, "list")
+	if code != 0 || !strings.Contains(out, "IMPLEMENTERS AT ONCE") || !strings.Contains(out, "The Mac's implementers at once: 7") {
+		t.Errorf("list: %d %q", code, out)
+	}
+	if code, _, errOut := runWorkers(t, dir, "set", "mini", "-implementers", "11"); code == 0 || !strings.Contains(errOut, "1 to 10") {
+		t.Errorf("set 11: %d %q", code, errOut)
+	}
+	if code, _, _ := runWorkers(t, dir, "add", "box", "-sessions", "1", "-implementers", "-5"); code != 2 {
+		t.Errorf("add -5: %d", code)
+	}
+	if code, _, errOut := runWorkers(t, dir, "add", "box", "-sessions", "1", "-implementers", "11"); code == 0 || !strings.Contains(errOut, "1 to 10") {
+		t.Errorf("add 11: %d %q", code, errOut)
+	}
+	if cfg, _ := config.Load(filepath.Join(dir, "config.json")); len(cfg.WorkerList()) != 1 {
+		t.Errorf("a bad add added: %+v", cfg.WorkerList())
+	}
+	if code, _, _ := runWorkers(t, dir, "set", "mini"); code != 2 {
+		t.Errorf("set with no flag: %d", code)
+	}
+	cfg, _ = config.Load(filepath.Join(dir, "config.json"))
+	if w, _ := cfg.Worker("mini"); w.Implementers() != 1 || w.SessionsAtOnce != 6 {
+		t.Errorf("mini at the end: %+v", w)
+	}
+}
+
+// The CLI has no Sign in button, so its Not ready line keeps the command that signs a signed-out account in,
+// though the check's missing item, which the console shows, leaves it out.
+func TestReadinessLineKeepsTheSignInCommand(t *testing.T) {
+	r := workers.Readiness{
+		Status:  workers.NotReady,
+		Missing: []string{"gh sign-in", "claude sign-in for the default account (~/.claude on cf-sprite)"},
+		Accounts: []workers.AccountCheck{
+			{Name: "", Dir: "~/.claude", SignIn: "ssh -t cf-sprite '~/.local/bin/claude auth login'"},
+		},
+	}
+	want := "Not ready: missing gh sign-in, claude sign-in for the default account (~/.claude on cf-sprite; sign in there with: ssh -t cf-sprite '~/.local/bin/claude auth login')"
+	if got := readinessLine("cf-sprite", r); got != want {
+		t.Errorf("readinessLine = %q, want %q", got, want)
+	}
+}
+
+// The CLI reaches workers with code-factory's own ssh config file in its folder, owner-only, never writing
+// ~/.ssh/config.
+func TestWorkersCommandUsesItsOwnSSHConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	if code, out, errOut := runWorkers(t, dir, "add", "mini"); code != 0 || !strings.Contains(out, "Ready") {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	fi, err := os.Stat(filepath.Join(dir, workers.SSHConfigName))
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("code-factory's ssh config: %v %v", fi, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".ssh")); !os.IsNotExist(err) {
+		t.Errorf("~/.ssh was touched: %v", err)
+	}
+}
+
+// The CLI writes code-factory's ssh config as the app does at its start, so it reaches workers as the app does:
+// a file another run left, including another config, is replaced, and -ssh-config is included as the app's is.
+func TestWorkersCommandWritesTheSSHConfigTheAppWould(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	stale := filepath.Join(t.TempDir(), "other_config")
+	if _, err := workers.WriteSSHConfig(dir, stale); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := runWorkers(t, dir, "list"); code != 0 {
+		t.Fatalf("list: %d %q %q", code, out, errOut)
+	}
+	want, err := workers.WriteSSHConfig(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantB, _ := os.ReadFile(want)
+	got, _ := os.ReadFile(filepath.Join(dir, workers.SSHConfigName))
+	if string(got) != string(wantB) || strings.Contains(string(got), stale) {
+		t.Errorf("after the CLI, code-factory's ssh config is\n%s\nwant the app's own:\n%s", got, wantB)
+	}
+	if code, out, errOut := runWorkers(t, dir, "list", "-ssh-config", stale); code != 0 {
+		t.Fatalf("list -ssh-config: %d %q %q", code, out, errOut)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, workers.SSHConfigName)); !strings.Contains(string(got), `Include "`+stale+`"`) ||
+		strings.Contains(string(got), filepath.Join(home, ".ssh", "config")) {
+		t.Errorf("with -ssh-config, code-factory's ssh config is\n%s", got)
+	}
+}
+
+// Removing a cloud worker from the CLI is refused, pointing at Settings › Workers: removing it here would leave it at
+// Code Factory Cloud, billed. The config keeps it.
+func TestWorkersCommandWontRemoveACloudWorker(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "forge", "sessionsAtOnce": 1,
+		"cloud": {"id": "cw_1", "host": "sprites.dev", "user": "forge--default--cfc-alice"}}]}`)
+	code, out, errOut := runWorkers(t, dir, "remove", "forge")
+	if code == 0 || !strings.Contains(errOut, "cloud worker") || !strings.Contains(errOut, "Settings › Workers") {
+		t.Errorf("remove: %d %q %q", code, out, errOut)
+	}
+	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
+	if w, ok := cfg.Worker("forge"); !ok || w.Cloud == nil || w.Cloud.ID != "cw_1" {
+		t.Errorf("after the refusal: %+v %t", w, ok)
+	}
+}

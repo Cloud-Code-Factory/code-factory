@@ -1,0 +1,128 @@
+name: Test
+
+# The repo's full test suite (`make test`: Go, the page, the plugin, packaging, the site) on pull requests, and on pushes to
+# main that change what the caches are keyed on.
+# Not a required check (branch protection isn't on this plan): the merge skill waits for every check that ran
+# and stops on a red one, so this is what stands between a pull request and a merge no test run has seen.
+# The suites don't depend on each other, so they run as three parallel jobs, each its own check ("Test / Go",
+# "Test / Node", "Test / Packaging"), and a run takes about as long as the Go suite. No job needs another and there's
+# no matrix, so a failing job cancels nothing: every job runs to the end and reports. Each job installs only what its
+# suites need. The steps call the Makefile targets, so CI runs exactly what `make test` runs locally.
+# Go: tmux is installed because the end-to-end tests (internal/testharness) and the tmux and terminal packages' tests
+# run a real tmux. Without it they skip; CODE_FACTORY_REQUIRE_TMUX makes them fail instead (internal/testenv), so a
+# runner that lost tmux can't pass green with most of the suite skipped. The worker suite (internal/testworker)
+# starts a Linux worker in Docker, which this runner has; without Docker it skips, and CODE_FACTORY_REQUIRE_WORKER
+# makes it fail instead. The page isn't built here: web/dist/.gitkeep is all the binary embeds, as in a fresh checkout.
+# Node: the page, the plugin and the site, none of which runs Go. One after another: run at once (make -j) on this runner's
+# 4 CPUs they took longer, and the plugin's timed tests ran out of time.
+# Packaging: Go, for the Linux builds' test (packaging/workers_test.sh): both arches are built, so a darwin-only import
+# fails, and the amd64 build's launch and statusline run. The cask template's rendering runs here too. The app icon's
+# test and the release dry run need macOS (qlmanage, iconutil, lipo, codesign), so on this Ubuntu runner they report
+# skipped, as does the cask's brew style check (no brew); they run in `make test` on a Mac.
+# Minutes: the org's plan has a monthly allowance, and a job is billed by the minute, rounded up. A merged pull request was
+# tested on its own run, so a push to main doesn't run it all again, except when it changes go.sum, a lockfile or this file.
+# Those are what the Node and Packaging jobs' caches are keyed on, and only caches saved on main reach every pull request:
+# without that run, every pull request after a change to one would build from cold. The Go job's cache is Go cache's
+# (go-cache.yml), saved on every push to main.
+# Trust: pull_request (never pull_request_target), so a fork's pull request runs with no secrets and a read-only token.
+# It reads no secret. The caches it saves on a pull request reach only that pull request; the shared ones come from main.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+      - "**/package-lock.json"
+      - .github/workflows/test.yml
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. On main a running run isn't cut off; a newer push queues behind it
+# (GitHub keeps one queued run per group, so the newest push is the one tested).
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CODE_FACTORY_REQUIRE_TMUX: "1"
+      CODE_FACTORY_REQUIRE_WORKER: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner's image has tmux; it's installed only if an image ever doesn't (apt-get update alone takes seconds).
+      - name: Install tmux
+        run: command -v tmux >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends tmux; }; tmux -V
+
+      # The Go version comes from go.mod. The module and build caches are Go cache's (go-cache.yml), saved on each push to
+      # main, and this restores the newest, so a pull request compiles only what it changed. setup-go's own cache is keyed
+      # on go.sum alone and saved only when that changes, so the build cache it restored went stale as main moved on.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
+
+      - name: Go
+        run: make test-go
+
+  node:
+    name: Node
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # The Node version comes from the plugin's engines.node; npm's cache is keyed on the three lockfiles.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: plugin/package.json
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            plugin/package-lock.json
+            site/package-lock.json
+
+      # Each suite reports even when an earlier one failed.
+      - name: Page
+        run: make test-web
+      - name: Plugin
+        if: ${{ !cancelled() }}
+        run: make test-plugin
+      - name: Site
+        if: ${{ !cancelled() }}
+        run: make test-site
+
+  packaging:
+    name: Packaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # The Go version comes from go.mod. A cache of its own for the Linux cross builds: cache-dependency-path names
+      # workers_test.sh as well as go.sum, so the key differs from the Go job's, and neither saves its builds over the
+      # other's.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            packaging/workers_test.sh
+
+      - name: Packaging
+        run: make test-packaging

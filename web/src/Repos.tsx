@@ -1,0 +1,329 @@
+import { useContext, useRef, useState } from "react";
+import { AccountSelectInput } from "./Accounts";
+import { Actions, CheckField, Field } from "./Field";
+import { GearIcon } from "./GearIcon";
+import { Modal } from "./Modal";
+import { FolderField, NamesFolders } from "./FolderField";
+import { type Account, type Labels, type RepoAdd, type RepoEdit, type RepoState } from "./api";
+import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
+
+const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
+const EMPTY_ADD: RepoAdd = { folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
+
+// AddRepo is the Add repo button and the modal it opens: the repo's folder (its owner/name comes from the folder's GitHub remote),
+// sessions at once, issues per group, account and only assigned to me. A new repo starts with Auto off and Merge set to Ask.
+// onAdd resolves when the repo was added, or throws the server's reason, which the modal shows. A remote device isn't
+// offered it (ADR 0009): a line says to add the repo on the Mac instead.
+export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add: RepoAdd) => Promise<void> }) {
+  const names = useContext(NamesFolders);
+  const [open, setOpen] = useState(false);
+  const [add, setAdd] = useState<RepoAdd>(EMPTY_ADD);
+  const [problem, setProblem] = useState<string | null>(null);
+  const close = () => {
+    setOpen(false);
+    setAdd(EMPTY_ADD);
+    setProblem(null);
+  };
+  const [adding, onSubmit] = usePendingSubmit(async () => {
+    await onAdd(add);
+    close();
+  }, setProblem);
+  if (!names) return <p>Add a repo on the Mac, the computer that runs Code Factory.</p>;
+  return (
+    <>
+      <p>
+        <button type="button" onClick={() => setOpen(true)}>
+          Add repo
+        </button>
+      </p>
+      <Modal open={open} onClose={close} title="Add repo">
+        <form onSubmit={onSubmit}>
+          <RepoFields accounts={accounts} value={add} onChange={setAdd} onProblem={setProblem} />
+          {problem && <p role="alert">{problem}</p>}
+          <Actions>
+            <PendingButton type="submit" pending={adding} busyLabel="Adding…">
+              Add
+            </PendingButton>
+            <button type="button" onClick={close}>
+              Cancel
+            </button>
+          </Actions>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+// RepoFields are a new repo's fields, as Add repo and the setup wizard ask for them: its folder, sessions at once,
+// issues per group, account (only when there is more than the default one) and only assigned to me. A folder
+// picker's failure goes to onProblem.
+export function RepoFields({
+  accounts,
+  value,
+  onChange,
+  onProblem,
+}: {
+  accounts: Account[];
+  value: RepoAdd;
+  onChange: (add: RepoAdd) => void;
+  onProblem: (problem: string | null) => void;
+}) {
+  // The picker answers later: its folder goes into the fields as they are then, not as they were when it opened.
+  const latest = useRef(value);
+  latest.current = value;
+  return (
+    <div className="fields">
+      <FolderField label="Folder" kind="repo" value={value.folder} onChange={(folder) => onChange({ ...latest.current, folder })} onProblem={onProblem} />
+      <SessionsAtOnce value={value.sessionsAtOnce} onChange={(n) => onChange({ ...value, sessionsAtOnce: n })} />
+      <IssuesPerGroup value={value.issuesPerGroup} onChange={(n) => onChange({ ...value, issuesPerGroup: n })} />
+      {accounts.length > 1 && (
+        <Field label="Account">
+          {(id) => <AccountSelectInput id={id} accounts={accounts} value={value.account} onChange={(a) => onChange({ ...value, account: a })} />}
+        </Field>
+      )}
+      <CheckField>
+        <input type="checkbox" checked={value.onlyAssignedToMe} onChange={(e) => onChange({ ...value, onlyAssignedToMe: e.target.checked })} />
+        Only assigned to me
+      </CheckField>
+    </div>
+  );
+}
+
+// RepoSettings is a repo's Settings button and the modal it opens on the repo's config: folder, sessions at once,
+// issues per group, account, only assigned to me, label names, skip labels and Merge (Auto has its own switch). onSave resolves once saved, or throws the reason.
+// label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
+// the button is the gear icon (named "Settings for <repo>" unless label says otherwise), as in a repo's panel header.
+// With onRemove, the modal also has Remove repo, after a confirmation.
+export function RepoSettings({
+  repo,
+  accounts,
+  onSave,
+  onRemove,
+  label,
+  gear = false,
+}: {
+  repo: RepoState;
+  accounts: Account[];
+  onSave: (repo: string, edit: RepoEdit) => Promise<void>;
+  onRemove?: (repo: string) => Promise<void>;
+  label?: string;
+  gear?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {gear ? (
+        <button type="button" className="icon-button" aria-label={label ?? `Settings for ${repo.name}`} title="Settings" onClick={() => setOpen(true)}>
+          <GearIcon />
+        </button>
+      ) : (
+        <button type="button" aria-label={label} onClick={() => setOpen(true)}>
+          Settings
+        </button>
+      )}
+      <Modal open={open} onClose={() => setOpen(false)} title={`Settings for ${repo.name}`}>
+        <SettingsForm repo={repo} accounts={accounts} onSave={onSave} onDone={() => setOpen(false)} />
+        {onRemove && (
+          <div className="danger-zone">
+            <RemoveRepo name={repo.name} onRemove={onRemove} onDone={() => setOpen(false)} />
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+// SettingsForm starts from the repo's saved config each time the modal opens; onDone closes it, saved or not.
+function SettingsForm({
+  repo,
+  accounts,
+  onSave,
+  onDone,
+}: {
+  repo: RepoState;
+  accounts: Account[];
+  onSave: (repo: string, edit: RepoEdit) => Promise<void>;
+  onDone: () => void;
+}) {
+  const [edit, setEdit] = useState<Required<Omit<RepoEdit, "skipLabels" | "workerTools">> & { skipLabels: string; workerTools: string }>(() => ({
+    folder: repo.folder,
+    sessionsAtOnce: repo.sessionsAtOnce,
+    issuesPerGroup: repo.issuesPerGroup,
+    account: repo.account,
+    onlyAssignedToMe: repo.onlyAssignedToMe,
+    labels: repo.labels,
+    skipLabels: repo.skipLabels.join(", "),
+    merge: repo.merge,
+    mayRunOnWorkers: repo.mayRunOnWorkers,
+    workerTools: repo.workerTools.join(" "),
+  }));
+  // May run on workers is offered once there are workers, or while it is on.
+  const workers = repo.machines.some((m) => m.worker !== "") || repo.mayRunOnWorkers;
+  const [problem, setProblem] = useState<string | null>(null);
+  const names = useContext(NamesFolders);
+  const [saving, onSubmit] = usePendingSubmit(async () => {
+    const skipLabels = edit.skipLabels
+      .split(",")
+      .map((l) => l.trim())
+      .filter((l) => l !== "");
+    const { workerTools: toolsText, folder, ...rest } = edit;
+    // Commands its jobs need on a worker, shown only with workers, is sent only then: hidden, it stays as saved.
+    const workerTools = workers ? { workerTools: toolsText.split(/[\s,]+/).filter((t) => t !== "") } : {};
+    // A remote device never sends the folder (ADR 0009): the server refuses an edit that carries one.
+    await onSave(repo.name, { ...(names ? { folder } : {}), ...rest, skipLabels, ...workerTools });
+    onDone();
+  }, setProblem);
+  const label = (key: keyof Labels, name: string) => (
+    <Field label={name}>
+      {(id) => (
+        <input
+          id={id}
+          type="text"
+          placeholder={DEFAULT_LABELS[key]}
+          value={edit.labels[key]}
+          onChange={(e) => setEdit({ ...edit, labels: { ...edit.labels, [key]: e.target.value } })}
+        />
+      )}
+    </Field>
+  );
+  return (
+    <form onSubmit={onSubmit}>
+      <div className="fields">
+        <FolderField label="Folder" kind="repo" value={edit.folder} onChange={(folder) => setEdit((e) => ({ ...e, folder }))} onProblem={setProblem} />
+        <SessionsAtOnce value={edit.sessionsAtOnce} onChange={(n) => setEdit({ ...edit, sessionsAtOnce: n })} />
+        <IssuesPerGroup value={edit.issuesPerGroup} onChange={(n) => setEdit({ ...edit, issuesPerGroup: n })} />
+        {accounts.length > 1 && (
+          <Field label="Account">
+            {(id) => <AccountSelectInput id={id} accounts={accounts} value={edit.account} onChange={(a) => setEdit({ ...edit, account: a })} />}
+          </Field>
+        )}
+        <CheckField>
+          <input type="checkbox" checked={edit.onlyAssignedToMe} onChange={(e) => setEdit({ ...edit, onlyAssignedToMe: e.target.checked })} />
+          Only assigned to me
+        </CheckField>
+        {workers && (
+          <CheckField>
+            <input type="checkbox" checked={edit.mayRunOnWorkers} onChange={(e) => setEdit({ ...edit, mayRunOnWorkers: e.target.checked })} />
+            May run on workers
+          </CheckField>
+        )}
+        {workers && edit.mayRunOnWorkers && repo.appMissing && (
+          <p role="note" className="muted">
+            The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers: they run on your own workers and the Mac.
+            {repo.appMissing.installUrl && (
+              <>
+                {" "}
+                <a href={repo.appMissing.installUrl} target="_blank" rel="noopener noreferrer">
+                  Install the Code Factory GitHub App on it
+                </a>
+              </>
+            )}
+          </p>
+        )}
+        {workers && (
+          <Field label="Commands its jobs need on a worker" hint="Commands its jobs run beyond tmux, git, gh, node and claude, such as go and make. Code Factory sends its jobs only to workers that have all of them, and installs nothing: install them on each worker yourself. Leave it empty when its jobs need nothing else.">
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="go make"
+                value={edit.workerTools}
+                onChange={(e) => setEdit({ ...edit, workerTools: e.target.value })}
+              />
+            )}
+          </Field>
+        )}
+        {label("ready", "Ready label")}
+        {label("inProgress", "In-progress label")}
+        {label("triage", "Triage label")}
+        <Field label="Skip labels">
+          {(id) => (
+            <input id={id} type="text" placeholder="waiting, blocked" value={edit.skipLabels} onChange={(e) => setEdit({ ...edit, skipLabels: e.target.value })} />
+          )}
+        </Field>
+        <Field label="Merge">
+          {(id) => (
+            <select id={id} value={edit.merge} onChange={(e) => setEdit({ ...edit, merge: e.target.value as "ask" | "auto" })}>
+              <option value="ask">Ask: wait for my Merge click</option>
+              <option value="auto">Auto: merge once the gate passes</option>
+            </select>
+          )}
+        </Field>
+      </div>
+      {problem && <p role="alert">{problem}</p>}
+      <Actions>
+        <PendingButton type="submit" pending={saving} busyLabel="Saving…">
+          Save
+        </PendingButton>
+        <button type="button" onClick={onDone}>
+          Cancel
+        </button>
+      </Actions>
+    </form>
+  );
+}
+
+
+// RemoveRepo takes the repo out of the config, after a confirmation. Its running jobs carry on; its skips are kept
+// for when it is added back, with Auto off. onRemove throws the server's reason, which shows in place; onDone closes
+// the modal once it is removed.
+function RemoveRepo({ name, onRemove, onDone }: { name: string; onRemove: (repo: string) => Promise<void>; onDone: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = `remove-${name.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+  if (!asking) {
+    return (
+      <p>
+        <button type="button" className="danger" onClick={() => setAsking(true)}>
+          Remove repo
+        </button>
+      </p>
+    );
+  }
+  const remove = async () => {
+    setProblem(null);
+    try {
+      await onRemove(name);
+      setAsking(false);
+      onDone();
+    } catch (err: unknown) {
+      setProblem(errorMessage(err));
+    }
+  };
+  return (
+    <p role="alertdialog" aria-labelledby={id}>
+      <span id={id}>Remove {name}?</span> Its running jobs carry on, and its skips are kept if you add it back.{" "}
+      <PendingButton className="danger" aria-label={`Remove ${name}`} busyLabel="Removing…" onClick={remove}>
+        Remove
+      </PendingButton>{" "}
+      <button
+        type="button"
+        onClick={() => {
+          setAsking(false);
+          setProblem(null);
+        }}
+      >
+        Cancel
+      </button>
+      {problem && <span role="alert"> {problem}</span>}
+    </p>
+  );
+}
+
+function SessionsAtOnce({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <Field label="Sessions at once">
+      {(id) => <input id={id} type="number" min={1} required value={value} onChange={(e) => onChange(Number(e.target.value))} />}
+    </Field>
+  );
+}
+
+// IssuesPerGroup is a repo's issues per group: an issue group starts from that many of its oldest available
+// issues and holds at most twice that with their blockers.
+function IssuesPerGroup({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <Field label="Issues per group" hint="How many of the oldest ready issues an issue job starts from: at most twice that with their blockers.">
+      {(id) => <input id={id} type="number" min={1} max={10} required value={value} onChange={(e) => onChange(Number(e.target.value))} />}
+    </Field>
+  );
+}

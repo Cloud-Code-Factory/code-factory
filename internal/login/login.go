@@ -1,0 +1,390 @@
+// Package login signs an account in from the console: it runs `claude auth login` for the account's config folder,
+// with no window and no terminal, and keeps what the page shows of it: the sign-in link claude prints, and how it
+// ended. A code claude.ai shows (a sign-in finished on another device) goes to the process's stdin. One login runs
+// per config folder at a time; a second Sign in for the folder rejoins it. A login may also run on a worker,
+// over its ssh connection, for the account's folder there: logins are kept apart by worker and folder.
+package login
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+)
+
+// Phase is where a login stands.
+type Phase string
+
+const (
+	Starting Phase = "starting" // claude runs; no sign-in link yet
+	Waiting  Phase = "waiting"  // the link is known: the sign-in is finished in a browser, or with a code
+	Checking Phase = "checking" // claude exited signed in; OnSignedIn checks the account
+	Done     Phase = "done"     // claude exited signed in, and the account was checked
+	Failed   Phase = "failed"   // it exited otherwise, was canceled, or ran out of time; Error says which
+)
+
+// Default timeouts: the whole login, and the wait for its sign-in link.
+const (
+	DefaultTimeout     = 10 * time.Minute
+	DefaultLinkTimeout = time.Minute
+)
+
+// Target is the config folder a login signs in: on this machine (Worker ""), or on the worker Worker, where
+// ConfigDir is the folder as the worker has it: "" the default account, ~/… under the worker's home, or a full path.
+type Target struct {
+	Worker    string
+	ConfigDir string
+}
+
+// Running is whether the login's claude still runs.
+func (s State) Running() bool { return s.Phase == Starting || s.Phase == Waiting }
+
+// ended is whether the login is over for good: done or failed. A checking login's claude has exited, but it isn't.
+func (s State) ended() bool { return s.Phase == Done || s.Phase == Failed }
+
+// ErrNotWaiting is a code sent with no login waiting for one in that folder.
+var ErrNotWaiting = errors.New("no sign-in is waiting for a code in that config folder: start Sign in again")
+
+// ErrClosed is a Start after Close (code-factory shutting down).
+var ErrClosed = errors.New("Code Factory is shutting down")
+
+// ErrNoWorkers is a Start on a worker by a Manager that has no Remote.
+var ErrNoWorkers = errors.New("this server signs nothing in on workers")
+
+// Manager runs the logins, one per config folder.
+type Manager struct {
+	Claude func() string // the claude binary (the config's ClaudeBin)
+	Env    []string      // the environment to clean (sessions.CleanEnv) and run claude in
+	Dir    string        // the folder claude runs in
+	// Timeout is how long a login may run in all, LinkTimeout how long claude has to print its link; 0: the defaults.
+	Timeout, LinkTimeout time.Duration
+	// OnSignedIn runs once a login for the folder ends signed in, before its state says done: the account's check.
+	OnSignedIn func(configDir string)
+	// Remote is the command that runs `claude auth login` for configDir on the worker: over the worker's ssh
+	// connection (workers.SSH.Cmd), the folder made there when missing, its stdin and output claude's. nil: no login
+	// runs on a worker.
+	Remote func(ctx context.Context, worker, configDir string) *exec.Cmd
+	// OnWorkerSignedIn is OnSignedIn for a login on a worker: the worker's readiness check.
+	OnWorkerSignedIn func(worker, configDir string)
+
+	mu     sync.Mutex
+	logins map[Target]*run
+	closed bool
+}
+
+type run struct {
+	st     State
+	stdin  io.WriteCloser
+	out    []byte
+	why    string // set before the kill: canceled, no link, shutting down
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// Start starts a login for configDir (created, 0700, when missing), or returns the one running there already.
+func (m *Manager) Start(configDir string) (State, error) {
+	return m.StartAt(Target{ConfigDir: configDir})
+}
+
+// StartAt is Start for a login on this machine or on a worker (t.Worker), through Remote.
+func (m *Manager) StartAt(t Target) (State, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return State{}, ErrClosed
+	}
+	if r, ok := m.logins[t]; ok && !r.st.ended() {
+		return r.st, nil
+	}
+	if t.Worker != "" && m.Remote == nil {
+		return State{}, ErrNoWorkers
+	}
+	if t.Worker == "" && t.ConfigDir != "" {
+		if err := os.MkdirAll(t.ConfigDir, 0o700); err != nil {
+			return State{}, fmt.Errorf("creating the config folder: %w", err)
+		}
+	}
+	timeout := m.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	var cmd *exec.Cmd
+	if t.Worker == "" {
+		cmd = exec.CommandContext(ctx, m.Claude(), "auth", "login")
+		cmd.Env, cmd.Dir = sessions.CleanEnv(m.Env, t.ConfigDir), m.Dir
+	} else {
+		cmd = m.Remote(ctx, t.Worker, t.ConfigDir) // ssh, killed with its group as claude is
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
+	cmd.WaitDelay = 2 * time.Second
+	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting}, cancel: cancel, done: make(chan struct{})}
+	w := &output{m: m, r: r}
+	cmd.Stdout, cmd.Stderr = w, w
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		return State{}, err
+	}
+	r.stdin = stdin
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return State{}, fmt.Errorf("starting claude auth login: %w", err)
+	}
+	if m.logins == nil {
+		m.logins = map[Target]*run{}
+	}
+	m.logins[t] = r
+	link := m.LinkTimeout
+	if link <= 0 {
+		link = DefaultLinkTimeout
+	}
+	noLink := time.AfterFunc(link, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if r.st.Phase == Starting {
+			r.why = fmt.Sprintf("claude gave no sign-in link within %s", link)
+			r.cancel()
+		}
+	})
+	go m.wait(cmd, ctx, r, noLink)
+	return r.st, nil
+}
+
+func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.Timer) {
+	err := cmd.Wait()
+	noLink.Stop()
+	m.mu.Lock()
+	why := r.why
+	if why == "" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		why = "the sign-in timed out"
+	}
+	r.cancel()
+	_ = r.stdin.Close()
+	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 255 {
+		why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
+	}
+	why = failure(err, cmd.ProcessState, why)
+	if why != "" {
+		if last := lastLines(r.out); last != "" {
+			why += ": " + last
+		}
+		r.st.Phase, r.st.Error = Failed, why
+		m.mu.Unlock()
+		close(r.done)
+		return
+	}
+	// claude has exited signed in: no code or Cancel reaches it from here; the account's check runs after.
+	r.st.Phase = Checking
+	m.mu.Unlock()
+	if r.st.Worker == "" && m.OnSignedIn != nil {
+		m.OnSignedIn(r.st.ConfigDir)
+	}
+	if r.st.Worker != "" && m.OnWorkerSignedIn != nil {
+		m.OnWorkerSignedIn(r.st.Worker, r.st.ConfigDir)
+	}
+	m.mu.Lock()
+	r.st.Phase = Done
+	m.mu.Unlock()
+	close(r.done)
+}
+
+// failure is why a login whose claude exited with Wait's err and state failed, or "" when it signed in: claude
+// exited 0. That stands even when the timeout or a Cancel fired as it exited, and Wait answers with that. why is the
+// reason set for a kill (canceled, no link, timed out), if there was one.
+func failure(err error, state *os.ProcessState, why string) string {
+	if state != nil && state.Exited() && state.Success() {
+		return ""
+	}
+	if why != "" {
+		return why
+	}
+	if err == nil {
+		return "claude auth login failed"
+	}
+	return "claude auth login failed (" + err.Error() + ")"
+}
+
+// killGroup kills the login's process group (claude and whatever it started). A group already gone is
+// os.ErrProcessDone, so Wait keeps the exit claude had.
+func killGroup(pid int) error {
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	return nil
+}
+
+// State is the login for configDir, if there has been one since code-factory started.
+func (m *Manager) State(configDir string) (State, bool) {
+	return m.StateAt(Target{ConfigDir: configDir})
+}
+
+// StateAt is State for a login on this machine or on a worker.
+func (m *Manager) StateAt(t Target) (State, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.logins[t]
+	if !ok {
+		return State{Worker: t.Worker, ConfigDir: t.ConfigDir}, false
+	}
+	return r.st, true
+}
+
+// Code types code and Enter into the login waiting in configDir.
+func (m *Manager) Code(configDir, code string) error {
+	return m.CodeAt(Target{ConfigDir: configDir}, code)
+}
+
+// CodeAt is Code for a login on this machine or on a worker.
+func (m *Manager) CodeAt(t Target, code string) error {
+	code = strings.TrimSpace(code)
+	if code == "" || len(code) > 2000 || strings.ContainsFunc(code, unicode.IsControl) {
+		return errors.New("that isn't a sign-in code")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.logins[t]
+	if !ok || !r.st.Running() {
+		return ErrNotWaiting
+	}
+	_, err := io.WriteString(r.stdin, code+"\n")
+	return err
+}
+
+// Cancel kills the login running in configDir and returns how it ended, once its process is gone. A login whose claude
+// exited signed in stays signed in (Cancel answers it as it stands); one that has ended is forgotten.
+func (m *Manager) Cancel(configDir string) State { return m.CancelAt(Target{ConfigDir: configDir}) }
+
+// CancelAt is Cancel for a login on this machine or on a worker: on a worker, ssh is killed, and the script on the
+// worker kills claude once its input closes (workers.LoginScript).
+func (m *Manager) CancelAt(t Target) State {
+	m.mu.Lock()
+	r, ok := m.logins[t]
+	if !ok {
+		m.mu.Unlock()
+		return State{Worker: t.Worker, ConfigDir: t.ConfigDir}
+	}
+	if r.st.Phase == Checking { // claude exited signed in: there is nothing left to cancel
+		m.mu.Unlock()
+		return r.st
+	}
+	if !r.st.Running() {
+		delete(m.logins, t)
+		m.mu.Unlock()
+		return r.st
+	}
+	r.why = "the sign-in was canceled"
+	r.cancel()
+	m.mu.Unlock()
+	waitDone(r)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return r.st
+}
+
+// Close kills every login and waits for them to end; nothing starts after it.
+func (m *Manager) Close() {
+	m.mu.Lock()
+	m.closed = true
+	var runs []*run
+	for _, r := range m.logins {
+		if r.st.Running() {
+			r.why = "Code Factory shut down"
+			r.cancel()
+			runs = append(runs, r)
+		}
+	}
+	m.mu.Unlock()
+	for _, r := range runs {
+		waitDone(r)
+	}
+}
+
+func waitDone(r *run) {
+	select {
+	case <-r.done:
+	case <-time.After(10 * time.Second):
+	}
+}
+
+// output takes claude's output: kept for an error, and read for the sign-in link.
+type output struct {
+	m *Manager
+	r *run
+}
+
+const keepOutput = 16 << 10
+
+func (o *output) Write(p []byte) (int, error) {
+	o.m.mu.Lock()
+	defer o.m.mu.Unlock()
+	o.r.out = append(o.r.out, p...)
+	if len(o.r.out) > keepOutput {
+		o.r.out = o.r.out[len(o.r.out)-keepOutput:]
+	}
+	if o.r.st.URL == "" {
+		if u := Link(string(o.r.out)); u != "" {
+			o.r.st.URL = u
+			if o.r.st.Phase == Starting {
+				o.r.st.Phase = Waiting
+			}
+		}
+	}
+	return len(p), nil
+}
+
+var (
+	osc8     = regexp.MustCompile(`\x1b\]8;[^;\x07\x1b]*;(https://[^\x07\x1b\s]+)(?:\x07|\x1b\\)`)
+	escapes  = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-Z\\-_]`)
+	bareLink = regexp.MustCompile(`https://[^\s\x1b]+\s`)
+)
+
+// Link is the sign-in link in claude's output so far: the target of its OSC 8 hyperlink, or else an https link
+// standing on its own once the terminal escapes are stripped. "" when there is none yet.
+func Link(out string) string {
+	if m := osc8.FindStringSubmatch(out); m != nil {
+		return m[1]
+	}
+	if m := bareLink.FindString(Strip(out)); m != "" {
+		return strings.TrimSpace(m)
+	}
+	return ""
+}
+
+// Strip is out without its terminal escapes.
+func Strip(out string) string {
+	return escapes.ReplaceAllString(out, "")
+}
+
+// lastLines is the last few lines of claude's output, its escapes stripped, for an error.
+func lastLines(out []byte) string {
+	var lines []string
+	for _, l := range strings.Split(Strip(string(out)), "\n") {
+		l = strings.TrimFunc(l, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > 5 {
+		lines = lines[len(lines)-5:]
+	}
+	s := strings.Join(lines, " · ")
+	if len(s) > 1000 {
+		s = "…" + s[len(s)-1000:]
+	}
+	return s
+}

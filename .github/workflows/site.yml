@@ -1,0 +1,64 @@
+name: Deploy site
+
+# The public site (ADR 0004): deploys on pushes to main that change site/ or this workflow, or on demand
+# (Actions > Deploy site > Run workflow). `make site`
+# type-checks and builds it, and `wrangler deploy` ships site/dist to Cloudflare Workers static assets with site/wrangler.jsonc, on
+# codefactory.cloud (www.codefactory.cloud 301-redirects there). Pull requests don't deploy: the Test workflow's Node job's
+# `make test-site` builds and tests the site on each one.
+#
+# Repo secrets (the maintainer sets them):
+#   CLOUDFLARE_API_TOKEN   a token with Workers Scripts: Edit on the account, and Workers Routes: Edit and DNS: Edit
+#                          on the codefactory.cloud zone
+#   CLOUDFLARE_ACCOUNT_ID  the Cloudflare account's ID
+# Repo variable (public, so a variable and not a secret):
+#   CF_WEB_ANALYTICS_TOKEN the Web Analytics token for codefactory.cloud, from the Cloudflare dashboard; the build
+#                          puts it in the beacon, and the deploy stops without it so the site never ships without analytics
+# Trust: the Cloudflare secrets are reached only from a push to main or a run by hand, both of which need write
+# access; a fork's pull request never starts it. Never pull_request, pull_request_target or workflow_run.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Deploys go one at a time, in push order; a newer push queues behind a running deploy.
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: plugin/package.json
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - name: Build
+        env:
+          CF_WEB_ANALYTICS_TOKEN: ${{ vars.CF_WEB_ANALYTICS_TOKEN }}
+        run: |
+          if [ -z "$CF_WEB_ANALYTICS_TOKEN" ]; then
+            echo "::error::Set the repo variable CF_WEB_ANALYTICS_TOKEN (the Cloudflare Web Analytics token) before deploying."
+            exit 1
+          fi
+          make site
+
+      - name: Deploy
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx --yes wrangler@4.176.0 deploy

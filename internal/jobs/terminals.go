@@ -1,0 +1,559 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// UnknownRepo is a repo name the config doesn't have.
+type UnknownRepo struct{ Name string }
+
+func (e UnknownRepo) Error() string { return "no repo " + e.Name + " in the config" }
+
+// BadKind is a blank terminal kind that is neither shell nor claude.
+type BadKind struct{ Kind string }
+
+func (e BadKind) Error() string {
+	return fmt.Sprintf("a blank terminal is %q or %q, not %q", state.TermShell, state.TermClaude, e.Kind)
+}
+
+// BadTriage is a triage terminal asked for wrongly: a negative issue number, or a shell (a triage terminal is claude).
+type BadTriage struct {
+	Issue int
+	Kind  string
+}
+
+func (e BadTriage) Error() string {
+	if e.Issue < 0 {
+		return fmt.Sprintf("no issue #%d: a triage terminal's issue is a positive number", e.Issue)
+	}
+	return fmt.Sprintf("a %s terminal can't be a triage terminal: triage runs in a %s terminal", e.Kind, state.TermClaude)
+}
+
+// NoTerminal is a blank terminal id the state file doesn't have.
+type NoTerminal struct{ ID string }
+
+func (e NoTerminal) Error() string { return "no blank terminal " + e.ID }
+
+// OpenTerminal opens a blank terminal on the Mac (worker "") or on the worker with that alias, through its
+// machine (internal/machine): Begin's gate, then the shell in the repo's checkout (no worktree, no branch), or claude
+// without the job hooks, with no prompt and Remote Control on under its window name (a triage terminal's aside,
+// below), in a worktree of its own: term-<id4> on the branch code-factory/term-<id4>, from the machine's base
+// (terminalDir), then Open, through code-factory's launcher. A gate that refuses (on this Mac, a repo folder that is
+// missing; on a worker, its readiness check) or a worktree that can't be made is Refused, with nothing opened; when
+// it ends, endTerminal removes the worktree. Both run on the repo's account's environment, without the forbidden
+// variables. No slot is held, here or on a worker. A repo whose May run on workers is off
+// opens none on a worker (Refused). On a cloud worker it reaches GitHub through a grant of its own, as a job does:
+// placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
+//
+// With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>. An issue has at most
+// one open, on any machine: while one runs, it is returned and nothing new opens.
+func (m *Manager) OpenTerminal(ctx context.Context, repoName, kind string, issue int, worker string) (state.Terminal, error) {
+	repo, ok := m.Cfg.Repo(repoName)
+	if !ok {
+		return state.Terminal{}, UnknownRepo{repoName}
+	}
+	if kind != state.TermShell && kind != state.TermClaude {
+		return state.Terminal{}, BadKind{kind}
+	}
+	if issue < 0 || (issue > 0 && kind != state.TermClaude) {
+		return state.Terminal{}, BadTriage{Issue: issue, Kind: kind}
+	}
+	if worker != "" {
+		if _, ok := m.Cfg.Worker(worker); !ok {
+			return state.Terminal{}, Refused{fmt.Sprintf("no worker named %q in the config", worker)}
+		}
+		if m.Workers == nil {
+			return state.Terminal{}, Refused{errNoWorkers.Error()}
+		}
+		if !repo.MayRunOnWorkers {
+			return state.Terminal{}, Refused{fmt.Sprintf("%s may not run on workers (May run on workers, in its settings, is off): no terminal opened on %s", repo.Name, worker)}
+		}
+	}
+	if issue > 0 {
+		// One at a time for the issue, so two Start triage clicks at once can't both find none open; other issues' open
+		// alongside.
+		defer m.triageLock(repo.Name, issue)()
+		if t, ok := m.TriageTerminal(ctx, repo.Name, issue); ok {
+			return t, nil
+		}
+	}
+	acct, ok := m.Cfg.Account(repo.Account)
+	if !ok {
+		return state.Terminal{}, Refused{fmt.Sprintf("no account named %q in the config", repo.Account)}
+	}
+	id := newID()
+	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Name: tmux.WindowName(fmt.Sprintf("%s-%s-%s", shortName(repo.Name), kind, id[:4])),
+		Created: time.Now().UTC(), Issue: issue, Worker: worker}
+	begun, dir, err := m.terminalDir(ctx, repo, acct, &t)
+	if err != nil {
+		return state.Terminal{}, err
+	}
+	defer begun.Done()
+	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
+	m.markOpening(t.Name, true)
+	defer m.markOpening(t.Name, false)
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Issue: t.Issue})
+	if err != nil {
+		m.discardTerminal(ctx, t)
+		if errors.Is(err, machine.ErrUnreachable) {
+			return state.Terminal{}, terminalUnreachable(t.Worker, err)
+		}
+		return state.Terminal{}, err
+	}
+	return m.keepTerminal(ctx, t, opened.Window)
+}
+
+// keepTerminal puts t, opened in window w, on the state file's list; when it can't, its window and worktree go.
+func (m *Manager) keepTerminal(ctx context.Context, t state.Terminal, w tmux.Window) (state.Terminal, error) {
+	t.Window, t.Pane = w.ID, w.Pane
+	if err := m.Store.PutTerminal(t); err != nil {
+		if eerr := m.endTerminal(context.WithoutCancel(ctx), t, w.ID, machine.RemoveIfUntouched); eerr != nil {
+			slog.Warn("blank terminal not kept", "terminal", t.ID, "worker", t.Worker, "error", eerr)
+		}
+		return state.Terminal{}, err
+	}
+	return t, nil
+}
+
+// terminalDir passes blank terminal t's gate on its machine (machine.Begin) and gives the start and where t works
+// there: a shell in the repo's checkout, prepared (on a worker, the clone, made on first use and fetched first), and
+// Claude in a worktree of its own, term-<id4> on the branch code-factory/term-<id4>, from the machine's base, which it
+// records on t. A gate that refuses, a machine that can't be reached and a failed first clone (with what gh and git
+// said) are refused; nothing is opened.
+func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config.Account, t *state.Terminal) (*machine.Start, string, error) {
+	what, where := "shell", "in "+repo.Folder
+	if t.Kind == state.TermClaude {
+		what = "Claude terminal"
+	}
+	if t.Worker != "" {
+		where = "on " + t.Worker
+	}
+	refused := func(err error) error {
+		var cf machine.CloneFailed
+		switch {
+		case errors.Is(err, machine.ErrNotReady):
+			return WorkerNotReady{Worker: t.Worker, Msg: err.Error() + ": no terminal opened"}
+		case errors.Is(err, machine.ErrUnreachable):
+			return terminalUnreachable(t.Worker, err)
+		case errors.As(err, &cf):
+			return Refused{fmt.Sprintf("no %s opened: %v", what, cf)}
+		case t.Kind == state.TermClaude:
+			return Refused{fmt.Sprintf("no Claude terminal opened: couldn't make its worktree %s: %v", where, err)}
+		}
+		return fmt.Errorf("no shell opened: %w", err)
+	}
+	begun, err := m.machineFor(t.Worker).Begin(ctx, machine.What{Kind: machine.KindOf(t.Kind), Repo: repo, Account: acct})
+	if err != nil {
+		return nil, "", refused(err)
+	}
+	// On a cloud worker, it reaches GitHub through a grant of its own, its id as the job, placed before its
+	// clone or worktree needs it; a grant that can't be had refuses it (WorkerNotReady).
+	granted, err := m.useGrant(ctx, begun, t.Worker, repo.Name, t.ID, "terminal")
+	if err != nil {
+		begun.Done()
+		var nr WorkerNotReady
+		if errors.As(err, &nr) {
+			nr.Msg += ": no terminal opened"
+			return nil, "", nr
+		}
+		return nil, "", err
+	}
+	failed := func(err error) (*machine.Start, string, error) {
+		if granted {
+			m.endGrant(context.WithoutCancel(ctx), t.Worker, t.ID)
+		}
+		begun.Done()
+		return nil, "", refused(err)
+	}
+	if t.Kind == state.TermShell {
+		dir, err := begun.Checkout(ctx)
+		if err != nil {
+			return failed(err)
+		}
+		return begun, dir, nil
+	}
+	wt, err := begun.Worktree(ctx, "term-"+t.ID[:4])
+	if err != nil {
+		return failed(err)
+	}
+	t.Worktree, t.Branch, t.Base = wt.Path, wt.Branch, wt.Base
+	return begun, wt.Path, nil
+}
+
+// terminalUnreachable is a blank terminal refused because its worker couldn't be reached (err), as one that isn't
+// ready is.
+func terminalUnreachable(worker string, err error) error {
+	return WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s is unreachable: no terminal opened: %v", worker, err)}
+}
+
+// TriageTerminal is the triage terminal running for repo's issue, if one is.
+func (m *Manager) TriageTerminal(ctx context.Context, repo string, issue int) (state.Terminal, bool) {
+	ts := m.Terminals(ctx)
+	i := slices.IndexFunc(ts, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == issue })
+	if i < 0 {
+		return state.Terminal{}, false
+	}
+	return ts[i], true
+}
+
+// issueLock is one issue's triage lock, with how many hold it or wait for it.
+type issueLock struct {
+	mu sync.Mutex
+	n  int
+}
+
+// triageLock takes repo's issue's triage lock, waiting while another triage terminal for it opens, and returns what
+// lets it go. triageMu is held only to find the lock, never across the opening (a worker's clone, fetch and readiness
+// check over ssh), so a triage terminal for another issue opens meanwhile.
+func (m *Manager) triageLock(repo string, issue int) (unlock func()) {
+	key := fmt.Sprintf("%s#%d", repo, issue)
+	m.triageMu.Lock()
+	if m.triaging == nil {
+		m.triaging = map[string]*issueLock{}
+	}
+	l := m.triaging[key]
+	if l == nil {
+		l = &issueLock{}
+		m.triaging[key] = l
+	}
+	l.n++
+	m.triageMu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		m.triageMu.Lock()
+		if l.n--; l.n == 0 {
+			delete(m.triaging, key)
+		}
+		m.triageMu.Unlock()
+	}
+}
+
+// markOpening marks a blank terminal's window name as opening, or no longer.
+func (m *Manager) markOpening(name string, on bool) {
+	m.openMu.Lock()
+	defer m.openMu.Unlock()
+	if !on {
+		delete(m.opening, name)
+		return
+	}
+	if m.opening == nil {
+		m.opening = map[string]bool{}
+	}
+	m.opening[name] = true
+}
+
+// openingNow is the names of the blank terminals' windows opening now.
+func (m *Manager) openingNow() map[string]bool {
+	m.openMu.Lock()
+	defer m.openMu.Unlock()
+	return maps.Clone(m.opening)
+}
+
+// endTerminal ends blank terminal t through its machine (machine.End): it kills window (an id; "" none) while it is
+// still t's own (ownsWindow's rule), then applies rule to t's worktree, and logs what it kept. A shell, or a terminal
+// from before worktrees, has no worktree to touch. An error is the window not ended (a machine that can't be reached
+// is machine.ErrUnreachable), and then its worktree is left as it is.
+func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window string, rule machine.Rule) error {
+	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base}
+	if window != "" {
+		e.Window = machine.Window{ID: window, Name: t.Name, Terminal: t.ID}
+	}
+	// Its grant on a cloud worker is revoked whatever happens to its window; its folder goes with the window.
+	m.revokeGrant(ctx, t.Worker, t.ID)
+	ended, err := m.end(ctx, t.Worker, e)
+	if err == nil {
+		m.dropGrant(ctx, t.Worker, t.ID)
+	}
+	if err != nil || t.Worktree == "" {
+		return err
+	}
+	if ended.Note == "worktree and branch removed" || ended.Note == "" {
+		slog.Info("blank terminal ended", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "note", ended.Note)
+		return nil
+	}
+	slog.Warn("blank terminal ended", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "note", ended.Note)
+	return nil
+}
+
+// unopened is the KillOnReach of a blank terminal whose window never opened, on a worker that couldn't be reached
+// to discard its worktree: there is no window to kill, and its worktree and branch go once the worker is back
+// (closeOnReach).
+const unopened = "unopened"
+
+// discardTerminal gives up on blank terminal t, whose window never opened: its worktree and branch go, whatever is in
+// them (machine.Discard). On a worker that can't be reached, t goes on the state file as closed (KillOnReach
+// unopened), and they go once it is back.
+func (m *Manager) discardTerminal(ctx context.Context, t state.Terminal) {
+	err := m.endTerminal(context.WithoutCancel(ctx), t, "", machine.Discard)
+	if err == nil {
+		return
+	}
+	if errors.Is(err, machine.ErrUnreachable) && t.Worktree != "" {
+		t.Window, t.Pane, t.KillOnReach = "", "", unopened
+		perr := m.Store.PutTerminal(t)
+		if perr == nil {
+			slog.Info("blank terminal not opened: its worktree goes once its worker is back", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree)
+			return
+		}
+		err = errors.Join(err, perr)
+	}
+	slog.Warn("blank terminal not opened: its worktree is kept", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "error", err)
+}
+
+// TmuxOfTerminal is the tmux server t's window is on: the Mac's, or its worker's (as TmuxOf is for a job).
+func (m *Manager) TmuxOfTerminal(t state.Terminal) *tmux.Tmux {
+	if t.Worker == "" || m.Workers == nil {
+		return m.Tmux
+	}
+	return m.workerTmux(t.Worker)
+}
+
+// TerminalUnreachable is since when the worker blank terminal t runs on can't be reached; false for one on
+// the Mac, or whose worker answers.
+func (m *Manager) TerminalUnreachable(t state.Terminal) (time.Time, bool) {
+	if t.Worker == "" {
+		return time.Time{}, false
+	}
+	since, _, down := m.Reach.Down(t.Worker)
+	return since, down
+}
+
+// termReadTimeout bounds a read of a worker's windows for its blank terminals: a state read waits on it.
+const termReadTimeout = 5 * time.Second
+
+// terminalWindows is the windows of code-factory's tmux session on the machine alias ("" the Mac) for its blank
+// terminals; false when they can't be read: tmux failed, or the worker can't be reached (noted in Reach; one known
+// to be unreachable is tried again only once its backoff is over, Reach.Due, and noted back when it answers). A
+// terminal on a machine whose windows can't be read is kept as it is.
+func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Window, bool) {
+	if alias == "" {
+		ws, err := m.Tmux.Windows(ctx, sessions.TmuxSession)
+		return ws, err == nil
+	}
+	if m.Workers == nil {
+		return nil, false
+	}
+	_, _, down := m.Reach.Down(alias)
+	if down && !m.Reach.Due(alias) {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, termReadTimeout)
+	defer cancel()
+	tm := m.workerTmux(alias)
+	ws, err := tm.Windows(ctx, sessions.TmuxSession)
+	if err != nil {
+		if tm.Unreachable(err) {
+			m.Reach.Note(alias, workers.UnreachableError{Msg: err.Error()})
+		}
+		return nil, false
+	}
+	if down {
+		m.Reach.Note(alias, nil) // back
+	}
+	return ws, true
+}
+
+// CloseTerminal kills a blank terminal's window and takes it off the list, and then its worktree goes when nothing
+// was done in it (endTerminal). A window that isn't its own any more (see ownsWindow) is never killed: the record
+// just comes off the list. One on a worker that can't be reached comes off the list now, and its window is killed
+// and its worktree seen to once the worker is back (closeOnReach).
+func (m *Manager) CloseTerminal(ctx context.Context, id string) error {
+	t, ok := m.Store.Terminal(id)
+	if !ok || t.KillOnReach != "" {
+		return NoTerminal{id}
+	}
+	if t.Worker != "" && m.Workers == nil {
+		return errNoWorkers
+	}
+	if _, down := m.TerminalUnreachable(t); down {
+		return m.closeLater(ctx, t)
+	}
+	if err := m.endTerminal(context.WithoutCancel(ctx), t, t.Window, machine.RemoveIfUntouched); err != nil {
+		if errors.Is(err, machine.ErrUnreachable) {
+			return m.closeLater(ctx, t)
+		}
+		return err
+	}
+	_, err := m.Store.RemoveTerminal(id)
+	return err
+}
+
+// closeLater is Close for t, whose worker can't be reached: it comes off the list now, and its window is noted to
+// kill once the worker is back (closeOnReach).
+func (m *Manager) closeLater(ctx context.Context, t state.Terminal) error {
+	// Its grant on a cloud worker is revoked now, at Code Factory Cloud, which doesn't need the worker; its
+	// folder goes once the worker is back (endTerminal).
+	m.revokeGrant(context.WithoutCancel(ctx), t.Worker, t.ID)
+	if _, err := m.Store.UpdateTerminal(t.ID, func(x *state.Terminal) { x.KillOnReach, x.Window, x.Pane = t.Window, "", "" }); err != nil {
+		return err
+	}
+	slog.Info("blank terminal closed while its worker can't be reached: its window goes once the worker is back", "terminal", t.Name, "worker", t.Worker)
+	return nil
+}
+
+// closeOnReach kills the windows on worker alias of the blank terminals closed while it couldn't be reached
+// (KillOnReach), only while each is still the terminal's own (ownsWindow), and sees to their worktrees (endTerminal),
+// then takes them off the state file. One whose window never opened (unopened) has its worktree discarded.
+func (m *Manager) closeOnReach(ctx context.Context, alias string) {
+	var closed []state.Terminal
+	for _, t := range m.Store.Terminals() {
+		if t.Worker == alias && t.KillOnReach != "" {
+			closed = append(closed, t)
+		}
+	}
+	for _, t := range closed {
+		window, rule := t.KillOnReach, machine.RemoveIfUntouched
+		if window == unopened {
+			window, rule = "", machine.Discard
+		}
+		if err := m.endTerminal(context.WithoutCancel(ctx), t, window, rule); err != nil {
+			slog.Warn("ending a blank terminal closed while its worker was away", "terminal", t.Name, "worker", alias, "error", err)
+			if errors.Is(err, machine.ErrUnreachable) {
+				return
+			}
+			continue
+		}
+		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
+			slog.Error("taking a closed blank terminal off", "terminal", t.Name, "error", err)
+			continue
+		}
+		slog.Info("closed blank terminal's window killed now its worker is back", "terminal", t.Name, "worker", alias)
+	}
+}
+
+// DropClosedTerminals takes off the state file the blank terminals on worker alias closed while it couldn't be
+// reached (KillOnReach): the worker was removed, so their windows can't be killed or their worktrees seen to here.
+func (m *Manager) DropClosedTerminals(alias string) {
+	for _, t := range m.Store.Terminals() {
+		if t.Worker != alias || t.KillOnReach == "" {
+			continue
+		}
+		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
+			slog.Error("taking a closed blank terminal of a removed worker off", "terminal", t.Name, "worker", alias, "error", err)
+			continue
+		}
+		slog.Info("closed blank terminal dropped with its removed worker: its window and worktree there are left as they are", "terminal", t.Name, "worker", alias)
+	}
+}
+
+// ownsWindow is whether w is t's window: its id matches, and it carries t's id in its tmux.TerminalOption. The id
+// alone isn't enough: once the tmux server that held it exits (a blank terminal's exit can close the session's last
+// window), a later server can give the id to another window, a job's, which has no such option. The option, unlike
+// the name, survives a rename by hand. A window opened before code-factory set the option has none: it is t's while
+// its name is still t's, as before (renamed, it can't be told from another window, and the record drops). w must be
+// on t's machine's tmux server.
+func ownsWindow(t state.Terminal, w tmux.Window) bool {
+	if w.ID != t.Window {
+		return false
+	}
+	if w.Terminal == "" {
+		return w.Name == t.Name
+	}
+	return w.Terminal == t.ID
+}
+
+// Terminal is the blank terminal id when it is still running (as Terminals lists it).
+func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool) {
+	ts := m.Terminals(ctx)
+	i := slices.IndexFunc(ts, func(t state.Terminal) bool { return t.ID == id })
+	if i < 0 {
+		return state.Terminal{}, false
+	}
+	return ts[i], true
+}
+
+// Terminals is every blank terminal still running, on the Mac and on workers. One whose window is gone (it goes
+// when its shell or claude exits; a window with its id that isn't marked as its own is another's, see ownsWindow, and
+// is left alone), or whose pane is dead (a window opened before that; it is killed then), drops off the list, and its
+// worktree goes as on Close (endTerminal; on a worker, in the background, so a state read doesn't wait on ssh). When a machine's tmux can't be read, its terminals are listed as the state
+// file has them: one on a worker that can't be reached is kept, and shown unreachable (TerminalUnreachable). One
+// closed while its worker couldn't be reached isn't listed.
+func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
+	var all []state.Terminal
+	for _, t := range m.Store.Terminals() {
+		if t.KillOnReach == "" {
+			all = append(all, t)
+		}
+	}
+	if len(all) == 0 {
+		return all
+	}
+	type read struct {
+		ws []tmux.Window
+		ok bool
+	}
+	// Each machine's windows are read at once, so a slow worker holds a state read up for one termReadTimeout, not one
+	// for each worker.
+	var aliases []string
+	for _, t := range all {
+		if !slices.Contains(aliases, t.Worker) {
+			aliases = append(aliases, t.Worker)
+		}
+	}
+	got := make([]read, len(aliases))
+	var wg sync.WaitGroup
+	for i, alias := range aliases {
+		wg.Go(func() {
+			ws, ok := m.terminalWindows(ctx, alias)
+			got[i] = read{ws, ok}
+		})
+	}
+	wg.Wait()
+	reads := make(map[string]read, len(aliases))
+	for i, alias := range aliases {
+		reads[alias] = got[i]
+	}
+	var out []state.Terminal
+	var errs []error
+	for _, t := range all {
+		r := reads[t.Worker]
+		if !r.ok {
+			out = append(out, t)
+			continue
+		}
+		i := slices.IndexFunc(r.ws, func(w tmux.Window) bool { return ownsWindow(t, w) })
+		if i >= 0 && !r.ws[i].Dead {
+			out = append(out, t)
+			continue
+		}
+		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		// Its window, dead, is killed while it is still its own, and its worktree seen to.
+		end := func() error {
+			return m.endTerminal(context.WithoutCancel(ctx), t, t.Window, machine.RemoveIfUntouched)
+		}
+		if t.Worker != "" {
+			// Over ssh, and the state read doesn't wait on it.
+			go func() {
+				if err := end(); err != nil {
+					slog.Warn("blank terminals: ending an ended one", "terminal", t.Name, "worker", t.Worker, "error", err)
+				}
+			}()
+			continue
+		}
+		if err := end(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		slog.Warn("blank terminals: dropping the ended ones", "error", err)
+	}
+	return out
+}

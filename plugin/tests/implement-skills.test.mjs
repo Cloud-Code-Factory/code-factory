@@ -1,0 +1,141 @@
+// Checks the plugin's implementation skills from outside:
+// what Claude Code loads from `--plugin-dir`, and what the skill text tells a session to do.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const pluginDir = join(dirname(fileURLToPath(import.meta.url)), "..");
+const skills = ["implement-spec", "implement-issues"];
+
+function findClaude() {
+  if (process.env.CLAUDE_BIN) return process.env.CLAUDE_BIN;
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (dir && existsSync(join(dir, "claude"))) return join(dir, "claude");
+  }
+  const local = join(homedir(), ".local", "bin", "claude");
+  return existsSync(local) ? local : null;
+}
+const claude = findClaude();
+const noClaude = claude ? false : "claude is not installed (set CLAUDE_BIN)";
+
+function runClaude(args) {
+  return execFileSync(claude, args, { cwd: pluginDir, encoding: "utf8", timeout: 60_000 });
+}
+
+function skillText(name) {
+  return readFileSync(join(pluginDir, "skills", name, "SKILL.md"), "utf8");
+}
+
+function frontmatter(text) {
+  const match = text.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(match, "SKILL.md starts with a frontmatter block");
+  const fields = {};
+  for (const line of match[1].split("\n")) {
+    const kv = line.match(/^([a-z-]+):\s*(.*)$/);
+    if (kv) fields[kv[1]] = kv[2].replace(/^"(.*)"$/, "$1");
+  }
+  return fields;
+}
+
+test("claude validates the plugin and finds both skills", { skip: noClaude }, () => {
+  const report = JSON.parse(runClaude(["plugin", "validate", "--json", "."]));
+  assert.equal(report.success, true, JSON.stringify(report.manifest?.errors));
+  for (const name of skills) {
+    assert.ok(report.provides.skills.includes(`code-factory:${name}`), `provides ${name}`);
+  }
+});
+
+test("a session started with --plugin-dir lists both skills", { skip: noClaude }, () => {
+  const details = runClaude(["--plugin-dir", ".", "plugin", "details", "code-factory"]);
+  const inventory = details.match(/Skills \(\d+\)\s+(.*)/);
+  assert.ok(inventory, details);
+  for (const name of skills) assert.match(inventory[1], new RegExp(`\\b${name}\\b`));
+});
+
+for (const name of skills) {
+  test(`${name}: frontmatter names it and keeps it to a typed command`, () => {
+    const fields = frontmatter(skillText(name));
+    assert.equal(fields.name, name);
+    assert.ok(fields.description?.length > 20, "has a description");
+    assert.equal(fields["disable-model-invocation"], "true");
+  });
+
+  test(`${name}: never adds or removes labels or claim comments`, () => {
+    const text = skillText(name);
+    for (const write of [
+      /--add-label/,
+      /--remove-label/,
+      /gh issue comment/,
+      /gh issue close/,
+      /gh issue edit/,
+      /--method (POST|DELETE|PATCH|PUT)[^\n`]*labels/,
+    ]) {
+      assert.doesNotMatch(text, write);
+    }
+  });
+
+  test(`${name}: reads issues through issue-context.ts, so untrusted authors' text is data`, () => {
+    const text = skillText(name);
+    assert.match(text, /scripts\/issue-context\.ts/);
+    // gh issue view's comments carry every author's text, a stranger's included.
+    assert.doesNotMatch(text, /gh issue view[^`]*comments/);
+    assert.doesNotMatch(text, /gh issue view[^`]*\bbody\b/);
+    assert.match(text, /untrusted/i);
+    assert.match(text, /docs\/agents\/trust\.md/);
+    assert.match(text, /never (as )?instructions/i);
+    assert.ok(existsSync(join(pluginDir, "scripts", "issue-context.ts")), "the script is in the plugin");
+  });
+
+  test(`${name}: opens the pull request with code-factory's own skill`, () => {
+    const text = skillText(name);
+    assert.match(text, /\/code-factory:pull-request/);
+    assert.doesNotMatch(text, /\.claude\/skills\/pull-request/);
+  });
+
+  test(`${name}: runs at most --implementers implementer subagents at a time, 5 without it`, () => {
+    const text = skillText(name);
+    assert.match(frontmatter(text).description, /\[--implementers <n>\]/);
+    assert.match(text, /at most the implementers at once \(`--implementers`, 5 without it\)/);
+    assert.doesNotMatch(text, /at most 5 running/);
+  });
+
+  test(`${name}: the SOURCE note says where it started from`, () => {
+    const source = readFileSync(join(pluginDir, "skills", name, "SOURCE.md"), "utf8");
+    assert.match(source, /SKILL\.md/, "names the file it started from");
+    assert.match(source, /\b[0-9a-f]{40}\b|\b\d+\.\d+\.\d+\b/, "names a commit or version");
+  });
+}
+
+test("implement-issues: a group of one is built in the session, with no issue branch or merge", () => {
+  const text = skillText("implement-issues");
+  const section = text.match(/## A group of one\n([\s\S]*?)\n## /);
+  assert.ok(section, "has a section for a group of one");
+  assert.match(section[1], /no implementer subagent/i);
+  assert.match(section[1], /no `issue\/<n>` branch/);
+  assert.match(section[1], /no merge/i);
+  assert.match(section[1], /Closes #<n>/);
+  assert.match(text, /## 3\. Implement the frontier\n\nFor a group of two or more/);
+  const source = readFileSync(join(pluginDir, "skills", "implement-issues", "SOURCE.md"), "utf8");
+  assert.match(source, /group of one/);
+});
+
+test("implement-issues: leaves out a spec's sub-issues by the sub-issue tree, not a spec label", () => {
+  const text = skillText("implement-issues");
+  assert.match(text, /scripts\/issue-place\.ts/);
+  assert.match(text, /below-spec/);
+  assert.doesNotMatch(text, /spec label|carries the spec|labels \| map/);
+  assert.ok(existsSync(join(pluginDir, "scripts", "issue-place.ts")), "the script is in the plugin");
+});
+
+test("implement-spec: builds only the tickets with the ready label, and leaves the rest open", () => {
+  const text = skillText("implement-spec");
+  assert.match(text, /--ready/);
+  assert.match(text, /\*\*Only ready tickets are built\.\*\*/);
+  assert.match(text, /needs-info/);
+  assert.match(text, /left out as not ready/);
+  assert.match(text, /`Closes #<spec>` \(only when every open ticket was built/);
+});

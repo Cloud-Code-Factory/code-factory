@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "/tmp/not-a-repo isn't a git checkout"
+}

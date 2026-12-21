@@ -1,0 +1,221 @@
+package server
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// Workers in Settings (ADR 0007): this machine's console (and the CLI) adds, tests, changes and removes the
+// workers, and sets this machine's own sessions at once. Adding a worker lets code-factory run commands on another
+// machine, so a remote device sees the list but changes nothing, and runs no check (in the spirit of ADR 0006).
+
+// WorkerChecker runs a worker's readiness check and keeps its last result (workers.Monitor).
+type WorkerChecker interface {
+	Check(ctx context.Context, alias string) workers.Readiness
+	Last(alias string) (workers.Readiness, bool)
+	Forget(alias string)
+}
+
+// jobsOn are the live jobs on the worker.
+func (s *Server) jobsOn(alias string) []string {
+	if s.Jobs == nil || s.Jobs.Store == nil {
+		return nil
+	}
+	return workers.JobsOn(s.Jobs.Store.Jobs(), alias)
+}
+
+// inUse are the live jobs and the blank terminals on the worker: while it has any, it can't be removed.
+func (s *Server) inUse(alias string) []string {
+	if s.Jobs == nil || s.Jobs.Store == nil {
+		return nil
+	}
+	return workers.InUse(s.Jobs.Store.Jobs(), s.Jobs.Store.Terminals(), alias)
+}
+
+func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
+	local := remoteRequest(r) == nil
+	v := Workers{CanEdit: local, MachineSessionsAtOnce: s.cfg.MachineSessionsAtOnce(),
+		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(), Workers: []WorkerView{},
+		Aliases: []string{}}
+	for _, wk := range s.cfg.WorkerList() {
+		wv := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: s.jobsOn(wk.Alias),
+			Cloud: wk.Cloud != nil}
+		if st, ok := s.cloudWorkerState(wk.Alias); ok {
+			wv.State, wv.Error = st.State, st.Error
+		}
+		if wv.Jobs == nil {
+			wv.Jobs = []string{}
+		}
+		if s.Workers != nil {
+			if rd, ok := s.Workers.Last(wk.Alias); ok {
+				if !local {
+					rd.Error = ""                   // what ssh said names this machine's ssh setup
+					rd = rd.WithoutLogins(wk.Alias) // a login's email and organization stay on this machine
+				}
+				wv.Readiness = &rd
+			}
+		}
+		v.Workers = append(v.Workers, wv)
+	}
+	if local && s.SSHAliases != nil {
+		v.Aliases = append(v.Aliases, s.SSHAliases()...)
+	}
+	if local {
+		v.Cloud = s.cloudWorkersAllowed(r.Context())
+	}
+	s.cloudCards(r.Context(), v.Workers, local, v.Cloud == nil)
+	writeJSON(w, http.StatusOK, v)
+}
+
+type workerRequest struct {
+	Alias          string `json:"alias"`
+	SessionsAtOnce int    `json:"sessionsAtOnce"`
+	// ImplementersAtOnce is its implementers at once (0: the default); left out, a change keeps the one it has.
+	ImplementersAtOnce *int `json:"implementersAtOnce,omitempty"`
+}
+
+// worker is the worker req asks for: its implementers at once left out are was's.
+func (req workerRequest) worker(was config.Worker) config.Worker {
+	w := config.Worker{Alias: req.Alias, SessionsAtOnce: req.SessionsAtOnce, ImplementersAtOnce: was.ImplementersAtOnce, Cloud: was.Cloud}
+	if req.ImplementersAtOnce != nil {
+		w.ImplementersAtOnce = *req.ImplementersAtOnce
+	}
+	return w
+}
+
+// addWorker is Add: the worker goes in the config, and its readiness check runs at once.
+func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
+	var req workerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	err := s.cfg.AddWorker(req.worker(config.Worker{}))
+	logAction("add worker", err, "worker", req.Alias)
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	rd := s.checkWorker(r.Context(), req.Alias)
+	s.kick() // its slots are new, and its readiness check (which Auto places by) has run
+	writeJSON(w, http.StatusOK, rd)
+}
+
+// checkWorkerReq is Test, or the check Add runs before the worker is added, for its CPUs.
+func (s *Server) checkWorkerReq(w http.ResponseWriter, r *http.Request) {
+	var req workerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := config.CheckWorkerAlias(req.Alias); err != nil {
+		configError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.checkWorker(r.Context(), req.Alias))
+}
+
+func (s *Server) checkWorker(ctx context.Context, alias string) WorkerCheck {
+	if s.Workers == nil {
+		return WorkerCheck{Readiness: workers.Readiness{Status: workers.Unreachable, Error: "no readiness check here"}}
+	}
+	rd := s.Workers.Check(ctx, alias)
+	if _, ok := s.cfg.Worker(alias); !ok {
+		s.Workers.Forget(alias) // a check before adding keeps nothing
+	}
+	return WorkerCheck{Readiness: rd, SuggestedSessionsAtOnce: rd.SuggestedSessions()}
+}
+
+// editWorker is a worker's sessions at once changed.
+func (s *Server) editWorker(w http.ResponseWriter, r *http.Request) {
+	var req workerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	was, _ := s.cfg.Worker(req.Alias)
+	err := s.cfg.SetWorker(req.worker(was))
+	logAction("change worker", err, "worker", req.Alias)
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	s.kick() // more sessions or implementers at once may free a slot
+	writeJSON(w, http.StatusOK, req)
+}
+
+// removeWorker takes a worker out, unless it still has jobs or open blank terminals. The records of its terminals
+// closed while it couldn't be reached go with it (jobs.DropClosedTerminals).
+func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
+	var req workerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	wk, _ := s.cfg.Worker(req.Alias)
+	if wk.Cloud != nil {
+		// A cloud worker: refused as any worker is, its alias out, then deleted at Code Factory Cloud.
+		err := s.removeCloudWorker(r.Context(), wk)
+		logAction("remove worker", err, "worker", req.Alias)
+		if err != nil {
+			cloudRefusal(w, err)
+			return
+		}
+	} else {
+		err := s.cfg.RemoveWorker(req.Alias, s.inUse)
+		logAction("remove worker", err, "worker", req.Alias)
+		if err != nil {
+			configError(w, err)
+			return
+		}
+	}
+	if s.Workers != nil {
+		s.Workers.Forget(req.Alias)
+	}
+	if s.Jobs != nil && s.Jobs.Store != nil {
+		s.Jobs.DropClosedTerminals(req.Alias)
+	}
+	if wk.Cloud != nil {
+		s.forgetCloudWorker(req.Alias)
+		if err := s.writeSSHConfig(); err != nil {
+			slog.Error("removing a cloud worker's alias from Code Factory's ssh config", "worker", req.Alias, "error", err.Error())
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
+}
+
+// setMachineSessions sets this machine's own sessions at once (0: no cap) and its implementers at once (0: the
+// default), each when given: one left out keeps the one it has, so Settings saves each field on its own.
+func (s *Server) setMachineSessions(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SessionsAtOnce     *int `json:"sessionsAtOnce,omitempty"`
+		ImplementersAtOnce *int `json:"implementersAtOnce,omitempty"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	err := s.cfg.SetMachine(req.SessionsAtOnce, req.ImplementersAtOnce)
+	logAction("set the Mac's sessions at once", err, "sessionsAtOnce", given(req.SessionsAtOnce),
+		"implementersAtOnce", given(req.ImplementersAtOnce))
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	s.kick() // more sessions or implementers at once may free a slot
+	writeJSON(w, http.StatusOK, req)
+}
+
+// kick asks Auto for a pass now, after a change to the machines' slots, rather than at the next refresh.
+func (s *Server) kick() {
+	if s.Sched != nil {
+		s.Sched.Kick()
+	}
+}
+
+// given is an optional number as the log shows it: the number, or "kept" when left out.
+func given(n *int) any {
+	if n == nil {
+		return "kept"
+	}
+	return *n
+}

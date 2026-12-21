@@ -1,0 +1,35 @@
+---
+// The latest released version, as a small label beside the install command. Empty and hidden in the built page; the
+// browser fills it from the tap's latest release (src/latest-version.ts), so nothing about the version is fixed when
+// the site builds.
+---
+
+<p class="latest-version">Latest release: <span data-latest-version hidden></span></p>
+
+<script>
+  import { showLatestVersion } from "../latest-version";
+
+  const label = document.querySelector<HTMLElement>("[data-latest-version]");
+  if (label) void showLatestVersion(label);
+</script>
+
+<style>
+  .latest-version {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .latest-version:has([data-latest-version][hidden]) {
+    display: none;
+  }
+  [data-latest-version] {
+    display: inline-block;
+    padding: 0 0.5em;
+    border-radius: 999px;
+    border: 1px solid var(--sl-color-gray-5);
+    font-family: var(--sl-font-mono);
+    color: var(--sl-color-text);
+  }
+  [data-latest-version][hidden] {
+    display: none;
+  }
+</style>

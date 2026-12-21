@@ -1,0 +1,19 @@
+# A window's steps are written once and run on the Mac or a worker through Machine
+
+Since workers ([ADR 0007](0007-workers-over-plain-ssh.md)), each step of a window's life (making its worktree, building its environment, opening it, reading its transcript and usage, ending it) existed twice: Go code for the Mac and an sh script sent over SSH for a worker, picked by a branch on the job's or blank terminal's worker at about 35 places in `internal/jobs`. The two copies drifted. A blank terminal's branch was `code-factory/term-<id>` on the Mac and `term-<id>` on a worker, and the variables a session must not inherit were a Go list on the Mac and a regex on a worker. We write each step once, in `internal/machine`, as a script that runs on either machine through one inner seam: run this on the machine, read part of a file there, and the values that differ. A machine supplies only what truly differs: how it is reached, its folders, its repo (your checkout, or a clone it fetches), its gate before a start (the sign-in check, or the readiness check), how hooks come back (posted, or a spool), and whether it can be reached. So the Mac's everyday path runs the same sh a worker does, where a reader would expect Go calls. Callers ask a machine for a step and never ask which machine it is. The steps move one per change, the worktree first; until a step has moved, its two copies remain.
+
+## Considered options
+
+- **Two implementations behind a step-level interface, with a contract test run against both:** the Mac's path would barely change, but drift would then be caught by a test someone has to write for each behaviour, where one implementation leaves it nowhere to live. A step keeps two implementations only where one can't serve both (the gate, how hooks are delivered), and those have the contract test.
+- **Three entry points (open, look, end) that own the whole sequence:** the fewest calls and round trips, but what a job keeps after a failed start and a blank terminal discards would move into the machine's module, and the claim would become a callback in the middle of opening. The sequence stays with the job and the blank terminal. One record for a window, shared by both, is a later change of its own.
+- **One verb that runs steps written by its callers:** every step would get batching for nothing, but any code could then run sh on a worker, and callers would still sequence everything.
+- **A third, in-memory machine for tests:** it can't run sh, so its tests would assert the text of scripts. The Mac's own side, run against a temp folder, already is the substitute.
+
+## Consequences
+
+- A worker blank terminal opens through `code-factory launch` like every other window, so the binary is copied to a worker for a terminal as it is for a job (it had been left out before). The sh copy of the forbidden variables goes, which is what ADR 0007 meant by rejecting shell scripts in place of `launch`.
+- Where the two copies differed for no stated reason, a worker takes the Mac's behaviour. A blank terminal's branch is `code-factory/term-<id>` on both.
+- A step's behaviour is tested once, on the Mac, through the built binary. The worker tests keep only what a worker adds: the copies, the clone and fetch, the spool, and being unreachable.
+- A step batches its commands into one round trip on a worker. Its script has to be POSIX sh that runs the same on macOS and Linux.
+- Reading part of a file is the one thing the Mac does natively and not by script, so it doesn't start a shell to read its own transcripts. On a worker it stays a bounded read.
+- The two refusals before a start stay different: on the Mac a refused sign-in is a failed job, and a worker that isn't ready refuses the start and leaves the item in the queue. The caller's rule is about the kind of refusal, not about which machine refused.

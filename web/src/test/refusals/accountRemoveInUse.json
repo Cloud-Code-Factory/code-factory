@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "error": "the work account can't be removed while acme/widgets use it"
+}

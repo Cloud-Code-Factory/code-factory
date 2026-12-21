@@ -1,0 +1,2222 @@
+/* The console's own stylesheet: plain CSS, light and dark from prefers-color-scheme. It styles the page's elements
+   by their roles and ids where it can, so the components carry few class names. */
+
+:root {
+  color-scheme: light dark;
+
+  /* spacing scale */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* a form's label column (Field.tsx): the same in every form, so every control starts at the same x */
+  --label-w: 9em;
+
+  --radius: 8px;
+  /* the taskbar's strip along the page's bottom while a window is full window */
+  --taskbar-full-h: 40px;
+  --phone-tabs-h: 56px; /* a phone's tab bar (PhoneTabs.tsx), above the safe area */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --text: #1d2129;
+  --muted: #5f6673;
+  --border: #d9dce1;
+  --row: #f7f8fa;
+  --accent: #2f6fde;
+  --accent-text: #ffffff;
+  --control: #ffffff;
+
+  --warn-bg: #fff4d6;
+  --warn-border: #e8b53a;
+  --warn-text: #6b4a00;
+  --bad-bg: #fde4e2;
+  --bad-text: #9b1c14;
+  --done-bg: #ddf3e3;
+  --done-text: #1d6b35;
+  --off-bg: #e7e9ec;
+  --off-text: #4b515b;
+  --busy-bg: #e1ebfc;
+  --busy-text: #1f4fa3;
+
+  --term-bg: #000000; /* xterm's own background */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171b;
+    --panel: #1e2126;
+    --text: #e5e7eb;
+    --muted: #9aa1ad;
+    --border: #343941;
+    --row: #24282e;
+    --accent: #5b8ff0;
+    --accent-text: #0d1117;
+    --control: #262a30;
+
+    --warn-bg: #3d3214;
+    --warn-border: #b38a26;
+    --warn-text: #f5d27a;
+    --bad-bg: #44201d;
+    --bad-text: #ffaaa3;
+    --done-bg: #1b3a25;
+    --done-text: #8fdca6;
+    --off-bg: #30343a;
+    --off-text: #b9bec7;
+    --busy-bg: #1d2d4a;
+    --busy-text: #9fc0ff;
+
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0 0 var(--s3);
+  line-height: 1.25;
+}
+h1 {
+  font-size: 18px;
+}
+h2 {
+  font-size: 16px;
+}
+h3 {
+  margin-top: var(--s4);
+  font-size: 13px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+p {
+  margin: 0 0 var(--s2);
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* controls */
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: var(--s1) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:not(:disabled):hover {
+  border-color: var(--accent);
+}
+/* a disabled button (submit ones too) looks it: dimmed, no hover accent; while its call runs (aria-busy), the
+   progress cursor */
+button:disabled,
+input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button:disabled[aria-busy="true"],
+input:disabled[aria-busy="true"] {
+  cursor: progress;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* an icon-only button: a square hit area around its icon */
+button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  height: 2em;
+  padding: 0;
+}
+svg.icon {
+  display: block;
+  flex: none;
+}
+/* a primary button (a form's submit, or class="primary": Merge) is filled with the accent, which each theme sets; its
+   hover mixes the fill toward the accent text, as the border accent wouldn't show on it. Disabled and pending, it
+   dims and shows the progress cursor as every button does. */
+button[type="submit"],
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+button[type="submit"]:not(:disabled):hover,
+button.primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 80%, var(--accent-text));
+  border-color: color-mix(in srgb, var(--accent) 80%, var(--accent-text));
+}
+button[type="submit"]:focus-visible,
+button.primary:focus-visible {
+  outline-offset: 2px;
+}
+
+input[type="text"],
+input[type="number"],
+select {
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+}
+input[type="number"] {
+  width: 5em;
+}
+/* a select is never wider than the box it's in, and may shrink below its longest option, which it then cuts off; its
+   picker still lists every option in full */
+select {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+input[type="checkbox"] {
+  margin: 0 var(--s1) 0 0;
+  vertical-align: -2px;
+}
+label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  white-space: nowrap;
+}
+/* a label around a select (a repo panel's Machine and Start on): no wider than its box; when its text and select
+   don't fit on one line, the select goes under the text and fills the line */
+label:has(> select) {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+label:has(> select) > select {
+  flex: 1 1 auto;
+}
+
+/* header: the title and the global Pause */
+header.top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s3) var(--s5);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+header.top h1,
+header.top p {
+  margin: 0;
+}
+header.top .title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+header.top .version {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+/* Resource use (Resources.tsx): the machine's figures in the header, a row's beside its status. */
+header.top .machine-use {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+header.top .machine-use[data-level="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+header.top .machine-use[data-level="critical"] {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+/* With workers, one Machines chip (Resources.tsx): this machine's figures and the count of workers, coloured by the worst
+   machine's level, opening to a popover with every machine's figures, each coloured by its own. */
+header.top .machines-wrap {
+  position: relative;
+}
+header.top .machines-chip {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+header.top .machines-chip[data-level="warn"] {
+  border-color: var(--warn-border);
+}
+header.top .machines-popover {
+  position: absolute;
+  top: calc(100% + var(--s1));
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  width: max-content;
+  max-width: min(32rem, 90vw);
+  padding: var(--s2);
+  border-radius: var(--radius);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+}
+header.top .machines-popover .machine-use {
+  margin: 0;
+}
+/* On a phone, the compact chip: its popover spans the screen, under the chip, so it fits however narrow. */
+header.top .machines-popover.compact {
+  position: fixed;
+  top: auto;
+  left: var(--s2);
+  right: var(--s2);
+  width: auto;
+  max-width: none;
+}
+/* The global Pause: its icon, and while paused the Play icon with an amber Paused tag beside it. */
+header.top .global-pause {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+header.top .paused-tag {
+  padding: var(--s1) var(--s2);
+  border-radius: 999px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 0.85em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+/* A memory pause: red, as the critical pressure that causes it. */
+header.top .memory-pause {
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  font-size: 0.85em;
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+.use {
+  color: var(--muted);
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The page is a column as tall as the window: the header, then main, which takes the rest. On the desktop
+   main's own blocks (Remote, problem lines, Needs you) keep their height and the workspace gets what they leave, so the
+   desk shrinks to fit and its taskbar stays on screen. A screen taller than the window (setup, the guide) scrolls
+   inside main. */
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s4);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s4) var(--s5);
+}
+main > * {
+  flex-shrink: 0;
+}
+main > p {
+  margin: 0;
+}
+
+[role="alert"] {
+  padding: var(--s2) var(--s3);
+  border-radius: 6px;
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+[role="status"] {
+  color: var(--warn-text);
+}
+
+/* every block of the page is a panel */
+main > section,
+.side-body > section {
+  padding: var(--s4) var(--s5);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* The setup wizard and the config problem screen (Setup.tsx): no wider than the guide that follows them, centred. */
+main > section.setup {
+  width: 100%;
+  max-width: 52rem;
+  margin-inline: auto;
+}
+/* The setup wizard's note, inside Code Factory.app, that the app lives in the menu bar. */
+.setup-note {
+  display: block;
+  margin-block: var(--s3);
+  padding: var(--s2) var(--s3);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+/* lists of rows: Needs you, the Terminals view's jobs and terminals, Accounts, Other windows, held out, skipped */
+main > section > ul > li,
+.side-body > section > ul > li,
+.side-body > section ul[aria-label] > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--border);
+}
+main > section > ul > li:first-child,
+.side-body > section > ul > li:first-child,
+.side-body > section ul[aria-label] > li:first-child {
+  border-top: 0;
+}
+main > section li > p,
+.side-body > section li > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Needs you: pinned across the top, under the header, whenever it isn't empty. No taller than 30vh: past that its
+   list scrolls inside it, so many jobs waiting can't squeeze the desk to nothing. */
+section[aria-labelledby="needs-you"] {
+  position: sticky;
+  top: 0; /* main scrolls under header.top, not the page */
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 30vh;
+  overflow: hidden;
+  border: 1px solid var(--warn-border);
+  border-left-width: 4px;
+  background: var(--warn-bg);
+}
+section[aria-labelledby="needs-you"] h2 {
+  flex-shrink: 0;
+  color: var(--warn-text);
+}
+section[aria-labelledby="needs-you"] > ul {
+  min-height: 0;
+  overflow-y: auto;
+}
+section[aria-labelledby="needs-you"] li {
+  border-top-color: var(--warn-border) !important;
+}
+section[aria-labelledby="needs-you"] li > span:first-child {
+  font-weight: 600;
+}
+
+/* a repo's panel: its header (a toggle with its name, the Settings gear and, collapsed, a summary), then its body:
+   controls on one row, then its queue */
+section[aria-labelledby^="repo-"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.repo-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+  min-width: 0;
+}
+.repo-body[hidden] {
+  display: none;
+}
+.repo-body > * {
+  margin: 0;
+}
+/* a heading (Held out, Skipped, Missing labels) starts a new part of the panel */
+.repo-body > h3 {
+  margin-top: var(--s2);
+}
+.repo-body > form,
+.repo-body > h3,
+.repo-body > .queue-filter,
+.repo-body > .section-more,
+.repo-body > ol,
+.repo-body > ul,
+.repo-body > [role="status"],
+.repo-body > p:has(form),
+.repo-body > div:has(> p),
+.repo-body > p:not(:has(button, select)) {
+  flex-basis: 100%;
+}
+/* a repo panel's header: the toggle with its name, then at the right end a collapsed repo's summary and the Settings
+   gear, last, so expanding or collapsing never moves it */
+section[aria-labelledby^="repo-"] > .repo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--border);
+}
+section[aria-labelledby^="repo-"][data-open="false"] > .repo-head {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.repo-head > h2 {
+  margin: 0;
+}
+.repo-head > h2 + * {
+  margin-left: auto;
+}
+.repo-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.repo-toggle > [aria-hidden] {
+  display: inline-block;
+  width: 1em;
+  color: var(--muted);
+}
+.repo-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  color: var(--muted);
+  font-size: 0.9em;
+}
+/* the amber dot that marks needs-you, as on the tab's icon and the menu bar's */
+.needs-dot {
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  border-radius: 50%;
+  background: #f5a623;
+  box-shadow: 0 0 0 1px var(--warn-border);
+}
+/* a row of the panel's body no wider than the body, so a long select in it (Machine, Start on) shrinks rather than
+   running past the panel's edge */
+.repo-body > p,
+.repo-body > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-width: 0;
+  max-width: 100%;
+}
+.repo-body > p[aria-label^="Optional label"] {
+  color: var(--muted);
+}
+.repo-body > div > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.repo-body > div > span {
+  color: var(--muted);
+}
+
+/* An open section (the queue, Held out, Skipped, Triage) no taller than about half the window: past that it scrolls inside
+   itself, so the sections under it stay in reach. */
+.repo-body > .section-scroll {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.repo-body > h3.section-head {
+  margin-top: var(--s2);
+}
+.queue-filter input {
+  width: min(24rem, 100%);
+}
+
+/* the queue: the item (its label, then its titles), then Start and Skip,
+   aligned row to row. The item takes the rest of the row, so no row's label
+   widens another's. */
+ol[aria-label="Queue"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  row-gap: var(--s2);
+}
+/* each item a card, the same padding inside each and the same gap between them */
+ol[aria-label="Queue"] > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--row);
+}
+/* an item: a spec's number before its title; a group's label above its titles */
+ol[aria-label="Queue"] > li > div,
+ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div {
+  flex: 1;
+}
+ol[aria-label="Queue"] > li > div > span:first-child,
+ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > span:first-child {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+ol[aria-label="Queue"] > li > div > span:first-child + span,
+ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > span:first-child + span {
+  margin-left: var(--s2);
+}
+/* an item Auto waits on for a change: a small badge after its number, like a stopped job's; its title says why */
+.waits-for-change {
+  display: inline-block;
+  margin-left: var(--s2);
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--off-bg);
+  color: var(--off-text);
+  cursor: help;
+}
+ol[aria-label="Queue"] > li > div > ul > li,
+ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > ul > li {
+  padding: 1px 0;
+}
+/* Held out, Skipped and Triage: a card per issue, like the queue's */
+ul[aria-label="Held out"],
+ul[aria-label="Skipped"],
+ul[aria-label="Triage"] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"]) > li,
+.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"]) > li:first-child {
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--row);
+}
+ul[aria-label="Held out"] > li {
+  color: var(--muted);
+}
+
+/* a repo's Settings form */
+section form p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  margin-bottom: var(--s3);
+}
+section form {
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--row);
+}
+
+/* a modal: Add repo, a repo's Settings, the app's Settings. Open, it is a column as tall as what it holds, capped at
+   the window (the dynamic viewport, so a phone's browser bars don't cut it off); a part that scrolls (Settings' tab
+   panel) takes what the rest leave it, so the tab bar and Close stay in view. */
+dialog.modal {
+  width: min(560px, calc(100vw - 2 * var(--s4)));
+  max-height: calc(100dvh - 2 * var(--s4));
+  padding: var(--s4) var(--s5);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+dialog.modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.modal[open] > * {
+  flex-shrink: 0;
+}
+dialog.modal::backdrop {
+  background: rgba(29, 33, 41, 0.45);
+}
+dialog.modal h2 {
+  margin-bottom: var(--s3);
+}
+dialog.modal form p {
+  margin-bottom: var(--s3);
+}
+/* lists in a modal (the app's Settings): an account a block, its buttons a row below its description; a repo's
+   name left and its Settings button right, so the buttons line up */
+dialog.modal section {
+  margin-bottom: var(--s4);
+}
+dialog.modal section > ul > li {
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--border);
+}
+dialog.modal section > ul > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+dialog.modal section > ul > li > :is(p, form, div) {
+  margin: var(--s2) 0 0;
+}
+dialog.modal section > ul > li > .account-actions {
+  margin-top: var(--s3);
+}
+ul[aria-labelledby="settings-repos"] > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+}
+/* Settings' tabs (Settings.tsx): one line that scrolls sideways when the modal is narrow, the open tab underlined in
+   the accent and in bold, which reads in light and dark alike; its panel is the part of the modal that scrolls. */
+.tabs {
+  display: flex;
+  gap: var(--s1);
+  margin: 0 0 var(--s4);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.tabs > [role="tab"] {
+  flex: none;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--muted);
+}
+.tabs > [role="tab"]:not(:disabled):hover {
+  color: var(--text);
+  background: var(--row);
+}
+.tabs > [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.tabs > [role="tab"]:focus-visible {
+  outline-offset: -2px;
+}
+dialog.modal[open] > .tab-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tab-panel:focus {
+  outline: none;
+}
+/* the tab names the panel, so a section's own heading is there for readers only */
+.tab-panel > section > :is(h2, h3):first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.tab-panel > section {
+  margin: 0;
+}
+/* Remote access on a device at the Internet level: its own push notifications come first, under a heading of their
+   own, set apart from the settings below (ADR 0008) */
+.tab-panel > section.push-notifications {
+  margin-bottom: var(--s4);
+  padding-bottom: var(--s4);
+  border-bottom: 1px solid var(--border);
+}
+.tab-panel > section.push-notifications > h3:first-child {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
+}
+/* rows of a form that has no .fields column (Workers' forms, Remote access) are spaced as .fields' are, and a
+   section's forms, lists and notes apart from each other */
+:where(dialog.modal) :where(form, fieldset.plain) > :where(.field + .field) {
+  margin-top: var(--s3);
+}
+:where(dialog.modal section) > :where(* + form, * + ul, form + *, ul + *) {
+  margin-top: var(--s4);
+}
+
+/* the usage cap is a row of its account, not a form in a box */
+form[aria-label^="Usage cap"] {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* a named account's CLAUDE.md switches: one row each, under its usage cap */
+.home-claude-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: var(--s2) 0;
+}
+
+/* Forms (Field.tsx): a row per field, its label in the left column and its control in the right. Text inputs and
+   selects fill the control column; number inputs stay narrow; a checkbox's text sits beside it. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+/* the label sits on its control's first line (the input's or select's text), not the middle of the control and its
+   hint */
+.field {
+  display: grid;
+  grid-template-columns: var(--label-w) minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: var(--s3);
+}
+.field > label {
+  display: block;
+  white-space: normal;
+}
+.field > .control {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.field > .control > input[type="text"],
+.field > .control > select {
+  flex: 1;
+  min-width: 0;
+}
+.field > .control > label {
+  white-space: normal;
+}
+/* a field's hint (Field's hint): a short muted line under its control, saying what it caps */
+.field > .control:has(> .field-hint) {
+  flex-wrap: wrap;
+}
+.field-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+/* a Claude config folder the setup wizard found (Setup.tsx): a field row, the folder in the label column */
+fieldset.found-folder {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.found-folder > code {
+  overflow-wrap: anywhere;
+}
+.found-folder > [role="alert"] {
+  grid-column: 2;
+  margin: var(--s1) 0 0;
+}
+/* a form's buttons, the primary one first */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+/* a modal's own action (Close), set apart from what it holds */
+.modal-actions {
+  justify-content: flex-end;
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+}
+/* a destructive action (Remove repo) in an area of its own, below the form */
+.danger-zone {
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+}
+.danger-zone > p {
+  margin: 0;
+}
+li > .danger-zone {
+  padding-top: 0;
+  border-top: 0;
+}
+button.danger {
+  background: var(--bad-bg);
+  border-color: var(--bad-text);
+  color: var(--bad-text);
+}
+/* an account's Edit and Remove: Remove kept apart from Edit */
+.account-actions {
+  display: flex;
+  flex-basis: 100%;
+  gap: var(--s2);
+}
+.account-actions > button.danger {
+  margin-left: var(--s4);
+}
+/* a setup wizard step's navigation (Next; Back, Finish setup): its own row, apart from any form above it */
+.step-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--border);
+}
+
+/* a job's status: a small badge, its look by what it means */
+[data-status] {
+  display: inline-block;
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--busy-bg);
+  color: var(--busy-text);
+}
+/* waiting on you */
+[data-status="needs-you"],
+[data-status="turn-ended"],
+[data-status="awaiting-merge"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: inset 0 0 0 1px var(--warn-border);
+}
+/* failed */
+[data-status="failed"],
+[data-status="merge-stuck"],
+[data-status="stalled"] {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+/* merged */
+[data-status="merged"] {
+  background: var(--done-bg);
+  color: var(--done-text);
+}
+/* stopped */
+[data-status="stopped"] {
+  background: var(--off-bg);
+  color: var(--off-text);
+}
+
+/* The Terminals view's jobs: name first, the rest quieter */
+ul[aria-label="Jobs"] > li > span:first-child {
+  font-weight: 600;
+}
+ul[aria-label="Jobs"] > li > span:not(:first-child):not([data-status]),
+section[aria-labelledby="other-windows"] li > span:not(:first-child),
+section[aria-labelledby="accounts"] li > span {
+  color: var(--muted);
+}
+ul[aria-label="Jobs"] > li > button:first-of-type {
+  margin-left: auto;
+}
+section[aria-labelledby="accounts"] li {
+  gap: var(--s1);
+}
+
+/* The side panel (SidePanel.tsx) and the desktop beside it, which takes the width the panel leaves; both take the
+   height main leaves them, the panel scrolling inside itself. The workspace is no shorter than the desktop's floor
+   (its desk's min-height): a short window scrolls main to reach the taskbar rather than squeeze the desk. */
+.workspace {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: var(--s4);
+}
+.side {
+  display: flex;
+  flex: 0 0 auto;
+  align-self: stretch;
+  align-items: flex-start;
+  gap: var(--s3);
+  width: min(560px, 42vw);
+  min-height: 0;
+  overflow-y: auto;
+  contain: size; /* its content doesn't make the workspace taller: it scrolls inside the height the desktop sets */
+}
+.side[data-open="false"] {
+  width: min-content;
+  contain: none; /* hidden, it's only its rail, as wide as that */
+  overflow: visible; /* nothing to scroll, and the Terminals button's count and dot stick out past the rail's edge */
+}
+/* The rail: a narrow strip of icon buttons at the panel's outer edge, Repos and Terminals. It stays put while
+   the view beside it scrolls. The pressed one is the view showing. */
+.side-rail {
+  position: sticky;
+  top: 0;
+  padding: 0.3em 0.4em 0 0; /* room for the Terminals button's dot and count at its corners */
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.rail-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5em;
+  height: 2.5em;
+  padding: 0;
+  color: var(--muted);
+}
+.rail-button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+/* the Terminals button's count of what's running, and its needs-you dot, at its corners */
+.rail-count {
+  position: absolute;
+  right: -0.4em;
+  bottom: -0.4em;
+  min-width: 1.4em;
+  padding: 0 0.3em;
+  border-radius: 0.7em;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.7em;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.rail-dot {
+  position: absolute;
+  top: -0.25em;
+  right: -0.25em;
+}
+.side-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+.side-body[hidden],
+.side[hidden] {
+  display: none;
+}
+.side-body > p {
+  margin: 0;
+}
+/* The Repos view's header: its name, and the refresh icon that reads GitHub now (Refresh.tsx), which spins while its
+   pass runs. */
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.side-title {
+  color: var(--muted);
+  font-weight: 600;
+}
+.refresh-button[aria-busy="true"] svg.icon {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .refresh-button[aria-busy="true"] svg.icon {
+    animation: none;
+  }
+}
+
+/* The desktop (desktop/Desktop.tsx): the jobs' windows on a dotted surface. */
+.workspace > section.desktop {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+}
+/* hidden on a phone under another tab: the display above would override the hidden attribute */
+.workspace > section.desktop[hidden] {
+  display: none;
+}
+.desk-tools {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--s2);
+  justify-content: flex-end;
+}
+.desk-tools .auto-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.desk {
+  position: relative;
+  isolation: isolate;
+  flex: 1;
+  /* the height the toolbar and taskbar leave, whatever main's other blocks took, but never less than this: a short
+     window with Remote, problem lines and Needs you scrolls main to reach the taskbar instead */
+  min-height: 240px;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--border) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+}
+.desk-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+/* A window full window covers the page, its header too, all but the taskbar's strip along the bottom: the desk stops
+   holding its stacking in, and the page behind doesn't scroll. */
+.desk:has(> .win-full) {
+  isolation: auto;
+}
+body:has(.win-full),
+body:has(.win-full) main {
+  overflow: hidden;
+}
+/* Where a dragged window would snap, drawn under it. */
+.snap-ghost {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  transition: opacity 120ms ease;
+}
+
+/* A window: its place and size are set from script (WindowFrame.tsx); dragged, it moves by transform alone. */
+.win {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--term-bg);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+}
+.win[data-front="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 20px rgb(0 0 0 / 0.25);
+}
+.win[data-drag="move"] {
+  will-change: transform;
+  cursor: grabbing;
+}
+.win-full {
+  position: fixed;
+  inset: 0 0 var(--taskbar-full-h) 0;
+  z-index: 50;
+  border: 0;
+  border-radius: 0;
+}
+.win-title {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s2);
+  height: 36px; /* geometry.ts TITLE_H */
+  padding: 0 var(--s1) 0 var(--s3);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--panel);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.win-full .win-title {
+  border-radius: 0;
+  cursor: default;
+}
+.win[data-front="false"] .win-title {
+  color: var(--muted);
+}
+.win-heading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.win-name {
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The worker a job runs on (JobMachine): beside its name, quieter. */
+.job-machine {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* its worker can't be reached: kept, not failed, and not waiting on you */
+.job-unreachable {
+  display: inline-block;
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--off-bg);
+  color: var(--off-text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.win-title button {
+  padding: 2px var(--s2);
+  font-size: 12px;
+}
+/* Open in Claude: a link, sized like the title bar's buttons. */
+.win-title .open-in-claude {
+  padding: 2px var(--s2);
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.win-title .win-btn {
+  width: 28px;
+  padding: 2px 0;
+  border-color: transparent;
+  background: transparent;
+}
+.win-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.win-full .win-body {
+  border-radius: 0;
+}
+/* A phone's Windows list (desktop/WindowList.tsx): a row per window, the whole row the tap target, its name
+   over its repo and worker, its status, and a chevron. */
+.win-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+.win-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.win-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.win-row[data-attention="true"] {
+  box-shadow: inset 3px 0 0 var(--warn-border);
+}
+.win-row[data-open="false"] {
+  color: var(--muted);
+}
+.win-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.win-row-name {
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.win-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+  color: var(--muted);
+  font-size: 13px;
+}
+.win-row-why {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.win-row-status {
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.win-row .chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+/* A row's details: a job's issue links, pull request, use figures and error, under its name. They sit outside
+   the button (links can't nest in one), so the button's tap area stretches over the whole row, and only the links
+   take taps above it. */
+.win-item {
+  position: relative;
+}
+.win-item > button.win-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.win-row-details {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.win-item > .win-row-details {
+  margin-top: calc(-1 * var(--s2));
+  padding: 0 var(--s2) var(--s2) var(--s4);
+}
+.win-row-details a {
+  pointer-events: auto;
+}
+.win-row-details .use {
+  font-variant-numeric: tabular-nums;
+}
+.win-row-error {
+  color: var(--bad-text);
+}
+/* The Finished section: jobs that aren't live, after the window rows, each with Merge where it applies and
+   Dismiss; Clear finished by its heading. */
+.win-finished {
+  margin-top: var(--s4);
+}
+.win-finished-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin-bottom: var(--s2);
+}
+.win-finished-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.win-finished-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+}
+.win-finished-row .win-row-details {
+  pointer-events: auto;
+}
+.win-finished-actions {
+  display: flex;
+  gap: var(--s2);
+  margin-left: auto;
+}
+.win-list-empty {
+  padding: var(--s5) var(--s4);
+  color: var(--muted);
+  text-align: center;
+}
+.win-list-empty p {
+  margin: 0 0 var(--s2);
+}
+/* A phone's window full screen: a back chevron starts its bar. */
+.win-back {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+/* A phone's tab bar (PhoneTabs.tsx): along the bottom, inside the safe area, Windows badged with how many wait on
+   you. */
+.phone-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.phone-tabs [role="tablist"] {
+  display: flex;
+}
+.phone-tabs [role="tab"] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  height: var(--phone-tabs-h);
+  padding: var(--s1) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+.phone-tabs [role="tab"][aria-selected="true"] {
+  color: var(--accent);
+}
+.tab-icon {
+  position: relative;
+  display: inline-grid;
+}
+.tab-badge {
+  position: absolute;
+  top: -4px;
+  left: 14px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 var(--s1);
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--warn-border);
+  color: var(--warn-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Resize handles: a band along each edge and a square at each corner, mostly outside the window. */
+.win-rz {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.win-rz[data-edge="n"] { top: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+.win-rz[data-edge="s"] { bottom: -4px; left: 8px; right: 8px; height: 8px; cursor: ns-resize; }
+.win-rz[data-edge="e"] { right: -4px; top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.win-rz[data-edge="w"] { left: -4px; top: 8px; bottom: 8px; width: 8px; cursor: ew-resize; }
+.win-rz[data-edge="ne"] { top: -5px; right: -5px; width: 14px; height: 14px; cursor: nesw-resize; }
+.win-rz[data-edge="sw"] { bottom: -5px; left: -5px; width: 14px; height: 14px; cursor: nesw-resize; }
+.win-rz[data-edge="nw"] { top: -5px; left: -5px; width: 14px; height: 14px; cursor: nwse-resize; }
+.win-rz[data-edge="se"] { bottom: -5px; right: -5px; width: 14px; height: 14px; cursor: nwse-resize; }
+
+/* Waiting on you (desktop/Taskbar.tsx, WindowFrame.tsx): a warn-coloured edge and badge; just started waiting, a ring
+   that pulses a few times. */
+.win[data-attention="true"] {
+  border-color: var(--warn-border);
+}
+.win[data-flash]:not(.win-full),
+.task[data-flash] {
+  animation: flash 600ms ease-out 3;
+}
+@keyframes flash {
+  from { box-shadow: 0 0 0 4px var(--warn-border); }
+  to { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .win[data-flash]:not(.win-full),
+  .task[data-flash] {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--warn-border);
+  }
+}
+.badge {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--warn-border);
+  color: var(--warn-text);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* The taskbar: a button per window under the desk; minimized ones dimmed, the one in front marked, unowned tmux
+   windows that aren't open dashed. */
+.taskbar {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--s1);
+  overflow-x: auto;
+  padding: var(--s1) 0;
+}
+/* Full window: the taskbar stays, a strip along the page's bottom over everything else the full window
+   covers, so its buttons take full window to another window or leave it. The full window ends above it. */
+.desktop:has(.win-full) > .taskbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--taskbar-full-h);
+  box-sizing: border-box;
+  z-index: 51;
+  align-items: center;
+  padding: var(--s1) var(--s2);
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+.task {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 220px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.task-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task[data-min] {
+  opacity: 0.65;
+}
+.task[aria-current="true"] {
+  border-color: var(--accent);
+}
+.task[data-open="false"] {
+  border-style: dashed;
+}
+.task[data-attention] {
+  border-color: var(--warn-border);
+}
+
+/* A job's live terminal, filling its window. */
+section.terminal {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--s1);
+  background: var(--term-bg);
+  color: #e5e7eb;
+}
+section.terminal [role="status"] {
+  margin: 0 0 var(--s1);
+  color: #f5d27a;
+}
+.terminal-screen {
+  flex: 1;
+  min-height: 0;
+  /* a swipe scrolls tmux's history and a pinch the font (terminalGestures.ts): the page itself neither scrolls nor
+     zooms under them */
+  touch-action: none;
+}
+/* Back to live, over the terminal's top corner (clear of the key bar below it) while it shows tmux's history (copy
+   mode) */
+section.terminal {
+  position: relative;
+}
+button.terminal-live {
+  position: absolute;
+  top: var(--s3);
+  right: var(--s3);
+  z-index: 1;
+}
+/* a touch screen's key bar and compose box (TouchKeys.tsx), ending the terminal's column: in a window fitted above
+   the on-screen keyboard (keyboardFit.ts), they sit just above it */
+.terminal-touch {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding-top: var(--s1);
+}
+.terminal-keys {
+  display: flex;
+  gap: var(--s1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.terminal-keys > button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--s2);
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  background: #1f2937;
+  color: inherit;
+  font: inherit;
+  touch-action: manipulation;
+}
+.terminal-compose {
+  display: flex;
+  gap: var(--s1);
+  align-items: flex-end;
+}
+.terminal-compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 6.5em;
+  field-sizing: content;
+  resize: none;
+  box-sizing: border-box;
+  padding: var(--s2);
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  background: #111827;
+  color: inherit;
+  font-size: 16px;
+}
+.terminal-compose > button {
+  flex: none;
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+/* laptop width and below */
+@media (max-width: 900px) {
+  main {
+    padding: var(--s4);
+  }
+  header.top {
+    padding: var(--s3) var(--s4);
+  }
+  main > section,
+  .side-body > section,
+  dialog.modal {
+    padding: var(--s3) var(--s4);
+  }
+  /* No desktop to fit in the window: the page grows with the Windows list or the Repos tab, and scrolls. */
+  #root {
+    height: auto;
+    min-height: 100dvh;
+  }
+  main {
+    overflow-y: visible;
+  }
+  /* the tab bar along the bottom (PhoneTabs.tsx) leaves the page's end in reach */
+  main {
+    padding-bottom: calc(var(--phone-tabs-h) + env(safe-area-inset-bottom) + var(--s4));
+  }
+  /* no desk: the Windows list in its place, and the desk only holds a window full screen */
+  .desktop[data-narrow] .desk {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+    background: none;
+  }
+  /* a window full screen fills the screen, inside its safe area; while the on-screen keyboard is up it fits the space
+     above it (--vv-height and --vv-top, keyboardFit.ts), and its terminal refits its rows to that */
+  .win-full[data-phone] {
+    inset: var(--vv-top, 0) 0 auto 0;
+    height: var(--vv-height, 100dvh);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  .win-full[data-phone] .win-title {
+    height: auto;
+    min-height: 44px;
+    padding: env(safe-area-inset-top) var(--s1) 0 0;
+    gap: var(--s1);
+  }
+  .win-full[data-phone] .win-heading {
+    overflow-x: auto;
+  }
+  /* the Repos tab: the side panel's Repos view, full width, with no rail */
+  .workspace {
+    flex: none;
+    flex-direction: column;
+  }
+  .side {
+    width: auto;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-y: visible;
+    contain: none;
+  }
+}
+/* a phone: a modal fills the screen, inside its safe area, and while the on-screen keyboard is up it fits the space
+   above it (--vv-height and --vv-top, Modal.tsx), so the focused field and Close stay in view. Fields take 16px text,
+   so iOS doesn't zoom in on one, and a row of buttons stacks full width, a destructive one apart. */
+@media (max-width: 600px) {
+  dialog.modal {
+    position: fixed;
+    inset: var(--vv-top, 0) 0 auto 0;
+    width: 100%;
+    max-width: none;
+    height: var(--vv-height, 100dvh);
+    max-height: var(--vv-height, 100dvh);
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    padding: max(var(--s3), env(safe-area-inset-top)) max(var(--s3), env(safe-area-inset-right))
+      max(var(--s3), env(safe-area-inset-bottom)) max(var(--s3), env(safe-area-inset-left));
+  }
+  dialog.modal[open] > .modal-actions {
+    margin-top: auto;
+  }
+  dialog.modal :is(input[type="text"], input[type="number"], select, textarea) {
+    font-size: 16px;
+  }
+  dialog.modal .field {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--s1);
+  }
+  dialog.modal .field > .control {
+    grid-column: 1;
+  }
+  dialog.modal :is(.actions, .account-actions) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  dialog.modal :is(.actions, .account-actions) > button {
+    width: 100%;
+  }
+  dialog.modal :is(.actions, .account-actions) > button.danger {
+    margin: var(--s4) 0 0;
+  }
+  .workers-settings .worker-controls > button.danger {
+    margin-left: 0;
+  }
+  /* an item takes the row; Start and Skip go below it */
+  ol[aria-label="Queue"] {
+    grid-template-columns: max-content max-content 1fr;
+  }
+  ol[aria-label="Queue"] > li > div {
+    grid-column: 1 / -1;
+  }
+  label {
+    white-space: normal;
+  }
+}
+
+/* a touch screen: tabs, buttons and a checkbox's row are a finger's height */
+@media (pointer: coarse) {
+  dialog.modal :is(button, [role="tab"]),
+  dialog.modal .control > label {
+    min-height: 44px;
+  }
+}
+
+/* Remote access is on (Remote.tsx): an amber chip in the header on every device, and on this machine's console a
+   popover under it with the remote link and the passkeys. */
+.remote-chip-wrap {
+  position: relative;
+}
+.remote-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25em;
+  padding: var(--s1) var(--s3);
+  border-radius: 999px;
+  background: #fff4d6;
+  color: #5c4400;
+  border: 1px solid #e8c766;
+  font: inherit;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+button.remote-chip {
+  cursor: pointer;
+}
+.remote-chip-dot {
+  color: #c98a00;
+}
+.remote-popover {
+  position: absolute;
+  top: calc(100% + var(--s1));
+  right: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: min(22rem, 90vw);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: #fff4d6;
+  color: #5c4400;
+  border: 1px solid #e8c766;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+}
+.remote-popover p {
+  margin: var(--s1) 0;
+}
+/* A button below the popover's text lines gets room above it, as buttons do elsewhere. */
+.remote-popover .remote-popover-actions {
+  margin-top: var(--s3);
+}
+.remote-popover a {
+  color: inherit;
+}
+@media (prefers-color-scheme: dark) {
+  .remote-chip,
+  .remote-popover {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    border-color: var(--warn-border);
+  }
+  .remote-chip-dot {
+    color: var(--warn-text);
+  }
+}
+/* narrow: the chip keeps to "● Remote"; its level is in its tooltip and popover */
+@media (max-width: 600px) {
+  .remote-chip-level {
+    display: none;
+  }
+}
+
+/* The Internet level's passkeys (Remote.tsx): listed, revoked, and Add a passkey's link with its QR code. */
+.passkeys {
+  max-width: 32rem;
+}
+.passkeys ul {
+  padding: 0;
+  list-style: none;
+}
+.passkeys li {
+  margin: 0 0 var(--s3);
+}
+.passkeys .muted {
+  color: #666;
+}
+.passkeys .qr {
+  width: 14rem;
+  background: #fff;
+  padding: var(--s2);
+}
+.passkeys .link {
+  word-break: break-all;
+}
+
+/* The Relay level's part of Remote access settings (RemoteSettings.tsx): its status, the relay link and its QR code. */
+.relay-level .qr {
+  display: block;
+  width: 14rem;
+  background: #fff;
+  padding: var(--s2);
+}
+.relay-level .link {
+  word-break: break-all;
+}
+
+/* The getting-started guide (Guide.tsx): a checklist with a tick per item, then the workflow. */
+.guide {
+  max-width: 52rem;
+  margin: 1rem auto;
+  padding: 0 1rem;
+}
+.guide .checklist {
+  list-style: none;
+  padding: 0;
+}
+.guide .checklist > li {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+.guide .checklist > li[data-done="true"] .tick {
+  color: var(--accent);
+}
+.guide .checklist > li[data-done="false"] .tick {
+  color: var(--muted);
+}
+.guide pre {
+  margin: 0.4rem 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.guide .workflow li {
+  margin: 0.4rem 0;
+}
+/* the Settings modal's Remote access section (RemoteSettings.tsx): its fields in a borderless fieldset, disabled as one
+   on a remote device; a pending remote change in a quiet box */
+fieldset.plain {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.remote-pending {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--row);
+  padding: var(--s2) var(--s3);
+  margin: var(--s3) 0;
+}
+.remote-pending p,
+.remote-pending ul {
+  margin: var(--s1) 0;
+}
+
+/* The remote link page (GET /remote-link, internal/server/remotelink.go): the server writes it, and it links
+   this stylesheet so it takes the console's light and dark palette from :root. Its QR codes keep their white box and
+   the SVG's white rect, in both schemes: a phone's camera reads dark modules on light, not the theme's background. */
+.remote-link h2 {
+  margin-top: var(--s5);
+}
+.remote-link code {
+  font-family: var(--mono);
+}
+.remote-link .qr {
+  margin: var(--s3) 0;
+  border-radius: var(--radius);
+}
+.remote-link .qr svg {
+  display: block;
+}
+/* The passkey pages (GET /enroll and GET /login at the Internet level, internal/server/passkeys.go): the server
+   writes them, and they link this stylesheet (the guard admits it before sign-in) so they take the console's palette,
+   font and buttons in light and dark. The ceremony's button is the page's one action, so it is larger. */
+.passkey-page {
+  max-width: 32rem;
+  margin: var(--s6) auto;
+  padding: 0 var(--s4);
+}
+.passkey-page h1 {
+  font-size: 20px;
+  margin-bottom: var(--s4);
+}
+.passkey-page p {
+  margin-bottom: var(--s3);
+}
+.passkey-page code {
+  font-family: var(--mono);
+}
+.passkey-page #go {
+  padding: var(--s2) var(--s4);
+  font-size: 16px;
+}
+.passkey-page #status {
+  color: var(--muted);
+}
+/* the passkey's ID once it is made, on a line of its own: the Mac approves it only when its ID matches */
+.passkey-page .passkey-id {
+  font-family: var(--mono);
+  font-size: 24px;
+  letter-spacing: 0.1em;
+  color: var(--text);
+}
+/* the update banner: an info note in the busy (blue) pair, which each theme sets, so it's light blue in light mode and
+   dark blue in dark; its link and command take the note's text colour, and its Update button is the primary one */
+.update-banner {
+  margin: 0 0 0.5rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 4px;
+  background: var(--busy-bg);
+  color: var(--busy-text);
+  border: 1px solid color-mix(in srgb, var(--busy-text) 35%, var(--busy-bg));
+}
+.update-banner a {
+  color: inherit;
+}
+.update-banner button {
+  margin-left: 0.25rem;
+}
+.update-banner p {
+  margin: 0.4rem 0 0.2rem;
+}
+.update-output {
+  margin: 0;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 0.85em;
+}
+/* Settings' Workers (Workers.tsx): one card per worker, in rows from top to bottom: its alias, readiness,
+   warnings and notes, accounts, sign-ins, jobs, then its controls on a row of their own. */
+.workers {
+  list-style: none;
+  padding: 0;
+  margin: var(--s2) 0;
+}
+.worker {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--row);
+  padding: var(--s2) var(--s3);
+  margin: var(--s2) 0;
+}
+.worker-alias {
+  font-weight: 600;
+}
+.worker-not-ready,
+.worker-unreachable {
+  color: var(--warn-text);
+}
+.worker-note {
+  font-size: 0.9em;
+}
+/* The repo panel's hint under Start on and Machine. */
+.placement-hint {
+  color: var(--muted);
+  font-size: 0.85em;
+  margin-top: 0;
+}
+.worker-jobs {
+  font-size: 0.9em;
+}
+/* A cloud worker's usage this month, and why it takes no jobs. */
+.worker-usage {
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.worker-unavailable {
+  color: var(--warn-text);
+}
+.worker-warning {
+  color: var(--warn-text);
+}
+.worker-accounts {
+  font-size: 0.9em;
+  border-collapse: collapse;
+}
+.worker-accounts th {
+  white-space: nowrap;
+}
+.worker-accounts th,
+.worker-accounts td {
+  text-align: left;
+  padding: var(--s1) var(--s2) var(--s1) 0;
+  vertical-align: top;
+}
+.worker-command {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+/* A signed-out account's line under the table: its Sign in, then the command that does it by hand. */
+.worker-sign-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  font-size: 0.9em;
+}
+.worker-sign-in .sign-in p {
+  margin: var(--s1) 0;
+}
+.worker-by-hand {
+  color: var(--muted);
+}
+/* A worker's sessions at once, Save, Test and Remove, on a row of their own at the foot of its card. */
+.worker-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding-top: var(--s1);
+}
+.worker-controls > button.danger {
+  margin-left: var(--s4);
+}
+.workers-settings .inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+}
+/* A worker's field with its own hint under it. */
+.worker-field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--s1);
+  max-width: 20em;
+}
+.worker-field > .field-hint {
+  flex-basis: auto;
+}
+.workers-settings input[type="number"] {
+  width: 6.5em;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A repo's Auto pause: an amber ⚠ after the Auto switch and its sessions at once, with Resume Auto beside it
+   for failed jobs. Its popover gives the reasons in full, under the Auto row: it hangs from the controls' own left
+   edge and is never wider than them, so it stays inside a phone's screen. */
+.repo-body > .auto-controls:has(.auto-paused) {
+  flex-basis: 100%;
+}
+.auto-controls {
+  position: relative;
+}
+.auto-paused {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  vertical-align: middle;
+}
+.paused-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.9em;
+  min-height: 1.9em;
+  padding: 0 var(--s1);
+  border-radius: 999px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.paused-popover {
+  position: absolute;
+  top: calc(100% + var(--s1));
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  width: max-content;
+  max-width: min(32rem, 100%);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  overflow-wrap: anywhere;
+}
+/* the suggestion to install the console as an app: a note in the update banner's colours, its ✕ at the top
+   right; in the page's flow, above the windows, so it covers no window's controls */
+.install-banner {
+  position: relative;
+  margin: 0 0 0.5rem;
+  padding: 0.4rem 2.25rem 0.4rem 0.75rem;
+  border-radius: 4px;
+  background: var(--busy-bg);
+  color: var(--busy-text);
+  border: 1px solid color-mix(in srgb, var(--busy-text) 35%, var(--busy-bg));
+}
+.install-banner p {
+  margin: 0 0 0.3rem;
+}
+.install-banner ol {
+  margin: 0.2rem 0;
+  padding-left: 1.4rem;
+}
+.install-banner .install-close {
+  position: absolute;
+  top: 0.2rem;
+  right: 0.2rem;
+  color: inherit;
+}
+
+/* a job's pull request number: its icon and number stay together on one line, the icon inline beside the text
+   (svg.icon is a block, for icon buttons). */
+.pr-link {
+  white-space: nowrap;
+}
+.pr-link svg.pr-icon {
+  display: inline-block;
+  vertical-align: -0.125em;
+  margin-right: 0.15em;
+}

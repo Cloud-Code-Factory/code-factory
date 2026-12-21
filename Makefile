@@ -1,0 +1,156 @@
+# code-factory: one Go binary with the page (web/) embedded.
+#
+# make release (packaging/release.sh; ADR 0002) reads these from the environment:
+#   VERSION            the release's tag, such as v1.2.0 (default: git describe)
+#   CODESIGN_IDENTITY  the Developer ID Application identity codesign signs with
+#   NOTARY_KEY         path to the App Store Connect API key (.p8) notarytool signs in with
+#   NOTARY_KEY_ID      that key's ID
+#   NOTARY_ISSUER      that key's issuer ID
+#   SKIP_NOTARIZE=1    a dry run: not notarized, and signed ad hoc unless CODESIGN_IDENTITY is set
+#   RELEASE_DIR        where Code Factory.app and code-factory-<version>.zip go (default: bin/release)
+.PHONY: gen test test-go test-web test-plugin test-packaging test-site coverage-web licenses web site site-shots build workers app install-app release \
+	worker-dev worker-dev-stop
+
+# Go tests run the real binary against a fake gh (internal/testharness); the page's tests run against a fake API;
+# the plugin's tests run with vitest and node --test; the app icon's build and a dry run of the release are tested on
+# macOS (they skip elsewhere), and the cask template everywhere (brew style only where brew is); the public site (site/)
+# is type-checked, built and tested. The Linux builds workers receive are built everywhere, so a darwin-only import
+# fails the test run (in CI they also run). The dependency licence check's code and the issue templates' labels are
+# tested with the packaging.
+RACE := $(shell test "$$(go env CGO_ENABLED 2>/dev/null)" = 1 && echo -race)
+test: test-go test-web test-plugin test-packaging test-site
+
+# The Go tests run tmux, and a test run from inside a tmux pane (a job's session, yours) inherits TMUX, so a tmux
+# command without its own -L would reach that very server: one kill-server there ends every session in it. So the
+# tests get no TMUX or TMUX_PANE and a TMUX_TMPDIR of their own, removed afterwards: their default server is an
+# empty one of their own. Afterwards, testworker-sweep removes any worker container a test binary left behind when it
+# died without its cleanup (a timeout); those of test runs still going, in other worktrees, stay. -parallel 8: the
+# tests that start a server (internal/testharness) run in parallel and spend most of their time waiting on it, so
+# running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too.
+test-go:
+	@d=$$(mktemp -d /tmp/cf-test-tmux.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
+	echo "go vet ./... && go test -count=1 -parallel 8 $(RACE) ./... (TMUX_TMPDIR=$$d)" && \
+	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 -parallel 8 $(RACE) ./...'
+
+# The console's API types (ADR 0011): web/src/generated/, generated from the Go types the server sends and decodes
+# (each package's api.go) by tygo, a tool in go.mod, as tygo.yaml says. Committed: web's TestGeneratedTypes, in
+# make test-go, fails when they are stale.
+gen:
+	go tool tygo generate
+
+web/node_modules: web/package-lock.json
+	cd web && npm ci --no-fund --no-audit && touch node_modules
+
+test-web: web/node_modules
+	cd web && npm run typecheck && npm test
+
+plugin/node_modules: plugin/package-lock.json
+	cd plugin && npm ci --no-fund --no-audit && touch node_modules
+
+test-plugin: plugin/node_modules
+	cd plugin && npm test
+
+test-packaging:
+	scripts/private_names_test.sh
+	scripts/issue_links_test.sh
+	packaging/icns_test.sh
+	packaging/cask_test.sh
+	packaging/release_test.sh
+	packaging/workers_test.sh
+	packaging/worker_node_test.sh
+	node --test packaging/licenses_test.mjs packaging/issue_templates_test.mjs
+
+site/node_modules: site/package-lock.json
+	cd site && npm ci --no-fund --no-audit && touch node_modules
+
+# The public site (ADR 0004): astro check, then the build (its link validator fails on a broken internal link), then
+# vitest against the built HTML in site/dist.
+# The build gets a stand-in analytics token (the real one is the Deploy site workflow's), so the tests see the beacon.
+test-site: export CF_WEB_ANALYTICS_TOKEN = test-site-analytics-token
+test-site: site
+	cd site && npm test
+
+# The site, type-checked and built into site/dist; the Deploy site workflow (.github/workflows/site.yml) deploys it.
+site: site/node_modules
+	cd site && npm run check && npm run build
+
+# The console's screenshots for the site (ADR 0004): the page built (make web) and shot in headless Chromium, with /api
+# and the terminal answered from the fixtures in site/shots/ (no server, tmux, gh, Claude or network). Writes
+# site/src/assets/shots/<scene>.png, which are committed; CI never runs this. The first run downloads Chromium for
+# Playwright. To add a screenshot: a scene in site/shots/scenes.ts, then make site-shots.
+# The dependency licence check: the licence of each Go module linked into the binary and each npm production
+# dependency of the page and the site, with copyleft and unknown ones flagged for the maintainer (exit 1 when any are).
+# It reads the lockfiles and the Go module cache; it's not part of make test, as a flag is the maintainer's to settle.
+licenses:
+	node packaging/licenses.mjs
+
+site-shots: web site/node_modules
+	cd site && npx playwright install chromium && node shots/shoot.ts
+
+coverage-web: web/node_modules
+	cd web && npm run coverage
+
+# The page, built into web/dist for go:embed.
+web: web/node_modules
+	cd web && npm run build
+
+# The version, from the git tag: -version, the page and the menu bar menu show it, and the app's Info.plist has it.
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+LDFLAGS := -X main.version=$(VERSION)
+
+build: web workers
+	go build -ldflags "$(LDFLAGS)" -o bin/code-factory ./cmd/code-factory
+
+# The Linux builds a worker receives (ADR 0007), in bin/workers/linux-<arch>/, beside make build's binary, where it
+# finds them (internal/workerbin). A Mac worker gets the running binary itself.
+workers:
+	packaging/workers.sh bin "$(VERSION)"
+
+# Code Factory.app: the menu bar app (macOS), in bin/. The binary runs in menu bar mode inside it, and writes out the
+# plugin built into it as the terminal binary does. It carries the Linux builds workers receive, in
+# Resources/workers/ (packaging/workers.sh). Info.plist gets the version, without the tag's v. The icon,
+# AppIcon.icns, is rendered from packaging/AppIcon.svg (packaging/icns.sh, which caches the render), before signing.
+# Signed ad hoc, which is enough to run it on this Mac.
+APP := bin/Code Factory.app
+app: web
+	rm -rf "$(APP)"
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
+	cp packaging/Info.plist "$(APP)/Contents/Info.plist"
+	/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $(VERSION:v%=%)" \
+		-c "Set :CFBundleVersion $(VERSION:v%=%)" "$(APP)/Contents/Info.plist"
+	CGO_ENABLED=1 go build -ldflags "$(LDFLAGS)" -o "$(APP)/Contents/MacOS/code-factory" ./cmd/code-factory
+	packaging/icns.sh packaging/AppIcon.svg "$(APP)/Contents/Resources/AppIcon.icns"
+	packaging/workers.sh "$(APP)/Contents/Resources" "$(VERSION)"
+	codesign --force --sign - "$(APP)"
+
+# Build the app and put it in /Applications in place of the running copy: quit it, wait for it to exit, swap it, open it.
+# The app runs with no arguments, so the check matches that whole command line only: a job's claude names the binary in
+# its status line setting, and the status line runs it as `code-factory statusline ...`, and neither is the app.
+INSTALLED := /Applications/Code Factory.app
+RUNNING_APP := ^$(INSTALLED)/Contents/MacOS/code-factory$$
+install-app: app
+	-osascript -e 'quit app id "com.cloud-code-factory.code-factory"'
+	@for i in $$(seq 50); do pgrep -qf '$(RUNNING_APP)' || break; sleep 0.2; done
+	@! pgrep -qf '$(RUNNING_APP)' || { echo "Code Factory did not quit; quit it and run make install-app again" >&2; exit 1; }
+	rm -rf "$(INSTALLED)"
+	cp -R "$(APP)" "$(INSTALLED)"
+	open "$(INSTALLED)"
+
+# The release (ADR 0002): a universal Code Factory.app, signed with the Developer ID, notarized and stapled, zipped as
+# bin/release/code-factory-<version>.zip. The environment is checked before the page is built, so a missing variable
+# fails at once. The release workflow (.github/workflows/release.yml) runs this on each v* tag.
+release:
+	packaging/release.sh --check "$(VERSION)"
+	$(MAKE) web
+	packaging/release.sh "$(VERSION)"
+
+# A Linux worker on this machine, for testing workers by hand (docs/workers.md): packaging/worker's image with
+# the real claude and gh, built for this machine's CPU, in a container named code-factory-worker whose sshd listens on
+# 127.0.0.1:$WORKER_PORT (default 2222) and lets in $WORKER_KEY (default: your ~/.ssh/id_ed25519.pub). Its home and
+# host key are on named volumes, so sign-ins, clones and the host key survive a restart. It prints the ~/.ssh/config
+# block for the cf-linux alias and how to sign in there once. make worker-dev-stop stops it and keeps the volumes.
+worker-dev:
+	packaging/worker/dev.sh start
+
+worker-dev-stop:
+	packaging/worker/dev.sh stop

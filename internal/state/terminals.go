@@ -1,0 +1,88 @@
+package state
+
+import (
+	"slices"
+	"time"
+)
+
+// Blank terminal kinds.
+const (
+	TermShell  = "shell"  // the user's login shell
+	TermClaude = "claude" // the claude binary with no prompt (a triage terminal's aside), on the repo's account
+)
+
+// Terminal is a blank terminal: a shell or a Claude Code session opened by hand in a repo's checkout, in a tmux window
+// of its own, with no prompt but a triage terminal's. Not a job: no claim, no slot.
+type Terminal struct {
+	ID      string    `json:"id"`
+	Repo    string    `json:"repo"`
+	Kind    string    `json:"kind"` // TermShell or TermClaude
+	Name    string    `json:"name"` // its window's name
+	Window  string    `json:"window"`
+	Pane    string    `json:"pane"`
+	Created time.Time `json:"created"`
+	// Issue is the issue a triage terminal is for: its Claude Code session started with /triage <Issue>. 0: none.
+	Issue int `json:"issue,omitempty"`
+	// Worktree, Branch and Base are a Claude terminal's own worktree, its branch, and the commit the branch started
+	// at. Empty for a shell, and for a terminal opened before Claude terminals had worktrees.
+	Worktree string `json:"worktree,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	Base     string `json:"base,omitempty"`
+	// Worker is the alias of the worker it runs on (its window is in code-factory's tmux session there, its worktree in
+	// the repo's clone there); "" is the Mac, as for every terminal saved before terminals could run on workers.
+	Worker string `json:"worker,omitempty"`
+	// KillOnReach is the window to kill on its worker once the worker can be reached again: it was closed while the
+	// worker couldn't be. "unopened" is one whose window never opened, whose worktree is discarded then. Such a terminal
+	// is off the list; its record stays only until then.
+	KillOnReach string `json:"killOnReach,omitempty"`
+}
+
+// Terminals is every blank terminal, oldest first (a copy).
+func (s *Store) Terminals() []Terminal {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.f.Terminals)
+}
+
+// Terminal is the blank terminal with this id.
+func (s *Store) Terminal(id string) (Terminal, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.f.Terminals, func(t Terminal) bool { return t.ID == id })
+	if i < 0 {
+		return Terminal{}, false
+	}
+	return s.f.Terminals[i], true
+}
+
+// PutTerminal adds a blank terminal and saves the file.
+func (s *Store) PutTerminal(t Terminal) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.f.Terminals = append(s.f.Terminals, t)
+	return s.save()
+}
+
+// RemoveTerminal takes the blank terminal with this id off, saving the file; false when there was none.
+func (s *Store) RemoveTerminal(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.f.Terminals, func(t Terminal) bool { return t.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	s.f.Terminals = slices.Delete(s.f.Terminals, i, i+1)
+	return true, s.save()
+}
+
+// UpdateTerminal changes the blank terminal with this id with change, saving the file; false when there was none.
+func (s *Store) UpdateTerminal(id string, change func(*Terminal)) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.f.Terminals, func(t Terminal) bool { return t.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	change(&s.f.Terminals[i])
+	return true, s.save()
+}

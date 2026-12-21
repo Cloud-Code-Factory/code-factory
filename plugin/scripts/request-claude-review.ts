@@ -1,0 +1,333 @@
+// Asks for the CI Claude review by commenting `@claude review` on a ready pull request, and checks
+// GitHub actually started a run for it:
+//
+//   node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <pr number>
+//
+//   review: requested | exists | already-requested | running | failed | draft | not-started | not-configured
+//   url: <the summary comment, the run, or the earlier request>  (all but draft, not-started, not-configured)
+//
+// code-factory's copy (from an internal repo at ef6e7ce, see SOURCE.md) asks at most once per pull
+// request: `not-configured` when the checkout has no docs/agents/claude-review.md (nothing is read or
+// posted); `already-requested` when an `@claude review` comment is already on it, whoever posted
+// it; and it never posts a second comment when the first starts no run (`not-started`). It also
+// counts runs the pull request's own events started (a workflow on `ready_for_review`).
+//
+// `exists`: a summary is already posted (stale or not, whether to re-run is claude-review.ts's
+// report and the user's call), so nothing is posted. `running`: a review run is already under way.
+// `failed`: an earlier review run for this pull request (in the last week) finished without a
+// summary; a re-run spends the token owner's plan, so nothing is posted: tell the user. Neither
+// `failed` nor `not-started` stops a merge: the merge gate goes ahead without a review that can't
+// come and reports it missing (merge-gate.ts).
+// `draft`: the review skips drafts; mark it ready first. `not-started`: the comment started no run;
+// tell the user. Exits 0 on any of these, 2 on a bad argument, 3 when GitHub couldn't be read or
+// written. The review used to start on `ready_for_review`, which GitHub sometimes never delivered
+// (docs/agents/claude-review.md); a comment, checked, is the one way in.
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { latestSummary, type Comment } from "./claude-review.ts";
+
+/** The comment the workflow's Review job answers. */
+export const REQUEST = "@claude review";
+/** The workflow's `run-name` for a pull request's runs, the one way a comment's run names it. */
+export const runName = (pr: string): string => `Claude review #${pr}`;
+
+/** A Claude review run for this pull request, by the state of its Review job. */
+export interface ReviewRun {
+  createdAt: string;
+  url: string;
+  /**
+   * active: queued or running; done: finished, with or without a summary; cancelled: stopped
+   * before it finished (replaced by a later run, or by a person); skipped: its `if` said no;
+   * unknown: no jobs yet.
+   */
+  review: "active" | "done" | "cancelled" | "skipped" | "unknown";
+}
+
+/** What requesting the review reaches outside itself, so a test can stand in for each. */
+export interface RequestDeps {
+  /** Whether the repo describes a Claude review (its docs/agents/claude-review.md). */
+  configured: () => boolean;
+  /** The pull request, or null when it couldn't be read. */
+  pr: () => { isDraft: boolean } | null;
+  /** Its conversation comments, or null when they couldn't be read. */
+  comments: () => Comment[] | null;
+  /** Its Claude review runs created at or after `sinceMs`, or null when they couldn't be read. */
+  runs: (sinceMs: number) => ReviewRun[] | null;
+  /** Posts `@claude review`; false when it couldn't. */
+  post: () => boolean;
+  now: () => number;
+  sleep: (ms: number) => void;
+  /** The contract lines the skills read (stdout). */
+  log: (line: string) => void;
+  /** Diagnostics, kept off the contract (stderr). */
+  warn: (line: string) => void;
+}
+
+/**
+ * How long to watch for the run a comment starts (a minute), and how many comments to post:
+ * one, since code-factory requests the review at most once per pull request.
+ */
+export const watch = { intervalMs: 10_000, attempts: 6, posts: 1 };
+/** A run older than this isn't taken as one still going (a stuck one times out at 25 minutes). */
+export const RUNNING_WINDOW_MS = 30 * 60_000;
+/**
+ * How far back a finished review run counts as this pull request's earlier, failed review. The
+ * repo makes about 125 comment runs a day, so a week stays inside one `gh run list` of 1000.
+ */
+export const LOOKBACK_MS = 7 * 24 * 60 * 60_000;
+/**
+ * Slack for the clocks of this machine and GitHub when matching a run to a comment. Generous: a
+ * run missed through skew means a second, paid post, while an earlier run inside the slack was
+ * already ruled out (a recent one counts as `running` before anything is posted).
+ */
+const CLOCK_SLACK_MS = 30_000;
+
+/** A comment that asks for the review, as the workflow's Review job reads one. */
+export const isRequest = (body: string): boolean => {
+  const text = body.trim();
+  return text === REQUEST || text.startsWith(`${REQUEST} `);
+};
+
+export function requestReview(deps: RequestDeps): number {
+  if (!deps.configured()) {
+    deps.log("review: not-configured");
+    deps.log("this repo has no docs/agents/claude-review.md, so it has no Claude review to request.");
+    return 0;
+  }
+  const pr = deps.pr();
+  if (pr === null) {
+    deps.warn("request-claude-review: couldn't read the pull request.");
+    return 3;
+  }
+  if (pr.isDraft) {
+    deps.log("review: draft");
+    deps.log("the Claude review skips drafts: `gh pr ready <n>` first, then run this again.");
+    return 0;
+  }
+
+  const comments = deps.comments();
+  if (comments === null) {
+    deps.warn("request-claude-review: couldn't read the pull request's comments.");
+    return 3;
+  }
+  const summary = latestSummary(comments);
+  if (summary !== undefined) {
+    deps.log("review: exists");
+    deps.log(`url: ${summary.url}`);
+    return 0;
+  }
+  // code-factory asks once per pull request, whoever asked first: a second ask is a second, paid run.
+  const asked = comments.find((comment) => isRequest(comment.body));
+  if (asked !== undefined) {
+    deps.log("review: already-requested");
+    deps.log(`url: ${asked.url}`);
+    return 0;
+  }
+
+  const earlier = deps.runs(deps.now() - LOOKBACK_MS);
+  if (earlier === null) {
+    deps.warn("request-claude-review: couldn't read the Claude review runs.");
+    return 3;
+  }
+  // A run whose jobs aren't listed yet counts as going while it's recent: it is likely an earlier
+  // request's (a run that stopped half way, say), and posting over it would queue a second review.
+  const running = earlier.find(
+    (run) =>
+      run.review === "active" ||
+      (run.review === "unknown" && Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS),
+  );
+  if (running !== undefined) {
+    deps.log("review: running");
+    deps.log(`url: ${running.url}`);
+    return 0;
+  }
+
+  // A review run that finished with no summary posted failed (an expired token, plan limits), and
+  // asking again is the user's call. Runs whose Review job was skipped (a draft, another comment)
+  // never reviewed, so they don't count.
+  const failed = earlier.find((run) => run.review === "done");
+  if (failed !== undefined) {
+    deps.log("review: failed");
+    deps.log(`url: ${failed.url}`);
+    deps.log(
+      "an earlier Claude review run finished without a summary (a missing secret, an expired token, " +
+        "plan limits); tell the user: a re-run is their call. The merge goes ahead without it.",
+    );
+    return 0;
+  }
+
+  for (let post = 0; post < watch.posts; post++) {
+    let pending: ReviewRun | undefined;
+    const postedAt = deps.now() - CLOCK_SLACK_MS;
+    if (!deps.post()) {
+      deps.warn("request-claude-review: couldn't post the `@claude review` comment.");
+      return 3;
+    }
+    for (let look = 0; look < watch.attempts; look++) {
+      deps.sleep(watch.intervalMs);
+      const runs = deps.runs(postedAt);
+      if (runs === null) {
+        deps.warn("request-claude-review: couldn't read the Claude review runs.");
+        return 3;
+      }
+      // Any review run of this pull request created after the post is a review on its way, whoever's
+      // comment started it.
+      const started = runs.find(
+        (run) => run.review === "active" || run.review === "done" || run.review === "cancelled",
+      );
+      if (started !== undefined) {
+        deps.log("review: requested");
+        deps.log(`url: ${started.url}`);
+        return 0;
+      }
+      pending = runs.find((run) => run.review === "unknown");
+    }
+    // A run whose jobs GitHub hasn't listed yet is likely this comment's: posting again would
+    // queue a second, paid review behind it.
+    if (pending !== undefined) {
+      deps.log("review: requested");
+      deps.log(`url: ${pending.url}`);
+      return 0;
+    }
+  }
+
+  deps.log("review: not-started");
+  deps.log(
+    `GitHub started no Claude review run for the \`${REQUEST}\` comment (Actions down, ` +
+      "or the workflow disabled); tell the user. The merge goes ahead without it.",
+  );
+  return 0;
+}
+
+/** Runs gh; its stdout, or null when it failed. */
+function gh(args: string[]): string | null {
+  const result = spawnSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  return result.status === 0 ? result.stdout : null;
+}
+
+function json<T>(text: string | null): T | null {
+  if (text === null) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** The state of a run's Review job, as `gh run view --json jobs` gives it. */
+export function reviewState(jobs: { name: string; status: string; conclusion: string }[]) {
+  const job = jobs.find((j) => j.name === "Review");
+  if (job === undefined) return "unknown";
+  if (job.status !== "completed") return "active";
+  if (job.conclusion === "skipped") return "skipped";
+  return job.conclusion === "cancelled" ? "cancelled" : "done";
+}
+
+/** Whether the checkout this runs in describes a Claude review: docs/agents/claude-review.md at its root. */
+function describesReview(): boolean {
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
+  return top.status === 0 && existsSync(join(top.stdout.trim(), "docs/agents/claude-review.md"));
+}
+
+/**
+ * The pull request's Claude review runs created at or after `sinceMs`, each with its Review job's
+ * state, or null when GitHub couldn't be read. A comment's run names its pull request only through
+ * the workflow's `run-name`. Every comment on the repo starts a run, so the list is bounded by time,
+ * not just a count. A repo whose workflow also runs on the pull request's own events (such as
+ * `ready_for_review`) has runs that name it only by their branch, so those count too.
+ */
+export function reviewRuns(pr: string, branch: string | undefined, sinceMs: number): ReviewRun[] | null {
+  const list = json<
+    {
+      databaseId: number;
+      displayTitle: string;
+      event: string;
+      headBranch: string;
+      createdAt: string;
+      url: string;
+    }[]
+  >(
+    gh([
+      "run",
+      "list",
+      "--workflow",
+      "claude-review.yml",
+      // A disabled workflow (docs/agents/claude-review.md's "turn it off for a while") is found only
+      // with --all; without it the list fails, and a request that starts no run reads as an error.
+      "--all",
+      "--created",
+      `>=${new Date(sinceMs).toISOString().replace(/\.\d{3}Z$/, "Z")}`,
+      "--limit",
+      "1000",
+      "--json",
+      "databaseId,displayTitle,event,headBranch,createdAt,url",
+    ]),
+  );
+  if (list === null) return null;
+  const runs: ReviewRun[] = [];
+  for (const run of list) {
+    const ours =
+      (run.event === "issue_comment" && run.displayTitle === runName(pr)) ||
+      (run.event === "pull_request" && branch !== undefined && run.headBranch === branch);
+    if (!ours || Date.parse(run.createdAt) < sinceMs) continue;
+    const view = json<{ jobs: { name: string; status: string; conclusion: string }[] }>(
+      gh(["run", "view", String(run.databaseId), "--json", "jobs"]),
+    );
+    if (view === null) return null;
+    runs.push({ createdAt: run.createdAt, url: run.url, review: reviewState(view.jobs) });
+  }
+  return runs;
+}
+
+function liveDeps(pr: string): RequestDeps {
+  // The pull request's branch, for runs its own events started (pull_request runs name no PR).
+  let branch: string | undefined;
+  return {
+    configured: describesReview,
+    pr: () => {
+      const view = json<{ isDraft: boolean; headRefName: string }>(
+        gh(["pr", "view", pr, "--json", "isDraft,headRefName"]),
+      );
+      branch = view?.headRefName;
+      return view;
+    },
+    comments: () => {
+      const out = gh([
+        "api",
+        "--paginate",
+        `repos/{owner}/{repo}/issues/${pr}/comments`,
+        "--jq",
+        ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+      ]);
+      if (out === null) return null;
+      try {
+        return out
+          .split("\n")
+          .filter((line) => line.trim() !== "")
+          .map((line) => JSON.parse(line) as Comment);
+      } catch {
+        return null;
+      }
+    },
+    runs: (sinceMs) => reviewRuns(pr, branch, sinceMs),
+    post: () => gh(["pr", "comment", pr, "--body", REQUEST]) !== null,
+    now: () => Date.now(),
+    sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+    log: (line) => process.stdout.write(`${line}\n`),
+    warn: (line) => process.stderr.write(`${line}\n`),
+  };
+}
+
+if (import.meta.main) {
+  const pr = process.argv[2];
+  if (!pr || !/^\d+$/.test(pr)) {
+    process.stderr.write(
+      "usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <pr number>\n",
+    );
+    process.exitCode = 2;
+  } else {
+    process.exitCode = requestReview(liveDeps(pr));
+  }
+}

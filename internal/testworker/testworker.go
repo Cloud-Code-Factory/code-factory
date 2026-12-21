@@ -1,0 +1,232 @@
+// Package testworker starts a Linux worker for tests: the stub image of packaging/worker in a Docker
+// container, reached over SSH the way code-factory reaches a worker (ADR 0007), by an alias in an SSH config file.
+// Its claude and gh are the test harness's fakes (internal/testharness/fakeclaude, fakegh), signed in.
+//
+// Tests that start one skip without Docker, or fail when testenv.RequireWorkerEnv is set (CI does).
+package testworker
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
+)
+
+// Image is the stub worker image's tag.
+const Image = "code-factory-worker:stub"
+
+// Label marks every container Start runs; PIDLabel names the test binary that ran it, so a later run (or Sweep) can
+// tell a container whose binary died without its cleanup (killed, interrupted, timed out) from one a test binary
+// running alongside, in another package or worktree, still uses.
+const (
+	Label    = "code-factory-testworker"
+	PIDLabel = "code-factory-testworker.pid"
+)
+
+// Worker is a running worker container.
+type Worker struct {
+	Alias     string // the Host in Config that reaches it: ssh -F Config Alias
+	Config    string // an SSH config file with only Alias in it: its port, user and a throwaway key, no prompts
+	Container string // the container's id
+	Arch      string // its CPU, as Go names it: amd64 or arm64
+	// HostName and Port are where its sshd listens on this machine, as user cf: what a cloud worker's Host entry
+	// names when the fake Code Factory Cloud hands this container back as its "Sprite".
+	HostName string
+	Port     int
+}
+
+// Authorize lets pubKey (an authorized_keys line) in as well, as Code Factory Cloud approves the Mac's key on a
+// cloud worker it makes.
+func (w Worker) Authorize(pubKey string) error {
+	if strings.ContainsAny(pubKey, "'\r\n") {
+		return fmt.Errorf("not one authorized_keys line: %q", pubKey)
+	}
+	if out, err := w.Command("printf '%s\\n' '" + pubKey + "' >> ~/.ssh/authorized_keys").CombinedOutput(); err != nil {
+		return fmt.Errorf("%v: %s", err, out)
+	}
+	return nil
+}
+
+// Command is `ssh -F Config Alias script`: script runs in the worker user's shell. Like code-factory's own
+// connections, it forwards nothing, whatever Config says.
+func (w Worker) Command(script string) *exec.Cmd {
+	return exec.Command("ssh", "-F", w.Config, "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", w.Alias, script)
+}
+
+var (
+	buildOnce sync.Once
+	buildErr  error
+	buildArch string // the Docker host's CPU, which the image is built for
+)
+
+// Start builds the stub image (once per test binary), starts a container of it with a throwaway key, waits until
+// ssh reaches it, and returns it; the container is removed when the test ends. It skips (or fails, under
+// testenv.RequireWorkerEnv) when Docker isn't there. dockerArgs go to docker run, such as a memory limit.
+func Start(t testing.TB, dockerArgs ...string) Worker {
+	t.Helper()
+	testenv.RequireWorker(t)
+	buildOnce.Do(func() {
+		Sweep()
+		removeOnSignal()
+		buildErr = build()
+	})
+	if buildErr != nil {
+		t.Fatalf("building the worker image: %v", buildErr)
+	}
+	dir := t.TempDir()
+	key := filepath.Join(dir, "id_ed25519")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "testworker", "-f", key).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen: %v\n%s", err, out)
+	}
+	pub, err := os.ReadFile(key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"run", "-d", "--rm", "--label", Label + "=1", "--label", PIDLabel + "=" + strconv.Itoa(os.Getpid()),
+		"-p", "127.0.0.1::22", "-e", "AUTHORIZED_KEY=" + strings.TrimSpace(string(pub))}, dockerArgs...)
+	out, err := exec.Command("docker", append(args, Image)...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("docker run: %v\n%s", err, out)
+	}
+	w := Worker{Container: strings.TrimSpace(string(out)), Config: filepath.Join(dir, "ssh_config"), Arch: buildArch}
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", w.Container).Run() })
+	out, err = exec.Command("docker", "port", w.Container, "22/tcp").Output()
+	if err != nil {
+		t.Fatalf("docker port: %v", err)
+	}
+	host, port, ok := strings.Cut(strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0]), ":")
+	if !ok {
+		t.Fatalf("docker port said %q", out)
+	}
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	w.Alias = "cf-test-" + hex.EncodeToString(suffix)
+	w.HostName = host
+	if w.Port, err = strconv.Atoi(port); err != nil {
+		t.Fatalf("docker port said %q", out)
+	}
+	config := fmt.Sprintf(`Host %s
+  HostName %s
+  Port %s
+  User cf
+  IdentityFile %s
+  IdentitiesOnly yes
+  BatchMode yes
+  StrictHostKeyChecking no
+  UserKnownHostsFile /dev/null
+  LogLevel ERROR
+  ConnectTimeout 5
+`, w.Alias, host, port, key)
+	if err := os.WriteFile(w.Config, []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var last []byte
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
+		if last, err = w.Command("true").CombinedOutput(); err == nil {
+			return w
+		}
+	}
+	logs, _ := exec.Command("docker", "logs", w.Container).CombinedOutput()
+	t.Fatalf("ssh never reached the worker: %v\n%s\ncontainer log:\n%s", err, last, logs)
+	return w
+}
+
+// Sweep removes the worker containers left by test binaries that are gone, and keeps those of binaries still
+// running. Start calls it once per test binary; make test-go calls it after go test (cmd/testworker-sweep), for the
+// containers of a binary that died on a timeout.
+func Sweep() {
+	out, err := exec.Command("docker", "ps", "-a", "--filter", "label="+Label, "--format", `{{.ID}} {{.Label "`+PIDLabel+`"}}`).Output()
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		id, pid, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if id == "" || alive(pid) {
+			continue
+		}
+		_ = exec.Command("docker", "rm", "-f", id).Run()
+	}
+}
+
+// alive says whether pid names a running process on this machine; an empty or bad pid (a container from before
+// PIDLabel) is not one.
+func alive(pid string) bool {
+	n, err := strconv.Atoi(pid)
+	if err != nil || n <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(n)
+	if err != nil {
+		return false
+	}
+	err = p.Signal(syscall.Signal(0))
+	return err == nil || err == syscall.EPERM
+}
+
+// removeOnSignal removes this binary's containers when it is interrupted or terminated, which skips t.Cleanup,
+// then exits as the signal would have.
+func removeOnSignal() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-c
+		if out, err := exec.Command("docker", "ps", "-aq", "--filter", "label="+PIDLabel+"="+strconv.Itoa(os.Getpid())).Output(); err == nil {
+			if ids := strings.Fields(string(out)); len(ids) > 0 {
+				_ = exec.Command("docker", append([]string{"rm", "-f"}, ids...)...).Run()
+			}
+		}
+		code := 130
+		if sig == syscall.SIGTERM {
+			code = 143
+		}
+		os.Exit(code)
+	}()
+}
+
+// build builds the stub image: packaging/worker with the fakes built for the Docker host's Linux.
+func build() error {
+	_, file, _, _ := runtime.Caller(0)
+	root := filepath.Join(filepath.Dir(file), "..", "..")
+	arch, err := exec.Command("docker", "version", "--format", "{{.Server.Arch}}").Output()
+	if err != nil {
+		return fmt.Errorf("docker version: %w", err)
+	}
+	goarch := strings.TrimSpace(string(arch))
+	buildArch = goarch
+	ctx, err := os.MkdirTemp("", "testworker-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(ctx)
+	if err := os.CopyFS(ctx, os.DirFS(filepath.Join(root, "packaging", "worker"))); err != nil {
+		return err
+	}
+	for out, pkg := range map[string]string{"fakeclaude": "./internal/testharness/fakeclaude", "fakegh": "./internal/testharness/fakegh"} {
+		cmd := exec.Command("go", "build", "-o", filepath.Join(ctx, "stub", out), pkg)
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+goarch, "CGO_ENABLED=0")
+		if b, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("go build %s: %w\n%s", pkg, err, b)
+		}
+	}
+	cmd := exec.Command("docker", "build", "--platform", "linux/"+goarch, "--build-arg", "CLAUDE=stub", "-t", Image, ctx)
+	var b bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &b, &b
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("docker build: %w\n%s", err, b.String())
+	}
+	return nil
+}

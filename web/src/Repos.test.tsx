@@ -1,0 +1,392 @@
+import { fireEvent, render, screen, waitFor, waitForElementToBeRemoved, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Account, RepoState } from "./api";
+import { App } from "./App";
+import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { refusals } from "./test/refusals";
+import { account as accountOf, repo as repoOf } from "./test/builders";
+
+const repo: RepoState = repoOf("acme/widgets", {
+  folder: "/code/widgets",
+  account: "",
+  queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
+  auto: false,
+  sessionsAtOnce: 1,
+  slotsHeld: 0,
+  pauses: [],
+  onlyAssignedToMe: false,
+  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+  skipLabels: [],
+  merge: "ask",
+});
+
+const accounts: Account[] = [
+  accountOf(),
+  accountOf({ name: "work", configDir: "/Users/me/.claude-work" }),
+];
+
+function openLink() {
+  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
+}
+
+describe("Add repo", () => {
+  it("adds a repo from its folder, sessions at once, account and only assigned to me, with Auto off and Merge Ask", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    fireEvent.change(within(dialog).getByLabelText("Sessions at once"), { target: { value: "2" } });
+    expect(within(dialog).getByLabelText("Issues per group")).toHaveValue(5);
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Account" }), { target: { value: "work" } });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Only assigned to me" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+
+    const p = await screen.findByRole("region", { name: "acme/gears" });
+    expect(api.calls).toContainEqual({
+      method: "POST",
+      path: "/api/repos",
+      token: FAKE_TOKEN,
+      body: { folder: "/code/gears", sessionsAtOnce: 2, issuesPerGroup: 5, account: "work", onlyAssignedToMe: true },
+    });
+    // It takes its alphabetical place, before acme/widgets, straight away: the first repo now, so with no
+    // jobs it shows open.
+    const widgets = screen.getByRole("region", { name: "acme/widgets" });
+    expect(p.compareDocumentPosition(widgets) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(p).getByRole("button", { name: "acme/gears" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(p).getByRole("checkbox", { name: "Auto" })).not.toBeChecked();
+    expect(within(p).getByText("Merge: Ask")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Add repo" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the dialog open and says why when the folder is refused", async () => {
+    const api = installFakeApi({ repos: [], accounts: accounts.slice(0, 1) });
+    api.addRepoRefusal = refusals.addRepoNotACheckout;
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    expect(within(dialog).queryByRole("combobox", { name: "Account" })).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/tmp/not-a-repo" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusals.addRepoNotACheckout.error);
+  });
+});
+
+describe("A repo's settings", () => {
+  it("opens from a gear icon beside the repo's name", async () => {
+    installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    expect(within(p).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+    expect(within(p).queryByText("Settings")).not.toBeInTheDocument();
+    const gear = within(p).getByRole("button", { name: "Settings for acme/widgets" });
+    expect(gear).toHaveAttribute("title", "Settings");
+    expect(gear.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(gear.parentElement).toContainElement(within(p).getByRole("heading", { name: "acme/widgets" }));
+    expect(within(p).getByText("Merge: Ask")).toBeInTheDocument();
+
+    fireEvent.click(gear);
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    expect(gear.parentElement).not.toContainElement(form);
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).not.toBeInTheDocument();
+  });
+
+  it("edits every field in the repo's panel", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    expect(within(form).getByLabelText("Folder")).toHaveValue("/code/widgets");
+    expect(within(form).getByLabelText("Ready label")).toHaveValue("ready-for-agent");
+    expect(within(form).queryByLabelText("Spec label")).toBeNull();
+    expect(within(form).getByRole("combobox", { name: "Merge" })).toHaveValue("ask");
+    fireEvent.change(within(form).getByLabelText("Folder"), { target: { value: "/code/widgets-2" } });
+    fireEvent.change(within(form).getByLabelText("Sessions at once"), { target: { value: "3" } });
+    expect(within(form).getByLabelText("Issues per group")).toHaveValue(5);
+    expect(within(form).getByText(/How many of the oldest ready issues an issue job starts from/)).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Issues per group"), { target: { value: "2" } });
+    fireEvent.change(within(form).getByRole("combobox", { name: "Account" }), { target: { value: "work" } });
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Only assigned to me" }));
+    fireEvent.change(within(form).getByLabelText("Ready label"), { target: { value: "agent-ready" } });
+    fireEvent.change(within(form).getByLabelText("In-progress label"), { target: { value: "doing" } });
+    expect(within(form).getByLabelText("Triage label")).toHaveValue("needs-triage");
+    fireEvent.change(within(form).getByLabelText("Triage label"), { target: { value: "to-triage" } });
+    fireEvent.change(within(form).getByLabelText("Skip labels"), { target: { value: "waiting, blocked" } });
+    fireEvent.change(within(form).getByRole("combobox", { name: "Merge" }), { target: { value: "auto" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    expect(await within(p).findByText("Merge: Auto")).toBeInTheDocument();
+    expect(api.calls).toContainEqual({
+      method: "POST",
+      path: "/api/repo",
+      token: FAKE_TOKEN,
+      body: {
+        name: "acme/widgets",
+        folder: "/code/widgets-2",
+        sessionsAtOnce: 3,
+        issuesPerGroup: 2,
+        account: "work",
+        onlyAssignedToMe: true,
+        labels: { ready: "agent-ready", inProgress: "doing", triage: "to-triage" },
+        skipLabels: ["waiting", "blocked"],
+        merge: "auto",
+        mayRunOnWorkers: false,
+      },
+    });
+    expect(within(p).getByText("0 of 3 sessions at once in use")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).not.toBeInTheDocument();
+  });
+
+  it("says why an edit was refused", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    api.repoRefusal = refusals.editRepoAnotherCheckout;
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.change(within(form).getByLabelText("Folder"), { target: { value: "/code/other" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent(refusals.editRepoAnotherCheckout.error);
+    expect(screen.getByRole("dialog", { name: "Settings for acme/widgets" })).toBe(form);
+  });
+});
+
+async function openSettings() {
+  installFakeApi({ repos: [repo], accounts });
+  openLink();
+  render(<App />);
+  const p = await screen.findByRole("region", { name: "acme/widgets" });
+  const button = within(p).getByRole("button", { name: "Settings for acme/widgets" });
+  button.focus();
+  fireEvent.click(button);
+  const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+  return { p, button, dialog };
+}
+
+describe("The settings modal", () => {
+  it("opens as a modal outside the repo's panel, with focus on its first field", async () => {
+    const { p, dialog } = await openSettings();
+    expect(dialog).toHaveAttribute("open");
+    expect(p).not.toContainElement(dialog);
+    expect(within(dialog).getByLabelText("Folder")).toHaveFocus();
+  });
+
+  it("closes on Esc, discards the edit, and gives focus back to the Settings button", async () => {
+    const { button, dialog } = await openSettings();
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/elsewhere" } });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(within(screen.getByRole("dialog", { name: "Settings for acme/widgets" })).getByLabelText("Folder")).toHaveValue("/code/widgets");
+  });
+
+  it("closes on a click on the backdrop, but not on a click inside its box", async () => {
+    const { button, dialog } = await openSettings();
+    dialog.getBoundingClientRect = () => ({ left: 100, top: 100, right: 500, bottom: 400, width: 400, height: 300, x: 100, y: 100, toJSON: () => ({}) });
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/elsewhere" } });
+    fireEvent.mouseDown(dialog, { clientX: 102, clientY: 102 });
+    fireEvent.click(dialog, { clientX: 102, clientY: 102 });
+    expect(screen.getByRole("dialog", { name: "Settings for acme/widgets" })).toBe(dialog);
+    // A press inside the box (selecting a field's text) let go on the backdrop isn't a backdrop click.
+    fireEvent.mouseDown(within(dialog).getByLabelText("Folder"), { clientX: 200, clientY: 150 });
+    fireEvent.click(dialog, { clientX: 20, clientY: 20 });
+    expect(screen.getByRole("dialog", { name: "Settings for acme/widgets" })).toBe(dialog);
+    fireEvent.mouseDown(dialog, { clientX: 20, clientY: 20 });
+    fireEvent.click(dialog, { clientX: 20, clientY: 20 });
+    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(within(screen.getByRole("dialog", { name: "Settings for acme/widgets" })).getByLabelText("Folder")).toHaveValue("/code/widgets");
+  });
+
+  it("closes on Cancel and gives focus back", async () => {
+    const { button, dialog } = await openSettings();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+});
+
+describe("The Add repo modal", () => {
+  it("opens as a modal, closes on Esc with the form reset, and gives focus back to Add repo", async () => {
+    installFakeApi({ repos: [], accounts });
+    openLink();
+    render(<App />);
+    const button = await screen.findByRole("button", { name: "Add repo" });
+    button.focus();
+    fireEvent.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    expect(dialog).toHaveAttribute("open");
+    expect(screen.getByRole("button", { name: "Add repo" })).toBe(button);
+    expect(within(dialog).getByLabelText("Folder")).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "Add repo" })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(within(screen.getByRole("dialog", { name: "Add repo" })).getByLabelText("Folder")).toHaveValue("");
+  });
+
+  it("closes on a backdrop click", async () => {
+    installFakeApi({ repos: [], accounts });
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    dialog.getBoundingClientRect = () => ({ left: 100, top: 100, right: 500, bottom: 400, width: 400, height: 300, x: 100, y: 100, toJSON: () => ({}) });
+    fireEvent.mouseDown(dialog, { clientX: 600, clientY: 200 });
+    fireEvent.click(dialog, { clientX: 600, clientY: 200 });
+    expect(screen.queryByRole("dialog", { name: "Add repo" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Choosing a repo's folder", () => {
+  it("fills Add repo's Folder with the folder chosen in the picker", async () => {
+    const api = installFakeApi({ repos: [], accounts: accounts.slice(0, 1), canChooseFolder: true });
+    api.folderPick = { folder: "/Users/me/code/gears" };
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(within(dialog).getByLabelText("Folder")).toHaveValue("/Users/me/code/gears"));
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/choose-folder", token: FAKE_TOKEN, body: { start: "", kind: "repo" } });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("opens the picker at a repo's folder in its settings and fills in the chosen one", async () => {
+    const api = installFakeApi({ repos: [repo], accounts, canChooseFolder: true });
+    api.folderPick = { folder: "/code/widgets-2" };
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(within(form).getByRole("button", { name: "Choose…" }));
+    await waitFor(() => expect(within(form).getByLabelText("Folder")).toHaveValue("/code/widgets-2"));
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/choose-folder", token: FAKE_TOKEN, body: { start: "/code/widgets", kind: "repo" } });
+  });
+
+  it("has no Choose button when the server can't show the picker", async () => {
+    installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    expect(within(form).getByLabelText("Folder")).toBeInTheDocument();
+    expect(within(form).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add repo" }));
+    expect(within(screen.getByRole("dialog", { name: "Add repo" })).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
+  });
+
+  it("leaves the folder as it was, with no alert, when the picker is cancelled", async () => {
+    const api = installFakeApi({ repos: [repo], accounts, canChooseFolder: true });
+    api.folderPick = { cancelled: true };
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    const choose = within(form).getByRole("button", { name: "Choose…" });
+    fireEvent.click(choose);
+    await waitFor(() => expect(choose).toBeEnabled());
+    expect(api.calls.some((c) => c.path === "/api/choose-folder")).toBe(true);
+    expect(within(form).getByLabelText("Folder")).toHaveValue("/code/widgets");
+    expect(within(form).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says why the picker failed", async () => {
+    const api = installFakeApi({ repos: [], accounts: accounts.slice(0, 1), canChooseFolder: true });
+    api.folderPick = { status: 500, error: "the folder picker failed: Not authorized to send Apple events" };
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Not authorized to send Apple events");
+    expect(within(dialog).getByLabelText("Folder")).toHaveValue("");
+  });
+
+  it("disables Choose while the picker is open", async () => {
+    const api = installFakeApi({ repos: [], accounts: accounts.slice(0, 1), canChooseFolder: true });
+    let close = () => {};
+    api.folderPick = { folder: "/Users/me/code/gears" };
+    api.folderPickOpen = new Promise<void>((resolve) => (close = resolve));
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    const choose = within(dialog).getByRole("button", { name: "Choose…" });
+    fireEvent.click(choose);
+    await waitFor(() => expect(choose).toBeDisabled());
+    expect(choose).toHaveAttribute("aria-busy", "true");
+    expect(choose).toHaveTextContent("Choosing…");
+    fireEvent.click(choose);
+    close();
+    await waitFor(() => expect(within(dialog).getByLabelText("Folder")).toHaveValue("/Users/me/code/gears"));
+    expect(choose).toBeEnabled();
+    expect(choose).toHaveTextContent("Choose…");
+    expect(api.calls.filter((c) => c.path === "/api/choose-folder")).toHaveLength(1);
+  });
+});
+
+describe("Remove repo", () => {
+  it("is in the repo's Settings modal and asks first: Cancel leaves the repo, confirming removes it from the page", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    expect(within(p).queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove repo" }));
+    const ask = within(dialog).getByRole("alertdialog", { name: "Remove acme/widgets?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(within(dialog).queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(api.calls.some((c) => c.path === "/api/remove-repo")).toBe(false);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove repo" }));
+    const again = within(dialog).getByRole("alertdialog", { name: "Remove acme/widgets?" });
+    fireEvent.click(within(again).getByRole("button", { name: "Remove acme/widgets" }));
+    await waitForElementToBeRemoved(() => screen.queryByRole("region", { name: "acme/widgets" }));
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/remove-repo", token: FAKE_TOKEN, body: { name: "acme/widgets" } });
+    expect(screen.getByText("No repos in the config yet.")).toBeInTheDocument();
+  });
+
+  it("says why when the remove is refused, and keeps the repo", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    api.removeRefusal = { status: 500, error: "saving the config: disk full" };
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove repo" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove acme/widgets" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("saving the config: disk full");
+    expect(screen.getByRole("region", { name: "acme/widgets" })).toBeInTheDocument();
+  });
+
+  it("is reachable from the app's Settings, through the repo's own Settings", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/repos`);
+    render(<App />);
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(await within(settings).findByRole("button", { name: "Settings for acme/widgets" }));
+    const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove repo" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove acme/widgets" }));
+    await waitFor(() => expect(within(settings).getByText("No repos in the config yet.")).toBeInTheDocument());
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/remove-repo", token: FAKE_TOKEN, body: { name: "acme/widgets" } });
+  });
+});

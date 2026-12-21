@@ -1,0 +1,625 @@
+package server
+
+// The types the console's API sends and decodes, as JSON. web/src/generated/server.ts is generated from this file
+// (make gen; ADR 0011): a field without omitempty is required there, and a tstype tag gives a field the console reads
+// as one of a few values its TypeScript type.
+
+import (
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/scheduler"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/update"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// State is everything the page shows.
+type State struct {
+	// Config is whether a config is loaded (setup.go); with none, everything else is empty and the page shows setup.
+	Config ConfigStatus `json:"config"`
+	// Repos are sorted by owner/name with letter case ignored (config.ReposByName), not in the config's order:
+	// the console's views list them as they come.
+	Repos []RepoState `json:"repos"`
+	Jobs  []Job       `json:"jobs"` // every job but the dismissed ones
+	// Terminals are the blank terminals open now (terminals.go): not jobs, listed apart from them.
+	Terminals []BlankTerminal `json:"terminals"`
+	// UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
+	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
+	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
+	NeedsYou       []NeedsYou `json:"needsYou"` // every job waiting on you (needsyou.go)
+	Paused         bool       `json:"paused"`   // the global Pause: nothing starts by itself
+	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
+	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
+	// works. Never a pause on a repo.
+	MemoryPaused bool `json:"memoryPaused"`
+	// MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
+	// nothing new on them, and the other machines carry on.
+	MemoryPausedOn []string `json:"memoryPausedOn,omitempty"`
+	// QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
+	// none before the first.
+	QueuesReadAt string `json:"queuesReadAt,omitempty"`
+	// Estimate sums the estimates of the repos with Auto on and those with Auto off that have a typical job length; none when
+	// no repo counts (auto.go).
+	Estimate *GlobalEstimate `json:"estimate,omitempty"`
+	// Accounts: the default account first, then the named ones; each with its plan, login and usage (config.go).
+	Accounts []Account `json:"accounts"`
+	// CanChooseFolder: this server can show the folder picker (POST /api/choose-folder), as on macOS.
+	CanChooseFolder bool   `json:"canChooseFolder"`
+	Version         string `json:"version"` // code-factory's version
+	// Update is the update check and the upgrade, as GET /api/version answers them (update.go): the page's banner.
+	Update VersionInfo `json:"update"`
+	// Remote is remote access as this device sees it: the Remote chip, the remote link, the terminal (remote.go).
+	Remote RemoteStatus `json:"remote"`
+	// GuideSeen: the getting-started guide was seen; until it is, the page opens on it once a config is loaded.
+	GuideSeen bool `json:"guideSeen"`
+	// OpenAtLogin: the setup wizard offers Open at login (the server runs inside Code Factory.app, and this is this
+	// machine's console).
+	OpenAtLogin bool `json:"openAtLogin,omitempty"`
+	// Machine is the Mac's resource use, read for this state; none when it can't be read (resources.go).
+	Machine *resources.Machine `json:"machine,omitempty"`
+	// WorkerMachines are each ready worker's resource use as last sampled in the background, in the config's order;
+	// a worker not sampled yet has none (resources.go).
+	WorkerMachines []WorkerMachine `json:"workerMachines,omitempty"`
+}
+
+// RepoState is one repo as the page shows it.
+type RepoState struct {
+	// Its config, as its panel edits it: name, folder, account ("" is the default account; jobs started from now
+	// run on it), sessions at once, only assigned to me, label names, skip labels and Merge (config.go).
+	RepoConfig `tstype:",extends"`
+	Queue      []QueueItem    `json:"queue"`
+	Held       []tracker.Held `json:"held"`            // issues held out of its groups, and why
+	Skipped    []tracker.Item `json:"skipped"`         // items the operator skipped, for Unskip
+	Error      string         `json:"error,omitempty"` // why its queue couldn't be read
+	// QueueReading: its queue was never read yet, and is being read from GitHub (a repo just added); Queue, Held
+	// and MissingLabels are empty until it lands.
+	QueueReading bool `json:"queueReading"`
+	// MissingLabels are its configured labels GitHub hasn't got, each with a Create button (labels.go).
+	MissingLabels []tracker.MissingLabel `json:"missingLabels"`
+	// Triage is its triage queue: the open issues with its triage label, oldest first, each with its open triage
+	// terminal's id, if any. While its queue isn't read (being read, or Error), only the issues with an open triage
+	// terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
+	Triage []TriageIssue `json:"triage"`
+	// Auto, its sessions at once, the slots its jobs hold now, and why Auto is paused (auto.go).
+	Auto      bool    `json:"auto"`
+	SlotsHeld int     `json:"slotsHeld"`
+	Pauses    []Pause `json:"pauses"`
+	// Machines are the machines its jobs could start on, the Mac first, each with why it can't take one now and
+	// Auto's pick marked: Start by hand offers them (scheduler.Machines).
+	Machines []scheduler.Machine `json:"machines"`
+	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
+	// job length over its running jobs.
+	Estimate *RepoEstimate `json:"estimate,omitempty"`
+	// AppMissing is the note its worker setting shows when the config has a cloud worker and the Code Factory GitHub
+	// App isn't installed on it: its jobs stay off cloud workers. nil otherwise, and while signed out.
+	AppMissing *AppMissing `json:"appMissing,omitempty"`
+}
+
+// AppMissing says the Code Factory GitHub App isn't installed on a repo, with the address that installs it.
+type AppMissing struct {
+	InstallURL string `json:"installUrl,omitempty"`
+}
+
+// QueueItem is one item of a repo's queue, and the failed job Auto waits on before it starts the item again
+// (scheduler.WaitsOn): its last job ended with no pull request, and none of its issues has changed since. Empty when
+// Auto doesn't wait on it.
+type QueueItem struct {
+	tracker.Item   `tstype:",extends"`
+	WaitsForChange string `json:"waitsForChange,omitempty"`
+}
+
+// TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open.
+type TriageIssue struct {
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	Terminal string `json:"terminal,omitempty"`
+}
+
+// Job is a job as the page sees it: the state file's, without its hook token or tmux ids.
+type Job struct {
+	ID        string `json:"id"`
+	Repo      string `json:"repo"`
+	Kind      string `json:"kind" tstype:"'spec' | 'issues'"`
+	Numbers   []int  `json:"numbers"`
+	Name      string `json:"name"`
+	Account   string `json:"account"`
+	Worker    string `json:"worker,omitempty"` // the worker its session runs on; empty: the Mac
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	Worktree  string `json:"worktree,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	Started   string `json:"started"`
+	Waiting   string `json:"waiting,omitempty"`  // in needs you: what waits on you
+	WaitKind  string `json:"waitKind,omitempty"` // in needs you: what kind of wait (state.Job's WaitKind)
+	Since     string `json:"since,omitempty"`    // when its status last changed
+	PR        int    `json:"pr,omitempty"`       // its pull request
+	PRURL     string `json:"prUrl,omitempty"`
+	Note      string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept
+	// What its status means (state.Status), so the page needn't know the statuses: a failed job (failed, or a stuck
+	// merge); a running session (its terminal and Stop); in Needs you; the Merge click applies.
+	Failed     bool `json:"failed"`
+	Live       bool `json:"live"`
+	WaitsOnYou bool `json:"waitsOnYou"`
+	CanMerge   bool `json:"canMerge"`
+	// Resources is its session's process tree's resource use; none without a live process (resources.go).
+	Resources *resources.Use `json:"resources,omitempty"`
+	// Unreachable is since when its worker can't be reached: the job is kept, and caught up with once the
+	// worker is back. Not in Needs you.
+	Unreachable string `json:"unreachable,omitempty"`
+}
+
+// RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
+type RepoConfig struct {
+	Name             string        `json:"name"`
+	Folder           string        `json:"folder"`
+	Account          string        `json:"account"`
+	SessionsAtOnce   int           `json:"sessionsAtOnce"`
+	IssuesPerGroup   int           `json:"issuesPerGroup"`
+	OnlyAssignedToMe bool          `json:"onlyAssignedToMe"`
+	Labels           config.Labels `json:"labels"`
+	SkipLabels       []string      `json:"skipLabels"`
+	Merge            string        `json:"merge" tstype:"'ask' | 'auto'"`
+	// MayRunOnWorkers: its jobs may run on workers, and Auto puts them there first (ADR 0007).
+	MayRunOnWorkers bool `json:"mayRunOnWorkers"`
+	// WorkerTools are the commands a worker needs for its jobs; none is [].
+	WorkerTools []string `json:"workerTools"`
+}
+
+// Account is an account as the page shows it: never its email or organization.
+type Account struct {
+	Name        string        `json:"name"` // "" is the default account
+	ConfigDir   string        `json:"configDir,omitempty"`
+	Checked     bool          `json:"checked"` // false until its first check
+	Error       string        `json:"error,omitempty"`
+	LoggedIn    bool          `json:"loggedIn"`
+	Plan        string        `json:"plan,omitempty"`
+	LoginEndsAt string        `json:"loginEndsAt,omitempty"`
+	Usage       []UsageWindow `json:"usage"`
+	NoCap       bool          `json:"noCap"`    // no rate_limits from the status line yet: nothing caps Auto
+	UsageCap    int           `json:"usageCap"` // the percentage of either window at which Auto pauses
+	Capped      string        `json:"capped,omitempty"`
+	LoginEnded  string        `json:"loginEnded,omitempty"` // why it can't start jobs for want of a login: Auto pauses
+	SignIn      string        `json:"signIn,omitempty"`     // why the console offers Sign in for it (SignInNeeded)
+	// Setup is why it can't start jobs for want of claude's first-run setup, with the command that finishes it
+	// (SetupNeeded): Auto pauses.
+	Setup string `json:"setup,omitempty"`
+	// LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers are the named account's switches (config.Account).
+	LoadHomeClaudeMd          bool `json:"loadHomeClaudeMd"`
+	LoadHomeClaudeMdOnWorkers bool `json:"loadHomeClaudeMdOnWorkers"`
+}
+
+// UsageWindow is one usage window: five_hour or seven_day.
+type UsageWindow struct {
+	Window         string  `json:"window"`
+	UsedPercentage float64 `json:"usedPercentage"`
+	ResetsAt       string  `json:"resetsAt"`
+}
+
+// RepoEdit is POST /api/repo: the repo named Name, with the fields given changed. A field left out stays as it is.
+// Every edit goes through config.UpdateRepo, which checks it and saves the config file; it applies to jobs started
+// after it. Auto has its own switch (POST /api/auto), kept in the state file.
+type RepoEdit struct {
+	Name             string         `json:"name"`
+	Folder           *string        `json:"folder,omitempty"`  // a checkout of the same repo
+	Account          *string        `json:"account,omitempty"` // "" is the default account
+	SessionsAtOnce   *int           `json:"sessionsAtOnce,omitempty"`
+	IssuesPerGroup   *int           `json:"issuesPerGroup,omitempty"`
+	OnlyAssignedToMe *bool          `json:"onlyAssignedToMe,omitempty"`
+	Labels           *config.Labels `json:"labels,omitempty"` // an empty name is its default
+	SkipLabels       *[]string      `json:"skipLabels,omitempty"`
+	Merge            *string        `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
+	MayRunOnWorkers  *bool          `json:"mayRunOnWorkers,omitempty"`
+	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
+	WorkerTools *[]string `json:"workerTools,omitempty"`
+}
+
+// RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo
+// starts with Auto off and Merge set to Ask, and the default label names.
+type RepoAdd struct {
+	Folder           string `json:"folder"`
+	SessionsAtOnce   int    `json:"sessionsAtOnce"` // 0 is 1
+	IssuesPerGroup   int    `json:"issuesPerGroup"` // 0 is config.DefaultIssuesPerGroup
+	Account          string `json:"account"`        // "" is the default account
+	OnlyAssignedToMe bool   `json:"onlyAssignedToMe"`
+}
+
+// ConfigStatus is whether code-factory has a config: Status is loaded, missing or invalid; an invalid one has the
+// file's Path and the Error loading it gave.
+type ConfigStatus struct {
+	Status string `json:"status" tstype:"'loaded' | 'missing' | 'invalid'"`
+	Error  string `json:"error,omitempty"`
+	Path   string `json:"path,omitempty"`
+}
+
+// Setup is Finish setup: POST /api/setup, the setup wizard's named accounts (none when the step is skipped)
+// and its first repo, as the Add repo dialog has it.
+type Setup struct {
+	Accounts []config.Account `json:"accounts"`
+	Repo     RepoAdd          `json:"repo"`
+	// StartFresh is the setup screen's confirmed Start fresh: Finish replaces a config file that failed to load. The
+	// console sends it only then: a pointer, so the console's type has it optional.
+	StartFresh *bool `json:"startFresh"`
+	// OpenAtLogin is the wizard's Open Code Factory at login box, sent only when the wizard offers it (OpenAtLogin).
+	OpenAtLogin *bool `json:"openAtLogin"`
+}
+
+// Pause is one reason a repo's Auto starts nothing for now, as the page shows it.
+type Pause struct {
+	Kind   string `json:"kind"` // scheduler.PauseFailedJobs, PauseUsageCap, PauseLogin or PauseSetup
+	Reason string `json:"reason"`
+	Since  string `json:"since"`
+}
+
+// RepoEstimate is a repo's finish estimate (internal/estimate), as the page shows it: with Auto on, from its Auto rate
+// and work left; with Auto off (AutoOff), from its typical job length and its running jobs.
+type RepoEstimate struct {
+	AutoOff   bool     `json:"autoOff,omitempty"`                                                                      // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
+	Rate      *float64 `json:"rate,omitempty"`                                                                         // Auto on: issues merged per hour of busy time; none before a merge
+	JobLength *int64   `json:"jobLength,omitempty"`                                                                    // Auto off: the typical job length in seconds; none before a merge
+	WorkLeft  int      `json:"workLeft"`                                                                               // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
+	Held      int      `json:"held"`                                                                                   // held issues: shown as +N held, not in the estimate
+	Finish    string   `json:"finish,omitempty"`                                                                       // the finish estimate; none when Why says why not
+	Why       string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused or queue-empty; with Auto off no-history or no-jobs
+}
+
+// GlobalEstimate is the estimate over the repos with Auto on and those with Auto off that have a typical job length.
+type GlobalEstimate struct {
+	Rate         *float64 `json:"rate,omitempty"`                                                                         // the sum of the Auto-on repos' rates; none when none has one
+	Finish       string   `json:"finish,omitempty"`                                                                       // the latest finish of those not paused
+	NotEstimated int      `json:"notEstimated"`                                                                           // repos with Auto on and no rate yet
+	Paused       int      `json:"paused"`                                                                                 // repos with Auto on, a rate and work left that pauses hold: not in Finish
+	AutoOff      int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
+	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+}
+
+// Guide is GET /api/guide.
+type Guide struct {
+	Accounts []GuideAccount `json:"accounts"`
+	Repos    []GuideRepo    `json:"repos"`
+}
+
+// GuideAccount is one account in the checklist: the default one (no name, ~/.claude) first, then the named ones.
+type GuideAccount struct {
+	Name      string `json:"name"`
+	ConfigDir string `json:"configDir,omitempty"` // a named account's config folder
+	Installed bool   `json:"installed"`           // mattpocock-skills is installed in it
+}
+
+// GuideRepo is one repo in the checklist.
+type GuideRepo struct {
+	Name   string `json:"name"`
+	Folder string `json:"folder"`
+	// SetUp: its checkout has docs/agents/issue-tracker.md and docs/agents/triage-labels.md
+	// (/setup-matt-pocock-skills writes them).
+	SetUp bool `json:"setUp"`
+	// MissingLabels are the missing-label check's (labels.go), with its Create button; Error says why its labels
+	// couldn't be read.
+	MissingLabels []tracker.MissingLabel `json:"missingLabels"`
+	Error         string                 `json:"error,omitempty"`
+}
+
+// NeedsYou is one entry of the Needs you list: a job waiting on you, and why: a prompt or a question in its session,
+// a pull request waiting for your Merge click, or a stuck merge.
+type NeedsYou struct {
+	Job   string `json:"job"` // the job's id
+	Name  string `json:"name"`
+	Repo  string `json:"repo"`
+	Why   string `json:"why"`
+	Since string `json:"since,omitempty"`
+	// WaitKind is the job's (state.Job's WaitKind); Note, when there is one, is what to know before answering.
+	WaitKind string `json:"waitKind,omitempty"`
+	Note     string `json:"note,omitempty"`
+}
+
+// Window is a tmux window as the page lists it.
+type Window struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Dead bool   `json:"dead"`
+	// Worker is the worker the window is on; none for the Mac.
+	Worker string `json:"worker,omitempty"`
+}
+
+// BlankTerminal is a blank terminal as the page lists it: not a job (state.Terminal, without its tmux ids).
+type BlankTerminal struct {
+	ID      string `json:"id"`
+	Repo    string `json:"repo"`
+	Kind    string `json:"kind" tstype:"'shell' | 'claude'"`
+	Name    string `json:"name"`
+	Created string `json:"created"`
+	// Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
+	Issue int `json:"issue,omitempty"`
+	// Worker is the worker it runs on, by its alias; none for this machine. Unreachable is since when that worker
+	// can't be reached: the terminal is kept, not dropped.
+	Worker      string `json:"worker,omitempty"`
+	Unreachable string `json:"unreachable,omitempty"`
+	// Resources is its pane's process tree's resource use; none without a live process (resources.go).
+	Resources *resources.Use `json:"resources,omitempty"`
+}
+
+// VersionInfo is the update check as the page sees it (GET /api/version, and the state's update): the running
+// version, the latest release the last check found and its page, whether it's newer, whether this install can
+// upgrade from the page (a cask install, on this machine's console), the command to upgrade by hand, and where an
+// upgrade stands.
+type VersionInfo struct {
+	Current   string         `json:"current"`
+	Latest    string         `json:"latest,omitempty"`
+	URL       string         `json:"url,omitempty"`
+	Newer     bool           `json:"newer"`
+	Updatable bool           `json:"updatable"`
+	Command   string         `json:"command"`
+	Upgrade   update.Upgrade `json:"upgrade"`
+}
+
+// RemoteStatus is remote access as the page shows it: the banner's level on every device, and whether this device
+// is a remote one (no remote link here) and may open the live terminal.
+type RemoteStatus struct {
+	Level    string `json:"level"`    // the level that is on, such as LAN; "" when remote access is off
+	Remote   bool   `json:"remote"`   // this page came through the remote listener
+	Terminal bool   `json:"terminal"` // the live terminal works on this device
+	// Internet is whether a public level listens (the Internet level, or the Relay level: publichost.go), on this
+	// machine's console only: it offers the passkeys.
+	Internet bool `json:"internet"`
+	// Push is whether this device may turn on push notifications: it came through the Internet level or the Relay
+	// level (ADR 0008, ADR 0012).
+	Push bool `json:"push"`
+}
+
+// RemoteSettings are what the console's Remote access section edits.
+type RemoteSettings struct {
+	Level         string `json:"level"`      // config.LevelOff, LevelLAN, LevelInternet, LevelLANInternet, LevelRelay or LevelLANRelay
+	Hostname      string `json:"hostname"`   // the Internet hostname, alone
+	Port          int    `json:"port"`       // the Internet port, the public one; 0 is 443
+	ListenPort    int    `json:"listenPort"` // the port this machine listens on; 0 is Port
+	CertFile      string `json:"certFile"`   // both or neither: neither is Let's Encrypt
+	KeyFile       string `json:"keyFile"`
+	AllowTerminal bool   `json:"allowTerminal"`
+	// TrustForwardedFor: the Internet level listens on loopback only and takes the client address from
+	// X-Forwarded-For, for a tunnel on this machine.
+	TrustForwardedFor bool `json:"trustForwardedFor"`
+}
+
+// RemoteChange is a change to remote access worked out from the settings asked for: the whole remote block it writes,
+// and what to tell whoever confirms it.
+type RemoteChange struct {
+	ID   string         `json:"id"`
+	From RemoteSettings `json:"from"`
+	To   RemoteSettings `json:"to"`
+	// Remote is the whole remote block confirming writes, and Base the one the change was worked out from:
+	// confirming checks it is still the one held. The pending change's file has them; the console's answers zero
+	// them, so its type leaves them out.
+	Remote config.Remote `json:"remote" tstype:"-"`
+	Base   config.Remote `json:"base" tstype:"-"`
+	// FirstSetup: the first Internet hostname, so the change also turns the level to LAN + Internet.
+	FirstSetup bool `json:"firstSetup"`
+	// PasskeyWarning says how many passkeys stop signing in ("" when none do): the hostname or the port changes.
+	PasskeyWarning string    `json:"passkeyWarning,omitempty"`
+	Expires        time.Time `json:"expires,omitzero"`
+}
+
+// RemoteAccess is GET /api/remote-access: the settings, whether this device may edit them (this machine's
+// console only), the change waiting for confirmation, how many passkeys the Internet hostname has, how many approved
+// ones the public level's hostname has (none offers Add a passkey), whether a public level listens (the Internet
+// level or the Relay level), why a level didn't start, and an address one that started left out. A remote device gets the read-only view alone (remoteView).
+type RemoteAccess struct {
+	Settings RemoteSettings `json:"settings"`
+	// OwnCert says the Internet level serves its own certificate files, whose paths a remote device isn't given.
+	OwnCert          bool   `json:"ownCert"`
+	CanEdit          bool   `json:"canEdit"`
+	Pending          any    `json:"pending" tstype:"RemoteChange | PendingElsewhere | null"` // *RemoteChange on this machine, *PendingElsewhere on a remote device
+	Passkeys         int    `json:"passkeys"`
+	ApprovedPasskeys int    `json:"approvedPasskeys"`
+	Internet         bool   `json:"internet"`
+	Error            string `json:"error,omitempty"`
+	// Notice says an address a level that started left out (::1 without IPv6, Listener.Notice).
+	Notice string `json:"notice,omitempty"`
+	// Relay is the Relay level's status: its State is "" while the level is off.
+	Relay RelayStatus `json:"relay"`
+	// RelayQR is the QR code, as SVG, of the relay link (https://<Relay.Hostname>), while the Relay level has a relay
+	// hostname; "" otherwise.
+	RelayQR string `json:"relayQr,omitempty"`
+}
+
+// The Relay level's states (RelayStatus.State).
+const (
+	RelayConnected    = "connected"    // the relay tunnel is open: devices reach the console at the relay hostname
+	RelayReconnecting = "reconnecting" // the tunnel dropped or didn't open, and the Mac tries again; Error says why
+	RelayDown         = "down"         // Code Factory Cloud refuses it (Code says why) until the account is put right
+)
+
+// RelayStatus is the Relay level's one status, which the console's Remote access settings, the menu bar and
+// `code-factory remote status` all show: connected; reconnecting, with the last error; or down, with Code Factory
+// Cloud's reason. State is "" while the Relay level is off.
+type RelayStatus struct {
+	State string `json:"state" tstype:"\"\" | \"connected\" | \"reconnecting\" | \"down\""`
+	// Error is the last error while reconnecting, and the reason, a sentence to show, while down.
+	Error string `json:"error,omitempty"`
+	// Code is Code Factory Cloud's code for the reason it is down: signed_out, no_relay, subscription_lapsed or
+	// hostname_off.
+	Code string `json:"code,omitempty"`
+	// Hostname is the relay hostname it serves, once it has served one.
+	Hostname string `json:"hostname,omitempty"`
+}
+
+// PendingElsewhere is the pending change as a remote device sees it: that one waits, and until when, never what it
+// changes.
+type PendingElsewhere struct {
+	Expires time.Time `json:"expires,omitzero"`
+}
+
+// WorkerMachine is a worker's resource use, as last sampled: its machine's figures (none when they couldn't be
+// read) and when.
+type WorkerMachine struct {
+	Worker  string             `json:"worker"`
+	Machine *resources.Machine `json:"machine,omitempty"`
+	Sampled string             `json:"sampled"`
+}
+
+// Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
+// edit them, and the ssh hosts offered to add.
+type Workers struct {
+	CanEdit                   bool         `json:"canEdit"`               // this machine's console
+	MachineSessionsAtOnce     int          `json:"machineSessionsAtOnce"` // 0: no cap
+	MachineImplementersAtOnce int          `json:"machineImplementersAtOnce"`
+	Workers                   []WorkerView `json:"workers"`
+	Aliases                   []string     `json:"aliases"` // the Hosts in ~/.ssh/config, offered to add (this machine only)
+	// Cloud is what the Code Factory Cloud account allows for cloud workers: the Mac's console only, and only
+	// while it is signed in. Add cloud worker is offered with it.
+	Cloud *CloudWorkers `json:"cloud,omitempty"`
+}
+
+// CloudWorkers is whether the Code Factory Cloud account includes cloud workers, and how many it may have at once;
+// Error says why the account couldn't be read.
+type CloudWorkers struct {
+	Included bool   `json:"included"`
+	Limit    int    `json:"limit"`
+	Error    string `json:"error,omitempty"`
+}
+
+// WorkerView is a worker as Settings shows it.
+type WorkerView struct {
+	Alias              string             `json:"alias"`
+	SessionsAtOnce     int                `json:"sessionsAtOnce"`
+	ImplementersAtOnce int                `json:"implementersAtOnce"`
+	Readiness          *workers.Readiness `json:"readiness,omitempty"` // none until its first check ends
+	Jobs               []string           `json:"jobs"`                // its live jobs: while it has any, it can't be removed
+	// Cloud says it is a cloud worker, which Code Factory Cloud runs; Remove deletes it there.
+	Cloud bool `json:"cloud,omitempty"`
+	// State is, after Add cloud worker, creating while Code Factory Cloud makes it and checking while its readiness
+	// check runs; failed (Error says why) when it wasn't made. "" once its readiness is in.
+	State string `json:"state,omitempty" tstype:"'creating' | 'checking' | 'failed'"`
+	Error string `json:"error,omitempty"`
+	// Unavailable says why a cloud worker takes no job now: this Mac signed out of Code Factory Cloud, the
+	// account not including cloud workers, or its spend cap reached. "" when it can.
+	Unavailable string `json:"unavailable,omitempty"`
+	// UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
+	// console only.
+	UsageCents *int64 `json:"usageCents,omitempty"`
+}
+
+// WorkerCheck is a readiness check's answer, with the sessions at once it suggests for the worker.
+type WorkerCheck struct {
+	workers.Readiness       `tstype:",extends"`
+	SuggestedSessionsAtOnce int `json:"suggestedSessionsAtOnce"`
+}
+
+// Passkey is a passkey as the console lists it: never its credential.
+type Passkey struct {
+	ID       string       `json:"id"`
+	Name     string       `json:"name"`
+	Address  string       `json:"address"`
+	Hostname string       `json:"hostname"`
+	Added    time.Time    `json:"added"`
+	LastUsed time.Time    `json:"lastUsed,omitzero"`
+	Approved bool         `json:"approved"`
+	Current  bool         `json:"current"` // made for the Internet hostname set now: else it no longer signs in
+	Push     []PushDevice `json:"push"`    // its devices that get push notifications (ADR 0008)
+}
+
+// PushDevice is a device that gets push notifications, as the console lists it under its passkey: its short name and
+// when it turned them on, never its subscription's endpoint or keys. Both are empty for a subscription made before
+// they were kept.
+type PushDevice struct {
+	Device string    `json:"device,omitempty"`
+	Added  time.Time `json:"added,omitzero"`
+}
+
+// RepoAdded is the answer to Add repo (POST /api/repos) and Finish setup (POST /api/setup): the repo as its config
+// has it, and why Open at login couldn't be set, when Finish setup asked for it and that failed (setup still finished).
+type RepoAdded struct {
+	Repo             RepoConfig `json:"repo"`
+	OpenAtLoginError string     `json:"openAtLoginError,omitempty"`
+}
+
+// AccountEdit is POST /api/account: the account named Name, with a new name, a new config folder, a new usage cap,
+// or either switch that loads ~/.claude/CLAUDE.md. A field left out stays as it is.
+type AccountEdit struct {
+	Name      string  `json:"name"`
+	NewName   string  `json:"newName,omitempty"`
+	ConfigDir *string `json:"configDir,omitempty"`
+	UsageCap  *int    `json:"usageCap,omitempty"`
+	// LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers are config.Account's switches; nil leaves one as it is.
+	LoadHomeClaudeMd          *bool `json:"loadHomeClaudeMd,omitempty"`
+	LoadHomeClaudeMdOnWorkers *bool `json:"loadHomeClaudeMdOnWorkers,omitempty"`
+}
+
+// Passkeys is GET /api/passkeys: the Internet hostname set now, and every passkey, pending ones too.
+type Passkeys struct {
+	Hostname string    `json:"hostname"`
+	Passkeys []Passkey `json:"passkeys"`
+}
+
+// Enrollment is an enrollment link (POST /api/passkeys/enroll): single-use, until Expires, with its QR code as SVG.
+type Enrollment struct {
+	Link    string    `json:"link"`
+	QR      string    `json:"qr"`
+	Expires time.Time `json:"expires"`
+}
+
+// PushStatus is GET /api/push: the public key a browser subscribes with, and whether this browser's notifications
+// are on.
+type PushStatus struct {
+	PublicKey string `json:"publicKey"`
+	On        bool   `json:"on"`
+}
+
+// PushSubscription is POST /api/push/subscribe: a browser's push subscription, as PushSubscription.toJSON gives it.
+type PushSubscription struct {
+	Endpoint string `json:"endpoint"`
+	Keys     struct {
+		P256dh string `json:"p256dh"`
+		Auth   string `json:"auth"`
+	} `json:"keys"`
+}
+
+// CloudStatus is the Mac's Code Factory Cloud section in Settings (GET /api/cloud; cloud.go): whether this Mac is
+// signed in, to which account, and a sign-in under way. Never sent to a remote device.
+type CloudStatus struct {
+	SignedIn bool `json:"signedIn"`
+	// Account is the account signed in to, when Code Factory Cloud answered; Error says why it didn't.
+	Account *CloudAccount `json:"account,omitempty"`
+	Error   string        `json:"error,omitempty"`
+	// AccountPage is the account's page on Code Factory Cloud: subscribe, change the plan or cancel there.
+	AccountPage string `json:"accountPage"`
+	// SignIn is the last sign-in started from the console, until it signs in.
+	SignIn *CloudSignIn `json:"signIn,omitempty"`
+}
+
+// CloudAccount is a Code Factory Cloud account: its GitHub login and ID, and whether it includes the relay, with its
+// relay hostname when it does.
+type CloudAccount struct {
+	Login         string `json:"login"`
+	ID            int64  `json:"id"`
+	Relay         bool   `json:"relay"`
+	RelayHostname string `json:"relayHostname,omitempty"`
+	// Workers is whether it includes cloud workers, and WorkerLimit how many it may have at once.
+	Workers     bool `json:"workers,omitempty"`
+	WorkerLimit int  `json:"workerLimit,omitempty"`
+	// SpendCapCents is the monthly spend cap on cloud workers, UsageCents what they used this month, both in US cents;
+	// SpendCapReached says no new job starts on them. The cap is changed on the account page.
+	SpendCapCents   int64 `json:"spendCapCents,omitempty"`
+	UsageCents      int64 `json:"usageCents,omitempty"`
+	SpendCapReached bool  `json:"spendCapReached,omitempty"`
+	// App is the Code Factory GitHub App: whether it is installed, on which repos, and its install address.
+	App *CloudApp `json:"app,omitempty"`
+}
+
+// CloudApp is the Code Factory GitHub App as the account says: cloud workers' jobs reach GitHub only through it, so
+// a repo runs on them only where it is installed.
+type CloudApp struct {
+	Installed  bool     `json:"installed"`
+	Repos      []string `json:"repos"`
+	InstallURL string   `json:"installUrl,omitempty"`
+}
+
+// CloudSignIn is a device-flow sign-in started from the console: pending while the operator enters UserCode at
+// VerificationURI on GitHub; denied, expired or failed (with Error) when it ended without signing in.
+type CloudSignIn struct {
+	State           string `json:"state"`
+	UserCode        string `json:"userCode,omitempty"`
+	VerificationURI string `json:"verificationUri,omitempty"`
+	Error           string `json:"error,omitempty"`
+}

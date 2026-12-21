@@ -1,0 +1,22 @@
+# Source of `pull-request`
+
+The maintainer wrote the source skills in those repos, so this one is kept as is rather than rewritten.
+
+Started from the repos' own `.claude/skills/pull-request/SKILL.md`:
+
+| Repo | Commit |
+| --- | --- |
+| an internal repo (A) | ef6e7ceed98c954fb0ff4bdf4369335566c96d72 |
+| an internal repo (B) | 7ca7317503a379be2f72c9cf1d7325c274ad7b69 |
+| trip-eagle | febf0410d56a88c5485816ca9083ae8aba703a51 |
+
+Changed for code-factory: it starts from a branch the implement skill already committed (no
+branching, no claiming: the dispatcher holds the claim and the skill writes no labels); it never
+opens a second pull request; check commands come from each repo's `CLAUDE.md`; the Claude review is
+requested only where `docs/agents/claude-review.md` exists, and at most once; `wait-for-checks` is
+code-factory's own, repo-agnostic script; the source's Wiz step is gone (a scanner specific to
+one setup, not a general step); what was the
+user's call stays theirs, and the job waits under Needs you for it; it never merges
+(`/code-factory:merge`). Repo A's step 7 (`claude-review.ts`) is kept here so the
+pull request is ready for the merge gate. trip-eagle's preview and app-flows steps and
+repo B's `pull-request-review` checklist are left to each repo's own docs.

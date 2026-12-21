@@ -1,0 +1,195 @@
+package machine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+)
+
+// Window is a window to end, as plain values: its tmux id, and what tells it is still its owner's. With neither Name
+// nor Terminal, the id alone does.
+type Window struct {
+	ID string // "@N"; empty: no window to kill
+	// Name, when set, is the name the window must still have: a job's, or a blank terminal's window that carries no
+	// mark (one opened before code-factory marked them).
+	Name string
+	// Terminal, when set, is the blank terminal the window must be marked for (tmux.TerminalOption); a window with no
+	// mark is the terminal's while it has Name.
+	Terminal string
+}
+
+// Rule is what End does with a window's worktree.
+type Rule int
+
+const (
+	// Keep keeps the worktree and its branch (a stopped or failed job).
+	Keep Rule = iota
+	// RemoveIfClean removes the worktree when nothing in it is unsaved, and keeps its branch (a merged job).
+	RemoveIfClean
+	// RemoveIfUntouched removes the worktree and its branch when nothing in it is unsaved, it still has its own branch
+	// checked out, and that branch has no commits since its base (a closed blank Claude terminal).
+	RemoveIfUntouched
+	// Discard removes the worktree and its branch whatever is in them (a blank terminal whose window never opened).
+	Discard
+)
+
+// Ending is a window to end and what to do with its worktree. The worktree is one Start.Worktree made:
+// <checkout>/.claude/worktrees/<name>. Branch and Base are its own branch and the commit it started at, for
+// RemoveIfUntouched and Discard.
+type Ending struct {
+	Window   Window
+	Worktree string // "" none
+	Rule     Rule
+	Branch   string
+	Base     string
+}
+
+// Ended is what End did: whether it killed the window, and a note that says what it did with the worktree and, when
+// it kept any of it, why ("" when there was nothing to do).
+type Ended struct {
+	Killed bool
+	Note   string
+}
+
+// endLimit bounds End: on a worker, a connection that dropped without a word answers nothing (ErrUnreachable), and
+// on the Mac a tmux that hangs would hold End's caller. An End that removes a worktree, on the Mac or a worker, is
+// given worktreeLimit instead: removing a large one (its node_modules, on a slow disk) can take longer than endLimit,
+// and one cut short leaves the worktree half removed and its branch kept. Variables so a test can shorten them.
+var (
+	endLimit      = 20 * time.Second
+	worktreeLimit = 5 * time.Minute
+)
+
+// worktreeMark is the line End's step prints once the window is seen to and it starts on the worktree: the machine
+// answered, so a deadline that passes after it is a slow removal, not a machine that can't be reached.
+const worktreeMark = "worktree"
+
+// End kills the window if it is still its owner's, then applies the worktree rule, in one round trip on a worker. It
+// can be called again: a window or worktree that is already gone is not an error. A window that can't be read or
+// killed is an error, and then the worktree is left as it is. A worktree whose removal outlasts worktreeLimit is an
+// error too, but not ErrUnreachable: the machine answered (the window was seen to), so a worker isn't noted down for
+// it.
+func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
+	// Bounded on the Mac too: its callers hold the jobs' lock, and a tmux that doesn't answer mustn't hold it for ever.
+	limit := endLimit
+	if e.Worktree != "" && e.Rule != Keep {
+		limit = worktreeLimit
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	rule := [...]string{Keep: "keep", RemoveIfClean: "clean", RemoveIfUntouched: "untouched", Discard: "discard"}[e.Rule]
+	args := []string{e.Window.ID, e.Window.Name, e.Window.Terminal, e.Worktree, rule, e.Branch, e.Base}
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = quote(a)
+	}
+	script := "set -- " + strings.Join(q, " ") + "\ntm() { " + m.a.tmux() + ` "$@"; }` + "\nsession=" + quote(sessions.TmuxSession) +
+		"\nmark=" + quote(tmux.TerminalOption) + "\n" + endScript
+	out, err := m.a.run(ctx, script, nil)
+	var got Ended
+	rest := string(out)
+	if after, ok := strings.CutPrefix(rest, "killed\n"); ok {
+		got.Killed, rest = true, after
+	}
+	rest, removing := strings.CutPrefix(rest, worktreeMark+"\n")
+	if err != nil {
+		if removing && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			m.a.answered()
+			return got, fmt.Errorf("removing its worktree%s took longer than %s: it may be partly removed", m.a.on(), limit)
+		}
+		return Ended{}, m.failed("ending its window", err)
+	}
+	switch {
+	case strings.HasPrefix(rest, "unreadable\t"):
+		return got, fmt.Errorf("reading its window%s: %s", m.a.on(), strings.TrimSpace(strings.TrimPrefix(rest, "unreadable\t")))
+	case strings.HasPrefix(rest, "unkilled\t"):
+		return got, fmt.Errorf("killing its window%s: %s", m.a.on(), strings.TrimSpace(strings.TrimPrefix(rest, "unkilled\t")))
+	case strings.HasPrefix(rest, "note\t"):
+		got.Note = strings.TrimSpace(strings.TrimPrefix(rest, "note\t"))
+	case strings.TrimSpace(rest) != "":
+		return got, fmt.Errorf("ending its window%s: the machine said %q", m.a.on(), out)
+	}
+	return got, nil
+}
+
+// endScript is End's step, with $1 to $7 the window's id, name and terminal, the worktree, the rule, the branch and
+// the base, tm the machine's tmux, and $session and $mark code-factory's tmux session and the terminal mark. It
+// prints "killed" when it killed the window, then "worktree" (worktreeMark) when it goes on to the worktree, then one
+// of: what it did with the worktree (note), or why the window
+// couldn't be read (unreadable) or killed (unkilled), after which the worktree is left alone.
+const endScript = `w=$1 wname=$2 term=$3 wt=$4 rule=$5 branch=$6 base=$7
+if [ -n "$w" ]; then
+	if ws=$(tm list-windows -t "=$session" -F "#{window_id} #{$mark} #{window_name}" 2>&1); then
+		own=
+		while IFS= read -r line; do
+			id=${line%% *} rest=${line#* }
+			opt=${rest%% *} name=${rest#* }
+			[ "$id" = "$w" ] || continue
+			if [ -n "$term" ] && [ -n "$opt" ]; then
+				[ "$opt" = "$term" ] && own=1
+			elif [ -n "$wname" ]; then
+				[ "$name" = "$wname" ] && own=1
+			elif [ -z "$term" ]; then
+				own=1
+			fi
+		done <<EOF
+$ws
+EOF
+		if [ -n "$own" ]; then
+			if said=$(tm kill-window -t "$w" 2>&1); then
+				echo killed
+			else
+				printf 'unkilled\t%s\n' "$said"
+				exit 0
+			fi
+		fi
+	elif tm has-session -t "=$session" 2>/dev/null; then
+		printf 'unreadable\t%s\n' "$ws"
+		exit 0
+	fi
+fi
+note() { printf 'note\t%s\n' "$1"; exit 0; }
+[ -n "$wt" ] && [ "$rule" != keep ] && [ -e "$wt" ] || exit 0
+echo worktree
+d=${wt%/.claude/worktrees/*}
+force=
+case $rule in
+untouched)
+	cur=$(git -C "$wt" branch --show-current 2>/dev/null) || cur=
+	[ "$cur" = "$branch" ] || note "worktree kept: it has \"$cur\" checked out, not $branch"
+	tip=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || note "worktree kept: git rev-parse failed: exit status $?"
+	[ "$tip" = "$base" ] || note "worktree kept: $branch has commits of its own"
+	;;
+discard) force=--force ;;
+esac
+if [ "$rule" != discard ]; then
+	st=$(git -C "$wt" status --porcelain 2>/dev/null) || note "worktree kept: git status failed: exit status $?"
+	[ -z "$st" ] || note "worktree kept: it has unsaved changes"
+fi
+said=$(git -C "$d" worktree remove $force "$wt" 2>&1) || note "worktree kept: git worktree remove: $said"
+[ "$rule" = clean ] && note "worktree removed"
+said=$(git -C "$d" branch -D "$branch" 2>&1) || note "worktree removed, branch kept: git branch -D: $said"
+note "worktree and branch removed"
+`
+
+// Branch is the branch the worktree wt has checked out: "" when it is detached, or there is no worktree there.
+func (m Machine) Branch(ctx context.Context, wt string) (string, error) {
+	if wt == "" {
+		return "", nil
+	}
+	if m.a.remote() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, endLimit)
+		defer cancel()
+	}
+	out, err := m.a.run(ctx, "git -C "+quote(wt)+" branch --show-current 2>/dev/null; exit 0", nil)
+	if err != nil {
+		return "", m.failed("reading its worktree's branch", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}

@@ -1,0 +1,198 @@
+package machine
+
+// Begin's gate and Open: the gate before a start, and the opening of its window through code-factory's launcher
+// (`code-factory launch <file>`), on either machine. The gate and how hooks are delivered are the two things each
+// machine does its own way (ADR 0010); the contract test covers both.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// Kind is what is about to start.
+type Kind int
+
+const (
+	// Shell is a blank terminal's shell, in the repo's checkout.
+	Shell Kind = iota
+	// Claude is a blank terminal's claude (a triage terminal's too), in a worktree of its own.
+	Claude
+	// Job is a job's session.
+	Job
+)
+
+// KindOf is a blank terminal's kind (state.TermShell or state.TermClaude).
+func KindOf(term string) Kind {
+	if term == state.TermShell {
+		return Shell
+	}
+	return Claude
+}
+
+// ErrNotReady is a gate that said to wait: a worker whose readiness check didn't pass, or a blank terminal's repo
+// folder that isn't there on the Mac. Nothing was made.
+var ErrNotReady = errors.New("not ready")
+
+// ErrSignInRefused is the Mac's gate refusing a job's account: its sign-in check didn't find a claude.ai login.
+// Nothing was made.
+var ErrSignInRefused = errors.New("sign-in check")
+
+// refusal is a gate's refusal of a kind (ErrNotReady, ErrSignInRefused, ErrUnreachable), saying why.
+type refusal struct {
+	kind error
+	msg  string
+}
+
+func (r refusal) Error() string { return r.msg }
+func (r refusal) Unwrap() error { return r.kind }
+
+// gated is what a gate found that the start needs: on a worker, its readiness and its home folder.
+type gated struct {
+	ready workers.Readiness
+	home  string
+}
+
+// Starts counts, by worker alias, the jobs' starts under way on each worker: an asleep Fly Sprite isn't asleep while
+// one is. Its zero value is ready to use; a nil Starts counts nothing.
+type Starts struct {
+	mu sync.Mutex
+	n  map[string]int
+}
+
+// On is how many jobs' starts are under way on the worker alias.
+func (s *Starts) On(alias string) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.n[alias]
+}
+
+// add counts one more start on alias, and returns what counts it done, once.
+func (s *Starts) add(alias string) func() {
+	if s == nil {
+		return func() {}
+	}
+	s.mu.Lock()
+	if s.n == nil {
+		s.n = map[string]int{}
+	}
+	s.n[alias]++
+	s.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if s.n[alias]--; s.n[alias] <= 0 {
+				delete(s.n, alias)
+			}
+		})
+	}
+}
+
+// What is what is about to start on a machine: a job's session or a blank terminal, the account it runs on, and
+// the repo.
+type What struct {
+	Kind    Kind
+	Repo    config.Repo
+	Account config.Account
+}
+
+// Begin is the gate before a start, and returns the start. On the Mac a job's account goes through the sign-in
+// check, with the job's cleaned environment in the repo's folder (ErrSignInRefused), and a blank terminal needs only
+// the repo's folder (ErrNotReady); on a worker the gate is its readiness check, for a job and a blank terminal alike
+// (ErrNotReady, or ErrUnreachable). A worker known to be down and not yet due another try fails at once, with no
+// round trip. Nothing is made when it refuses. A job's start on a worker counts as under way (Starts) from here until
+// Done.
+func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
+	s := &Start{m: m, what: w, repo: m.a.repo(w.Repo), done: func() {}}
+	if w.Kind == Job {
+		s.done = m.a.starting()
+	}
+	if !m.a.due() {
+		s.Done()
+		return nil, refusal{ErrUnreachable, "it gave no answer lately, and isn't due another try yet"}
+	}
+	g, err := m.a.gate(ctx, w)
+	if err != nil {
+		s.Done()
+		return nil, err
+	}
+	s.gated = g
+	return s, nil
+}
+
+// Done ends the start's count as under way (Starts). It can be called again.
+func (s *Start) Done() { s.done() }
+
+// Opening is the window a start opens: its name, its folder (Start.Worktree's path, or Start.Checkout), and what
+// runs in it, a job's session or the blank terminal Begin was asked for.
+type Opening struct {
+	Name string // the window's name (tmux.WindowName)
+	Dir  string
+	// A job's session: the job's id, its session's id, its first prompt and its hook token.
+	JobID, SessionID, Prompt, HookToken string
+	// A blank terminal: its id, which marks its window as its own (tmux.TerminalOption), and for a triage terminal
+	// its issue.
+	Terminal string
+	Issue    int
+}
+
+// Opened is a window Open opened, and for a job's session the plugin folder it runs with and, on a worker, the spool
+// its hooks append to.
+type Opened struct {
+	Window    tmux.Window
+	PluginDir string
+	Spool     string
+}
+
+// Open builds the window's environment, its settings and its launch file, and opens the window through the
+// launcher. The environment is the machine's: code-factory's own, cleaned, on the Mac; the worker's own, cleaned by
+// the launcher, on a worker. A job's hooks are delivered the machine's way: posted with the job's token on the Mac,
+// appended to the job's spool on a worker. On a worker, code-factory's binary and plugin are copied there first,
+// once per version. A window that fails to open leaves no launch file.
+func (s *Start) Open(ctx context.Context, o Opening) (Opened, error) {
+	got, err := s.m.a.open(ctx, s, o)
+	if err != nil {
+		if errors.Is(err, ErrUnreachable) {
+			return got, err
+		}
+		return got, fmt.Errorf("opening its window%s: %w", s.m.a.on(), err)
+	}
+	return got, nil
+}
+
+// terminalArgv is a blank terminal's command line: the shell, or claude with Remote Control on under the window's
+// name, as a job's session has (sessions.Spec.Argv: --remote-control always gets the name, or it would take the next
+// argument as one), and for a triage terminal "--" and its first prompt, /triage <issue>.
+func terminalArgv(claude string, shell []string, kind Kind, name string, issue int) []string {
+	if kind == Shell {
+		return slices.Clone(shell)
+	}
+	argv := []string{claude, "-n", name, "--remote-control", name}
+	if issue > 0 {
+		argv = append(argv, "--", fmt.Sprintf("/triage %d", issue))
+	}
+	return argv
+}
+
+// loginShell is $SHELL in env, or /bin/sh.
+func loginShell(env []string) string {
+	for _, kv := range slices.Backward(env) {
+		if v, ok := strings.CutPrefix(kv, "SHELL="); ok && v != "" {
+			return v
+		}
+	}
+	return "/bin/sh"
+}

@@ -1,0 +1,133 @@
+package testharness
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// PR is a pull request the fake gh serves.
+type PR struct {
+	Number int    `json:"number"`
+	Head   string `json:"headRefName"` // its branch
+	State  string `json:"state"`       // OPEN (the default), MERGED or CLOSED
+	URL    string `json:"url,omitempty"`
+}
+
+// FailPRs makes every gh pr call about repo fail from now on, with msg ("" lets them work again).
+func (s *Server) FailPRs(repo, msg string) {
+	s.t.Helper()
+	s.editWorld("prFailures", func(raw json.RawMessage) any {
+		fails := map[string]string{}
+		_ = json.Unmarshal(raw, &fails)
+		if fails == nil {
+			fails = map[string]string{}
+		}
+		if msg == "" {
+			delete(fails, repo)
+		} else {
+			fails[repo] = msg
+		}
+		return fails
+	})
+}
+
+// FailGh makes every gh call about repo fail from now on, with msg on stderr, as Options.GhFailures does from the
+// start ("" lets them work again).
+func (s *Server) FailGh(repo, msg string) {
+	s.t.Helper()
+	s.editWorld("failures", func(raw json.RawMessage) any {
+		fails := map[string]string{}
+		_ = json.Unmarshal(raw, &fails)
+		if fails == nil {
+			fails = map[string]string{}
+		}
+		if msg == "" {
+			delete(fails, repo)
+		} else {
+			fails[repo] = msg
+		}
+		return fails
+	})
+}
+
+// editWorld replaces one key of the fake gh's world with what change makes of it, whole (the fake may be reading).
+func (s *Server) editWorld(key string, change func(json.RawMessage) any) {
+	s.t.Helper()
+	path := filepath.Join(s.ghDir, "issues.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var w map[string]json.RawMessage
+	if err := json.Unmarshal(b, &w); err != nil {
+		s.t.Fatal(err)
+	}
+	if w[key], err = json.Marshal(change(w[key])); err != nil {
+		s.t.Fatal(err)
+	}
+	writeJSON(s.t, path+".new", w)
+	if err := os.Rename(path+".new", path); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// SetPRs replaces the pull requests the fake gh serves for repo, as GitHub would change them under a running job.
+func (s *Server) SetPRs(repo string, prs ...PR) {
+	s.t.Helper()
+	s.editWorld("pulls", func(raw json.RawMessage) any {
+		pulls := map[string][]PR{}
+		_ = json.Unmarshal(raw, &pulls)
+		if pulls == nil {
+			pulls = map[string][]PR{}
+		}
+		pulls[repo] = prs
+		return pulls
+	})
+}
+
+// CloseIssue closes one of repo's issues in the fake gh, as merging a pull request that fixes it would.
+func (s *Server) CloseIssue(repo string, number int) {
+	s.t.Helper()
+	s.editWorld("issues", func(raw json.RawMessage) any {
+		var issues map[string][]Issue
+		_ = json.Unmarshal(raw, &issues)
+		for i, is := range issues[repo] {
+			if is.Number == number {
+				issues[repo][i].State = "CLOSED"
+			}
+		}
+		return issues
+	})
+}
+
+// SetIssueLabels replaces the labels of one of repo's issues in the fake gh, as triage moving its labels would.
+func (s *Server) SetIssueLabels(repo string, number int, labels ...string) {
+	s.t.Helper()
+	s.editWorld("issues", func(raw json.RawMessage) any {
+		var issues map[string][]Issue
+		_ = json.Unmarshal(raw, &issues)
+		for i, is := range issues[repo] {
+			if is.Number == number {
+				issues[repo][i].Labels = labels
+			}
+		}
+		return issues
+	})
+}
+
+// Pulls are the pull requests the fake gh serves for repo now, those made with gh pr create among them.
+func (s *Server) Pulls(repo string) []PR {
+	s.t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.ghDir, "issues.json"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var w struct {
+		Pulls map[string][]PR `json:"pulls"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		s.t.Fatal(err)
+	}
+	return w.Pulls[repo]
+}
