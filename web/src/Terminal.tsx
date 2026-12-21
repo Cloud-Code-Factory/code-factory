@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { loadedTerminal, loadTerminal } from "./loadTerminal";
 import { reloadPage } from "./reload";
 
@@ -40,7 +40,8 @@ export function JobTerminal(props: TerminalProps) {
 
 // LoadingTerminal shows the live terminal once its code is here, and until then says it is loading, or that it couldn't
 // be loaded. A focusTick that arrives meanwhile isn't reported (onFocused), so it is still pending when the live terminal
-// mounts, which then takes the keyboard.
+// mounts, which then takes the keyboard. But once you go to a field to type meanwhile, the request is dropped: the
+// terminal mustn't take the keyboard, and what you type, from it when it turns up.
 function LoadingTerminal(props: TerminalProps) {
   const [Live, setLive] = useState(loadedTerminal);
   const [failed, setFailed] = useState(false);
@@ -55,6 +56,18 @@ function LoadingTerminal(props: TerminalProps) {
       shown = false;
     };
   }, [Live]);
+
+  const { focusTick = 0 } = props;
+  const dropFocus = useRef(props.onFocused);
+  dropFocus.current = props.onFocused;
+  useEffect(() => {
+    if (Live || focusTick === 0) return;
+    const typing = (e: FocusEvent) => {
+      if (e.target instanceof Element && e.target.matches("input, select, textarea")) dropFocus.current?.();
+    };
+    document.addEventListener("focusin", typing);
+    return () => document.removeEventListener("focusin", typing);
+  }, [Live, focusTick]);
 
   if (Live) return <Live {...props} />;
   return (

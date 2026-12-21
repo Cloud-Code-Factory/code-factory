@@ -92,6 +92,34 @@ describe("loading the live terminal", () => {
     expect(onFocused).toHaveBeenCalledTimes(1);
   });
 
+  it("drops the request for the keyboard when you go to a field while it loads", async () => {
+    const { JobTerminal } = page;
+    const { useState } = await import("react");
+    // Drops the request once it is reported, as App does.
+    function Page() {
+      const [tick, setTick] = useState(1);
+      return (
+        <>
+          <button type="button">Elsewhere</button>
+          <input aria-label="Name" />
+          <output>{tick}</output>
+          <JobTerminal jobId="j1" name="one" focusTick={tick} onFocused={() => setTick(0)} />
+        </>
+      );
+    }
+    render(<Page />);
+    await asked();
+    act(() => screen.getByRole("button", { name: "Elsewhere" }).focus());
+    expect(screen.getByText("1")).toBeInTheDocument();
+    act(() => screen.getByLabelText("Name").focus());
+    expect(screen.getByText("0")).toBeInTheDocument();
+
+    await settle(download.finish);
+    await vi.waitFor(() => expect(terms).toHaveLength(1));
+    expect(terms[0]!.focused).toBe(0);
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+  });
+
   it("leaves the keyboard alone when nothing asked for it", async () => {
     const { JobTerminal } = page;
     render(<JobTerminal jobId="j1" name="one" />);

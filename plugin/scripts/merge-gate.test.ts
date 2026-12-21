@@ -498,6 +498,17 @@ it("doesn't read or run the repo gate check for a merged or closed pull request"
   }
 });
 
+it("reads the checks, threads and comments after the repo gate check has run, so what comes meanwhile is seen", () => {
+  const ran = gate(withRepoCheck("gh api scan", { "api scan": [{}] }));
+  expect(ran.status).toBe(0);
+  const calls = ran.calls.map((c) => c.join(" "));
+  const scan = calls.findIndex((c) => c.includes("api scan"));
+  expect(scan).toBeGreaterThan(-1);
+  for (const read of ["pr checks", "api graphql", "issues/12/comments"]) {
+    expect(calls.findIndex((c) => c.includes(read)), read).toBeGreaterThan(scan);
+  }
+});
+
 it("waits when a push lands while the repo gate check runs", () => {
   const ran = gate(withRepoCheck("exit 0", { "pr view": [prView(), twoCommits] }));
   expect(ran.status).toBe(4);

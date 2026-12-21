@@ -349,6 +349,10 @@ function view(pr: string): PullRequest {
 export function read(pr: string): GateInput | "moved" {
   const first = view(pr);
   const head = first.headRefOid;
+  const top = checkoutTop();
+  // Before the other reads: it may take 2 minutes, and a thread, comment or failed check that comes meanwhile must
+  // still be seen.
+  const repoGateCheck = first.state === "OPEN" ? runRepoGateCheck(pr, head, top ?? process.cwd()) : [];
   const checksOut = spawnSync("gh", ["pr", "checks", pr, "--json", "name,bucket,link"], { encoding: "utf8" });
   // gh exits 8 while checks are pending and 1 when one failed, printing the list either way.
   const checks =
@@ -372,7 +376,6 @@ export function read(pr: string): GateInput | "moved" {
   ).data.repository.pullRequest.reviewThreads.nodes;
   // The review runs before the comments: a run that ends between the two reads has posted its
   // summary by then, so it is never taken for one that finished without one.
-  const top = checkoutTop();
   const claudeReview = describesReview(top);
   const now = Date.now();
   const readRuns = claudeReview ? reviewRuns(pr, first.headRefName, now - LOOKBACK_MS) : [];
@@ -391,7 +394,6 @@ export function read(pr: string): GateInput | "moved" {
     throw new ReadError("claude review runs: couldn't be read");
   }
   const runs: ReviewRun[] = readRuns ?? [];
-  const repoGateCheck = first.state === "OPEN" ? runRepoGateCheck(pr, head, top ?? process.cwd()) : [];
   const last = view(pr);
   if (last.headRefOid !== head) return "moved";
   return { pr: last, checks, threads, comments, claudeReview, reviewRuns: runs, repoGateCheck, now };
