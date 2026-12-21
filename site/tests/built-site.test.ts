@@ -164,9 +164,9 @@ describe("Updating and uninstalling", () => {
   });
 });
 
-// The sidebar's links on a page, by their path.
+// The sidebar's links on a page, by their path. Only its page list: on a phone the menu also holds the header's icons.
 function sidebarLinks(path: string): string[] {
-  return [...page(path).querySelectorAll("#starlight__sidebar a[href]")].map((a) => a.getAttribute("href")!);
+  return [...page(path).querySelectorAll("#starlight__sidebar .top-level a[href]")].map((a) => a.getAttribute("href")!);
 }
 
 describe("Remote access", () => {

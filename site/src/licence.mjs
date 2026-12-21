@@ -1,7 +1,8 @@
 // @ts-check
-// The licence and the link to the source, for the footer (components/Footer.astro) and the FAQ's "Is Code
-// Factory open source?" entry. `sourcePublic` puts the link to the repo in the footer, the FAQ page and the FAQ's
-// Markdown copy; turn it off if the repo stops being public. The wording around it ("Source available under
+// The licence and the link to the source, for the footer (components/Footer.astro), the FAQ's "Is Code Factory open
+// source?" entry, the header's GitHub icon (astro.config.mjs) and the home page's banner (source-banner.ts).
+// `sourcePublic` puts the link to the repo in all of them, and in the FAQ's Markdown copy; turn it off if the repo
+// stops being public. The wording around it ("Source available under
 // FSL-1.1-ALv2") reads right either way.
 
 export const licence = { id: "FSL-1.1-ALv2", url: "https://fsl.software/" };
