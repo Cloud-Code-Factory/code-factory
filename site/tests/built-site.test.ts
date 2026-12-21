@@ -239,7 +239,7 @@ describe("Merging", () => {
 
   it("uses the console's terms for merging", () => {
     const text = page("concepts/merging/index.html").body.textContent!;
-    for (const term of ["merge gate", "Claude review", "stuck merge", "Ask", "Auto", "awaiting merge", "merge stuck", "Needs you", "three rounds"]) {
+    for (const term of ["merge gate", "Claude review", "stuck merge", "Ask", "Auto", "awaiting merge", "merge stuck", "Needs you", "three rounds", "repo gate check", ".code-factory/merge-gate"]) {
       expect(text).toContain(term);
     }
   });

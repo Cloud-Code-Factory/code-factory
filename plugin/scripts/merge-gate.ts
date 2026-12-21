@@ -19,10 +19,30 @@
 // expired token, plan limits), or the `@claude review` comment started no run. It never waits and
 // never posts: wait-for-checks.ts and claude-review.ts do the waiting.
 //
+// A repo can add to the gate with a repo gate check: an executable committed at
+// `.code-factory/merge-gate` (ADR 0014). It can block a merge, never allow one. Its contract:
+//
+//   - The gate runs the version on GitHub's current default branch, from a temporary copy, never the
+//     pull request's or the checkout's. So it is one self-contained file that starts with a `#!` line,
+//     and a change to it takes effect only once merged. Files it reads from the checkout are the pull
+//     request's, not the default branch's.
+//   - It is run as `merge-gate <pr number> <head sha>`, from the top of the repo's checkout, with the
+//     session's environment (so `gh` works) and no stdin. It doesn't run for a merged or closed pull
+//     request.
+//   - It exits 0 within 2 minutes, having printed nothing (nothing to add) or any number of
+//     `fix: <text>` and `wait: <text>` lines. The gate adds them after its own as
+//     `fix: repo-gate-check <text>` and `wait: repo-gate-check <text>`, and decides over all of them.
+//   - Anything else is a failure, and the gate exits 3 with the reason on stderr rather than pass: the
+//     file can't be read (other than not existing), can't start, exits non-zero, runs past 2 minutes
+//     or prints any other non-blank line.
+//
 // Exits 0 on pass (and on merged: nothing to do), 1 on fix, 4 on wait, 6 when the pull request is
-// closed, 3 when GitHub couldn't be read, 64 on a bad argument.
+// closed, 3 when the gate couldn't be decided (GitHub couldn't be read, or the repo gate check
+// failed), 64 on a bad argument.
+// REPO_GATE_CHECK_TIMEOUT_MS shortens the repo gate check's 2 minutes, for tests; it can't lengthen them.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
@@ -68,8 +88,16 @@ export interface GateInput {
   claudeReview: boolean;
   /** The pull request's Claude review runs of the last week, read before the comments. */
   reviewRuns: ReviewRun[];
+  /** What the repo gate check asks for; empty without one. */
+  repoGateCheck: RepoGateLine[];
   /** When it was read, in ms. */
   now: number;
+}
+
+/** One `fix: <text>` or `wait: <text>` line a repo gate check printed. */
+export interface RepoGateLine {
+  kind: "fix" | "wait";
+  text: string;
 }
 
 /**
@@ -191,6 +219,10 @@ export function decide(input: GateInput): GateResult {
     }
   }
 
+  for (const line of input.repoGateCheck) {
+    (line.kind === "fix" ? fix : wait).push(`repo-gate-check ${line.text}`);
+  }
+
   const gate = fix.length ? "fix" : wait.length ? "wait" : "pass";
   return {
     gate,
@@ -200,6 +232,7 @@ export function decide(input: GateInput): GateResult {
 
 const EXIT = { pass: 0, merged: 0, fix: 1, wait: 4, closed: 6 } as const;
 
+/** Something the gate needs couldn't be read, so it can't be decided: exit 3. */
 class ReadError extends Error {}
 
 function gh(args: string[]): string {
@@ -221,9 +254,88 @@ function jsonLines<T>(text: string, what: string): T[] {
     .map((line) => json<T>(line, what));
 }
 
-function describesReview(): boolean {
+/** The top of the checkout the gate runs in, or undefined outside one. */
+function checkoutTop(): string | undefined {
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  return top.status === 0 && existsSync(join(top.stdout.trim(), "docs/agents/claude-review.md"));
+  return top.status === 0 ? top.stdout.trim() : undefined;
+}
+
+function describesReview(top: string | undefined): boolean {
+  return top !== undefined && existsSync(join(top, "docs/agents/claude-review.md"));
+}
+
+const REPO_GATE_CHECK = ".code-factory/merge-gate";
+const REPO_GATE_CHECK_MAX_MS = 2 * 60_000;
+
+function repoGateCheckTimeout(): number {
+  const asked = Number(process.env.REPO_GATE_CHECK_TIMEOUT_MS);
+  return asked >= 1 ? Math.min(Math.floor(asked), REPO_GATE_CHECK_MAX_MS) : REPO_GATE_CHECK_MAX_MS;
+}
+
+/** The repo gate check on GitHub's default branch, or undefined when the repo has none. */
+function readRepoGateCheck(): Buffer | undefined {
+  // No `ref`, so GitHub answers from whatever the default branch is now. Kept as bytes, not text.
+  const result = spawnSync(
+    "gh",
+    ["api", `repos/{owner}/{repo}/contents/${REPO_GATE_CHECK}`, "-H", "Accept: application/vnd.github.raw+json"],
+    { maxBuffer: 256 * 1024 * 1024 },
+  );
+  if (result.status === 0) return result.stdout;
+  const said = String(result.stderr ?? "").trim();
+  // The pull request was just read from the same repo, so a 404 is the file's, not the repo's.
+  if (/\(HTTP 404\)/.test(said)) return undefined;
+  throw new ReadError(`repo gate check couldn't be read: ${said || result.error?.message}`);
+}
+
+/** Runs the repo gate check, if the repo has one, and returns its lines. Any failure is a ReadError. */
+function runRepoGateCheck(pr: string, head: string, cwd: string): RepoGateLine[] {
+  const script = readRepoGateCheck();
+  if (script === undefined) return [];
+  // Checked here, as the system may run a file without one through sh.
+  if (script.subarray(0, 2).toString() !== "#!") {
+    throw new ReadError(`repo gate check couldn't start: ${REPO_GATE_CHECK} has no #! line`);
+  }
+  const timeout = repoGateCheckTimeout();
+  let result;
+  let dir: string | undefined;
+  try {
+    dir = mkdtempSync(join(tmpdir(), "repo-gate-check-"));
+    const file = join(dir, "merge-gate");
+    writeFileSync(file, script, { mode: 0o700 });
+    result = spawnSync(file, [pr, head], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout,
+      killSignal: "SIGKILL", // one it can't ignore
+    });
+  } catch (error) {
+    throw new ReadError(`repo gate check couldn't start: ${(error as Error).message}`);
+  } finally {
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  }
+  if (result.error !== undefined) {
+    const code = (result.error as NodeJS.ErrnoException).code;
+    if (code === "ETIMEDOUT") throw new ReadError(`repo gate check ran past ${timeout / 1000} seconds`);
+    if (code === "ENOBUFS") throw new ReadError("repo gate check printed too much");
+    throw new ReadError(`repo gate check couldn't start: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const how = result.status === null ? `was ended by ${result.signal}` : `exited ${result.status}`;
+    const said = result.stderr.trim();
+    throw new ReadError(`repo gate check ${how}${said && `: ${said}`}`);
+  }
+  return result.stdout
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== "")
+    .map((line) => {
+      const match = /^(fix|wait): +(\S.*)$/.exec(line);
+      if (match === null) {
+        throw new ReadError(`repo gate check printed a line that is neither fix: nor wait: ${line.slice(0, 200)}`);
+      }
+      return { kind: match[1] as RepoGateLine["kind"], text: match[2] };
+    });
 }
 
 function view(pr: string): PullRequest {
@@ -260,7 +372,8 @@ export function read(pr: string): GateInput | "moved" {
   ).data.repository.pullRequest.reviewThreads.nodes;
   // The review runs before the comments: a run that ends between the two reads has posted its
   // summary by then, so it is never taken for one that finished without one.
-  const claudeReview = describesReview();
+  const top = checkoutTop();
+  const claudeReview = describesReview(top);
   const now = Date.now();
   const readRuns = claudeReview ? reviewRuns(pr, first.headRefName, now - LOOKBACK_MS) : [];
   const comments = jsonLines<Comment>(
@@ -278,9 +391,10 @@ export function read(pr: string): GateInput | "moved" {
     throw new ReadError("claude review runs: couldn't be read");
   }
   const runs: ReviewRun[] = readRuns ?? [];
+  const repoGateCheck = first.state === "OPEN" ? runRepoGateCheck(pr, head, top ?? process.cwd()) : [];
   const last = view(pr);
   if (last.headRefOid !== head) return "moved";
-  return { pr: last, checks, threads, comments, claudeReview, reviewRuns: runs, now };
+  return { pr: last, checks, threads, comments, claudeReview, reviewRuns: runs, repoGateCheck, now };
 }
 
 if (import.meta.main) {

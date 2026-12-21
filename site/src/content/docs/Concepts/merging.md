@@ -38,6 +38,8 @@ The merge gate is what a pull request must pass before Code Factory merges it, u
   resolved. A reviewer who requested changes must have their points handled.
 - **The Claude review, where the repo has one, has posted or can't come.** A review that asks for changes has them
   fixed, or answered in a comment on the pull request. A review that can't come doesn't hold the merge up (see below).
+- **The repo's own check, where it has one, has nothing left to fix or wait for** (see
+  [Add your own check](#add-your-own-check)).
 
 A conflict with the base branch is merged in on the way. The merge step waits for checks and the Claude review to
 finish, then reads the gate. When something is left to fix, it fixes it on the branch and pushes: that's one round.
@@ -46,6 +48,40 @@ It gets **three rounds**. Then it squash-merges exactly the commit that passed t
 Code Factory never takes the session's word that it merged: only GitHub's. Once GitHub says the pull request is
 merged, the job shows as **merged**, its claim comes off, its terminal closes, and its worktree is removed when
 nothing in it is unsaved (otherwise it's kept, and the job says so).
+
+## Add your own check
+
+A repo can add a check of its own to the merge gate, for something the rules above miss: a security scanner whose
+check is green while its findings are still open, say. This is the **repo gate check**. It can block a merge, but it
+can't allow one that the rest of the gate blocks.
+
+To add one, commit an executable script at `.code-factory/merge-gate` and merge it to the default branch. Code Factory
+runs it with the pull request's number and head commit each time the merge step reads the gate. For example, this one
+blocks while GitHub code scanning has open alerts on the pull request:
+
+```sh
+#!/bin/sh
+# .code-factory/merge-gate <pull request number> <head commit>
+set -e
+gh api "repos/{owner}/{repo}/code-scanning/alerts?state=open&pr=$1" --paginate \
+  --jq '.[] | "fix: \(.rule.id) \(.html_url)"'
+```
+
+- **What it prints** decides. Nothing means it has nothing to add. `fix: <text>` is something to fix: the merge step
+  reads it and fixes it on the branch, within the same three rounds, so say what is wrong and include a link.
+  `wait: <text>` is something still on its way. It can print any number of either, and nothing else.
+- **It must exit 0 within 2 minutes.** If it fails, takes longer or prints anything else, nothing merges: the merge step
+  tries once more, then the merge is stuck, with the reason.
+- **If it needs to wait, wait inside the script** when you can. The same `wait:` line three times running is a stuck
+  merge.
+- **A change to it takes effect only once merged.** Code Factory always runs the default branch's version, so a pull
+  request can't weaken the check it has to pass. That version runs as a single file, so keep everything it needs in
+  it, and start it with a `#!` line. It runs from the job's checkout, so any other file it reads there is the pull
+  request's.
+- **It runs with your access,** in the job's session on the machine the job runs on: `gh` is signed in, and any other
+  tool it uses must be installed there.
+
+The merge step never dismisses or waives what the check finds. A finding only a person can clear is a stuck merge.
 
 ## The Claude review
 
@@ -74,7 +110,8 @@ A merge is stuck when the merge step can't get the pull request through the gate
 - the gate still fails after three rounds of fixes;
 - a check never finishes;
 - a finding needs a decision only you can make (a review thread it can't settle, or a reviewer who still requests
-  changes);
+  changes, or a finding of the repo gate check that a person must sign off);
+- the repo gate check failed twice in a row;
 - the pull request was closed, or GitHub refused the merge twice;
 - the merge step stopped without saying it merged or got stuck, its pull request still open. **Needs you** then says
   so; the job's window shows where it stopped. A merge step that is waiting on the checks or the Claude review in the
