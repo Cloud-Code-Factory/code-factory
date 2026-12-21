@@ -54,6 +54,7 @@ test-packaging:
 	scripts/private_names_test.sh
 	scripts/issue_links_test.sh
 	packaging/icns_test.sh
+	packaging/identity_test.sh
 	packaging/cask_test.sh
 	packaging/release_test.sh
 	packaging/workers_test.sh
@@ -106,12 +107,13 @@ build: web workers
 workers:
 	packaging/workers.sh bin "$(VERSION)"
 
-# Code Factory.app: the menu bar app (macOS), in bin/. The binary runs in menu bar mode inside it, and writes out the
+# Code Factory Dev.app: the menu bar app (macOS), in bin/. The binary runs in menu bar mode inside it, and writes out the
 # plugin built into it as the terminal binary does. It carries the Linux builds workers receive, in
 # Resources/workers/ (packaging/workers.sh). Info.plist gets the version, without the tag's v. The icon,
 # AppIcon.icns, is rendered from packaging/AppIcon.svg (packaging/icns.sh, which caches the render), before signing.
-# Signed ad hoc, which is enough to run it on this Mac.
-APP := bin/Code Factory.app
+# It has a bundle ID and name of its own, so macOS never opens it in place of the installed app, and is signed ad hoc,
+# which is enough to run it on this Mac (packaging/identity.sh).
+APP := bin/Code Factory Dev.app
 app: web
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
@@ -121,9 +123,10 @@ app: web
 	CGO_ENABLED=1 go build -ldflags "$(LDFLAGS)" -o "$(APP)/Contents/MacOS/code-factory" ./cmd/code-factory
 	packaging/icns.sh packaging/AppIcon.svg "$(APP)/Contents/Resources/AppIcon.icns"
 	packaging/workers.sh "$(APP)/Contents/Resources" "$(VERSION)"
-	codesign --force --sign - "$(APP)"
+	packaging/identity.sh dev "$(APP)"
 
 # Build the app and put it in /Applications in place of the running copy: quit it, wait for it to exit, swap it, open it.
+# The installed copy has the release's bundle ID and name, as it takes the installed app's place.
 # The app runs with no arguments, so the check matches that whole command line only: a job's claude names the binary in
 # its status line setting, and the status line runs it as `code-factory statusline ...`, and neither is the app.
 INSTALLED := /Applications/Code Factory.app
@@ -134,6 +137,7 @@ install-app: app
 	@! pgrep -qf '$(RUNNING_APP)' || { echo "Code Factory did not quit; quit it and run make install-app again" >&2; exit 1; }
 	rm -rf "$(INSTALLED)"
 	cp -R "$(APP)" "$(INSTALLED)"
+	packaging/identity.sh release "$(INSTALLED)"
 	open "$(INSTALLED)"
 
 # The release (ADR 0002): a universal Code Factory.app, signed with the Developer ID, notarized and stapled, zipped as

@@ -42,4 +42,4 @@ The state, the token and the jobs' files live in `~/.config/code-factory`. `brew
 
 ## Development
 
-`make test` runs every suite. `make build` writes `bin/code-factory`; `make app` builds `bin/Code Factory.app` for this Mac, and `make install-app` puts it in `/Applications`. Releases are built by `make release` (see the top of the `Makefile`) in the Release workflow on each `v*` tag; see [ADR 0002](docs/adr/0002-ship-as-a-homebrew-cask.md).
+`make test` runs every suite. `make build` writes `bin/code-factory`; `make app` builds `bin/Code Factory Dev.app` for this Mac, with a bundle ID of its own so macOS doesn't confuse it with the installed app, and `make install-app` puts it in `/Applications` as `Code Factory.app`. Releases are built by `make release` (see the top of the `Makefile`) in the Release workflow on each `v*` tag; see [ADR 0002](docs/adr/0002-ship-as-a-homebrew-cask.md).
