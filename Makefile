@@ -127,12 +127,15 @@ app: web
 
 # Build the app and put it in /Applications in place of the running copy: quit it, wait for it to exit, swap it, open it.
 # The installed copy has the release's bundle ID and name, as it takes the installed app's place.
+# A dev build that's running is quit too: it has its own bundle ID, but the same port and config folder. So the check
+# covers a copy of either app in any folder.
 # The app runs with no arguments, so the check matches that whole command line only: a job's claude names the binary in
 # its status line setting, and the status line runs it as `code-factory statusline ...`, and neither is the app.
 INSTALLED := /Applications/Code Factory.app
-RUNNING_APP := ^$(INSTALLED)/Contents/MacOS/code-factory$$
+RUNNING_APP := ^/.*/Code Factory( Dev)?\.app/Contents/MacOS/code-factory$$
 install-app: app
 	-osascript -e 'quit app id "com.cloud-code-factory.code-factory"'
+	-osascript -e 'if application id "com.cloud-code-factory.code-factory.dev" is running then quit app id "com.cloud-code-factory.code-factory.dev"'
 	@for i in $$(seq 50); do pgrep -qf '$(RUNNING_APP)' || break; sleep 0.2; done
 	@! pgrep -qf '$(RUNNING_APP)' || { echo "Code Factory did not quit; quit it and run make install-app again" >&2; exit 1; }
 	rm -rf "$(INSTALLED)"
