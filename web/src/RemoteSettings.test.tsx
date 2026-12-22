@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
@@ -93,25 +93,44 @@ describe("Remote access settings", () => {
     expect(api.remoteAccess.settings.trustForwardedFor).toBe(true);
   });
 
-  it("offers the tunnel setting only at the Internet level, and says before saving that it needs own certificate files", async () => {
+  it("offers the tunnel setting only at the Internet level, with a certificate Code Factory makes and no files to give", async () => {
     const api = installFakeApi(noRepos);
-    api.remoteAccess.settings = { level: "LAN", hostname: "cf.example.net", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
+    api.remoteAccess.settings = { level: "LAN", hostname: "cf.example.net", port: 443, listenPort: 8443, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
     const section = await openRemoteSettings();
     const box = () => within(section).queryByLabelText(/Behind a tunnel on the Mac/);
     expect(box()).not.toBeInTheDocument();
     fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "" } });
     expect(box()).not.toBeInTheDocument();
     fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "LAN and Internet" } });
-    expect(box()).toBeInTheDocument();
+    expect(within(section).getByLabelText(/Let's Encrypt/)).toBeChecked();
 
-    // With Let's Encrypt it can't work: said at once, and Save waits for own files.
     fireEvent.click(box()!);
-    expect(within(section).getByRole("alert")).toHaveTextContent(/Let's Encrypt can't reach the Mac/);
-    expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled();
-    fireEvent.click(within(section).getByLabelText("My own certificate and key files"));
+    expect(within(section).getByLabelText(/Made by Code Factory/)).toBeChecked();
+    expect(within(section).queryByLabelText(/Let's Encrypt/)).not.toBeInTheDocument();
     expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(section).getByRole("button", { name: "Save" })).toBeEnabled();
-    expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+    const waiting = await within(section).findByRole("status");
+    expect(waiting).toHaveTextContent("Certificate: Let's Encrypt → made by Code Factory");
+    expect(lastPost(api)?.body).toMatchObject({ trustForwardedFor: true, certFile: "", keyFile: "" });
+  });
+
+  it("shows the tunnel's config entry the server gives, and copies it", async () => {
+    const api = installFakeApi(noRepos);
+    const section = await openRemoteSettings();
+    expect(within(section).queryByRole("group", { name: "Tunnel config" })).not.toBeInTheDocument();
+    cleanup();
+
+    const entry = "  - hostname: cf.example.net\n    service: https://localhost:8443\n";
+    api.remoteAccess.tunnelIngress = entry;
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no"));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const config = within(await openRemoteSettings()).getByRole("group", { name: "Tunnel config" });
+    expect(config.querySelector("pre")?.textContent).toBe(entry);
+    fireEvent.click(within(config).getByRole("button", { name: "Copy" }));
+    expect(await within(config).findByText("Copied")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(entry);
+    fireEvent.click(within(config).getByRole("button", { name: "Copy" }));
+    expect(await within(config).findByText(/Couldn't copy/)).toBeInTheDocument();
   });
 
   it("says which loopback address the Internet level left out", async () => {

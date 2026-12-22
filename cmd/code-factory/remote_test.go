@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -358,6 +359,116 @@ func TestRemoteConfirmOfAStaleChangeKeepsIt(t *testing.T) {
 	}
 	if still, ok := sw.PendingChange(); !ok || still.ID != ch.ID {
 		t.Errorf("the stale change no longer waits: %v %+v", ok, still)
+	}
+}
+
+// remote setup behind a tunnel needs no certificate files, and ends with the cloudflared entry, never with advice to
+// forward a port.
+func TestRemoteSetupBehindATunnel(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	code, out, errOut := runRemote(t, dir, "setup", "--hostname", "cf.example.net", "--listen-port", "8443", "--tunnel", "on", "-dir", dir)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	r := loadRemote(t, dir)
+	if !r.Internet.Enabled || !r.Internet.TrustForwardedFor || r.Internet.ListenPort != 8443 || r.Internet.CertFile != "" {
+		t.Errorf("after setup: %+v", r)
+	}
+	entry := "  - hostname: cf.example.net\n    service: https://localhost:8443\n    originRequest:\n" +
+		"      originServerName: cf.example.net\n      caPool: " + filepath.Join(dir, "tunnel-ca.pem") + "\n"
+	if !strings.Contains(out, entry) || strings.Contains(out, "forward port") || strings.Contains(out, "→ Let's Encrypt") ||
+		!strings.Contains(out, "remote enroll") {
+		t.Errorf("setup says:\n%s", out)
+	}
+
+	// Left out, the tunnel stays as it is; off, the advice is the router's again.
+	if code, out, errOut := runRemote(t, dir, "setup", "--hostname", "new.example.net", "-dir", dir); code != 0 ||
+		!loadRemote(t, dir).Internet.TrustForwardedFor || !strings.Contains(out, "originServerName: new.example.net") {
+		t.Errorf("without --tunnel: %d %s%s", code, out, errOut)
+	}
+	if code, out, errOut := runRemote(t, dir, "setup", "--hostname", "new.example.net", "--tunnel", "off", "-dir", dir); code != 0 ||
+		loadRemote(t, dir).Internet.TrustForwardedFor || !strings.Contains(out, "forward port 443 to port 8443 on the Mac") {
+		t.Errorf("--tunnel off: %d %s%s", code, out, errOut)
+	}
+	if code, out, _ := runRemote(t, dir, "setup", "--hostname", "new.example.net", "-dir", dir); code != 0 ||
+		loadRemote(t, dir).Internet.TrustForwardedFor || strings.Contains(out, "originServerName") {
+		t.Errorf("without --tunnel, off before: %d %s", code, out)
+	}
+	if code, _, _ := runRemote(t, dir, "setup", "--hostname", "new.example.net", "--tunnel", "maybe", "-dir", dir); code != 2 {
+		t.Errorf("--tunnel maybe: %d", code)
+	}
+}
+
+// With own files behind a tunnel there is no entry (the operator's CA is theirs to name), nor port-forwarding advice.
+// With the Internet level off, setup says so, and still gives the entry.
+func TestRemoteSetupTunnelAdvice(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := writeTestCert(t, t.TempDir())
+	writeConfig(t, dir, `{"repos": []}`)
+	code, out, errOut := runRemote(t, dir, "setup", "--hostname", "cf.example.net", "--listen-port", "8443", "--tunnel", "on",
+		"--cert", cert, "--key", key, "-dir", dir)
+	if code != 0 || strings.Contains(out, "caPool") || strings.Contains(out, "forward port") || !strings.Contains(out, "https://localhost:8443") {
+		t.Errorf("own files: %d %s%s", code, out, errOut)
+	}
+	writeConfig(t, dir, `{"repos": [], "remote": {"lan": {"enabled": true}, "internet": {"hostname": "cf.example.net"}}}`)
+	code, out, errOut = runRemote(t, dir, "setup", "--hostname", "cf.example.net", "--tunnel", "on", "-dir", dir)
+	if code != 0 || !strings.Contains(out, "Internet level is off") || !strings.Contains(out, "caPool") {
+		t.Errorf("the level off: %d %s%s", code, out, errOut)
+	}
+}
+
+// --auto-cert drops the files with or without a tunnel; --lets-encrypt is refused with one, and changes nothing.
+func TestRemoteSetupAutoCert(t *testing.T) {
+	cert, key := writeTestCert(t, t.TempDir())
+	config := func(tunnel bool) string {
+		return fmt.Sprintf(`{"repos": [], "remote": {"internet": {"enabled": true, "hostname": "cf.example.net",
+			"listenPort": 8443, "certFile": %q, "keyFile": %q, "trustForwardedFor": %v}}}`, cert, key, tunnel)
+	}
+	for _, tunnel := range []bool{true, false} {
+		dir := t.TempDir()
+		writeConfig(t, dir, config(tunnel))
+		code, out, errOut := runRemote(t, dir, "setup", "--hostname", "cf.example.net", "--auto-cert", "-dir", dir)
+		in := loadRemote(t, dir).Internet
+		if code != 0 || in.CertFile != "" || in.KeyFile != "" || in.TrustForwardedFor != tunnel || strings.Contains(out, "caPool") != tunnel {
+			t.Errorf("--auto-cert, tunnel %v: %d %+v\n%s%s", tunnel, code, in, out, errOut)
+		}
+	}
+	for name, c := range map[string]struct {
+		tunnel bool
+		args   []string
+		taken  bool
+	}{
+		"the saved tunnel":          {true, nil, false},
+		"the flag's":                {false, []string{"--tunnel", "on"}, false},
+		"the saved one, turned off": {true, []string{"--tunnel", "off"}, true},
+	} {
+		dir := t.TempDir()
+		writeConfig(t, dir, config(c.tunnel))
+		before := loadRemote(t, dir)
+		args := append([]string{"setup", "--hostname", "new.example.net", "--lets-encrypt", "-dir", dir}, c.args...)
+		code, _, errOut := runRemote(t, dir, args...)
+		if c.taken {
+			if code != 0 || loadRemote(t, dir).Internet.CertFile != "" {
+				t.Errorf("--lets-encrypt, %s: %d %s", name, code, errOut)
+			}
+			continue
+		}
+		if code == 0 || !strings.Contains(errOut, "--auto-cert") || loadRemote(t, dir) != before {
+			t.Errorf("--lets-encrypt, %s: %d %s", name, code, errOut)
+		}
+	}
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	for _, both := range [][]string{{"--auto-cert", "--lets-encrypt"}, {"--auto-cert", "--cert", cert, "--key", key},
+		{"--auto-cert", "--key", key}, {"--lets-encrypt", "--cert", cert, "--key", key}} {
+		if code, _, errOut := runRemote(t, dir, append([]string{"setup", "--hostname", "cf.example.net", "-dir", dir}, both...)...); code != 2 ||
+			!strings.Contains(errOut, "--auto-cert") || loadRemote(t, dir).Internet.Hostname != "" {
+			t.Errorf("%v: %d %s", both, code, errOut)
+		}
+	}
+	if u := remoteUsage(false); !strings.Contains(u, "--tunnel on|off") || !strings.Contains(u, "--auto-cert") {
+		t.Errorf("the usage:\n%s", u)
 	}
 }
 

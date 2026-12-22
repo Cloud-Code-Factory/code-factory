@@ -33,11 +33,16 @@ func remoteUsage(cloud bool) string {
 `
 	}
 	return `usage: code-factory remote <command> [-dir <folder>]
-  setup --hostname H [--port P] [--listen-port L] [--cert FILE --key FILE | --lets-encrypt]
-                 set up the Internet level: its hostname, port (443 at first) and certificate (Let's Encrypt at
-                 first); a port or certificate left out stays as it is. The first setup turns on LAN + Internet.
+  setup --hostname H [--port P] [--listen-port L] [--tunnel on|off]
+        [--auto-cert | --lets-encrypt | --cert FILE --key FILE]
+                 set up the Internet level: its hostname, port (443 at first) and certificate (automatic at
+                 first); what you leave out stays as it is. The first setup turns on LAN + Internet.
                  --listen-port is the port the Mac listens on when the router forwards P to another one
                  (0: the same as P)
+                 --tunnel on is for a tunnel on this Mac, such as cloudflared: listen on the Mac only, and take each
+                 device's address from X-Forwarded-For. It prints the entry for cloudflared's config
+                 --auto-cert goes back from your own files to the automatic certificate: made by Code Factory behind
+                 a tunnel, Let's Encrypt otherwise. --lets-encrypt does so only without a tunnel
 ` + status + `  terminal on|off
                  let remote devices use the live terminal, or not
   confirm        show the remote access change waiting from the console, and apply it after a yes
@@ -73,9 +78,11 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 	hostname := fs.String("hostname", "", "setup: the Internet hostname")
 	port := fs.Int("port", 0, "setup: the Internet port (default 443)")
 	listenPort := fs.Int("listen-port", -1, "setup: the port the Mac listens on, when the router forwards to another (0: the same as -port)")
-	certFile := fs.String("cert", "", "setup: a certificate file (with -key); none: Let's Encrypt")
+	certFile := fs.String("cert", "", "setup: a certificate file (with -key); none: an automatic certificate")
 	keyFile := fs.String("key", "", "setup: the certificate's key file")
 	letsEncrypt := fs.Bool("lets-encrypt", false, "setup: Let's Encrypt in place of the certificate files set up")
+	autoCert := fs.Bool("auto-cert", false, "setup: the automatic certificate in place of the certificate files set up")
+	tunnel := fs.String("tunnel", "", "setup: on or off, whether the Mac is behind a tunnel running on it")
 	usage := func() int {
 		fmt.Fprintln(stderr, remoteUsage(cloudAvailable(*dir, *cfgPath)))
 		return 2
@@ -125,12 +132,15 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 			if *hostname == "" {
 				return usage()
 			}
-			if *letsEncrypt && (*certFile != "" || *keyFile != "") {
-				fmt.Fprintln(stderr, "code-factory: remote setup: --lets-encrypt or --cert and --key, not both")
+			if *tunnel != "" && *tunnel != "on" && *tunnel != "off" {
+				return usage()
+			}
+			if ownFiles := *certFile != "" || *keyFile != ""; (*autoCert && *letsEncrypt) || (ownFiles && (*autoCert || *letsEncrypt)) {
+				fmt.Fprintln(stderr, "code-factory: remote setup: give only one of --auto-cert, --lets-encrypt, or --cert and --key")
 				return 2
 			}
-			return remoteSetup(sw, setupFlags{hostname: *hostname, port: *port, listenPort: *listenPort, certFile: *certFile, keyFile: *keyFile,
-				letsEncrypt: *letsEncrypt}, stdout, stderr)
+			return remoteSetup(sw, *dir, setupFlags{hostname: *hostname, port: *port, listenPort: *listenPort, certFile: *certFile, keyFile: *keyFile,
+				letsEncrypt: *letsEncrypt, autoCert: *autoCert, tunnel: *tunnel}, stdout, stderr)
 		case "terminal":
 			if id != "on" && id != "off" {
 				return usage()
@@ -291,19 +301,21 @@ func passkeyDevice(store *passkey.Store, id string) string {
 	return ""
 }
 
-// setupFlags are `remote setup`'s flags: a port of 0, a listen port of -1 and no certificate files (without
-// letsEncrypt) keep the ones set up.
+// setupFlags are `remote setup`'s flags: a port of 0, a listen port of -1, no tunnel and no certificate files (without
+// letsEncrypt or autoCert) keep the ones set up.
 type setupFlags struct {
 	hostname          string
 	port              int
 	listenPort        int // -1: as set up; 0: the same as port
 	certFile, keyFile string
-	letsEncrypt       bool
+	letsEncrypt       bool   // refused behind a tunnel
+	autoCert          bool   // no files: code-factory's own certificate behind a tunnel, Let's Encrypt otherwise
+	tunnel            string // on, off or "" (as set up)
 }
 
 // remoteSetup is `remote setup`: the console's checks, then the Internet fields written, LAN + Internet turned on the
 // first time; a warning when passkeys stop signing in. What the flags leave out stays as it is.
-func remoteSetup(sw server.RemoteSwitch, flags setupFlags, stdout, stderr io.Writer) int {
+func remoteSetup(sw server.RemoteSwitch, dir string, flags setupFlags, stdout, stderr io.Writer) int {
 	failed := func(err error) int {
 		fmt.Fprintf(stderr, "code-factory: remote setup: %v\n", err)
 		return 1
@@ -329,8 +341,15 @@ func remoteSetup(sw server.RemoteSwitch, flags setupFlags, stdout, stderr io.Wri
 		if flags.listenPort >= 0 {
 			s.ListenPort = flags.listenPort
 		}
+		if flags.tunnel != "" {
+			s.TrustForwardedFor = flags.tunnel == "on"
+		}
+		if flags.letsEncrypt && s.TrustForwardedFor {
+			return cur, false, errors.New("--lets-encrypt: behind a tunnel, Let's Encrypt can't reach the Mac: use --auto-cert, " +
+				"for a certificate Code Factory makes itself, or --tunnel off")
+		}
 		switch {
-		case flags.letsEncrypt:
+		case flags.letsEncrypt, flags.autoCert:
 			s.CertFile, s.KeyFile = "", ""
 		case flags.certFile != "" || flags.keyFile != "":
 			s.CertFile, s.KeyFile = flags.certFile, flags.keyFile
@@ -348,12 +367,23 @@ func remoteSetup(sw server.RemoteSwitch, flags setupFlags, stdout, stderr io.Wri
 		fmt.Fprintf(stderr, "code-factory: %s: each device adds a passkey again (`code-factory remote enroll`).\n", ch.PasskeyWarning)
 	}
 	fmt.Fprintf(stdout, "%s\n\ncode-factory: saved. A running Code Factory applies it within seconds.\n", ch.Describe())
-	if !ch.Remote.Internet.Enabled {
+	in := ch.Remote.Internet
+	entry := server.TunnelIngress(dir, in)
+	if entry != "" {
+		entry = "\nFor cloudflared, put this under ingress in its config, before the last rule (service: http_status:404), then " +
+			"start the tunnel, or restart it:\n\n" + entry
+	}
+	if !in.Enabled {
 		fmt.Fprintln(stdout, "The Internet level is off, so nothing listens at this hostname yet: turn on LAN + Internet "+
 			"in the menu bar's Remote access or in the console's Settings, then `code-factory remote enroll` adds a passkey.")
+		fmt.Fprint(stdout, entry)
 		return 0
 	}
-	in := ch.Remote.Internet
+	if in.TrustForwardedFor {
+		fmt.Fprintf(stdout, "Point the tunnel at https://localhost:%d; then `code-factory remote enroll` adds the first passkey.\n%s",
+			in.Listen(), entry)
+		return 0
+	}
 	forward := fmt.Sprintf("forward port %d to the Mac", in.Port)
 	if in.Listen() != in.Port {
 		forward = fmt.Sprintf("forward port %d to port %d on the Mac", in.Port, in.Listen())

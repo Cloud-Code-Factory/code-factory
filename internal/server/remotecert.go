@@ -30,20 +30,27 @@ func ACMEManager(dir, hostname string) *autocert.Manager {
 	}
 }
 
-// internetTLS is the Internet level's TLS: its cert files, reloaded when they change, or else ACMEManager's. An error
-// says what the config lacks: the Internet level doesn't start without a hostname and a certificate.
-func internetTLS(dir string, in config.Internet) (*tls.Config, error) {
+// internetTLS is the Internet level's TLS: its cert files, reloaded when they change, or else tunnel's (nil: no tunnel)
+// or ACMEManager's. An error says what the config lacks: the Internet level doesn't start without a hostname and a
+// certificate.
+func internetTLS(dir string, in config.Internet, tunnel *tunnelCert) (*tls.Config, error) {
 	if in.Hostname == "" {
 		return nil, errors.New("remote.internet.hostname is empty: set it to the public name your router's port is reached by")
 	}
 	if strings.ContainsAny(in.Hostname, "/:@ ") {
 		return nil, fmt.Errorf("remote.internet.hostname %q isn't a hostname: give the name alone, such as console.example.net", in.Hostname)
 	}
+	if tunnel != nil {
+		if err := tunnel.refresh(); err != nil {
+			return nil, err
+		}
+		return &tls.Config{GetCertificate: tunnel.get, MinVersion: tls.VersionTLS12}, nil
+	}
 	if in.CertFile == "" && in.KeyFile == "" {
 		return ACMEManager(dir, in.Hostname).TLSConfig(), nil
 	}
 	if in.CertFile == "" || in.KeyFile == "" {
-		return nil, errors.New("remote.internet needs both certFile and keyFile, or neither for a Let's Encrypt certificate")
+		return nil, errors.New("remote.internet needs both certFile and keyFile, or neither for an automatic certificate")
 	}
 	c := &certFiles{certFile: in.CertFile, keyFile: in.KeyFile}
 	if err := c.load(); err != nil {

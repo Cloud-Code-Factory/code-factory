@@ -490,7 +490,7 @@ export interface RemoteSettings {
   hostname: string; // the Internet hostname, alone
   port: number /* int */; // the Internet port, the public one; 0 is 443
   listenPort: number /* int */; // the port this machine listens on; 0 is Port
-  certFile: string; // both or neither: neither is Let's Encrypt
+  certFile: string; // both or neither: neither is Let's Encrypt, or behind a tunnel one Code Factory makes
   keyFile: string;
   allowTerminal: boolean;
   /**
@@ -536,9 +536,15 @@ export interface RemoteAccess {
   internet: boolean;
   error?: string;
   /**
-   * Notice says an address a level that started left out (::1 without IPv6, Listener.Notice).
+   * Notice says an address a level that started left out (::1 without IPv6), or that the tunnel must be restarted for a
+   * new CA (Listener.Notice).
    */
   notice?: string;
+  /**
+   * TunnelIngress is the entry for cloudflared's ingress list, ready to paste, while the Internet level is on behind a
+   * tunnel with the certificate Code Factory makes. It names a path, so only this machine's console gets it.
+   */
+  tunnelIngress?: string;
   /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
