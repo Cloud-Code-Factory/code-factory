@@ -194,6 +194,10 @@ _Avoid_: local mode, home mode
 Remote access through a port you open on your router: any address can reach it, always over TLS and only by the hostname you set. A device signs in with a passkey, never the remote token.
 _Avoid_: public mode, WAN mode
 
+**Tunnel CA**:
+The local certificate authority Code Factory makes for the Internet level behind a tunnel on the Mac: it signs that level's certificate and nothing else. The tunnel trusts it by its file (cloudflared's `caPool`), which a renewal never changes; it is never added to the Mac's keychain (ADR 0015).
+_Avoid_: root certificate, self-signed certificate
+
 **Relay level**:
 Remote access through Code Factory's relay, with no port opened on the Mac: the Mac dials the relay tunnel out, and a device reaches the console at the relay hostname. The relay never decrypts: TLS ends on the Mac, whose key never leaves it. It needs a Code Factory Cloud account with the relay, and it and the Internet level are alternatives; the LAN level works beside it (ADR 0012).
 _Avoid_: cloud mode, proxy, hosted mode

@@ -384,7 +384,7 @@ type RemoteSettings struct {
 	Hostname      string `json:"hostname"`   // the Internet hostname, alone
 	Port          int    `json:"port"`       // the Internet port, the public one; 0 is 443
 	ListenPort    int    `json:"listenPort"` // the port this machine listens on; 0 is Port
-	CertFile      string `json:"certFile"`   // both or neither: neither is Let's Encrypt
+	CertFile      string `json:"certFile"`   // both or neither: neither is Let's Encrypt, or behind a tunnel one Code Factory makes
 	KeyFile       string `json:"keyFile"`
 	AllowTerminal bool   `json:"allowTerminal"`
 	// TrustForwardedFor: the Internet level listens on loopback only and takes the client address from
@@ -424,8 +424,12 @@ type RemoteAccess struct {
 	ApprovedPasskeys int    `json:"approvedPasskeys"`
 	Internet         bool   `json:"internet"`
 	Error            string `json:"error,omitempty"`
-	// Notice says an address a level that started left out (::1 without IPv6, Listener.Notice).
+	// Notice says an address a level that started left out (::1 without IPv6), or that the tunnel must be restarted for a
+	// new CA (Listener.Notice).
 	Notice string `json:"notice,omitempty"`
+	// TunnelIngress is the entry for cloudflared's ingress list, ready to paste, while the Internet level is on behind a
+	// tunnel with the certificate Code Factory makes. It names a path, so only this machine's console gets it.
+	TunnelIngress string `json:"tunnelIngress,omitempty"`
 	// Relay is the Relay level's status: its State is "" while the level is off.
 	Relay RelayStatus `json:"relay"`
 	// RelayQR is the QR code, as SVG, of the relay link (https://<Relay.Hostname>), while the Relay level has a relay

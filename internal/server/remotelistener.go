@@ -67,6 +67,10 @@ type RemoteListener struct {
 	lan                   *http.Server
 	internet              *http.Server
 	relay                 *relayUp // the Relay level (remoterelay.go)
+	// tunnel is the certificate the Internet level listening serves a tunnel, when code-factory makes it (tunnelcert.go);
+	// tunnelNotice says a new CA was made for it, "" when none was.
+	tunnel       *tunnelCert
+	tunnelNotice string
 	// relayStatus is the Relay level's one status; relayErr why it last didn't start, relayTries how many times in a
 	// row, and relayRetryAt when Retry may try it again.
 	relayStatus  RelayStatus
@@ -179,12 +183,17 @@ func (l *RemoteListener) Err() string {
 	return l.err
 }
 
-// Notice says which addresses a level that started left out (::1 on a Mac without IPv6), so a tunnel pointed at one
-// of them isn't refused with nothing to say why; "" when none was.
+// Notice says what a level that started still needs known: the addresses it left out (::1 on a Mac without IPv6), so a
+// tunnel pointed at one of them isn't refused with nothing to say why, and a new CA the tunnel must be restarted for;
+// "" when there is nothing.
 func (l *RemoteListener) Notice() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return strings.Join(append(append([]string(nil), l.lanLeft...), l.internetLeft...), "; ")
+	notes := append(append([]string(nil), l.lanLeft...), l.internetLeft...)
+	if l.tunnel != nil && l.tunnelNotice != "" {
+		notes = append(notes, l.tunnelNotice)
+	}
+	return strings.Join(notes, "; ")
 }
 
 // start starts the levels r turns on that don't listen yet, l.turn held: at Apply, after closeChangedLocked, the ones
@@ -202,6 +211,7 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 	lanUp, internetUp, relayIsUp := l.lan != nil, l.internet != nil, l.relay != nil
 	l.mu.Unlock()
 	var lan, internet *http.Server
+	var tunnel *tunnelCert
 	var rel *relayUp
 	var lanErr, internetErr, relayErr error
 	var lanLeft, internetLeft []string
@@ -213,7 +223,7 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 	}
 	if r.Internet.Enabled && !internetUp {
 		wg.Go(func() {
-			internet, internetLeft, internetErr = l.serveInternet(ctx, r, quiet)
+			internet, tunnel, internetLeft, internetErr = l.serveInternet(ctx, r, quiet)
 			if internetErr != nil && !quiet {
 				slog.Error("remote access: the Internet level didn't start", "error", internetErr.Error())
 			}
@@ -245,7 +255,7 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 		l.lan, l.lanLeft = lan, lanLeft
 	}
 	if internet != nil {
-		l.internet, l.internetLeft = internet, internetLeft
+		l.internet, l.tunnel, l.internetLeft = internet, tunnel, internetLeft
 	}
 	if rel != nil {
 		l.relay, l.relayErr, l.relayTries, l.relayRetryAt = rel, nil, 0, time.Time{}
@@ -268,19 +278,17 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 	return errors.Join(errs...)
 }
 
-// serveInternet starts the Internet level: TLS only, by r.Internet.Hostname only, with its cert files or a Let's
-// Encrypt certificate. With trustForwardedFor it needs the cert files, as the console's settings do: a config file
-// edited by hand that leaves them out keeps the level off, the error saying why, rather than start a loopback-only
-// listener Let's Encrypt can never reach. left are the addresses it left out (serve).
-func (l *RemoteListener) serveInternet(ctx context.Context, r config.Remote, quiet bool) (srv *http.Server, left []string, err error) {
+// serveInternet starts the Internet level: TLS only, by r.Internet.Hostname only, with its cert files, else behind a
+// tunnel the certificate code-factory signs itself (tunnel, nil otherwise), else a Let's Encrypt one. left are the
+// addresses it left out (serve).
+func (l *RemoteListener) serveInternet(ctx context.Context, r config.Remote, quiet bool) (srv *http.Server, tunnel *tunnelCert, left []string, err error) {
 	in := r.Internet
-	if in.TrustForwardedFor && in.CertFile == "" {
-		return nil, nil, errors.New("remote access, the Internet level: remote.internet.trustForwardedFor needs certFile " +
-			"and keyFile: behind a tunnel, Let's Encrypt can't reach the Mac to issue the certificate")
+	if madeByCodeFactory(in) {
+		tunnel = &tunnelCert{dir: l.Dir, hostname: in.Hostname, now: l.now, onNewCA: l.newTunnelCA}
 	}
-	tc, err := internetTLS(l.Dir, in)
+	tc, err := internetTLS(l.Dir, in, tunnel)
 	if err != nil {
-		return nil, nil, fmt.Errorf("remote access, the Internet level: %w", err)
+		return nil, nil, nil, fmt.Errorf("remote access, the Internet level: %w", err)
 	}
 	// The guard holds to the public port, the one in the device's address; the listener takes the one the router
 	// forwards it to.
@@ -289,7 +297,11 @@ func (l *RemoteListener) serveInternet(ctx context.Context, r config.Remote, qui
 		err = fmt.Errorf("%w (something else on the Mac has port %d: have the router forward port %d to a free "+
 			"port here, and set that as the port on the Mac)", err, in.Listen(), in.Port)
 	}
-	return srv, left, err
+	if errors.Is(err, syscall.EACCES) && in.TrustForwardedFor && in.Listen() < 1024 {
+		err = fmt.Errorf("%w (behind a tunnel, macOS doesn't let Code Factory listen on a port below 1024: set the port on "+
+			"the Mac to a free one, such as 8443, and point the tunnel at it)", err)
+	}
+	return srv, tunnel, left, err
 }
 
 // loopbackBind are the addresses the Internet level listens on when it trusts X-Forwarded-For: only a tunnel or
@@ -449,6 +461,7 @@ func (l *RemoteListener) closeLocked() {
 	if l.relay != nil {
 		l.relay.close()
 	}
+	l.tunnel = nil
 	l.lan, l.internet, l.relay, l.applied, l.want, l.err, l.lanLeft, l.internetLeft = nil, nil, nil, config.Remote{}, config.Remote{}, "", nil, nil
 	l.relayErr, l.relayTries, l.relayRetryAt = nil, 0, time.Time{}
 	l.setRelayStatusLocked(RelayStatus{})
@@ -487,7 +500,7 @@ func (l *RemoteListener) closeChangedLocked(r config.Remote) {
 		l.lan, l.lanLeft = nil, nil
 	}
 	if !keepInternet {
-		l.internet, l.internetLeft = nil, nil
+		l.internet, l.tunnel, l.internetLeft = nil, nil, nil
 	}
 	applied := r
 	applied.LAN.Enabled, applied.Internet.Enabled, applied.Relay.Enabled = keepLAN, keepInternet, keepRelay

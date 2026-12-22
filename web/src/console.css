@@ -1919,6 +1919,18 @@ button.remote-chip {
   word-break: break-all;
 }
 
+/* The entry for cloudflared's config (TunnelIngress.tsx), in Remote access settings. */
+.tunnel-ingress {
+  margin: var(--s3) 0;
+}
+.tunnel-ingress pre {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--row);
+  padding: var(--s2) var(--s3);
+}
+
 /* The getting-started guide (Guide.tsx): a checklist with a tick per item, then the workflow. */
 .guide {
   max-width: 52rem;

@@ -4,6 +4,7 @@ import { Actions, CheckField, Field } from "./Field";
 import { Modal } from "./Modal";
 import { errorMessage } from "./Pending";
 import { Passkeys } from "./Remote";
+import { TunnelIngress } from "./TunnelIngress";
 
 const POLL_MS = 2000; // how often a pending change is checked on while it waits
 
@@ -109,7 +110,7 @@ function changeLines(c: RemoteChange): string[] {
   const line = (what: string, from: string, to: string) => {
     if (from !== to) out.push(`${what}: ${from} → ${to}`);
   };
-  const cert = (s: RemoteSettings) => (s.certFile ? `${s.certFile} and ${s.keyFile}` : "Let's Encrypt");
+  const cert = (s: RemoteSettings) => (s.certFile ? `${s.certFile} and ${s.keyFile}` : s.trustForwardedFor ? "made by Code Factory" : "Let's Encrypt");
   const allowed = (b: boolean) => (b ? "allowed" : "not allowed");
   const trusted = (b: boolean) => (b ? "trusted" : "not trusted");
   line("Level", levelLabels[c.from.level] ?? c.from.level, levelLabels[c.to.level] ?? c.to.level);
@@ -241,11 +242,6 @@ export function RemoteAccessSettings({
   const ro = !view.canEdit;
   // The tunnel setting does something only at the Internet level, the first hostname's turning it on included.
   const reachesInternet = edit.level === "Internet" || edit.level === "LAN and Internet" || (cur.hostname === "" && edit.hostname.trim() !== "");
-  // Behind a tunnel, Let's Encrypt can't reach the Mac to issue the certificate: the server refuses it too.
-  const tunnelProblem =
-    reachesInternet && edit.trustForwardedFor && !ownCert
-      ? "Behind a tunnel, Let's Encrypt can't reach the Mac to issue the certificate: choose My own certificate and key files."
-      : "";
   // The Relay levels are offered while the account has the relay (or one is on already, to show it).
   const relayOffered = (cloud !== null && relayUnavailable(cloud) === "") || isRelay(cur.level) || isRelay(edit.level);
   const levels = ["", "LAN", ...(edit.level === "Internet" ? ["Internet"] : []), "LAN and Internet", ...(relayOffered ? ["Relay", "LAN and Relay"] : [])];
@@ -301,8 +297,10 @@ export function RemoteAccessSettings({
             )}
           </Field>
           <CheckField>
-            <input type="radio" name="cert" checked={!ownCert} onChange={() => setOwnCert(false)} /> Let's Encrypt (the
-            hostname must reach the Mac through port 443 on the router)
+            <input type="radio" name="cert" checked={!ownCert} onChange={() => setOwnCert(false)} />{" "}
+            {edit.trustForwardedFor
+              ? "Made by Code Factory (only the tunnel sees it: devices get the tunnel provider's)"
+              : "Let's Encrypt (the hostname must reach the Mac through port 443 on the router)"}
           </CheckField>
           <CheckField>
             <input type="radio" name="cert" checked={ownCert} onChange={() => setOwnCert(true)} /> My own certificate and key files
@@ -323,12 +321,12 @@ export function RemoteAccessSettings({
               a tunnel on the Mac, such as cloudflared: listen on the Mac only, and take each device's address from X-Forwarded-For
             </CheckField>
           )}
-          {tunnelProblem && !ro && <p role="alert">{tunnelProblem}</p>}
           <CheckField>
             <input type="checkbox" checked={edit.allowTerminal} onChange={(e) => set({ allowTerminal: e.target.checked })} /> Allow the
             live terminal from other devices
           </CheckField>
         </fieldset>
+        {view.tunnelIngress && <TunnelIngress entry={view.tunnelIngress} />}
         {view.error && <p role="alert">A level of remote access didn't start: {view.error}</p>}
         {view.notice && <p role="alert">Remote access is on, but {view.notice}.</p>}
         {problem && <p role="alert">{problem}</p>}
@@ -355,7 +353,7 @@ export function RemoteAccessSettings({
         {!pending && note && <p role="status">{note}</p>}
         {!ro && (
           <Actions>
-            <button type="submit" disabled={saving || tunnelProblem !== ""}>
+            <button type="submit" disabled={saving}>
               {saving ? "Saving…" : passkeyWarning && warned === passkeyWarning ? "Save anyway" : "Save"}
             </button>
             {view.internet && view.approvedPasskeys === 0 && (

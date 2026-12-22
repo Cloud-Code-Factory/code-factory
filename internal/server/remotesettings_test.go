@@ -283,7 +283,6 @@ func TestBadRemoteSettingsAreRefused(t *testing.T) {
 			cert),
 		"cert and key don't match": fmt.Sprintf(`{"level": "", "hostname": "cf.example.net", "port": 443, "certFile": %q, "keyFile": %q}`,
 			cert, key),
-		"behind a tunnel with Let's Encrypt": `{"level": "", "hostname": "cf.example.net", "port": 443, "trustForwardedFor": true}`,
 	} {
 		w := serve(rig.h, rig.post("/api/remote-access", body))
 		if w.Code != http.StatusBadRequest {
