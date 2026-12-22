@@ -6,7 +6,7 @@ Issues live in GitHub Issues for Cloud-Code-Factory/code-factory, via the `gh` C
 
 ### Triage labels
 
-Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`; and our own `waiting`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
