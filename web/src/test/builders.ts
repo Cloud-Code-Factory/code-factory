@@ -112,9 +112,10 @@ export function terminal(more: Partial<BlankTerminal> = {}): BlankTerminal {
   };
 }
 
-// remote is remote access as this device sees it: off, on this machine's console, with the live terminal.
+// remote is remote access as this device sees it: off, on this machine's console, with the live terminal, and with Code Factory
+// Cloud available.
 export function remote(more: Partial<RemoteStatus> = {}): RemoteStatus {
-  return { level: "", remote: false, terminal: true, internet: false, push: false, ...more };
+  return { level: "", remote: false, terminal: true, internet: false, push: false, cloudAvailable: true, ...more };
 }
 
 // worker is a worker as Settings lists it, named gpu-box unless aliased: one session at once, the default

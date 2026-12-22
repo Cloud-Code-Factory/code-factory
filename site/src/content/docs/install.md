@@ -73,7 +73,7 @@ repo still needs, live, and walks you through the workflow up to turning on Auto
 from the **Guide** link at the top of the console.
 
 To open the console from a phone, a tablet or another computer, on your network or from anywhere (through your
-router, or through Code Factory's relay with [the Relay level](/remote-access/#the-relay-level)), see
-[Remote access](/remote-access/).
+router, or through Code Factory's relay with [the Relay level](/remote-access/#the-relay-level), which isn't available
+yet), see [Remote access](/remote-access/).
 
 To keep Code Factory current, or to remove it, see [Updating and uninstalling](/updating/).

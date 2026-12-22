@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -18,18 +19,26 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 )
 
-const remoteUsage = `usage: code-factory remote <command> [-dir <folder>]
+// remoteUsage is the usage; the Relay level is in it only with cloud, while Code Factory Cloud has an address
+// (config.Relay.CloudAvailable).
+func remoteUsage(cloud bool) string {
+	status := `  status         the remote access level on
+`
+	if cloud {
+		status = `  status         the remote access level on, and the Relay level's status: connected, reconnecting (with the
+                 last error) or down (with the reason)
+  relay on|off   turn the Relay level on or off: the console at your relay hostname through Code Factory's relay,
+                 with no port opened on the Mac. It needs this Mac signed in to Code Factory Cloud
+                 (code-factory cloud sign-in) with an account that includes the relay
+`
+	}
+	return `usage: code-factory remote <command> [-dir <folder>]
   setup --hostname H [--port P] [--listen-port L] [--cert FILE --key FILE | --lets-encrypt]
                  set up the Internet level: its hostname, port (443 at first) and certificate (Let's Encrypt at
                  first); a port or certificate left out stays as it is. The first setup turns on LAN + Internet.
                  --listen-port is the port the Mac listens on when the router forwards P to another one
                  (0: the same as P)
-  status         the remote access level on, and the Relay level's status: connected, reconnecting (with the
-                 last error) or down (with the reason)
-  relay on|off   turn the Relay level on or off: the console at your relay hostname through Code Factory's relay,
-                 with no port opened on the Mac. It needs this Mac signed in to Code Factory Cloud
-                 (code-factory cloud sign-in) with an account that includes the relay
-  terminal on|off
+` + status + `  terminal on|off
                  let remote devices use the live terminal, or not
   confirm        show the remote access change waiting from the console, and apply it after a yes
   rotate         a new remote token: every device that signed in with it is signed out
@@ -38,6 +47,7 @@ const remoteUsage = `usage: code-factory remote <command> [-dir <folder>]
   approve <id>   let a pending passkey sign in, once its ID matches the one the device shows
   deny <id>      discard a pending passkey
   revoke <id>    remove a passkey, ending its sessions`
+}
 
 // remoteCommand is `code-factory remote <command>`: what only someone at this machine's shell (or the menu bar app)
 // may do to remote access, never the page: rotate the remote token, and enroll, approve, deny, list and revoke the
@@ -46,7 +56,7 @@ const remoteUsage = `usage: code-factory remote <command> [-dir <folder>]
 // takes them from the config file within seconds. It returns the exit code.
 func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, remoteUsage)
+		fmt.Fprintln(stderr, remoteUsage(cloudAvailable(defaultDir, "")))
 		return 2
 	}
 	cmd, rest := args[0], args[1:]
@@ -66,19 +76,20 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 	certFile := fs.String("cert", "", "setup: a certificate file (with -key); none: Let's Encrypt")
 	keyFile := fs.String("key", "", "setup: the certificate's key file")
 	letsEncrypt := fs.Bool("lets-encrypt", false, "setup: Let's Encrypt in place of the certificate files set up")
-	if err := fs.Parse(rest); err != nil {
-		fmt.Fprintln(stderr, remoteUsage)
+	usage := func() int {
+		fmt.Fprintln(stderr, remoteUsage(cloudAvailable(*dir, *cfgPath)))
 		return 2
+	}
+	if err := fs.Parse(rest); err != nil {
+		return usage()
 	}
 	if takesID && id == "" && fs.NArg() == 1 {
 		id = fs.Arg(0)
 	} else if fs.NArg() != 0 {
-		fmt.Fprintln(stderr, remoteUsage)
-		return 2
+		return usage()
 	}
 	if takesID && id == "" {
-		fmt.Fprintln(stderr, remoteUsage)
-		return 2
+		return usage()
 	}
 	store := &passkey.Store{Dir: *dir}
 	fail := func(what string, err error) int {
@@ -87,6 +98,13 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 	}
 	if *cfgPath == "" {
 		*cfgPath = filepath.Join(*dir, "config.json")
+	}
+	// Also with no config file yet; one that can't be read is reported as such below. Off works all the same.
+	if cmd == "relay" && id == "on" && !cloudAvailable(*dir, *cfgPath) {
+		if _, err := config.Load(*cfgPath); err == nil || errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "code-factory: %v\n", config.ErrCloudUnavailable)
+			return 1
+		}
 	}
 	switch cmd {
 	case "setup", "terminal", "confirm", "relay", "status":
@@ -100,14 +118,12 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 			remoteStatus(sw, stdout)
 		case "relay":
 			if id != "on" && id != "off" {
-				fmt.Fprintln(stderr, remoteUsage)
-				return 2
+				return usage()
 			}
 			return remoteRelay(sw, *dir, id == "on", stdout, stderr)
 		case "setup":
 			if *hostname == "" {
-				fmt.Fprintln(stderr, remoteUsage)
-				return 2
+				return usage()
 			}
 			if *letsEncrypt && (*certFile != "" || *keyFile != "") {
 				fmt.Fprintln(stderr, "code-factory: remote setup: --lets-encrypt or --cert and --key, not both")
@@ -117,8 +133,7 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 				letsEncrypt: *letsEncrypt}, stdout, stderr)
 		case "terminal":
 			if id != "on" && id != "off" {
-				fmt.Fprintln(stderr, remoteUsage)
-				return 2
+				return usage()
 			}
 			if err := cfg.EditRemote(func(cur config.Remote) (config.Remote, bool, error) {
 				cur.AllowTerminal = id == "on"
@@ -153,6 +168,11 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 				return fail("finding the relay hostname", err)
 			}
 			host = a.RelayHostname
+		}
+		if host == "" && !cfg.RemoteAccess().Relay.CloudAvailable() {
+			fmt.Fprintln(stderr, "code-factory: the Internet level of remote access is off: turn it on (the menu bar's "+
+				"Remote access, Settings in the console or `code-factory remote setup`) before adding a passkey")
+			return 1
 		}
 		if host == "" {
 			fmt.Fprintln(stderr, "code-factory: the Internet level of remote access is off, and so is the Relay level: turn "+
@@ -208,8 +228,7 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 		}
 		fmt.Fprintf(stdout, "code-factory: passkey %s revoked: its sessions ended.\n", id)
 	default:
-		fmt.Fprintln(stderr, remoteUsage)
-		return 2
+		return usage()
 	}
 	return 0
 }

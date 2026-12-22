@@ -52,7 +52,7 @@ func (s *Server) forgetCloudWorker(alias string) {
 }
 
 // cloudWorkersAllowed is what the account allows for cloud workers, read from Code Factory Cloud while this Mac is
-// signed in; nil when it isn't, or has no Code Factory Cloud here.
+// signed in; nil when it isn't, or has no Code Factory Cloud here (cloudClient).
 func (s *Server) cloudWorkersAllowed(ctx context.Context) *CloudWorkers {
 	c := s.cloudClient()
 	if c == nil || !c.SignedIn() {

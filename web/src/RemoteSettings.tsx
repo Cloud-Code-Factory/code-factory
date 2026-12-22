@@ -127,8 +127,17 @@ function changeLines(c: RemoteChange): string[] {
 // read-only. Saving a change that narrows access applies it; any other waits for this machine to confirm it in the
 // menu bar or with `code-factory remote confirm`, which this section watches for. mac: the page is the Mac's own
 // console, where cloud (the Code Factory Cloud section's status, which Settings keeps) says whether the Relay level is
-// available.
-export function RemoteAccessSettings({ mac = false, cloud: macCloud = null }: { mac?: boolean; cloud?: CloudStatus | null }) {
+// available. cloudAvailable: Code Factory Cloud has an address; without one, the Relay level isn't mentioned (unless it
+// is on already).
+export function RemoteAccessSettings({
+  mac = false,
+  cloud: macCloud = null,
+  cloudAvailable,
+}: {
+  mac?: boolean;
+  cloud?: CloudStatus | null;
+  cloudAvailable: boolean;
+}) {
   const [view, setView] = useState<RemoteAccess | null>(null);
   const [edit, setEdit] = useState<RemoteSettings | null>(null);
   const [ownCert, setOwnCert] = useState(false);
@@ -164,7 +173,7 @@ export function RemoteAccessSettings({ mac = false, cloud: macCloud = null }: { 
   }, [load]);
   // The Mac's Code Factory Cloud account says whether the Relay level is available: on the Mac's console only, since a
   // remote device can't turn it on or propose it, and the API refuses it the account.
-  const cloud = mac && (view?.canEdit ?? false) ? macCloud : null;
+  const cloud = cloudAvailable && mac && (view?.canEdit ?? false) ? macCloud : null;
   // Signing out under Code Factory Cloud turns the Relay level off on the server (and a sign-in may change what is
   // offered): the settings are read again when the signed-in state changes, not only on opening.
   const signedIn = macCloud?.signedIn;
@@ -245,7 +254,8 @@ export function RemoteAccessSettings({ mac = false, cloud: macCloud = null }: { 
       <h3 id="settings-remote">Remote access</h3>
       <p>
         Lets other devices open this console: on this network (LAN), or from anywhere, where a passkey signs in: through
-        your router (Internet), or through Code Factory's relay with a Code Factory Cloud account (Relay).{" "}
+        your router (Internet)
+        {cloudAvailable && ", or through Code Factory's relay with a Code Factory Cloud account (Relay)"}.{" "}
         {ro
           ? "Only the Mac's console can change remote access."
           : "A change that lets more in waits for you to confirm it on the Mac, in the menu bar or with code-factory remote confirm."}
@@ -357,7 +367,7 @@ export function RemoteAccessSettings({ mac = false, cloud: macCloud = null }: { 
         )}
       </form>
       <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
-        <Passkeys onClose={() => setPasskeys(false)} />
+        <Passkeys cloudAvailable={cloudAvailable} onClose={() => setPasskeys(false)} />
       </Modal>
     </section>
   );

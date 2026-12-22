@@ -70,7 +70,23 @@ func startCloudWorkers(t *testing.T, account testharness.CloudAccount) *cloudWor
 	rig.remote = startRemote(t, true)
 	rig.remote.server = rig.h
 	rig.remote.lan = rig.h.RemoteHandler(rig.remote.guard)
+	t.Cleanup(func() { rig.settle(t) })
 	return rig
+}
+
+// settle waits for a cloud worker still Creating or Checking to finish: that wait saves the config, which would race
+// with the removal of the test's folders. One a test leaves Creating for good saves nothing, so it stops waiting.
+func (rig *cloudWorkersRig) settle(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		busy := false
+		for _, w := range rig.cloudView(t, false).Workers {
+			busy = busy || w.State == "creating" || w.State == "checking"
+		}
+		if !busy {
+			return
+		}
+	}
 }
 
 // signIn signs this Mac in to the fake, from Settings, as the operator does.

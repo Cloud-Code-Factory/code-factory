@@ -22,9 +22,17 @@ const cloudUsage = `usage: code-factory cloud <command> [-dir <folder>]
                  turned off`
 
 // cloudCommand is `code-factory cloud <command>`: the Mac's Code Factory Cloud sign-in from its shell, as the
-// console's Settings has it. Its token file is the one a running code-factory reads. It returns the exit code.
+// console's Settings has it. Its token file is the one a running code-factory reads. While Code Factory Cloud has no
+// address (config.Relay.CloudAvailable), every command only says it isn't available yet. It returns the exit code.
 func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) int {
+	unavailable := func() int {
+		fmt.Fprintf(stderr, "code-factory: %v\n", config.ErrCloudUnavailable)
+		return 1
+	}
 	if len(args) == 0 {
+		if !cloudAvailable(defaultDir, "") {
+			return unavailable()
+		}
 		fmt.Fprintln(stderr, cloudUsage)
 		return 2
 	}
@@ -34,6 +42,9 @@ func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) in
 	dir := fs.String("dir", defaultDir, "Code Factory's folder, where the Code Factory Cloud token is")
 	cfgPath := fs.String("config", "", "config file (default <dir>/config.json)")
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
+		if !cloudAvailable(*dir, *cfgPath) {
+			return unavailable()
+		}
 		fmt.Fprintln(stderr, cloudUsage)
 		return 2
 	}
@@ -47,6 +58,9 @@ func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) in
 	if err != nil {
 		fmt.Fprintf(stderr, "code-factory: reading the config: %v\n", err)
 		return 1
+	}
+	if !cfg.RemoteAccess().Relay.CloudAvailable() {
+		return unavailable()
 	}
 	c := &cloud.Client{Address: cfg.RemoteAccess().Relay.Cloud(), Dir: *dir}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -108,6 +122,19 @@ func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) in
 		return 2
 	}
 	return 0
+}
+
+// cloudAvailable is whether Code Factory Cloud has an address, by the config file (cfgPath; "": the one in dir): what a
+// usage text goes by. A config that can't be read names none.
+func cloudAvailable(dir, cfgPath string) bool {
+	if cfgPath == "" {
+		cfgPath = filepath.Join(dir, "config.json")
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return config.Relay{}.CloudAvailable()
+	}
+	return cfg.RemoteAccess().Relay.CloudAvailable()
 }
 
 func printAccount(w io.Writer, c *cloud.Client, a cloud.Account) {

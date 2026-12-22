@@ -8,8 +8,15 @@ import (
 )
 
 // DefaultCloudAddress is Code Factory Cloud's address when the config names none. A placeholder: the production
-// address isn't chosen yet, and .invalid never resolves, so nothing is sent anywhere until it is.
+// address isn't chosen yet, and .invalid never resolves, so nothing is sent anywhere until it is. Changing it to a real
+// address is all it takes to show Code Factory Cloud to everyone (Relay.CloudAvailable).
 const DefaultCloudAddress = "https://cloud.code-factory.invalid"
+
+// placeholderCloudAddress is what DefaultCloudAddress is while there is no production address: leave it as it is.
+const placeholderCloudAddress = "https://cloud.code-factory.invalid"
+
+// ErrCloudUnavailable refuses what needs Code Factory Cloud while it has no address (Relay.CloudAvailable).
+var ErrCloudUnavailable = Invalid{"Code Factory Cloud isn't available yet"}
 
 // Relay is the Relay level's section of remote access: whether it is on, and Code Factory Cloud's address, which a
 // test or a staging control plane sets. The Relay level and the Internet level are alternatives: a block with both on
@@ -31,6 +38,15 @@ func (r Relay) Cloud() string {
 		return DefaultCloudAddress
 	}
 	return strings.TrimRight(r.CloudAddress, "/")
+}
+
+// CloudAvailable is whether Code Factory Cloud has an address: the config names one, or DefaultCloudAddress is no longer
+// the placeholder. Until it has, the console, the CLI and the menu bar don't mention it. It is decided here only: the
+// page is told (server.RemoteStatus).
+func (r Relay) CloudAvailable() bool { return r.cloudAvailable(DefaultCloudAddress) }
+
+func (r Relay) cloudAvailable(def string) bool {
+	return r.CloudAddress != "" || def != placeholderCloudAddress
 }
 
 func (r *Relay) normalize() error {

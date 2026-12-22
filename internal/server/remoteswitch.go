@@ -28,10 +28,10 @@ type RemoteSwitch struct {
 func (s RemoteSwitch) Level() string { return s.Listener.Level() }
 
 // Levels are the choices the menu offers (config.RemoteLevels), and the Relay levels while this Mac is signed in to
-// Code Factory Cloud. It asks Code Factory Cloud nothing: whether the account has the relay is checked on turning one on.
+// Code Factory Cloud, which has an address. It asks Code Factory Cloud nothing: whether the account has the relay is checked on turning one on.
 func (s RemoteSwitch) Levels() []string {
 	levels := s.Cfg.RemoteLevels()
-	if (&cloud.Client{Dir: s.dir()}).SignedIn() {
+	if s.Cfg.RemoteAccess().Relay.CloudAvailable() && (&cloud.Client{Dir: s.dir()}).SignedIn() {
 		levels = append(levels, config.LevelRelay, config.LevelLANRelay)
 	}
 	return levels

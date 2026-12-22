@@ -508,6 +508,7 @@ export function App() {
           push={load.kind === "ok" && load.state.remote.push === true}
           level={load.kind === "ok" ? consoleLevel(load.state.remote) : undefined}
           mac={load.kind === "ok" && !load.state.remote.remote}
+          cloudAvailable={load.kind === "ok" && load.state.remote.cloudAvailable}
         />
       </CanChooseFolder.Provider>
       <main>

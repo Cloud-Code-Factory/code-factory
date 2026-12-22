@@ -45,7 +45,7 @@ describe("the test builders", () => {
       guideSeen: true, update: { newer: false, upgrade: { state: "idle" } }, remote: { internet: false, push: false },
     });
     expect(account()).toMatchObject({ loadHomeClaudeMd: false, loadHomeClaudeMdOnWorkers: false });
-    expect(remote({ level: "LAN" })).toEqual({ level: "LAN", remote: false, terminal: true, internet: false, push: false });
+    expect(remote({ level: "LAN" })).toEqual({ level: "LAN", cloudAvailable: true, remote: false, terminal: true, internet: false, push: false });
     expect(worker({ alias: "mini" })).toEqual({ alias: "mini", sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [] });
     expect(workerMachine()).toMatchObject({ worker: "gpu-box", sampled: "2026-12-17T12:00:00Z" });
     expect(passkey({ approved: false })).toMatchObject({ id: "pk1", approved: false, current: true, push: [] });

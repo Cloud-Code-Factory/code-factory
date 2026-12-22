@@ -25,8 +25,8 @@ const tabLabels: Record<SettingsTab, string> = {
 // an edit not yet saved on one (an account, Add worker, Remote access) is still there after a look at another tab.
 // Accounts, added, edited and removed here; Repos, each with a button to its own Settings modal (where it can also be
 // removed), and Add repo, the side panel's own; Workers (Workers.tsx); Remote access (RemoteSettings.tsx), with Install the
-// console (Install.tsx) above it, and on the Mac's console only, Code Factory Cloud (CloudSettings.tsx) below it. Closing it
-// clears the route.
+// console (Install.tsx) above it, and on the Mac's console only, once it has an address, Code Factory Cloud
+// (CloudSettings.tsx) below it. Closing it clears the route.
 export function Settings({
   open,
   tab,
@@ -41,6 +41,7 @@ export function Settings({
   push,
   level,
   mac,
+  cloudAvailable = false,
 }: {
   open: boolean;
   tab: SettingsTab;
@@ -55,6 +56,7 @@ export function Settings({
   push?: boolean; // this device came through the Internet level: Remote access offers its push notifications
   level?: ConsoleLevel; // where the page came from: Remote access offers to install the console, but not at the LAN level
   mac?: boolean; // this page is the Mac's own console: Remote access has the Code Factory Cloud sign-in
+  cloudAvailable?: boolean; // Code Factory Cloud has an address, as the server says: without one, nothing mentions it
 }) {
   // The Mac's Code Factory Cloud status: the Code Factory Cloud section loads and changes it, Remote access offers the
   // Relay level by it, so a sign-in or sign-out shows in both at once.
@@ -78,8 +80,8 @@ export function Settings({
               {level && <InstallSection level={level} />}
               {push && <PushNotifications />}
               {push && <SignOut />}
-              <RemoteAccessSettings mac={mac} cloud={cloud} />
-              {mac && <CloudSettings status={cloud} onStatus={setCloud} />}
+              <RemoteAccessSettings mac={mac} cloud={cloud} cloudAvailable={cloudAvailable} />
+              {mac && cloudAvailable && <CloudSettings status={cloud} onStatus={setCloud} />}
             </>
           ),
         }}

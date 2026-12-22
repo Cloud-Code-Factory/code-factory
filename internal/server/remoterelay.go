@@ -546,9 +546,14 @@ func (l *RemoteListener) now() time.Time {
 }
 
 // relayAllowed is nil when the account this Mac is signed in to includes the relay; otherwise Code Factory Cloud's
-// reason (cloud.CodeSignedOut, cloud.CodeNoRelay, ...). Signed out, it asks Code Factory Cloud nothing.
+// reason (cloud.CodeSignedOut, cloud.CodeNoRelay, ...), or config.ErrCloudUnavailable while it has no address. Signed
+// out, it asks Code Factory Cloud nothing.
 func (s RemoteSwitch) relayAllowed(ctx context.Context) error {
-	c := &cloud.Client{Address: s.Cfg.RemoteAccess().Relay.Cloud(), Dir: s.dir()}
+	relay := s.Cfg.RemoteAccess().Relay
+	if !relay.CloudAvailable() {
+		return config.ErrCloudUnavailable
+	}
+	c := &cloud.Client{Address: relay.Cloud(), Dir: s.dir()}
 	_, err := c.RelayAccount(ctx)
 	return err
 }
