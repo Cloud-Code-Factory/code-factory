@@ -137,7 +137,7 @@ install-app: app
 	-osascript -e 'quit app id "com.cloud-code-factory.code-factory"'
 	-osascript -e 'if application id "com.cloud-code-factory.code-factory.dev" is running then quit app id "com.cloud-code-factory.code-factory.dev"'
 	@for i in $$(seq 50); do pgrep -qf '$(RUNNING_APP)' || break; sleep 0.2; done
-	@! pgrep -qf '$(RUNNING_APP)' || { echo "Code Factory did not quit; quit it and run make install-app again" >&2; exit 1; }
+	@! pgrep -fl '$(RUNNING_APP)' >&2 || { echo "Code Factory did not quit; quit the copy above and run make install-app again" >&2; exit 1; }
 	rm -rf "$(INSTALLED)"
 	cp -R "$(APP)" "$(INSTALLED)"
 	packaging/identity.sh release "$(INSTALLED)"
