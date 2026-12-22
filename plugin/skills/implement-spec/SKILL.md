@@ -66,8 +66,9 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
 - **Only ready tickets are built.** Read each open ticket with
   `node ${CLAUDE_PLUGIN_ROOT}/scripts/issue-context.ts <n>`, which prints its labels. A ticket
   without the ready label (one labelled `needs-info`, say) still needs a person: leave it out and
-  leave it open, whatever else it says. The spec itself, when it is the one ticket, is ready: the
-  dispatcher picked it by its label.
+  leave it open, whatever else it says. The same goes for the spec itself when it is the one
+  ticket: build it only when it has the ready label. The dispatcher picks a spec by its tickets, so
+  being picked doesn't make the spec ready. Without the label there is nothing left to build.
 - **Only tickets with a trusted brief are built.** A ticket the script says has no brief to build
   from is left out too, and left open, like one that isn't ready; the plan says why.
 - **Build the graph** from each ticket's blockers: GitHub's native dependencies
@@ -75,8 +76,8 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
   the body. A blocker that is another ready ticket is an edge. A ticket with an **open blocker
   outside the spec**, or blocked by a ticket left out (not ready, or with no trusted brief), can't be built here: leave it
   out, with every ticket that depends on it.
-- **Nothing left to build** (no ready ticket, or every ready one left out): say so and stop,
-  with no pull request.
+- **Nothing left to build** (no ready ticket, every ready one left out, or no tickets and a spec
+  without the ready label): say so and stop, with no pull request.
 - **Show the plan** in a few lines: the tickets, which waits on which, the first frontier, and what
   was left out and why. Then go on.
 

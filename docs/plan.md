@@ -49,7 +49,7 @@ The name is `code-factory`, taking over from your old project of that name on Gi
 - **The tool always finds the work and lists it.** Each repo has a panel with its queue: specs first, then issue groups of up to 5, with numbers and titles.
 - **A per-repo Auto switch decides who starts it.** On: it fills the repo's slots and keeps going while there is work. Off: nothing starts until you press Start on a queue item.
 - **Auto is off for a newly added repo,** so the first thing you see is what it would start.
-- **Choosing work stays in GitHub.** `ready-for-agent` and not `in-progress` is the selection; the panel adds Skip to hold one item back. A Skip lives in the state file until you press Unskip, and GitHub never sees it.
+- **Choosing work stays in GitHub.** `ready-for-agent` and not `in-progress` is the selection (for a spec, `ready-for-agent` on a ticket that can start, not on the spec); the panel adds Skip to hold one item back. A Skip lives in the state file until you press Unskip, and GitHub never sees it.
 - **Issue groups:** the oldest available issues first, 5 at a time, plus their blockers, up to 10 in all. A chain longer than that is cut in dependency order, and the rest waits for a later group. An issue whose blocker isn't ready stays out, and the panel says why.
 - **"Only assigned to me" is a per-repo switch,** for specs and issues alike. The skills need no change: `/implement-issues` takes issues named in its arguments whoever they are assigned to.
 - **Label names are per-repo settings,** with `ready-for-agent` and `in-progress` as the defaults (a spec is found by its sub-issues, not a label). A repo can also name labels to skip, such as trip-eagle's `waiting`.
