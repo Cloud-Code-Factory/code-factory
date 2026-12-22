@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Closed, DeskItem } from "./Desktop";
+import { byName } from "./order";
 
 // A job waiting on you with no window on the desktop (its terminal ended while the job runs on, or it isn't running):
 // the Needs you panel lists it on a wide screen, and the Windows list among the needs-you rows on a phone. canShow says
@@ -15,19 +16,20 @@ export interface Waiting {
   note?: string;
   details?: ReactNode;
   canShow: boolean;
-  attention?: boolean; // false: a running job whose window closed and that doesn't wait on you; listed with the rest
+  attention?: boolean; // false: a running job whose window closed and that doesn't wait on you; listed among the rest
 }
 
 type Row = Pick<DeskItem, "key" | "name" | "label" | "repo" | "status" | "statusKey" | "worker" | "attention" | "flash" | "why" | "note" | "details">;
 
-// A phone's Windows list: a row per window the desktop would show, those waiting on you first, then the rest
-// in the desktop's order, and after them the tmux windows code-factory doesn't own that aren't open. A row shows the
-// window's name, its repo, its status and the worker it runs on, with a chevron; the whole row opens it full screen.
-// Needs you folds into it: a job waiting on you shows why, and one waiting with no window (waiting) has its row
-// among them, a tap showing its window as Needs you's Show window does. A row also shows its details: a job's
-// issue links, pull request, use figures and error, the links tappable on their own while the rest of the row stays
-// the one tap target. After the rows, finished is the Finished section, jobs that aren't live. With nothing listed,
-// it points to the Repos tab to start work.
+// A phone's Windows list, in two groups, each A to Z by name (order.ts): everything waiting on you, with a window
+// or not, then everything else, the windows the desktop would show, the running jobs whose window closed and the
+// tmux windows code-factory doesn't own that aren't open. A row shows the window's name, its repo, its status and
+// the worker it runs on, with a chevron; the whole row opens it full screen. Needs you folds into it: a job waiting
+// on you shows why, and one waiting with no window (waiting) has its row in the first group, a tap showing its
+// window as Needs you's Show window does. A row also shows its details: a job's issue links, pull request, use
+// figures and error, the links tappable on their own while the rest of the row stays the one tap target. After the
+// rows, finished is the Finished section, jobs that aren't live. With nothing listed, it points to the Repos tab to
+// start work.
 export function WindowList({
   items,
   closed,
@@ -57,7 +59,6 @@ export function WindowList({
       </div>
     );
   }
-  const ordered = [...items.filter((i) => i.attention), ...items.filter((i) => !i.attention)];
   const body = (it: Row, chevron: boolean) => (
     <>
       <span className="win-row-main">
@@ -103,41 +104,49 @@ export function WindowList({
       {details(it)}
     </li>
   );
+  const waitingRow = (w: Waiting) => {
+    const attention = w.attention !== false;
+    const it: Row = { ...w, label: w.name, attention };
+    // One that waits on you with no job to show the window of isn't a button.
+    if (w.canShow || !attention) return rowOf(it);
+    return (
+      <li key={w.key} className="win-item">
+        <div className="win-row" data-attention>
+          {body(it, false)}
+        </div>
+        {details(it)}
+      </li>
+    );
+  };
+  const closedRow = (c: Closed) => (
+    <li key={c.key}>
+      <button type="button" className="win-row" data-open="false" onClick={() => onPick(c.key, false)}>
+        <span className="win-row-main">
+          <span className="win-row-name">{c.label}</span>
+        </span>
+        <span className="win-row-status">tmux window, not open</span>
+        <Chevron />
+      </button>
+    </li>
+  );
+  // The rows of one group, waiting on you or not, by the name each shows.
+  const rows = (attention: boolean) =>
+    byName(
+      [
+        ...items.filter((i) => !!i.attention === attention).map((i) => ({ key: i.key, name: i.name ?? i.label, row: rowOf(i) })),
+        ...waiting
+          .filter((w) => (w.attention !== false) === attention)
+          .map((w) => ({ key: w.key, name: w.name, row: waitingRow(w) })),
+        ...(attention ? [] : closed.map((c) => ({ key: c.key, name: c.label, row: closedRow(c) }))),
+      ],
+      (r) => r.name,
+    ).map((r) => r.row);
   if (none) return <>{finished}</>;
   return (
     <>
       <ul aria-label="Windows" className="win-list">
-        {ordered.filter((i) => i.attention).map(rowOf)}
-        {waiting
-          .filter((w) => w.attention !== false)
-          .map((w) => {
-            const it: Row = { ...w, label: w.name, attention: true };
-            return w.canShow ? (
-              rowOf(it)
-            ) : (
-              <li key={w.key} className="win-item">
-                <div className="win-row" data-attention>
-                  {body(it, false)}
-                </div>
-                {details(it)}
-              </li>
-            );
-          })}
-        {ordered.filter((i) => !i.attention).map(rowOf)}
-        {waiting
-          .filter((w) => w.attention === false)
-          .map((w) => rowOf({ ...w, label: w.name, attention: false }))}
-        {closed.map((c) => (
-          <li key={c.key}>
-            <button type="button" className="win-row" data-open="false" onClick={() => onPick(c.key, false)}>
-              <span className="win-row-main">
-                <span className="win-row-name">{c.label}</span>
-              </span>
-              <span className="win-row-status">tmux window, not open</span>
-              <Chevron />
-            </button>
-          </li>
-        ))}
+        {rows(true)}
+        {rows(false)}
       </ul>
       {finished}
     </>

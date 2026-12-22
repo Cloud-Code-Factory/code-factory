@@ -3,6 +3,7 @@ import { cascade, inView, maximized, place, reachable, type Rect, type Size, sna
 import { type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
+import { byKey, byName } from "./order";
 import { WindowFrame } from "./WindowFrame";
 import { WindowList, type Waiting } from "./WindowList";
 
@@ -10,6 +11,10 @@ import { WindowList, type Waiting } from "./WindowList";
 // by dragging it to a side or the top, maximized, or taken full window. Tile and Cascade arrange them all. Where they
 // are is this browser's (layout.ts), held by the page so others (Needs you, the Jobs list) can raise a window.
 // Written fresh after the console's Desktop (SOURCE.md), cut down: no spaces, combined windows, Shell or laptop.
+//
+// The taskbar's buttons go A to Z by name (order.ts), and tiling and cascading place the windows in that order. Only the
+// set of windows changing places or tiles any: a change of order alone (a tmux window renamed) moves nothing on the
+// desk, nor any window's element in the page, which would take the keyboard from its terminal.
 //
 // A window seen for the first time gets a place: all tiled when none has one yet (a first visit, or a browser that
 // keeps nothing), else wherever covers the least of those showing. Placing a window never moves the keyboard.
@@ -26,9 +31,9 @@ import { WindowList, type Waiting } from "./WindowList";
 // is left as it was, for when the screen is wide again. Across the breakpoint the window full window stays where it is
 // in the page, so its terminal keeps its connection: a tablet rotated with a window open loses nothing.
 
-// The layout with the windows of keys that are on show (placed, not minimized) arranged by how, in keys' order:
-// what Tile and Cascade do, and Auto tile. keepMax leaves a maximized window as it is (it follows the desk), for Auto
-// tile when the desk's size changed.
+// The layout with the windows of keys that are on show (placed, not minimized) arranged by how, in keys' order (the
+// taskbar's): what Tile and Cascade do, and Auto tile. keepMax leaves a maximized window as it is (it follows the
+// desk), for Auto tile when the desk's size changed.
 function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepMax = false): Layout {
   const on = keys.filter((k) => l.wins[k] && !l.wins[k].min && !(keepMax && l.wins[k].max));
   const rects = how(on.length, desk);
@@ -122,26 +127,29 @@ export function Desktop({
     return () => ro.disconnect();
   }, [narrow]);
 
-  const keys = items.map((i) => i.key).join("\n");
+  // The windows in the taskbar's order, and which they are, whatever their order.
+  const ordered = byName(items, (i) => i.label);
+  const orderedKeys = ordered.map((i) => i.key);
+  const keys = byKey(items).map((i) => i.key).join("\n");
   useLayoutEffect(() => {
     if (narrow || desk.w === 0 || items.every((i) => layout.wins[i.key])) return;
     setLayout((l) => {
       const wins = { ...l.wins };
       let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
       const now = Date.now();
-      const known = items.filter((i) => wins[i.key]);
+      const known = ordered.filter((i) => wins[i.key]);
       if (l.autoTile) {
         // Tiled in with the rest, below.
-        for (const i of items) if (!wins[i.key]) wins[i.key] = { x: 0, y: 0, w: 0, h: 0, z: ++z, used: now };
-        return arranged({ ...l, wins }, items.map((i) => i.key), desk, tile);
+        for (const i of ordered) if (!wins[i.key]) wins[i.key] = { x: 0, y: 0, w: 0, h: 0, z: ++z, used: now };
+        return arranged({ ...l, wins }, orderedKeys, desk, tile);
       }
       if (known.length === 0) {
-        tile(items.length, desk).forEach((r, k) => {
-          wins[items[k]!.key] = { ...r, z: ++z, used: now };
+        tile(ordered.length, desk).forEach((r, k) => {
+          wins[ordered[k]!.key] = { ...r, z: ++z, used: now };
         });
       } else {
         const open = known.filter((i) => !wins[i.key]!.min).map((i) => reachable(wins[i.key]!, desk));
-        for (const i of items) {
+        for (const i of ordered) {
           if (wins[i.key]) continue;
           const r = place(open, desk);
           open.push(r);
@@ -150,7 +158,7 @@ export function Desktop({
       }
       return { ...l, wins };
     });
-    // keys stands for items.
+    // keys stands for items: which windows there are, not their order.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrow, desk.w, desk.h, keys]);
 
@@ -166,21 +174,22 @@ export function Desktop({
   const placed = !narrow && desk.w > 0 ? items.filter((i) => layout.wins[i.key]) : [];
   const onShow = placed.filter((i) => !layout.wins[i.key]!.min);
   // The window full window shows on any screen, placed or not: crossing the breakpoint keeps it, and its terminal.
-  const rendered = items.filter((i) => i.key === full || (placed.includes(i) && !layout.wins[i.key]!.min));
+  // In their keys' order, which nothing changes: an element moved in the page loses the keyboard.
+  const rendered = byKey(items.filter((i) => i.key === full || (placed.includes(i) && !layout.wins[i.key]!.min)));
   const stacking = [...placed].sort((a, b) => layout.wins[a.key]!.z - layout.wins[b.key]!.z);
   const front = [...stacking].reverse().find((i) => !layout.wins[i.key]!.min)?.key;
 
   // Tile and Cascade arrange the windows on show.
-  const arrange = (how: typeof tile) => setLayout((l) => arranged(l, items.map((i) => i.key), desk, how));
+  const arrange = (how: typeof tile) => setLayout((l) => arranged(l, orderedKeys, desk, how));
   const setAutoTile = (on: boolean) =>
-    setLayout((l) => (on ? arranged({ ...l, autoTile: true }, items.map((i) => i.key), desk, tile) : { ...l, autoTile: false }));
+    setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
 
   // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (Needs you coming or
   // going). Not when the desktop first shows them (a visit or the screen wide again finds them where they were
   // left), only on a change seen since.
   // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
   // window opening as Needs you appears): Needs you coming or going shouldn't undo it.
-  const onShowKeys = onShow.map((i) => i.key).join("\n");
+  const onShowKeys = byKey(onShow).map((i) => i.key).join("\n"); // the set, whatever its order
   const lastSize = useRef<Size | null>(null);
   const lastKeys = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -197,7 +206,7 @@ export function Desktop({
     if (wasSize === null || wasKeys === null || !layout.autoTile) return;
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
     if (!resized && wasKeys === onShowKeys) return;
-    setLayout((l) => arranged(l, items.map((i) => i.key), desk, tile, resized));
+    setLayout((l) => arranged(l, orderedKeys, desk, tile, resized));
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrow, desk.w, desk.h, onShowKeys]);
@@ -229,7 +238,7 @@ export function Desktop({
       onRaise(key, true);
     }
   };
-  const tasks: TaskItem[] = [
+  const buttons: TaskItem[] = [
     ...items.map((i) => ({
       key: i.key,
       label: i.label,
@@ -242,6 +251,7 @@ export function Desktop({
     })),
     ...closed.map((c) => ({ key: c.key, label: c.label, min: false, front: false, open: false })),
   ];
+  const tasks = byName(buttons, (t) => t.label);
 
   const empty = items.length === 0 && <p className="desk-empty">No job is running.</p>;
 
