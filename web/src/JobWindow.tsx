@@ -62,7 +62,7 @@ export function unownedWindow(w: Window, p: { focusTick: number; onFocused: () =
         {w.name}
       </span>
     ),
-    content: <JobTerminal jobId={unownedKey(w)} tmuxWindow={w.id} tmuxWorker={w.worker} name={w.name} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal jobId={unownedKey(w)} tmuxWindow={w.id} tmuxWorker={w.worker} copyNotice name={w.name} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
     closable: true,
   };
 }

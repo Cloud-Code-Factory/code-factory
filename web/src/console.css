@@ -1619,6 +1619,27 @@ button.terminal-live {
   right: var(--s3);
   z-index: 1;
 }
+/* What a copy in a shell came to, over the bottom right of the screen. It has no height of its own, between the screen
+   and the key bar, so its text hangs above the bar without resizing the terminal; clicks and drags go through it. */
+.terminal-notice {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 0;
+  pointer-events: none;
+}
+.terminal-notice > span {
+  position: absolute;
+  right: var(--s2);
+  bottom: var(--s2);
+  max-width: calc(100% - 2 * var(--s2));
+  width: max-content;
+  padding: var(--s1) var(--s2);
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  background: #1f2937;
+  font-size: 12px;
+}
 /* a touch screen's key bar and compose box (TouchKeys.tsx), ending the terminal's column: in a window fitted above
    the on-screen keyboard (keyboardFit.ts), they sit just above it */
 .terminal-touch {
