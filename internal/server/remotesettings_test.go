@@ -96,13 +96,13 @@ func settingsBody(level, hostname string, port int, terminal bool) string {
 }
 
 // Saving a hostname on the loopback console leaves config.json as it was until the Mac confirms it; confirming
-// writes it, turns on LAN + Internet the first time, and starts the Internet listener without a restart.
+// writes it at the level chosen, a first hostname too, and starts the Internet listener without a restart.
 func TestConsoleProposesAHostnameAndTheMachineConfirmsIt(t *testing.T) {
 	testharness.Parallel(t)
 	rig := startSettings(t, `{"lan": {"port": LANPORT}}`)
 	before := rig.file(t)
 	inetPort := freePort(t)
-	w := serve(rig.h, rig.post("/api/remote-access", settingsBody("", "cf.example.net", inetPort, false)))
+	w := serve(rig.h, rig.post("/api/remote-access", settingsBody(config.LevelInternet, "cf.example.net", inetPort, false)))
 	if w.Code != http.StatusOK {
 		t.Fatalf("propose: %d %s", w.Code, w.Body)
 	}
@@ -110,10 +110,10 @@ func TestConsoleProposesAHostnameAndTheMachineConfirmsIt(t *testing.T) {
 		t.Fatalf("the proposal changed the config file:\n%s", rig.file(t))
 	}
 	ch, ok := rig.sw.PendingChange()
-	if !ok || !ch.FirstSetup {
+	if !ok {
 		t.Fatalf("pending: %v %+v", ok, ch)
 	}
-	if !strings.Contains(ch.Describe(), "cf.example.net") || !strings.Contains(ch.Describe(), "This turns on LAN + Internet") {
+	if !strings.Contains(ch.Describe(), "cf.example.net") || !strings.Contains(ch.Describe(), "Level: Off → Internet") || strings.Contains(ch.Describe(), "LAN") {
 		t.Errorf("describe:\n%s", ch.Describe())
 	}
 	if p, _ := rig.get()["pending"].(map[string]any); p == nil || p["id"] != ch.ID {
@@ -123,11 +123,11 @@ func TestConsoleProposesAHostnameAndTheMachineConfirmsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, _ := config.Load(rig.path)
-	if r := again.RemoteAccess(); r.Internet.Hostname != "cf.example.net" || r.Level() != config.LevelLANInternet ||
+	if r := again.RemoteAccess(); r.Internet.Hostname != "cf.example.net" || r.Level() != config.LevelInternet ||
 		r.Internet.Port != inetPort {
 		t.Errorf("after confirming: %+v", r)
 	}
-	if rig.l.InternetHost() == "" || !listening(inetPort) || !listening(rig.lanPort) {
+	if rig.l.InternetHost() == "" || !listening(inetPort) || listening(rig.lanPort) {
 		t.Errorf("the listeners: internet %q, %v, lan %v", rig.l.InternetHost(), listening(inetPort), listening(rig.lanPort))
 	}
 	if _, ok := rig.sw.PendingChange(); ok {

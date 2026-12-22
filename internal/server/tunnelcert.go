@@ -65,16 +65,24 @@ func TunnelIngress(dir string, in config.Internet) string {
 	if !madeByCodeFactory(in) || in.Hostname == "" {
 		return ""
 	}
+	return tunnelIngressEntry(dir, in.Hostname, strconv.Itoa(in.Listen()))
+}
+
+// tunnelIngressTemplate is the entry with {hostname} and {port} (the port on the Mac) in place of the values, which the
+// console fills in as they are typed, before they are saved.
+func tunnelIngressTemplate(dir string) string { return tunnelIngressEntry(dir, "{hostname}", "{port}") }
+
+func tunnelIngressEntry(dir, hostname, port string) string {
 	ca := TunnelCAFile(dir)
 	if !plainYAMLPath.MatchString(ca) {
 		ca = strconv.Quote(ca)
 	}
 	return fmt.Sprintf(`  - hostname: %s
-    service: https://localhost:%d
+    service: https://localhost:%s
     originRequest:
       originServerName: %s
       caPool: %s
-`, in.Hostname, in.Listen(), in.Hostname, ca)
+`, hostname, port, hostname, ca)
 }
 
 // tunnelCert is the certificate for hostname code-factory signs with its local CA, both kept in dir: made when first

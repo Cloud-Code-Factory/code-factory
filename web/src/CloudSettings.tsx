@@ -1,39 +1,63 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { type CloudAccount, type CloudApp, type CloudStatus, getCloud, signInToCloud, signOutOfCloud } from "./api";
+import { Cost } from "./Cost";
 import { Actions } from "./Field";
 import { errorMessage } from "./Pending";
 import { dollars } from "./money";
+import { SettingsTabLink } from "./SettingsTabLink";
 
 const POLL_MS = 1000; // how often a sign-in under way is checked on
 const REFRESH_MS = 30_000; // how often the account is read again while signed in
 
-// CloudSettings is the Mac's Code Factory Cloud section in Settings: Sign in with GitHub's device flow (its
-// code shown and its page opened, then checked on until it is done, denied or expired), with the name a sign-in sends
-// for this Mac, and once signed in the GitHub login, whether the account includes the relay, a link to the account
-// page, and Sign out. Settings shows it on the Mac's console only: a remote device can't link the Mac to an account,
-// and its API refuses these calls. Settings keeps the status (status, set with onStatus), so Remote access follows a
-// sign-in or sign-out made here.
-export function CloudSettings({ status, onStatus: setStatus }: { status: CloudStatus | null; onStatus: (s: CloudStatus) => void }) {
-  const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState(false);
+// Cloud is the Mac's Code Factory Cloud account as Settings keeps it (useCloud): its status, null until read, and why it
+// couldn't be.
+export interface Cloud {
+  status: CloudStatus | null;
+  problem: string;
+  setStatus: (s: CloudStatus) => void;
+}
 
-  const load = useCallback(async () => setStatus(await getCloud()), [setStatus]);
+// useCloud reads the Mac's Code Factory Cloud status while on (Settings is open on the Mac's console), from the first
+// tab that needs it (needed), and forgets it when off, so reopening Settings reads it again. A sign-in under way is
+// checked on until it is done, denied or expired, and a signed-in account, with cloud workers' usage and the spend cap,
+// is read again now and then.
+export function useCloud(on: boolean, needed: boolean): Cloud {
+  const [status, setStatus] = useState<CloudStatus | null>(null);
+  const [problem, setProblem] = useState("");
+  const [asked, setAsked] = useState(false);
+  if (asked !== (on && (asked || needed))) setAsked(!asked);
   useEffect(() => {
-    load().catch((err: unknown) => setProblem(errorMessage(err)));
-  }, [load]);
+    if (!asked) return;
+    let gone = false;
+    getCloud().then((s) => !gone && setStatus(s), (err: unknown) => !gone && setProblem(errorMessage(err)));
+    return () => {
+      gone = true;
+      setStatus(null);
+      setProblem("");
+    };
+  }, [asked]);
+  const every = !asked ? 0 : status?.signIn?.state === "pending" ? POLL_MS : status?.signedIn ? REFRESH_MS : 0;
+  useEffect(() => {
+    if (!every) return;
+    let gone = false;
+    const t = setInterval(() => getCloud().then((s) => !gone && setStatus(s), () => {}), every);
+    return () => {
+      gone = true;
+      clearInterval(t);
+    };
+  }, [every]);
+  return { status, problem, setStatus };
+}
+
+// CloudSettings is Settings' Cloud tab, on the Mac's console only (a remote device can't link the Mac to an account, and
+// its API refuses these calls): what is paid, Sign in with GitHub's device flow (its code shown and its page opened),
+// with the name a sign-in sends for this Mac, and once signed in what the account includes, a link to the account page,
+// and Sign out. Settings keeps the status (useCloud), so Remote access follows a sign-in or sign-out made here.
+export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus } }: { cloud: Cloud }) {
+  const [actProblem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const problem = actProblem || loadProblem;
   const pending = status?.signIn?.state === "pending";
-  // Cloud workers' usage and the spend cap are read again while Settings is open.
-  const signedIn = status?.signedIn ?? false;
-  useEffect(() => {
-    if (!signedIn) return;
-    const t = setInterval(() => load().catch(() => {}), REFRESH_MS);
-    return () => clearInterval(t);
-  }, [signedIn, load]);
-  useEffect(() => {
-    if (!pending) return;
-    const t = setInterval(() => load().catch(() => {}), POLL_MS);
-    return () => clearInterval(t);
-  }, [pending, load]);
 
   const act = async (call: () => Promise<CloudStatus>, then?: (s: CloudStatus) => void) => {
     setProblem("");
@@ -53,14 +77,34 @@ export function CloudSettings({ status, onStatus: setStatus }: { status: CloudSt
       if (s.signIn?.verificationUri) window.open(s.signIn.verificationUri, "_blank", "noopener");
     });
 
+  const account = status?.signedIn ? status.account : undefined;
   const ended = status?.signIn && status.signIn.state !== "pending" ? status.signIn.error || `The sign-in ${status.signIn.state}.` : "";
   return (
     <section aria-labelledby="settings-cloud" className="cloud-settings">
       <h3 id="settings-cloud">Code Factory Cloud</h3>
-      <p>
-        An account with Code Factory Cloud, signed in with GitHub, gives this Mac the relay: remote access from anywhere
-        without opening a port on your router, and cloud workers: workers Code Factory Cloud runs for you. Without one, Code Factory never contacts Code Factory Cloud.
-      </p>
+      <p>Code Factory is free and needs no account.</p>
+      <ul className="cloud-offers">
+        <li aria-label="Relay">
+          <b>Relay</b> <Cost>Paid · subscription</Cost>
+          <p>Open the console from anywhere, with nothing to set up on your router.</p>
+          {account && <p>{account.relay ? `Included, at ${account.relayHostname ?? ""}.` : "Not included."}</p>}
+        </li>
+        <li aria-label="Cloud workers">
+          <b>Cloud workers</b> <Cost>Paid · billed by use</Cost>
+          <p>Workers that Code Factory Cloud runs for you.</p>
+          {account && (
+            <p>
+              {account.workers ? (
+                <>
+                  Included, up to {account.workerLimit} at once: add them on <SettingsTabLink tab="workers">the Workers tab</SettingsTabLink>.
+                </>
+              ) : (
+                "Not included."
+              )}
+            </p>
+          )}
+        </li>
+      </ul>
       {!status ? (
         problem ? <p role="alert">{problem}</p> : <p>Loading…</p>
       ) : status.signedIn ? (
@@ -68,24 +112,14 @@ export function CloudSettings({ status, onStatus: setStatus }: { status: CloudSt
           <p>
             Signed in as <b>{status.account?.login ?? "(unknown)"}</b> on GitHub.
           </p>
-          {status.account && (
-            <p>{status.account.relay ? `Includes the relay, at ${status.account.relayHostname ?? ""}.` : "Doesn't include the relay."}</p>
-          )}
-          {status.account && (
-            <p>
-              {status.account.workers
-                ? `Includes cloud workers, up to ${status.account.workerLimit} at once: add them in Settings › Workers.`
-                : "Doesn't include cloud workers."}
-            </p>
-          )}
-          {status.account?.workers && <CloudSpend account={status.account} />}
-          {status.account?.app && <GitHubAppState app={status.account.app} />}
+          {account?.workers && <CloudSpend account={account} />}
+          {account?.workers && account.app && <GitHubAppState app={account.app} />}
           {status.error && <p role="alert">Code Factory Cloud didn't answer: {status.error}</p>}
           <p>
             <a href={status.accountPage} target="_blank" rel="noopener noreferrer">
               Your account
             </a>{" "}
-            <span className="muted">to subscribe, change your plan or your spend cap, or cancel.</span>
+            <span className="muted">{account?.workers ? "to subscribe, change your plan or your spend cap, or cancel." : "to subscribe, change your plan or cancel."}</span>
           </p>
           {problem && <p role="alert">{problem}</p>}
           <Actions>

@@ -254,12 +254,19 @@ func TestConsoleSetsUpATunnelWithNoFiles(t *testing.T) {
 	testharness.Parallel(t)
 	rig := startSettings(t, `{"lan": {"port": LANPORT}}`)
 	port := freePort(t)
-	body := fmt.Sprintf(`{"level": "", "hostname": "cf.example.net", "port": 443, "listenPort": %d, "trustForwardedFor": true}`, port)
+	body := fmt.Sprintf(`{"level": "Internet", "hostname": "cf.example.net", "port": 443, "listenPort": %d, "trustForwardedFor": true}`, port)
 	if w := serve(rig.h, rig.post("/api/remote-access", body)); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if v := rig.get(); v["tunnelIngress"] != nil {
-		t.Errorf("an entry before the Internet level is on: %v", v["tunnelIngress"])
+	// The entry is there before the level is on, for the console to fill in as the hostname and port are typed.
+	template := fmt.Sprintf(`  - hostname: {hostname}
+    service: https://localhost:{port}
+    originRequest:
+      originServerName: {hostname}
+      caPool: %s
+`, filepath.Join(rig.dir, "tunnel-ca.pem"))
+	if got := rig.get()["tunnelIngress"]; got != template {
+		t.Errorf("before the level is on:\n%v\nwant:\n%s", got, template)
 	}
 	ch, _ := rig.sw.PendingChange()
 	if d := ch.Describe(); !strings.Contains(d, "Certificate: Let's Encrypt → made by Code Factory") {
@@ -268,14 +275,14 @@ func TestConsoleSetsUpATunnelWithNoFiles(t *testing.T) {
 	if err := rig.sw.Confirm(ch.ID); err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf(`  - hostname: cf.example.net
-    service: https://localhost:%d
-    originRequest:
-      originServerName: cf.example.net
-      caPool: %s
-`, port, filepath.Join(rig.dir, "tunnel-ca.pem"))
-	if got := rig.get()["tunnelIngress"]; got != want {
-		t.Errorf("the entry:\n%v\nwant:\n%s", got, want)
+	if got := rig.get()["tunnelIngress"]; got != template {
+		t.Errorf("once on:\n%v\nwant:\n%s", got, template)
+	}
+	// Filled in, it is the entry the CLI prints.
+	in := config.Internet{Hostname: "cf.example.net", Port: 443, ListenPort: port, TrustForwardedFor: true}
+	filled := strings.NewReplacer("{hostname}", "cf.example.net", "{port}", fmt.Sprint(port)).Replace(template)
+	if got := server.TunnelIngress(rig.dir, in); got != filled {
+		t.Errorf("the CLI's:\n%v\nwant:\n%s", got, filled)
 	}
 	if _, err := asCloudflared(t, port, readFile(t, server.TunnelCAFile(rig.dir)), "cf.example.net", time.Now()); err != nil {
 		t.Error(err)

@@ -508,10 +508,6 @@ export interface RemoteChange {
   from: RemoteSettings;
   to: RemoteSettings;
   /**
-   * FirstSetup: the first Internet hostname, so the change also turns the level to LAN + Internet.
-   */
-  firstSetup: boolean;
-  /**
    * PasskeyWarning says how many passkeys stop signing in ("" when none do): the hostname or the port changes.
    */
   passkeyWarning?: string;
@@ -541,8 +537,9 @@ export interface RemoteAccess {
    */
   notice?: string;
   /**
-   * TunnelIngress is the entry for cloudflared's ingress list, ready to paste, while the Internet level is on behind a
-   * tunnel with the certificate Code Factory makes. It names a path, so only this machine's console gets it.
+   * TunnelIngress is the entry for cloudflared's ingress list, for the Internet level behind a tunnel with the
+   * certificate Code Factory makes, with {hostname} and {port} (the port on the Mac) for the console to fill in. It
+   * names a path, so only this machine's console gets it.
    */
   tunnelIngress?: string;
   /**
@@ -745,7 +742,7 @@ export interface PushSubscription {
   };
 }
 /**
- * CloudStatus is the Mac's Code Factory Cloud section in Settings (GET /api/cloud; cloud.go): whether this Mac is
+ * CloudStatus is the Mac's Cloud tab in Settings (GET /api/cloud; cloud.go): whether this Mac is
  * signed in, to which account, and a sign-in under way. Never sent to a remote device.
  */
 export interface CloudStatus {

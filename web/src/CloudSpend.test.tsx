@@ -12,7 +12,7 @@ const alice = { login: "alice", id: 1234, relay: false, workers: true, workerLim
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.useRealTimers());
 
-async function openAt(page: "workers" | "remote", name: string) {
+async function openAt(page: "workers" | "cloud", name: string) {
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/${page}`);
   render(<App />);
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
@@ -24,7 +24,7 @@ async function card(section: HTMLElement, alias: string) {
 }
 
 // Spend cap and availability of cloud workers: usage on each cloud worker's card, the total and the cap in the
-// Code Factory Cloud section with a link to the account page, and why an unavailable cloud worker takes no job.
+// Cloud tab with a link to the account page, and why an unavailable cloud worker takes no job.
 describe("Cloud worker spend", () => {
   it("shows a cloud worker's usage this month on its card", async () => {
     const api = installFakeApi(noRepos);
@@ -60,7 +60,7 @@ describe("Cloud worker spend", () => {
   it("shows the total, the spend cap and the account page where the cap is changed", async () => {
     const api = installFakeApi(noRepos);
     api.cloud = { signedIn: true, account: { ...alice, usageCents: 1234, spendCapCents: 5000 }, accountPage: api.cloud.accountPage };
-    const section = await openAt("remote", "Code Factory Cloud");
+    const section = await openAt("cloud", "Code Factory Cloud");
     expect(await within(section).findByText(/\$12\.34 of your \$50\.00 spend cap/)).toBeInTheDocument();
     expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", "https://cloud.example.net/account");
@@ -70,7 +70,7 @@ describe("Cloud worker spend", () => {
   it("says when the spend cap is reached", async () => {
     const api = installFakeApi(noRepos);
     api.cloud = { signedIn: true, account: { ...alice, usageCents: 5000, spendCapCents: 5000, spendCapReached: true }, accountPage: api.cloud.accountPage };
-    const section = await openAt("remote", "Code Factory Cloud");
+    const section = await openAt("cloud", "Code Factory Cloud");
     expect(await within(section).findByRole("alert")).toHaveTextContent("spend cap is reached");
   });
 

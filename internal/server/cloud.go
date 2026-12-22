@@ -8,7 +8,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 )
 
-// The Mac's Code Factory Cloud section: sign in with GitHub's device flow, see the account, sign out. Every
+// The Mac's Cloud tab in Settings: sign in with GitHub's device flow, see the account, sign out. Every
 // route is the Mac's only (macOnly): a remote device can't link this Mac to an account. Without a token, nothing here
 // calls Code Factory Cloud: GET /api/cloud then answers from the token file alone.
 

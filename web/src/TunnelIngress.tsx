@@ -1,29 +1,28 @@
-import { useState } from "react";
+import { CopyButton } from "./CopyButton";
 
-// TunnelIngress is the entry for cloudflared's config, ready to copy, while the Internet level is on behind a tunnel with
-// the certificate Code Factory makes. entry is the server's (RemoteAccess.tunnelIngress), which only the Mac's console
-// gets.
-export function TunnelIngress({ entry }: { entry: string }) {
-  const [copied, setCopied] = useState<{ entry: string; ok: boolean } | null>(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(entry);
-      setCopied({ entry, ok: true });
-    } catch {
-      setCopied({ entry, ok: false });
-    }
-  };
+// TunnelIngress is the entry for cloudflared's config, ready to copy, for the Internet level behind a tunnel with the
+// certificate Code Factory makes. template is the server's (RemoteAccess.tunnelIngress), which only the Mac's console
+// gets; the hostname and the port on the Mac go in as they are typed. saved: the level is on with them, so the
+// certificate the entry names is there.
+export function TunnelIngress({ template, hostname, port, saved }: { template: string; hostname: string; port: number; saved: boolean }) {
+  const named = /^[A-Za-z0-9.-]+$/.test(hostname);
+  const entry = template.replaceAll("{hostname}", () => hostname).replaceAll("{port}", () => String(port));
   return (
     <div role="group" aria-label="Tunnel config" className="tunnel-ingress">
-      <p>
-        <b>Tunnel config:</b> for cloudflared, put this under <code>ingress</code> in its config, before the last rule, then
-        restart the tunnel. It stays the same when the certificate is renewed.
-      </p>
-      <pre>{entry}</pre>
-      <button type="button" onClick={copy}>
-        Copy
-      </button>{" "}
-      {copied?.entry === entry && <span role="status">{copied.ok ? "Copied" : "Couldn't copy: select the text instead"}</span>}
+      {!named ? (
+        <p>Type the hostname to get the tunnel's config.</p>
+      ) : (
+        <>
+          <p>
+            <b>Tunnel config:</b> {!saved && "Save and confirm first, which makes the certificate. Then "}
+            {saved ? "Put" : "put"} this under <code>ingress</code> in cloudflared's config, before the last rule, and restart the tunnel.
+          </p>
+          <pre>{entry}</pre>
+          <div className="copy-row">
+            <CopyButton text={entry} />
+          </div>
+        </>
+      )}
     </div>
   );
 }

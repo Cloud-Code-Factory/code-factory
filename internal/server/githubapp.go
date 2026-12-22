@@ -107,7 +107,7 @@ func (s *Server) GitHubAppWhy(repo string) string {
 	case app == nil:
 		return cloud.WhySignedOut
 	case !app.InstalledOn(repo):
-		return "the Code Factory GitHub App isn't installed on this repo, so its jobs couldn't reach GitHub there: install it on the repo (Settings › Code Factory Cloud)"
+		return "the Code Factory GitHub App isn't installed on this repo, so its jobs couldn't reach GitHub there: install it on the repo (Settings › Cloud)"
 	}
 	return ""
 }

@@ -128,25 +128,34 @@ func remoteMenu(r *Remote) remoteState {
 }
 
 // chooseLevel is a click on a Remote access choice: a failure (the port taken) is logged, and the menu carries on. A
-// Relay level refused (signed out of Code Factory Cloud, no relay on the account) also says why in a dialog, which
-// offers the console's Remote access settings; it returns true when they are to open.
-func (a App) chooseLevel(r *Remote, level string) (openSettings bool) {
+// Relay level refused also says why in a dialog, which offers the console's Settings; it returns the route to open
+// there, "" for none: the Cloud tab when the Code Factory Cloud account is why (signed out, no relay on it), Remote
+// access otherwise.
+func (a App) chooseLevel(r *Remote, level string) (route string) {
 	if r == nil {
-		return false
+		return ""
 	}
 	err := r.SetLevel(level)
 	if err == nil {
-		return false
+		return ""
 	}
 	slog.Error("remote access: setting the level", "level", level, "error", cloud.LogText(err))
 	if !config.ReachesRelay(level) || a.Ask == nil {
-		return false
+		return ""
 	}
 	open, aerr := a.Ask("The Relay level didn't turn on", err.Error(), "Open Settings…", "OK")
 	if aerr != nil {
 		slog.Error("remote access: the Relay level's dialog", "error", aerr.Error())
 	}
-	return open
+	if !open {
+		return ""
+	}
+	for _, code := range []string{cloud.CodeSignedOut, cloud.CodeNoRelay, cloud.CodeLapsed, cloud.CodeHostnameOff} {
+		if cloud.Is(err, code) {
+			return cloudSettingsRoute
+		}
+	}
+	return remoteSettingsRoute
 }
 
 // rotate is Rotate remote token… (and the new-device notification's advice): it asks first, since it signs out

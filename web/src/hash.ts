@@ -55,9 +55,10 @@ export function goDesktop(replace = false): void {
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
-// SettingsTab is one of the Settings modal's tabs, in their order; its route is #/settings/<tab>. remote and workers
-// are the menu bar's and the site's links, so their slugs stay.
-export const SETTINGS_TABS = ["accounts", "repos", "workers", "remote"] as const;
+// SettingsTab is one of the Settings modal's tabs, in their order; its route is #/settings/<tab>. remote, cloud and
+// workers are the menu bar's and the site's links, so their slugs stay. Settings leaves cloud out where there is no
+// Cloud tab, and opens the first in its place.
+export const SETTINGS_TABS = ["accounts", "repos", "workers", "remote", "cloud"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 // parseSettings is the Settings tab the address opens, or null when Settings is shut: #/settings and an unknown tab
@@ -67,6 +68,9 @@ export function parseSettings(hash: string): SettingsTab | null {
   if (!m) return null;
   return SETTINGS_TABS.find((t) => t === m[1]) ?? SETTINGS_TABS[0];
 }
+
+// settingsTabId is the id of tab's button in the tab bar.
+export const settingsTabId = (tab: SettingsTab) => `settings-tab-${tab}`;
 
 // goSettings opens Settings, at tab when one is given (the first tab when not).
 export function goSettings(tab?: SettingsTab): void {

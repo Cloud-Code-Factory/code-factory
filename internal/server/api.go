@@ -403,8 +403,9 @@ type RemoteChange struct {
 	// them, so its type leaves them out.
 	Remote config.Remote `json:"remote" tstype:"-"`
 	Base   config.Remote `json:"base" tstype:"-"`
-	// FirstSetup: the first Internet hostname, so the change also turns the level to LAN + Internet.
-	FirstSetup bool `json:"firstSetup"`
+	// FirstSetup: `code-factory remote setup`'s first Internet hostname, which also turns on LAN + Internet. A change from
+	// the console has the level chosen there.
+	FirstSetup bool `json:"-"`
 	// PasskeyWarning says how many passkeys stop signing in ("" when none do): the hostname or the port changes.
 	PasskeyWarning string    `json:"passkeyWarning,omitempty"`
 	Expires        time.Time `json:"expires,omitzero"`
@@ -427,8 +428,9 @@ type RemoteAccess struct {
 	// Notice says an address a level that started left out (::1 without IPv6), or that the tunnel must be restarted for a
 	// new CA (Listener.Notice).
 	Notice string `json:"notice,omitempty"`
-	// TunnelIngress is the entry for cloudflared's ingress list, ready to paste, while the Internet level is on behind a
-	// tunnel with the certificate Code Factory makes. It names a path, so only this machine's console gets it.
+	// TunnelIngress is the entry for cloudflared's ingress list, for the Internet level behind a tunnel with the
+	// certificate Code Factory makes, with {hostname} and {port} (the port on the Mac) for the console to fill in. It
+	// names a path, so only this machine's console gets it.
 	TunnelIngress string `json:"tunnelIngress,omitempty"`
 	// Relay is the Relay level's status: its State is "" while the level is off.
 	Relay RelayStatus `json:"relay"`
@@ -589,7 +591,7 @@ type PushSubscription struct {
 	} `json:"keys"`
 }
 
-// CloudStatus is the Mac's Code Factory Cloud section in Settings (GET /api/cloud; cloud.go): whether this Mac is
+// CloudStatus is the Mac's Cloud tab in Settings (GET /api/cloud; cloud.go): whether this Mac is
 // signed in, to which account, and a sign-in under way. Never sent to a remote device.
 type CloudStatus struct {
 	SignedIn bool `json:"signedIn"`
