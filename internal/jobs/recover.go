@@ -227,7 +227,7 @@ func (m *Manager) Unknown(ctx context.Context) ([]UnknownWindow, error) {
 	unknown := func(worker string, ws []tmux.Window) []UnknownWindow {
 		var out []UnknownWindow
 		for _, w := range ws {
-			if w.Name == "home" || opening[w.Name] ||
+			if w.Name == "home" || opening[w.Name] > 0 ||
 				slices.ContainsFunc(jobs, func(j state.Job) bool {
 					return j.Worker == worker && (Running(j) && j.Window == w.ID || j.KillOnReach == w.ID)
 				}) ||

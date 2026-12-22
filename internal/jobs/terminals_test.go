@@ -56,6 +56,44 @@ func TestTriageLockIsPerIssue(t *testing.T) {
 	}
 }
 
+// A blank terminal is named for its repo, kind and id; a triage terminal for its repo and issue, whole however long the
+// repo's name is.
+func TestTerminalName(t *testing.T) {
+	long := "acme/" + strings.Repeat("widget-", 8) + "store"
+	for _, c := range []struct {
+		repo, kind string
+		issue      int
+		want       string
+	}{
+		{"acme/widgets", state.TermClaude, 0, "widgets-claude-abcd"},
+		{"acme/widgets", state.TermShell, 0, "widgets-shell-abcd"},
+		{"acme/widgets", state.TermClaude, 9, "widgets-triage-9"},
+		{"acme/wid.gets", state.TermClaude, 9, "wid-gets-triage-9"},
+		{long, state.TermClaude, 9, "widget-widget-widget-widget-wid-triage-9"},
+		{long, state.TermClaude, 12345, "widget-widget-widget-widget-triage-12345"},
+	} {
+		got := terminalName(c.repo, c.kind, "abcd1234", c.issue)
+		if got != c.want || len(got) > 40 {
+			t.Errorf("terminalName(%q, %q, #%d) = %q, want %q", c.repo, c.kind, c.issue, got, c.want)
+		}
+	}
+}
+
+// Two terminals of one name opening at once each keep the name marked until both are done.
+func TestOpeningTerminalsOfTheSameName(t *testing.T) {
+	m := &Manager{}
+	m.markOpening("widgets-triage-9", true)
+	m.markOpening("widgets-triage-9", true)
+	m.markOpening("widgets-triage-9", false)
+	if m.openingNow()["widgets-triage-9"] == 0 {
+		t.Error("the first one done cleared the second's mark")
+	}
+	m.markOpening("widgets-triage-9", false)
+	if o := m.openingNow(); len(o) != 0 {
+		t.Errorf("marks left: %v", o)
+	}
+}
+
 // A blank terminal closed while its worker couldn't be reached goes off the state file once the worker is out of the
 // config, as the CLI's remove leaves it: the spool pass drops it rather than wait for a worker that's gone.
 func TestClosedTerminalsOfARemovedWorkerAreDropped(t *testing.T) {

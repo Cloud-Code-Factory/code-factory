@@ -2,7 +2,10 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -137,7 +140,12 @@ func TestTheTriageLabelIsCheckedAndCreated(t *testing.T) {
 
 func startTriage(t *testing.T, s *testharness.Server, n string) triageTerminal {
 	t.Helper()
-	code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","issue":`+n+`}`)
+	return startTriageIn(t, s, "acme/widgets", n)
+}
+
+func startTriageIn(t *testing.T, s *testharness.Server, repo, n string) triageTerminal {
+	t.Helper()
+	code, b := s.Post("/api/terminal", `{"repo":"`+repo+`","kind":"claude","issue":`+n+`}`)
 	if code != http.StatusOK {
 		t.Fatalf("start triage: %d %s", code, b)
 	}
@@ -167,12 +175,12 @@ func TestStartTriageOpensOneTriageTerminalPerIssue(t *testing.T) {
 	s.WaitFor("the job's session", func() bool { return len(s.ClaudeRuns()) == 1 })
 
 	tt := startTriage(t, s, "9")
-	if tt.Kind != "claude" || tt.Issue != 9 || tt.Repo != "acme/widgets" {
+	if tt.Kind != "claude" || tt.Issue != 9 || tt.Repo != "acme/widgets" || tt.Name != "widgets-triage-9" {
 		t.Fatalf("terminal %+v", tt)
 	}
 	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 2 })
 	run := s.ClaudeRuns()[1]
-	if want := []string{"-n", tt.Name, "--remote-control", tt.Name, "--model", "opus", "--", "/triage 9"}; !slices.Equal(run.Args, want) {
+	if want := []string{"-n", "widgets-triage-9", "--remote-control", "widgets-triage-9", "--model", "opus", "--", "/triage 9"}; !slices.Equal(run.Args, want) {
 		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 	}
 	if run.Env["CLAUDE_CONFIG_DIR"] != work {
@@ -245,5 +253,48 @@ func TestAnOpenTriageTerminalStaysListedWhenTheQueueCantBeRead(t *testing.T) {
 	s.WaitFor("the queue read to fail", func() bool { return triageNow(t, s).Repos[0].Error != "" })
 	if got := triageNow(t, s).Repos[0].Triage; len(got) != 1 || got[0].Number != 9 || got[0].Terminal != tt.ID {
 		t.Errorf("triage after a failed read %+v, want only #9 with its terminal %s", got, tt.ID)
+	}
+}
+
+// Triage terminals for the same issue number in two repos with the same short name share a name. Both are open at
+// once, each with its own window and its own Open in Claude link, and closing one leaves the other running.
+func TestTriageTerminalsOfTheSameNameAreToldApart(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{Repos: []testharness.Repo{
+		{Name: "acme/widgets", Folder: testharness.GitRepo(t)},
+		{Name: "globex/widgets", Folder: testharness.GitRepo(t)},
+	}})
+	a, b := startTriageIn(t, s, "acme/widgets", "9"), startTriageIn(t, s, "globex/widgets", "9")
+	if a.Name != "widgets-triage-9" || b.Name != a.Name || a.ID == b.ID {
+		t.Fatalf("terminals %+v and %+v, want two named widgets-triage-9", a, b)
+	}
+	s.WaitFor("both sessions", func() bool { return len(s.ClaudeRuns()) == 2 })
+
+	dir := filepath.Join(s.Home, ".claude")
+	session := func(pid int, tt triageTerminal, link string, started int) {
+		writeSessionFile(t, dir, pid, fmt.Sprintf(`{"name":%q,"cwd":"/repos/x/.claude/worktrees/term-%s","bridgeSessionId":%q,"startedAt":%d}`,
+			tt.Name, tt.ID[:4], link, started))
+	}
+	session(os.Getppid(), b, "session_01b", 200)
+	if code, url := remoteControl(t, s, "terminal="+a.ID); code != http.StatusOK || url != claudeCode {
+		t.Errorf("the first's link with only the second's session file: %d %q, want the session list", code, url)
+	}
+	session(os.Getpid(), a, "session_01a", 100)
+	for tt, want := range map[triageTerminal]string{a: "session_01a", b: "session_01b"} {
+		if code, url := remoteControl(t, s, "terminal="+tt.ID); code != http.StatusOK || url != claudeCode+"/"+want {
+			t.Errorf("%s's link: %d %q, want %s", tt.Repo, code, url, want)
+		}
+	}
+
+	if code, body := s.Post("/api/terminal/close", `{"id":"`+a.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("close: %d %s", code, body)
+	}
+	var st triageState
+	s.GetJSON("/api/state", &st)
+	if len(st.Terminals) != 1 || st.Terminals[0].ID != b.ID {
+		t.Errorf("terminals after closing the first: %+v, want only %s", st.Terminals, b.ID)
+	}
+	if ws := windowNames(t, s, false); !slices.Contains(ws, b.Name) {
+		t.Errorf("windows after closing the first: %q", ws)
 	}
 }

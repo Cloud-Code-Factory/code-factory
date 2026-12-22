@@ -316,7 +316,8 @@ jobs, with **Open** and **Close**.
 is `/triage` and the issue's number, one per issue (see [The triage queue](/docs/concepts/queue/#the-triage-queue)).
 
 A **Claude** terminal (a triage terminal too) starts with Remote Control on, as a job's session does, so it shows up
-in Remote Control under its window name, such as `code-factory-claude-7079`, and you can reach it from your phone.
+in Remote Control under its window name, and you can reach it from your phone: a Claude terminal's is such as
+`code-factory-claude-7079`, and a triage terminal's has its issue's number, such as `code-factory-triage-9`.
 
 A blank terminal is not a job: it has no claim, holds no slot, and Code Factory doesn't watch it or move it on.
 **Close** ends it.

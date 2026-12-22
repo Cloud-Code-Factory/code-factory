@@ -26,7 +26,7 @@ func (m *Manager) JobRemoteControl(ctx context.Context, id string) (string, bool
 }
 
 // TerminalRemoteControl is blank terminal id's Remote Control link, found by its window's name, as JobRemoteControl is
-// for a job. False when there is no such terminal running, or it is a shell (no Claude, no link).
+// for a job; a triage terminal's name can be another's too, so its session must also work in its worktree. False when there is no such terminal running, or it is a shell (no Claude, no link).
 func (m *Manager) TerminalRemoteControl(ctx context.Context, id string) (string, bool) {
 	t, ok := m.Store.Terminal(id)
 	if !ok || t.KillOnReach != "" || t.Kind != state.TermClaude {
@@ -36,7 +36,11 @@ func (m *Manager) TerminalRemoteControl(ctx context.Context, id string) (string,
 	if r, ok := m.Cfg.Repo(t.Repo); ok {
 		acct = r.Account
 	}
-	return sessions.RemoteControlURL(m.liveSessionFiles(ctx, t.Worker, acct), "", t.Name), true
+	files := m.liveSessionFiles(ctx, t.Worker, acct)
+	if t.Issue > 0 && t.Worktree != "" {
+		files = sessions.InWorktree(files, t.Worktree)
+	}
+	return sessions.RemoteControlURL(files, "", t.Name), true
 }
 
 // liveSessionFiles is the running sessions' files in account's config folder on the machine alias ("" this one; on a

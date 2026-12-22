@@ -559,6 +559,16 @@ func WindowName(label string) string {
 	return s
 }
 
+// WindowNameEnding is WindowName for head+tail, with head shortened rather than tail when the whole is too long. tail
+// must be safe in a window name.
+func WindowNameEnding(head, tail string) string {
+	head = WindowName(head)
+	if most := max(0, maxWindowName-len(tail)); len(head) > most {
+		head = strings.TrimRight(head[:most], "-")
+	}
+	return WindowName(head + tail)
+}
+
 // ServerPID is the tmux server's pid, or 0 when no server runs.
 func (t *Tmux) ServerPID(ctx context.Context) (int, error) {
 	out, err := t.Run(ctx, "display-message", "-p", "#{pid}")

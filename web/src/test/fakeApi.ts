@@ -538,7 +538,7 @@ function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["ki
   const open = req.issue ? terminals.find((t) => t.repo === req.repo && t.issue === req.issue) : undefined;
   if (open) return json(200, { terminal: open });
   const id = `t${terminals.length + 100}`;
-  const terminal: BlankTerminal = { id, repo: req.repo, kind: req.kind, name: `${req.repo.split("/")[1]}-${req.kind}-${id}`, created: "2026-12-17T12:00:00Z" };
+  const terminal: BlankTerminal = { id, repo: req.repo, kind: req.kind, name: `${req.repo.split("/")[1]}-${req.issue ? `triage-${req.issue}` : `${req.kind}-${id}`}`, created: "2026-12-17T12:00:00Z" };
   if (req.issue) terminal.issue = req.issue;
   if (req.worker) terminal.worker = req.worker;
   api.state = { ...api.state, terminals: [...terminals, terminal] };
