@@ -59,6 +59,23 @@ console, with why it's waiting, and the browser tab's icon gets a dot. Click **S
 forward and answer there. While it waits on a prompt, the job keeps its slot; a job waiting only for your **Merge** click doesn't (see
 [Jobs and sessions](/docs/concepts/jobs/#slots-how-many-run-at-once)).
 
+## macOS says Code Factory "was prevented from modifying apps on your Mac"
+
+This notification usually means that a program running in a session tried to change an installed app, not that Code
+Factory did. macOS most likely names Code Factory because it started the session. A common example is a test that
+starts the Google Chrome in `/Applications`: Chrome may then try to change a file inside its own app.
+
+macOS blocked the change, so you can usually ignore the notification. Don't turn on Code Factory under
+**System Settings › Privacy & Security › App Management** just to silence it: that could let programs in every session
+modify your installed apps.
+
+To avoid it, have browser tests use a browser of their own, such as Playwright's Chromium, instead of the installed
+Chrome.
+
+If an update you started with the console's **Update** button or the menu bar's **Update to vX.Y.Z** fails at the same
+moment, what macOS blocked may be brew replacing Code Factory itself. Run the update command in a terminal instead (see
+[Update by hand](/docs/updating/#update-by-hand)).
+
 ## A stuck merge
 
 Before merging, a pull request must pass the merge gate: every check that ran is green, every review finding is fixed
