@@ -148,6 +148,15 @@ test("Claude review's two jobs both require a trusted author", () => {
   for (const [job, jobText] of jobs) assert.ok(jobIf(jobText).includes(TRUSTED_AUTHOR), job);
 });
 
+test("Download stats runs only daily or by hand, with contents: write and nothing more", () => {
+  const text = readFileSync(join(workflowsDir, "download-stats.yml"), "utf8");
+  assert.deepEqual([...block(text, "on").keys()], ["schedule", "workflow_dispatch"]);
+  assert.deepEqual([...block(text, "permissions").keys()], ["contents"]);
+  assert.match(block(text, "permissions").get("contents"), /^ write\b/);
+  assert.doesNotMatch(text, /^ {4}permissions:/m, "no job widens them");
+  assert.ok(!readsSecret(text));
+});
+
 test("the check catches a job that loses the gate, a pull_request_target, and a secret on pull_request", () => {
   const review = readFileSync(join(workflowsDir, "claude-review.yml"), "utf8");
   const ungated = review.replace(`&& ${TRUSTED_AUTHOR}\n`, "");

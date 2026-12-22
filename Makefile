@@ -15,8 +15,8 @@
 # the plugin's tests run with vitest and node --test; the app icon's build and a dry run of the release are tested on
 # macOS (they skip elsewhere), and the cask template everywhere (brew style only where brew is); the public site (site/)
 # is type-checked, built and tested. The Linux builds workers receive are built everywhere, so a darwin-only import
-# fails the test run (in CI they also run). The dependency licence check's code and the issue templates' labels are
-# tested with the packaging.
+# fails the test run (in CI they also run). The dependency licence check's code, the issue templates' labels and the tap's
+# download log (scripts/download-stats.mjs) are tested with the packaging.
 RACE := $(shell test "$$(go env CGO_ENABLED 2>/dev/null)" = 1 && echo -race)
 test: test-go test-web test-plugin test-packaging test-site
 
@@ -59,7 +59,7 @@ test-packaging:
 	packaging/release_test.sh
 	packaging/workers_test.sh
 	packaging/worker_node_test.sh
-	node --test packaging/licenses_test.mjs packaging/issue_templates_test.mjs
+	node --test packaging/licenses_test.mjs packaging/issue_templates_test.mjs scripts/download_stats_test.mjs
 
 site/node_modules: site/package-lock.json
 	cd site && npm ci --no-fund --no-audit && touch node_modules
