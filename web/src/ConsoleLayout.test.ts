@@ -102,6 +102,15 @@ describe("the console's layout", () => {
     expect(rule(".repo-summary")["margin-left"]).toBeUndefined();
   });
 
+  // The header spreads its items out, so the Guide link and the Settings gear share one box to sit side by side; the
+  // link has the button's square and look, not a link's colour and underline.
+  it("draws the header's Guide link as the Settings gear's pair", () => {
+    expect(rule("header.top .header-icons")).toMatchObject({ display: "inline-flex" });
+    expect(rule("button.icon-button, a.icon-button")).toMatchObject({ width: "2em", height: "2em", padding: "0" });
+    expect(rule("a.icon-button")).toMatchObject({ color: "inherit", "text-decoration": "none", background: "var(--control)" });
+    expect(rule("a.icon-button:focus-visible")).toMatchObject({ outline: "2px solid var(--accent)" });
+  });
+
   // A repo with hundreds of items: an open section stops at about half the window and scrolls inside itself, so
   // the sections under it stay in reach.
   it("caps an open queue, Held out or Skipped section's height, and scrolls it inside itself", () => {
