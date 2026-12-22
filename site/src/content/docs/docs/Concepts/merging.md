@@ -6,13 +6,13 @@ description: When a job's pull request merges, what it must pass first, and what
 Every job ends in a pull request. Code Factory merges it for you, but only once it passes the **merge gate**, and only
 when the repo's **Merge** setting says it may. This page covers both, and what to do when a merge gets stuck.
 
-![The Code Factory console: one job's pull request awaiting merge, one merge stuck in Needs you, and one job merging](../../../assets/shots/console-merging.png)
+![The Code Factory console: one job's pull request awaiting merge, one merge stuck in Needs you, and one job merging](../../../../assets/shots/console-merging.png)
 
 ## From finished work to a pull request
 
 When a job's session finishes its work, Code Factory has the same session open the pull request: as a draft first,
 then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Where the repo has a Claude review, the
-session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/concepts/jobs/)).
+session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/docs/concepts/jobs/)).
 
 ## Ask or Auto
 

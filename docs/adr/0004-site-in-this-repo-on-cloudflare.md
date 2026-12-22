@@ -4,6 +4,8 @@ code-factory needs a public site at `codefactory.cloud` that says what Code Fact
 
 The site's pages describe behavior defined here: install steps, requirements, remote access, the queue, jobs, merging and accounts. Keeping them in the same repo lets one PR change the behavior and its page together. CLAUDE.md asks for that, and the Claude review checks it. A Go binary next to a TypeScript site is no reason to split: `web/` is already TypeScript, and this isn't a pnpm or turbo monorepo; `site/` is just one more folder with its own `package.json`.
 
+The docs pages are served under `/docs/`; only Home is at the root, which leaves room there for pages that aren't docs. It is still one build, one Worker and one deploy. The docs pages used to be at the root, so the Worker 301-redirects each of those nine addresses, and its Markdown copy, to the new one. `/docs/` itself 302-redirects to Install until an overview page takes its place. `llms.txt`, `robots.txt` and the sitemap stay at the root.
+
 Screenshots of the console come from `make site-shots`: Playwright opens the built `web/` page with `/api` and the terminal WebSocket answered from fixtures in `site/`, so the screenshots don't vary from run to run and nothing private appears in them. The PNGs are committed. CI doesn't regenerate them. The latest version is read in the browser from the public `homebrew-tap` releases, so the site doesn't need redeploying for each release.
 
 ## Considered options

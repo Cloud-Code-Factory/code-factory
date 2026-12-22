@@ -21,7 +21,7 @@ const pages = htmlPages();
 describe("The footer's maker line", () => {
   it("is checked on Home and the FAQ, among the rest", () => {
     expect(pages).toContain("index.html");
-    expect(pages).toContain("faq/index.html");
+    expect(pages).toContain("docs/faq/index.html");
   });
 
   it.each(pages)("credits BK Software Development, linked, right after %s's footer", (path) => {

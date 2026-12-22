@@ -75,7 +75,7 @@ it finds its running jobs and carries on with them.
 
 ### Workers update themselves
 
-You never update a [worker](/workers/) by hand, and brew doesn't touch it. Each time a job starts or a blank terminal
+You never update a [worker](/docs/workers/) by hand, and brew doesn't touch it. Each time a job starts or a blank terminal
 opens on a worker, Code Factory copies over its binary and plugin for the version this Mac runs, if the worker doesn't
 have them yet, so the first one after an update waits while that copy is made. A worker's jobs that were running
 before the update carry on with the version they started on.
@@ -115,8 +115,8 @@ terminal share it.
 | `token` | The token in the console's link. |
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |
 | `plugin/` | Code Factory's Claude Code plugin, written out for the version you run. |
-| `cloud-token` | This Mac's Code Factory Cloud sign-in, once you [sign in](/remote-access/#signing-in-to-code-factory-cloud). |
-| `relay-key.pem`, `relay-cert.pem` | The [Relay level](/remote-access/#the-relay-level)'s key, made on this Mac, and its certificate. |
+| `cloud-token` | This Mac's Code Factory Cloud sign-in, once you [sign in](/docs/remote-access/#signing-in-to-code-factory-cloud). |
+| `relay-key.pem`, `relay-cert.pem` | The [Relay level](/docs/remote-access/#the-relay-level)'s key, made on this Mac, and its certificate. |
 
 Your repos' checkouts, your Claude Code sign-ins and your GitHub sign-in live outside this folder: uninstalling,
 even with `--zap`, leaves them alone.

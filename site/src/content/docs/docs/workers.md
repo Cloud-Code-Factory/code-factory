@@ -66,7 +66,7 @@ ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude' # the work ac
 
 Sign each folder in to the **same login** as on this Mac. A job's usage counts toward the login it runs as, so an
 account signed in as another login on the worker would spend that login's usage, not the one its
-[usage cap](/concepts/accounts-and-usage/) watches. The readiness check compares each account's login on the worker
+[usage cap](/docs/concepts/accounts-and-usage/) watches. The readiness check compares each account's login on the worker
 (its email and organization, from `claude auth status --json`) with this Mac's, and shows a **warning** naming both
 when they differ. Until they match, Code Factory leaves that account's usage on the worker out of its usage figures,
 and Auto starts none of that account's jobs on the worker. The worker still takes jobs of repos on its other accounts,
@@ -89,7 +89,7 @@ setup, which only a terminal can finish (above). If SSH can't reach the worker, 
 ssh said. A sign-in on a worker is separate from one on this Mac, and from one on another worker, even for the same
 folder. A worker whose Keychain is locked (below) shows no **Sign in**: unlock it first. A remote device shows
 **Sign in** only when the live terminal is allowed for other devices (see
-[remote access](/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise its line says to sign in on this Mac.
+[remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise its line says to sign in on this Mac.
 
 ## What a worker holds
 
@@ -229,7 +229,7 @@ In the console on this Mac, open **Settings › Workers** (the gear at the top r
 2. Set **Sessions at once**: how many jobs, across every repo, may hold a slot on the worker at once.
 3. Click **Add worker**. The readiness check runs again.
 
-![The console's Workers settings: a ready Mac mini running a job, a Linux box missing tmux and gh's sign-in, and a Fly Sprite with its keep-awake note](../../assets/shots/workers-settings.png)
+![The console's Workers settings: a ready Mac mini running a job, a Linux box missing tmux and gh's sign-in, and a Fly Sprite with its keep-awake note](../../../assets/shots/workers-settings.png)
 
 Each worker's row has **Test** (run the readiness check now), its sessions at once and implementers at once with
 **Save**, and **Remove**. **Implementers at once** is how many implementer subagents a job on that machine runs
@@ -246,7 +246,7 @@ machine.
 change it.
 
 Only the console on this Mac can add, change or remove a worker, because adding one lets Code Factory run commands on
-another machine. A console opened through [remote access](/remote-access/) shows the workers but can't change them.
+another machine. A console opened through [remote access](/docs/remote-access/) shows the workers but can't change them.
 
 ### From the CLI
 
@@ -279,13 +279,13 @@ repos whose **May run on workers** is on, has its own sessions at once and imple
 in job titles, and opens terminals. Everything else on this page applies to it, except where this section says
 otherwise.
 
-Cloud workers come with a [Code Factory Cloud](/remote-access/) account that includes them. Without one, nothing
+Cloud workers come with a [Code Factory Cloud](/docs/remote-access/) account that includes them. Without one, nothing
 changes: Code Factory never contacts Code Factory Cloud, and your own workers work as they always have.
 
 ### Add a cloud worker
 
 Sign this Mac in to Code Factory Cloud first, in **Settings › Remote access** (see [Signing in to Code Factory
-Cloud](/remote-access/#signing-in-to-code-factory-cloud)). Its **Code Factory Cloud** section then says whether your
+Cloud](/docs/remote-access/#signing-in-to-code-factory-cloud)). Its **Code Factory Cloud** section then says whether your
 account includes cloud workers, and how many you may have at once.
 
 Then, in **Settings › Workers** on this Mac:
@@ -303,7 +303,7 @@ Then, in **Settings › Workers** on this Mac:
    `CLAUDE_CONFIG_DIR` set to a named account's folder). Then `/exit` once the setup is done.
 4. Install the [Code Factory GitHub App](#the-code-factory-github-app) on the repos that may run there.
 
-![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being made, and Add cloud worker below](../../assets/shots/workers-cloud.png)
+![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being made, and Add cloud worker below](../../../assets/shots/workers-cloud.png)
 
 A cloud worker comes with Node and the tools every job needs. A repo's own tools are checked on it as on any worker (see
 [Tools a repo needs](#tools-a-repo-needs)).
@@ -322,7 +322,7 @@ jobs](#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jo
 comes from Code Factory Cloud, limited to that one worker, so you need no `fly` login on this Mac.
 
 This is separate from Claude usage: a job on a cloud worker runs on your own Claude account, which counts its usage
-toward that account's limits and its [usage cap](/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
+toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
 this Mac.
 
 Each cloud worker's card in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. The
@@ -331,7 +331,7 @@ limit on cloud worker charges (**Cloud workers used $23.15 of your $50.00 spend 
 **Your account**, where you change the cap, your plan, or cancel. Both are read from your account while Settings is
 open, and again before each job starts on a cloud worker.
 
-![Code Factory Cloud's section of the Remote access settings: an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../assets/shots/cloud-settings.png)
+![Code Factory Cloud's section of the Remote access settings: an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
 
 Once the spend cap is reached, no new job starts on a cloud worker, by Auto or by **Start**, and each cloud worker's
 card says **Takes no jobs** with the reason; jobs already running there finish. Cloud workers take no jobs either
@@ -408,12 +408,12 @@ the tool there, and the repo's **Machine** menu says which tool that worker lack
 jobs. Install the tool on the worker, then click **Test**. Leave the list empty, the default, when the jobs need
 nothing else: it then asks for nothing more. Code Factory never installs anything on a worker.
 
-![A repo's settings with workers: May run on workers on, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../assets/shots/repo-settings.png)
+![A repo's settings with workers: May run on workers on, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../../assets/shots/repo-settings.png)
 
 ### Slots on each machine
 
 A job holds a slot on its repo and a slot on its machine, for as long as the
-[slot rule](/concepts/jobs/) says:
+[slot rule](/docs/concepts/jobs/) says:
 
 - **A repo's sessions at once** caps its jobs across every machine: a repo set to 3, with 2 jobs on a worker and 1 on
   this Mac, starts nothing more.
@@ -432,7 +432,7 @@ until a slot frees, and the log says why for each machine.
 
 ### Memory pause on each machine
 
-Each machine has its own [memory pause](/concepts/jobs/#why-isnt-anything-starting). On every pass Code Factory reads
+Each machine has its own [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting). On every pass Code Factory reads
 the memory pressure of this Mac and of each ready worker, over its connection. A machine whose pressure is critical
 takes no new Auto jobs; its running jobs carry on, and the other machines go on taking jobs. Only when every machine
 is at critical pressure does Auto pause as a whole. The header then names the machines it places nothing new on, such
@@ -452,7 +452,7 @@ How a worker's pressure is read:
 
 A worker whose pressure can't be read isn't paused, and the log says so once.
 
-![The console with two workers: the header's Machines chip, red and naming box, opened to each machine's CPU and memory, box in red at critical pressure; the header says Auto places nothing new on box, and each job's window names the machine it runs on](../../assets/shots/workers-memory-pause.png)
+![The console with two workers: the header's Machines chip, red and naming box, opened to each machine's CPU and memory, box in red at critical pressure; the header says Auto places nothing new on box, and each job's window names the machine it runs on](../../../assets/shots/workers-memory-pause.png)
 
 ### Start by hand
 
@@ -471,10 +471,10 @@ A worker that went down or stopped being ready since its last check refuses the 
 is claimed, and the item stays in the queue. Auto then places the item on another machine, and tries that worker
 again at its next pass.
 
-![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../assets/shots/workers-placement.png)
+![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
 
 Blank terminals and triage terminals open on the machine the **Machine** menu shows too, and hold no slot there (see
-[Blank terminals on a worker](/concepts/jobs/#blank-terminals-on-a-worker)).
+[Blank terminals on a worker](/docs/concepts/jobs/#blank-terminals-on-a-worker)).
 
 ## Jobs on a worker
 
@@ -483,7 +483,7 @@ and memory, then how many workers there are, such as `CPU 22%  15 GB / 32 GB  ·
 when any machine is at warn and red when any is at critical, and names that machine, such as `box: critical`. Click it for a
 list of every machine's figures, this Mac first, then each worker by name, each coloured by its own level; a worker
 whose figures can't be read is listed and says so. Escape or a click outside closes it (see
-[Resource use](/concepts/jobs/#resource-use)). A job's row shows its share of the machine it runs on.
+[Resource use](/docs/concepts/jobs/#resource-use)). A job's row shows its share of the machine it runs on.
 
 On a phone, or any screen 900 pixels wide or less, the figures condense to a small chip of this Mac's CPU and memory in
 use as percents, then `+` and the number of workers, such as `22% · 46% · +2` (without workers, just `22% · 46%`). It
@@ -512,20 +512,20 @@ ready, or can't be reached, fails the job's start and says what is missing. Then
   the account's usage. The command is chosen when the job starts.
 - **Your CLAUDE.md.** A job on a named account gets the worker's own `~/.claude/CLAUDE.md` and `~/.claude/rules`
   only when the account's **… on workers** switch is on (see
-  [Your CLAUDE.md on a named account](/concepts/accounts-and-usage/#your-claudemd-on-a-named-account)). Those files
+  [Your CLAUDE.md on a named account](/docs/concepts/accounts-and-usage/#your-claudemd-on-a-named-account)). Those files
   are the worker's, read there as the job starts: this Mac's aren't copied. On a host that comes from an image, such
   as a Fly Sprite, `~/.claude/CLAUDE.md` is the image's (on a Sprite, Fly's guidance on its own tools), so leave the
   switch off unless you want that in every job.
 - **Usage.** The job's status line saves the account's usage under `~/.code-factory/usage` on the worker, and Code
   Factory reads it every few seconds while the worker has jobs running, so a job on a worker counts toward its
-  account's [usage cap](/concepts/accounts-and-usage/) as a job on this Mac does. Usage is the account's, not the
+  account's [usage cap](/docs/concepts/accounts-and-usage/) as a job on this Mac does. Usage is the account's, not the
   machine's: the newest reading, from this Mac or any worker, is what the cap goes by.
 - **Hooks.** A job's hooks don't call back to this Mac: each appends its event to a file for the job under
   `~/.code-factory/spool` on the worker, and Code Factory reads that file over SSH every second or so. It needs no
   port forwarding (`ssh -R`) and no open port on either machine, so hosts that refuse forwarding work too.
 
 The job's row in the console says **on** and the worker's alias (see
-[Jobs on a worker](/concepts/jobs/#jobs-on-a-worker)). Its window streams the worker's session, and you type into it
+[Jobs on a worker](/docs/concepts/jobs/#jobs-on-a-worker)). Its window streams the worker's session, and you type into it
 as into any other. To watch it from a terminal instead: `ssh -t <alias> tmux -L code-factory attach`.
 
 ## When a worker can't be reached
