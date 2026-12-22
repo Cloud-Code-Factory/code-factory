@@ -8,7 +8,7 @@ they finish. It runs as a menu bar app, `Code Factory.app`, and as `code-factory
 ![The Code Factory console: jobs running, one waiting on you, and the queue of ready work](site/src/assets/shots/console-busy.png)
 
 - **Install:** `brew install --cask cloud-code-factory/tap/code-factory` (more [below](#install)).
-- **Docs:** [codefactory.cloud](https://codefactory.cloud).
+- **Docs:** [codefactory.cloud/docs](https://codefactory.cloud/docs/).
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md); report security problems as [SECURITY.md](SECURITY.md) says.
 - **Licence:** [FSL-1.1-ALv2](LICENSE), source available: you can read, run, self-host and change it, but not use it to
   build a competing commercial product, and each release becomes Apache-2.0 two years after it ships.

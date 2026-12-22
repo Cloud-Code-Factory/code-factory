@@ -16,7 +16,7 @@ second. Hover over the icon to see when GitHub was last read, such as **Read fro
 **Not read from GitHub yet** before the first read ends. A repo whose queue couldn't be read shows the error in its
 card, as after any refresh.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; and Triage opened, each issue with Start triage](../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; and Triage opened, each issue with Start triage](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -124,9 +124,9 @@ button. Nothing starts in a repo until its in-progress label exists.
 
 **Start** beside a queue item starts its job now. With **Auto** on, Code Factory starts queue items itself, from the
 top of the queue, whenever the repo has a free slot and a machine can take the job (see
-[Jobs and sessions](/concepts/jobs/) and [Workers](/workers/#which-jobs-run-on-a-worker)). While a machine's
+[Jobs and sessions](/docs/concepts/jobs/) and [Workers](/docs/workers/#which-jobs-run-on-a-worker)). While a machine's
 memory pressure is critical, Auto starts nothing new on it (a
-[memory pause](/concepts/jobs/#why-isnt-anything-starting)); **Start** by hand still works.
+[memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)); **Start** by hand still works.
 
 Just before a job's session starts, Code Factory **claims** its queue item: it puts the in-progress label on each of
 its issues and comments on each one with the job's name and the folder it works in. The claim keeps any other job,
@@ -154,8 +154,8 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 ## Steering the queue
 
 - **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Start on**
-  picks the account it runs on. With [workers](/workers/), **Machine** picks the machine it runs on: Auto's pick
-  until you pick another (see [Start by hand](/workers/#start-by-hand)).
+  picks the account it runs on. With [workers](/docs/workers/), **Machine** picks the machine it runs on: Auto's pick
+  until you pick another (see [Start by hand](/docs/workers/#start-by-hand)).
 - **Skip** a queue item to hold it: it leaves the queue, and neither you nor Auto can start it, until you click
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
@@ -163,12 +163,12 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 - **Labels** steer it from GitHub: take the ready label off an issue to keep it out (for a spec, off its tickets), add
   a skip label to hold it there for everyone, or link blockers to set the order work is done in.
 - **Sessions at once**, in the repo's settings, sets how many of its jobs run together, across every machine; see
-  [Jobs and sessions](/concepts/jobs/).
+  [Jobs and sessions](/docs/concepts/jobs/).
 - **Issues per group**, in the repo's settings, sets how many of the oldest ready issues an issue group starts from,
   1 to 10 (5 by default); a group holds at most twice that with their blockers. A change reads the queue again.
-- **May run on workers**, in the repo's settings, lets its jobs run on [workers](/workers/). Off by default: its
+- **May run on workers**, in the repo's settings, lets its jobs run on [workers](/docs/workers/). Off by default: its
   jobs then always run on this Mac. On, Auto puts each job on a ready worker with a free slot first, and on this Mac
-  only when no worker can take it (see [Where Auto puts a job](/workers/#where-auto-puts-a-job)).
+  only when no worker can take it (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
 
 ## The triage queue
 
@@ -180,11 +180,11 @@ the queue, so an issue that loses the triage label leaves it at the next read.
 
 Each row links its issue on GitHub. **Start triage** opens a **triage terminal** for it: a Claude Code session in the
 repo's folder, on the repo's account, whose first prompt is `/triage` and the issue's number. It is a
-[blank terminal](/concepts/jobs/#blank-terminals), so it holds no slot and claims nothing. While it is open the row
+[blank terminal](/docs/concepts/jobs/#blank-terminals), so it holds no slot and claims nothing. While it is open the row
 offers **Open its terminal** instead, so an issue has one at a time. It stays open after the issue leaves the
 triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
 triage terminal is open, by number only, with **Open its terminal**.
 
 Auto never starts triage, and the triage queue isn't work left: it doesn't change a repo's finish estimate. On a
 remote device, **Start triage** and **Open its terminal** show only where the live terminal is allowed (see
-[Remote access](/remote-access/)); the rows and links show either way.
+[Remote access](/docs/remote-access/)); the rows and links show either way.

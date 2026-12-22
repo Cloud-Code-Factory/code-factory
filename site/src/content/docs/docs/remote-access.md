@@ -92,7 +92,7 @@ it.
 
 Let's Encrypt reaches this Mac through port 443 on your router, so with Let's Encrypt the public **Port** stays 443.
 
-![The console's Remote access settings, with a first Internet setup waiting for confirmation in the menu bar or the CLI](../../assets/shots/remote-settings.png)
+![The console's Remote access settings, with a first Internet setup waiting for confirmation in the menu bar or the CLI](../../../assets/shots/remote-settings.png)
 
 **Changes that let fewer in apply at once**: switching to Off, lowering the level, and switching the live terminal
 off. **Every other change waits for you to confirm it on this Mac.** The console shows it as *Waiting for confirmation
@@ -226,7 +226,7 @@ your router. This Mac dials a connection out to the relay, the **relay tunnel**,
 the console at your **relay hostname**, `https://<relay hostname>`, and the relay passes its connection down the
 tunnel to this Mac. Each device signs in with a [passkey](#passkeys-at-the-internet-level), as at the Internet level.
 
-![The console's Remote access settings at LAN + Relay: the Relay level connected, with the relay link and its QR code, and the Code Factory Cloud account below](../../assets/shots/remote-relay.png)
+![The console's Remote access settings at LAN + Relay: the Relay level connected, with the relay link and its QR code, and the Code Factory Cloud account below](../../../assets/shots/remote-relay.png)
 
 ### What it needs
 
@@ -240,7 +240,7 @@ contacts Code Factory Cloud.
 In the console on this Mac, open **Settings › Remote access**; the **Code Factory Cloud** section is at the bottom.
 Choose **Sign in**: it shows a code and opens GitHub's page, where you enter it. Once signed in, the section shows
 your GitHub login, whether the account includes the relay (and its relay hostname) and
-[cloud workers](/workers/#cloud-workers) (with their usage this month against your spend cap, and where the Code
+[cloud workers](/docs/workers/#cloud-workers) (with their usage this month against your spend cap, and where the Code
 Factory GitHub App is installed), **Your account**, the account page where you subscribe, change your plan or your
 spend cap, or cancel, and **Sign out**. Only this Mac's console has the section: a
 remote device can't sign this Mac in.
@@ -463,7 +463,7 @@ Everything in this section works the same at the [Relay level](#the-relay-level)
 Until the first passkey is approved, the Internet level is **locked**: it answers only the enrollment page, and
 everything else, the console included, is "not found".
 
-![The console's Passkeys dialog: a passkey in use, with when it was added and last used, and one waiting for approval](../../assets/shots/remote-passkeys.png)
+![The console's Passkeys dialog: a passkey in use, with when it was added and last used, and one waiting for approval](../../../assets/shots/remote-passkeys.png)
 
 ### Adding a passkey
 
@@ -543,7 +543,7 @@ Mac shows, on the device too. They're for when a job **needs you**, when a job *
 in**. Tapping one opens the console at the job (or at the console itself, for a sign-in). If the device's passkey
 session has ended, it signs in at `/login` first and then lands there.
 
-![A phone's console at the Internet level, offering to turn on its push notifications](../../assets/shots/remote-push.png)
+![A phone's console at the Internet level, offering to turn on its push notifications](../../../assets/shots/remote-push.png)
 
 ### Installing the console
 
@@ -566,7 +566,7 @@ time. Its **✕** closes it for good in that browser. The same offer stays in **
 Firefox can't install the console, so nothing is suggested there.
 
 From the console on a phone you can also open any Claude window's session in the Claude app: **Open in Claude** in
-the window's bar (see [Open in Claude](/concepts/jobs/#open-in-claude)).
+the window's bar (see [Open in Claude](/docs/concepts/jobs/#open-in-claude)).
 
 ### Turning them on
 
@@ -623,7 +623,7 @@ terminal, in place of **Sign in**. With it allowed, a remote device can sign in 
 that ended can then be renewed from your phone): claude.ai shows a code, which you paste into the console on that
 device. It never signs in an account the config doesn't have, so not in the setup wizard, before there is a config.
 
-![A phone's Accounts at the LAN level with the live terminal off: no Add account, the config folder read-only, and a signed-out account saying to sign in on the Mac](../../assets/shots/remote-device-accounts.png)
+![A phone's Accounts at the LAN level with the live terminal off: no Add account, the config folder read-only, and a signed-out account saying to sign in on the Mac](../../../assets/shots/remote-device-accounts.png)
 
 These work only on this Mac, whatever you allow, the live terminal included:
 
@@ -633,7 +633,7 @@ These work only on this Mac, whatever you allow, the live terminal included:
   commands.
 - **Add repo** and **Add account**, which name a folder. A remote device doesn't offer them, and says to add them on
   the Mac.
-- Adding, changing, testing and removing [workers](/workers/). A remote device sees the **Workers** list read-only.
+- Adding, changing, testing and removing [workers](/docs/workers/). A remote device sees the **Workers** list read-only.
 - Passkeys: adding, listing, approving and revoking them, and **Sign out its devices**. A device can only
   [sign itself out](#sessions-signing-out-and-revoking).
 - Remote access itself: changing its settings, and rotating the remote token. The remote link and its QR code show

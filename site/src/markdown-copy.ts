@@ -5,7 +5,7 @@
 // A sidebar entry as src/site-settings.mjs writes them (Starlight's sidebar config, the forms this site uses).
 export type SidebarEntry = string | { label?: string; link?: string; slug?: string; items?: SidebarEntry[] };
 
-// The docs ids of the sidebar's pages, in sidebar order: "index" for Home, "concepts/queue" for a page in a group.
+// The docs ids of the sidebar's pages, in sidebar order: "index" for Home, "docs/concepts/queue" for a page in a group.
 export function sidebarIds(sidebar: SidebarEntry[]): string[] {
   return sidebar.flatMap((entry): string[] => {
     if (typeof entry === "string") return [entry];
@@ -16,7 +16,7 @@ export function sidebarIds(sidebar: SidebarEntry[]): string[] {
   });
 }
 
-// A docs id's page path: "/" for Home, "/install/" for install.
+// A docs id's page path: "/" for Home, "/docs/install/" for docs/install.
 export function pagePath(id: string): string {
   return id === "index" ? "/" : `/${id}/`;
 }

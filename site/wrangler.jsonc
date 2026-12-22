@@ -8,7 +8,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    // The Worker sees every request first, so www can redirect before an asset is served.
+    // The Worker sees every request first, so www and the old docs addresses can redirect before an asset is served.
     "run_worker_first": true
   },
   // Custom domains: wrangler creates their DNS records and certificates in the codefactory.cloud zone.
