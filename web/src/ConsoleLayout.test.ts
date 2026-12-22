@@ -53,6 +53,12 @@ describe("the console's layout", () => {
     expect(rule("main")).toMatchObject({ "overflow-y": "auto" });
   });
 
+  // The notice of a copy lies over the terminal's screen: it takes no room from it and no clicks or drags.
+  it("lays a shell's copy notice over the terminal without resizing it or taking its clicks", () => {
+    expect(rule(".terminal-notice")).toMatchObject({ position: "relative", flex: "none", height: "0", "pointer-events": "none" });
+    expect(rule(".terminal-notice > span")).toMatchObject({ position: "absolute" });
+  });
+
   it("caps Needs you at a share of the window, its list scrolling inside it", () => {
     const needsYou = rule('section[aria-labelledby="needs-you"]');
     expect(needsYou["max-height"]).toBe("30vh");
