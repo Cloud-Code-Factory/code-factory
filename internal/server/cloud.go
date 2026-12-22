@@ -18,12 +18,14 @@ type cloudSignIns struct {
 	cancel context.CancelFunc
 }
 
-// cloudClient is Code Factory Cloud's client, at the config's address; nil when the server has no CloudDir.
+// cloudClient is Code Factory Cloud's client, at the config's address; nil when the server has no CloudDir, or while
+// Code Factory Cloud has no address (config.Relay.CloudAvailable), so nothing here calls the placeholder.
 func (s *Server) cloudClient() *cloud.Client {
-	if s.CloudDir == "" {
+	relay := s.cfg.RemoteAccess().Relay
+	if s.CloudDir == "" || !relay.CloudAvailable() {
 		return nil
 	}
-	return &cloud.Client{Address: s.cfg.RemoteAccess().Relay.Cloud(), Dir: s.CloudDir}
+	return &cloud.Client{Address: relay.Cloud(), Dir: s.CloudDir}
 }
 
 // cloudStatus is the section's status: the account read from Code Factory Cloud only when this Mac holds a token.

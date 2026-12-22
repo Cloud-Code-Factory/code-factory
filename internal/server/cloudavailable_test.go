@@ -82,11 +82,18 @@ func TestWorkersWithoutACodeFactoryCloudAddress(t *testing.T) {
 	token := strings.Repeat("a", 64)
 	s := server.New(cfg, os.DirFS(dir), &server.Guard{Port: 7390, Token: []byte(token)})
 	s.CloudDir = dir
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7390/api/workers", nil)
-	req.RemoteAddr = "127.0.0.1:50000"
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	s.ServeHTTP(w, req)
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7390"+path, nil)
+		req.RemoteAddr = "127.0.0.1:50000"
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		return w
+	}
+	if w := get("/api/cloud"); w.Code != http.StatusNotFound {
+		t.Errorf("the account: %d %s", w.Code, w.Body)
+	}
+	w := get("/api/workers")
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "Code Factory Cloud") || strings.Contains(w.Body.String(), `"cloud"`) {
 		t.Errorf("the workers: %d %s", w.Code, w.Body)
 	}
