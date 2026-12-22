@@ -1,4 +1,4 @@
-// The latest-version label on Home: it reads the tap's latest release from GitHub when someone visits, and shows
+// The latest-version label on the Install page: it reads the tap's latest release from GitHub when someone visits, and shows
 // its tag. Any failure shows no label and throws nothing.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { showLatestVersion } from "../src/latest-version";

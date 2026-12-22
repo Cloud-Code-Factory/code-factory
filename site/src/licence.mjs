@@ -1,7 +1,7 @@
 // @ts-check
-// The licence and the link to the source, for the footer (components/Footer.astro), the FAQ's "Is Code Factory open
-// source?" entry, the header's GitHub icon (astro.config.mjs) and the home page's banner (source-banner.ts).
-// `sourcePublic` puts the link to the repo in all of them, and in the FAQ's Markdown copy; turn it off if the repo
+// The licence and the link to the source, for the footers (components/Credits.astro), the FAQ's "Is Code Factory open
+// source?" entry, the docs header's GitHub icon (astro.config.mjs) and Home's GitHub link (pages/index.astro).
+// `sourcePublic` puts the link to the repo in all of them, and in the FAQ's and Home's Markdown copies; turn it off if the repo
 // stops being public. The wording around it ("Source available under
 // FSL-1.1-ALv2") reads right either way.
 

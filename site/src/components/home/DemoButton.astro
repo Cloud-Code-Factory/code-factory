@@ -1,0 +1,21 @@
+---
+// A demo's Pause/Play button. src/demo.ts sets its label; without JavaScript the page hides it.
+interface Props {
+  of: string;
+}
+const { of } = Astro.props;
+---
+
+<button class="demo-button" type="button" data-needs-js><span data-toggle>Play</span><span class="sr-only">{` the demo: ${of}`}</span></button>
+
+<style>
+  .demo-button {
+    min-width: 66px;
+    padding: 4px 12px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    background: none;
+    font-size: 14px;
+    text-align: center;
+  }
+</style>

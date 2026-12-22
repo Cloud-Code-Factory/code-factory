@@ -1,0 +1,13 @@
+---
+// A part of a demo's drawing that belongs to some of its steps. src/demo.ts puts `off` on it at the others; as built, a
+// demo shows the last step.
+import { LAST_STEP } from "../../demo";
+
+interface Props {
+  steps: number[];
+  class?: string;
+}
+const { steps, class: name } = Astro.props;
+---
+
+<div class:list={[name, { off: !steps.includes(LAST_STEP) }]} data-steps={steps.join(" ")}><slot /></div>

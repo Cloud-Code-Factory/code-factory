@@ -1,38 +1,31 @@
 ---
 // Starlight's footer, wrapped: its own contents (edit link, last updated, prev/next, any credits) as they are,
-// then a line crediting BK Software Development, the company that makes and signs Code Factory, in the footer's
-// typography and colors. Starlight's Footer takes no slot, and a <footer> can't hold another, so the line goes just
-// after it. Then the licence line: "Source available under FSL-1.1-ALv2", with "Source" linking the repo only
-// once `sourcePublic` in src/licence.mjs is on.
+// then the maker and licence lines (Credits.astro), in the footer's typography and colors. Starlight's Footer takes no
+// slot, and a <footer> can't hold another, so the lines go just after it.
 import Default from "@astrojs/starlight/components/Footer.astro";
-import { licence, sourcePublic, sourceRepo } from "../licence.mjs";
+import Credits from "./Credits.astro";
 ---
 
 <div class="site-footer">
   <Default />
-  <p class="made-by">Made by <a href="https://bksoftwaredevelopment.com">BK Software Development</a></p>
-  <p class="licence-line">
-    {sourcePublic ? <a href={sourceRepo}>Source</a> : "Source"} available under <a href={licence.url}>{licence.id}</a>
-  </p>
+  <Credits />
 </div>
 
 <style>
-  .made-by,
-  .licence-line {
+  .site-footer > :global(.made-by),
+  .site-footer > :global(.licence-line) {
     margin: 1.5rem auto 0;
     text-align: center;
     font-size: var(--sl-text-xs);
     color: var(--sl-color-gray-3);
   }
-  .licence-line {
+  .site-footer > :global(.licence-line) {
     margin-top: 0.25rem;
   }
-  .made-by a,
-  .licence-line a {
+  .site-footer > :global(p) :global(a) {
     color: var(--sl-color-gray-3);
   }
-  .made-by a:hover,
-  .licence-line a:hover {
+  .site-footer > :global(p) :global(a:hover) {
     color: var(--sl-color-white);
   }
 </style>

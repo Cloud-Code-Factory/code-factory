@@ -1,7 +1,8 @@
-// /llms.txt: the llmstxt.org index of the site for answer engines and agents. Every sidebar page, in sidebar
-// order, at its Markdown copy, with its title and description.
+// /llms.txt: the llmstxt.org index of the site for answer engines and agents. Home, then every sidebar page, in
+// sidebar order, at its Markdown copy, with its title and description.
 import type { APIRoute } from "astro";
 import { getEntry } from "astro:content";
+import * as home from "../home";
 import { llmsTxt, sidebarIds } from "../markdown-copy";
 import { description, sidebar, title } from "../site-settings.mjs";
 
@@ -14,6 +15,7 @@ export const GET: APIRoute = async ({ site }) => {
       return { id, title: entry.data.title, description: entry.data.description };
     }),
   );
+  pages.unshift({ id: "index", title: home.title, description: home.summary });
   return new Response(llmsTxt(site.href, title, description, pages), {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });

@@ -1,6 +1,5 @@
-// The footer's maker line: every built page, Home and FAQ included, credits BK Software Development and links
-// to its site, right after Starlight's own footer (edit link, prev/next, credits), with the licence line
-// (tests/licence.test.ts) after it, last. Starlight's Footer has no slot, so the override wraps it and puts the lines
+// The footer's maker line: every built page credits BK Software Development and links to its site, with the licence
+// line (tests/licence.test.ts) after it, last. Home's own footer holds both. On the docs pages they come right after Starlight's own footer (edit link, prev/next, credits): Starlight's Footer has no slot, so the override wraps it and puts the lines
 // just after its <footer> (a <footer> can't hold another). Reads the HTML `astro build` wrote to dist/.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,12 +23,12 @@ describe("The footer's maker line", () => {
     expect(pages).toContain("docs/faq/index.html");
   });
 
-  it.each(pages)("credits BK Software Development, linked, right after %s's footer", (path) => {
+  it.each(pages)("credits BK Software Development, linked, at the end of %s", (path) => {
     const doc = new DOMParser().parseFromString(readFileSync(join(DIST, path), "utf8"), "text/html");
     const footer = doc.querySelector("footer");
     expect(footer, "no footer").not.toBeNull();
-    const line = footer!.nextElementSibling;
-    expect(line, "nothing after the footer").not.toBeNull();
+    const line = path === "index.html" ? footer!.firstElementChild : footer!.nextElementSibling;
+    expect(line, "no maker line").not.toBeNull();
     expect(line!.nextElementSibling?.classList.contains("licence-line"), "the licence line doesn't follow it").toBe(true);
     expect(line!.nextElementSibling!.nextElementSibling, "the licence line isn't last").toBeNull();
     const link = line!.querySelector('a[href="https://bksoftwaredevelopment.com"]');
