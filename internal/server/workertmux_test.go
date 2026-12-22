@@ -90,8 +90,16 @@ func TestAWorkersTmuxServerGoingFailsItsJobAsServerLost(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 	_, pane := workerWindow(t, s, j.Name)
 	sock := s.WorkerTmux.Socket
-	// The server goes, and another takes its place, with windows until one has the job's pane id.
-	script := fmt.Sprintf(`tmux -L %[1]s kill-server
+	// The server goes, and another takes its place, with windows until one has the job's pane id. kill-server returns
+	// before the server has exited, and a new-session that reaches it on its way out fails ("server exited
+	// unexpectedly"), so the script waits (up to 10s) for its process to go.
+	script := fmt.Sprintf(`old=$(tmux -L %[1]s display-message -p '#{pid}') || exit 1
+tmux -L %[1]s kill-server
+i=0
+while kill -0 "$old" 2>/dev/null; do
+	i=$((i+1)); [ $i -gt 1000 ] && { echo "the old server, $old, is still running"; exit 1; }
+	sleep 0.01
+done
 tmux -L %[1]s -f /dev/null new-session -d -s code-factory -n other sleep 600
 i=0
 while ! tmux -L %[1]s list-panes -a -F '#{pane_id}' | grep -qx '%[2]s'; do
