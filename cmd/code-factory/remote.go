@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -98,10 +99,12 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 	if *cfgPath == "" {
 		*cfgPath = filepath.Join(*dir, "config.json")
 	}
-	// Before the config is read: it may not be there yet. Off works all the same.
+	// Also with no config file yet; one that can't be read is reported as such below. Off works all the same.
 	if cmd == "relay" && id == "on" && !cloudAvailable(*dir, *cfgPath) {
-		fmt.Fprintf(stderr, "code-factory: %v\n", config.ErrCloudUnavailable)
-		return 1
+		if _, err := config.Load(*cfgPath); err == nil || errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(stderr, "code-factory: %v\n", config.ErrCloudUnavailable)
+			return 1
+		}
 	}
 	switch cmd {
 	case "setup", "terminal", "confirm", "relay", "status":

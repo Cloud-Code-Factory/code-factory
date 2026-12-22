@@ -59,6 +59,10 @@ func TestRemoteRelayWithoutAnAddress(t *testing.T) {
 	if code, _, errOut := runRemote(t, dir, "relay", "on"); code != 1 || errOut != "code-factory: "+unavailable+"\n" {
 		t.Errorf("relay on: %d %q", code, errOut)
 	}
+	writeConfig(t, dir, `{"repos": [`)
+	if code, _, errOut := runRemote(t, dir, "relay", "on"); code != 1 || !strings.Contains(errOut, "reading the config") {
+		t.Errorf("relay on, a config that can't be read: %d %q", code, errOut)
+	}
 	writeConfig(t, dir, `{"repos": [], "remote": {"relay": {"enabled": true}}}`)
 	if code, _, errOut := runRemote(t, dir, "relay", "off"); code != 0 {
 		t.Errorf("relay off: %d %q", code, errOut)

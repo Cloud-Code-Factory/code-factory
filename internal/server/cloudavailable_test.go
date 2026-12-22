@@ -62,3 +62,32 @@ func TestThePageIsToldWhetherCodeFactoryCloudIsAvailable(t *testing.T) {
 		}
 	}
 }
+
+// A Mac still holding a token while Code Factory Cloud has no address sees nothing of it in Settings › Workers.
+func TestWorkersWithoutACodeFactoryCloudAddress(t *testing.T) {
+	if (config.Relay{}).CloudAvailable() {
+		t.Skip("config.DefaultCloudAddress is a real address")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	for p, b := range map[string]string{path: `{"repos": []}`, filepath.Join(dir, "cloud-token"): strings.Repeat("ab", 32)} {
+		if err := os.WriteFile(p, []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := strings.Repeat("a", 64)
+	s := server.New(cfg, os.DirFS(dir), &server.Guard{Port: 7390, Token: []byte(token)})
+	s.CloudDir = dir
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:7390/api/workers", nil)
+	req.RemoteAddr = "127.0.0.1:50000"
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "Code Factory Cloud") || strings.Contains(w.Body.String(), `"cloud"`) {
+		t.Errorf("the workers: %d %s", w.Code, w.Body)
+	}
+}
