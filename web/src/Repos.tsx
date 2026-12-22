@@ -4,10 +4,12 @@ import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
 import { Modal } from "./Modal";
 import { FolderField, NamesFolders } from "./FolderField";
-import { type Account, type Labels, type RepoAdd, type RepoEdit, type RepoState } from "./api";
+import { type Account, type Labels, type Model, type RepoAdd, type RepoEdit, type RepoState } from "./api";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 
 const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
+// MODEL_NAMES are the models sessions can start on, as the console names them.
+export const MODEL_NAMES: Record<Model, string> = { opus: "Opus", sonnet: "Sonnet" };
 const EMPTY_ADD: RepoAdd = { folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
 
 // AddRepo is the Add repo button and the modal it opens: the repo's folder (its owner/name comes from the folder's GitHub remote),
@@ -90,13 +92,15 @@ export function RepoFields({
 }
 
 // RepoSettings is a repo's Settings button and the modal it opens on the repo's config: folder, sessions at once,
-// issues per group, account, only assigned to me, label names, skip labels and Merge (Auto has its own switch). onSave resolves once saved, or throws the reason.
+// issues per group, account, only assigned to me, label names, skip labels, Merge and model (Auto has its own
+// switch). onSave resolves once saved, or throws the reason.
 // label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
 // the button is the gear icon (named "Settings for <repo>" unless label says otherwise), as in a repo's panel header.
 // With onRemove, the modal also has Remove repo, after a confirmation.
 export function RepoSettings({
   repo,
   accounts,
+  defaultModel,
   onSave,
   onRemove,
   label,
@@ -104,6 +108,7 @@ export function RepoSettings({
 }: {
   repo: RepoState;
   accounts: Account[];
+  defaultModel: Model; // what its Model's Default is now
   onSave: (repo: string, edit: RepoEdit) => Promise<void>;
   onRemove?: (repo: string) => Promise<void>;
   label?: string;
@@ -122,7 +127,7 @@ export function RepoSettings({
         </button>
       )}
       <Modal open={open} onClose={() => setOpen(false)} title={`Settings for ${repo.name}`}>
-        <SettingsForm repo={repo} accounts={accounts} onSave={onSave} onDone={() => setOpen(false)} />
+        <SettingsForm repo={repo} accounts={accounts} defaultModel={defaultModel} onSave={onSave} onDone={() => setOpen(false)} />
         {onRemove && (
           <div className="danger-zone">
             <RemoveRepo name={repo.name} onRemove={onRemove} onDone={() => setOpen(false)} />
@@ -137,11 +142,13 @@ export function RepoSettings({
 function SettingsForm({
   repo,
   accounts,
+  defaultModel,
   onSave,
   onDone,
 }: {
   repo: RepoState;
   accounts: Account[];
+  defaultModel: Model; // what its Model's Default is now
   onSave: (repo: string, edit: RepoEdit) => Promise<void>;
   onDone: () => void;
 }) {
@@ -156,6 +163,7 @@ function SettingsForm({
     merge: repo.merge,
     mayRunOnWorkers: repo.mayRunOnWorkers,
     workerTools: repo.workerTools.join(" "),
+    model: repo.model,
   }));
   // May run on workers is offered once there are workers, or while it is on.
   const workers = repo.machines.some((m) => m.worker !== "") || repo.mayRunOnWorkers;
@@ -246,6 +254,15 @@ function SettingsForm({
             <select id={id} value={edit.merge} onChange={(e) => setEdit({ ...edit, merge: e.target.value as "ask" | "auto" })}>
               <option value="ask">Ask: wait for my Merge click</option>
               <option value="auto">Auto: merge once the gate passes</option>
+            </select>
+          )}
+        </Field>
+        <Field label="Model" hint="The model its new jobs and Claude terminals start on. Default follows Settings › Repos.">
+          {(id) => (
+            <select id={id} value={edit.model} onChange={(e) => setEdit({ ...edit, model: e.target.value as "" | Model })}>
+              <option value="">Default ({MODEL_NAMES[defaultModel]})</option>
+              <option value="opus">{MODEL_NAMES.opus}</option>
+              <option value="sonnet">{MODEL_NAMES.sonnet}</option>
             </select>
           )}
         </Field>

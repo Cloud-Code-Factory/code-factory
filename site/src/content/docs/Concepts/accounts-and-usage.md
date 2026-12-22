@@ -116,6 +116,14 @@ repo's account, as its settings would.
 
 A change of account applies to jobs started after it. Jobs already running keep the account they started on.
 
+### The model in an account's Claude settings
+
+Code Factory's own model settings override the `model` in an account's Claude settings (`settings.json` in its config
+folder). Every job and Claude terminal starts on the repo's model, which is the latest Opus unless you change it, even
+where the account's settings name another. To run on Sonnet, change the **Default model** or the repo's **Model** (see
+[Which model a session runs on](/concepts/jobs/#which-model-a-session-runs-on)). Your own `claude` sessions, outside
+Code Factory, keep the account's setting.
+
 ## Usage and the usage cap
 
 Claude limits each account's use over two windows: a **5-hour** window and a **weekly** one. **Settings ›

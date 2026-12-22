@@ -15,7 +15,7 @@ import (
 )
 
 // A Claude terminal, blank or triage, starts with Remote Control on under its window name, as a job's session does
-// (sessions.Spec.Argv); the flags come before "--", so a triage terminal's first prompt is still /triage <n>. A shell
+// (sessions.Spec.Argv), on the model it is given; the flags come before "--", so a triage terminal's first prompt is still /triage <n>. A shell
 // is just the machine's shell: on a worker its login shell there.
 func TestTerminalArgv(t *testing.T) {
 	name := "code-factory-claude-7079"
@@ -25,12 +25,12 @@ func TestTerminalArgv(t *testing.T) {
 		shell []string
 		want  []string
 	}{
-		{Claude, 0, nil, []string{"claude", "-n", name, "--remote-control", name}},
-		{Claude, 9, nil, []string{"claude", "-n", name, "--remote-control", name, "--", "/triage 9"}},
+		{Claude, 0, nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet"}},
+		{Claude, 9, nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet", "--", "/triage 9"}},
 		{Shell, 0, []string{"/bin/zsh"}, []string{"/bin/zsh"}},
 		{Shell, 0, terminalShell, []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}},
 	} {
-		if got := terminalArgv("claude", c.shell, c.kind, name, c.issue); !slices.Equal(got, c.want) {
+		if got := terminalArgv("claude", c.shell, c.kind, name, "sonnet", c.issue); !slices.Equal(got, c.want) {
 			t.Errorf("kind %d (issue %d): %q, want %q", c.kind, c.issue, got, c.want)
 		}
 	}
@@ -102,7 +102,7 @@ func launchFiles(t *testing.T, r rig) []string {
 func TestContractWhatTheGatePreparesLaunchesAWindow(t *testing.T) {
 	contract(t, func(t *testing.T, r rig) {
 		ctx := context.Background()
-		start, err := r.machine.Begin(ctx, What{Kind: Claude, Repo: r.repo})
+		start, err := r.machine.Begin(ctx, What{Kind: Claude, Repo: r.repo, Model: "sonnet"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +123,7 @@ func TestContractWhatTheGatePreparesLaunchesAWindow(t *testing.T) {
 		if d, _ := filepath.EvalSymlinks(run.Dir); d != wt.Path {
 			t.Errorf("claude ran in %s, want %s", run.Dir, wt.Path)
 		}
-		if want := []string{"-n", "widgets-claude-ab12", "--remote-control", "widgets-claude-ab12"}; !slices.Equal(run.Args, want) {
+		if want := []string{"-n", "widgets-claude-ab12", "--remote-control", "widgets-claude-ab12", "--model", "sonnet"}; !slices.Equal(run.Args, want) {
 			t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 		}
 		if v, ok := run.Env["ANTHROPIC_API_KEY"]; ok {

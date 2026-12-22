@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "defaultModel is \"haiku\", not opus or sonnet"
+}

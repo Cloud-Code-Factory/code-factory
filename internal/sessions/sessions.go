@@ -199,6 +199,7 @@ type Spec struct {
 	Prompt     string // the skill line, its first prompt
 	Claude     string // the claude binary
 	PluginDir  string // code-factory's plugin
+	Model      string // the model it starts with (config.ModelFor): claude's alias, opus or sonnet
 	Settings   string // Settings' JSON
 	Env        []string
 	// HomeInstructions: the launcher adds ~/.claude/CLAUDE.md and ~/.claude/rules/*.md to the session's system prompt
@@ -215,14 +216,15 @@ func WorkerClaudeName(job, alias string) string { return job + " @ " + alias }
 // set as permissions.defaultMode: bypassPermissions would let no permission prompt reach Needs you, and default would
 // prompt on every routine command; auto runs those and turns down the risky ones (the session is told no; only after
 // several turned down in a row, or many in the session, does auto mode pause and the session go back to prompting,
-// and those prompts reach Needs you). Someone attached can still switch modes. "--" ends the flags before the prompt.
+// and those prompts reach Needs you). Someone attached can still switch modes. --model
+// overrides the model in the account's settings; /model in the session still switches it. "--" ends the flags before the prompt.
 func (s Spec) Argv() []string {
 	name := s.Name
 	if s.ClaudeName != "" {
 		name = s.ClaudeName
 	}
 	return []string{s.Claude, "--session-id", s.SessionID, "-n", name, "--remote-control", name,
-		"--permission-mode", "auto", "--plugin-dir", s.PluginDir, "--settings", s.Settings, "--", s.Prompt}
+		"--model", s.Model, "--permission-mode", "auto", "--plugin-dir", s.PluginDir, "--settings", s.Settings, "--", s.Prompt}
 }
 
 // Launch is what the window's launcher (code-factory launch <file>) runs: the command line, its folder and its

@@ -42,7 +42,7 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	acct := s.what.Account
 	env := sessions.CleanEnv(m.env, acct.ConfigDir)
 	if s.what.Kind != Job {
-		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, o.Issue)
+		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, o.Issue)
 		w, err := sessions.Open(ctx, tm, m.self, launch, "term-"+o.Terminal, o.Name, false, o.Terminal,
 			sessions.Launch{Dir: o.Dir, Argv: argv, Env: env})
 		return Opened{Window: w}, err
@@ -53,6 +53,7 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	}
 	spec := sessions.Spec{
 		Name: o.Name, Dir: o.Dir, SessionID: o.SessionID, Claude: m.claude, PluginDir: m.plugin, Prompt: o.Prompt,
+		Model:    s.what.Model,
 		Settings: sessions.Settings(sessions.Hooks{URL: m.hookBase + "/hook/" + o.JobID, Token: o.HookToken}, statusLine),
 		Env:      append(env, sessions.HookTokenVar+"="+o.HookToken),
 		// This Mac's ~/.claude/CLAUDE.md and rules, which the account's CLAUDE_CONFIG_DIR skips.

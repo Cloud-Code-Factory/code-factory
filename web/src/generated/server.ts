@@ -62,6 +62,10 @@ export interface State {
    */
   accounts: Account[];
   /**
+   * DefaultModel is the default model, which a repo with no model of its own follows (config.GlobalModel).
+   */
+  defaultModel: 'opus' | 'sonnet';
+  /**
    * CanChooseFolder: this server can show the folder picker (POST /api/choose-folder), as on macOS.
    */
   canChooseFolder: boolean;
@@ -222,6 +226,10 @@ export interface RepoConfig {
    * WorkerTools are the commands a worker needs for its jobs; none is [].
    */
   workerTools: string[];
+  /**
+   * Model is the model its sessions start with; "" follows State.DefaultModel.
+   */
+  model: '' | 'opus' | 'sonnet';
 }
 /**
  * Account is an account as the page shows it: never its email or organization.
@@ -279,6 +287,7 @@ export interface RepoEdit {
    * WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
    */
   workerTools?: string[];
+  model?: '' | 'opus' | 'sonnet'; // "" follows the default model
 }
 /**
  * RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo

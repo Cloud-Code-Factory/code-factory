@@ -14,6 +14,7 @@ import accountRenameInUse from "./refusals/accountRenameInUse.json";
 import accountUsageCap from "./refusals/accountUsageCap.json";
 import addRepoNotACheckout from "./refusals/addRepoNotACheckout.json";
 import cloudWorkerLimit from "./refusals/cloudWorkerLimit.json";
+import defaultModelUnknown from "./refusals/defaultModelUnknown.json";
 import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
@@ -44,6 +45,7 @@ export const refusals = {
   accountUsageCap,
   addRepoNotACheckout,
   cloudWorkerLimit,
+  defaultModelUnknown,
   dismissNotFinished,
   editRepoAnotherCheckout,
   mergeNotWaiting,

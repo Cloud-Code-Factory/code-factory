@@ -23,6 +23,9 @@ type Config struct {
 	// DefaultAccountUsageCap is the default account's usage cap (it has no entry in Accounts), 1 to 100; 0 (not
 	// set) is DefaultUsageCap.
 	DefaultAccountUsageCap int `json:"defaultAccountUsageCap,omitempty"`
+	// DefaultModel is the default model: the one the sessions of every repo without a Model of its own start with,
+	// ModelOpus or ModelSonnet; empty (not set) is ModelOpus. Read it through GlobalModel and ModelFor.
+	DefaultModel string `json:"defaultModel,omitempty"`
 	// Claude is the claude binary jobs run, such as ~/.local/bin/claude; empty is `claude` on PATH. Never the
 	// user's shell wrapper: the dispatcher sets the account itself.
 	Claude string `json:"claude"`
@@ -63,6 +66,9 @@ type Repo struct {
 	// Merge is "ask" (the default: a job's pull request waits for your Merge click) or "auto" (the job types
 	// /code-factory:merge itself once its pull request is open).
 	Merge string `json:"merge"`
+	// Model pins the model its sessions start with, ModelOpus or ModelSonnet; empty (the default) follows the
+	// config's DefaultModel. Read it through Config.ModelFor.
+	Model string `json:"model,omitempty"`
 }
 
 // Merge settings.
@@ -70,6 +76,22 @@ const (
 	MergeAsk  = "ask"
 	MergeAuto = "auto"
 )
+
+// The models a session can start with (Config.DefaultModel, Repo.Model): claude's own aliases, each the latest version
+// of its model, so no version is named here.
+const (
+	ModelOpus   = "opus"
+	ModelSonnet = "sonnet"
+)
+
+// checkModel refuses a model that is neither empty (not set) nor one of the models (Invalid), naming its field.
+func checkModel(model, field string) error {
+	switch model {
+	case "", ModelOpus, ModelSonnet:
+		return nil
+	}
+	return Invalid{fmt.Sprintf("%s is %q, not %s or %s", field, model, ModelOpus, ModelSonnet)}
+}
 
 // Issues per group (Repo.IssuesPerGroup): a group starts from that many of the oldest available issues, and holds at
 // most twice that with their blockers.
@@ -179,6 +201,35 @@ func (c *Config) UsageCap(name string) (int, bool) {
 	return n, true
 }
 
+// GlobalModel is the default model: DefaultModel, or ModelOpus when it isn't set.
+func (c *Config) GlobalModel() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.DefaultModel == "" {
+		return ModelOpus
+	}
+	return c.DefaultModel
+}
+
+// ModelFor is the model r's sessions start with, a job's and a Claude terminal's alike: its own, or the default model.
+func (c *Config) ModelFor(r Repo) string {
+	if r.Model != "" {
+		return r.Model
+	}
+	return c.GlobalModel()
+}
+
+// SetDefaultModel sets the default model (see Update), ModelOpus or ModelSonnet.
+func (c *Config) SetDefaultModel(model string) error {
+	return c.Update(func(next *Config) error {
+		if model == "" {
+			return Invalid{fmt.Sprintf("defaultModel is %s or %s", ModelOpus, ModelSonnet)}
+		}
+		next.DefaultModel = model
+		return nil
+	})
+}
+
 // AccountList is every named account (the default account, with no name, isn't in it).
 func (c *Config) AccountList() []Account {
 	c.mu.RLock()
@@ -244,6 +295,7 @@ func (c *Config) Update(change func(*Config) error) error {
 		}
 	}
 	c.Repos, c.Accounts, c.Claude, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.DefaultAccountUsageCap
+	c.DefaultModel = next.DefaultModel
 	return nil
 }
 
@@ -383,6 +435,7 @@ func (c *Config) Reload() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Repos, c.Accounts, c.Claude, c.Remote, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.Remote, next.DefaultAccountUsageCap
+	c.DefaultModel = next.DefaultModel
 	c.Workers, c.MachineSessions, c.MachineImplementers = next.Workers, next.MachineSessions, next.MachineImplementers
 	return nil
 }
@@ -421,6 +474,9 @@ func (c *Config) normalize() error {
 	if err := checkUsageCap(c.DefaultAccountUsageCap, accountLabel(""), 0); err != nil {
 		return err
 	}
+	if err := checkModel(c.DefaultModel, "defaultModel"); err != nil {
+		return err
+	}
 	for i := range c.Repos {
 		r := &c.Repos[i]
 		if !repoName.MatchString(r.Name) {
@@ -445,6 +501,9 @@ func (c *Config) normalize() error {
 		case MergeAsk, MergeAuto:
 		default:
 			return Invalid{fmt.Sprintf("repo %s: merge is %q, not ask or auto", r.Name, r.Merge)}
+		}
+		if err := checkModel(r.Model, "repo "+r.Name+": model"); err != nil {
+			return err
 		}
 		r.Folder = expandHome(r.Folder)
 		if _, ok := c.account(r.Account); !ok {

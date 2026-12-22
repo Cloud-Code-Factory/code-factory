@@ -137,6 +137,25 @@ way. Only when auto mode turns down several actions in a row, or many in one ses
 go back to asking about its actions, and those prompts come to **Needs you**. You can still switch its mode with shift+tab in its window; Code Factory only sets the mode it starts
 in. Blank terminals keep the account's own mode.
 
+### Which model a session runs on
+
+Code Factory picks the model each Claude session starts on: the latest **Opus** unless you choose **Sonnet**. There are
+two settings:
+
+- **Default model**, in **Settings › Repos** (the gear at the top right, then the **Repos** tab), is **Opus** or
+  **Sonnet**, and applies to every repo that doesn't choose its own.
+- **Model**, in a repo's settings (the gear by its name), is **Default**, **Opus** or **Sonnet**. **Default** is what
+  every repo starts with: it follows the default model, whenever that changes, and shows what it is now, such as
+  **Default (Opus)**. **Opus** or **Sonnet** pins the repo, so changing the default model doesn't move it.
+
+They apply to everything Code Factory opens with Claude in the repo: jobs, blank Claude terminals and triage
+terminals, on this Mac and on [workers](/workers/) alike. The subagents a job starts use its session's model. Shells
+have none.
+
+The model is read when a session starts, so a change applies to the next one, and running sessions keep theirs. To
+switch one that's running, type `/model` in it. Code Factory always uses the latest version of the model you pick, and
+it overrides the model in the [account's own Claude settings](/concepts/accounts-and-usage/#the-model-in-an-accounts-claude-settings).
+
 Each running job's session shows as a window on the console's desktop, where you can watch it and type into it.
 **Show window** in the **Terminals** view, or in **Needs you**, brings it to the front. Because sessions run in tmux and not inside the app, they keep
 running when you close the browser tab or quit Code Factory. When Code Factory starts again it finds them and carries

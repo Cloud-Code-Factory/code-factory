@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
-import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
+import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { PendingButton } from "./Pending";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
@@ -31,6 +31,7 @@ export function RepoPanel({
   defaultOpen = true,
   jobs = [],
   accounts = [],
+  defaultModel,
   onStart,
   onSkip,
   onUnskip,
@@ -47,6 +48,7 @@ export function RepoPanel({
   defaultOpen?: boolean; // open unless toggled by hand
   jobs?: Job[]; // its jobs, for the collapsed summary
   accounts?: Account[];
+  defaultModel: Model; // what its Settings' Default model is now
   onStart: StartAct;
   onSkip: Act;
   onUnskip: Act;
@@ -93,7 +95,7 @@ export function RepoPanel({
           </button>
         </h2>
         {!open && <Summary repo={repo} jobs={jobs} />}
-        <RepoSettings repo={repo} accounts={accounts} onSave={onSave} onRemove={onRemove} gear />
+        <RepoSettings repo={repo} accounts={accounts} defaultModel={defaultModel} onSave={onSave} onRemove={onRemove} gear />
       </div>
       <div id={`${id}-body`} className="repo-body" hidden={!open}>
         {switches && (

@@ -144,6 +144,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/merge", anyDevice, s.configured(s.merge))
 	s.handle("POST /api/send", terminalOnly, s.send)
 	s.handle("POST /api/repo", macForFolder, s.configured(s.editRepo))
+	s.handle("POST /api/default-model", anyDevice, s.configured(s.setDefaultModel))
 	s.handle("POST /api/repos", macOnly, s.configured(s.addRepo))
 	s.handle("POST /api/remove-repo", anyDevice, s.configured(s.removeRepo))
 	s.handle("POST /api/labels", anyDevice, s.configured(s.createLabel))
@@ -226,7 +227,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	cs := s.ConfigStatus()
 	if cs.Status != ConfigLoaded {
 		writeJSONGzip(w, r, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
-			NeedsYou: []NeedsYou{}, Accounts: []Account{}, Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
+			NeedsYou: []NeedsYou{}, Accounts: []Account{}, DefaultModel: s.cfg.GlobalModel(), Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
 			OpenAtLogin: s.offersOpenAtLogin(r), Update: s.versionInfo(r)})
 		return
 	}
@@ -265,6 +266,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	st.NeedsYou = needsYou(st.Jobs)
 	st.Accounts = s.accountsView()
+	st.DefaultModel = s.cfg.GlobalModel()
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()

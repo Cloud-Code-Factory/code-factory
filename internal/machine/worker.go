@@ -125,14 +125,14 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		}
 		spec := sessions.Spec{
 			Name: o.Name, ClaudeName: sessions.WorkerClaudeName(o.Name, w.alias), Dir: o.Dir, SessionID: o.SessionID,
-			Claude: "claude", PluginDir: plugin, Prompt: o.Prompt,
+			Claude: "claude", PluginDir: plugin, Prompt: o.Prompt, Model: s.what.Model,
 			Settings: sessions.SpoolSettings(quote(bin)+" spool "+quote(got.Spool), statusLine),
 		}
 		// HomeInstructions: the worker's own ~/.claude/CLAUDE.md and rules, read there as the job launches.
 		l.Argv, l.HomeInstructions = spec.Argv(), acct.LoadHomeClaudeMdOnWorkers
 		id, keepDead, terminal = o.SessionID, true, ""
 	} else {
-		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, o.Issue)
+		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, s.what.Model, o.Issue)
 	}
 	b, err := json.Marshal(l)
 	if err != nil {

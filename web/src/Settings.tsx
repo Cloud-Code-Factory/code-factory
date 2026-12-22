@@ -1,9 +1,11 @@
 import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
 import { type AccountEditing, AccountsPanel } from "./Accounts";
-import type { Account, CloudStatus, RepoAdd, RepoEdit, RepoState } from "./api";
+import type { Account, CloudStatus, Model, RepoAdd, RepoEdit, RepoState } from "./api";
 import { SETTINGS_TABS, type SettingsTab, selectSettingsTab } from "./hash";
 import { Modal } from "./Modal";
-import { AddRepo, RepoSettings } from "./Repos";
+import { errorMessage, usePending } from "./Pending";
+import { AddRepo, MODEL_NAMES, RepoSettings } from "./Repos";
+import { Field } from "./Field";
 import { InstallSection } from "./Install";
 import { PushNotifications } from "./PushNotifications";
 import { SignOut } from "./SignOut";
@@ -24,7 +26,7 @@ const tabLabels: Record<SettingsTab, string> = {
 // panel is made when its tab is first opened and then stays, hidden while another tab is open, until Settings closes:
 // an edit not yet saved on one (an account, Add worker, Remote access) is still there after a look at another tab.
 // Accounts, added, edited and removed here; Repos, each with a button to its own Settings modal (where it can also be
-// removed), and Add repo, the side panel's own; Workers (Workers.tsx); Remote access (RemoteSettings.tsx), with Install the
+// removed), under the default model they follow, and Add repo, the side panel's own; Workers (Workers.tsx); Remote access (RemoteSettings.tsx), with Install the
 // console (Install.tsx) above it, and on the Mac's console only, once it has an address, Code Factory Cloud
 // (CloudSettings.tsx) below it. Closing it clears the route.
 export function Settings({
@@ -33,6 +35,8 @@ export function Settings({
   onClose,
   repos,
   accounts,
+  defaultModel,
+  onDefaultModel,
   onSave,
   onRemove,
   onAdd,
@@ -48,6 +52,8 @@ export function Settings({
   onClose: () => void;
   repos: RepoState[] | null;
   accounts: Account[];
+  defaultModel: Model;
+  onDefaultModel: (model: Model) => Promise<void>;
   onSave: (repo: string, edit: RepoEdit) => Promise<void>;
   onRemove: (repo: string) => Promise<void>;
   onAdd: (add: RepoAdd) => Promise<void>;
@@ -73,7 +79,17 @@ export function Settings({
         {{
           accounts: () =>
             accounts.length === 0 && repos === null ? <p>Loading…</p> : <AccountsPanel accounts={accounts} edit={accountEditing} onSignedIn={onSignedIn} />,
-          repos: () => <ReposSection repos={repos} accounts={accounts} onSave={onSave} onRemove={onRemove} onAdd={onAdd} />,
+          repos: () => (
+            <ReposSection
+              repos={repos}
+              accounts={accounts}
+              defaultModel={defaultModel}
+              onDefaultModel={onDefaultModel}
+              onSave={onSave}
+              onRemove={onRemove}
+              onAdd={onAdd}
+            />
+          ),
           workers: () => <WorkersSettings />,
           remote: () => (
             <>
@@ -208,17 +224,54 @@ export function swipeCanStart(target: EventTarget, panel: HTMLElement): boolean 
   return true;
 }
 
-// ReposSection is the Repos tab: the repos, each with a button to its own Settings modal, and Add repo. It waits on
+// DefaultModel picks the default model. It saves as it is picked, for sessions started after it; a refusal shows in
+// place.
+function DefaultModel({ value, onChange }: { value: Model; onChange: (model: Model) => Promise<void> }) {
+  const [saving, run] = usePending();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Model | null>(null); // the model being saved
+  const pick = (model: Model) =>
+    void run(async () => {
+      setProblem(null);
+      setPicked(model);
+      try {
+        await onChange(model);
+      } catch (err) {
+        setProblem(errorMessage(err));
+      } finally {
+        setPicked(null);
+      }
+    });
+  return (
+    <div className="fields">
+      <Field label="Default model" hint="The model new jobs and Claude terminals start on, in every repo whose own Model is Default. It overrides the model in an account's Claude settings.">
+        {(id) => (
+          <select id={id} value={picked ?? value} disabled={saving} onChange={(e) => pick(e.target.value as Model)}>
+            <option value="opus">{MODEL_NAMES.opus}</option>
+            <option value="sonnet">{MODEL_NAMES.sonnet}</option>
+          </select>
+        )}
+      </Field>
+      {problem && <p role="alert">{problem}</p>}
+    </div>
+  );
+}
+
+// ReposSection is the Repos tab: the default model, then the repos, each with a button to its own Settings modal, and Add repo. It waits on
 // the repos list, which the other tabs don't: Loading… until the list comes, hidden or not.
 function ReposSection({
   repos,
   accounts,
+  defaultModel,
+  onDefaultModel,
   onSave,
   onRemove,
   onAdd,
 }: {
   repos: RepoState[] | null;
   accounts: Account[];
+  defaultModel: Model;
+  onDefaultModel: (model: Model) => Promise<void>;
   onSave: (repo: string, edit: RepoEdit) => Promise<void>;
   onRemove: (repo: string) => Promise<void>;
   onAdd: (add: RepoAdd) => Promise<void>;
@@ -230,13 +283,22 @@ function ReposSection({
         <p>Loading…</p>
       ) : (
         <>
+          <DefaultModel value={defaultModel} onChange={onDefaultModel} />
           {repos.length === 0 ? (
             <p>No repos in the config yet.</p>
           ) : (
             <ul aria-labelledby="settings-repos">
               {repos.map((r) => (
                 <li key={r.name}>
-                  <span>{r.name}</span> <RepoSettings repo={r} accounts={accounts} onSave={onSave} onRemove={onRemove} label={`Settings for ${r.name}`} />
+                  <span>{r.name}</span>{" "}
+                  <RepoSettings
+                    repo={r}
+                    accounts={accounts}
+                    defaultModel={defaultModel}
+                    onSave={onSave}
+                    onRemove={onRemove}
+                    label={`Settings for ${r.name}`}
+                  />
                 </li>
               ))}
             </ul>

@@ -70,6 +70,7 @@ func TestRoutesThatNeedAConfigRefuseWithoutOne(t *testing.T) {
 		"/api/auto":           `{"repo":"acme/widgets","on":true}`,
 		"/api/pause":          `{"on":true}`,
 		"/api/repo":           `{"name":"acme/widgets","sessionsAtOnce":2}`,
+		"/api/default-model":  `{"model":"sonnet"}`,
 		"/api/repos":          `{"folder":"/tmp"}`,
 		"/api/remove-repo":    `{"name":"acme/widgets"}`,
 		"/api/skip":           `{"repo":"acme/widgets","kind":"spec","number":3}`,

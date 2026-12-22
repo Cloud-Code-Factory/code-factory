@@ -33,6 +33,8 @@ export interface FakeApi {
   mergeRefusal?: Refusal;
   // What POST /api/terminal answers instead of opening a blank terminal.
   terminalRefusal?: Refusal;
+  // What POST /api/default-model answers instead of saving it.
+  defaultModelRefusal?: Refusal;
   // What POST /api/repo answers instead of saving the edit.
   repoRefusal?: Refusal;
   // What POST /api/repos answers instead of adding the repo.
@@ -183,6 +185,11 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/refresh") return refresh(api);
       if (method === "POST" && url.pathname === "/api/merge") return merge(api, body as { id: string });
       if (method === "POST" && url.pathname === "/api/repo") return editRepo(api, body as RepoEdit & { name: string });
+      if (method === "POST" && url.pathname === "/api/default-model") {
+        if (api.defaultModelRefusal) return refused(api.defaultModelRefusal);
+        api.state = { ...api.state, defaultModel: (body as { model: State["defaultModel"] }).model };
+        return json(200, body);
+      }
       if (method === "POST" && url.pathname === "/api/repos") return addRepo(api, body as RepoAdd);
       if (method === "POST" && url.pathname === "/api/choose-folder") return chooseFolder(api);
       if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; worker?: string });

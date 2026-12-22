@@ -82,6 +82,9 @@ func (e RepoEdit) apply(r *config.Repo) error {
 			return config.Invalid{Msg: "merge is ask or auto"}
 		}
 	}
+	if e.Model != nil {
+		r.Model = *e.Model
+	}
 	return nil
 }
 
@@ -146,6 +149,24 @@ func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 		s.Sched.Kick() // the account's cap and login, the slots and the labels now decide what Auto may start
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"repo": repoConfigView(repo)})
+}
+
+// setDefaultModel sets the default model: POST /api/default-model {model}, opus or sonnet. It applies to sessions
+// started after it, in the repos with no model of their own. It names no folder, so any device may (ADR 0009).
+func (s *Server) setDefaultModel(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model string `json:"model"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	err := s.cfg.SetDefaultModel(req.Model)
+	logAction("set the default model", err, "model", req.Model)
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
 }
 
 // addRepo adds a repo: 400 for a folder that isn't a GitHub checkout or a field the checks refuse, 409 for a repo
@@ -301,7 +322,7 @@ func repoConfigView(r config.Repo) RepoConfig {
 	}
 	return RepoConfig{Name: r.Name, Folder: r.Folder, Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
 		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, MayRunOnWorkers: r.MayRunOnWorkers,
-		WorkerTools: tools}
+		WorkerTools: tools, Model: r.Model}
 }
 
 func (s *Server) accountsView() []Account {

@@ -243,7 +243,7 @@ func (m *Manager) StartItemOn(ctx context.Context, repoName, kind string, number
 	}
 
 	// The gate (machine.Begin): the rule for a refusal is about its kind, not about the machine.
-	begun, err := m.machineFor(worker).Begin(ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct})
+	begun, err := m.machineFor(worker).Begin(ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
 	switch {
 	case errors.Is(err, machine.ErrSignInRefused):
 		return fail(err)

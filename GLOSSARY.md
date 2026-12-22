@@ -99,6 +99,10 @@ Your hold on a queue item so that it isn't started. It lasts until you take it o
 One of a repo's "sessions at once", which caps its jobs across every machine; a worker, and the Mac if you set it, also has a "sessions at once" of its own across all repos. A job holds a slot only while its session is working or waiting on a prompt you have to answer, not while it waits only for a Merge click.
 _Avoid_: concurrency, capacity
 
+**Default model**:
+The model, Opus or Sonnet, that the sessions of every repo with no model of its own start on: jobs, blank Claude terminals and triage terminals, on any machine. Opus unless set, always the latest version. A repo's own model, Opus or Sonnet, pins it: a change of the default model doesn't move it.
+_Avoid_: global model, preferred model
+
 **Implementers at once**:
 Per machine (this one and each worker), how many implementer subagents a job on that machine runs together: 5 unless set, 1 to 10.
 _Avoid_: batch size, parallelism

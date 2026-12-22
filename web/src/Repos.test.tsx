@@ -137,6 +137,7 @@ describe("A repo's settings", () => {
         skipLabels: ["waiting", "blocked"],
         merge: "auto",
         mayRunOnWorkers: false,
+        model: "",
       },
     });
     expect(within(p).getByText("0 of 3 sessions at once in use")).toBeInTheDocument();
