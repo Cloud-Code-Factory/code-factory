@@ -379,14 +379,14 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 			case <-settings.ClickedCh:
 				openURL(settingsURL(st.URL))
 			case <-internetSettings.ClickedCh:
-				openURL(remoteSettingsURL(st.URL))
+				openURL(routeURL(st.URL, remoteSettingsRoute))
 			case <-clicks:
 				openConsole()
 			case l := <-levelClicks:
-				toSettings := a.chooseLevel(st.Remote, l)
+				route := a.chooseLevel(st.Remote, l)
 				showRemote()
-				if toSettings {
-					openURL(remoteSettingsURL(st.URL))
+				if route != "" {
+					openURL(routeURL(st.URL, route))
 				}
 			case i := <-copyClicks:
 				a.copyLink(st.Remote, i)

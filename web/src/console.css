@@ -1908,12 +1908,131 @@ button.remote-chip {
   word-break: break-all;
 }
 
-/* The Relay level's part of Remote access settings (RemoteSettings.tsx): its status, the relay link and its QR code. */
+/* Remote access settings (RemoteSettings.tsx): a choice per block, its line of help and, while it is chosen, its own
+   fields set in under it, level with its name. */
+.choice {
+  margin: 0 0 var(--s3);
+}
+.choice > label {
+  white-space: normal;
+}
+.choice > .field-hint,
+.choice > .choice-fields {
+  margin-left: var(--s5);
+}
+.choice-fields {
+  margin-top: var(--s2);
+}
+.choice-fields > .field + .field,
+.choice-fields > details,
+.choice-fields > details > .field {
+  margin-top: var(--s3);
+}
+.choice-fields summary {
+  width: max-content;
+  cursor: pointer;
+}
+.choice-fields [role="alert"] {
+  margin: var(--s3) 0;
+}
+.choice input[type="radio"] {
+  margin-left: 0;
+}
+/* sentences here, not a repo's Settings form's rows */
+dialog.modal .remote-settings form p {
+  display: block;
+}
+dialog.modal .remote-settings form .field-hint {
+  margin-bottom: 0;
+}
+fieldset.choices {
+  margin: var(--s4) 0;
+}
+.choices > legend {
+  margin-bottom: var(--s2);
+  padding: 0;
+  font-weight: 600;
+}
+.remote-intro {
+  margin-top: 0;
+}
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+/* an on/off switch (On this network): a checkbox drawn as a track and its thumb */
+input[role="switch"] {
+  appearance: none;
+  position: relative;
+  width: 32px;
+  height: 18px;
+  margin: 0 var(--s1) 0 0;
+  border-radius: 999px;
+  background: var(--muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+input[role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+}
+input[role="switch"]:checked {
+  background: var(--accent);
+}
+input[role="switch"]:checked::before {
+  left: 16px;
+}
+@media (forced-colors: active) {
+  input[role="switch"] {
+    appearance: auto;
+  }
+  input[role="switch"]::before {
+    content: none;
+  }
+}
+/* what something costs, free or paid (Cost.tsx): a quiet label beside its name */
+.cost {
+  display: inline-block;
+  margin-left: var(--s1);
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  background: var(--off-bg);
+  color: var(--off-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* what Code Factory Cloud offers, in the Cloud tab (CloudSettings.tsx) */
+.cloud-offers {
+  margin: 0 0 var(--s4);
+  padding: 0;
+  list-style: none;
+}
+.cloud-offers > li {
+  display: block;
+  margin: 0 0 var(--s2);
+}
+.cloud-offers p {
+  margin: var(--s1) 0 0;
+}
+
+/* The Relay level's part of them: its status, the relay link and its QR code. */
 .relay-level .qr {
   display: block;
   width: 14rem;
+  margin-top: var(--s3);
   background: #fff;
   padding: var(--s2);
+}
+.relay-level p {
+  margin: 0 0 var(--s2);
 }
 .relay-level .link {
   word-break: break-all;
@@ -1963,8 +2082,7 @@ button.remote-chip {
 .guide .workflow li {
   margin: 0.4rem 0;
 }
-/* the Settings modal's Remote access section (RemoteSettings.tsx): its fields in a borderless fieldset, disabled as one
-   on a remote device; a pending remote change in a quiet box */
+/* a borderless fieldset; and a pending remote change (RemoteSettings.tsx) in a quiet box */
 fieldset.plain {
   margin: 0;
   padding: 0;

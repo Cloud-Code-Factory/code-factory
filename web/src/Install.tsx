@@ -105,22 +105,15 @@ export function InstallBanner({ level }: { level: ConsoleLevel }) {
 }
 
 // InstallSection is Settings' lasting place to install the console, for a browser that can (the banner's offer, after
-// its ✕ too), and says so when the console already runs as the installed app. Nothing at the LAN level or in a
-// browser that can't install it.
+// its ✕ too). Nothing at the LAN level, in the installed app or in a browser that can't install it.
 export function InstallSection({ level }: { level: ConsoleLevel }) {
   const support = useInstallSupport(level);
-  if (support === "none") return null;
+  if (!offered(support)) return null;
   return (
     <section aria-labelledby="settings-install" className="install-console">
       <h3 id="settings-install">Install the console</h3>
-      {support === "installed" ? (
-        <p>The console is installed as an app on this device: open it from the Dock or the Home Screen.</p>
-      ) : (
-        <>
-          <p>{why(support)}</p>
-          <InstallHow support={support} />
-        </>
-      )}
+      <p>{why(support)}</p>
+      <InstallHow support={support} />
     </section>
   );
 }

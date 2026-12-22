@@ -9,17 +9,38 @@ const alice = { login: "alice", id: 1234, relay: true, relayHostname: "alice.rel
 
 beforeEach(() => window.localStorage.clear());
 
-// openCloudSettings opens Settings at Remote access, where the Code Factory Cloud section is.
+// openCloudSettings opens Settings at the Cloud tab.
 async function openCloudSettings() {
-  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
+  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/cloud`);
   render(<App />);
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   return within(dialog).findByRole("region", { name: "Code Factory Cloud" });
 }
 
+const item = (section: HTMLElement, name: string) => within(section).getByRole("listitem", { name });
+
 const poll = () => act(() => new Promise((r) => setTimeout(r, 1100)));
 
 describe("Code Factory Cloud settings", () => {
+  it("says first that Code Factory is free, and what is paid, signed out too", async () => {
+    installFakeApi(noRepos);
+    const section = await openCloudSettings();
+    await within(section).findByRole("button", { name: "Sign in" });
+    expect(section.querySelector("p")).toHaveTextContent("Code Factory is free and needs no account.");
+    expect(item(section, "Relay")).toHaveTextContent("Paid · subscription");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · billed by use");
+    expect(section).not.toHaveTextContent(/included/i);
+  });
+
+  it("says nothing about the GitHub App or spend without cloud workers", async () => {
+    const api = installFakeApi(noRepos);
+    const account = { login: "bob", id: 2, relay: true, usageCents: 100, spendCapCents: 5000, app: { installed: false, repos: [], installUrl: "https://github.com/apps/x" } };
+    api.cloud = { signedIn: true, account, accountPage: "https://cloud.example.net/account" };
+    const section = await openCloudSettings();
+    await within(section).findByText("bob");
+    expect(section).not.toHaveTextContent(/GitHub App|spend/i);
+  });
+
   it("signs in: shows GitHub's code, opens its page, then the account once signed in", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     const api = installFakeApi(noRepos);
@@ -35,8 +56,8 @@ describe("Code Factory Cloud settings", () => {
     api.cloud = { signedIn: true, account: alice, accountPage: api.cloud.accountPage };
     await poll();
     expect(await within(section).findByText("alice")).toBeInTheDocument();
-    expect(section).toHaveTextContent("Includes the relay, at alice.relay.example");
-    expect(section).toHaveTextContent("Includes cloud workers, up to 3 at once");
+    expect(item(section, "Relay")).toHaveTextContent("Included, at alice.relay.example");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Included, up to 3 at once");
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", "https://cloud.example.net/account");
     expect(within(section).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(section).queryByText("WDJB-MJHT")).not.toBeInTheDocument();
@@ -90,8 +111,8 @@ describe("Code Factory Cloud settings", () => {
     api.cloud = { signedIn: true, account: { login: "bob", id: 2, relay: false, workers: false, workerLimit: 0 }, accountPage: "https://cloud.example.net/account" };
     const section = await openCloudSettings();
     expect(await within(section).findByText("bob")).toBeInTheDocument();
-    expect(section).toHaveTextContent("Doesn't include the relay");
-    expect(section).toHaveTextContent("Doesn't include cloud workers");
+    expect(item(section, "Relay")).toHaveTextContent("Not included");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Not included");
     fireEvent.click(within(section).getByRole("button", { name: "Sign out" }));
     expect(await within(section).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(within(section).queryByText("bob")).not.toBeInTheDocument();
@@ -104,13 +125,13 @@ describe("Code Factory Cloud settings", () => {
     render(<App />);
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     await within(dialog).findByRole("region", { name: "Remote access" });
-    expect(within(dialog).queryByRole("region", { name: "Code Factory Cloud" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("tab", { name: "Cloud" })).not.toBeInTheDocument();
     await waitFor(() => expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false));
   });
 });
 
 // What nothing may say while Code Factory Cloud has no address.
-const mentions = /relay|Code Factory Cloud/i;
+const mentions = /relay|Code Factory Cloud|Paid/i;
 
 describe("Code Factory Cloud without an address", () => {
   const open = async (cloudAvailable: boolean, remote = false) => {
@@ -119,15 +140,14 @@ describe("Code Factory Cloud without an address", () => {
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
     render(<App />);
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    await within(dialog).findByLabelText("Internet hostname");
+    await within(dialog).findByRole("switch", { name: /On this network/ });
     return { api, dialog };
   };
 
   it("isn't mentioned in Remote access, nor asked for", async () => {
     const { api, dialog } = await open(false);
-    expect(within(dialog).queryByRole("region", { name: "Code Factory Cloud" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("tab", { name: "Cloud" })).not.toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(mentions);
-    expect(within(dialog).getByRole("region", { name: "Remote access" })).toHaveTextContent("through your router (Internet). A change");
     expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
   });
 
@@ -147,11 +167,9 @@ describe("Code Factory Cloud without an address", () => {
     expect(passkeys).not.toHaveTextContent(mentions);
   });
 
-  it("is shown once it has one", async () => {
+  it("has its tab once it has one", async () => {
     const { dialog } = await open(true);
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Cloud" }));
     expect(await within(dialog).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    const remote = within(dialog).getByRole("region", { name: "Remote access" });
-    expect(remote).toHaveTextContent("through your router (Internet), or through Code Factory's relay with a Code Factory Cloud account (Relay). A change");
-    expect(await within(remote).findByText(/The Relay level isn't available: this Mac isn't signed in/)).toBeInTheDocument();
   });
 });

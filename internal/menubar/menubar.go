@@ -161,10 +161,13 @@ const settingsRoute = "/settings"
 
 // settingsURL is the link that opens the console with Settings open: the console's link with the route after its
 // token (#token=…&/settings), so the page still takes the token and then shows #/settings.
-func settingsURL(console string) string {
+func settingsURL(console string) string { return routeURL(console, settingsRoute) }
+
+// routeURL is the console's link with route after its token.
+func routeURL(console, route string) string {
 	base, frag, ok := strings.Cut(console, "#")
 	if !ok || frag == "" {
-		return base + "#" + settingsRoute
+		return base + "#" + route
 	}
-	return base + "#" + frag + "&" + settingsRoute
+	return base + "#" + frag + "&" + route
 }

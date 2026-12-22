@@ -1,9 +1,12 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { type CloudStatus, getRemoteAccess, type PendingElsewhere, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, saveRemoteAccess } from "./api";
+import { CopyButton } from "./CopyButton";
+import { Cost } from "./Cost";
 import { Actions, CheckField, Field } from "./Field";
 import { Modal } from "./Modal";
 import { errorMessage } from "./Pending";
 import { Passkeys } from "./Remote";
+import { SettingsTabLink } from "./SettingsTabLink";
 import { TunnelIngress } from "./TunnelIngress";
 
 const POLL_MS = 2000; // how often a pending change is checked on while it waits
@@ -18,6 +21,66 @@ function hasLAN(level: string): boolean {
 // isRelay is whether level turns the Relay level on (ADR 0012).
 function isRelay(level: string): boolean {
   return level === "Relay" || level === "LAN and Relay";
+}
+
+// isInternet is whether level turns the Internet level on.
+function isInternet(level: string): boolean {
+  return level === "Internet" || level === "LAN and Internet";
+}
+
+// Anywhere is the settings' From anywhere choice: nothing, the Relay level, or the Internet level at the operator's own
+// hostname. With On this network, the LAN level, it makes the six levels.
+type Anywhere = "off" | "relay" | "internet";
+
+function anywhereOf(level: string): Anywhere {
+  return isRelay(level) ? "relay" : isInternet(level) ? "internet" : "off";
+}
+
+function levelOf(lan: boolean, anywhere: Anywhere): string {
+  const name = { off: "", relay: "Relay", internet: "Internet" }[anywhere];
+  if (!lan) return name;
+  return name ? `LAN and ${name}` : "LAN";
+}
+
+// TUNNEL_PORT is the port on the Mac behind a tunnel when none is given and the public one is below 1024: macOS gives
+// those to a listener on every address, and refuses them on the loopback addresses a tunnel's is on.
+const TUNNEL_PORT = 8443;
+
+// macPort is the port the Internet level listens on with s.
+const macPort = (s: RemoteSettings) => s.listenPort || s.port || 443;
+
+// portRefused is whether macOS refuses s's port on the Mac: a tunnel on one below 1024.
+const portRefused = (s: RemoteSettings) => s.trustForwardedFor && macPort(s) < 1024;
+
+// Form is the settings as edited: ownCert is whether the certificate files in them are used.
+interface Form {
+  settings: RemoteSettings;
+  ownCert: boolean;
+}
+
+const formOf = (v: RemoteAccess): Form => ({ settings: v.settings, ownCert: v.ownCert });
+
+// INTERNET_FIELDS are the settings that are the Internet level's alone.
+const INTERNET_FIELDS = ["hostname", "port", "listenPort", "certFile", "keyFile", "trustForwardedFor"] as const;
+
+function internetOf(s: RemoteSettings): Pick<RemoteSettings, (typeof INTERNET_FIELDS)[number]> {
+  const { hostname, port, listenPort, certFile, keyFile, trustForwardedFor } = s;
+  return { hostname, port, listenPort, certFile, keyFile, trustForwardedFor };
+}
+
+// adopt is the form once the server's settings are next, was being the ones before: next's, but with the Internet
+// level off, what was typed for it and never saved stays.
+function adopt(form: Form | null, was: RemoteAccess | null, next: RemoteAccess): Form {
+  if (!form || !was || isInternet(next.settings.level)) return formOf(next);
+  if (form.ownCert === was.ownCert && INTERNET_FIELDS.every((k) => form.settings[k] === was.settings[k])) return formOf(next);
+  return { settings: { ...next.settings, ...internetOf(form.settings) }, ownCert: form.ownCert };
+}
+
+// advancedSet is whether v has something under Advanced that isn't its default, or that needs changing.
+function advancedSet(v: RemoteAccess): boolean {
+  const s = v.settings;
+  const usual = s.port === 443 && (macPort(s) === 443 || (s.trustForwardedFor && macPort(s) === TUNNEL_PORT));
+  return v.ownCert || !usual || (isInternet(s.level) && portRefused(s));
 }
 
 // relayUnavailable is why the Mac's Code Factory Cloud account can't have the Relay level on, as GET /api/cloud says
@@ -42,21 +105,16 @@ function relayLine(r: RelayStatus): string {
   return "";
 }
 
-// RelayLevel is the Relay level's part of Remote access settings: its status, the relay link and its QR code while it
-// has a relay hostname, and on the Mac's console why it isn't available (signed out of Code Factory Cloud, or no
-// relay on the account).
-function RelayLevel({ view, cloud }: { view: RemoteAccess; cloud: CloudStatus | null }) {
-  const why = cloud ? relayUnavailable(cloud) : "";
+// RelayLevel is the Relay level's part of Remote access settings while it is on: its status, and while it has a relay
+// hostname the relay link, Copy and its QR code, hidden until asked for.
+function RelayLevel({ view }: { view: RemoteAccess }) {
+  const [qr, setQr] = useState(false);
   const relay = view.relay;
-  if (!relay.state && !why) return null;
-  const link = relay.state && relay.hostname ? `https://${relay.hostname}` : "";
+  if (!relay.state) return null;
+  const link = relay.hostname ? `https://${relay.hostname}` : "";
   return (
     <div role="group" aria-label="Relay level" className="relay-level">
-      {relay.state && (
-        <p>
-          <b>Relay level:</b> {relayLine(relay)}
-        </p>
-      )}
+      <p>{relayLine(relay)}</p>
       {link && (
         <>
           <p className="link">
@@ -64,26 +122,18 @@ function RelayLevel({ view, cloud }: { view: RemoteAccess; cloud: CloudStatus | 
               {link}
             </a>
           </p>
-          {view.relayQr && (
+          <div className="copy-row">
+            <CopyButton text={link} />
+            {view.relayQr && (
+              <button type="button" aria-expanded={qr} onClick={() => setQr(!qr)}>
+                {qr ? "Hide QR code" : "Show QR code"}
+              </button>
+            )}
+          </div>
+          {qr && view.relayQr && (
             <img className="qr" alt="QR code of the relay link" src={`data:image/svg+xml;utf8,${encodeURIComponent(view.relayQr)}`} />
           )}
         </>
-      )}
-      {why === "signedOut" && (
-        <p className="muted">
-          The Relay level isn't available: this Mac isn't signed in to Code Factory Cloud. Sign in under Code Factory Cloud,
-          below.
-        </p>
-      )}
-      {why === "noRelay" && cloud && (
-        <p className="muted">
-          The Relay level isn't available: the Code Factory Cloud account {cloud.account?.login} doesn't include the relay.
-          Subscribe on{" "}
-          <a href={cloud.accountPage} target="_blank" rel="noopener noreferrer">
-            your account page
-          </a>
-          .
-        </p>
       )}
     </div>
   );
@@ -123,60 +173,95 @@ function changeLines(c: RemoteChange): string[] {
   return out;
 }
 
-// RemoteAccessSettings is the Settings modal's Remote access section (ADR 0006): the level, the Internet hostname,
-// port and certificate, and the live terminal. Only this machine's console edits them; a remote device sees them
-// read-only. Saving a change that narrows access applies it; any other waits for this machine to confirm it in the
-// menu bar or with `code-factory remote confirm`, which this section watches for. mac: the page is the Mac's own
-// console, where cloud (the Code Factory Cloud section's status, which Settings keeps) says whether the Relay level is
-// available. cloudAvailable: Code Factory Cloud has an address; without one, the Relay level isn't mentioned (unless it
-// is on already).
+// Choice is one of From anywhere's: its radio button, what it costs, a line of help, and while it is chosen its own
+// fields.
+function Choice({ name, cost, help, checked, disabled, onChoose, children }: {
+  name: string;
+  cost?: string;
+  help?: ReactNode;
+  checked: boolean;
+  disabled: boolean;
+  onChoose: () => void;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div className="choice">
+      <label>
+        <input type="radio" name="anywhere" checked={checked} disabled={disabled} onChange={onChoose} aria-describedby={help ? id : undefined} /> {name}
+        {cost && (
+          <>
+            {" "}
+            <Cost>{cost}</Cost>
+          </>
+        )}
+      </label>
+      {help && (
+        <p id={id} className="field-hint">
+          {help}
+        </p>
+      )}
+      {checked && children && <div className="choice-fields">{children}</div>}
+    </div>
+  );
+}
+
+// RemoteAccessSettings is the Settings modal's Remote access tab (ADR 0006): whether devices on this network can open
+// the console, how to open it from anywhere, each choice with only its own fields, and the live terminal. Only this
+// machine's console edits them; a remote device sees them read-only. Saving a change that narrows access applies it; any
+// other waits for this machine to confirm it in the menu bar or with `code-factory remote confirm`, which this section
+// watches for. mac: the page is the Mac's own console, where cloud (the Code Factory Cloud account's status, which
+// Settings keeps; cloudProblem is why it couldn't be read) says whether Relay can be chosen. cloudAvailable: Code Factory
+// Cloud has an address; without one, Relay isn't listed (unless it is on already) and nothing is called paid.
 export function RemoteAccessSettings({
   mac = false,
   cloud: macCloud = null,
+  cloudProblem = "",
   cloudAvailable,
 }: {
   mac?: boolean;
   cloud?: CloudStatus | null;
+  cloudProblem?: string;
   cloudAvailable: boolean;
 }) {
   const [view, setView] = useState<RemoteAccess | null>(null);
-  const [edit, setEdit] = useState<RemoteSettings | null>(null);
-  const [ownCert, setOwnCert] = useState(false);
+  const [form, setForm] = useState<Form | null>(null);
+  const [advanced, setAdvanced] = useState(false);
   const [problem, setProblem] = useState("");
   const [note, setNote] = useState("");
   const [warned, setWarned] = useState("");
   const [saving, setSaving] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   const waitingFor = useRef<RemoteChange | null>(null);
+  const adopted = useRef<RemoteAccess | null>(null); // the settings the form last started from
+  const lanHint = useId();
 
   const load = useCallback(async (reset: boolean) => {
     const v = await getRemoteAccess();
     setView(v);
-    if (reset) {
-      setEdit(v.settings);
-      setOwnCert(v.ownCert);
-    }
+    const take = () => {
+      const was = adopted.current;
+      adopted.current = v;
+      setForm((f) => adopt(f, was, v));
+      if (advancedSet(v)) setAdvanced(true);
+    };
+    if (reset) take();
     const waited = waitingFor.current;
     const now = v.pending && isChange(v.pending) ? v.pending.id : undefined;
     if (waited && now !== waited.id) {
       waitingFor.current = null;
       const s = v.settings;
-      const confirmed = s.hostname === waited.to.hostname && s.port === waited.to.port && s.listenPort === waited.to.listenPort && s.level === waited.to.level &&
-        s.allowTerminal === waited.to.allowTerminal && s.trustForwardedFor === waited.to.trustForwardedFor && s.certFile === waited.to.certFile && s.keyFile === waited.to.keyFile;
+      const confirmed = s.level === waited.to.level && s.allowTerminal === waited.to.allowTerminal && INTERNET_FIELDS.every((k) => s[k] === waited.to[k]);
       setNote(confirmed ? "Confirmed on the Mac: applied." : "Not confirmed (declined, replaced or lapsed): nothing changed.");
-      setEdit(s);
-      setOwnCert(v.ownCert);
+      if (!reset) take();
     }
   }, []);
 
   useEffect(() => {
     load(true).catch((err: unknown) => setProblem(errorMessage(err)));
   }, [load]);
-  // The Mac's Code Factory Cloud account says whether the Relay level is available: on the Mac's console only, since a
-  // remote device can't turn it on or propose it, and the API refuses it the account.
-  const cloud = cloudAvailable && mac && (view?.canEdit ?? false) ? macCloud : null;
-  // Signing out under Code Factory Cloud turns the Relay level off on the server (and a sign-in may change what is
-  // offered): the settings are read again when the signed-in state changes, not only on opening.
+  // Signing out on the Cloud tab turns the Relay level off on the server (and a sign-in may change what is offered): the
+  // settings are read again when the signed-in state changes, not only on opening.
   const signedIn = macCloud?.signedIn;
   const lastSignedIn = useRef(signedIn);
   useEffect(() => {
@@ -193,7 +278,7 @@ export function RemoteAccessSettings({
     return () => clearInterval(t);
   }, [pending, load]);
 
-  if (!view || !edit) {
+  if (!view || !form) {
     return (
       <section aria-labelledby="settings-remote">
         <h3 id="settings-remote">Remote access</h3>
@@ -202,22 +287,45 @@ export function RemoteAccessSettings({
     );
   }
   const cur = view.settings;
+  const edit = form.settings;
+  const ownCert = form.ownCert;
+  const lan = hasLAN(edit.level);
+  const anywhere = anywhereOf(edit.level);
+  const tunnel = edit.trustForwardedFor;
+  // A tunnel already on with a port macOS refuses is shown as it is: only a new one gets TUNNEL_PORT, or is refused.
+  const refusedNow = isInternet(cur.level) && portRefused(cur);
+  const port = edit.port || 443;
+  const listenDefault = tunnel && port < 1024 && !refusedNow ? TUNNEL_PORT : port;
+  const listenPort = edit.listenPort || (listenDefault === port ? 0 : listenDefault);
+  // What Save asks for: with Relay or Off, the Internet level's settings as they are saved, not as half typed.
+  const req: RemoteSettings = {
+    ...edit,
+    ...(anywhere === "internet"
+      ? {
+          hostname: edit.hostname.trim(),
+          port,
+          listenPort,
+          certFile: ownCert ? edit.certFile : "",
+          keyFile: ownCert ? edit.keyFile : "",
+        }
+      : internetOf(cur)),
+  };
+  const badPort =
+    anywhere === "internet" && portRefused(req)
+      ? `macOS doesn't let Code Factory use port ${macPort(req)} behind a tunnel. Set Port on the Mac to 1024 or above, such as ${TUNNEL_PORT}.`
+      : "";
   const passkeyWarning =
-    view.passkeys > 0 && cur.hostname !== "" && (edit.hostname.trim() !== cur.hostname || (edit.port || 443) !== cur.port)
+    view.passkeys > 0 && cur.hostname !== "" && (req.hostname !== cur.hostname || req.port !== cur.port)
       ? `${view.passkeys} ${view.passkeys === 1 ? "passkey" : "passkeys"} made for ${cur.hostname} will stop signing in`
       : "";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setProblem("");
     setNote("");
-    const req: RemoteSettings = {
-      ...edit,
-      hostname: edit.hostname.trim(),
-      port: edit.port || 443,
-      listenPort: edit.listenPort || 0,
-      certFile: ownCert ? edit.certFile : "",
-      keyFile: ownCert ? edit.keyFile : "",
-    };
+    if (badPort && !refusedNow) {
+      setAdvanced(true); // the alert says why
+      return;
+    }
     if (passkeyWarning && warned !== passkeyWarning) {
       setWarned(passkeyWarning);
       setProblem(`${passkeyWarning}: each device adds a passkey again. No passkey is deleted.`);
@@ -238,95 +346,132 @@ export function RemoteAccessSettings({
       setSaving(false);
     }
   };
-  const set = (change: Partial<RemoteSettings>) => setEdit({ ...edit, ...change });
+  const set = (change: Partial<RemoteSettings>) => setForm({ ...form, settings: { ...edit, ...change } });
+  const choose = (a: Anywhere) => set({ level: levelOf(lan, a) });
   const ro = !view.canEdit;
-  // The tunnel setting does something only at the Internet level, the first hostname's turning it on included.
-  const reachesInternet = edit.level === "Internet" || edit.level === "LAN and Internet" || (cur.hostname === "" && edit.hostname.trim() !== "");
-  // The Relay levels are offered while the account has the relay (or one is on already, to show it).
-  const relayOffered = (cloud !== null && relayUnavailable(cloud) === "") || isRelay(cur.level) || isRelay(edit.level);
-  const levels = ["", "LAN", ...(edit.level === "Internet" ? ["Internet"] : []), "LAN and Internet", ...(relayOffered ? ["Relay", "LAN and Relay"] : [])];
+  // The Mac's Code Factory Cloud account says whether Relay can be chosen: on the Mac's console only, since a remote
+  // device can't turn it on or propose it, and the API refuses it the account.
+  const asksCloud = cloudAvailable && mac && !ro;
+  const why = asksCloud && macCloud ? relayUnavailable(macCloud) : "";
+  const relayReady = isRelay(cur.level) || (asksCloud && (macCloud ? why === "" : cloudProblem !== ""));
+  const ingressSaved =
+    isInternet(cur.level) && cur.trustForwardedFor && cur.certFile === "" && cur.hostname === req.hostname && macPort(cur) === macPort(req);
   return (
     <section aria-labelledby="settings-remote" className="remote-settings">
       <h3 id="settings-remote">Remote access</h3>
-      <p>
-        Lets other devices open this console: on this network (LAN), or from anywhere, where a passkey signs in: through
-        your router (Internet)
-        {cloudAvailable && ", or through Code Factory's relay with a Code Factory Cloud account (Relay)"}.{" "}
-        {ro
-          ? "Only the Mac's console can change remote access."
-          : "A change that lets more in waits for you to confirm it on the Mac, in the menu bar or with code-factory remote confirm."}
-      </p>
       <form aria-label="Remote access" onSubmit={submit}>
-        <fieldset disabled={ro} className="plain">
-          <Field
-            label="Level"
-            hint={hasLAN(edit.level) ? "The LAN level sends the remote token unencrypted, so it is for a network you trust." : undefined}
+        <p className="remote-intro">
+          {ro && "Only the Mac's console can change remote access. "}
+          <a href="https://codefactory.cloud/docs/remote-access/" target="_blank" rel="noopener noreferrer">
+            Learn more about remote access
+          </a>
+        </p>
+        <div className="choice">
+          <label>
+            <input type="checkbox" role="switch" checked={lan} disabled={ro} aria-describedby={lan ? lanHint : undefined}
+              onChange={(e) => set({ level: levelOf(e.target.checked, anywhere) })} />{" "}
+            On this network <Cost>Free</Cost>
+          </label>
+          {lan && (
+            <p id={lanHint} className="field-hint">
+              It isn't encrypted: use it only on a network you trust.
+            </p>
+          )}
+        </div>
+        <fieldset className="plain choices">
+          <legend>From anywhere</legend>
+          <Choice name="Off" checked={anywhere === "off"} disabled={ro} onChoose={() => choose("off")} />
+          {(cloudAvailable || isRelay(cur.level)) && (
+            <Choice
+              name="Relay"
+              cost={cloudAvailable ? "Paid" : undefined}
+              help={
+                why === "signedOut" ? (
+                  <SettingsTabLink tab="cloud">Sign in on the Cloud tab</SettingsTabLink>
+                ) : why === "noRelay" ? (
+                  <a href={macCloud?.accountPage} target="_blank" rel="noopener noreferrer">
+                    Subscribe on your account page
+                  </a>
+                ) : (
+                  "Through Code Factory's relay, with nothing to set up on your router."
+                )
+              }
+              checked={anywhere === "relay"}
+              disabled={ro || !relayReady}
+              onChoose={() => choose("relay")}
+            >
+              {view.relay.state && <RelayLevel view={view} />}
+            </Choice>
+          )}
+          <Choice
+            name="Your own hostname"
+            cost="Free"
+            help="Through your router, or a tunnel such as cloudflared."
+            checked={anywhere === "internet"}
+            disabled={ro}
+            onChoose={() => choose("internet")}
           >
-            {(id) => (
-              <select id={id} value={edit.level} onChange={(e) => set({ level: e.target.value })}>
-                {levels.map((l) => (
-                  <option key={l} value={l}>
-                    {levelLabels[l]}
-                  </option>
-                ))}
-              </select>
+            <Field label="Hostname">
+              {(id) => (
+                <input id={id} type="text" placeholder="console.example.net" spellCheck={false} autoCapitalize="off" disabled={ro} value={edit.hostname}
+                  onChange={(e) => set({ hostname: e.target.value })} />
+              )}
+            </Field>
+            <Field
+              label="Reaches the Mac through"
+              hint={tunnel ? undefined : `Forward port ${port} on your router to port ${macPort(req)} on this Mac.`}
+            >
+              {(id) => (
+                <select id={id} disabled={ro} value={tunnel ? "tunnel" : "router"} onChange={(e) => set({ trustForwardedFor: e.target.value === "tunnel" })}>
+                  <option value="router">Router</option>
+                  <option value="tunnel">Tunnel</option>
+                </select>
+              )}
+            </Field>
+            {tunnel && !ownCert && !badPort && view.tunnelIngress && (
+              <TunnelIngress template={view.tunnelIngress} hostname={req.hostname} port={macPort(req)} saved={ingressSaved} />
             )}
-          </Field>
-          <RelayLevel view={view} cloud={cloud} />
-          <Field label="Internet hostname">
-            {(id) => (
-              <input id={id} type="text" placeholder="console.example.net" spellCheck={false} autoCapitalize="off" value={edit.hostname}
-                onChange={(e) => set({ hostname: e.target.value })} />
-            )}
-          </Field>
-          <Field label="Port">
-            {(id) => (
-              <input id={id} type="number" min={1} max={65535} value={edit.port || ""} placeholder="443"
-                onChange={(e) => set({ port: Number(e.target.value) || 0 })} />
-            )}
-          </Field>
-          <Field label="Port on the Mac">
-            {(id) => (
-              <>
-                <input id={id} type="number" min={1} max={65535} value={edit.listenPort || ""} placeholder={String(edit.port || 443)}
-                  onChange={(e) => set({ listenPort: Number(e.target.value) || 0 })} />{" "}
-                <span className="muted">
-                  Only if something else on the Mac has the port: the router forwards it to this one (443 → 8443, say).
-                </span>
-              </>
-            )}
-          </Field>
-          <CheckField>
-            <input type="radio" name="cert" checked={!ownCert} onChange={() => setOwnCert(false)} />{" "}
-            {edit.trustForwardedFor
-              ? "Made by Code Factory (only the tunnel sees it: devices get the tunnel provider's)"
-              : "Let's Encrypt (the hostname must reach the Mac through port 443 on the router)"}
-          </CheckField>
-          <CheckField>
-            <input type="radio" name="cert" checked={ownCert} onChange={() => setOwnCert(true)} /> My own certificate and key files
-          </CheckField>
-          {ownCert && !ro && (
-            <>
-              <Field label="Certificate file">
-                {(id) => <input id={id} type="text" spellCheck={false} value={edit.certFile} onChange={(e) => set({ certFile: e.target.value })} />}
+            {badPort && <p role="alert">{badPort}</p>}
+            <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+              <summary>Advanced</summary>
+              <Field
+                label="Port"
+                hint={!tunnel && !ownCert && port !== 443 ? "Let's Encrypt needs port 443: with another, use your own certificate files." : undefined}
+              >
+                {(id) => (
+                  <input id={id} type="number" min={1} max={65535} disabled={ro} value={edit.port || ""} placeholder="443"
+                    onChange={(e) => set({ port: Number(e.target.value) || 0 })} />
+                )}
               </Field>
-              <Field label="Key file">
-                {(id) => <input id={id} type="text" spellCheck={false} value={edit.keyFile} onChange={(e) => set({ keyFile: e.target.value })} />}
+              <Field label="Port on the Mac">
+                {(id) => (
+                  <input id={id} type="number" min={1} max={65535} disabled={ro} value={edit.listenPort || ""} placeholder={String(listenDefault)}
+                    onChange={(e) => set({ listenPort: Number(e.target.value) || 0 })} />
+                )}
               </Field>
-            </>
-          )}
-          {reachesInternet && (
-            <CheckField>
-              <input type="checkbox" checked={edit.trustForwardedFor} onChange={(e) => set({ trustForwardedFor: e.target.checked })} /> Behind
-              a tunnel on the Mac, such as cloudflared: listen on the Mac only, and take each device's address from X-Forwarded-For
-            </CheckField>
-          )}
-          <CheckField>
-            <input type="checkbox" checked={edit.allowTerminal} onChange={(e) => set({ allowTerminal: e.target.checked })} /> Allow the
-            live terminal from other devices
-          </CheckField>
+              <CheckField>
+                <input type="checkbox" checked={ownCert} disabled={ro} onChange={(e) => setForm({ ...form, ownCert: e.target.checked })} /> Use
+                my own certificate files
+              </CheckField>
+              {ownCert && !ro && (
+                <>
+                  <Field label="Certificate file">
+                    {(id) => <input id={id} type="text" spellCheck={false} value={edit.certFile} onChange={(e) => set({ certFile: e.target.value })} />}
+                  </Field>
+                  <Field label="Key file">
+                    {(id) => <input id={id} type="text" spellCheck={false} value={edit.keyFile} onChange={(e) => set({ keyFile: e.target.value })} />}
+                  </Field>
+                </>
+              )}
+            </details>
+          </Choice>
         </fieldset>
-        {view.tunnelIngress && <TunnelIngress entry={view.tunnelIngress} />}
+        <div className="choice">
+          <label>
+            <input type="checkbox" checked={edit.allowTerminal} disabled={ro} onChange={(e) => set({ allowTerminal: e.target.checked })} /> Allow the
+            live terminal from other devices
+          </label>
+        </div>
         {view.error && <p role="alert">A level of remote access didn't start: {view.error}</p>}
         {view.notice && <p role="alert">Remote access is on, but {view.notice}.</p>}
         {problem && <p role="alert">{problem}</p>}
@@ -343,7 +488,6 @@ export function RemoteAccessSettings({
                     <li key={l}>{l}</li>
                   ))}
                 </ul>
-                {pending.firstSetup && <p>This turns on LAN + Internet.</p>}
                 {pending.passkeyWarning && <p>{pending.passkeyWarning}.</p>}
                 {hasLAN(pending.to.level) && pending.to.allowTerminal && <p>{LAN_TERMINAL_WARNING}</p>}
               </>

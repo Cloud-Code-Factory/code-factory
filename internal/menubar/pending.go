@@ -2,7 +2,6 @@ package menubar
 
 import (
 	"log/slog"
-	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 )
@@ -40,14 +39,8 @@ func (a App) askPending(r *Remote, asked *string) {
 	}
 }
 
-// remoteSettingsRoute is the console's address for the Settings modal's Remote access section.
-const remoteSettingsRoute = "/settings/remote"
-
-// remoteSettingsURL is the link Internet access settings… opens: the console with its Remote access settings open.
-func remoteSettingsURL(console string) string {
-	base, frag, ok := strings.Cut(console, "#")
-	if !ok || frag == "" {
-		return base + "#" + remoteSettingsRoute
-	}
-	return base + "#" + frag + "&" + remoteSettingsRoute
-}
+// The console's addresses for its Settings modal's Remote access and Cloud tabs.
+const (
+	remoteSettingsRoute = "/settings/remote"
+	cloudSettingsRoute  = "/settings/cloud"
+)

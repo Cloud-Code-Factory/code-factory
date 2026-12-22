@@ -32,7 +32,7 @@ and no certificate.
 The LAN level sends the remote token unencrypted, over plain HTTP. Anyone on the network who can watch its traffic
 can take the token and use the console, and with the live terminal allowed, get a shell on this Mac. Turn it on at
 home, not on an office's, a café's or a hotel's network: use the Internet level there. The console's Settings and the
-remote link page say so beside the LAN level, and confirming a change that leaves the LAN level on with the live
+remote link page say so beside it, and confirming a change that leaves the LAN level on with the live
 terminal allowed says it again.
 :::
 
@@ -62,26 +62,39 @@ or link-local addresses get in at all.
 Open **Settings › Remote access** (the gear, then the **Remote access** tab, or **Remote access → Internet access
 settings…** in the menu bar app, which opens that tab):
 
-- **Level**: Off, LAN, LAN + Internet, and, once this Mac is signed in to Code Factory Cloud with an account that
-  includes the relay, Relay and LAN + Relay (see [The Relay level](#the-relay-level)).
-- **Internet hostname**: the public name, alone (no `https://`, port or `/`), that reaches your router. A dynamic DNS
-  name works.
-- **Port**: the port devices open, which you forward on the router; 443 by default.
-- **Port on the Mac**: leave it empty, and the router forwards **Port** to the same port on this Mac. When
-  something else on this Mac already has that port (a local web server such as Laravel Herd or Valet often holds
-  443), have the router forward it to a free port here instead, such as 443 → 8443, and give that port here. Devices
-  still open `https://<your hostname>`, passkeys still work, and so does Let's Encrypt.
-- **Certificate**: **Let's Encrypt** (the default: Code Factory gets a certificate for the hostname by itself, over the
-  forwarded port, and renews it), or **My own certificate and key files**, by their paths on this Mac. Code Factory
-  reads them again when they change. Behind a tunnel, **Made by Code Factory** takes Let's Encrypt's place: Code Factory
-  makes and renews the certificate itself. With neither port 443 on your router nor a tunnel, give your own files:
-  Let's Encrypt can't check the hostname there.
-- **Behind a tunnel on the Mac**: shown at the Internet levels only, and only for a tunnel such as `cloudflared`
-  running on this Mac (see [below](#behind-a-tunnel-trusting-x-forwarded-for)). It needs no certificate from
-  you. Once it is on, the section shows the **Tunnel config**, the entry for `cloudflared`'s config, with **Copy**. Set
-  **Port on the Mac** to a port from 1024 up, such as 8443: macOS doesn't let Code Factory use a lower one behind a
-  tunnel. Leave it off with port forwarding.
-- **Allow the live terminal from other devices** (see [below](#what-a-remote-device-can-and-cant-do)).
+**On this network** (free) turns the LAN level on: devices on your own network can open the console. While it is on, a
+line says that it isn't encrypted and is for a network you trust.
+
+**From anywhere** is one choice, each with only its own fields:
+
+- **Off**.
+- **Relay** (paid): the [Relay level](#the-relay-level), listed once Code Factory Cloud is open. While this Mac is signed
+  out, or the account doesn't include the relay, it can't be chosen, and a link beside it goes to where you fix that.
+- **Your own hostname** (free): the Internet level.
+  - **Hostname**: the public name, alone (no `https://`, port or `/`), that reaches your router or your tunnel. A dynamic
+    DNS name works.
+  - **Reaches the Mac through**: **Router**, a port you forward, with the ports to forward shown under it; or **Tunnel**,
+    a tunnel such as `cloudflared` running on this Mac (see [below](#behind-a-tunnel-trusting-x-forwarded-for)). With
+    **Tunnel**, the settings show the **Tunnel config**, the entry for `cloudflared`'s config, with **Copy**. It follows
+    what you type; save and confirm the change before you restart the tunnel with it, as that makes the certificate it
+    names.
+  - **Advanced**, closed unless something in it is set:
+    - **Port**: the port devices open; 443 by default.
+    - **Port on the Mac**: with a router, leave it empty to use the same port as **Port**. When something else on this
+      Mac already has that port (a local web server such as Laravel Herd or Valet often holds 443), have the router
+      forward it to a free port here instead, such as 443 → 8443, and give that port here. Devices still open
+      `https://<your hostname>`, passkeys still work, and so does Let's Encrypt. With a tunnel, leave it empty for 8443:
+      macOS doesn't let Code Factory use a port below 1024 behind a tunnel, and the settings refuse one.
+    - **Use my own certificate files**: a certificate and its key, by their paths on this Mac. Code Factory reads them
+      again when they change. Without them, Code Factory gets a certificate from Let's Encrypt over the forwarded port
+      and renews it, or with a tunnel makes and renews one itself.
+
+**Allow the live terminal from other devices**, below both, is for every level (see
+[below](#what-a-remote-device-can-and-cant-do)).
+
+The two choices together make the levels the menu bar app and the CLI name: **On this network** with **Your own
+hostname** is LAN + Internet, for example. What you typed for your own hostname stays while you look at **Relay** or
+**Off**, and saving with either keeps the hostname, ports and files saved before.
 
 Before anything is proposed, Code Factory checks what it can check on this Mac: that the hostname is a hostname, the
 port is a port, and that your certificate and key both load and belong together. It doesn't check your DNS or whether
@@ -95,12 +108,13 @@ program on this Mac has it. Set **Port on the Mac** to a free port and have the 
 it.
 
 Let's Encrypt reaches this Mac through port 443 on your router, so with Let's Encrypt the public **Port** stays 443.
-With another public port, and no tunnel, the Internet level needs your own certificate and key files.
+With another public port, and no tunnel, the Internet level needs your own certificate and key files (under
+**Advanced**).
 
-![The console's Remote access settings, with a first Internet setup waiting for confirmation in the menu bar or the CLI](../../../assets/shots/remote-settings.png)
+![The console's Remote access settings: On this network on, and Your own hostname chosen, with its first setup waiting for confirmation in the menu bar or the CLI](../../../assets/shots/remote-settings.png)
 
-**Changes that let fewer in apply at once**: switching to Off, lowering the level, and switching the live terminal
-off. **Every other change waits for you to confirm it on this Mac.** The console shows it as *Waiting for confirmation
+**Changes that let fewer in apply at once**: switching **On this network** off, choosing **Off**, and switching the live
+terminal off. **Every other change waits for you to confirm it on this Mac.** The console shows it as *Waiting for confirmation
 in the menu bar or the CLI*, and the menu bar app asks in a dialog that lists the change. Choose **Confirm** to apply
 it, or **Cancel** to decline it. From a terminal you can also run:
 
@@ -111,8 +125,8 @@ code-factory remote confirm
 which shows the waiting change and applies it after a `y`. Only one change waits at a time: saving another replaces
 it, and one that isn't confirmed within 5 minutes lapses. A declined or lapsed change is never applied.
 
-Confirming your **first** Internet hostname also switches the level to LAN + Internet. While no passkey is approved
-yet, the console then offers **Add a passkey** (see [Passkeys](#passkeys-at-the-internet-level)).
+The level saved is the one you chose: a first hostname doesn't turn **On this network** on. While no passkey is approved
+yet, the console offers **Add a passkey** (see [Passkeys](#passkeys-at-the-internet-level)).
 
 A change applies without restarting Code Factory: only the remote listener restarts, never the console on this Mac or
 a running job. Only the console on this Mac can change these settings; a remote device sees them read-only, without the
@@ -170,7 +184,7 @@ Without help, that means one stranger failing to sign in five times in a minute 
 included, and the new-device notification and the passkey list show a loopback address (`::1`) in place of the
 device's.
 
-**Behind a tunnel on the Mac** in the console's settings (`internet.trustForwardedFor` in the config file) fixes that.
+**Reaches the Mac through: Tunnel** in the console's settings (`internet.trustForwardedFor` in the config file) fixes that.
 With it on:
 
 - **The Internet level listens on this Mac's loopback addresses only** (`127.0.0.1` and `::1`), so only a program on
@@ -219,8 +233,7 @@ Everything above is kept in the `remote` block of `~/.config/code-factory/config
 `code-factory remote relay on`, which do. A file with both `internet.enabled` and `relay.enabled` on is refused.
 
 `internet.listenPort` is **Port on the Mac**: left out, the Internet level listens on `internet.port`.
-`lan.port` (7391 by default) is set only here, and the file is the only way to turn on the Internet level alone,
-without the LAN level. A running Code Factory applies a change to this block within seconds.
+`lan.port` (7391 by default) is set only here. A running Code Factory applies a change to this block within seconds.
 
 ## The Relay level
 
@@ -235,7 +248,7 @@ your router. This Mac dials a connection out to the relay, the **relay tunnel**,
 the console at your **relay hostname**, `https://<relay hostname>`, and the relay passes its connection down the
 tunnel to this Mac. Each device signs in with a [passkey](#passkeys-at-the-internet-level), as at the Internet level.
 
-![The console's Remote access settings at LAN + Relay: the Relay level connected, with the relay link and its QR code, and the Code Factory Cloud account below](../../../assets/shots/remote-relay.png)
+![The console's Remote access settings with On this network on and Relay chosen: connected, with the relay link and its QR code shown](../../../assets/shots/remote-relay.png)
 
 ### What it needs
 
@@ -246,16 +259,16 @@ contacts Code Factory Cloud.
 
 ### Signing in to Code Factory Cloud
 
-In the console on this Mac, open **Settings › Remote access**; the **Code Factory Cloud** section is at the bottom.
-Choose **Sign in**: it shows a code and opens GitHub's page, where you enter it. Once signed in, the section shows
-your GitHub login, whether the account includes the relay (and its relay hostname) and
-[cloud workers](/docs/workers/#cloud-workers) (with their usage this month against your spend cap, and where the Code
-Factory GitHub App is installed), **Your account**, the account page where you subscribe, change your plan or your
-spend cap, or cancel, and **Sign out**. Only this Mac's console has the section: a
-remote device can't sign this Mac in.
+In the console on this Mac, open **Settings › Cloud**. Code Factory is free and needs no account; the tab lists what is
+paid: **Relay**, by subscription, and **Cloud workers**, billed by use. Choose **Sign in**: it shows a code and opens
+GitHub's page, where you enter it. Once signed in, the tab says whether your account includes the relay (and its relay
+hostname) and [cloud workers](/docs/workers/#cloud-workers), and shows your GitHub login, **Your account**, the account page
+where you subscribe, change your plan or cancel, and **Sign out**. With cloud workers it also shows their usage this month
+against your spend cap, and where the Code Factory GitHub App is installed. Only this Mac's console has the tab, once Code
+Factory Cloud is open: a remote device can't sign this Mac in.
 
 Signing in sends this Mac's name, the one in **System Settings › General › About** (or its hostname, when that can't be
-read), and your account keeps it, so you can tell your Macs apart. The section says which name, above **Sign in** and
+read), and your account keeps it, so you can tell your Macs apart. The tab says which name, above **Sign in** and
 while the code is shown. If you rename this Mac later, sign out and in again to update it.
 
 Or from the CLI:
@@ -272,7 +285,8 @@ The Relay level is turned on only from this Mac, as every level is:
 
 - **The menu bar app**: **Remote access**, then **Relay** or **LAN + Relay**. Those two show once this Mac is signed
   in to Code Factory Cloud. If the account is refused (signed out, or it doesn't include the relay), a dialog, **The
-  Relay level didn't turn on**, says why, with **Open Settings…** to fix it.
+  Relay level didn't turn on**, says why, with **Open Settings…** to fix it: it opens
+  the **Cloud** tab when the account is why.
 - **The CLI**:
 
   ```sh
@@ -282,11 +296,10 @@ The Relay level is turned on only from this Mac, as every level is:
 
   `remote relay on` checks the account first and refuses with Code Factory Cloud's reason when this Mac is signed out
   or the account lacks the relay. It also refuses while the Internet level is on: turn that off first.
-- **The console's Settings**: choose **Relay** or **LAN + Relay** as the **Level** and **Save**. Like any change that
-  lets more in, it [waits for you to confirm it on this Mac](#in-the-consoles-settings), in the menu bar's dialog
-  or with `code-factory remote confirm`. While the Relay level isn't available, Settings doesn't offer it and says
-  why: this Mac isn't signed in to Code Factory Cloud, or the account doesn't include the relay, with a link to your
-  account page.
+- **The console's Settings**: in **Settings › Remote access**, choose **Relay** under **From anywhere** and **Save**. Like
+  any change that lets more in, it [waits for you to confirm it on this Mac](#in-the-consoles-settings), in the menu
+  bar's dialog or with `code-factory remote confirm`. While it can't be chosen, a link beside it says why: **Sign in on
+  the Cloud tab**, or **Subscribe on your account page**.
 
 A running Code Factory dials the relay within seconds; turning it off closes the relay tunnel within seconds, and the
 console on this Mac and running jobs carry on.
@@ -307,8 +320,8 @@ status` prints:
 - **The Relay level: down. …**: Code Factory Cloud refuses it, with the reason (signed out, the account lacks the
   relay or its subscription lapsed, say), until you put the account right.
 
-The console's **Settings › Remote access** shows the same status under **Relay level**, with the relay link,
-`https://<relay hostname>`, and its QR code. In the menu bar app, **Copy remote link** copies it at **Relay**; at
+The console's **Settings › Remote access** shows the same status under **Relay**, with the relay link,
+`https://<relay hostname>`, **Copy**, and **Show QR code**. In the menu bar app, **Copy remote link** copies it at **Relay**; at
 **LAN + Relay**, choose **Copy LAN link** or **Copy Relay link**.
 
 ### The relay can't read your traffic
@@ -360,15 +373,18 @@ the live terminal included.
    cloudflared tunnel route dns code-factory console.example.net
    ```
 
-3. Point the Internet level at the tunnel. In **Settings › Remote access**: the level **LAN + Internet**, the hostname,
-   **Port** 443, **Port on the Mac** 8443, and **Behind a tunnel on the Mac**. Then confirm it on this Mac. Or from the
-   CLI:
+3. Point the Internet level at the tunnel. In **Settings › Remote access**, choose **Your own hostname**, type the
+   hostname, and under **Reaches the Mac through** choose **Tunnel**. It uses port 8443 on this Mac unless you set another
+   under **Advanced**. Save, then confirm it on this Mac. Or from the CLI, which also turns on the LAN level the first
+   time:
 
    ```sh
    code-factory remote setup --hostname console.example.net --port 443 --listen-port 8443 --tunnel on
    ```
 
    There is no certificate to make: Code Factory makes it, and renews it.
+
+   ![The console's Remote access settings with Your own hostname through a tunnel, and the Tunnel config to copy](../../../assets/shots/remote-tunnel.png)
 
 4. Write `~/.cloudflared/config.yml`, with the tunnel ID `tunnel create` printed and your home folder. The entry for
    your hostname is the one the settings show under **Tunnel config**, and the CLI prints: copy it from there.
@@ -409,7 +425,7 @@ passkey sign-in: coming in through `cloudflared` on this Mac doesn't let it skip
 ### What to know about a tunnel
 
 - **Cloudflare sees everything.** It decrypts the traffic at its servers, the live terminal included.
-- **Keep Behind a tunnel on the Mac on.** Each request reaches Code Factory from `cloudflared` on this Mac. With
+- **Keep Reaches the Mac through on Tunnel.** Each request reaches Code Factory from `cloudflared` on this Mac. With
   [the setting](#behind-a-tunnel-trusting-x-forwarded-for) (`internet.trustForwardedFor`) off, every device shows up with
   a loopback address: everyone shares one failed-sign-in block (five failures within a minute block every device), and
   the new-device notification and the passkey list show `127.0.0.1` or `::1`, not the device's address. The setting also
@@ -562,7 +578,7 @@ Internet level**, not at the LAN level (see [Why not at the LAN level](#why-not-
 
 The console suggests it: wherever the browser can install it, a banner at the top of the console says how, the first
 time. Its **✕** closes it for good in that browser. The same offer stays in **Settings › Remote access**, under
-**Install the console**, which says so once the console is running as the installed app.
+**Install the console**, until the console is installed.
 
 - **Chrome or Edge** on a computer, and **Chrome on Android**: choose **Install**, then confirm in the browser's own
   dialog.

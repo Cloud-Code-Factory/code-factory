@@ -13,7 +13,7 @@ import (
 )
 
 // Spend cap and availability of cloud workers, against the fake Code Factory Cloud: usage per worker on its
-// card, the total and the cap in Settings › Code Factory Cloud, and the card saying why a cloud worker takes no job.
+// card, the total and the cap in Settings › Cloud, and the card saying why a cloud worker takes no job.
 
 var cloudWithCap = testharness.CloudAccount{Login: "alice", ID: 1234, Workers: true, WorkerLimit: 2, SpendCapCents: 5000}
 
@@ -53,7 +53,7 @@ func (rig *cloudWorkersRig) cloudStatus(t *testing.T) server.CloudStatus {
 	return st
 }
 
-// Each cloud worker's card shows its usage this month, and Settings › Code Factory Cloud the total and the cap, as
+// Each cloud worker's card shows its usage this month, and Settings › Cloud the total and the cap, as
 // the fake reports them. A remote device sees neither.
 func TestCloudWorkerUsageAndTheSpendCap(t *testing.T) {
 	rig := cloudReady(t, cloudWithCap)

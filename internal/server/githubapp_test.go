@@ -19,7 +19,7 @@ import (
 
 // The Code Factory GitHub App: a repo runs on cloud workers only where the App is installed. Without it, its
 // jobs stay off the cloud worker but still go to self-run workers and the Mac, and its worker setting carries the
-// note's install link; Settings' Code Factory Cloud section shows the App's state and the same link.
+// note's install link; Settings' Cloud tab shows the App's state and the same link.
 
 // appRig is a console signed in to a fake Code Factory Cloud, with a repo that may run on workers, a cloud worker
 // (forge) and a self-run one (mini), both ready.

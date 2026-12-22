@@ -354,10 +354,15 @@ func remoteSetup(sw server.RemoteSwitch, dir string, flags setupFlags, stdout, s
 		case flags.certFile != "" || flags.keyFile != "":
 			s.CertFile, s.KeyFile = flags.certFile, flags.keyFile
 		}
+		first := cur.Internet.Hostname == "" && strings.TrimSpace(s.Hostname) != ""
+		if first {
+			s.Level = config.LevelLANInternet
+		}
 		var err error
 		if ch, err = server.PlanRemoteChange(cur, s, sw.Passkeys); err != nil {
 			return cur, false, err
 		}
+		ch.FirstSetup = first
 		return ch.Remote, true, nil
 	})
 	if err != nil {

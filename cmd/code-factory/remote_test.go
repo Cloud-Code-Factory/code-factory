@@ -242,7 +242,7 @@ func TestRemoteConfirm(t *testing.T) {
 		t.Helper()
 		cfg, _ := config.Load(filepath.Join(dir, "config.json"))
 		sw := server.RemoteSwitch{Cfg: cfg, Pending: &server.PendingRemote{Dir: dir}}
-		if _, applied, err := sw.Propose(server.RemoteSettings{Hostname: "cf.example.net"}); err != nil || applied {
+		if _, applied, err := sw.Propose(server.RemoteSettings{Level: config.LevelLANInternet, Hostname: "cf.example.net"}); err != nil || applied {
 			t.Fatalf("propose: %v %v", applied, err)
 		}
 	}
@@ -338,7 +338,7 @@ func TestRemoteConfirmOfAStaleChangeKeepsIt(t *testing.T) {
 	writeConfig(t, dir, `{"repos": []}`)
 	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
 	sw := server.RemoteSwitch{Cfg: cfg, Pending: &server.PendingRemote{Dir: dir}}
-	ch, applied, err := sw.Propose(server.RemoteSettings{Hostname: "cf.example.net"})
+	ch, applied, err := sw.Propose(server.RemoteSettings{Level: config.LevelLANInternet, Hostname: "cf.example.net"})
 	if err != nil || applied {
 		t.Fatalf("propose: %v %v", applied, err)
 	}
