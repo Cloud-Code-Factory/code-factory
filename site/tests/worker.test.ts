@@ -129,11 +129,13 @@ async function expectRedirect(from: string, status: number, to: string, accept?:
 }
 
 describe("the docs pages' old addresses", () => {
-  it.each(MOVED)("301-redirects %s, with and without its slash, and its Markdown copy, to /docs/", async (old) => {
+  it.each(MOVED)("301-redirects %s, in every form it was served or redirected in, and its Markdown copy, to /docs/", async (old) => {
     for (const accept of [BROWSER, "text/markdown", undefined]) {
       await expectRedirect(`${old}/`, 301, `/docs${old}/`, accept);
       await expectRedirect(old, 301, `/docs${old}/`, accept);
-      await expectRedirect(`${old}/index.html`, 301, `/docs${old}/`, accept);
+      for (const form of [".html", "/index", "/index.html"]) {
+        await expectRedirect(`${old}${form}`, 301, `/docs${old}/`, accept);
+      }
       await expectRedirect(`${old}/index.md`, 301, `/docs${old}/index.md`, accept);
     }
   });
@@ -162,6 +164,8 @@ describe("the docs root", () => {
       await expectRedirect("/docs/", 302, "/docs/install/", accept);
       await expectRedirect("/docs", 302, "/docs/install/", accept);
       await expectRedirect("/docs/index.html", 302, "/docs/install/", accept);
+      await expectRedirect("/docs/index", 302, "/docs/install/", accept);
+      await expectRedirect("/docs.html", 302, "/docs/install/", accept);
       await expectRedirect("/docs/index.md", 302, "/docs/install/index.md", accept);
     }
     await expectRedirect("/docs/?a=1", 302, "/docs/install/?a=1");
