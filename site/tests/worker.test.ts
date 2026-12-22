@@ -133,6 +133,7 @@ describe("the docs pages' old addresses", () => {
     for (const accept of [BROWSER, "text/markdown", undefined]) {
       await expectRedirect(`${old}/`, 301, `/docs${old}/`, accept);
       await expectRedirect(old, 301, `/docs${old}/`, accept);
+      await expectRedirect(`${old}/index.html`, 301, `/docs${old}/`, accept);
       await expectRedirect(`${old}/index.md`, 301, `/docs${old}/index.md`, accept);
     }
   });
@@ -160,6 +161,7 @@ describe("the docs root", () => {
     for (const accept of [BROWSER, "text/markdown", undefined]) {
       await expectRedirect("/docs/", 302, "/docs/install/", accept);
       await expectRedirect("/docs", 302, "/docs/install/", accept);
+      await expectRedirect("/docs/index.html", 302, "/docs/install/", accept);
       await expectRedirect("/docs/index.md", 302, "/docs/install/index.md", accept);
     }
     await expectRedirect("/docs/?a=1", 302, "/docs/install/?a=1");

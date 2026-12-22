@@ -61,11 +61,11 @@ export default {
 };
 
 // Where a path redirects, or null when it doesn't: an old address to its page under /docs/, and the docs root to Install,
-// with a 302 so an overview page can take its place later. A page's three forms are /<page>/, /<page> and
-// /<page>/index.md; the first two go to the page, the last to its Markdown copy.
+// with a 302 so an overview page can take its place later. A page's forms are /<page>/, /<page>, /<page>/index.html and
+// /<page>/index.md; the last goes to its Markdown copy, the others to the page.
 function redirectFor(path: string): { to: string; status: 301 | 302 } | null {
-  const [, page, file] = path.match(/^(.*?)(?:\/(index\.md)?)?$/)!;
-  const rest = `/${file ?? ""}`;
+  const [, page, file] = path.match(/^(.*?)(?:\/(index\.(?:md|html))?)?$/)!;
+  const rest = file === "index.md" ? "/index.md" : "/";
   if (page === "/docs") return { to: `/docs/install${rest}`, status: 302 };
   if (MOVED.has(page)) return { to: `/docs${page}${rest}`, status: 301 };
   return null;
