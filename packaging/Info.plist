@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Code Factory.app's Info.plist (make app). LSUIElement: a menu bar app, with no Dock icon and no app menu. -->
+<!-- Code Factory.app's Info.plist, with the release's bundle ID and name; make app's dev build gets its own (identity.sh). LSUIElement: a menu bar app, with no Dock icon and no app menu. -->
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>

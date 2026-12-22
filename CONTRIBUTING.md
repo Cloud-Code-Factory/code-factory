@@ -15,7 +15,7 @@ without it.
     site.
   - `make test-packaging`: the app icon, the Homebrew cask, a dry run of the release, the Linux worker builds, the
     dependency licence check's own tests and the issue templates.
-- `make build` writes `bin/code-factory`; `make app` builds `bin/Code Factory.app` for this Mac.
+- `make build` writes `bin/code-factory`; `make app` builds `bin/Code Factory Dev.app` for this Mac.
 - `make gen` regenerates the console's TypeScript types from the Go API types; `make test-go` fails when they're
   stale.
 - `make licenses` lists the licence of every dependency that ships, and flags copyleft or unknown ones (see

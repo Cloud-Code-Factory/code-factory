@@ -37,6 +37,8 @@ for key in CFBundleShortVersionString CFBundleVersion; do
 	got=$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Contents/Info.plist")
 	[ "$got" = 0.0.0-test ] || { echo "release_test: $key is $got, want 0.0.0-test"; fail=1; }
 done
+got=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")
+[ "$got" = com.cloud-code-factory.code-factory ] || { echo "release_test: the bundle ID is $got, not the release's"; fail=1; }
 [ ! -e "$app/Contents/Resources/plugin" ] || { echo "release_test: the bundle has Resources/plugin"; fail=1; }
 for arch in amd64 arm64; do
 	w="$app/Contents/Resources/workers/linux-$arch/code-factory"
