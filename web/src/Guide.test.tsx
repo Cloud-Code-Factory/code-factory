@@ -133,6 +133,9 @@ describe("The getting-started guide", () => {
     const steps = within(await guide()).getByRole("list", { name: "The workflow" });
     expect(steps).toHaveTextContent("Having sub-issues is what makes the spec a spec to Code Factory: no label says so.");
     expect(steps.textContent).not.toMatch(/spec label|labelled spec/);
+    expect(steps).toHaveTextContent(
+      "queues a spec once one of its sub-issues is labelled ready and not blocked, whether or not the spec itself is labelled, unless the spec still has the triage label.",
+    );
   });
 
   it("walks through the workflow: the skills in order, then Code Factory", async () => {

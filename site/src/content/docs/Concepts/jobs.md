@@ -125,10 +125,11 @@ time the console refreshes; CPU shows `–` until it has two readings.
 ## Sessions
 
 Each job has exactly one **session**: a Claude Code session in a tmux window of its own, which runs the job from its
-first prompt through its merge. It starts with `/code-factory:implement-spec` for a spec (with the repo's ready label,
-since it builds only the ready tickets), or
-`/code-factory:implement-issues` for an issue group. When its work is done and it has no pull request yet, Code
-Factory types `/code-factory:pull-request` into it; when the pull request is to be merged, `/code-factory:merge`.
+first prompt through its merge. It starts with `/code-factory:implement-spec` for a spec, or
+`/code-factory:implement-issues` for an issue group. The spec's command names the repo's ready label, since the session
+builds only the tickets that have it; the spec itself [doesn't need it](/concepts/queue/#specs). When its work is done and
+it has no pull request yet, Code Factory types `/code-factory:pull-request` into it; when the pull request is to be
+merged, `/code-factory:merge`.
 
 A job's session always starts in Claude Code's auto permission mode, whatever the account's Claude settings set (a
 `permissions.defaultMode` of `bypassPermissions` in its `settings.json`, say), on this Mac or a worker. So routine
