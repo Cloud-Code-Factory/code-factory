@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 )
@@ -150,7 +151,7 @@ func (l *RemoteListener) Retry() {
 	case l.err == "":
 		slog.Info("remote access: every level is up now", "level", l.applied.Level())
 	case l.err != prev:
-		slog.Error("remote access: a level still didn't start", "error", l.err)
+		slog.Error("remote access: a level still didn't start", "error", cloud.LogText(err))
 	}
 }
 
@@ -232,7 +233,7 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 			if relayErr != nil {
 				relayErr = fmt.Errorf("remote access, the Relay level: %w", relayErr)
 				if !quiet {
-					slog.Error("remote access: the Relay level didn't start", "error", relayErr.Error())
+					slog.Error("remote access: the Relay level didn't start", "error", cloud.LogText(relayErr))
 				}
 			}
 		})

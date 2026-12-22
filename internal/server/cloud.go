@@ -14,8 +14,9 @@ import (
 
 // cloudSignIns is the console's sign-in under way, or the way the last one ended.
 type cloudSignIns struct {
-	cur    *CloudSignIn
-	cancel context.CancelFunc
+	cur     *CloudSignIn
+	macName string // the name it sent; "" none
+	cancel  context.CancelFunc
 }
 
 // cloudClient is Code Factory Cloud's client, at the config's address; nil when the server has no CloudDir, or while
@@ -25,10 +26,11 @@ func (s *Server) cloudClient() *cloud.Client {
 	if s.CloudDir == "" || !relay.CloudAvailable() {
 		return nil
 	}
-	return &cloud.Client{Address: relay.Cloud(), Dir: s.CloudDir}
+	return &cloud.Client{Address: relay.Cloud(), Dir: s.CloudDir, MacName: s.MacName}
 }
 
-// cloudStatus is the section's status: the account read from Code Factory Cloud only when this Mac holds a token.
+// cloudStatus is the section's status: the account read from Code Factory Cloud only when this Mac holds a token, and
+// the Mac's name only when it doesn't.
 func (s *Server) cloudStatus(ctx context.Context, c *cloud.Client) CloudStatus {
 	st := CloudStatus{AccountPage: c.AccountPage()}
 	s.cloudMu.Lock()
@@ -36,16 +38,28 @@ func (s *Server) cloudStatus(ctx context.Context, c *cloud.Client) CloudStatus {
 		v := *cur
 		st.SignIn = &v
 	}
+	sent := s.cloudSignIn.macName
 	s.cloudMu.Unlock()
+	macName := func() string {
+		if st.SignIn != nil && st.SignIn.State == "pending" {
+			return sent
+		}
+		if s.MacName == nil {
+			return ""
+		}
+		return s.MacName(ctx)
+	}
 	if !c.SignedIn() {
+		st.MacName = macName()
 		s.noteApp(nil, nil)
 		return st
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	accountCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	a, err := s.cloudAccount(ctx)
+	a, err := s.cloudAccount(accountCtx)
 	switch {
 	case cloud.Is(err, cloud.CodeSignedOut):
+		st.MacName = macName()
 		s.noteApp(nil, nil)
 	case err != nil:
 		st.SignedIn, st.Error = true, err.Error()
@@ -96,7 +110,7 @@ func (s *Server) startCloudSignIn(w http.ResponseWriter, r *http.Request, c *clo
 	if s.cloudSignIn.cancel != nil {
 		s.cloudSignIn.cancel()
 	}
-	s.cloudSignIn = cloudSignIns{cur: cur, cancel: stop}
+	s.cloudSignIn = cloudSignIns{cur: cur, macName: si.MacName, cancel: stop}
 	s.cloudMu.Unlock()
 	go func() {
 		defer stop()

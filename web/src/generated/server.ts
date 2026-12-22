@@ -754,6 +754,11 @@ export interface CloudStatus {
    */
   accountPage: string;
   /**
+   * MacName is, signed out, what the account will list this Mac as: the name the pending sign-in sent, else the one a
+   * sign-in would send. Left out when there is none, and once signed in.
+   */
+  macName?: string;
+  /**
    * SignIn is the last sign-in started from the console, until it signs in.
    */
   signIn?: CloudSignIn;

@@ -3,6 +3,8 @@ package menubar
 import (
 	"log/slog"
 	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 )
 
 // PendingChange is a pending remote change (ADR 0006): a change to remote access proposed in this machine's console
@@ -34,7 +36,7 @@ func (a App) askPending(r *Remote, asked *string) {
 		return
 	}
 	if err := hook(ch.ID); err != nil {
-		slog.Error("remote access: "+doing+" a change", "error", err.Error())
+		slog.Error("remote access: "+doing+" a change", "error", cloud.LogText(err))
 	}
 }
 

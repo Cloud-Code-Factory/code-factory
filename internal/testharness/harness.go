@@ -236,6 +236,10 @@ type Server struct {
 	tmuxBroken string // the file whose presence makes the breakable tmux's reads fail (Options.BreakableTmux)
 }
 
+// MacName is what the Mac a server or a CLI under test runs on is called (scutil --get ComputerName), with the
+// harness's folder of fakes (Binary's) first on PATH, as Start has it.
+const MacName = "Büro Mac mini"
+
 var (
 	buildOnce sync.Once
 	binDir    string
@@ -276,6 +280,12 @@ func build(t *testing.T) string {
 		// The fake worker's login Keychain is open: on a macOS host the readiness check runs security there, and the
 		// host's own would look for a Keychain under the fake worker's home, find none, and read it as locked.
 		if err := os.WriteFile(filepath.Join(binDir, "security"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			buildErr = err
+			return
+		}
+		// The Mac is called MacName, never what this machine is. scutil's other answers are the host's own.
+		scutil := "#!/bin/sh\nif [ \"$*\" = '--get ComputerName' ]; then echo '" + MacName + "'; exit 0; fi\nexec /usr/sbin/scutil \"$@\"\n"
+		if err := os.WriteFile(filepath.Join(binDir, "scutil"), []byte(scutil), 0o755); err != nil {
 			buildErr = err
 		}
 	})

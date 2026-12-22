@@ -594,6 +594,9 @@ type CloudStatus struct {
 	Error   string        `json:"error,omitempty"`
 	// AccountPage is the account's page on Code Factory Cloud: subscribe, change the plan or cancel there.
 	AccountPage string `json:"accountPage"`
+	// MacName is, signed out, what the account will list this Mac as: the name the pending sign-in sent, else the one a
+	// sign-in would send. Left out when there is none, and once signed in.
+	MacName string `json:"macName,omitempty"`
 	// SignIn is the last sign-in started from the console, until it signs in.
 	SignIn *CloudSignIn `json:"signIn,omitempty"`
 }
