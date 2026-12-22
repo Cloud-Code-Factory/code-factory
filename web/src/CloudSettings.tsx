@@ -8,10 +8,11 @@ const POLL_MS = 1000; // how often a sign-in under way is checked on
 const REFRESH_MS = 30_000; // how often the account is read again while signed in
 
 // CloudSettings is the Mac's Code Factory Cloud section in Settings: Sign in with GitHub's device flow (its
-// code shown and its page opened, then checked on until it is done, denied or expired), and once signed in the
-// GitHub login, whether the account includes the relay, a link to the account page, and Sign out. Settings shows it
-// on the Mac's console only: a remote device can't link the Mac to an account, and its API refuses these calls. Settings
-// keeps the status (status, set with onStatus), so Remote access follows a sign-in or sign-out made here.
+// code shown and its page opened, then checked on until it is done, denied or expired), with the name a sign-in sends
+// for this Mac, and once signed in the GitHub login, whether the account includes the relay, a link to the account
+// page, and Sign out. Settings shows it on the Mac's console only: a remote device can't link the Mac to an account,
+// and its API refuses these calls. Settings keeps the status (status, set with onStatus), so Remote access follows a
+// sign-in or sign-out made here.
 export function CloudSettings({ status, onStatus: setStatus }: { status: CloudStatus | null; onStatus: (s: CloudStatus) => void }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -108,6 +109,7 @@ export function CloudSettings({ status, onStatus: setStatus }: { status: CloudSt
           )}
           {ended && <p role="alert">{ended}</p>}
           {problem && <p role="alert">{problem}</p>}
+          {status.macName && <p>Your account will list this Mac as {status.macName}.</p>}
           {!pending && (
             <Actions>
               <button type="button" disabled={busy} onClick={signIn}>

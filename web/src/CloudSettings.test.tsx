@@ -43,6 +43,35 @@ describe("Code Factory Cloud settings", () => {
     open.mockRestore();
   });
 
+  it("says what the account will list this Mac as, before Sign in and while the code is shown, as text", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const api = installFakeApi(noRepos);
+    const line = "Your account will list this Mac as Zoë's <b>Mac</b> & Büro.";
+    api.cloud = { ...api.cloud, macName: "Zoë's <b>Mac</b> & Büro" };
+    const section = await openCloudSettings();
+    const signIn = await within(section).findByRole("button", { name: "Sign in" });
+    expect(section).toHaveTextContent(line);
+    fireEvent.click(signIn);
+    await within(section).findByText("WDJB-MJHT");
+    expect(section).toHaveTextContent(line);
+
+    api.cloud = { signedIn: true, account: alice, accountPage: api.cloud.accountPage };
+    await poll();
+    await within(section).findByText("alice");
+    expect(section).not.toHaveTextContent("list this Mac");
+    open.mockRestore();
+  });
+
+  it("says nothing of a name when the Mac has none to send", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    installFakeApi(noRepos);
+    const section = await openCloudSettings();
+    fireEvent.click(await within(section).findByRole("button", { name: "Sign in" }));
+    await within(section).findByText("WDJB-MJHT");
+    expect(section).not.toHaveTextContent("list this Mac");
+    open.mockRestore();
+  });
+
   it("says when the sign-in was denied, and offers it again", async () => {
     vi.spyOn(window, "open").mockReturnValue(null);
     const api = installFakeApi(noRepos);

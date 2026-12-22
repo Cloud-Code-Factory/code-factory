@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
@@ -137,7 +138,7 @@ func (a App) chooseLevel(r *Remote, level string) (openSettings bool) {
 	if err == nil {
 		return false
 	}
-	slog.Error("remote access: setting the level", "level", level, "error", err.Error())
+	slog.Error("remote access: setting the level", "level", level, "error", cloud.LogText(err))
 	if !config.ReachesRelay(level) || a.Ask == nil {
 		return false
 	}

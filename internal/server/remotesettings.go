@@ -476,7 +476,7 @@ func (s RemoteSwitch) Propose(req RemoteSettings) (RemoteChange, bool, error) {
 		return ch, true, aerr // written: a level that didn't start still counts as applied
 	}
 	if aerr != nil {
-		slog.Error("remote access", "error", aerr.Error())
+		slog.Error("remote access", "error", cloud.LogText(aerr))
 	}
 	slog.Info("remote access: a change from the console waits for confirmation in the menu bar or the CLI", "id", ch.ID)
 	return ch, false, nil
@@ -577,7 +577,7 @@ func (s RemoteSwitch) Sync() {
 	}
 	slog.Info("remote access: the config file's remote block changed, applying it")
 	if err := s.Listener.Apply(s.Cfg.RemoteAccess()); err != nil {
-		slog.Error("remote access", "error", err.Error())
+		slog.Error("remote access", "error", cloud.LogText(err))
 	}
 }
 

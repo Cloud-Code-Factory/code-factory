@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,8 +15,14 @@ import (
 
 func runCloud(t *testing.T, dir string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	return runCloudOn(t, "", dir, args...)
+}
+
+// runCloudOn is runCloud on a Mac called name; "": one whose name can't be read.
+func runCloudOn(t *testing.T, name, dir string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
-	code = cloudCommand(args, dir, &out, &errOut)
+	code = cloudCommand(args, dir, func(context.Context) string { return name }, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -85,5 +93,45 @@ func TestCloudCommandStatusWithoutRelay(t *testing.T) {
 	}
 	if code, out, _ := runCloud(t, dir, "status"); code != 0 || !strings.Contains(out, "relay: not included") {
 		t.Errorf("status %d %q", code, out)
+	}
+}
+
+// A sign-in sends the Mac's name and prints it with the code; with no name to read, it sends none and says nothing
+// of one.
+func TestCloudCommandSignInName(t *testing.T) {
+	t.Parallel()
+	for name, body := range map[string]string{"Zoë's Mac mini": `{"name":"Zoë's Mac mini"}`, "": "{}"} {
+		fake := testharness.StartCloud(t, testharness.CloudAccount{Login: "alice", ID: 1})
+		fake.SignInAfter(0)
+		code, out, errOut := runCloudOn(t, name, cloudDir(t, fake), "sign-in")
+		if code != 0 {
+			t.Fatalf("%q: %s", name, errOut)
+		}
+		if got := strings.TrimSpace(fake.Requests()[0].Body); got != body {
+			t.Errorf("%q: it sent %s, want %s", name, got, body)
+		}
+		if says := strings.Contains(out, "Your account will list this Mac as "+name+".\nWaiting…\n"); says != (name != "") {
+			t.Errorf("%q: it printed %q", name, out)
+		}
+		if name == "" && strings.Contains(out, "list this Mac") {
+			t.Errorf("without a name it printed %q", out)
+		}
+	}
+}
+
+// The binary's own sign-in reads the name from the Mac (the harness's scutil).
+func TestCloudCommandReadsTheMacsName(t *testing.T) {
+	t.Parallel()
+	fake := testharness.StartCloud(t, testharness.CloudAccount{Login: "alice", ID: 1})
+	fake.SignInAfter(0)
+	bin := testharness.Binary(t)
+	cmd := exec.Command(bin, "cloud", "sign-in", "-dir", cloudDir(t, fake))
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Dir(bin)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Your account will list this Mac as "+testharness.MacName+".") {
+		t.Errorf("%v %s", err, out)
+	}
+	if body := fake.Requests()[0].Body; !strings.Contains(body, testharness.MacName) {
+		t.Errorf("it sent %s", body)
 	}
 }

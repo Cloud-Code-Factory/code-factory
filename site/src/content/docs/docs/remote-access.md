@@ -245,10 +245,14 @@ Factory GitHub App is installed), **Your account**, the account page where you s
 spend cap, or cancel, and **Sign out**. Only this Mac's console has the section: a
 remote device can't sign this Mac in.
 
+Signing in sends this Mac's name, the one in **System Settings › General › About** (or its hostname, when that can't be
+read), and your account keeps it, so you can tell your Macs apart. The section says which name, above **Sign in** and
+while the code is shown. If you rename this Mac later, sign out and in again to update it.
+
 Or from the CLI:
 
 ```sh
-code-factory cloud sign-in    # prints an address and a code to enter there, and waits
+code-factory cloud sign-in    # prints an address, a code to enter there and the name it sent, and waits
 code-factory cloud status     # the account, and whether it includes the relay
 code-factory cloud sign-out   # turns the Relay level off, and revokes and removes this Mac's token
 ```
