@@ -408,6 +408,15 @@ func TestRemoteSetupBehindATunnel(t *testing.T) {
 			t.Errorf("--listen-port %s behind a tunnel: %d %s", port, code, errOut)
 		}
 	}
+	// A tunnel saved with the level off gets 8443 too, whether setup turns the level on (no hostname before) or not.
+	for _, hostname := range []string{"", "cf.example.net"} {
+		saved := t.TempDir()
+		writeConfig(t, saved, fmt.Sprintf(`{"repos": [], "remote": {"internet": {"hostname": %q, "trustForwardedFor": true}}}`, hostname))
+		if code, out, errOut := runRemote(t, saved, "setup", "--hostname", "cf.example.net", "-dir", saved); code != 0 ||
+			loadRemote(t, saved).Internet.ListenPort != 8443 || !strings.Contains(out, "service: https://localhost:8443") {
+			t.Errorf("a saved tunnel, the level off, hostname %q: %d %s%s", hostname, code, out, errOut)
+		}
+	}
 	if code, _, _ := runRemote(t, dir, "setup", "--hostname", "new.example.net", "--tunnel", "maybe", "-dir", dir); code != 2 {
 		t.Errorf("--tunnel maybe: %d", code)
 	}

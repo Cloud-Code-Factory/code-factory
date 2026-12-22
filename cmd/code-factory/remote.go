@@ -354,13 +354,13 @@ func remoteSetup(sw server.RemoteSwitch, dir string, flags setupFlags, stdout, s
 				"for a certificate Code Factory makes itself, or --tunnel off")
 		}
 		// macOS refuses a port below 1024 on the loopback addresses a tunnel's listener is on: as in the console, one
-		// asked for is refused, and one left out becomes tunnelPort. A saved one these flags don't touch stays.
+		// asked for is refused, and one left out becomes tunnelPort. With the level on, a saved one these flags don't touch stays.
 		if listen := cmp.Or(s.ListenPort, s.Port, config.DefaultInternetPort); s.TrustForwardedFor && listen < 1024 {
 			switch {
 			case flags.listenPort >= 0:
 				return cur, false, fmt.Errorf("macOS doesn't let Code Factory use port %d behind a tunnel: give --listen-port "+
 					"1024 or above, such as %d", listen, tunnelPort)
-			case flags.tunnel == "on" || flags.port != 0:
+			case flags.tunnel == "on" || flags.port != 0 || !cur.Internet.Enabled:
 				s.ListenPort = tunnelPort
 			}
 		}
