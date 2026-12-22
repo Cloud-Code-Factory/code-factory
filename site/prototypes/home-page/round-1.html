@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PROTOTYPE: Code Factory home page</title>
+<!-- PROTOTYPE, throwaway. Three designs for codefactory.cloud/, switchable via ?variant=A|B|C.
+     The copy is the same in all three. Only layout, type, colour and the demo's form differ. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&family=Schibsted+Grotesk:wght@400;500;700&family=Bricolage+Grotesque:opsz,wght@12..96,400..750&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*,*:before{box-sizing:border-box}body{margin:0;-webkit-font-smoothing:antialiased}[hidden]{display:none!important}
+h1,h2,h3,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}a{color:inherit;text-underline-offset:.2em}
+button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+code,.mono{font-family:"Red Hat Mono",ui-monospace,monospace}
+.install{display:flex;align-items:center;max-width:100%}.install code{overflow-x:auto;white-space:nowrap;min-width:0;flex:1}
+.on{transition:opacity .35s,transform .35s}
+/* switcher */
+#sw{position:fixed;z-index:9;bottom:14px;left:50%;transform:translateX(-50%);background:#000;color:#fff;border-radius:99px;display:flex;align-items:center;font:500 14px system-ui;box-shadow:0 4px 20px #0006;white-space:nowrap}
+#sw button{background:none;border:0;padding:12px 18px;font-size:16px}
+
+/* ---------- A: the line ---------- */
+.A{--paint:#dfe7e1;--enamel:#1d4b3e;--ink:#12241e;--yellow:#f6c61b;--belt:#25332e;background:var(--paint);color:var(--ink);font:400 18px/1.5 Archivo,sans-serif;min-height:100vh}
+.A header,.A .in,.A footer{max-width:1180px;margin:0 auto;padding-inline:28px}
+.A header{display:flex;gap:28px;padding-block:22px;align-items:baseline}.A header b{font-stretch:115%;font-weight:750;margin-right:auto}
+.A .top{padding-top:44px;display:grid;grid-template-columns:1.35fr 1fr;gap:24px 64px;align-items:end}
+.A h1{font-size:clamp(40px,6.3vw,84px);line-height:.96;font-stretch:78%;font-weight:750;letter-spacing:-.012em;text-wrap:balance}
+.A .install{background:var(--enamel);color:#fff;border-radius:6px;margin:20px 0 12px}.A .install code{padding:14px 16px;font-size:14px}
+.A .install button{background:var(--yellow);color:var(--ink);border:0;align-self:stretch;padding:0 18px;font-weight:650;border-radius:0 6px 6px 0}
+.A .cost{font-size:15px}
+.A .line{margin-top:56px;background:var(--enamel);color:#fff;position:relative;overflow:hidden}
+.A .stations{max-width:1180px;margin:0 auto;padding:26px 28px 0;display:grid;grid-template-columns:repeat(4,1fr)}
+.A .st{font-stretch:88%;font-weight:650;font-size:19px;opacity:.55;transition:opacity .3s}.A .st small{display:block;font-weight:400;font-size:15px;min-height:46px;font-stretch:100%;line-height:1.4;padding-right:20px}
+.A [data-step="0"] .st:nth-child(1),.A [data-step="1"] .st:nth-child(2),.A [data-step="2"] .st:nth-child(2),.A [data-step="3"] .st:nth-child(3),.A [data-step="4"] .st:nth-child(3),.A [data-step="5"] .st:nth-child(4){opacity:1}
+.A .track{max-width:1180px;margin:0 auto;height:190px;position:relative}
+.A .belt{height:26px;background:repeating-linear-gradient(90deg,var(--belt) 0 34px,#3b4b45 34px 37px);animation:belt 1.2s linear infinite paused}
+.A .demo.moving .belt{animation-play-state:running}@keyframes belt{to{background-position:37px 0}}
+.A .box{position:absolute;bottom:0;width:22%;min-width:210px;left:calc(28px + var(--p)*(100% - 56px)/4);background:#fff;color:var(--ink);border-radius:5px 5px 0 0;padding:14px 16px;transition:left 1s cubic-bezier(.6,0,.3,1);min-height:136px;font-size:16px;line-height:1.35}
+.A .box .tag{display:inline-block;font-weight:650;font-size:14px;background:#d9e5de;padding:2px 9px;border-radius:3px;margin-top:10px}
+.A [data-step="2"] .tag,.A [data-step="3"] .tag{background:var(--yellow)}.A [data-step="5"] .tag{background:var(--enamel);color:#fff}
+.A .box .d{font-size:13px;margin-top:8px;color:#4a5f57}
+.A .pause{position:absolute;right:20px;top:20px;background:none;border:1px solid #ffffff80;border-radius:4px;padding:3px 12px;font-size:14px}
+.A .how{padding-block:88px 72px}.A .how h2{font-size:clamp(30px,3.6vw,46px);font-stretch:80%;font-weight:750;line-height:1.05;margin-bottom:36px;max-width:18ch}
+.A .how ol{display:grid;grid-template-columns:repeat(4,1fr);gap:32px}.A .how h3{font-size:20px;font-weight:700;margin-bottom:6px;font-stretch:90%}.A .how p{font-size:16px}
+.A .more{margin-top:44px}
+.A footer{border-top:2px solid var(--enamel);padding-block:22px 90px;font-size:14px;display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:800px){.A .top{grid-template-columns:minmax(0,1fr);padding-top:14px}.A .line{margin-top:36px}.A .stations{padding-inline:20px}.A .st small{display:none}.A .st{font-size:15px}.A .stations{padding-top:58px;padding-bottom:0}.A .track{height:168px}.A .box{left:calc(20px + var(--p)*(100% - 250px)/3)}.A .how ol{grid-template-columns:1fr}.A header,.A .in,.A footer{padding-inline:20px}}
+
+/* ---------- B: the console ---------- */
+.B{--blue:#2340c4;--deep:#172c8f;--pale:#e6eaff;--amber:#ffb629;background:var(--blue);color:#fff;font:400 18px/1.5 "Schibsted Grotesk",sans-serif;min-height:100vh}
+.B header,.B .in,.B footer{max-width:1280px;margin:0 auto;padding-inline:36px}
+.B header{display:flex;gap:28px;padding-block:24px}.B header b{margin-right:auto}
+.B .top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:56px;align-items:center;padding-block:36px 84px}
+.B h1{font-size:clamp(36px,4.3vw,60px);line-height:1.04;font-weight:700;letter-spacing:-.03em;margin-bottom:20px;text-wrap:balance}
+.B .install{border:1.5px solid #fff;border-radius:12px;margin:26px 0 14px}.B .install code{padding:13px 0 13px 13px;font-size:12px}.B .install button{background:#fff;color:var(--blue);border:0;border-radius:9px;margin:5px;padding:8px 14px;font-weight:700}
+.B .cost{font-size:15px;color:var(--pale)}
+.B .con{background:#fff;color:#141b3c;border-radius:16px;overflow:hidden;box-shadow:0 30px 60px -20px #0a1550;font-size:15px}
+.B .bar{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-bottom:1px solid #d9def5}.B .bar button{border:1px solid #b9c2ec;background:none;border-radius:7px;padding:3px 12px;font-size:14px}
+.B .need{padding:0 18px;height:0;background:#fff1cf;overflow:hidden;transition:height .35s;display:flex;align-items:center;gap:12px}.B .need b{color:#7a4d00}
+.B [data-step="2"] .need,.B [data-step="3"] .need{height:52px}
+.B .need span.btn{margin-left:auto;background:var(--amber);border-radius:7px;padding:4px 14px;font-weight:700}
+.B .cols{display:grid;grid-template-columns:42% 58%;height:330px}.B .q{padding:16px 18px;border-right:1px solid #d9def5}
+.B .q h4{margin:0 0 4px;font-size:15px}.B .q p{font-size:14px;color:#56608c;margin-bottom:12px}
+.B .q li{padding:9px 0;border-top:1px solid #e6e9f7;font-size:14px;display:flex;gap:8px;justify-content:space-between}.B .q li:first-child{transition:opacity .3s}
+.B .demo:not([data-step="0"]) .q li:first-child{opacity:.35}
+.B .term{background:var(--deep);color:#fff;font:400 13.5px/1.75 "Red Hat Mono",monospace;padding:14px 18px;overflow:hidden}
+.B .term .hd{display:flex;justify-content:space-between;margin-bottom:10px;font-family:"Schibsted Grotesk"}.B .pill{background:#fff;color:var(--deep);border-radius:99px;padding:0 11px;font-size:13px;font-weight:700}
+.B [data-step="2"] .pill,.B [data-step="3"] .pill{background:var(--amber)}.B [data-step="5"] .pill{background:#7ff0b5}
+.B .how{background:#fff;color:#141b3c}.B .how .in{padding-block:84px;display:grid;grid-template-columns:5fr 7fr;gap:56px}
+.B .how h2{font-size:clamp(30px,3.4vw,46px);letter-spacing:-.025em;line-height:1.08;text-wrap:balance}.B .how li{display:grid;grid-template-columns:9.5em 1fr;gap:20px;padding:20px 0;border-bottom:1px solid #d9def5}.B .how li:first-child{padding-top:6px}.B .how h3{font-size:18px}.B .more{margin-top:24px}
+.B footer{padding-block:26px 90px;font-size:14px;display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:860px){.B header,.B .in,.B footer{padding-inline:20px}.B .top{grid-template-columns:minmax(0,1fr);gap:36px;padding-block:14px 56px}.B .cols{grid-template-columns:1fr;height:auto}.B .q{border:0}.B .q li:nth-child(n+3){display:none}.B .term{height:230px}.B .how .in{grid-template-columns:1fr;gap:28px;padding-block:56px}.B .how li{grid-template-columns:1fr;gap:4px}}
+
+/* ---------- C: one thread ---------- */
+.C{--ink:#271b3a;--plum:#6b2fb3;--green:#16784a;--wash:#efe9f7;background:#fff;color:var(--ink);font:400 19px/1.55 "Bricolage Grotesque",sans-serif;min-height:100vh}
+.C header,.C .in,.C footer{max-width:760px;margin:0 auto;padding-inline:24px}
+.C header{display:flex;gap:26px;padding-block:24px;font-size:17px}.C header b{margin-right:auto}
+.C .top{padding-top:40px}.C h1{font-size:clamp(40px,6.6vw,68px);line-height:1;font-weight:700;letter-spacing:-.035em;margin-bottom:20px;text-wrap:balance}
+.C .install{background:var(--wash);border-radius:14px;margin:26px 0 12px}.C .install code{padding:16px 18px;font-size:15px}.C .install button{background:var(--plum);color:#fff;border:0;border-radius:10px;margin:6px;padding:9px 16px;font-weight:600}
+.C .cost{font-size:16px;color:#5d4f73}
+.C .thread{margin-top:56px;position:relative;padding-left:44px}.C .thread:before{content:"";position:absolute;left:14px;top:20px;bottom:0;width:3px;background:var(--wash)}
+.C .fill{position:absolute;left:14px;top:20px;width:3px;background:var(--plum);height:calc(var(--n)*20%);transition:height .8s;max-height:calc(100% - 20px)}
+.C .card{border:2px solid var(--ink);border-radius:18px;padding:20px 24px;margin-left:0;position:relative}
+.C .card h4{margin:0;font-size:25px;letter-spacing:-.02em;line-height:1.2}.C .badge{display:inline-block;color:#fff;background:var(--green);border-radius:99px;padding:3px 15px;font-size:16px;font-weight:600;margin-top:12px;transition:background .5s}
+.C [data-step="5"] .badge{background:var(--plum)}
+.C .ev{position:relative;padding:13px 0;opacity:.0;transform:translateY(-6px);transition:opacity .4s,transform .4s;font-size:18px}.C .ev.on{opacity:1;transform:none}
+.C .ev:before{content:"";position:absolute;left:-37px;top:18px;width:17px;height:17px;border-radius:50%;background:#fff;border:4px solid var(--plum)}
+.C .ev .b{background:var(--ink);color:#fff;border-radius:8px;padding:3px 13px;font-size:15px;margin-left:8px}
+.C .pause{background:none;border:0;text-decoration:underline;padding:8px 0;font-size:15px;color:#5d4f73}
+.C .how{margin-top:72px;background:var(--wash);padding-block:72px}.C .how h2{font-size:clamp(30px,4.4vw,44px);letter-spacing:-.03em;line-height:1.05;margin-bottom:28px;text-wrap:balance}.C .how li{margin-bottom:24px}.C .how h3{font-size:21px;letter-spacing:-.01em}
+.C footer{padding-block:28px 90px;font-size:15px;display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:600px){.C .top{padding-top:10px}.C .thread{margin-top:36px;padding-left:36px}.C .ev:before{left:-29px}.C .card{padding:16px 18px}.C .card h4{font-size:21px}}
+@media(prefers-reduced-motion:reduce){*,*:before{transition:none!important;animation:none!important}}
+</style></head><body>
+<main id="root"></main>
+<nav id="sw" aria-label="Prototype variants"><button aria-label="Previous design">←</button><span></span><button aria-label="Next design">→</button></nav>
+<script>
+const cmd='brew install --cask cloud-code-factory/tap/code-factory', gh='https://github.com/Cloud-Code-Factory/code-factory', docs='https://codefactory.cloud/docs/install/';
+const header=`<header><b>Code Factory</b><a href="${docs}">Docs</a><a href="${gh}">GitHub</a></header>`;
+const h1='<h1>Your GitHub issues, turned into pull requests.</h1>';
+const sub='<p>Code Factory is a Mac app. It runs the ready issues in your repos in Claude Code sessions, each on its own branch, and opens the pull requests.</p>';
+const install=`<div class="install"><code>${cmd}</code><button data-copy>Copy</button></div><p class="cost">Free, with no Code Factory account. Jobs run on your own Claude account. <a href="${docs}">Read the install guide</a></p>`;
+const steps=[['Queue','Label an issue ready on GitHub and it joins the repo’s queue. Start it yourself, or let Auto do it.'],['Session','Each job gets a Claude Code session, a worktree and a branch. Watch it work, and answer when it needs you.'],['Pull request','The session opens a pull request, reviews it and fixes what the review finds.'],['Merge gate','Nothing merges until checks are green and review findings are handled. Ask waits for your click. Auto doesn’t.']];
+const how=`<section class="how"><div class="in"><h2>You decide what’s ready. It does the rest in the open.</h2><div><ol>${steps.map(s=>`<li><h3>${s[0]}</h3><p>${s[1]}</p></li>`).join('')}</ol><p class="more"><a href="${docs}">Read the docs</a> for accounts, remote access and workers.</p></div></div></section>`;
+const footer=`<footer><span>Made by <a href="https://bksoftwaredevelopment.com">BK Software Development</a></span><span><a href="${gh}">Source</a> available under <a href="https://fsl.software/">FSL-1.1-ALv2</a></span></footer>`;
+const status=['ready','working','needs you','awaiting merge','merging','merged'];
+const V={
+A:{name:'The line',html:`${header}<section class="in top">${h1}<div>${sub}${install}</div></section>
+<section class="line demo" aria-label="Demo: one issue becoming a merged pull request"><button class="pause" data-pause>Pause</button><div class="stations">${[['Queue','Ready issues wait here'],['Session','Claude Code works on a branch'],['Pull request','Checks and review'],['Merged','The issue is closed']].map(s=>`<div class="st">${s[0]}<small>${s[1]}</small></div>`).join('')}</div>
+<div class="track"><div class="box"><b data-t></b><br><span class="tag" data-s></span><div class="d" data-d></div></div></div><div class="belt"></div></section>${how}${footer}`,
+ step(r,n){r.querySelector('.box').style.setProperty('--p',[0,1,1,2,2,3][n]);r.querySelector('[data-t]').textContent=n<3?'#224 Search results lose their filters on Back':'PR #231 Keep search filters on Back';r.querySelector('[data-s]').textContent=status[n];r.querySelector('[data-d]').textContent=['acme/storefront','Update(src/search/filters.ts)','Run npm test -- search?','Merge: Ask','Checks green, findings handled','Closes #224'][n]}},
+B:{name:'The console',html:`${header}<section class="in top"><div>${h1}${sub}${install}</div>
+<div class="con demo" aria-label="Demo: the console running one job"><div class="bar"><b>acme/storefront</b><button data-pause>Pause</button></div><div class="need"><b>Needs you</b><span data-n></span><span class="btn" data-b></span></div>
+<div class="cols"><div class="q"><h4>Queue</h4><p>Auto on. Merge: Ask</p><ul><li><span>#224 Search results lose their filters on Back</span></li><li><span>#205 Saved carts</span></li><li><span>#221 Gift cards at checkout</span></li></ul></div><div class="term"><div class="hd"><b data-j></b><span class="pill" data-s></span></div><div data-l></div></div></div></div></section>${how}${footer}`,
+ step(r,n){const L=['Reading issue #224','Update(src/search/filters.ts)','  9 additions','Bash(npm test -- search)','  18 passed','Opened pull request #231','Checks green','Review findings handled','Merged. Closed #224'];r.querySelector('[data-j]').textContent=n?'storefront-issues-224':'No jobs running';const p=r.querySelector('[data-s]');p.hidden=!n;p.textContent=status[n];r.querySelector('[data-l]').innerHTML=L.slice(0,[0,3,4,6,8,9][n]).map(x=>x.replace(/^ +/,'&nbsp;&nbsp;')).join('<br>');r.querySelector('[data-n]').textContent=n<3?'Run npm test -- search?':'PR #231 is awaiting merge';r.querySelector('[data-b]').textContent=n<3?'Show window':'Merge'}},
+C:{name:'One thread',html:`${header}<section class="in top">${h1}${sub}${install}
+<div class="thread demo" aria-label="Demo: one issue becoming a merged pull request"><div class="fill"></div><div class="card"><h4 data-t></h4><span class="badge" data-s></span></div>
+${['Code Factory started a job on <b>code-factory/storefront-issues-224</b>','Claude asks: run npm test -- search? <span class="b">Yes</span>','The session opened pull request <b>#231</b>','You clicked <span class="b" style="margin:0">Merge</span>','Checks are green and findings handled. <b>Merged.</b>'].map(e=>`<p class="ev">${e}</p>`).join('')}<button class="pause" data-pause>Pause</button></div></section>${how}${footer}`,
+ step(r,n){r.querySelector('.thread').style.setProperty('--n',n);r.querySelector('[data-t]').textContent=n<3?'Search results lose their filters on Back #224':'Keep search filters on Back #231';r.querySelector('[data-s]').textContent=n<3?'Open issue':n<5?'Open pull request':'Merged';r.querySelectorAll('.ev').forEach((e,i)=>e.classList.toggle('on',i<n))}}};
+const q=new URLSearchParams(location.search),root=document.getElementById('root'),keys=Object.keys(V);let cur,n=0,paused=false,timer;
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+function draw(){const d=root.querySelector('.demo');d.dataset.step=n;d.classList.add('moving');setTimeout(()=>d.classList.remove('moving'),1000);V[cur].step(root,n)}
+function tick(){clearTimeout(timer);if(!paused)timer=setTimeout(()=>{n=(n+1)%6;draw();tick()},n==5?3600:2300)}
+function show(v){cur=V[v]?v:'A';root.className=cur;root.innerHTML=V[cur].html;document.querySelector('#sw span').textContent=`${cur} (${V[cur].name})`;q.set('variant',cur);try{history.replaceState(0,'','?'+q)}catch{}n=q.has('step')?+q.get('step'):still?5:0;paused=still||q.has('step');draw();label();tick();scrollTo(0,0)}
+function label(){root.querySelector('[data-pause]').textContent=paused?'Play':'Pause'}
+root.onclick=e=>{if(e.target.matches('[data-pause]')){paused=!paused;label();tick()}if(e.target.matches('[data-copy]')){navigator.clipboard?.writeText(cmd);e.target.textContent='Copied'}};
+const go=d=>show(keys[(keys.indexOf(cur)+d+3)%3]);const [p,x]=document.querySelectorAll('#sw button');p.onclick=()=>go(-1);x.onclick=()=>go(1);
+addEventListener('keydown',e=>{if(e.key=='ArrowLeft')go(-1);if(e.key=='ArrowRight')go(1)});
+show(q.get('variant')||'A');
+</script></body></html>
