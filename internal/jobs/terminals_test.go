@@ -15,6 +15,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -75,6 +76,27 @@ func TestTerminalName(t *testing.T) {
 		got := terminalName(c.repo, c.kind, "abcd1234", c.issue)
 		if got != c.want || len(got) > 40 {
 			t.Errorf("terminalName(%q, %q, #%d) = %q, want %q", c.repo, c.kind, c.issue, got, c.want)
+		}
+	}
+}
+
+// An unmarked window with a terminal's id and name is its own only while the name can't be another's: a triage
+// terminal named for its issue owns a window by its mark alone, one named for its id (from before) by its name too.
+func TestAnUnmarkedWindowIsNotATriageTerminalsByName(t *testing.T) {
+	for _, c := range []struct {
+		name, mark string
+		issue      int
+		want       bool
+	}{
+		{"widgets-triage-9", "", 9, false},
+		{"widgets-triage-9", "abcd1234", 9, true},
+		{"widgets-triage-9", "ef567890", 9, false},
+		{"widgets-claude-abcd", "", 9, true},
+		{"widgets-claude-abcd", "", 0, true},
+	} {
+		term := state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Name: c.name, Issue: c.issue, Window: "@1"}
+		if got := ownsWindow(term, tmux.Window{ID: "@1", Name: c.name, Terminal: c.mark}); got != c.want {
+			t.Errorf("ownsWindow(%s, issue %d, mark %q) = %v, want %v", c.name, c.issue, c.mark, got, c.want)
 		}
 	}
 }

@@ -285,7 +285,10 @@ func (m *Manager) openingNow() map[string]int {
 func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window string, rule machine.Rule) error {
 	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base}
 	if window != "" {
-		e.Window = machine.Window{ID: window, Name: t.Name, Terminal: t.ID}
+		e.Window = machine.Window{ID: window, Terminal: t.ID}
+		if !sharedName(t) {
+			e.Window.Name = t.Name
+		}
 	}
 	// Its grant on a cloud worker is revoked whatever happens to its window; its folder goes with the window.
 	m.revokeGrant(ctx, t.Worker, t.ID)
@@ -469,16 +472,23 @@ func (m *Manager) DropClosedTerminals(alias string) {
 // alone isn't enough: once the tmux server that held it exits (a blank terminal's exit can close the session's last
 // window), a later server can give the id to another window, a job's, which has no such option. The option, unlike
 // the name, survives a rename by hand. A window opened before code-factory set the option has none: it is t's while
-// its name is still t's, as before (renamed, it can't be told from another window, and the record drops). w must be
-// on t's machine's tmux server.
+// its name is still t's, as before (renamed, it can't be told from another window, and the record drops), unless that
+// name can be another's (sharedName). w must be on t's machine's tmux server.
 func ownsWindow(t state.Terminal, w tmux.Window) bool {
 	if w.ID != t.Window {
 		return false
 	}
 	if w.Terminal == "" {
-		return w.Name == t.Name
+		return !sharedName(t) && w.Name == t.Name
 	}
 	return w.Terminal == t.ID
+}
+
+// sharedName is whether t's name can be another terminal's too: a triage terminal named for its issue, not its id. An
+// unmarked window of that name is never taken for t's: windows of such terminals are always marked, and one just made
+// for a later terminal has no mark yet (tmux.NewWindow).
+func sharedName(t state.Terminal) bool {
+	return t.Issue > 0 && t.Name == terminalName(t.Repo, t.Kind, t.ID, t.Issue)
 }
 
 // Terminal is the blank terminal id when it is still running (as Terminals lists it).
