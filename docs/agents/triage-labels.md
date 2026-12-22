@@ -10,6 +10,12 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 
+One more label is our own, with no role in the skills:
+
+- **`waiting`**: specified, but something else has to happen first, such as a launch. A comment on the issue says what. It replaces
+  `ready-for-agent` or `ready-for-human`, so no job starts on it; once that has happened, the maintainer puts the ready label back.
+  When the wait is for another issue in this repo, keep the ready label and block the issue with that one instead.
+
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.

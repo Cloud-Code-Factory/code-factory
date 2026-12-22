@@ -27,7 +27,8 @@ The Makefile installs each project's npm dependencies when a target needs them.
 
 1. A new issue is filed through a template, which labels it `needs-triage`. Nothing runs on an issue with that label.
 2. A maintainer triages it: asks for more with `needs-info`, closes it with `wontfix`, or writes it up and labels it
-   `ready-for-agent` (an agent can build it) or `ready-for-human` (a person should).
+   `ready-for-agent` (an agent can build it) or `ready-for-human` (a person should). One that is written up but
+   has to wait for something else first gets `waiting`.
 3. Only maintainers set those labels. code-factory itself dispatches `ready-for-agent` issues to Claude Code
    sessions, so an issue's text alone never starts any work.
 
