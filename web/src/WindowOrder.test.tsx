@@ -148,6 +148,16 @@ describe("tiling's order", () => {
     await waitFor(ascending);
   });
 
+  it("is how Cascade stacks them too, so one in front covers no other's title", async () => {
+    keep({ ...jumbled, j3: { ...jumbled.j3, z: 9 } });
+    installFakeApi({ repos: [], jobs });
+    open();
+    await windowOf("zebra");
+    fireEvent.click(screen.getByRole("button", { name: "Cascade the windows" }));
+    const z = async (name: string) => Number((await windowOf(name)).style.zIndex);
+    await waitFor(async () => expect([await z("apple"), await z("Mango"), await z("zebra")]).toEqual([1, 2, 3]));
+  });
+
   it("is the taskbar's when Auto tile tiles a new window in", async () => {
     keep({ j1: jumbled.j1, j2: jumbled.j2 }, { autoTile: true });
     const api = installFakeApi({ repos: [], jobs: jobs.slice(0, 2) });

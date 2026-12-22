@@ -45,6 +45,16 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
   return { ...l, wins };
 }
 
+// Cascaded, the windows on show also stack in keys' order, each over the one before it: one left in front (raised, or
+// opened since) would cover the titles of those after it.
+function cascaded(l: Layout, keys: string[], desk: Size): Layout {
+  const next = arranged(l, keys, desk, cascade);
+  const wins = { ...next.wins };
+  let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
+  for (const k of keys) if (wins[k] && !wins[k].min) wins[k] = { ...wins[k], z: ++z };
+  return { ...next, wins };
+}
+
 export interface DeskItem {
   key: string;
   label: string;
@@ -180,7 +190,8 @@ export function Desktop({
   const front = [...stacking].reverse().find((i) => !layout.wins[i.key]!.min)?.key;
 
   // Tile and Cascade arrange the windows on show.
-  const arrange = (how: typeof tile) => setLayout((l) => arranged(l, orderedKeys, desk, how));
+  const tileAll = () => setLayout((l) => arranged(l, orderedKeys, desk, tile));
+  const cascadeAll = () => setLayout((l) => cascaded(l, orderedKeys, desk));
   const setAutoTile = (on: boolean) =>
     setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
 
@@ -285,10 +296,10 @@ export function Desktop({
     <section aria-label="Desktop" className="desktop" data-narrow={narrow || undefined} hidden={listed && !list}>
       {!narrow && onShow.length > 0 && (
         <div className="desk-tools" role="toolbar" aria-label="Arrange">
-          <button type="button" onClick={() => arrange(tile)} aria-label="Tile the windows" title="Tile: side by side">
+          <button type="button" onClick={tileAll} aria-label="Tile the windows" title="Tile: side by side">
             Tile
           </button>
-          <button type="button" onClick={() => arrange(cascade)} aria-label="Cascade the windows" title="Cascade: stacked, each title showing">
+          <button type="button" onClick={cascadeAll} aria-label="Cascade the windows" title="Cascade: stacked, each title showing">
             Cascade
           </button>
           <label className="auto-tile" title="Auto tile: tile again as windows open, close, minimize and come back">
