@@ -54,9 +54,11 @@ const (
 	CodeNoRelay     = "no_relay"
 	CodeLapsed      = "subscription_lapsed"
 	CodeHostnameOff = "hostname_off"
-	CodeRateLimited = "rate_limited"
-	CodeDenied      = "sign_in_denied"
-	CodeExpired     = "sign_in_expired"
+	// CodeHostnameInUse is the relay's own, for a tunnel: another Mac signed in to the account holds the relay hostname.
+	CodeHostnameInUse = "hostname_in_use"
+	CodeRateLimited   = "rate_limited"
+	CodeDenied        = "sign_in_denied"
+	CodeExpired       = "sign_in_expired"
 	// Cloud workers'.
 	CodeWorkersNotIncluded = "workers_not_included"
 	CodeWorkerLimit        = "worker_limit_reached"
@@ -91,7 +93,7 @@ type Account struct {
 	Login string `json:"login"`
 	ID    int64  `json:"id"`
 	// Relay is whether the account includes the relay; RelayHostname is its relay hostname when it does, assigned
-	// from the GitHub login at sign-up and kept after a rename on GitHub.
+	// from the GitHub login when the account first gets the relay (not at sign-up) and kept after a rename on GitHub.
 	Relay         bool   `json:"relay"`
 	RelayHostname string `json:"relayHostname,omitempty"`
 	// Workers is whether the account includes cloud workers, and WorkerLimit how many it may have at once.

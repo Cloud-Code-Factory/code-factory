@@ -39,15 +39,32 @@ type fakeRelay struct {
 	device net.Listener
 
 	// Guarded by the Cloud's mu.
-	tunnelTokens map[string]string         // tunnel token → the relay hostname it was issued for
-	sessions     map[string]*yamux.Session // relay hostname → its tunnel
-	signFor      []string                  // the names certificates are signed for in place of the CSR's; nil: its own
+	tunnelTokens map[string]tunnelGrant // by tunnel token
+	sessions     map[string]heldTunnel  // relay hostname → the tunnel that holds it
+	refusals     []TunnelRefusal
+	signFor      []string // the names certificates are signed for in place of the CSR's; nil: its own
 	routeAny     bool
 	refuse       string // the code the relay refuses tunnels with; "": none
 	lapsed       bool
 	hostnameOff  bool
 	deviceFrom   netip.AddrPort   // the device address the PROXY headers name; zero: the device's own
 	now          func() time.Time // the clock relay certificates' expiry is reckoned from; nil: time.Now
+}
+
+// tunnelGrant is what a tunnel token was issued for: a relay hostname, and the Mac (by its Code Factory Cloud token)
+// that asked.
+type tunnelGrant struct{ hostname, mac string }
+
+// heldTunnel is an open tunnel and the Mac (by its Code Factory Cloud token) that opened it.
+type heldTunnel struct {
+	*yamux.Session
+	mac string
+}
+
+// TunnelRefusal is one tunnel the relay refused: with which code, and when.
+type TunnelRefusal struct {
+	Code string
+	At   time.Time
 }
 
 func startRelay(t *testing.T, c *Cloud) {
@@ -65,7 +82,7 @@ func startRelay(t *testing.T, c *Cloud) {
 	}
 	ca, _ := x509.ParseCertificate(der)
 	r := &fakeRelay{ca: ca, caKey: caKey, caPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
-		pool: x509.NewCertPool(), tunnelTokens: map[string]string{}, sessions: map[string]*yamux.Session{}}
+		pool: x509.NewCertPool(), tunnelTokens: map[string]tunnelGrant{}, sessions: map[string]heldTunnel{}}
 	r.pool.AddCert(ca)
 
 	// The relay's own certificate, for the tunnel: the Mac verifies it normally, against the test CA.
@@ -142,12 +159,11 @@ func (c *Cloud) DialDevice(name string, cfg *tls.Config) (*tls.Conn, error) {
 }
 
 // SignInMac signs the Mac whose folder is dir in to the fake, as a finished sign-in would: a live token in its token
-// file.
+// file. The relay's refusals name it by the order Macs signed in: "Mac 1", "Mac 2".
 func (c *Cloud) SignInMac(t *testing.T, dir string) string {
 	t.Helper()
-	tok := "cfc_" + randomHex(20)
 	c.mu.Lock()
-	c.tokens[tok] = true
+	tok := c.newToken()
 	c.mu.Unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -198,7 +214,7 @@ func (c *Cloud) Tunnels() int {
 func (c *Cloud) DropTunnel() {
 	c.mu.Lock()
 	sessions := c.relay.sessions
-	c.relay.sessions = map[string]*yamux.Session{}
+	c.relay.sessions = map[string]heldTunnel{}
 	c.mu.Unlock()
 	for _, s := range sessions {
 		_ = s.Close()
@@ -210,7 +226,7 @@ func (c *Cloud) DropTunnel() {
 func (c *Cloud) ExpireTunnelTokens() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.relay.tunnelTokens = map[string]string{}
+	c.relay.tunnelTokens = map[string]tunnelGrant{}
 }
 
 // SetClock makes relay certificates expire 90 days after now's time rather than the real one, so a test that moves the
@@ -227,6 +243,13 @@ func (c *Cloud) RefuseTunnel(code string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.relay.refuse = code
+}
+
+// TunnelRefusals are the tunnels the relay refused, in order.
+func (c *Cloud) TunnelRefusals() []TunnelRefusal {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]TunnelRefusal(nil), c.relay.refusals...)
 }
 
 // LapseSubscription lapses the account's subscription: the relay endpoints answer subscription_lapsed, and the open
@@ -313,12 +336,12 @@ func (c *Cloud) relayCertificate(w http.ResponseWriter, r *http.Request, _ strin
 	cloudJSON(w, http.StatusOK, map[string]any{"certificate": string(chain), "expires": until.UTC().Format(time.RFC3339)})
 }
 
-func (c *Cloud) tunnelCredentials(w http.ResponseWriter, _ *http.Request, _ string) {
+func (c *Cloud) tunnelCredentials(w http.ResponseWriter, _ *http.Request, mac string) {
 	c.mu.Lock()
 	status, code, msg := c.relayRefusal()
 	tok := "tun_" + randomHex(20)
 	if code == "" {
-		c.relay.tunnelTokens[tok] = c.account.RelayHostname
+		c.relay.tunnelTokens[tok] = tunnelGrant{c.account.RelayHostname, mac}
 	}
 	c.mu.Unlock()
 	if code != "" {
@@ -339,6 +362,9 @@ func (c *Cloud) acceptTunnels() {
 }
 
 // serveTunnel takes a Mac's tunnel: its token line, the answer, then a yamux session the relay opens streams on.
+// The first Mac to open a tunnel keeps the relay hostname while that tunnel is open: another Mac's is refused with
+// hostname_in_use, and only the same Mac's replaces it. Were the newest to win, two Macs would keep taking the hostname
+// from each other, as one whose tunnel drops dials again.
 func (c *Cloud) serveTunnel(conn net.Conn) {
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 	line, err := readLine(conn)
@@ -348,41 +374,45 @@ func (c *Cloud) serveTunnel(conn net.Conn) {
 	}
 	tok, _ := strings.CutPrefix(line, "TOKEN ")
 	c.mu.Lock()
-	hostname, ok := c.relay.tunnelTokens[tok]
+	grant, ok := c.relay.tunnelTokens[tok]
+	old, held := c.relay.sessions[grant.hostname]
 	_, code, msg := c.relayRefusal()
 	switch {
 	case c.relay.refuse != "":
 		code, msg = c.relay.refuse, "The relay refused the tunnel."
 	case code == "" && !ok:
 		code, msg = cloud.CodeSignedOut, "The tunnel token isn't one the relay issued."
+	case code == "" && held && !old.IsClosed() && old.mac != grant.mac:
+		code, msg = cloud.CodeHostnameInUse, "Your relay hostname is in use by "+c.macs[old.mac]+": turn the Relay level off there to use it on this Mac."
 	}
-	c.mu.Unlock()
 	if code != "" {
+		c.relay.refusals = append(c.relay.refusals, TunnelRefusal{Code: code, At: time.Now()})
+		c.mu.Unlock()
 		_, _ = io.WriteString(conn, "ERR "+code+" "+msg+"\n")
 		conn.Close()
 		return
 	}
 	// The tunnel routes devices before the Mac hears OK, as a relay's must: a device the test sends the moment the
 	// Relay level is up (Dial returned) finds it, rather than racing this goroutine to the session map. The yamux
-	// client writes nothing until it opens a stream, so nothing reaches the Mac ahead of the OK.
+	// client writes nothing until it opens a stream, so nothing reaches the Mac ahead of the OK. c.mu is held from the
+	// check to here, so of two Macs dialing at once only one gets the hostname.
 	cfg := yamux.DefaultConfig()
 	cfg.LogOutput = io.Discard
 	sess, err := yamux.Client(conn, cfg)
 	if err != nil {
+		c.mu.Unlock()
 		conn.Close()
 		return
 	}
-	c.mu.Lock()
-	old := c.relay.sessions[hostname]
-	c.relay.sessions[hostname] = sess
+	c.relay.sessions[grant.hostname] = heldTunnel{sess, grant.mac}
 	c.mu.Unlock()
-	if old != nil {
+	if held {
 		_ = old.Close()
 	}
 	if _, err := io.WriteString(conn, "OK\n"); err != nil {
 		c.mu.Lock()
-		if c.relay.sessions[hostname] == sess {
-			delete(c.relay.sessions, hostname)
+		if c.relay.sessions[grant.hostname].Session == sess {
+			delete(c.relay.sessions, grant.hostname)
 		}
 		c.mu.Unlock()
 		_ = sess.Close()
@@ -426,10 +456,10 @@ func (c *Cloud) routeDevice(conn net.Conn) {
 	name, hello := peekSNI(conn)
 	_ = conn.SetReadDeadline(time.Time{})
 	c.mu.Lock()
-	sess := c.relay.sessions[name]
+	sess := c.relay.sessions[name].Session
 	if sess == nil && c.relay.routeAny {
 		for _, s := range c.relay.sessions {
-			sess = s
+			sess = s.Session
 		}
 	}
 	from := c.relay.deviceFrom

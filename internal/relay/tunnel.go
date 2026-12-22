@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -204,3 +205,14 @@ type deviceConn struct {
 }
 
 func (c *deviceConn) DeviceAddr() netip.Addr { return c.addr }
+
+// Read is the stream's, a deadline passed told as a TCP connection tells it (os.ErrDeadlineExceeded). yamux's own error
+// isn't temporary, which crypto/tls takes for the connection's end; net/http sets a deadline between two requests and
+// before a WebSocket, so a device's connection would close after its first request.
+func (c *deviceConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if errors.Is(err, yamux.ErrTimeout) {
+		err = os.ErrDeadlineExceeded
+	}
+	return n, err
+}
