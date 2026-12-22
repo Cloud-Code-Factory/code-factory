@@ -60,7 +60,7 @@ describe("Home", () => {
       for (const href of links) expect(pages, card.textContent!).toContain(href);
       return links;
     });
-    for (const url of ["/concepts/queue/", "/concepts/jobs/", "/concepts/merging/", "/concepts/accounts-and-usage/", "/remote-access/", "/workers/"]) {
+    for (const url of ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/", "/docs/remote-access/", "/docs/workers/"]) {
       expect(linked).toContain(url);
     }
   });
@@ -81,7 +81,7 @@ describe("Icons", () => {
   const dist = (href: string) => join(import.meta.dirname, "../dist", href);
   const PNG = "89504e470d0a1a0a";
 
-  it.each(["index.html", "install/index.html", "404.html"])("links the three icons on %s, each in the build output", (path) => {
+  it.each(["index.html", "docs/install/index.html", "404.html"])("links the three icons on %s, each in the build output", (path) => {
     const links = [...page(path).head.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
     const hrefs = links.map((link) => link.getAttribute("href")!);
     expect([...hrefs].sort()).toEqual(["/apple-touch-icon.png", "/favicon.ico", "/favicon.svg"]);
@@ -122,43 +122,43 @@ describe("Icons", () => {
 });
 
 describe("Install", () => {
-  it("exists at /install/", () => {
-    expect(page("install/index.html").querySelector("h1")?.textContent).toContain("Install");
+  it("exists at /docs/install/", () => {
+    expect(page("docs/install/index.html").querySelector("h1")?.textContent).toContain("Install");
   });
 
   it("shows the exact install command, with a button that copies it", () => {
-    const install = page("install/index.html");
+    const install = page("docs/install/index.html");
     expect(install.body.textContent).toContain(INSTALL);
     const copy = [...install.querySelectorAll("button[data-code]")].map((b) => b.getAttribute("data-code"));
     expect(copy).toContain(INSTALL);
   });
 
   it("is linked from Home", () => {
-    expect(page("index.html").querySelector('main a[href="/install/"]')).not.toBeNull();
+    expect(page("index.html").querySelector('main a[href="/docs/install/"]')).not.toBeNull();
   });
 
   it("is in the sidebar", () => {
-    expect(page("install/index.html").querySelector('nav a[href="/install/"]')).not.toBeNull();
+    expect(page("docs/install/index.html").querySelector('nav a[href="/docs/install/"]')).not.toBeNull();
   });
 });
 
 describe("Updating and uninstalling", () => {
-  it("exists at /updating/", () => {
-    expect(page("updating/index.html").querySelector("h1")?.textContent).toContain("Updating and uninstalling");
+  it("exists at /docs/updating/", () => {
+    expect(page("docs/updating/index.html").querySelector("h1")?.textContent).toContain("Updating and uninstalling");
   });
 
   it("is in the sidebar", () => {
-    expect(page("install/index.html").querySelector('nav a[href="/updating/"]')).not.toBeNull();
+    expect(page("docs/install/index.html").querySelector('nav a[href="/docs/updating/"]')).not.toBeNull();
   });
 
   it("gives the upgrade command and where the state lives", () => {
-    const text = page("updating/index.html").body.textContent;
+    const text = page("docs/updating/index.html").body.textContent;
     expect(text).toContain("brew upgrade --cask code-factory");
     expect(text).toContain("~/.config/code-factory");
   });
 
   it("covers the update banner and the console's Update button", () => {
-    const text = page("updating/index.html").body.textContent;
+    const text = page("docs/updating/index.html").body.textContent;
     expect(text).toContain("Update from the console");
     expect(text).toContain("Try again");
   });
@@ -171,28 +171,28 @@ function sidebarLinks(path: string): string[] {
 
 describe("Remote access", () => {
   it("exists, under its own title", () => {
-    expect(page("remote-access/index.html").querySelector("h1")?.textContent).toContain("Remote access");
+    expect(page("docs/remote-access/index.html").querySelector("h1")?.textContent).toContain("Remote access");
   });
 
   it("covers both levels, the remote link and token, and the live terminal", () => {
-    const text = page("remote-access/index.html").body.textContent!;
+    const text = page("docs/remote-access/index.html").body.textContent!;
     for (const term of ["LAN level", "Internet level", "remote link", "remote token", "allowTerminal", "TLS"]) {
       expect(text).toContain(term);
     }
   });
 
   it("is in the sidebar", () => {
-    expect(sidebarLinks("remote-access/index.html")).toContain("/remote-access/");
+    expect(sidebarLinks("docs/remote-access/index.html")).toContain("/docs/remote-access/");
   });
 });
 
 describe("Workers", () => {
   it("exists, under its own title", () => {
-    expect(page("workers/index.html").querySelector("h1")?.textContent).toContain("Workers");
+    expect(page("docs/workers/index.html").querySelector("h1")?.textContent).toContain("Workers");
   });
 
   it("covers what a worker needs, how to add one, readiness and the Keychain", () => {
-    const text = page("workers/index.html").body.textContent!;
+    const text = page("docs/workers/index.html").body.textContent!;
     for (const term of ["~/.ssh/config", "BatchMode", "tmux", "gh auth status", "claude auth status", "code-factory workers add",
       "Ready", "Not ready", "Unreachable", "Asleep", "Keychain locked", "auto_idle", "--idle-timeout", "sessions at once"]) {
       expect(text).toContain(term);
@@ -200,24 +200,24 @@ describe("Workers", () => {
   });
 
   it("is in the sidebar", () => {
-    expect(sidebarLinks("workers/index.html")).toContain("/workers/");
+    expect(sidebarLinks("docs/workers/index.html")).toContain("/docs/workers/");
   });
 });
 
 describe("FAQ / troubleshooting", () => {
   it("exists, under its own title", () => {
-    expect(page("faq/index.html").querySelector("h1")?.textContent).toContain("FAQ");
+    expect(page("docs/faq/index.html").querySelector("h1")?.textContent).toContain("FAQ");
   });
 
   it("answers the common problems", () => {
-    const headings = [...page("faq/index.html").querySelectorAll("h2, h3")].map((h) => h.textContent!).join("\n");
+    const headings = [...page("docs/faq/index.html").querySelectorAll("h2, h3")].map((h) => h.textContent!).join("\n");
     for (const problem of ["tmux", "gh", "signed in", "trust", "stuck merge", "waiting on you", "usage cap"]) {
       expect(headings).toContain(problem);
     }
   });
 
   it("is in the sidebar", () => {
-    expect(sidebarLinks("faq/index.html")).toContain("/faq/");
+    expect(sidebarLinks("docs/faq/index.html")).toContain("/docs/faq/");
   });
 });
 
@@ -231,26 +231,26 @@ function conceptLinks(path: string): string[] {
 
 describe("The queue", () => {
   it("exists, under its own title", () => {
-    expect(page("concepts/queue/index.html").querySelector("h1")?.textContent).toContain("The queue");
+    expect(page("docs/concepts/queue/index.html").querySelector("h1")?.textContent).toContain("The queue");
   });
 
   it("is in the sidebar's Concepts group", () => {
-    expect(conceptLinks("install/index.html")).toContain("/concepts/queue/");
+    expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/queue/");
   });
 });
 
 describe("Jobs and sessions", () => {
   it("exists, under its own title", () => {
-    expect(page("concepts/jobs/index.html").querySelector("h1")?.textContent).toContain("Jobs and sessions");
+    expect(page("docs/concepts/jobs/index.html").querySelector("h1")?.textContent).toContain("Jobs and sessions");
   });
 
   it("is in the sidebar's Concepts group", () => {
-    expect(conceptLinks("install/index.html")).toContain("/concepts/jobs/");
+    expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/jobs/");
   });
 });
 
 // The concept pages each show a screenshot of the console, made by make site-shots and in the built site.
-describe.each(["concepts/queue", "concepts/jobs", "concepts/merging", "concepts/accounts-and-usage"])("%s's screenshot", (path) => {
+describe.each(["docs/concepts/queue", "docs/concepts/jobs", "docs/concepts/merging", "docs/concepts/accounts-and-usage"])("%s's screenshot", (path) => {
   it("is in the built site", () => {
     const shot = page(`${path}/index.html`).querySelector("main img");
     expect(shot).not.toBeNull();
@@ -262,15 +262,15 @@ describe.each(["concepts/queue", "concepts/jobs", "concepts/merging", "concepts/
 
 describe("Merging", () => {
   it("exists, under its own title", () => {
-    expect(page("concepts/merging/index.html").querySelector("h1")?.textContent).toContain("Merging");
+    expect(page("docs/concepts/merging/index.html").querySelector("h1")?.textContent).toContain("Merging");
   });
 
   it("is in the sidebar's Concepts group", () => {
-    expect(conceptLinks("install/index.html")).toContain("/concepts/merging/");
+    expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/merging/");
   });
 
   it("uses the console's terms for merging", () => {
-    const text = page("concepts/merging/index.html").body.textContent!;
+    const text = page("docs/concepts/merging/index.html").body.textContent!;
     for (const term of ["merge gate", "Claude review", "stuck merge", "Ask", "Auto", "awaiting merge", "merge stuck", "Needs you", "three rounds", "repo gate check", ".code-factory/merge-gate"]) {
       expect(text).toContain(term);
     }
@@ -279,15 +279,15 @@ describe("Merging", () => {
 
 describe("Accounts and usage", () => {
   it("exists, under its own title", () => {
-    expect(page("concepts/accounts-and-usage/index.html").querySelector("h1")?.textContent).toContain("Accounts and usage");
+    expect(page("docs/concepts/accounts-and-usage/index.html").querySelector("h1")?.textContent).toContain("Accounts and usage");
   });
 
   it("is in the sidebar's Concepts group", () => {
-    expect(conceptLinks("install/index.html")).toContain("/concepts/accounts-and-usage/");
+    expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/accounts-and-usage/");
   });
 
   it("uses the console's terms for accounts and usage", () => {
-    const text = page("concepts/accounts-and-usage/index.html").body.textContent!;
+    const text = page("docs/concepts/accounts-and-usage/index.html").body.textContent!;
     for (const term of ["default account", "CLAUDE_CONFIG_DIR", "usage cap", "5-hour", "weekly", "70%", "Auto rate", "work left", "finish estimate", "issues/h"]) {
       expect(text).toContain(term);
     }
@@ -297,15 +297,15 @@ describe("Accounts and usage", () => {
 // The site's page order, as the sidebar lists it and the prev/next links walk it: Home first, FAQ last.
 const ORDER = [
   "/",
-  "/install/",
-  "/updating/",
-  "/concepts/queue/",
-  "/concepts/jobs/",
-  "/concepts/merging/",
-  "/concepts/accounts-and-usage/",
-  "/remote-access/",
-  "/workers/",
-  "/faq/",
+  "/docs/install/",
+  "/docs/updating/",
+  "/docs/concepts/queue/",
+  "/docs/concepts/jobs/",
+  "/docs/concepts/merging/",
+  "/docs/concepts/accounts-and-usage/",
+  "/docs/remote-access/",
+  "/docs/workers/",
+  "/docs/faq/",
 ];
 
 // The built pages' paths, as their URLs: every index.html under dist/ (404.html isn't one).
@@ -326,7 +326,7 @@ describe("Page order", () => {
   });
 
   it("labels the home page Home in the sidebar", () => {
-    const home = page("install/index.html").querySelector('#starlight__sidebar a[href="/"]');
+    const home = page("docs/install/index.html").querySelector('#starlight__sidebar a[href="/"]');
     expect(home?.textContent?.trim()).toBe("Home");
   });
 
