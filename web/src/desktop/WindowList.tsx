@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Closed, DeskItem } from "./Desktop";
-import { byName } from "./order";
+import { byName, nameOf } from "./order";
 
 // A job waiting on you with no window on the desktop (its terminal ended while the job runs on, or it isn't running):
 // the Needs you panel lists it on a wide screen, and the Windows list among the needs-you rows on a phone. canShow says
@@ -133,7 +133,7 @@ export function WindowList({
   const rows = (attention: boolean) =>
     byName(
       [
-        ...items.filter((i) => !!i.attention === attention).map((i) => ({ key: i.key, name: i.name ?? i.label, row: rowOf(i) })),
+        ...items.filter((i) => !!i.attention === attention).map((i) => ({ key: i.key, name: nameOf(i), row: rowOf(i) })),
         ...waiting
           .filter((w) => (w.attention !== false) === attention)
           .map((w) => ({ key: w.key, name: w.name, row: waitingRow(w) })),

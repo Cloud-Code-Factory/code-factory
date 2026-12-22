@@ -19,7 +19,7 @@ export function copyButton(root: HTMLElement): void {
     } catch {
       // The browser won't let the page write to the clipboard: select the command, for the visitor to copy.
       document.getSelection()?.selectAllChildren(root.querySelector("code")!);
-      say("Press ⌘C", "The install command is selected. Press Command C to copy it.");
+      say("Selected", "The install command is selected, for you to copy.");
     }
     clearTimeout(timer);
     timer = setTimeout(() => say("Copy", ""), COPIED_MS);

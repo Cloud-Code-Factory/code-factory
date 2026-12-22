@@ -74,6 +74,8 @@ export function LiveTerminal({
   endedRef.current = onEnded;
   const focusedRef = useRef(onFocused);
   focusedRef.current = onFocused;
+  const noticeRef = useRef(copyNotice); // a ref, so a change of it never rebuilds the terminal
+  noticeRef.current = copyNotice;
   const [closed, setClosed] = useState<{ how: "ended" | "setup" | "lost" | "unreachable"; why?: string } | null>(null);
   // What the last copy came to, while its notice shows. n tells one copy from the next with the same words, so a screen
   // reader hears both.
@@ -142,7 +144,7 @@ export function LiveTerminal({
     let gone = false; // a write can end after the terminal has closed
     let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     const onWrite = (copied: string | null) => {
-      if (!copyNotice || gone) return;
+      if (!noticeRef.current || gone) return;
       setNotice((last) => ({ n: (last?.n ?? 0) + 1, text: copyNoticeText(copied) }));
       clearTimeout(noticeTimer);
       noticeTimer = setTimeout(() => setNotice(null), NOTICE_MS);
@@ -283,7 +285,7 @@ export function LiveTerminal({
       socket.close();
       term.dispose();
     };
-  }, [jobId, tmuxWindow, tmuxWorker, blankTerminal, copyNotice]);
+  }, [jobId, tmuxWindow, tmuxWorker, blankTerminal]);
 
   useEffect(() => {
     if (focusTick === 0 || !termRef.current) return;

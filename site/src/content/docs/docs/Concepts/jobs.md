@@ -41,6 +41,11 @@ button to bring it back. The **Terminals** button counts the running jobs and op
 dot while a job needs you, so you can leave the panel on **Repos**, or hidden, without missing anything. The browser
 remembers which view was showing. Accounts are in **Settings › Accounts** (the gear at the top right).
 
+## The desktop's windows
+
+The taskbar lists the desktop's windows in alphabetical order, ignoring case, and **Tile**, **Cascade** and
+**Auto tile** arrange them in the same order.
+
 ## On a phone
 
 On a screen 900 pixels wide or narrower (a phone, or a tablet held upright), the console has no desktop. A tab bar

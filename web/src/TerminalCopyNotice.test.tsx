@@ -67,6 +67,13 @@ describe("a shell's copy notice", () => {
     expect(notice()).toHaveTextContent("Copied 4 characters to clipboard");
   });
 
+  it("is turned on or off without rebuilding the terminal", () => {
+    const page = render(<JobTerminal jobId="blank:t1" blankTerminal="t1" name="shell" />);
+    page.rerender(shell);
+    expect(terms).toHaveLength(1);
+    expect(sockets).toHaveLength(1);
+  });
+
   it("says so only once the browser has written it", async () => {
     let written = () => {};
     clipboard(() => new Promise((resolve) => (written = resolve)));

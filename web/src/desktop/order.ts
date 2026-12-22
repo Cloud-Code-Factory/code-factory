@@ -3,9 +3,12 @@
 // the order is the same at every read of the state, whatever order the server lists them in.
 const names = new Intl.Collator(undefined, { numeric: true, sensitivity: "accent" });
 
-/** Sorted by the name shown, as nameOf gives it, into a new array. */
-export function byName<T extends { key: string }>(list: readonly T[], nameOf: (it: T) => string): T[] {
-  return [...list].sort((a, b) => names.compare(nameOf(a), nameOf(b)) || compareKeys(a, b));
+/** The name an item goes by: its own, without the worker its label can add, so every list agrees. */
+export const nameOf = (it: { name?: string; label: string }) => it.name ?? it.label;
+
+/** Sorted by the name shown, as name gives it, into a new array. */
+export function byName<T extends { key: string }>(list: readonly T[], name: (it: T) => string): T[] {
+  return [...list].sort((a, b) => names.compare(name(a), name(b)) || compareKeys(a, b));
 }
 
 /** Sorted by key alone, into a new array: an order that no name changes. */

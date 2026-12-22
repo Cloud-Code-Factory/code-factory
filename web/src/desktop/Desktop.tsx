@@ -3,7 +3,7 @@ import { cascade, inView, maximized, place, reachable, type Rect, type Size, sna
 import { type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
-import { byKey, byName } from "./order";
+import { byKey, byName, nameOf } from "./order";
 import { WindowFrame } from "./WindowFrame";
 import { WindowList, type Waiting } from "./WindowList";
 
@@ -138,7 +138,7 @@ export function Desktop({
   }, [narrow]);
 
   // The windows in the taskbar's order, and which they are, whatever their order.
-  const ordered = byName(items, (i) => i.label);
+  const ordered = byName(items, nameOf);
   const orderedKeys = ordered.map((i) => i.key);
   const keys = byKey(items).map((i) => i.key).join("\n");
   useLayoutEffect(() => {
@@ -249,9 +249,10 @@ export function Desktop({
       onRaise(key, true);
     }
   };
-  const buttons: TaskItem[] = [
+  const buttons: (TaskItem & { name: string })[] = [
     ...items.map((i) => ({
       key: i.key,
+      name: nameOf(i),
       label: i.label,
       min: !!layout.wins[i.key]?.min,
       // In full window the full window is the current one.
@@ -260,9 +261,9 @@ export function Desktop({
       attention: i.attention,
       flash: i.flash,
     })),
-    ...closed.map((c) => ({ key: c.key, label: c.label, min: false, front: false, open: false })),
+    ...closed.map((c) => ({ key: c.key, name: c.label, label: c.label, min: false, front: false, open: false })),
   ];
-  const tasks = byName(buttons, (t) => t.label);
+  const tasks = byName(buttons, nameOf);
 
   const empty = items.length === 0 && <p className="desk-empty">No job is running.</p>;
 

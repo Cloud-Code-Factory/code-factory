@@ -45,7 +45,12 @@ describe("Home", () => {
   it("explains the four steps, then links the docs", () => {
     expect([...home.querySelectorAll("main ol h3")].map(text)).toEqual(["Queue", "Session", "Pull request", "Merge gate"]);
     const more = [...home.querySelectorAll("main p")].find((p) => /accounts, remote access and workers/.test(text(p)));
-    expect(more?.querySelector('a[href^="/docs/"]')).toBeTruthy();
+    expect([...more!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
+      "/docs/install/",
+      "/docs/concepts/accounts-and-usage/",
+      "/docs/remote-access/",
+      "/docs/workers/",
+    ]);
   });
 
   it("never says open source, and mentions no cloud, relay or latest version", () => {

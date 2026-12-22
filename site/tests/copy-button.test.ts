@@ -47,7 +47,7 @@ describe("the Copy button", () => {
     writeText.mockRejectedValue(new Error("denied"));
     const b = install();
     await b.click();
-    expect(b.label()).toBe("Press ⌘C");
+    expect(b.label()).toBe("Selected");
     expect(b.status()).toContain("selected");
     expect(document.getSelection()!.toString()).toBe(COMMAND);
   });

@@ -7,7 +7,7 @@ import Credits from "../components/Credits.astro";
 import Line from "../components/home/Line.astro";
 import Thread from "../components/home/Thread.astro";
 import { head } from "../head.mjs";
-import { cost, installCommand, installGuide, macOnly, pitch, steps, stepsHeading, summary, title } from "../home";
+import { cost, installCommand, installGuide, macOnly, moreDocs, pitch, steps, stepsHeading, summary, title } from "../home";
 import { sourcePublic, sourceRepo } from "../licence.mjs";
 import "../styles/home.css";
 
@@ -64,7 +64,7 @@ const canonical = new URL("/", Astro.site).href;
             <ol>
               {steps.map((step) => <li><h3>{step.name}</h3><p>{step.text}</p></li>)}
             </ol>
-            <p class="more"><a href={installGuide}>Read the docs</a> for accounts, remote access and workers.</p>
+            <p class="more"><a href={installGuide}>Read the docs</a> for <a href={moreDocs[0].path}>{moreDocs[0].name}</a>, <a href={moreDocs[1].path}>{moreDocs[1].name}</a> and <a href={moreDocs[2].path}>{moreDocs[2].name}</a>.</p>
           </div>
           <Thread />
         </div>

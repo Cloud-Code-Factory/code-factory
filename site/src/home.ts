@@ -32,6 +32,13 @@ export const steps = [
   },
 ];
 
+// The docs pages the page points to after the steps, and its Markdown copy lists after Install.
+export const moreDocs = [
+  { name: "accounts", title: "Accounts and usage", path: "/docs/concepts/accounts-and-usage/" },
+  { name: "remote access", title: "Remote access", path: "/docs/remote-access/" },
+  { name: "workers", title: "Workers", path: "/docs/workers/" },
+];
+
 // The job both demos show, all of it made up. It goes through six steps, 0 to 5, one for each status.
 export const demo = {
   repo: "acme/storefront",
@@ -67,8 +74,6 @@ ${steps.map((step, i) => `${i + 1}. **${step.name}:** ${step.text}`).join("\n")}
 ## Docs
 
 - [Install](${url(installGuide)})
-- [Accounts and usage](${url("/docs/concepts/accounts-and-usage/")})
-- [Remote access](${url("/docs/remote-access/")})
-- [Workers](${url("/docs/workers/")})
+${moreDocs.map((d) => `- [${d.title}](${url(d.path)})`).join("\n")}
 ${sourcePublic ? `\n[Source on GitHub](${sourceRepo})\n` : ""}`;
 }

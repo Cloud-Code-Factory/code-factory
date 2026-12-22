@@ -69,6 +69,20 @@ describe("the taskbar's order", () => {
     );
   });
 
+  it("is by the name alone, not the worker a button adds, as on a phone", async () => {
+    const resize = screenWidth(1200);
+    installFakeApi({
+      repos: [],
+      jobs: [],
+      terminals: [terminal({ id: "t1", name: "b", worker: "mini" }), terminal({ id: "t2", name: "b 2" }), terminal({ id: "t3", name: "a" })],
+    });
+    open();
+    await waitFor(() => expect(tasks()).toEqual(["a", "b on mini", "b 2"]));
+    resize(390);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Windows/ }));
+    await waitFor(() => expect(rowNames()).toEqual(["a", "b", "b 2"]));
+  });
+
   it("compares numbers as numbers, and orders equal names the same whatever order the server lists them in", async () => {
     const same = [named("j8", "same", { status: "needs-you" }), named("j9", "Same")];
     const jobs = [named("j1", "widgets-spec-10"), named("j2", "widgets-spec-2")];
