@@ -391,8 +391,13 @@ func remoteSetup(sw server.RemoteSwitch, dir string, flags setupFlags, stdout, s
 	in := ch.Remote.Internet
 	entry := server.TunnelIngress(dir, in)
 	if entry != "" {
+		// The CA the entry names is made as the level starts, so the tunnel can't read its file before.
+		when := ""
+		if !in.Enabled {
+			when = "once the Internet level is on, "
+		}
 		entry = "\nFor cloudflared, put this under ingress in its config, before the last rule (service: http_status:404), then " +
-			"start the tunnel, or restart it:\n\n" + entry
+			when + "start the tunnel, or restart it:\n\n" + entry
 	}
 	if !in.Enabled {
 		fmt.Fprintln(stdout, "The Internet level is off, so nothing listens at this hostname yet: turn on LAN + Internet "+

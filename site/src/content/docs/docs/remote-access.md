@@ -18,12 +18,12 @@ turn one bad tab into an open door.
 
 | | LAN level | Internet level | Relay level |
 | --- | --- | --- | --- |
-| Who can reach it | Devices on your own network only (private and link-local addresses) | Any address, through a port you forward on your router | Any address, through Code Factory's relay, with no port opened |
+| Who can reach it | Devices on your own network only (private and link-local addresses) | Any address, through a port you forward on your router or a tunnel on this Mac | Any address, through Code Factory's relay, with no port opened |
 | Addressed by | This Mac's LAN address or its `.local` name | Only the hostname you set | Only your relay hostname |
 | Connection | Plain HTTP | Always TLS (HTTPS) | Always TLS (HTTPS), ended on this Mac |
 | Default port | 7391 | 443 | 443, on the relay |
 | Signs in with | The remote token, in the remote link | A passkey, added from this Mac | A passkey, added from this Mac |
-| Needs | Nothing | A public hostname, a forwarded port, a certificate | A [Code Factory Cloud](#the-relay-level) account that includes the relay |
+| Needs | Nothing | A public hostname, and a forwarded port or a tunnel | A [Code Factory Cloud](#the-relay-level) account that includes the relay |
 
 **Use the LAN level** when the other device is on the same Wi-Fi or network as this Mac. It needs no router setup
 and no certificate.
@@ -36,9 +36,10 @@ remote link page say so beside it, and confirming a change that leaves the LAN l
 terminal allowed says it again.
 :::
 
-**Use the Internet level** when you want the console from anywhere. It needs a public hostname that points at your
-router (a dynamic DNS name works), a port forwarded from the router to this Mac, and a certificate. Each device signs
-in there with a [passkey](#passkeys-at-the-internet-level), never the remote token.
+**Use the Internet level** when you want the console from anywhere. It needs a public hostname and a
+way in to this Mac: a port forwarded from your router, which the hostname points at (a dynamic DNS name works), or a
+tunnel running on this Mac, such as `cloudflared`. The certificate is automatic behind a tunnel or with port 443
+forwarded; otherwise you give your own certificate files. Each device signs in there with a [passkey](#passkeys-at-the-internet-level), never the remote token.
 
 **Use the Relay level** when you want the console from anywhere but can't or won't forward a port: behind
 carrier-grade NAT, on a network you don't control, or with no port open on your router at all. It needs a Code

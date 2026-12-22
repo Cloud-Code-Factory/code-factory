@@ -184,6 +184,19 @@ describe("Remote access settings", () => {
     expect(api.remoteAccess.settings).toEqual({ ...saved, allowTerminal: false });
   });
 
+  it("refuses another port macOS refuses, on a tunnel saved with one", async () => {
+    const api = installFakeApi(noRepos);
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "Internet", hostname: "cf.example.net", trustForwardedFor: true }) };
+    const section = await openRemoteSettings();
+    type(section, "Port on the Mac", "80");
+    save(section);
+    expect(within(section).getByRole("alert")).toHaveTextContent("port 80 behind a tunnel");
+    expect(lastPost(api)).toBeUndefined();
+    type(section, "Port on the Mac", "8443");
+    save(section);
+    await waitFor(() => expect(lastPost(api)?.body).toMatchObject({ listenPort: 8443 }));
+  });
+
   it("copies the saved tunnel's config, and shows none with your own certificate files", async () => {
     const api = installFakeApi(noRepos);
     const saved = settingsOf({ level: "Internet", hostname: "cf.example.net", listenPort: 8443, trustForwardedFor: true });

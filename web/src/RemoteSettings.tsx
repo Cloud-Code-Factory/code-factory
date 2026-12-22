@@ -322,7 +322,8 @@ export function RemoteAccessSettings({
     e.preventDefault();
     setProblem("");
     setNote("");
-    if (badPort && !refusedNow) {
+    // The saved port, left as it is, doesn't stop another setting's change.
+    if (badPort && !(refusedNow && macPort(req) === macPort(cur))) {
       setAdvanced(true); // the alert says why
       return;
     }

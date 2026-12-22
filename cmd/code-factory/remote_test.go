@@ -435,7 +435,8 @@ func TestRemoteSetupTunnelAdvice(t *testing.T) {
 	}
 	writeConfig(t, dir, `{"repos": [], "remote": {"lan": {"enabled": true}, "internet": {"hostname": "cf.example.net"}}}`)
 	code, out, errOut = runRemote(t, dir, "setup", "--hostname", "cf.example.net", "--tunnel", "on", "-dir", dir)
-	if code != 0 || !strings.Contains(out, "Internet level is off") || !strings.Contains(out, "caPool") {
+	if code != 0 || !strings.Contains(out, "Internet level is off") || !strings.Contains(out, "caPool") ||
+		!strings.Contains(out, "then once the Internet level is on, start the tunnel") {
 		t.Errorf("the level off: %d %s%s", code, out, errOut)
 	}
 }

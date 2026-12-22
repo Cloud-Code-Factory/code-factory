@@ -1974,6 +1974,9 @@ input[role="switch"] {
   vertical-align: middle;
   cursor: pointer;
 }
+input[role="switch"]:disabled {
+  cursor: not-allowed;
+}
 input[role="switch"]::before {
   content: "";
   position: absolute;
