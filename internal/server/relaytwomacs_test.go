@@ -2,6 +2,8 @@ package server_test
 
 import (
 	"bufio"
+	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -17,7 +19,7 @@ import (
 // Two Macs signed in to one Code Factory Cloud account: the first to open a relay tunnel keeps the relay hostname, and
 // the second is refused until the first lets it go.
 
-// secondMac is another Mac signed in to rig's account. The fake names Macs in the order they signed in, so a refusal
+// secondMac is another Mac signed in to rig's account. It sends no name, so a refusal
 // that names rig's says "Mac 1".
 func (rig *relayRig) secondMac(t *testing.T) *relayRig {
 	t.Helper()
@@ -176,6 +178,50 @@ func TestRelayMacLosesTheHostnameWhileItsTunnelIsDown(t *testing.T) {
 		second.l.Wake()
 		return st.State == server.RelayConnected
 	})
+}
+
+// Two Macs signed in from their consoles: the second's status names the first by the name its sign-in sent, on the Mac
+// only.
+func TestRelaySecondMacNamesTheFirst(t *testing.T) {
+	testharness.Parallel(t)
+	first := startRelay(t, relayAccount, "")
+	second := startRelayAt(t, first.fake, "")
+	first.fake.SignInAfter(0)
+	for rig, name := range map[*relayRig]string{first: "Zoë's Mac mini", second: "Sam's MacBook"} {
+		rig.srv.MacName = func(context.Context) string { return name }
+		rig.signInFromConsole(t)
+	}
+	if err := first.sw.SetRelay(ctx(t), true); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.sw.SetRelay(ctx(t), true); !cloud.Is(err, cloud.CodeHostnameInUse) {
+		t.Fatalf("turning it on at the second Mac: %v", err)
+	}
+	if st := second.sw.RelayStatus(); !strings.Contains(st.Error, "in use by Zoë's Mac mini:") {
+		t.Errorf("the second Mac's status: %+v", st)
+	}
+}
+
+// signInFromConsole signs rig's Mac in from its console, and waits until it is.
+func (rig *relayRig) signInFromConsole(t *testing.T) {
+	t.Helper()
+	call := func(method, path string) (st server.CloudStatus) {
+		r := httptestRequest(method, path, "127.0.0.1:7390")
+		r.RemoteAddr = "127.0.0.1:50000"
+		r.Header.Set("Origin", "http://127.0.0.1:7390")
+		r.Header.Set("Authorization", "Bearer "+strings.Repeat("a", 64))
+		w := serve(rig.srv, r)
+		if err := json.Unmarshal(w.Body.Bytes(), &st); w.Code != http.StatusOK || err != nil {
+			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+		}
+		return st
+	}
+	call("POST", "/api/cloud/sign-in")
+	for deadline := time.Now().Add(15 * time.Second); !call("GET", "/api/cloud").SignedIn; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not signed in")
+		}
+	}
 }
 
 // The same Mac dialing again replaces its own old tunnel, which the relay may not have noticed is dead.

@@ -709,15 +709,12 @@ const levelRank: Record<string, [number, number, number]> = {
   "LAN and Relay": [1, 0, 1],
 };
 
-// proposeRemote is POST /api/remote-access: a narrowing change applied, any other kept as the pending change (the
-// first hostname also turning on LAN + Internet).
+// proposeRemote is POST /api/remote-access: a narrowing change applied, any other kept as the pending change.
 function proposeRemote(api: FakeApi, req: RemoteSettings): Response {
   if (api.remoteRefusal) return refused(api.remoteRefusal);
   const cur = api.remoteAccess.settings;
   const port = req.port || 443;
   const to = { ...req, port, listenPort: req.listenPort === port ? 0 : req.listenPort };
-  const firstSetup = cur.hostname === "" && to.hostname !== "";
-  if (firstSetup) to.level = "LAN and Internet";
   const [cl, ci, cr] = levelRank[cur.level]!;
   const [nl, ni, nr] = levelRank[to.level]!;
   const narrows = cur.hostname === to.hostname && cur.port === to.port && (cur.listenPort || cur.port) === (to.listenPort || to.port) && cur.certFile === to.certFile && cur.keyFile === to.keyFile &&
@@ -726,7 +723,7 @@ function proposeRemote(api: FakeApi, req: RemoteSettings): Response {
     api.remoteAccess = { ...api.remoteAccess, settings: to, ownCert: to.certFile !== "" };
     return json(200, { applied: true });
   }
-  const pending = { id: `c${api.calls.length}`, from: cur, to, firstSetup };
+  const pending = { id: `c${api.calls.length}`, from: cur, to };
   api.remoteAccess = { ...api.remoteAccess, pending };
   return json(200, { applied: false, pending });
 }

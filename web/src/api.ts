@@ -176,7 +176,7 @@ export async function saveRemoteAccess(
   });
 }
 
-// The Mac's Code Factory Cloud section: the account this Mac is signed in to, a sign-in with GitHub's device flow
+// The Mac's Cloud tab in Settings: the account this Mac is signed in to, a sign-in with GitHub's device flow
 // (its code and page, then polled here until it ends), and sign out. Never on a remote device.
 export async function getCloud(): Promise<CloudStatus> {
   return call("/api/cloud", {});

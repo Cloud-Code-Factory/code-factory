@@ -446,7 +446,7 @@ scenes.push({
 });
 
 // The console's Remote access settings (Remote access, "In the console's Settings"): a first Internet setup saved in
-// the console, waiting for confirmation in the menu bar or the CLI.
+// the console, at the operator's own hostname through the router, waiting for confirmation in the menu bar or the CLI.
 const proposedFrom = { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
 const proposedTo = { ...proposedFrom, level: "LAN and Internet", hostname: "factory.example.com" };
 scenes.push({
@@ -464,13 +464,49 @@ scenes.push({
       settings: proposedFrom,
       ownCert: false,
       canEdit: true,
-      pending: { id: "c1", from: proposedFrom, to: proposedTo, firstSetup: true, expires: later(4) },
+      pending: { id: "c1", from: proposedFrom, to: proposedTo, expires: later(4) },
       passkeys: 0,
       approvedPasskeys: 0,
       internet: false,
       relay: { state: "" },
     } satisfies RemoteAccess,
   },
+  then: async (page) => {
+    await page.getByRole("radio", { name: /^Your own hostname/ }).click();
+    await page.getByLabel("Hostname", { exact: true }).fill(proposedTo.hostname);
+    await page.getByRole("heading", { name: "Settings", exact: true }).click(); // no caret in the picture
+  },
+});
+
+// The same behind a tunnel (Remote access, "Without port forwarding"): on, with the entry for cloudflared's config.
+const tunnelSettings = { ...proposedTo, level: "Internet", hostname: "console.example.net", listenPort: 8443, trustForwardedFor: true };
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "remote-tunnel",
+  viewport: { width: 1400, height: 1000 },
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+    remote: remote({ level: "Internet", internet: true, cloudAvailable: false }),
+  }),
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/remote-access": {
+      settings: tunnelSettings,
+      ownCert: false,
+      canEdit: true,
+      pending: null,
+      passkeys: 1,
+      approvedPasskeys: 1,
+      internet: true,
+      relay: { state: "" },
+      tunnelIngress: [
+        "  - hostname: {hostname}", "    service: https://localhost:{port}", "    originRequest:", "      originServerName: {hostname}",
+        "      caPool: /Users/alex/.config/code-factory/tunnel-ca.pem", "",
+      ].join("\n"),
+    } satisfies RemoteAccess,
+  },
+  then: undefined,
 });
 
 // The relay link's QR code, as the server draws it (internal/server qrSVG): https://sam.relay.example.net at level M,
@@ -493,11 +529,11 @@ const relayQr = (() => {
 
 // The Relay level in the console's Remote access settings (Remote access, "The Relay level"): this Mac signed in to Code
 // Factory Cloud with an account that includes the relay, at LAN + Relay, the relay tunnel connected, with the relay
-// link and its QR code; Code Factory Cloud's section below.
+// link and its QR code, shown.
 const relaySettings = { level: "LAN and Relay", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
 scenes.push({
   name: "remote-relay",
-  viewport: { width: 1400, height: 1300 },
+  viewport: { width: 1400, height: 1000 },
   route: "/settings/remote",
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
@@ -523,6 +559,7 @@ scenes.push({
       accountPage: "https://cloud.example.net/account",
     } satisfies CloudStatus,
   },
+  then: (page) => page.getByRole("button", { name: "Show QR code" }).click(),
 });
 
 // The console's Workers settings (Workers, "Add a worker"): a ready Mac mini running a job, a Linux box missing tmux
@@ -598,13 +635,13 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Add cloud worker" }).scrollIntoViewIfNeeded(),
 });
 
-// Code Factory Cloud's section of the Remote access settings (Workers, "Usage and the spend cap"): an account that
+// The console's Cloud settings (Workers, "Usage and the spend cap"): an account that
 // includes cloud workers, their usage this month against the spend cap, and where the Code Factory GitHub App is
 // installed.
 scenes.push({
   name: "cloud-settings",
   viewport: { width: 1400, height: 1000 },
-  route: "/settings/remote",
+  route: "/settings/cloud",
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],

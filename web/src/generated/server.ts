@@ -490,7 +490,7 @@ export interface RemoteSettings {
   hostname: string; // the Internet hostname, alone
   port: number /* int */; // the Internet port, the public one; 0 is 443
   listenPort: number /* int */; // the port this machine listens on; 0 is Port
-  certFile: string; // both or neither: neither is Let's Encrypt
+  certFile: string; // both or neither: neither is Let's Encrypt, or behind a tunnel one Code Factory makes
   keyFile: string;
   allowTerminal: boolean;
   /**
@@ -507,10 +507,6 @@ export interface RemoteChange {
   id: string;
   from: RemoteSettings;
   to: RemoteSettings;
-  /**
-   * FirstSetup: the first Internet hostname, so the change also turns the level to LAN + Internet.
-   */
-  firstSetup: boolean;
   /**
    * PasskeyWarning says how many passkeys stop signing in ("" when none do): the hostname or the port changes.
    */
@@ -536,9 +532,16 @@ export interface RemoteAccess {
   internet: boolean;
   error?: string;
   /**
-   * Notice says an address a level that started left out (::1 without IPv6, Listener.Notice).
+   * Notice says an address a level that started left out (::1 without IPv6), or that the tunnel must be restarted for a
+   * new CA (Listener.Notice).
    */
   notice?: string;
+  /**
+   * TunnelIngress is the entry for cloudflared's ingress list, for the Internet level behind a tunnel with the
+   * certificate Code Factory makes, with {hostname} and {port} (the port on the Mac) for the console to fill in. It
+   * names a path, so only this machine's console gets it.
+   */
+  tunnelIngress?: string;
   /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
@@ -739,7 +742,7 @@ export interface PushSubscription {
   };
 }
 /**
- * CloudStatus is the Mac's Code Factory Cloud section in Settings (GET /api/cloud; cloud.go): whether this Mac is
+ * CloudStatus is the Mac's Cloud tab in Settings (GET /api/cloud; cloud.go): whether this Mac is
  * signed in, to which account, and a sign-in under way. Never sent to a remote device.
  */
 export interface CloudStatus {
@@ -753,6 +756,11 @@ export interface CloudStatus {
    * AccountPage is the account's page on Code Factory Cloud: subscribe, change the plan or cancel there.
    */
   accountPage: string;
+  /**
+   * MacName is, signed out, what the account will list this Mac as: the name the pending sign-in sent, else the one a
+   * sign-in would send. Left out when there is none, and once signed in.
+   */
+  macName?: string;
   /**
    * SignIn is the last sign-in started from the console, until it signs in.
    */

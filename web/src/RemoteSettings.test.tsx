@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { remote as remoteOf, state } from "./test/builders";
+import type { RemoteSettings } from "./api";
 
 const noRepos = state({ accounts: [] });
 
@@ -15,9 +16,24 @@ async function openRemoteSettings() {
   render(<App />);
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   const section = await within(dialog).findByRole("region", { name: "Remote access" });
-  await within(section).findByLabelText("Internet hostname");
+  await within(section).findByRole("switch", { name: /On this network/ });
   return section;
 }
+
+const network = (section: HTMLElement) => within(section).getByRole("switch", { name: /On this network/ });
+const anywhere = (section: HTMLElement) => within(section).getByRole("group", { name: "From anywhere" });
+const choice = (section: HTMLElement, name: "Off" | "Relay" | "Your own hostname") =>
+  within(anywhere(section)).getByRole("radio", { name: new RegExp(`^${name}`) });
+const pick = (section: HTMLElement, name: "Off" | "Relay" | "Your own hostname") => fireEvent.click(choice(section, name));
+const save = (section: HTMLElement) => fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+const type = (section: HTMLElement, label: string, value: string) => fireEvent.change(within(section).getByLabelText(label), { target: { value } });
+const through = (section: HTMLElement, value: "router" | "tunnel") => type(section, "Reaches the Mac through", value);
+const advanced = (section: HTMLElement) => within(section).getByText("Advanced").closest("details")!;
+
+const settingsOf = (more: Partial<RemoteSettings> = {}): RemoteSettings => ({
+  level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false, ...more,
+});
+const relayAccount = { login: "alice", id: 1234, relay: true, relayHostname: "alice.relay.test" };
 
 const lastPost = (api: FakeApi) => api.calls.filter((c) => c.method === "POST" && c.path === "/api/remote-access").at(-1);
 
@@ -31,18 +47,19 @@ describe("Remote access settings", () => {
   it("proposes a hostname, then waits for confirmation in the menu bar or the CLI", async () => {
     const api = installFakeApi(noRepos);
     const section = await openRemoteSettings();
-    fireEvent.change(within(section).getByLabelText("Internet hostname"), { target: { value: "cf.example.net" } });
-    fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+    pick(section, "Your own hostname");
+    type(section, "Hostname", "cf.example.net");
+    save(section);
     expect(await within(section).findByRole("status")).toHaveTextContent(/Waiting for confirmation in the menu bar or the CLI/);
-    expect(within(section).getByRole("status")).toHaveTextContent("This turns on LAN + Internet");
-    expect(lastPost(api)?.body).toEqual({ level: "", hostname: "cf.example.net", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false });
+    expect(within(section).getByRole("status")).toHaveTextContent("Level: Off → Internet"); // the LAN level stays off
+    expect(lastPost(api)?.body).toEqual({ level: "Internet", hostname: "cf.example.net", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false });
 
     // Confirmed in the menu bar: the settings change, and with no approved passkey the console offers Add a passkey.
     api.remoteAccess = {
       ...api.remoteAccess,
       pending: null,
       internet: true,
-      settings: { ...api.remoteAccess.settings, level: "LAN and Internet", hostname: "cf.example.net" },
+      settings: { ...api.remoteAccess.settings, level: "Internet", hostname: "cf.example.net" },
     };
     await act(() => new Promise((r) => setTimeout(r, 2100)));
     await waitFor(() => expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument());
@@ -71,47 +88,132 @@ describe("Remote access settings", () => {
     expect(lastPost(api)?.body).toMatchObject({ port: 443, listenPort: 8443 });
   });
 
-  it("proposes trusting X-Forwarded-For behind a tunnel, which waits for the Mac either way", async () => {
+  it("proposes a tunnel, which waits for the Mac either way", async () => {
     const api = installFakeApi(noRepos);
-    const settings = { level: "LAN and Internet", hostname: "cf.example.net", port: 443, listenPort: 8443, certFile: "/c.pem", keyFile: "/k.pem", allowTerminal: false, trustForwardedFor: false };
+    const settings = settingsOf({ level: "LAN and Internet", hostname: "cf.example.net", listenPort: 8443, certFile: "/c.pem", keyFile: "/k.pem" });
     api.remoteAccess = { ...api.remoteAccess, settings, ownCert: true, internet: true, approvedPasskeys: 1, passkeys: 1 };
     const section = await openRemoteSettings();
-    fireEvent.click(within(section).getByLabelText(/Behind a tunnel on the Mac/));
-    fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+    expect(within(section).getByLabelText("Reaches the Mac through")).toHaveValue("router");
+    expect(section).toHaveTextContent("Forward port 443 on your router to port 8443 on this Mac.");
+    through(section, "tunnel");
+    save(section);
     const waiting = await within(section).findByRole("status");
-    expect(waiting).toHaveTextContent(/Waiting for confirmation/);
     expect(waiting).toHaveTextContent("Client address from X-Forwarded-For: not trusted → trusted");
-    expect(lastPost(api)?.body).toMatchObject({ trustForwardedFor: true, listenPort: 8443 });
+    expect(lastPost(api)?.body).toMatchObject({ trustForwardedFor: true, listenPort: 8443, certFile: "/c.pem" });
 
     // Turning it off again isn't a narrowing change either: the Internet level listens on every interface again.
     api.remoteAccess = { ...api.remoteAccess, pending: null, settings: { ...settings, trustForwardedFor: true } };
     await act(() => new Promise((r) => setTimeout(r, 2100)));
-    await waitFor(() => expect(within(section).getByLabelText(/Behind a tunnel on the Mac/)).toBeChecked());
-    fireEvent.click(within(section).getByLabelText(/Behind a tunnel on the Mac/));
-    fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(section).getByText("Confirmed on the Mac: applied.")).toBeInTheDocument());
+    through(section, "router");
+    save(section);
     expect(await within(section).findByText("Client address from X-Forwarded-For: trusted → not trusted")).toBeInTheDocument();
     expect(api.remoteAccess.settings.trustForwardedFor).toBe(true);
   });
 
-  it("offers the tunnel setting only at the Internet level, and says before saving that it needs own certificate files", async () => {
-    const api = installFakeApi(noRepos);
-    api.remoteAccess.settings = { level: "LAN", hostname: "cf.example.net", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
-    const section = await openRemoteSettings();
-    const box = () => within(section).queryByLabelText(/Behind a tunnel on the Mac/);
-    expect(box()).not.toBeInTheDocument();
-    fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "" } });
-    expect(box()).not.toBeInTheDocument();
-    fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "LAN and Internet" } });
-    expect(box()).toBeInTheDocument();
+  const template = "  - hostname: {hostname}\n    service: https://localhost:{port}\n      originServerName: {hostname}\n      caPool: /cf/tunnel-ca.pem\n";
+  const filled = (hostname: string, port: number) =>
+    `  - hostname: ${hostname}\n    service: https://localhost:${port}\n      originServerName: ${hostname}\n      caPool: /cf/tunnel-ca.pem\n`;
+  const config = (section: HTMLElement) => within(section).queryByRole("group", { name: "Tunnel config" });
 
-    // With Let's Encrypt it can't work: said at once, and Save waits for own files.
-    fireEvent.click(box()!);
-    expect(within(section).getByRole("alert")).toHaveTextContent(/Let's Encrypt can't reach the Mac/);
-    expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled();
-    fireEvent.click(within(section).getByLabelText("My own certificate and key files"));
+  it("shows the tunnel's config as the hostname and port are typed, before saving, on a port the Mac can use", async () => {
+    const api = installFakeApi(noRepos);
+    api.remoteAccess.tunnelIngress = template;
+    const section = await openRemoteSettings();
+    pick(section, "Your own hostname");
+    expect(config(section)).not.toBeInTheDocument();
+    through(section, "tunnel");
+    expect(config(section)).toHaveTextContent("Type the hostname");
+    expect(config(section)!.querySelector("pre")).toBeNull();
+    type(section, "Hostname", "cf.example.net");
+    // macOS refuses a loopback listener on 443: 8443 unless another is given, with Advanced left closed.
+    expect(config(section)!.querySelector("pre")?.textContent).toBe(filled("cf.example.net", 8443));
+    expect(config(section)).toHaveTextContent("Save and confirm first");
+    expect(advanced(section).open).toBe(false);
+    expect(within(section).getByLabelText("Port on the Mac")).toHaveAttribute("placeholder", "8443");
+    save(section);
+    expect(await within(section).findByRole("status")).toHaveTextContent("Port on the Mac: 443 (the same) → 8443");
+    expect(lastPost(api)?.body).toEqual(settingsOf({ level: "Internet", hostname: "cf.example.net", listenPort: 8443, trustForwardedFor: true }));
+
+    type(section, "Port on the Mac", "9443");
+    expect(config(section)!.querySelector("pre")?.textContent).toBe(filled("cf.example.net", 9443));
+    through(section, "router");
+    expect(config(section)).not.toBeInTheDocument();
+  });
+
+  it("doesn't propose a tunnel on a port macOS refuses", async () => {
+    const api = installFakeApi(noRepos);
+    const section = await openRemoteSettings();
+    pick(section, "Your own hostname");
+    through(section, "tunnel");
+    type(section, "Hostname", "cf.example.net");
+    type(section, "Port on the Mac", "443");
+    expect(within(section).getByRole("alert")).toHaveTextContent("macOS doesn't let Code Factory use port 443 behind a tunnel");
+    save(section);
+    await act(async () => {});
+    expect(lastPost(api)).toBeUndefined();
+    type(section, "Port on the Mac", "8444");
     expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(section).getByRole("button", { name: "Save" })).toBeEnabled();
-    expect(api.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+    save(section);
+    await within(section).findByRole("status");
+    expect(lastPost(api)?.body).toMatchObject({ listenPort: 8444 });
+  });
+
+  it("opens Advanced again when Save finds a port there that isn't one", async () => {
+    const api = installFakeApi(noRepos);
+    const section = await openRemoteSettings();
+    pick(section, "Your own hostname");
+    type(section, "Hostname", "cf.example.net");
+    type(section, "Port", "70000");
+    expect(advanced(section).open).toBe(false);
+    save(section);
+    await waitFor(() => expect(advanced(section).open).toBe(true));
+    expect(lastPost(api)).toBeUndefined();
+  });
+
+  it("says a saved tunnel's port can't work, and still turns the terminal off at once", async () => {
+    const api = installFakeApi(noRepos);
+    const saved = settingsOf({ level: "Internet", hostname: "cf.example.net", trustForwardedFor: true, allowTerminal: true });
+    api.remoteAccess = { ...api.remoteAccess, settings: saved };
+    const section = await openRemoteSettings();
+    expect(within(section).getByRole("alert")).toHaveTextContent("Set Port on the Mac to 1024 or above");
+    expect(advanced(section).open).toBe(true);
+    fireEvent.click(within(section).getByLabelText("Allow the live terminal from other devices"));
+    save(section);
+    expect(await within(section).findByText("Saved.")).toBeInTheDocument();
+    expect(api.remoteAccess.settings).toEqual({ ...saved, allowTerminal: false });
+  });
+
+  it("refuses another port macOS refuses, on a tunnel saved with one", async () => {
+    const api = installFakeApi(noRepos);
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "Internet", hostname: "cf.example.net", trustForwardedFor: true }) };
+    const section = await openRemoteSettings();
+    type(section, "Port on the Mac", "80");
+    save(section);
+    expect(within(section).getByRole("alert")).toHaveTextContent("port 80 behind a tunnel");
+    expect(lastPost(api)).toBeUndefined();
+    type(section, "Port on the Mac", "8443");
+    save(section);
+    await waitFor(() => expect(lastPost(api)?.body).toMatchObject({ listenPort: 8443 }));
+  });
+
+  it("copies the saved tunnel's config, and shows none with your own certificate files", async () => {
+    const api = installFakeApi(noRepos);
+    const saved = settingsOf({ level: "Internet", hostname: "cf.example.net", listenPort: 8443, trustForwardedFor: true });
+    api.remoteAccess = { ...api.remoteAccess, settings: saved, tunnelIngress: template };
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("no"));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const section = await openRemoteSettings();
+    const group = within(config(section)!);
+    expect(advanced(section).open).toBe(false); // 8443 is a tunnel's default
+    expect(config(section)).not.toHaveTextContent("Save and confirm first");
+    fireEvent.click(group.getByRole("button", { name: "Copy" }));
+    expect(await group.findByText("Copied")).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(filled("cf.example.net", 8443));
+    fireEvent.click(group.getByRole("button", { name: "Copy" }));
+    expect(await group.findByText(/Couldn't copy/)).toBeInTheDocument();
+    fireEvent.click(within(section).getByLabelText("Use my own certificate files"));
+    expect(config(section)).not.toBeInTheDocument();
   });
 
   it("says which loopback address the Internet level left out", async () => {
@@ -126,8 +228,8 @@ describe("Remote access settings", () => {
     api.remoteAccess.settings = { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: true, trustForwardedFor: false };
     const section = await openRemoteSettings();
     fireEvent.click(within(section).getByLabelText("Allow the live terminal from other devices"));
-    fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "" } });
-    fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+    fireEvent.click(network(section));
+    save(section);
     expect(await within(section).findByRole("status")).toHaveTextContent("Saved.");
     expect(api.remoteAccess.settings).toMatchObject({ level: "", allowTerminal: false });
     expect(api.remoteAccess.pending).toBeNull();
@@ -137,12 +239,13 @@ describe("Remote access settings", () => {
     const api = installFakeApi(noRepos);
     api.remoteRefusal = refusals.remoteNotAHostname;
     const section = await openRemoteSettings();
-    fireEvent.change(within(section).getByLabelText("Internet hostname"), { target: { value: "https://cf.example.net" } });
+    pick(section, "Your own hostname");
+    fireEvent.change(within(section).getByLabelText("Hostname"), { target: { value: "https://cf.example.net" } });
     fireEvent.click(within(section).getByRole("button", { name: "Save" }));
     expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.remoteNotAHostname.error);
     api.remoteRefusal = refusals.remoteCertWithoutKey;
-    fireEvent.change(within(section).getByLabelText("Internet hostname"), { target: { value: "cf.example.net" } });
-    fireEvent.click(within(section).getByLabelText("My own certificate and key files"));
+    fireEvent.change(within(section).getByLabelText("Hostname"), { target: { value: "cf.example.net" } });
+    fireEvent.click(within(section).getByLabelText("Use my own certificate files"));
     fireEvent.change(within(section).getByLabelText("Certificate file"), { target: { value: "/etc/cf/cert.pem" } });
     fireEvent.click(within(section).getByRole("button", { name: "Save" }));
     expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.remoteCertWithoutKey.error);
@@ -158,7 +261,7 @@ describe("Remote access settings", () => {
       internet: true,
     };
     const section = await openRemoteSettings();
-    fireEvent.change(within(section).getByLabelText("Internet hostname"), { target: { value: "new.example.com" } });
+    fireEvent.change(within(section).getByLabelText("Hostname"), { target: { value: "new.example.com" } });
     fireEvent.click(within(section).getByRole("button", { name: "Save" }));
     expect(await within(section).findByRole("alert")).toHaveTextContent("2 passkeys made for old.example.com will stop signing in");
     expect(lastPost(api)).toBeUndefined();
@@ -167,21 +270,20 @@ describe("Remote access settings", () => {
     expect(lastPost(api)?.body).toMatchObject({ hostname: "new.example.com" });
   });
 
-  it("says beside the LAN level that it sends the remote token unencrypted, for a network you trust", async () => {
+  it("says while On this network is on that it isn't encrypted, for a network you trust", async () => {
     installFakeApi(noRepos);
     const section = await openRemoteSettings();
-    const warning = () => within(section).queryByText(/sends the remote token unencrypted.*network you trust/);
+    const warning = () => within(section).queryByText(/isn't encrypted.*network you trust/);
     expect(warning()).not.toBeInTheDocument();
-    fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "LAN" } });
+    fireEvent.click(network(section));
     expect(warning()).toBeInTheDocument();
-    fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "LAN and Internet" } });
-    expect(warning()).toBeInTheDocument();
+    expect(network(section)).toHaveAccessibleDescription(/isn't encrypted/);
   });
 
   it("says a change leaving the LAN level on with the live terminal gives anyone who takes the token a shell", async () => {
     installFakeApi(noRepos);
     const section = await openRemoteSettings();
-    fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "LAN" } });
+    fireEvent.click(network(section));
     fireEvent.click(within(section).getByLabelText("Allow the live terminal from other devices"));
     fireEvent.click(within(section).getByRole("button", { name: "Save" }));
     expect(await within(section).findByRole("status")).toHaveTextContent(
@@ -191,9 +293,12 @@ describe("Remote access settings", () => {
 
   it("is read-only on a remote device", async () => {
     const api = installFakeApi({ ...noRepos, remote: remoteOf({ level: "LAN", remote: true, terminal: false }) });
-    api.remoteAccess.canEdit = false;
+    api.remoteAccess = { ...api.remoteAccess, canEdit: false, settings: settingsOf({ level: "LAN and Internet", hostname: "cf.example.net" }) };
     const section = await openRemoteSettings();
-    expect(within(section).getByLabelText("Internet hostname")).toBeDisabled();
+    for (const control of [network(section), choice(section, "Off"), choice(section, "Your own hostname"), ...["Hostname", "Reaches the Mac through",
+      "Port", "Port on the Mac", "Use my own certificate files", "Allow the live terminal from other devices"].map((l) => within(section).getByLabelText(l))]) {
+      expect(control).toBeDisabled();
+    }
     expect(within(section).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(section).toHaveTextContent("Only the Mac's console can change remote access");
   });
@@ -219,11 +324,12 @@ describe("Remote access settings", () => {
       ...api.remoteAccess,
       canEdit: false,
       ownCert: true,
-      settings: { level: "LAN", hostname: "cf.example.net", port: 8443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      settings: settingsOf({ level: "LAN and Internet", hostname: "cf.example.net", port: 8443 }),
       pending: { expires: "2026-12-18T12:05:00Z" },
     };
     const section = await openRemoteSettings();
-    expect(within(section).getByLabelText("My own certificate and key files")).toBeChecked();
+    expect(within(section).getByLabelText("Use my own certificate files")).toBeChecked();
+    expect(advanced(section).open).toBe(true);
     expect(within(section).queryByLabelText("Certificate file")).not.toBeInTheDocument();
     expect(within(section).getByRole("status")).toHaveTextContent(/Waiting for confirmation/);
     expect(within(section).queryByRole("listitem")).not.toBeInTheDocument();
@@ -236,19 +342,108 @@ describe("Remote access settings", () => {
     expect(within(section).getByRole("alert")).toHaveTextContent("address already in use");
   });
 
-  describe("the Relay level", () => {
-    const relayAccount = { login: "alice", id: 1234, relay: true, relayHostname: "alice.relay.test" };
-    const lan = { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
-    const levelOptions = (section: HTMLElement) =>
-      within(within(section).getByLabelText("Level")).getAllByRole("option").map((o) => o.textContent);
+  describe("the two choices", () => {
+    const levels = [
+      ["", false, "Off"],
+      ["LAN", true, "Off"],
+      ["Internet", false, "Your own hostname"],
+      ["LAN and Internet", true, "Your own hostname"],
+      ["Relay", false, "Relay"],
+      ["LAN and Relay", true, "Relay"],
+    ] as const;
 
+    it.each(levels)("opens the level %j on the matching ones, and saves it", async (level, lan, where) => {
+      const api = installFakeApi(noRepos);
+      api.cloud = { ...api.cloud, signedIn: true, account: relayAccount };
+      api.remoteAccess.settings = settingsOf({ level, hostname: "cf.example.net" });
+      const section = await openRemoteSettings();
+      expect((network(section) as HTMLInputElement).checked).toBe(lan);
+      expect(choice(section, where)).toBeChecked();
+      cleanup();
+
+      // Reached from another level by the two choices alone.
+      api.remoteAccess.settings = settingsOf({ level: level === "" ? "LAN and Internet" : "", hostname: "cf.example.net" });
+      const other = await openRemoteSettings();
+      if ((network(other) as HTMLInputElement).checked !== lan) fireEvent.click(network(other));
+      await waitFor(() => expect(choice(other, where)).toBeEnabled());
+      pick(other, where);
+      save(other);
+      await within(other).findByRole("status");
+      expect(lastPost(api)?.body).toEqual(settingsOf({ level, hostname: "cf.example.net" }));
+    });
+
+    it("shows no hostname, port, certificate or tunnel field with Relay or Off, and keeps what was typed", async () => {
+      const api = installFakeApi(noRepos);
+      api.cloud = { ...api.cloud, signedIn: true, account: relayAccount };
+      const saved = settingsOf({ level: "LAN and Internet", hostname: "cf.example.net", port: 8443, listenPort: 9443, certFile: "/c.pem", keyFile: "/k.pem" });
+      api.remoteAccess = { ...api.remoteAccess, settings: saved, ownCert: true, passkeys: 1 };
+      const section = await openRemoteSettings();
+      type(section, "Hostname", "half.example.net");
+      await waitFor(() => expect(choice(section, "Relay")).toBeEnabled());
+      for (const name of ["Relay", "Off"] as const) {
+        pick(section, name);
+        expect(within(section).queryByLabelText(/hostname$|^Port|certificate|Key file|through/i, { selector: "input:not([type=radio]), select" })).not.toBeInTheDocument();
+        expect(within(section).queryByText("Advanced")).not.toBeInTheDocument();
+      }
+      pick(section, "Your own hostname");
+      expect(within(section).getByLabelText("Hostname")).toHaveValue("half.example.net");
+
+      // Saved with Off or Relay: the saved hostname, ports and files, not the half-typed one, which is still there after.
+      pick(section, "Off");
+      save(section);
+      await within(section).findByText("Saved.");
+      expect(api.remoteAccess.settings).toEqual({ ...saved, level: "LAN" });
+      pick(section, "Your own hostname");
+      expect(within(section).getByLabelText("Hostname")).toHaveValue("half.example.net");
+      expect(within(section).getByLabelText("Certificate file")).toHaveValue("/c.pem");
+      pick(section, "Relay");
+      save(section);
+      await within(section).findByText(/Waiting for confirmation/);
+      expect(lastPost(api)?.body).toEqual({ ...saved, level: "LAN and Relay" });
+    });
+
+    it("opens your own certificate files visible, and saves them unchanged", async () => {
+      const api = installFakeApi(noRepos);
+      const saved = settingsOf({ level: "Internet", hostname: "cf.example.net", certFile: "/c.pem", keyFile: "/k.pem" });
+      api.remoteAccess = { ...api.remoteAccess, settings: saved, ownCert: true };
+      const section = await openRemoteSettings();
+      expect(advanced(section).open).toBe(true);
+      expect(within(section).getByLabelText("Certificate file")).toHaveValue("/c.pem");
+      expect(within(section).getByLabelText("Key file")).toHaveValue("/k.pem");
+      save(section);
+      await within(section).findByText("Saved.");
+      expect(lastPost(api)?.body).toEqual(saved);
+    });
+
+    it.each([
+      ["all as they start", {}, false],
+      ["another port", { port: 8443 }, true],
+      ["another port on the Mac", { listenPort: 8443 }, true],
+    ])("starts Advanced open only when something in it is set: %s", async (_, more, open) => {
+      const api = installFakeApi(noRepos);
+      api.remoteAccess.settings = settingsOf({ level: "Internet", hostname: "cf.example.net", ...more });
+      expect(advanced(await openRemoteSettings()).open).toBe(open);
+    });
+
+    it("says what is free and what is paid, and links to the docs", async () => {
+      installFakeApi(noRepos);
+      const section = await openRemoteSettings();
+      expect(network(section)).toHaveAccessibleName("On this network Free");
+      expect(choice(section, "Relay")).toHaveAccessibleName("Relay Paid");
+      expect(choice(section, "Your own hostname")).toHaveAccessibleName("Your own hostname Free");
+      expect(within(section).getByRole("link", { name: "Learn more about remote access" })).toHaveAttribute("href", "https://codefactory.cloud/docs/remote-access/");
+    });
+  });
+
+  describe("the Relay level", () => {
+    const lan = { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
     it("is offered once this Mac's account has the relay, and proposing it waits for the Mac", async () => {
       const api = installFakeApi(noRepos);
       api.remoteAccess.settings = lan;
       api.cloud = { ...api.cloud, signedIn: true, account: relayAccount };
       const section = await openRemoteSettings();
-      await waitFor(() => expect(levelOptions(section)).toEqual(["Off", "LAN", "LAN + Internet", "Relay", "LAN + Relay"]));
-      fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "LAN and Relay" } });
+      await waitFor(() => expect(choice(section, "Relay")).toBeEnabled());
+      pick(section, "Relay");
       fireEvent.click(within(section).getByRole("button", { name: "Save" }));
       const waiting = await within(section).findByRole("status");
       expect(waiting).toHaveTextContent(/Waiting for confirmation in the menu bar or the CLI/);
@@ -256,58 +451,79 @@ describe("Remote access settings", () => {
       expect(lastPost(api)?.body).toMatchObject({ level: "LAN and Relay" });
     });
 
-    it("says why it isn't available: signed out of Code Factory Cloud", async () => {
-      const api = installFakeApi(noRepos);
+    const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+    const cloudSection = () => within(screen.getByRole("dialog", { name: "Settings" })).findByRole("region", { name: "Code Factory Cloud" });
+
+    it("is listed but can't be chosen signed out, with a link to the Cloud tab", async () => {
+      installFakeApi(noRepos);
       const section = await openRemoteSettings();
-      expect(await within(section).findByText(/The Relay level isn't available: this Mac isn't signed in to Code Factory Cloud/)).toBeInTheDocument();
-      expect(levelOptions(section)).not.toContain("Relay");
-      expect(api.calls.some((c) => c.path === "/api/cloud")).toBe(true);
+      const link = await within(anywhere(section)).findByRole("link", { name: "Sign in on the Cloud tab" });
+      expect(choice(section, "Relay")).toBeDisabled();
+      expect(within(anywhere(section)).getAllByRole("link")).toHaveLength(1);
+      fireEvent.click(link);
+      expect(window.location.hash).toBe("#/settings/cloud");
+      expect(screen.getByRole("tab", { name: "Cloud" })).toHaveFocus();
+      expect(await within(await cloudSection()).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     });
 
-    it("follows a sign-in and a sign-out under Code Factory Cloud, without reopening Settings", async () => {
+    it("follows a sign-in and a sign-out on the Cloud tab, without reopening Settings", async () => {
       vi.spyOn(window, "open").mockReturnValue(null);
       const api = installFakeApi(noRepos);
       api.remoteAccess.settings = lan;
       const section = await openRemoteSettings();
-      expect(await within(section).findByText(/this Mac isn't signed in to Code Factory Cloud/)).toBeInTheDocument();
-      const cloud = within(screen.getByRole("dialog", { name: "Settings" })).getByRole("region", { name: "Code Factory Cloud" });
+      await within(section).findByRole("link", { name: "Sign in on the Cloud tab" });
+      openTab("Cloud");
+      const cloud = await cloudSection();
       fireEvent.click(await within(cloud).findByRole("button", { name: "Sign in" }));
       await within(cloud).findByText("WDJB-MJHT");
       api.cloud = { signedIn: true, account: relayAccount, accountPage: api.cloud.accountPage };
       await act(() => new Promise((r) => setTimeout(r, 1100)));
-      await waitFor(() => expect(levelOptions(section)).toEqual(["Off", "LAN", "LAN + Internet", "Relay", "LAN + Relay"]));
-      expect(section).not.toHaveTextContent("isn't available");
+      await within(cloud).findByRole("button", { name: "Sign out" });
+      openTab("Remote access");
+      expect(choice(section, "Relay")).toBeEnabled();
+      expect(within(section).queryByRole("link", { name: "Sign in on the Cloud tab" })).not.toBeInTheDocument();
 
+      openTab("Cloud");
       fireEvent.click(within(cloud).getByRole("button", { name: "Sign out" }));
-      expect(await within(section).findByText(/this Mac isn't signed in to Code Factory Cloud/)).toBeInTheDocument();
-      expect(levelOptions(section)).not.toContain("Relay");
+      await within(cloud).findByRole("button", { name: "Sign in" });
+      openTab("Remote access");
+      expect(choice(section, "Relay")).toBeDisabled();
     });
 
-    it("shows the Relay level off after a sign-out under Code Factory Cloud turns it off", async () => {
+    it("shows Relay off after a sign-out on the Cloud tab turns it off", async () => {
       const api = installFakeApi(noRepos);
       api.cloud = { ...api.cloud, signedIn: true, account: relayAccount };
-      api.remoteAccess = {
-        ...api.remoteAccess,
-        settings: { ...lan, level: "Relay" },
-        relay: { state: "connected", hostname: "alice.relay.test" },
-      };
+      api.remoteAccess = { ...api.remoteAccess, settings: { ...lan, level: "Relay" }, relay: { state: "connected", hostname: "alice.relay.test" } };
       const section = await openRemoteSettings();
-      expect(within(section).getByLabelText("Level")).toHaveValue("Relay");
-      expect(within(section).getByRole("group", { name: "Relay level" })).toHaveTextContent("Connected");
-      const cloud = within(screen.getByRole("dialog", { name: "Settings" })).getByRole("region", { name: "Code Factory Cloud" });
-      fireEvent.click(await within(cloud).findByRole("button", { name: "Sign out" }));
-      await waitFor(() => expect(within(section).getByLabelText("Level")).toHaveValue(""));
-      expect(levelOptions(section)).not.toContain("Relay");
+      expect(choice(section, "Relay")).toBeChecked();
+      expect(section).toHaveTextContent("Connected");
+      openTab("Cloud");
+      fireEvent.click(await within(await cloudSection()).findByRole("button", { name: "Sign out" }));
+      openTab("Remote access");
+      await waitFor(() => expect(choice(section, "Off")).toBeChecked());
+      expect(choice(section, "Relay")).toBeDisabled();
       expect(section).not.toHaveTextContent("Connected");
     });
 
-    it("says why it isn't available: no relay on the account", async () => {
+    it("can't be chosen with no relay on the account, with a link to the account page", async () => {
       const api = installFakeApi(noRepos);
       api.cloud = { ...api.cloud, signedIn: true, account: { login: "bob", id: 2, relay: false } };
       const section = await openRemoteSettings();
-      expect(await within(section).findByText(/The Relay level isn't available: the Code Factory Cloud account bob doesn't include the relay/)).toBeInTheDocument();
-      expect(within(section).getByRole("link", { name: "your account page" })).toHaveAttribute("href", "https://cloud.example.net/account");
-      expect(levelOptions(section)).not.toContain("LAN + Relay");
+      expect(await within(anywhere(section)).findByRole("link", { name: "Subscribe on your account page" })).toHaveAttribute("href", "https://cloud.example.net/account");
+      expect(choice(section, "Relay")).toBeDisabled();
+      expect(within(anywhere(section)).getAllByRole("link")).toHaveLength(1);
+    });
+
+    it("isn't listed while Code Factory Cloud has no address, unless it is on, and nothing says Paid", async () => {
+      const api = installFakeApi({ ...noRepos, remote: remoteOf({ cloudAvailable: false }) });
+      const section = await openRemoteSettings();
+      expect(within(anywhere(section)).getAllByRole("radio")).toHaveLength(2);
+      expect(section).not.toHaveTextContent(/Paid|Relay/);
+      cleanup();
+      api.remoteAccess = { ...api.remoteAccess, settings: { ...lan, level: "Relay" }, relay: { state: "down", error: "No address." } };
+      const on = await openRemoteSettings();
+      expect(choice(on, "Relay")).toBeChecked();
+      expect(on).not.toHaveTextContent("Paid");
     });
 
     it("shows the server's refusal when the account lost the relay meanwhile", async () => {
@@ -315,13 +531,13 @@ describe("Remote access settings", () => {
       api.cloud = { ...api.cloud, signedIn: true, account: relayAccount };
       api.remoteRefusal = refusals.remoteRelayNoRelay;
       const section = await openRemoteSettings();
-      await waitFor(() => expect(levelOptions(section)).toContain("Relay"));
-      fireEvent.change(within(section).getByLabelText("Level"), { target: { value: "Relay" } });
+      await waitFor(() => expect(choice(section, "Relay")).toBeEnabled());
+      pick(section, "Relay");
       fireEvent.click(within(section).getByRole("button", { name: "Save" }));
       expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.remoteRelayNoRelay.error);
     });
 
-    it("shows its status, the relay link and its QR code", async () => {
+    it("shows its status and the relay link to copy, and its QR code only after Show QR code", async () => {
       const api = installFakeApi(noRepos);
       api.cloud = { ...api.cloud, signedIn: true, account: relayAccount };
       api.remoteAccess = {
@@ -335,9 +551,19 @@ describe("Remote access settings", () => {
       const section = await openRemoteSettings();
       const relay = within(section).getByRole("group", { name: "Relay level" });
       expect(relay).toHaveTextContent("Connected");
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      fireEvent.click(within(relay).getByRole("button", { name: "Copy" }));
+      expect(await within(relay).findByText("Copied")).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith("https://alice.relay.test");
+      expect(within(relay).queryByRole("img")).not.toBeInTheDocument();
+      const show = within(relay).getByRole("button", { name: "Show QR code" });
+      expect(show).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(show);
       expect(within(relay).getByRole("link", { name: "https://alice.relay.test" })).toHaveAttribute("href", "https://alice.relay.test");
       expect(within(relay).getByRole("img", { name: /QR code of the relay link/ })).toHaveAttribute("src", expect.stringMatching(/^data:image\/svg\+xml/));
-      expect(section).not.toHaveTextContent("isn't available");
+      fireEvent.click(within(relay).getByRole("button", { name: "Hide QR code" }));
+      expect(within(relay).queryByRole("img")).not.toBeInTheDocument();
     });
 
     it("says it is down, and why", async () => {
@@ -379,10 +605,11 @@ describe("Remote access settings", () => {
       };
       const section = await openRemoteSettings();
       expect(within(section).getByRole("group", { name: "Relay level" })).toHaveTextContent("Reconnecting");
-      expect(within(section).getByLabelText("Level")).toBeDisabled();
-      expect(within(section).getByLabelText("Level")).toHaveValue("LAN and Relay");
+      expect(choice(section, "Relay")).toBeDisabled();
+      expect(choice(section, "Relay")).toBeChecked();
       expect(within(section).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
-      expect(section).not.toHaveTextContent("isn't available");
+      expect(within(within(section).getByRole("group", { name: "Relay level" })).getByRole("button", { name: "Copy" })).toBeEnabled();
+      expect(within(section).getAllByRole("link").map((l) => l.textContent)).toEqual(["Learn more about remote access", "https://alice.relay.test"]);
       expect(api.calls.some((c) => c.path === "/api/cloud")).toBe(false);
     });
   });

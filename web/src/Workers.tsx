@@ -16,6 +16,7 @@ import {
 import { Actions, Field } from "./Field";
 import { dollars } from "./money";
 import { errorMessage } from "./Pending";
+import { SettingsTabLink } from "./SettingsTabLink";
 import { SIGN_IN_ELSEWHERE, SignIn } from "./SignIn";
 import { TerminalAllowed } from "./Terminal";
 
@@ -383,7 +384,11 @@ function AddCloudWorker({ cloud, onAdd }: { cloud: CloudWorkers; onAdd: (name: s
   const [name, setName] = useState("");
   if (cloud.error) return <p role="note">Code Factory Cloud didn't answer about cloud workers: {cloud.error}</p>;
   if (!cloud.included) {
-    return <p>Your Code Factory Cloud account doesn't include cloud workers: add them on your account page.</p>;
+    return (
+      <p>
+        Your Code Factory Cloud account doesn't include cloud workers: see <SettingsTabLink tab="cloud">the Cloud tab</SettingsTabLink>.
+      </p>
+    );
   }
   const submit = async (e: FormEvent) => {
     e.preventDefault();

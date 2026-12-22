@@ -29,7 +29,7 @@ type Availability struct {
 
 // The reasons a cloud worker takes no job, as its card says them.
 const (
-	WhySignedOut   = "this Mac is signed out of Code Factory Cloud: sign in again in Settings › Code Factory Cloud"
+	WhySignedOut   = "this Mac is signed out of Code Factory Cloud: sign in again in Settings › Cloud"
 	WhyNotIncluded = "your Code Factory Cloud account doesn't include cloud workers: add them on your account page"
 	WhySpendCap    = "your spend cap for cloud workers is reached this month: running jobs finish, and no new one starts until you raise it on your account page"
 )

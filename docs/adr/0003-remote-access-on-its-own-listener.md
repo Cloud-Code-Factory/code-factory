@@ -5,6 +5,8 @@
 > Amended by [ADR 0009](0009-remote-devices-name-no-folders.md): a remote device never names a folder on the Mac (Add repo, a repo's folder, Add account, an account's config folder), and signs an account in only when the live terminal is allowed.
 >
 > Partly superseded by [ADR 0006](0006-console-proposes-remote-access-changes.md): the console may propose remote access changes, and any change that widens access applies only after this machine confirms it outside the console.
+>
+> Amended by [ADR 0015](0015-a-local-ca-behind-a-tunnel.md): behind a tunnel, without certificate files, Code Factory signs the Internet level's certificate itself.
 
 The plan kept the console on `127.0.0.1` only, because the page drives sessions that can push and merge; the phone gets sessions through Remote Control instead. That left no way to reach the console itself (the queue, Start, Merge, Auto, accounts) from a tablet or another computer short of an SSH tunnel. We now allow remote access, off by default, at two levels: the LAN level (private and link-local peers, plain HTTP) and the Internet level (a router port, any peer, TLS required).
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/logtest"
 )
@@ -484,29 +485,43 @@ func TestRemoteChoicesRelay(t *testing.T) {
 	}
 }
 
-// A Relay level refused (signed out, or no relay on the account) says why in a dialog that offers the console's
-// Remote access settings, where the Mac signs in; a refused LAN level is only logged.
+// A Relay level refused says why in a dialog that offers the console's Settings: the Cloud tab when the account is why
+// (signed out, or no relay on it), Remote access otherwise; a refused LAN level is only logged.
 func TestChooseRelayRefused(t *testing.T) {
 	f := &fakeRemote{levels: []string{config.LevelOff, config.LevelLAN, config.LevelRelay, config.LevelLANRelay},
-		setErr: errors.New("This Mac isn't signed in to Code Factory Cloud.")}
+		setErr: &cloud.Error{Code: cloud.CodeSignedOut, Message: "This Mac isn't signed in to Code Factory Cloud."}}
 	var asked []string
 	answer := true
 	a := App{Ask: func(title, message, yes, no string) (bool, error) {
 		asked = append(asked, title+" | "+message+" | "+yes+" | "+no)
 		return answer, nil
 	}}
-	if !a.chooseLevel(f.hooks(), config.LevelLANRelay) {
-		t.Error("Open Settings… chosen: the settings don't open")
+	if got := a.chooseLevel(f.hooks(), config.LevelLANRelay); got != "/settings/cloud" {
+		t.Errorf("Open Settings… chosen, signed out: opens %q", got)
 	}
 	if len(asked) != 1 || !strings.Contains(asked[0], "The Relay level didn't turn on | This Mac isn't signed in to Code Factory Cloud.") ||
 		!strings.Contains(asked[0], "Open Settings…") {
 		t.Errorf("asked %q", asked)
 	}
 	answer = false
-	if a.chooseLevel(f.hooks(), config.LevelRelay) {
-		t.Error("OK chosen: the settings open")
+	if got := a.chooseLevel(f.hooks(), config.LevelRelay); got != "" {
+		t.Errorf("OK chosen: opens %q", got)
 	}
-	if a.chooseLevel(f.hooks(), config.LevelLAN) || len(asked) != 2 {
-		t.Errorf("a refused LAN level asked %q", asked)
+	if got := a.chooseLevel(f.hooks(), config.LevelLAN); got != "" || len(asked) != 2 {
+		t.Errorf("a refused LAN level opens %q, asked %q", got, asked)
+	}
+	answer = true
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&cloud.Error{Code: cloud.CodeNoRelay, Message: "no relay"}, "/settings/cloud"},
+		{&cloud.Error{Code: cloud.CodeLapsed, Message: "lapsed"}, "/settings/cloud"},
+		{errors.New("dial tcp: no route to host"), "/settings/remote"},
+	} {
+		f.setErr = tc.err
+		if got := a.chooseLevel(f.hooks(), config.LevelRelay); got != tc.want {
+			t.Errorf("%v: opens %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }

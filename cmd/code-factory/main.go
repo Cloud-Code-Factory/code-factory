@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/grant"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
@@ -90,7 +91,7 @@ func main() {
 		os.Exit(remoteCommand(os.Args[2:], defaultDir, os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "cloud" {
-		os.Exit(cloudCommand(os.Args[2:], defaultDir, os.Stdout, os.Stderr))
+		os.Exit(cloudCommand(os.Args[2:], defaultDir, cloud.MacName, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "workers" {
 		os.Exit(workersCommand(os.Args[2:], defaultDir, os.Stdout, os.Stderr))
@@ -535,6 +536,7 @@ func start(o options) (*started, error) {
 	h.WorkerResources = remotes
 	h.SSHAliases = func() []string { return workers.Aliases(filepath.Join(home(), ".ssh", "config")) }
 	h.CloudDir = o.dir // Code Factory Cloud: called only once signed in (internal/cloud)
+	h.MacName = cloud.MacName
 	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
 		WorkerPressure: remotes.Pressure, Readiness: monitor.Last, CloudWhy: h.CloudWhy,
 		// A repo runs on cloud workers only where the Code Factory GitHub App is installed.
@@ -558,7 +560,7 @@ func start(o options) (*started, error) {
 	bg := &background{}
 	onLoad := func() {
 		if err := remote.Apply(cfg.RemoteAccess()); err != nil {
-			slog.Error("remote access is off", "error", err.Error())
+			slog.Error("remote access is off", "error", cloud.LogText(err))
 		}
 		wasRunning := runningJobs(store)
 		if err := h.Jobs.Recover(context.Background()); err != nil {

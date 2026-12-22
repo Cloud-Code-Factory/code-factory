@@ -284,8 +284,8 @@ changes: Code Factory never contacts Code Factory Cloud, and your own workers wo
 
 ### Add a cloud worker
 
-Sign this Mac in to Code Factory Cloud first, in **Settings › Remote access** (see [Signing in to Code Factory
-Cloud](/docs/remote-access/#signing-in-to-code-factory-cloud)). Its **Code Factory Cloud** section then says whether your
+Sign this Mac in to Code Factory Cloud first, in **Settings › Cloud** (see [Signing in to Code Factory
+Cloud](/docs/remote-access/#signing-in-to-code-factory-cloud)). The tab then says whether your
 account includes cloud workers, and how many you may have at once.
 
 Then, in **Settings › Workers** on this Mac:
@@ -325,13 +325,13 @@ This is separate from Claude usage: a job on a cloud worker runs on your own Cla
 toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
 this Mac.
 
-Each cloud worker's card in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. The
-**Code Factory Cloud** section in **Settings › Remote access** shows the total against your **spend cap**, the monthly
+Each cloud worker's card in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. **Settings
+› Cloud** shows the total against your **spend cap**, the monthly
 limit on cloud worker charges (**Cloud workers used $23.15 of your $50.00 spend cap this month.**), with a link to
 **Your account**, where you change the cap, your plan, or cancel. Both are read from your account while Settings is
 open, and again before each job starts on a cloud worker.
 
-![Code Factory Cloud's section of the Remote access settings: an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
+![The console's Cloud settings: what is paid, and an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
 
 Once the spend cap is reached, no new job starts on a cloud worker, by Auto or by **Start**, and each cloud worker's
 card says **Takes no jobs** with the reason; jobs already running there finish. Cloud workers take no jobs either
@@ -344,8 +344,8 @@ in your account, and signing back in brings them back; they are deleted only by 
 Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
 cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude** and **Start triage**
 terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is refused,
-saying so. The
-**Code Factory Cloud** section in **Settings › Remote access** says where it is installed, with a link to install it
+saying so. Once
+your account includes cloud workers, **Settings › Cloud** says where it is installed, with a link to install it
 (**Install the Code Factory GitHub App**) or to change its repos (**Change its repos**) on GitHub.
 
 **Install it on as few repos as you can: only the repos whose jobs should run on cloud workers.** A job's access

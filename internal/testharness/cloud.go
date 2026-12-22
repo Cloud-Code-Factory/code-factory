@@ -36,7 +36,7 @@ type Cloud struct {
 	requests []CloudRequest
 	signIns  map[string]*cloudSignIn // by device code
 	tokens   map[string]bool         // every token handed out: true while live, false once revoked
-	macs     map[string]string       // every token handed out → the name of the Mac it signed in
+	macs     map[string]string       // every token handed out → the name of the Mac it signed in (newToken)
 	// The test's knobs: how many polls answer pending before a sign-in finishes, and how it finishes.
 	pending int
 	deny    bool
@@ -131,6 +131,7 @@ type CloudRequest struct {
 }
 
 type cloudSignIn struct {
+	name     string // the Mac's, as the sign-in sent it; "" none
 	polls    int
 	finished bool
 }
@@ -428,10 +429,17 @@ func (c *Cloud) deleteWorker(w http.ResponseWriter, r *http.Request, _ string) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (c *Cloud) startSignIn(w http.ResponseWriter, _ *http.Request) {
+func (c *Cloud) startSignIn(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		cloudError(w, http.StatusBadRequest, "bad_request", "the request isn't JSON")
+		return
+	}
 	c.mu.Lock()
 	code := randomHex(16)
-	c.signIns[code] = &cloudSignIn{}
+	c.signIns[code] = &cloudSignIn{name: req.Name}
 	c.mu.Unlock()
 	cloudJSON(w, http.StatusOK, map[string]any{"deviceCode": code, "userCode": "WDJB-MJHT",
 		"verificationUri": "https://github.com/login/device", "interval": 1, "expiresIn": 900})
@@ -462,7 +470,7 @@ func (c *Cloud) finishSignIn(w http.ResponseWriter, r *http.Request) {
 		cloudJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 	default:
 		s.finished = true
-		tok := c.newToken()
+		tok := c.newToken(s.name)
 		a := c.account
 		if a.App.InstallURL == "" {
 			a.App.InstallURL = CloudAppInstallURL
@@ -471,11 +479,15 @@ func (c *Cloud) finishSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// newToken is a live token for a Mac signing in, c.mu held; the Mac is named by the order they signed in.
-func (c *Cloud) newToken() string {
+// newToken is a live token for a Mac signing in, c.mu held: the Mac is called name, or, when it sent none, by the order
+// they signed in ("Mac 1", "Mac 2").
+func (c *Cloud) newToken(name string) string {
 	tok := "cfc_" + randomHex(20)
 	c.tokens[tok] = true
-	c.macs[tok] = fmt.Sprintf("Mac %d", len(c.macs)+1)
+	if name == "" {
+		name = fmt.Sprintf("Mac %d", len(c.macs)+1)
+	}
+	c.macs[tok] = name
 	return tok
 }
 

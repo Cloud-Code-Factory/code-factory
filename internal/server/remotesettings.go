@@ -65,13 +65,7 @@ func checkRemoteSettings(s RemoteSettings, loadCert bool) error {
 		}
 	}
 	if (s.CertFile == "") != (s.KeyFile == "") {
-		return config.Invalid{Msg: "give both a certificate file and a key file, or neither for Let's Encrypt"}
-	}
-	// Let's Encrypt's TLS-ALPN-01 challenge must reach this listener, which a tunnel that opens the HTTPS itself (the
-	// only kind X-Forwarded-For suits) and a loopback-only listener never let it do.
-	if s.TrustForwardedFor && s.CertFile == "" && loadCert {
-		return config.Invalid{Msg: "behind a tunnel, Let's Encrypt can't reach the Mac to issue the certificate: give a " +
-			"certificate file and a key file"}
+		return config.Invalid{Msg: "give both a certificate file and a key file, or neither for an automatic certificate"}
 	}
 	if s.CertFile != "" && loadCert {
 		if _, err := tls.LoadX509KeyPair(s.CertFile, s.KeyFile); err != nil {
@@ -81,8 +75,8 @@ func checkRemoteSettings(s RemoteSettings, loadCert bool) error {
 	return nil
 }
 
-// PlanRemoteChange is the change from cur to the settings s, checked; passkeys (nil: none) count the ones that would
-// stop signing in. The first Internet hostname also turns the level to LAN + Internet.
+// PlanRemoteChange is the change from cur to the settings s, checked, at the level s names; passkeys (nil: none) count
+// the ones that would stop signing in.
 func PlanRemoteChange(cur config.Remote, s RemoteSettings, passkeys *passkey.Store) (RemoteChange, error) {
 	s.Hostname = strings.TrimSpace(s.Hostname)
 	if s.Port == 0 {
@@ -91,17 +85,13 @@ func PlanRemoteChange(cur config.Remote, s RemoteSettings, passkeys *passkey.Sto
 	if s.ListenPort == s.Port {
 		s.ListenPort = 0 // the same port: nothing to name apart
 	}
-	first := cur.Internet.Hostname == "" && s.Hostname != ""
 	// The certificate and key load only when the Internet level will serve them or they change: turning remote access
 	// down must work even when the files it served from are gone.
 	sameFiles := s.CertFile == cur.Internet.CertFile && s.KeyFile == cur.Internet.KeyFile
-	if err := checkRemoteSettings(s, first || config.ReachesInternet(s.Level) || !sameFiles); err != nil {
+	if err := checkRemoteSettings(s, config.ReachesInternet(s.Level) || !sameFiles); err != nil {
 		return RemoteChange{}, err
 	}
 	ch := RemoteChange{From: SettingsOf(cur), Base: cur}
-	if first {
-		s.Level, ch.FirstSetup = config.LevelLANInternet, true
-	}
 	next := cur
 	next.Internet.Hostname, next.Internet.Port, next.Internet.ListenPort = s.Hostname, s.Port, s.ListenPort
 	next.Internet.CertFile, next.Internet.KeyFile = s.CertFile, s.KeyFile
@@ -196,6 +186,9 @@ func trusted(b bool) string {
 }
 
 func certName(s RemoteSettings) string {
+	if s.CertFile == "" && s.TrustForwardedFor {
+		return "made by Code Factory"
+	}
 	if s.CertFile == "" {
 		return "Let's Encrypt"
 	}
@@ -387,6 +380,9 @@ func (s *Server) remoteAccess(w http.ResponseWriter, r *http.Request) {
 			v.Pending = &PendingElsewhere{Expires: c.Expires}
 		}
 	}
+	if local {
+		v.TunnelIngress = tunnelIngressTemplate(sw.Listener.Dir)
+	}
 	if !local {
 		// Read-only: the file paths on this machine, why a level didn't start (which names them), and the addresses
 		// it listens on stay here.
@@ -476,7 +472,7 @@ func (s RemoteSwitch) Propose(req RemoteSettings) (RemoteChange, bool, error) {
 		return ch, true, aerr // written: a level that didn't start still counts as applied
 	}
 	if aerr != nil {
-		slog.Error("remote access", "error", aerr.Error())
+		slog.Error("remote access", "error", cloud.LogText(aerr))
 	}
 	slog.Info("remote access: a change from the console waits for confirmation in the menu bar or the CLI", "id", ch.ID)
 	return ch, false, nil
@@ -563,7 +559,8 @@ func (s RemoteSwitch) apply() error {
 }
 
 // Sync takes a remote block another process wrote to the config file (the CLI's remote setup, terminal or confirm)
-// and applies it. With the block unchanged, a level that didn't start (its port taken) is tried again.
+// and applies it. With the block unchanged, a level that didn't start (its port taken) is tried again, and the tunnel's
+// certificate is looked after.
 func (s RemoteSwitch) Sync() {
 	changed, err := s.Cfg.ReloadRemote()
 	if err != nil {
@@ -573,11 +570,12 @@ func (s RemoteSwitch) Sync() {
 		if s.Listener.Err() != "" {
 			s.Listener.Retry()
 		}
+		s.Listener.CheckTunnelCertificate()
 		return
 	}
 	slog.Info("remote access: the config file's remote block changed, applying it")
 	if err := s.Listener.Apply(s.Cfg.RemoteAccess()); err != nil {
-		slog.Error("remote access", "error", err.Error())
+		slog.Error("remote access", "error", cloud.LogText(err))
 	}
 }
 

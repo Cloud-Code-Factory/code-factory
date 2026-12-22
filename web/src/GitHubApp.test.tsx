@@ -5,7 +5,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf, state } from "./test/builders";
 
-// The Code Factory GitHub App: Settings' Code Factory Cloud section shows whether it is installed, and where,
+// The Code Factory GitHub App: Settings' Cloud tab shows whether it is installed, and where,
 // with its install link; a repo without it says so, with the link, beside May run on workers.
 
 const INSTALL = "https://github.com/apps/code-factory-cloud/installations/new";
@@ -14,7 +14,7 @@ const alice = { login: "alice", id: 1234, relay: false, workers: true, workerLim
 beforeEach(() => window.localStorage.clear());
 
 async function openCloudSettings() {
-  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
+  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/cloud`);
   render(<App />);
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   return within(dialog).findByRole("region", { name: "Code Factory Cloud" });

@@ -100,7 +100,10 @@ type Server struct {
 	SSHAliases func() []string
 	// CloudDir is code-factory's folder, which holds the Code Factory Cloud token (cloud.go); "": no Code Factory
 	// Cloud section.
-	CloudDir    string
+	CloudDir string
+	// MacName is what this Mac is called (cloud.MacName): sent with a sign-in to Code Factory Cloud, and shown before
+	// and during it on the Mac's console. nil: no name is sent or shown.
+	MacName     func(context.Context) string
 	cloudMu     sync.Mutex
 	cloudSignIn cloudSignIns
 	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:
