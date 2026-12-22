@@ -48,7 +48,9 @@ func widgets(t *testing.T, o testharness.Options) (*testharness.Server, string) 
 	}
 	o.Issues = map[string][]testharness.Issue{"acme/widgets": withTickets(
 		testharness.Issue{Number: 3, Title: "Spec: gears", Labels: []string{"ready-for-agent"}},
-		testharness.Issue{Number: 4, Title: "Spec: not ready"},
+		// A spec with no ready ticket, and not labelled itself: not in the queue (withTickets leaves it as it is).
+		testharness.Issue{Number: 4, Title: "A spec, not ready", SubIssues: []int{1004}},
+		testharness.Issue{Number: 1004, Title: "Ticket of #4"},
 	)}
 	return testharness.Start(t, o), folder
 }

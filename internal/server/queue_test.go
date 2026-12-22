@@ -25,9 +25,9 @@ type state struct {
 	} `json:"repos"`
 }
 
-// A repo's queue holds its open specs labelled ready-for-agent and not in-progress, oldest first, then its issue
-// groups (groups_test.go).
-func TestQueueListsReadyUnclaimedSpecs(t *testing.T) {
+// A repo's queue holds its open specs with a ticket that can start and not in-progress, whether or not the spec itself
+// is labelled ready-for-agent, oldest first, then its issue groups (groups_test.go).
+func TestQueueListsUnclaimedSpecsWithAReadyTicket(t *testing.T) {
 	testharness.Parallel(t)
 	s := testharness.Start(t, testharness.Options{
 		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: t.TempDir()}},
@@ -35,7 +35,7 @@ func TestQueueListsReadyUnclaimedSpecs(t *testing.T) {
 			testharness.Issue{Number: 7, Title: "Spec: newer", Labels: []string{"ready-for-agent"}},
 			testharness.Issue{Number: 3, Title: "Spec: older", Labels: []string{"ready-for-agent"}},
 			testharness.Issue{Number: 5, Title: "Spec: claimed", Labels: []string{"ready-for-agent", "in-progress"}},
-			testharness.Issue{Number: 6, Title: "Spec: not ready"},
+			testharness.Issue{Number: 6, Title: "Spec: not labelled"},
 			testharness.Issue{Number: 8, Title: "Spec: closed", State: "CLOSED", Labels: []string{"ready-for-agent"}},
 			testharness.Issue{Number: 9, Title: "An issue", Labels: []string{"ready-for-agent"}},
 		)},
@@ -45,7 +45,7 @@ func TestQueueListsReadyUnclaimedSpecs(t *testing.T) {
 	if len(st.Repos) != 1 || st.Repos[0].Name != "acme/widgets" {
 		t.Fatalf("repos: %+v", st.Repos)
 	}
-	want := []queueItem{{"spec", 3, "Spec: older"}, {"spec", 7, "Spec: newer"}, {"issues", 0, ""}}
+	want := []queueItem{{"spec", 3, "Spec: older"}, {"spec", 6, "Spec: not labelled"}, {"spec", 7, "Spec: newer"}, {"issues", 0, ""}}
 	got := st.Repos[0].Queue
 	if len(got) != len(want) {
 		t.Fatalf("queue %+v, want %+v", got, want)

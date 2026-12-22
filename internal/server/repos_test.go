@@ -208,7 +208,8 @@ func TestEditRepoFolderMustBeACheckoutOfTheSameRepo(t *testing.T) {
 	}
 }
 
-// Custom label names and skip labels change what the queue holds, and the claim uses the custom in-progress label.
+// Custom label names and skip labels change what the queue holds, and the claim uses the custom in-progress label. The
+// specs' tickets are ready under both ready labels, so a spec's own ready label makes no difference.
 func TestCustomLabelsAndSkipLabelsChangeTheQueue(t *testing.T) {
 	testharness.Parallel(t)
 	s := testharness.Start(t, testharness.Options{
@@ -220,17 +221,17 @@ func TestCustomLabelsAndSkipLabelsChangeTheQueue(t *testing.T) {
 			testharness.Issue{Number: 4, Title: "Spec: custom, waiting", Labels: []string{"agent-ready", "waiting"}},
 		)},
 	})
-	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1}) {
-		t.Fatalf("default labels: queue %v, want [1]", got)
+	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1, 2, 3, 4}) {
+		t.Fatalf("default labels: queue %v, want [1 2 3 4]", got)
 	}
 	mustPost(t, s, "/api/repo", map[string]any{"name": "acme/widgets",
 		"labels": map[string]string{"ready": "agent-ready", "inProgress": "doing"}})
-	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{2, 4}) {
-		t.Errorf("custom labels: queue %v, want [2 4]", got)
+	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1, 2, 4}) {
+		t.Errorf("custom labels: queue %v, want [1 2 4]", got)
 	}
 	mustPost(t, s, "/api/repo", map[string]any{"name": "acme/widgets", "skipLabels": []string{"waiting"}})
-	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{2}) {
-		t.Errorf("skip label waiting: queue %v, want [2]", got)
+	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("skip label waiting: queue %v, want [1 2]", got)
 	}
 }
 

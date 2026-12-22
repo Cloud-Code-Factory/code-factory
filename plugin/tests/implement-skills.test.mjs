@@ -139,3 +139,10 @@ test("implement-spec: builds only the tickets with the ready label, and leaves t
   assert.match(text, /left out as not ready/);
   assert.match(text, /`Closes #<spec>` \(only when every open ticket was built/);
 });
+
+test("implement-spec: a spec with no tickets is built itself only when it has the ready label", () => {
+  const text = skillText("implement-spec").replace(/\s+/g, " ");
+  assert.match(text, /when it is the one ticket: build it only when it has the ready label/);
+  assert.match(text, /\*\*Nothing left to build\*\* \([^)]*no tickets and a spec without the ready label\): say so and stop/);
+  assert.doesNotMatch(text, /picked it by its label/);
+});

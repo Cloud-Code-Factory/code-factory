@@ -97,8 +97,9 @@ export function Guide({ onDone }: { onDone: () => void }) {
           <strong>Break it into tickets:</strong> <code>/to-tickets &lt;spec #&gt;</code> publishes{" "}
           <code>ready-for-agent</code> sub-issues with their blockers. Having sub-issues is what makes the spec a spec to
           Code Factory: no label says so. A spec is the lowest level with sub-issues, so an issue over several specs (a
-          PRD) is never run itself. Code Factory runs each spec with its sub-issues as one job, and keeps those
-          sub-issues out of issue groups.
+          PRD) is never run itself. Code Factory queues a spec once one of its sub-issues is labelled ready and not
+          blocked, whether or not the spec itself is labelled, unless the spec still has the triage label. It runs each
+          spec with its sub-issues as one job, and keeps those sub-issues out of issue groups.
         </li>
         <li>
           <strong>One-off issues and bugs:</strong> <code>/triage</code> moves issues to <code>ready-for-agent</code>.

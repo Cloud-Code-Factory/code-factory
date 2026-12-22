@@ -134,23 +134,26 @@ func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 			tickets[p.Of] = append(tickets[p.Of], is.Number)
 		}
 	}
-	// The specs that could be picked, and the blockers to read: every ready ticket of theirs (buildable says why),
-	// and every issue that could go in a group by itself (blockedBecause), all side by side.
+	// The specs that could be picked, whether or not they have the ready label themselves, with their ready tickets, and
+	// the blockers to read: every ready ticket of theirs (buildable says why), and every issue that could go in a group
+	// by itself (blockedBecause), all side by side. A spec still in the triage queue stays there.
 	var specs []ghIssue
+	ready := map[int][]int{} // each of specs' ready tickets, oldest first
 	var toRead []int
 	for _, is := range list {
 		if t.whyNot(is.Number) == "" {
 			toRead = append(toRead, is.Number)
 		}
-		if t.places[is.Number].Kind != PlaceSpec || !is.has(r.Labels.Ready) || t.unavailable(is) != "" {
+		if t.places[is.Number].Kind != PlaceSpec || is.has(r.Labels.Triage) || t.unavailable(is) != "" {
 			continue
 		}
 		specs = append(specs, is)
 		for _, n := range tickets[is.Number] {
 			if t.open[n].has(r.Labels.Ready) {
-				toRead = append(toRead, n)
+				ready[is.Number] = append(ready[is.Number], n)
 			}
 		}
+		toRead = append(toRead, ready[is.Number]...)
 	}
 	slices.Sort(toRead)
 	if err := t.readBlockers(slices.Compact(toRead)); err != nil {
@@ -159,18 +162,15 @@ func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 	var heldSpecs []Held
 	for _, is := range specs {
 		// Its job builds only the tickets that can start (implement-spec): with none, it would have nothing to build.
-		var ready []int
-		for _, n := range tickets[is.Number] {
-			if t.open[n].has(r.Labels.Ready) {
-				ready = append(ready, n)
+		if len(ready[is.Number]) == 0 {
+			// Without the ready label either, nothing says the spec is meant to be worked on yet: it isn't listed.
+			if is.has(r.Labels.Ready) {
+				heldSpecs = append(heldSpecs, Held{Number: is.Number, Title: is.Title,
+					Reason: "has no ticket labelled " + r.Labels.Ready})
 			}
-		}
-		if len(ready) == 0 {
-			heldSpecs = append(heldSpecs, Held{Number: is.Number, Title: is.Title,
-				Reason: "has no ticket labelled " + r.Labels.Ready})
 			continue
 		}
-		if why, outside := t.noneBuildable(tickets[is.Number], ready); why != "" {
+		if why, outside := t.noneBuildable(tickets[is.Number], ready[is.Number]); why != "" {
 			heldSpecs = append(heldSpecs, Held{Number: is.Number, Title: is.Title, Reason: NoTicketCanStart + why,
 				WaitsOutside: outside})
 			continue

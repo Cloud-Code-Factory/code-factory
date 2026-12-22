@@ -9,7 +9,7 @@ One spec, or one issue group, waiting in a repo's queue to be started.
 _Avoid_: task, work item
 
 **Spec**:
-The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue.
+The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue.
 _Avoid_: epic, PRD
 
 **Container**:

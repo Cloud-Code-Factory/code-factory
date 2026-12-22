@@ -23,8 +23,8 @@ card, as after any refresh.
 Each entry in a queue is a **queue item**, and each queue item becomes one job when it starts. There are two kinds:
 specs and issue groups. The specs come first, oldest first, then the issue groups.
 
-Only open issues with the repo's ready label (`ready-for-agent` unless you change it) go in the queue, specs and
-issues alike.
+What goes in the queue is decided by the repo's ready label (`ready-for-agent` unless you change it): an issue needs
+it to go in a group, and a spec needs a sub-issue that has it. The spec itself doesn't need the label.
 
 ### Specs
 
@@ -41,16 +41,22 @@ makes an issue a spec: its sub-issues do. A spec is the lowest level of a tree o
 One job does the spec's tickets on one branch, and ends in one pull request. It builds only the tickets with the
 ready label: one that still needs information (labelled `needs-info`, say) is left open for later, and so is the spec
 until its last ticket is built. It also leaves out a ticket that waits on an open blocker outside the spec, and every
-ticket that waits on one left out. A spec is picked only when at least one of its tickets can start: it has the ready
-label, none of its open blockers is outside the spec, and each open blocker inside the spec can start itself. Until
-then it is held, with why:
+ticket that waits on one left out.
 
-- "has no ticket labelled ready-for-agent" when none of its open tickets has the ready label;
+A spec is picked only when at least one of its tickets can start: the ticket has the ready label, none of its open
+blockers is outside the spec, and each open blocker inside the spec can start itself. The spec's own ready label makes
+no difference to that. Until a ticket can start, the spec is held, with why:
+
+- "has no ticket labelled ready-for-agent" when the spec has the ready label but none of its open tickets does. A spec
+  without the label and with no ready ticket isn't listed at all;
 - "no ready ticket can start: …" when each ready ticket waits on a blocker, naming one, such as
   `no ready ticket can start: #110 is blocked by #106, outside the spec`. Tickets whose blockers form a cycle are
   held the same way.
 
 Once the blocker closes, the spec is back in the queue.
+
+A spec with the repo's triage label is neither queued nor held, even if it has the ready label too: it stays under
+[Triage](#the-triage-queue) until you take the triage label off.
 
 ```
 #7  PRD                         never picked
@@ -99,7 +105,9 @@ Start, Skip and Unskip work the same on every row, however you reached it.
 
 An open issue isn't picked, as a spec or in a group, when:
 
-- it doesn't have the ready label;
+- it's a plain issue without the ready label, or a spec with no ticket that has it (the spec's own label doesn't
+  matter);
+- it's a spec with the triage label;
 - it's claimed by a job already (it has the in-progress label);
 - you skipped it;
 - it has one of the repo's **Skip labels**, set in the repo's settings (`waiting`, say);
@@ -152,8 +160,8 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
   the groups from the issues left.
-- **Labels** steer it from GitHub: take the ready label off an issue to keep it out, add a skip label to hold it there
-  for everyone, or link blockers to set the order work is done in.
+- **Labels** steer it from GitHub: take the ready label off an issue to keep it out (for a spec, off its tickets), add
+  a skip label to hold it there for everyone, or link blockers to set the order work is done in.
 - **Sessions at once**, in the repo's settings, sets how many of its jobs run together, across every machine; see
   [Jobs and sessions](/concepts/jobs/).
 - **Issues per group**, in the repo's settings, sets how many of the oldest ready issues an issue group starts from,
@@ -164,10 +172,11 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 
 ## The triage queue
 
-Issues that still wait for triage never reach the queue. The card's **Triage** section lists them: every open issue
-with the repo's triage label (`needs-triage` unless you change it in the repo's settings), oldest first, whatever
-other labels it has. An issue also labelled ready or in progress, or a ticket under a spec, is listed too. It is read
-with the queue, so an issue that loses the triage label leaves the section at the next read.
+The card's **Triage** section lists the issues that still wait for triage: every open issue with the repo's triage
+label (`needs-triage` unless you change it in the repo's settings), oldest first, whatever other labels it has. An
+issue also labelled ready or in progress, or a ticket under a spec, is listed too. A spec with the triage label stays
+out of the queue; a plain issue with both the triage and ready labels can still go in a group. The section is read with
+the queue, so an issue that loses the triage label leaves it at the next read.
 
 Each row links its issue on GitHub. **Start triage** opens a **triage terminal** for it: a Claude Code session in the
 repo's folder, on the repo's account, whose first prompt is `/triage` and the issue's number. It is a
