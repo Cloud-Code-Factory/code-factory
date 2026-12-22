@@ -36,9 +36,9 @@ describe("Home", () => {
     expect(home.querySelector("button[data-copy]")?.getAttribute("data-copy")).toBe(INSTALL);
   });
 
-  it("says what it costs, and links the install guide there", () => {
+  it("says what it costs and which Macs it runs on, and links the install guide there", () => {
     const cost = [...home.querySelectorAll("main p")].find((p) => text(p).startsWith("Free"));
-    expect(text(cost!)).toBe("Free, with no Code Factory account. Jobs run on your own Claude account. Read the install guide");
+    expect(text(cost!)).toBe("Free, with no Code Factory account. Jobs run on your own Claude account. Mac only: macOS 13 or later, on Apple silicon or Intel. Read the install guide");
     expect(cost!.querySelector("a")?.getAttribute("href")).toBe("/docs/install/");
   });
 

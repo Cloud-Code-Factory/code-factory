@@ -49,10 +49,10 @@ describe("llms.txt", () => {
 });
 
 describe("Home's Markdown copy", () => {
-  it("has the pitch, the install command, the cost line, the four steps and the docs links", () => {
+  it("has the pitch, the install command, the cost and Mac-only lines, the four steps and the docs links", () => {
     const copy = built("index.md");
     expect(copy.startsWith("# Code Factory\n")).toBe(true);
-    for (const text of [home.pitch, home.summary, `\n${home.installCommand}\n`, home.cost]) expect(copy).toContain(text);
+    for (const text of [home.pitch, home.summary, `\n${home.installCommand}\n`, home.cost, home.macOnly]) expect(copy).toContain(text);
     for (const { name, text } of home.steps) expect(copy).toContain(`**${name}:** ${text}`);
     for (const path of ["install", "concepts/accounts-and-usage", "remote-access", "workers"]) {
       expect(copy).toContain(`](${site}/docs/${path}/)`);

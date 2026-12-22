@@ -15,6 +15,9 @@ export const installCommand = "brew install --cask cloud-code-factory/tap/code-f
 
 export const cost = "Free, with no Code Factory account. Jobs run on your own Claude account.";
 
+// The app's own requirement, as Install gives it; a worker can still be a Linux machine.
+export const macOnly = "Mac only: macOS 13 or later, on Apple silicon or Intel.";
+
 export const installGuide = "/docs/install/";
 
 export const stepsHeading = "You decide what’s ready. It does the rest in the open.";
@@ -53,7 +56,7 @@ ${summary}
 ${installCommand}
 \`\`\`
 
-${cost} [Read the install guide](${url(installGuide)})
+${cost} ${macOnly} [Read the install guide](${url(installGuide)})
 
 ## How it works
 
