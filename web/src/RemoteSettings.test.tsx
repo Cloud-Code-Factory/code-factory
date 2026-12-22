@@ -159,6 +159,18 @@ describe("Remote access settings", () => {
     expect(lastPost(api)?.body).toMatchObject({ listenPort: 8444 });
   });
 
+  it("opens Advanced again when Save finds a port there that isn't one", async () => {
+    const api = installFakeApi(noRepos);
+    const section = await openRemoteSettings();
+    pick(section, "Your own hostname");
+    type(section, "Hostname", "cf.example.net");
+    type(section, "Port", "70000");
+    expect(advanced(section).open).toBe(false);
+    save(section);
+    await waitFor(() => expect(advanced(section).open).toBe(true));
+    expect(lastPost(api)).toBeUndefined();
+  });
+
   it("says a saved tunnel's port can't work, and still turns the terminal off at once", async () => {
     const api = installFakeApi(noRepos);
     const saved = settingsOf({ level: "Internet", hostname: "cf.example.net", trustForwardedFor: true, allowTerminal: true });

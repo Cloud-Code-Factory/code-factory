@@ -347,6 +347,8 @@ export function RemoteAccessSettings({
     }
   };
   const set = (change: Partial<RemoteSettings>) => setForm({ ...form, settings: { ...edit, ...change } });
+  // A port the browser refuses (above 65535) stops Save before submit, and it can't say so in a closed Advanced.
+  const showAdvanced = () => setAdvanced(true);
   const choose = (a: Anywhere) => set({ level: levelOf(lan, a) });
   const ro = !view.canEdit;
   // The Mac's Code Factory Cloud account says whether Relay can be chosen: on the Mac's console only, since a remote
@@ -439,13 +441,13 @@ export function RemoteAccessSettings({
                 hint={!tunnel && !ownCert && port !== 443 ? "Let's Encrypt needs port 443: with another, use your own certificate files." : undefined}
               >
                 {(id) => (
-                  <input id={id} type="number" min={1} max={65535} disabled={ro} value={edit.port || ""} placeholder="443"
+                  <input id={id} type="number" min={1} max={65535} disabled={ro} onInvalid={showAdvanced} value={edit.port || ""} placeholder="443"
                     onChange={(e) => set({ port: Number(e.target.value) || 0 })} />
                 )}
               </Field>
               <Field label="Port on the Mac">
                 {(id) => (
-                  <input id={id} type="number" min={1} max={65535} disabled={ro} value={edit.listenPort || ""} placeholder={String(listenDefault)}
+                  <input id={id} type="number" min={1} max={65535} disabled={ro} onInvalid={showAdvanced} value={edit.listenPort || ""} placeholder={String(listenDefault)}
                     onChange={(e) => set({ listenPort: Number(e.target.value) || 0 })} />
                 )}
               </Field>

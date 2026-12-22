@@ -166,7 +166,8 @@ code-factory remote terminal on                                     # or off
 
 `remote setup` runs the same checks as the console, and the first setup switches the level to LAN + Internet. What
 you leave out stays as it is: the ports, the certificate and whether a tunnel is on. `--listen-port 0` goes back to
-listening on the port itself. `--tunnel on` prints the entry for `cloudflared`'s config, and `--tunnel off` goes back to
+listening on the port itself. `--tunnel on` prints the entry for `cloudflared`'s config, and uses port
+8443 on this Mac if you give no `--listen-port` and the port is below 1024, which macOS refuses behind a tunnel; `--tunnel off` goes back to
 port forwarding. `--auto-cert` drops your own files for the certificate Code Factory makes behind a tunnel, or Let's
 Encrypt's without one; `--lets-encrypt` does the same without a tunnel, and is refused with one. If the Internet level is off, `remote setup` saves the hostname and says
 so: turn on LAN + Internet in the menu bar or the console before adding a passkey.

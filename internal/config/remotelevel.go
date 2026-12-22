@@ -9,7 +9,8 @@ import (
 )
 
 // The remote-access levels, one name each: what Remote.Level says, the Remote chip shows, and the menu bar sets (it shows
-// its own labels for them). The Internet level alone is only the config file's: the menu bar never offers it.
+// its own labels for them). The Internet level alone is the console's settings' or the config file's: the menu bar
+// never offers it.
 const (
 	LevelOff         = ""
 	LevelLAN         = "LAN"

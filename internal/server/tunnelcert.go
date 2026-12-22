@@ -96,7 +96,7 @@ type tunnelCert struct {
 	mu     sync.Mutex
 	cert   *tls.Certificate
 	stamp  string // the files as they were when cert was read or made
-	failed string // the last failure logged, so one that lasts is logged once
+	failed string // the last failure logged while cert is served, so one that lasts is logged once
 }
 
 // get is the certificate for a handshake: the last good one while a new one can't be made.
@@ -123,7 +123,9 @@ func (t *tunnelCert) refresh() error {
 		return nil
 	}
 	err = fmt.Errorf("making the tunnel's certificate: %w", err)
-	if err.Error() != t.failed {
+	// With no certificate yet the level doesn't start, and what starts it logs why: Retry makes a new tunnelCert each
+	// time, so logging here would repeat on every try.
+	if t.cert != nil && err.Error() != t.failed {
 		t.failed = err.Error()
 		slog.Error("remote access: the Internet level", "error", t.failed)
 	}

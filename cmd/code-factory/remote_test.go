@@ -395,6 +395,19 @@ func TestRemoteSetupBehindATunnel(t *testing.T) {
 		loadRemote(t, dir).Internet.TrustForwardedFor || strings.Contains(out, "originServerName") {
 		t.Errorf("without --tunnel, off before: %d %s", code, out)
 	}
+	// macOS refuses a port below 1024 behind a tunnel: one left out is 8443, one asked for is refused.
+	fresh := t.TempDir()
+	writeConfig(t, fresh, `{"repos": []}`)
+	if code, out, errOut := runRemote(t, fresh, "setup", "--hostname", "cf.example.net", "--tunnel", "on", "-dir", fresh); code != 0 ||
+		loadRemote(t, fresh).Internet.ListenPort != 8443 || !strings.Contains(out, "service: https://localhost:8443") {
+		t.Errorf("--tunnel on with no port: %d %s%s", code, out, errOut)
+	}
+	for _, port := range []string{"0", "443"} {
+		if code, _, errOut := runRemote(t, fresh, "setup", "--hostname", "cf.example.net", "--listen-port", port, "-dir", fresh); code == 0 ||
+			!strings.Contains(errOut, "--listen-port") || loadRemote(t, fresh).Internet.ListenPort != 8443 {
+			t.Errorf("--listen-port %s behind a tunnel: %d %s", port, code, errOut)
+		}
+	}
 	if code, _, _ := runRemote(t, dir, "setup", "--hostname", "new.example.net", "--tunnel", "maybe", "-dir", dir); code != 2 {
 		t.Errorf("--tunnel maybe: %d", code)
 	}

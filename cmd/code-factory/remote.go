@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -38,7 +39,7 @@ func remoteUsage(cloud bool) string {
                  set up the Internet level: its hostname, port (443 at first) and certificate (automatic at
                  first); what you leave out stays as it is. The first setup turns on LAN + Internet.
                  --listen-port is the port the Mac listens on when the router forwards P to another one
-                 (0: the same as P)
+                 (0: the same as P). Behind a tunnel it is 1024 or above: 8443 when left out and P is below that
                  --tunnel on is for a tunnel on this Mac, such as cloudflared: listen on the Mac only, and take each
                  device's address from X-Forwarded-For. It prints the entry for cloudflared's config
                  --auto-cert goes back from your own files to the automatic certificate: made by Code Factory behind
@@ -313,6 +314,10 @@ type setupFlags struct {
 	tunnel            string // on, off or "" (as set up)
 }
 
+// tunnelPort is the port on the Mac behind a tunnel when none is given and the public one is below 1024, as the
+// console's settings have it (TUNNEL_PORT).
+const tunnelPort = 8443
+
 // remoteSetup is `remote setup`: the console's checks, then the Internet fields written, LAN + Internet turned on the
 // first time; a warning when passkeys stop signing in. What the flags leave out stays as it is.
 func remoteSetup(sw server.RemoteSwitch, dir string, flags setupFlags, stdout, stderr io.Writer) int {
@@ -347,6 +352,17 @@ func remoteSetup(sw server.RemoteSwitch, dir string, flags setupFlags, stdout, s
 		if flags.letsEncrypt && s.TrustForwardedFor {
 			return cur, false, errors.New("--lets-encrypt: behind a tunnel, Let's Encrypt can't reach the Mac: use --auto-cert, " +
 				"for a certificate Code Factory makes itself, or --tunnel off")
+		}
+		// macOS refuses a port below 1024 on the loopback addresses a tunnel's listener is on: as in the console, one
+		// asked for is refused, and one left out becomes tunnelPort. A saved one these flags don't touch stays.
+		if listen := cmp.Or(s.ListenPort, s.Port, config.DefaultInternetPort); s.TrustForwardedFor && listen < 1024 {
+			switch {
+			case flags.listenPort >= 0:
+				return cur, false, fmt.Errorf("macOS doesn't let Code Factory use port %d behind a tunnel: give --listen-port "+
+					"1024 or above, such as %d", listen, tunnelPort)
+			case flags.tunnel == "on" || flags.port != 0:
+				s.ListenPort = tunnelPort
+			}
 		}
 		switch {
 		case flags.letsEncrypt, flags.autoCert:

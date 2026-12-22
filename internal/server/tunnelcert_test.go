@@ -227,6 +227,31 @@ func TestTunnelFilesAreMadeAgain(t *testing.T) {
 	}
 }
 
+// While the certificate can't be made, each try fails with the same words, so Retry logs it once.
+func TestTunnelCertificateFailureStaysTheSame(t *testing.T) {
+	testharness.Parallel(t)
+	l, dir, port, _ := tunnelListener(t) // which makes the remote token too
+	l.Close()
+	paths, _ := filepath.Glob(filepath.Join(dir, "tunnel-*"))
+	for _, p := range paths {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	if err := l.Apply(tunnelConfig(port)); err == nil {
+		t.Skip("this user writes to a read-only folder")
+	}
+	first := l.Err()
+	l.Retry()
+	if first == "" || l.Err() != first || !strings.Contains(first, filepath.Join(dir, "tunnel-ca-key.pem")+":") {
+		t.Errorf("the first try: %q\nthe next: %q", first, l.Err())
+	}
+}
+
 // Without a tunnel, no files still means Let's Encrypt, and with files behind one they are served: neither makes a CA.
 func TestOnlyATunnelWithoutFilesMakesACA(t *testing.T) {
 	testharness.Parallel(t)
