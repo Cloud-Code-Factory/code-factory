@@ -48,11 +48,11 @@ func RemoteControlURL(files []SessionFile, sessionID, name string) string {
 	return RemoteControlList + "/" + best.BridgeSessionID
 }
 
-// InWorktree is the files whose session works in worktree (one of <checkout>/.claude/worktrees/<name>) or a folder in
-// it. The checkouts aren't compared: Claude Code writes its folder with symlinks resolved, and the worktree's path may
-// have some.
+// InWorktree is the files whose session works in worktree or a folder in it, by the worktree's own folder name (a
+// terminal's has its id: term-<id4>). The folders above it aren't compared: Claude Code writes its folder with symlinks
+// resolved, and the worktree's path may have some.
 func InWorktree(files []SessionFile, worktree string) []SessionFile {
-	dir := "/.claude/worktrees/" + path.Base(worktree) + "/"
+	dir := "/" + path.Base(worktree) + "/"
 	return slices.DeleteFunc(slices.Clone(files), func(f SessionFile) bool { return !strings.Contains(f.Cwd+"/", dir) })
 }
 

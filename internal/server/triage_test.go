@@ -271,8 +271,9 @@ func TestTriageTerminalsOfTheSameNameAreToldApart(t *testing.T) {
 	s.WaitFor("both sessions", func() bool { return len(s.ClaudeRuns()) == 2 })
 
 	dir := filepath.Join(s.Home, ".claude")
+	// The folder is as Claude Code writes it, symlinks resolved: here .claude is one.
 	session := func(pid int, tt triageTerminal, link string, started int) {
-		writeSessionFile(t, dir, pid, fmt.Sprintf(`{"name":%q,"cwd":"/repos/x/.claude/worktrees/term-%s","bridgeSessionId":%q,"startedAt":%d}`,
+		writeSessionFile(t, dir, pid, fmt.Sprintf(`{"name":%q,"cwd":"/elsewhere/worktrees/term-%s","bridgeSessionId":%q,"startedAt":%d}`,
 			tt.Name, tt.ID[:4], link, started))
 	}
 	session(os.Getppid(), b, "session_01b", 200)

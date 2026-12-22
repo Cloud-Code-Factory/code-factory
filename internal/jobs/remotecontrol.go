@@ -38,7 +38,7 @@ func (m *Manager) TerminalRemoteControl(ctx context.Context, id string) (string,
 		acct = r.Account
 	}
 	files := m.liveSessionFiles(ctx, t.Worker, acct)
-	if t.Issue > 0 && t.Worktree != "" {
+	if sharedName(t) && t.Worktree != "" {
 		files = sessions.InWorktree(files, t.Worktree)
 	}
 	return sessions.RemoteControlURL(files, "", t.Name), true
