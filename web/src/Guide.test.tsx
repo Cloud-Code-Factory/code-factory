@@ -69,16 +69,44 @@ describe("The getting-started guide", () => {
     expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
   });
 
+  it("shows the header's link as a ? icon named Guide, with no text, right before the Settings gear", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink();
+    render(<App />);
+    await screen.findByRole("region", { name: "acme/gears" });
+
+    const header = within(screen.getByRole("banner"));
+    const link = header.getByRole("link", { name: "Guide" });
+    expect(link).toHaveAttribute("href", "#/guide");
+    expect(link).toHaveAttribute("title", "Guide");
+    expect(link).toHaveClass("icon-button");
+    expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(link).toHaveTextContent(/^$/);
+    expect(link.nextElementSibling).toBe(header.getByRole("button", { name: "Settings" }));
+  });
+
+  it("has no link in the header until a config is loaded", async () => {
+    installFakeApi({ config: { status: "missing" }, repos: [], accounts: accounts.slice(0, 1), guideSeen: false });
+    openLink();
+    render(<App />);
+    await screen.findByRole("region", { name: "Set up Code Factory" });
+    expect(screen.queryByRole("link", { name: "Guide" })).not.toBeInTheDocument();
+  });
+
   it("opens from the Guide link in the console header at any time", async () => {
     installFakeApi({ repos: [gears], accounts, guideSeen: true });
     openLink();
     render(<App />);
     await screen.findByRole("region", { name: "acme/gears" });
-    fireEvent.click(within(screen.getByRole("banner")).getByRole("link", { name: "Guide" }));
+    const link = within(screen.getByRole("banner")).getByRole("link", { name: "Guide" });
+    expect(link).not.toHaveAttribute("aria-current");
+    fireEvent.click(link);
     await guide();
+    expect(link).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to the console" }));
     expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(link).not.toHaveAttribute("aria-current");
   });
 
   it("ticks what is done and shows how to do the rest", async () => {

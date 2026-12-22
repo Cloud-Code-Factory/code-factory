@@ -4,7 +4,7 @@ import { createLabel, type Guide as GuideState, getGuide } from "./api";
 import { MissingLabels } from "./RepoPanel";
 
 // Guide is the getting-started guide: one screen in place of the console, shown once after Finish setup and from the
-// header's Guide link at any time. Its checklist is checked again each time it opens: the mattpocock-skills plugin
+// header's ? icon at any time. Its checklist is checked again each time it opens: the mattpocock-skills plugin
 // in each account, each repo's checkout set up for the skills, and each repo's labels on GitHub. Then the workflow,
 // from shaping an idea to Auto.
 export function Guide({ onDone }: { onDone: () => void }) {

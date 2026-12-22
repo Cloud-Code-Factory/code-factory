@@ -48,6 +48,7 @@ import { loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
 import { isNarrow, useNarrow } from "./desktop/narrow";
 import { type PhoneTab, PhoneTabs } from "./PhoneTabs";
 import { GearIcon } from "./GearIcon";
+import { HelpIcon } from "./HelpIcon";
 import {
   goDesktop,
   goFull,
@@ -431,7 +432,7 @@ export function App() {
   const configured =
     load.kind === "ok" && load.state.config.status === "loaded";
   // The getting-started guide shows in place of the console: by itself until it has been seen (so right after
-  // Finish setup), and whenever the address asks for it (the header's Guide link).
+  // Finish setup), and whenever the address asks for it (the header's ? icon).
   const guide =
     load.kind === "ok" &&
     configured &&
@@ -478,21 +479,30 @@ export function App() {
           {load.kind === "ok" && load.state.remote.level && (
             <RemoteChip remote={load.state.remote} />
           )}
-          {configured && (
-            <a href="#/guide" aria-current={guide ? "page" : undefined}>
-              Guide
-            </a>
-          )}
+          {/* The guide's ? and the Settings gear, side by side at the header's end. */}
           {(load.kind !== "ok" || configured) && (
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Settings"
-              title="Settings"
-              onClick={() => goSettings()}
-            >
-              <GearIcon />
-            </button>
+            <div className="header-icons">
+              {configured && (
+                <a
+                  href="#/guide"
+                  className="icon-button"
+                  aria-label="Guide"
+                  title="Guide"
+                  aria-current={guide ? "page" : undefined}
+                >
+                  <HelpIcon />
+                </a>
+              )}
+              <button
+                type="button"
+                className="icon-button"
+                aria-label="Settings"
+                title="Settings"
+                onClick={() => goSettings()}
+              >
+                <GearIcon />
+              </button>
+            </div>
           )}
         </header>
       )}

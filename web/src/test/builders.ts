@@ -108,7 +108,7 @@ export function terminal(more: Partial<BlankTerminal> = {}): BlankTerminal {
     id,
     repo,
     kind,
-    name: `${repo.split("/")[1]}-${kind}-${id}`,
+    name: `${repo.split("/")[1]}-${more.issue ? `triage-${more.issue}` : `${kind}-${id}`}`,
     created: "2026-12-17T12:00:00Z",
     ...more,
   };

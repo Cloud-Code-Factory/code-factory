@@ -160,14 +160,30 @@ select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-/* an icon-only button: a square hit area around its icon */
-button.icon-button {
+/* an icon-only button, or a link that looks like one: a square hit area around its icon */
+button.icon-button,
+a.icon-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 2em;
   height: 2em;
   padding: 0;
+}
+/* the link takes the look a button has already */
+a.icon-button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+  color: inherit;
+  text-decoration: none;
+}
+a.icon-button:hover {
+  border-color: var(--accent);
+}
+a.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 svg.icon {
   display: block;
@@ -257,6 +273,11 @@ header.top .title {
 header.top .version {
   color: var(--muted);
   font-size: 0.85em;
+}
+/* the Guide link and the Settings gear: one item of the header, which spreads its items out, so they stay a pair */
+header.top .header-icons {
+  display: inline-flex;
+  gap: var(--s2);
 }
 /* Resource use (Resources.tsx): the machine's figures in the header, a row's beside its status. */
 header.top .machine-use {
@@ -1759,6 +1780,10 @@ button.terminal-live {
    above it (--vv-height and --vv-top, Modal.tsx), so the focused field and Close stay in view. Fields take 16px text,
    so iOS doesn't zoom in on one, and a row of buttons stacks full width, a destructive one apart. */
 @media (max-width: 600px) {
+  /* the header wraps: the Guide link and the gear stay at its right end, on a line of their own too */
+  header.top .header-icons {
+    margin-left: auto;
+  }
   dialog.modal {
     position: fixed;
     inset: var(--vv-top, 0) 0 auto 0;
