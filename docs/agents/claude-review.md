@@ -34,7 +34,7 @@ that has `docs/agents/claude-review.md` (`plugin/scripts/request-claude-review.t
 - **Skipped:** drafts, Dependabot's pull requests, comments from bots, and anyone who isn't a
   trusted author (`author_association` `OWNER`, `MEMBER` or `COLLABORATOR`): both jobs' `if:`
   checks it, so a stranger's comment starts no run and spends nothing (`docs/agents/trust.md`).
-- **Limits:** Sonnet 5.5, `--max-turns 60` (30 for a reply), a 25-minute job timeout (15 for a
+- **Limits:** Sonnet 5.6, `--max-turns 60` (30 for a reply), a 25-minute job timeout (15 for a
   reply), one review per pull request at a time. When the `Passes:` line shows a ✗ for a refused
   tool, add that command to the `Review` job's `--allowedTools`.
 - **The action is pinned to a commit** (`anthropics/claude-code-action@<sha> # v1.x.y`). To take a
