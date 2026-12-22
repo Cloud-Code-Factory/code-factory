@@ -1,0 +1,49 @@
+name: Download stats
+
+# Logs the Homebrew tap's download counts once a day, to see installs over time: GitHub keeps only a running total for
+# each release asset in Cloud-Code-Factory/homebrew-tap, and drops it when the asset is replaced or its release deleted.
+#
+# Where: downloads.csv on this repo's download-stats branch, which holds only the log and a README, so the daily commits
+# stay out of main and out of the tap that `brew update` pulls. The first run creates the branch. To read it:
+#   git fetch origin download-stats && git show FETCH_HEAD:downloads.csv
+# Its columns are date,tag,asset,download_count: one row per UTC day, tag and asset, oldest day first. The count is the
+# running total as GitHub gives it, so a day's downloads are the difference from the day before, and a total falls when
+# its asset is replaced. A second run on a day replaces that day's rows; earlier days' rows never change.
+#
+# Limits: downloads aren't users. The count mixes new installs with upgrades, includes our own, and misses reinstalls
+# from brew's local cache.
+#
+# scripts/download-stats.mjs does the work. When the releases can't be read, or the answer is empty or malformed, the
+# run fails and commits nothing. To run it by hand: Actions > Download stats > Run workflow.
+# Trust: runs only on a schedule, from main, or by hand, which needs write access; never on a pull request or a comment.
+# It reads no secret, only the run's own token: the tap is public, and the token's one permission pushes the log.
+on:
+  schedule:
+    # Midday UTC and off the hour, when GitHub is less busy, so a late start still falls on the same day.
+    - cron: "23 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write # to push the download-stats branch
+
+# One run at a time. The script also copes with a push it didn't expect.
+concurrency:
+  group: download-stats
+  cancel-in-progress: false
+
+jobs:
+  log:
+    name: Log
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: plugin/package.json
+
+      - name: Log the counts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/download-stats.mjs
