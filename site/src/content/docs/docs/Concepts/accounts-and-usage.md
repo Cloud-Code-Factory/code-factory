@@ -6,7 +6,7 @@ description: Running Code Factory's jobs on more than one Claude account, the us
 Every job runs Claude Code on a Claude account, and every account has usage limits. Code Factory lets you spread repos
 over several accounts, pauses Auto before an account runs out, and estimates when each repo's work will be done.
 
-![The Code Factory console: a repo whose Auto paused at its account's usage cap, with its warning icon's popover open, a repo's Auto rate and finish estimate, and a repo with Auto off and its running jobs' finish](../../../assets/shots/console-accounts.png)
+![The Code Factory console: a repo whose Auto paused at its account's usage cap, with its warning icon's popover open, a repo's Auto rate and finish estimate, and a repo with Auto off and its running jobs' finish](../../../../assets/shots/console-accounts.png)
 
 ## Accounts
 
@@ -35,7 +35,7 @@ Already using another folder through `CLAUDE_CONFIG_DIR`? Tick **Use a folder th
 that folder in **Config folder**, or pick it with **Choose…**.
 
 Adding an account, and changing its **Config folder**, are done on this Mac only: another device (through
-[remote access](/remote-access/#what-a-remote-device-can-and-cant-do)) doesn't offer **Add account** and shows the
+[remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)) doesn't offer **Add account** and shows the
 folder read-only.
 
 ### Signing an account in
@@ -50,7 +50,7 @@ exist yet is created.
    this Mac, and the console shows a link to the claude.ai sign-in page.
 2. Open the link and sign in to the claude.ai account it should be.
    - On this Mac, that's all: the sign-in finishes by itself.
-   - On another device (through [remote access](/remote-access/)), claude.ai shows a code instead. Paste it into
+   - On another device (through [remote access](/docs/remote-access/)), claude.ai shows a code instead. Paste it into
      **Code** and click **Send code**. Another device offers **Sign in** only when the live terminal is allowed for
      other devices; otherwise it says to sign in on this Mac.
 3. The console says **Signed in** (after a moment checking the account), and the account shows its plan and when its
@@ -95,7 +95,7 @@ Code Factory doesn't change that on its own: a separate account is often there t
 of it. To give a named account's jobs those instructions anyway, tick its switch in **Settings › Accounts**:
 
 - **Also load ~/.claude/CLAUDE.md on the Mac**: jobs on this Mac.
-- **… on workers**: jobs on a [worker](/workers/), each reading the worker's own files, not this Mac's.
+- **… on workers**: jobs on a [worker](/docs/workers/), each reading the worker's own files, not this Mac's.
 
 Both are off until you tick them, and the default account has neither: it loads those files already. With the switch
 for where a job runs on, the job's Claude Code starts with the text of `~/.claude/CLAUDE.md`, then each
@@ -121,7 +121,7 @@ A change of account applies to jobs started after it. Jobs already running keep 
 Code Factory's own model settings override the `model` in an account's Claude settings (`settings.json` in its config
 folder). Every job and Claude terminal starts on the repo's model, which is the latest Opus unless you change it, even
 where the account's settings name another. To run on Sonnet, change the **Default model** or the repo's **Model** (see
-[Which model a session runs on](/concepts/jobs/#which-model-a-session-runs-on)). Your own `claude` sessions, outside
+[Which model a session runs on](/docs/concepts/jobs/#which-model-a-session-runs-on)). Your own `claude` sessions, outside
 Code Factory, keep the account's setting.
 
 ## Usage and the usage cap
@@ -129,7 +129,7 @@ Code Factory, keep the account's setting.
 Claude limits each account's use over two windows: a **5-hour** window and a **weekly** one. **Settings ›
 Accounts** (the gear at the top right) shows, for each account, its plan, when its login ends, and how much of each window it has used,
 such as `5-hour 38%, weekly 52%`. The figures come from the status line of the account's own jobs, on this Mac and
-on any [worker](/workers/) signed in there as the same login as on this Mac, the newest reading winning, so an account that hasn't run a job yet has none, and says
+on any [worker](/docs/workers/) signed in there as the same login as on this Mac, the newest reading winning, so an account that hasn't run a job yet has none, and says
 nothing caps it. A window past its reset counts as 0%. When a reading leaves a window out, the last figure for it is
 kept for 15 minutes after the reading that last had it, then dropped, so an old figure can't hold Auto paused.
 
@@ -144,7 +144,7 @@ stopped once it has printed its line.
 
 Without one, or when it fails, prints nothing or takes more than 3 seconds, the line is Code Factory's own: the model,
 the context used, and the 5-hour and weekly use, such as `Opus · ctx 12% · 5h 38% · 7d 52%`. Either way, Code Factory
-saves the account's usage first, so the usage cap works whatever line you use. A job on a [worker](/workers/) saves it
+saves the account's usage first, so the usage cap works whatever line you use. A job on a [worker](/docs/workers/) saves it
 there, and Code Factory brings it back with every refresh: the usage cap covers jobs on every machine.
 
 The **usage cap** is the used percentage of either window at which Auto pauses a repo on that account. It's
@@ -160,10 +160,10 @@ When the 5-hour or the weekly window reaches the cap:
 The pause lifts by itself once the window's use drops back under the cap. There's no fallback to another account:
 to keep a repo going, move it to an account with room, or raise the cap.
 
-The usage cap watches Claude usage only. A job on a [cloud worker](/workers/#cloud-workers) runs on your own
+The usage cap watches Claude usage only. A job on a [cloud worker](/docs/workers/#cloud-workers) runs on your own
 account and counts toward its usage cap like any other; the cloud worker itself is billed by use to your Code Factory
 Cloud account, up to a separate monthly spend cap (see
-[Billing, usage and the spend cap](/workers/#billing-usage-and-the-spend-cap)).
+[Billing, usage and the spend cap](/docs/workers/#billing-usage-and-the-spend-cap)).
 
 An account whose login ended pauses Auto the same way, and the pause lifts once it's signed in again with
 **Sign in** beside it. So does an account whose [setup isn't finished](#finishing-a-new-accounts-setup), until
@@ -181,7 +181,7 @@ usually take and when its running jobs started ([With Auto off](#with-auto-off))
   running doesn't count, whatever the reason: an empty queue, nothing ready, or a pause, so a quiet stretch doesn't
   slow the rate down. Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed
   and stopped jobs add none, but their running time still counts.
-- **Work left** is the issues in the repo's [queue](/concepts/queue/) that aren't skipped (a spec counts as 1), plus the issues of its
+- **Work left** is the issues in the repo's [queue](/docs/concepts/queue/) that aren't skipped (a spec counts as 1), plus the issues of its
   jobs that haven't merged yet. Held issues aren't work left: they show apart, as `+1 held`.
 - The **finish estimate** is now plus the work left divided by the Auto rate. There's none before the repo's first
   merge since Auto was turned on (`estimate after first merge`), while Auto is paused (`paused`), or with no work left

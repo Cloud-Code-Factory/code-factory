@@ -1,5 +1,6 @@
 // The Worker in front of the site's static assets (wrangler.jsonc runs it first on every request): a request for
-// www.codefactory.cloud is 301-redirected to the bare domain; everything else is the built site in dist/.
+// www.codefactory.cloud is 301-redirected to the bare domain, and one for a docs page's old address, from when the docs
+// were at the root, to its address under /docs/ (ADR 0004). Everything else is the built site in dist/.
 //
 // Each page also has a Markdown copy, /<page>/index.md. A page request whose Accept prefers text/markdown to
 // text/html gets that copy; a browser gets the HTML, with a Link header naming the copy. Both send Vary: Accept. A
@@ -11,12 +12,32 @@ interface Env {
 const HOST = "codefactory.cloud";
 const MARKDOWN = "text/markdown; charset=utf-8";
 
+// The pages that were at the root before the docs moved under /docs/. The list is fixed: a page added since never had
+// an old address.
+const MOVED = new Set([
+  "/install",
+  "/updating",
+  "/concepts/queue",
+  "/concepts/jobs",
+  "/concepts/merging",
+  "/concepts/accounts-and-usage",
+  "/remote-access",
+  "/workers",
+  "/faq",
+]);
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.hostname === `www.${HOST}`) {
       url.hostname = HOST;
       return Response.redirect(url.toString(), 301);
+    }
+
+    const moved = redirectFor(url.pathname);
+    if (moved) {
+      url.pathname = moved.to;
+      return Response.redirect(url.toString(), moved.status);
     }
 
     if (url.pathname.endsWith("/index.md")) {
@@ -38,6 +59,17 @@ export default {
     return withHeaders(res, { Vary: "Accept", Link: `<${copy.href}>; rel="alternate"; type="text/markdown"` });
   },
 };
+
+// Where a path redirects, or null when it doesn't: an old address to its page under /docs/, and the docs root to Install,
+// with a 302 so an overview page can take its place later. A page's three forms are /<page>/, /<page> and
+// /<page>/index.md; the first two go to the page, the last to its Markdown copy.
+function redirectFor(path: string): { to: string; status: 301 | 302 } | null {
+  const [, page, file] = path.match(/^(.*?)(?:\/(index\.md)?)?$/)!;
+  const rest = `/${file ?? ""}`;
+  if (page === "/docs") return { to: `/docs/install${rest}`, status: 302 };
+  if (MOVED.has(page)) return { to: `/docs${page}${rest}`, status: 301 };
+  return null;
+}
 
 // Whether ASSETS found the file: a 2xx, or a 304 to a conditional request for it.
 function found(res: Response): boolean {

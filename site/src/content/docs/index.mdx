@@ -19,35 +19,35 @@ browser. Each job ends in a pull request.
 <CardGrid>
   <Card title="The queue" icon="list-format">
     Each repo you add has a queue: the specs and issue groups in its GitHub issues that are ready to start. Code
-    Factory reads it from GitHub every few minutes. [The queue](/concepts/queue/)
+    Factory reads it from GitHub every few minutes. [The queue](/docs/concepts/queue/)
   </Card>
   <Card title="Jobs and sessions" icon="laptop">
     Each job runs in a Claude Code session of its own, in its own worktree and branch. You watch it, and type into
-    it, in a window on the console's desktop. [Jobs and sessions](/concepts/jobs/)
+    it, in a window on the console's desktop. [Jobs and sessions](/docs/concepts/jobs/)
   </Card>
   <Card title="Merging" icon="approve-check">
     Every job ends in a pull request, merged only once it passes the merge gate: green checks, review findings handled.
-    Ask waits for your Merge click; Auto merges once the gate passes. [Merging](/concepts/merging/)
+    Ask waits for your Merge click; Auto merges once the gate passes. [Merging](/docs/concepts/merging/)
   </Card>
   <Card title="Accounts and usage" icon="seti:clock">
     Spread repos over several Claude accounts. Auto pauses a repo when its account reaches the usage cap, and each repo's
-    card estimates when its work will be done. [Accounts and usage](/concepts/accounts-and-usage/)
+    card estimates when its work will be done. [Accounts and usage](/docs/concepts/accounts-and-usage/)
   </Card>
   <Card title="Remote access" icon="phone">
     Open the console from a tablet, a phone or another computer, on your own network or over the internet. It's off
-    until you turn it on. [Remote access](/remote-access/)
+    until you turn it on. [Remote access](/docs/remote-access/)
   </Card>
   <Card title="Workers" icon="random">
     Run jobs' sessions on another Mac or Linux machine, reached over SSH by an alias from your `~/.ssh/config`. Nothing
-    is installed there. [Workers](/workers/)
+    is installed there. [Workers](/docs/workers/)
   </Card>
   <Card title="Claude terminals" icon="seti:shell">
     Open a shell or a Claude session in a repo by hand. A Claude terminal gets a worktree and branch of its own, and
-    shows up in Remote Control. [Blank terminals](/concepts/jobs/#blank-terminals)
+    shows up in Remote Control. [Blank terminals](/docs/concepts/jobs/#blank-terminals)
   </Card>
   <Card title="Update checks" icon="rocket">
     Code Factory checks for a new release when it starts and once a day after. The console shows a banner, and an
-    Update button where brew installed it. [Updating](/updating/)
+    Update button where brew installed it. [Updating](/docs/updating/)
   </Card>
 </CardGrid>
 
@@ -59,4 +59,4 @@ brew install --cask cloud-code-factory/tap/code-factory
 
 <LatestVersion />
 
-See [Install](/install/) for what you need first and how to get from here to a running console.
+See [Install](/docs/install/) for what you need first and how to get from here to a running console.

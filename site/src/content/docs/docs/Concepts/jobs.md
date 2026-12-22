@@ -3,10 +3,10 @@ title: Jobs and sessions
 description: What a job is, the Claude Code session that runs it, how slots limit what runs at once, what a failed job is, and blank terminals.
 ---
 
-When a [queue item](/concepts/queue/) starts, it becomes a **job**. This page covers what's running, what each job's
+When a [queue item](/docs/concepts/queue/) starts, it becomes a **job**. This page covers what's running, what each job's
 status means, and why something is waiting.
 
-![The console with the side panel on its Terminals view: jobs working, needing you, awaiting merge, merged, failed and stopped, grouped by repo, with their windows on the desktop beside it](../../../assets/shots/jobs.png)
+![The console with the side panel on its Terminals view: jobs working, needing you, awaiting merge, merged, failed and stopped, grouped by repo, with their windows on the desktop beside it](../../../../assets/shots/jobs.png)
 
 ## Jobs
 
@@ -17,7 +17,7 @@ or you stop it. Starting one does four things, in order:
    here, before anything reaches GitHub.
 2. A **worktree**: a checkout of its own, in `.claude/worktrees/` inside the repo's folder, on a new branch named
    `code-factory/` and the job's name. Jobs never work in your own checkout.
-3. The **claim** on its issues (see [The queue](/concepts/queue/#starting-the-claim)).
+3. The **claim** on its issues (see [The queue](/docs/concepts/queue/#starting-the-claim)).
 4. Its **session** starts.
 
 Every job is listed in the side panel's **Terminals** view, under its repo's name, with its issues, its status
@@ -52,7 +52,7 @@ notification's tap), it opens on that window, with **Windows** behind it:
   is in **Windows** instead.
 - **Windows** lists every window: each running job's session and each blank or triage terminal. Windows that wait on
   you come first, then the rest in the desktop's order. Each row shows the window's name, its repo, its status and,
-  for one on a [worker](/workers/), the worker's name; one waiting on you also says why. A job's row also shows what
+  for one on a [worker](/docs/workers/), the worker's name; one waiting on you also says why. A job's row also shows what
   the **Terminals** view shows of it: its issue links, its pull request, its CPU and memory while it runs, and its
   error if it has one (a blank terminal's row shows its CPU and memory). A job that needs you after
   its window closed (its terminal ended while the job runs on) keeps its row among them, and a tap opens its window
@@ -66,7 +66,7 @@ Tap a row to open its window full screen. The console's header makes way for the
 the window's name, its status and its buttons (**Merge**, **Stop**). While the on-screen keyboard is up, the window
 fits the space above it, so the line you type on stays in view. The back chevron, the browser's Back or your phone's
 back gesture take you back to the list, scrolled where you left it. A reload, or a tap on a
-[push notification](/remote-access/#push-notifications), opens its window the same way, with the list behind it.
+[push notification](/docs/remote-access/#push-notifications), opens its window the same way, with the list behind it.
 Opening a terminal opens its window full screen too.
 
 ### Typing on a phone
@@ -107,13 +107,13 @@ app, so you can carry on the conversation there and keep the console for the que
 has none.
 
 When Code Factory can't find the session (it has only just started, say), **Open in Claude** opens the Claude app's
-list of sessions instead, where it shows under its window's name. For a session on a [worker](/workers/), Code Factory
+list of sessions instead, where it shows under its window's name. For a session on a [worker](/docs/workers/), Code Factory
 looks it up on the worker.
 
 ## Resource use
 
 The console's header shows this Mac's CPU (over all its cores), the memory in use of the total, and the memory
-pressure, such as `CPU 34%  21 GB / 32 GB  pressure normal`. With [workers](/workers/), it shows a **Machines** chip
+pressure, such as `CPU 34%  21 GB / 32 GB  pressure normal`. With [workers](/docs/workers/), it shows a **Machines** chip
 instead: this Mac's CPU and memory and the number of workers, coloured by the worst machine and naming it. Click it
 for every machine's figures, each worker's read over its connection. On a phone, the header's figures condense to a chip of CPU and memory
 percent, such as `34% · 67%`, that opens to the full figures. The figures turn amber when memory pressure rises or the
@@ -127,7 +127,7 @@ time the console refreshes; CPU shows `–` until it has two readings.
 Each job has exactly one **session**: a Claude Code session in a tmux window of its own, which runs the job from its
 first prompt through its merge. It starts with `/code-factory:implement-spec` for a spec, or
 `/code-factory:implement-issues` for an issue group. The spec's command names the repo's ready label, since the session
-builds only the tickets that have it; the spec itself [doesn't need it](/concepts/queue/#specs). When its work is done and
+builds only the tickets that have it; the spec itself [doesn't need it](/docs/concepts/queue/#specs). When its work is done and
 it has no pull request yet, Code Factory types `/code-factory:pull-request` into it; when the pull request is to be
 merged, `/code-factory:merge`.
 
@@ -150,12 +150,12 @@ two settings:
   **Default (Opus)**. **Opus** or **Sonnet** pins the repo, so changing the default model doesn't move it.
 
 They apply to everything Code Factory opens with Claude in the repo: jobs, blank Claude terminals and triage
-terminals, on this Mac and on [workers](/workers/) alike. The subagents a job starts use its session's model. Shells
+terminals, on this Mac and on [workers](/docs/workers/) alike. The subagents a job starts use its session's model. Shells
 have none.
 
 The model is read when a session starts, so a change applies to the next one, and running sessions keep theirs. To
 switch one that's running, type `/model` in it. Code Factory always uses the latest version of the model you pick, and
-it overrides the model in the [account's own Claude settings](/concepts/accounts-and-usage/#the-model-in-an-accounts-claude-settings).
+it overrides the model in the [account's own Claude settings](/docs/concepts/accounts-and-usage/#the-model-in-an-accounts-claude-settings).
 
 Each running job's session shows as a window on the console's desktop, where you can watch it and type into it.
 **Show window** in the **Terminals** view, or in **Needs you**, brings it to the front. Because sessions run in tmux and not inside the app, they keep
@@ -183,7 +183,7 @@ yourself, in its body or a comment.
 
 ### Jobs on a worker
 
-A job can run its session on a [worker](/workers/), another machine reached over SSH, instead of this Mac. Its row in
+A job can run its session on a [worker](/docs/workers/), another machine reached over SSH, instead of this Mac. Its row in
 the **Terminals** view, and its window's title bar, say **on** and the worker's alias; a job with nothing there runs on
 this Mac. Its window on the desktop works as any other: it streams the worker's session and what you type reaches it,
 over the worker's SSH connection. Its worktree is on the worker, in the repo's clone there, and Stop, the pull
@@ -192,14 +192,14 @@ request step and the merge's worktree clean-up all happen there. To look at it f
 
 When the worker can't be reached, the job's row and title bar also say **worker unreachable**. The job keeps its
 status and its slot, and catches up once the worker is back (see
-[When a worker can't be reached](/workers/#when-a-worker-cant-be-reached)).
+[When a worker can't be reached](/docs/workers/#when-a-worker-cant-be-reached)).
 
 ## Statuses
 
 | Status | What it means | Holds a slot |
 | --- | --- | --- |
 | **working** | Its session is at work, or waits on work it runs in the background (its window says "· 1 shell still running", or agents): that isn't waiting on you. | Yes |
-| **needs you** | A prompt or question on its screen waits for your answer, or Claude Code's first-run setup (its account isn't set up on that machine; see the [FAQ](/faq/#a-job-shows-claude-codes-welcome-or-sign-in-screen)). | Yes |
+| **needs you** | A prompt or question on its screen waits for your answer, or Claude Code's first-run setup (its account isn't set up on that machine; see the [FAQ](/docs/faq/#a-job-shows-claude-codes-welcome-or-sign-in-screen)). | Yes |
 | **turn ended** | Its session finished a turn, and Code Factory is moving it on. | Yes |
 | **PR open** | Its pull request is open, but a prompt on its screen kept the merge step from starting. | Yes |
 | **awaiting merge** | Its pull request waits for your **Merge** click (the repo's Merge is set to Ask). | No |
@@ -221,9 +221,9 @@ Each of those is a **slot**. A job holds a slot only while its session is workin
 waits for your answer. It lets go of it while it waits only for your **Merge** click, on a stuck merge, while stalled,
 and once it has ended. The repo's card shows how many are in use, such as **2 of 3 sessions at once in use**.
 
-A repo's sessions at once count its jobs on every machine. With [workers](/workers/), each worker has its own
+A repo's sessions at once count its jobs on every machine. With [workers](/docs/workers/), each worker has its own
 sessions at once across every repo, and so does this Mac when you set one; a job then holds a slot on its machine too
-(see [Slots on each machine](/workers/#slots-on-each-machine)).
+(see [Slots on each machine](/docs/workers/#slots-on-each-machine)).
 
 Inside one job, the session runs up to its machine's **implementers at once** of implementer subagents together, one per
 issue or ticket it can build now: 5 unless you change it for that machine in **Settings › Workers**.
@@ -237,7 +237,7 @@ With Auto on, a repo starts nothing while:
 
 - **Every slot is in use.** The next item starts as soon as one frees.
 - **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
-  ready with a free slot (see [Where Auto puts a job](/workers/#where-auto-puts-a-job)).
+  ready with a free slot (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to
@@ -248,9 +248,9 @@ With Auto on, a repo starts nothing while:
   slot frees) and again before each start, so it stops as soon as pressure turns critical; warn doesn't pause, and CPU
   plays no part. The pause lifts by itself on the first pass that reads pressure below critical. With workers the
   pause is per machine: jobs go to the machines that aren't paused, and Auto pauses as a whole only when every
-  machine is (see [Memory pause on each machine](/workers/#memory-pause-on-each-machine)).
+  machine is (see [Memory pause on each machine](/docs/workers/#memory-pause-on-each-machine)).
 
-  ![The console under a memory pause: the header reads pressure critical and says Auto is paused, while two jobs keep working](../../../assets/shots/console-memory-pause.png)
+  ![The console under a memory pause: the header reads pressure critical and says Auto is paused, while two jobs keep working](../../../../assets/shots/console-memory-pause.png)
 - **The repo's Auto is paused.** Its card shows an amber ⚠ beside the Auto switch; hover over it, tab to it or tap it
   to read why: two failed jobs in a row (click **Resume Auto**, beside the ⚠, once you've dealt with them), its account
   at its usage cap, or its account's login ended. The last
@@ -260,7 +260,7 @@ With Auto on, a repo starts nothing while:
   it to come back after being held out (see
   [Failed jobs](#failed-jobs)), and starts the next item instead.
 - **Nothing is ready.** The card says **Nothing ready**, and **Held out** (opened from its heading) lists any
-  issues held out with why (see [The queue](/concepts/queue/#what-keeps-an-issue-out)).
+  issues held out with why (see [The queue](/docs/concepts/queue/#what-keeps-an-issue-out)).
 
 ## Failed jobs
 
@@ -270,7 +270,7 @@ A **failed job** is one that ended without a result:
 - it couldn't start: its worktree, its claim or its session's window couldn't be made;
 - its session exited or crashed, or its window was gone when Code Factory restarted;
 - the tmux server it ran on stopped, which ends every session on it at once (on this Mac, or on the job's
-  [worker](/workers/): the reason names the worker, such as `the tmux server on mini stopped`);
+  [worker](/docs/workers/): the reason names the worker, such as `the tmux server on mini stopped`);
 - the sign-in check refused to start it;
 - its merge got stuck (a stuck merge).
 
@@ -308,7 +308,7 @@ in a tmux window of its own, on the console's desktop and listed in the **Termin
 jobs, with **Open** and **Close**.
 
 **Start triage** in the card's Triage section opens a **triage terminal**: a blank Claude session whose first prompt
-is `/triage` and the issue's number, one per issue (see [The triage queue](/concepts/queue/#the-triage-queue)).
+is `/triage` and the issue's number, one per issue (see [The triage queue](/docs/concepts/queue/#the-triage-queue)).
 
 A **Claude** terminal (a triage terminal too) starts with Remote Control on, as a job's session does, so it shows up
 in Remote Control under its window name, such as `code-factory-claude-7079`, and you can reach it from your phone.
@@ -324,17 +324,17 @@ exits, the worktree and branch are removed if nothing in it is unsaved, its own 
 branch has no commits of its own. Otherwise both are kept, as a failed job's are, until you remove them by hand.
 
 On a remote device, **Open terminal** shows only when the live terminal is allowed (see
-[Remote access](/remote-access/)); the **Terminals** view lists them either way.
+[Remote access](/docs/remote-access/)); the **Terminals** view lists them either way.
 
 Windows in Code Factory's tmux session that no job or blank terminal owns are listed under **Other windows**, at the
-bottom of the **Terminals** view. Code Factory never touches them. The same holds on a [worker](/workers/): its windows
+bottom of the **Terminals** view. Code Factory never touches them. The same holds on a [worker](/docs/workers/): its windows
 that no job or blank terminal there owns are listed too, each with **on** and the worker's name. They are read when
 Code Factory reaches the worker anyway, for its jobs and blank terminals, so a worker with neither isn't asked and its
 windows aren't listed.
 
 ### Blank terminals on a worker
 
-With [workers](/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude** and **Start triage**
+With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude** and **Start triage**
 open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick another. Without workers there
 is no menu, and every terminal opens on this Mac. A terminal holds no slot, on this Mac or on a worker: a worker you
 picked stays picked when its sessions at once fill up, and still opens terminals.
@@ -342,7 +342,7 @@ picked stays picked when its sessions at once fill up, and still opens terminals
 - A **Shell** on a worker is your login shell there, in the repo's clone on the worker
   (`~/code-factory/<owner>/<repo>`). The repo is cloned there the first time and fetched every time after, without
   touching the clone's checked-out branch or files. It needs the worker's readiness check to pass, without any
-  account's sign-in. On a [cloud worker](/workers/#cloud-workers), the repo needs the Code Factory GitHub App
+  account's sign-in. On a [cloud worker](/docs/workers/#cloud-workers), the repo needs the Code Factory GitHub App
   too: a Shell or Claude terminal there reaches GitHub through it, as a job does, until you close it.
 - A **Claude** terminal on a worker works in a worktree and branch of its own made in that clone from the default
   branch: `.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>`, as on this Mac. It runs on the repo's account's own sign-in on the

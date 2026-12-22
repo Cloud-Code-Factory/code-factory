@@ -57,7 +57,7 @@ describe("the built site, with the flag as committed", () => {
   });
 
   it("answers what the licence is in the FAQ", () => {
-    const doc = parse(built("faq/index.html"));
+    const doc = parse(built("docs/faq/index.html"));
     const heading = [...doc.querySelectorAll("h2")].find((h) => /open source/i.test(h.textContent!));
     expect(heading, "no licence question in the FAQ").toBeDefined();
     const text = doc.querySelector("main")!.textContent!;
@@ -67,7 +67,7 @@ describe("the built site, with the flag as committed", () => {
   });
 
   it("carries the FAQ's licence answer into its Markdown copy, without the marker", () => {
-    const md = built("faq/index.md");
+    const md = built("docs/faq/index.md");
     expect(md).toMatch(/^## .*open source/im);
     expect(md).toContain(licence.id);
     expect(md).not.toContain(SOURCE_LINK_MARKER);

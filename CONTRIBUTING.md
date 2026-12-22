@@ -39,11 +39,12 @@ issue that hasn't been triaged may wait until it is.
 - Keep a pull request to one change, and say in its description what changed for the user and how you tested it
   (the template asks). End it with `Closes #<issue>`.
 - `make test` passes. Add tests for what you change.
-- **Site docs:** the public site's pages (`site/src/content/docs/`) describe what users see, so a pull request that
-  changes what users see updates the matching page in the same pull request: Install (install and requirements),
-  updating and uninstalling, remote access, the queue, jobs and sessions, merging, and accounts and usage, each to the
-  page of that name, plus a fix the FAQ describes. Internal refactors, tests, CI and developer tooling leave the site
-  alone. When the console's look changes, run `make site-shots` and commit the new screenshots.
+- **Site docs:** the public site's pages (Home, `site/src/content/docs/index.mdx`, and the docs pages in
+  `site/src/content/docs/docs/`) describe what users see, so a pull request that changes what users see updates the
+  matching page in the same pull request: Install (install and requirements), updating and uninstalling, remote
+  access, the queue, jobs and sessions, merging, and accounts and usage, each to the page of that name, plus a fix the
+  FAQ describes. Internal refactors, tests, CI and developer tooling leave the site alone. When the console's look
+  changes, run `make site-shots` and commit the new screenshots.
 - Domain words are in [`GLOSSARY.md`](GLOSSARY.md) and decisions in [`docs/adr/`](docs/adr/); follow them, or
   propose a change to them in the same pull request.
 
