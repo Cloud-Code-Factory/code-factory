@@ -393,7 +393,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN and Internet", internet: true }),
+    remote: remote({ level: "LAN and Internet", internet: true, cloudAvailable: false }),
   }),
   api: {
     "/api/passkeys": {
@@ -427,7 +427,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true }),
+    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true, cloudAvailable: false }),
   }),
   api: {
     "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
@@ -456,7 +456,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN" }),
+    remote: remote({ level: "LAN", cloudAvailable: false }),
   }),
   api: {
     "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,

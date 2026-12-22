@@ -42,7 +42,8 @@ in there with a [passkey](#passkeys-at-the-internet-level), never the remote tok
 
 **Use the Relay level** when you want the console from anywhere but can't or won't forward a port: behind
 carrier-grade NAT, on a network you don't control, or with no port open on your router at all. It needs a Code
-Factory Cloud account that includes the relay, and nothing on your router. See [The Relay level](#the-relay-level).
+Factory Cloud account that includes the relay, and nothing on your router. It
+[isn't available yet](#the-relay-level).
 
 You can run the LAN level beside either of the others: that's the menu bar's **LAN + Internet** and **LAN + Relay**.
 The Internet level and the Relay level are alternatives: only one of them is on at a time.
@@ -213,6 +214,12 @@ Everything above is kept in the `remote` block of `~/.config/code-factory/config
 without the LAN level. A running Code Factory applies a change to this block within seconds.
 
 ## The Relay level
+
+:::note[Not available yet]
+Code Factory Cloud isn't open yet, so there is no account to sign in to and the Relay level can't be turned on. Until
+it opens, the console and the menu bar app don't show it, and `code-factory cloud` and `code-factory remote relay on`
+say that it isn't available yet. This section describes how it works once it is.
+:::
 
 The Relay level reaches the console from anywhere through **Code Factory's relay**, with no port opened on this Mac or
 your router. This Mac dials a connection out to the relay, the **relay tunnel**, and keeps it open; a device opens

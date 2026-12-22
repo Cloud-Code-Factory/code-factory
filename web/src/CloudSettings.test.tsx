@@ -79,3 +79,50 @@ describe("Code Factory Cloud settings", () => {
     await waitFor(() => expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false));
   });
 });
+
+// What nothing may say while Code Factory Cloud has no address.
+const mentions = /relay|Code Factory Cloud/i;
+
+describe("Code Factory Cloud without an address", () => {
+  const open = async (cloudAvailable: boolean, remote = false) => {
+    const api = installFakeApi({ ...noRepos, remote: remoteOf({ cloudAvailable, remote, level: remote ? "LAN" : "" }) });
+    if (remote) api.remoteAccess = { ...api.remoteAccess, canEdit: false };
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
+    render(<App />);
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await within(dialog).findByLabelText("Internet hostname");
+    return { api, dialog };
+  };
+
+  it("isn't mentioned in Remote access, nor asked for", async () => {
+    const { api, dialog } = await open(false);
+    expect(within(dialog).queryByRole("region", { name: "Code Factory Cloud" })).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(mentions);
+    expect(within(dialog).getByRole("region", { name: "Remote access" })).toHaveTextContent("through your router (Internet). A change");
+    expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
+  });
+
+  it("isn't mentioned on a remote device", async () => {
+    const { dialog } = await open(false, true);
+    expect(dialog).not.toHaveTextContent(mentions);
+  });
+
+  it("isn't mentioned in Passkeys", async () => {
+    const api = installFakeApi({ ...noRepos, remote: remoteOf({ cloudAvailable: false, level: "Internet", internet: true }) });
+    api.remoteAccess = { ...api.remoteAccess, internet: true };
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));
+    const passkeys = await screen.findByRole("dialog", { name: "Passkeys" });
+    expect(passkeys).toHaveTextContent("At the Internet level a device signs in with a passkey");
+    expect(passkeys).not.toHaveTextContent(mentions);
+  });
+
+  it("is shown once it has one", async () => {
+    const { dialog } = await open(true);
+    expect(await within(dialog).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    const remote = within(dialog).getByRole("region", { name: "Remote access" });
+    expect(remote).toHaveTextContent("through your router (Internet), or through Code Factory's relay with a Code Factory Cloud account (Relay). A change");
+    expect(await within(remote).findByText(/The Relay level isn't available: this Mac isn't signed in/)).toBeInTheDocument();
+  });
+});

@@ -368,6 +368,9 @@ type RemoteStatus struct {
 	// Push is whether this device may turn on push notifications: it came through the Internet level or the Relay
 	// level (ADR 0008, ADR 0012).
 	Push bool `json:"push"`
+	// CloudAvailable is whether Code Factory Cloud has an address (config.Relay.CloudAvailable): without one the page
+	// doesn't mention it, or the Relay level.
+	CloudAvailable bool `json:"cloudAvailable"`
 }
 
 // RemoteSettings are what the console's Remote access section edits.

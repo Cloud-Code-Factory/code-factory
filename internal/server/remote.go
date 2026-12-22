@@ -427,7 +427,8 @@ func (s *Server) RemoteHandler(g *RemoteGuard) http.Handler {
 }
 
 func (s *Server) remoteStatus(r *http.Request) RemoteStatus {
-	st := RemoteStatus{Level: s.remoteLevel(), Terminal: true, Internet: s.publicHostname() != ""}
+	st := RemoteStatus{Level: s.remoteLevel(), Terminal: true, Internet: s.publicHostname() != "",
+		CloudAvailable: s.cfg.RemoteAccess().Relay.CloudAvailable()}
 	if g := remoteRequest(r); g != nil {
 		st.Internet = false
 		st.Remote, st.Terminal, st.Push = true, g.AllowTerminal, g.Hostname != ""

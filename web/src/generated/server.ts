@@ -467,6 +467,11 @@ export interface RemoteStatus {
    * level (ADR 0008, ADR 0012).
    */
   push: boolean;
+  /**
+   * CloudAvailable is whether Code Factory Cloud has an address (config.Relay.CloudAvailable): without one the page
+   * doesn't mention it, or the Relay level.
+   */
+  cloudAvailable: boolean;
 }
 /**
  * RemoteSettings are what the console's Remote access section edits.

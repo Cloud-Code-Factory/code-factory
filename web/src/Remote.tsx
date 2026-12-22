@@ -102,7 +102,7 @@ export function RemoteChip({ remote }: { remote: RemoteStatus }) {
       )}
       {remote.internet && (
         <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
-          <Passkeys onClose={() => setPasskeys(false)} />
+          <Passkeys cloudAvailable={remote.cloudAvailable} onClose={() => setPasskeys(false)} />
         </Modal>
       )}
     </div>
@@ -111,8 +111,8 @@ export function RemoteChip({ remote }: { remote: RemoteStatus }) {
 
 // Passkeys is the public level's (Internet or Relay) passkeys on this machine's console: listed and revoked here, each with the devices
 // that get its push notifications (a synced passkey signs in on several), and Add a passkey's enrollment link. Approving a device is the menu bar's and the CLI's only: a page that could approve one could let
-// a device of its own in.
-export function Passkeys({ onClose }: { onClose: () => void }) {
+// a device of its own in. Its text mentions the Relay level only with cloudAvailable.
+export function Passkeys({ cloudAvailable, onClose }: { cloudAvailable: boolean; onClose: () => void }) {
   const [list, setList] = useState<{ hostname: string; passkeys: Passkey[] } | null>(null);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [problem, setProblem] = useState("");
@@ -135,9 +135,9 @@ export function Passkeys({ onClose }: { onClose: () => void }) {
   return (
     <div className="passkeys">
       <p>
-        At the Internet level and the Relay level a device signs in with a passkey. Passkeys belong to the hostname: if
-        the hostname changes, or you switch between those levels, the old ones stop working and each device adds one
-        again.
+        {cloudAvailable
+          ? "At the Internet level and the Relay level a device signs in with a passkey. Passkeys belong to the hostname: if the hostname changes, or you switch between those levels, the old ones stop working and each device adds one again."
+          : "At the Internet level a device signs in with a passkey. Passkeys belong to the hostname: if the hostname changes, the old ones stop working and each device adds one again."}
       </p>
       {list && list.passkeys.length === 0 && <p>No passkeys yet: add one from the device that should sign in.</p>}
       {list && list.passkeys.length > 0 && (

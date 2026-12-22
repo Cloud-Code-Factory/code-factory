@@ -267,6 +267,11 @@ Settings, not with `workers remove`, which refuses one: Settings deletes it at C
 
 ## Cloud workers
 
+:::note[Not available yet]
+Code Factory Cloud isn't open yet, so there is no account to sign in to and no cloud worker to add. Until it opens, the
+console doesn't show either. This section describes how cloud workers work once it is.
+:::
+
 A **cloud worker** is a worker that Code Factory Cloud runs for you: a Fly Sprite in Code Factory Cloud's own Fly
 organization, ready for jobs. There is no machine to set up, no Fly account, no SSH key to approve, no
 `~/.ssh/config` entry and no gh sign-in on it. Once it is added, it is a worker like any other: it takes jobs of the
