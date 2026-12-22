@@ -38,7 +38,12 @@ const IPHONES: [number, number, number][] = [
   [440, 956, 3], // 16 Pro Max, 17 Pro Max, 18 Pro Max
   [420, 912, 3], // Air
   [466, 678, 3], // Duo, closed
-  [626, 890, 3], // Duo, open
+];
+// The Duo's open screen is mounted sideways (its nativeOrientation in Xcode is 270), so it can launch either way up. The
+// two sources disagree on its size, so both are here; the device takes the one that fits.
+const DUO_OPEN: [number, number, number][] = [
+  [626, 890, 3], // ios-resolution.com
+  [669, 951, 3], // Xcode
 ];
 const IPADS: [number, number, number][] = [
   [768, 1024, 2], // iPad (5th and 6th generation), mini (5th generation)
@@ -67,10 +72,10 @@ function launchImage([w, h, scale]: [number, number, number], orientation: "port
   };
 }
 
-// iPhones launch in portrait; iPads either way up.
+// iPhones launch in portrait; iPads and an open Duo either way up.
 export const launchImages: LaunchImage[] = [
   ...IPHONES.map((s) => launchImage(s, "portrait")),
-  ...IPADS.flatMap((s) => [launchImage(s, "portrait"), launchImage(s, "landscape")]),
+  ...[...DUO_OPEN, ...IPADS].flatMap((s) => [launchImage(s, "portrait"), launchImage(s, "landscape")]),
 ];
 
 // robot is the app icon without its plate (the gradient square behind the robot), as an SVG cropped to a square with
