@@ -329,6 +329,14 @@ export async function reloadConfig(): Promise<ConfigStatus> {
   });
 }
 
+// Model is a model sessions start with: claude's alias for the latest Opus or Sonnet.
+export type Model = State["defaultModel"];
+
+// setDefaultModel sets the default model, which the repos with no model of their own follow.
+export async function setDefaultModel(model: Model): Promise<void> {
+  await call("/api/default-model", { method: "POST", body: JSON.stringify({ model }) });
+}
+
 export async function editRepo(name: string, edit: RepoEdit): Promise<void> {
   await call("/api/repo", {
     method: "POST",

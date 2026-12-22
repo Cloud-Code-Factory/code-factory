@@ -134,7 +134,7 @@ func TestABlankClaudeOnAWorkerHasAWorktreeOfItsOwnThere(t *testing.T) {
 	if d, _ := filepath.EvalSymlinks(run.Dir); d != wt {
 		t.Errorf("claude ran in %s, want %s", run.Dir, wt)
 	}
-	if want := []string{"-n", bt.Name, "--remote-control", bt.Name}; !slices.Equal(run.Args, want) {
+	if want := []string{"-n", bt.Name, "--remote-control", bt.Name, "--model", "opus"}; !slices.Equal(run.Args, want) {
 		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 	}
 	if run.Env["HOME"] != s.WorkerHome || run.Env["FAKE_ON_WORKER"] == "" {

@@ -7,6 +7,8 @@ import {
   createLabel,
   editAccount,
   editRepo,
+  setDefaultModel,
+  type Model,
   finishSetup,
   getState,
   markGuideSeen,
@@ -411,6 +413,10 @@ export function App() {
     await editRepo(repo, edit);
     await refresh();
   };
+  const saveDefaultModel = async (model: Model) => {
+    await setDefaultModel(model);
+    await refresh();
+  };
   const remove = async (repo: string) => {
     await removeRepo(repo);
     await refresh();
@@ -500,6 +506,8 @@ export function App() {
           onClose={() => goDesktop()}
           repos={load.kind === "ok" ? load.state.repos : null}
           accounts={load.kind === "ok" ? load.state.accounts : []}
+          defaultModel={load.kind === "ok" ? load.state.defaultModel : "opus"}
+          onDefaultModel={saveDefaultModel}
           onSave={save}
           onRemove={remove}
           onAdd={add}
@@ -613,6 +621,7 @@ export function App() {
                               (j) => j.repo === r.name,
                             )}
                             accounts={load.state.accounts}
+                            defaultModel={load.state.defaultModel}
                             onStart={start}
                             onSkip={skip}
                             onUnskip={unskip}

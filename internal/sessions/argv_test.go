@@ -22,3 +22,11 @@ func TestArgvStartsInAutoPermissionMode(t *testing.T) {
 		t.Errorf("argv %q: want --permission-mode auto before --", a)
 	}
 }
+
+// A job's session starts on the model it is given, with the flag before "--".
+func TestArgvStartsOnTheModel(t *testing.T) {
+	a := Spec{Name: "acme-3", SessionID: "id", Prompt: "/code-factory:implement-issues 3", Claude: "claude", Model: "sonnet"}.Argv()
+	if i := slices.Index(a, "--model"); i < 0 || a[i+1] != "sonnet" || i > slices.Index(a, "--") {
+		t.Errorf("argv %q: want --model sonnet before --", a)
+	}
+}

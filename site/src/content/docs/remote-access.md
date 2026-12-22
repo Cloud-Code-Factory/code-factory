@@ -607,8 +607,8 @@ notifications either: this Mac has its own.
 ## What a remote device can and can't do
 
 A remote device gets the rest of the console: the queue, Start, Merge, Auto and the accounts' usage. Everything in
-a repo's and an account's settings but the folder saves from a remote device (the account, sessions at once, issues per group, the labels, Merge, workers, an account's
-name, usage cap and `CLAUDE.md` switches), and **Remove** still works.
+a repo's and an account's settings but the folder saves from a remote device (the account, sessions at once, issues per group, the labels, Merge, its model, workers, an account's
+name, usage cap and `CLAUDE.md` switches), and so does the **Default model**. **Remove** still works too.
 
 **The live terminal** is off for remote devices unless you allow it. With it off, a remote device can't open a job's
 live terminal, type into a session, open or close a blank terminal, or **Sign in** an account. Turn on **Allow the live

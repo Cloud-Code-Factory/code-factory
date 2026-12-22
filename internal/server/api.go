@@ -47,6 +47,8 @@ type State struct {
 	Estimate *GlobalEstimate `json:"estimate,omitempty"`
 	// Accounts: the default account first, then the named ones; each with its plan, login and usage (config.go).
 	Accounts []Account `json:"accounts"`
+	// DefaultModel is the default model, which a repo with no model of its own follows (config.GlobalModel).
+	DefaultModel string `json:"defaultModel" tstype:"'opus' | 'sonnet'"`
 	// CanChooseFolder: this server can show the folder picker (POST /api/choose-folder), as on macOS.
 	CanChooseFolder bool   `json:"canChooseFolder"`
 	Version         string `json:"version"` // code-factory's version
@@ -168,6 +170,8 @@ type RepoConfig struct {
 	MayRunOnWorkers bool `json:"mayRunOnWorkers"`
 	// WorkerTools are the commands a worker needs for its jobs; none is [].
 	WorkerTools []string `json:"workerTools"`
+	// Model is the model its sessions start with; "" follows State.DefaultModel.
+	Model string `json:"model" tstype:"'' | 'opus' | 'sonnet'"`
 }
 
 // Account is an account as the page shows it: never its email or organization.
@@ -216,6 +220,7 @@ type RepoEdit struct {
 	MayRunOnWorkers  *bool          `json:"mayRunOnWorkers,omitempty"`
 	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
 	WorkerTools *[]string `json:"workerTools,omitempty"`
+	Model       *string   `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model
 }
 
 // RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
-import { repo, state } from "./test/builders";
+import { remote, repo, state } from "./test/builders";
 import { account } from "./test/builders";
 
 const work = account({
@@ -371,5 +371,69 @@ describe("Settings tabs", () => {
     } finally {
       Reflect.deleteProperty(window, "visualViewport");
     }
+  });
+});
+
+describe("The model settings", () => {
+  const reposTab = async () => {
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/repos`);
+    render(<App />);
+    return screen.findByRole("dialog", { name: "Settings" });
+  };
+  const modelOf = (name: string) => {
+    fireEvent.click(within(settings()!).getByRole("button", { name: `Settings for ${name}` }));
+    return screen.getByRole("dialog", { name: `Settings for ${name}` });
+  };
+
+  it("saves the default model as it is picked, and a repo's Default names it", async () => {
+    const api = installFakeApi(twoRepos);
+    const dialog = await reposTab();
+    const pick = await within(dialog).findByRole("combobox", { name: "Default model" });
+    expect(pick).toHaveValue("opus");
+    let form = modelOf("acme/gears");
+    expect(within(form).getByRole("combobox", { name: "Model" })).toHaveDisplayValue("Default (Opus)");
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.change(pick, { target: { value: "sonnet" } });
+    await waitFor(() => expect(pick).toBeEnabled());
+    expect(pick).toHaveValue("sonnet");
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/default-model", token: FAKE_TOKEN, body: { model: "sonnet" } });
+    form = modelOf("acme/gears");
+    expect(within(form).getByRole("combobox", { name: "Model" })).toHaveDisplayValue("Default (Sonnet)");
+  });
+
+  it("pins a repo to a model, and takes it back to Default", async () => {
+    const api = installFakeApi(twoRepos);
+    await reposTab();
+    for (const model of ["sonnet", ""] as const) {
+      const form = modelOf("acme/gears");
+      fireEvent.change(within(form).getByRole("combobox", { name: "Model" }), { target: { value: model } });
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings for acme/gears" })).not.toBeInTheDocument());
+      expect(api.state.repos.find((r) => r.name === "acme/gears")?.model).toBe(model);
+      expect(api.state.defaultModel).toBe("opus");
+    }
+  });
+
+  it("can change both from a remote device", async () => {
+    const api = installFakeApi({ ...twoRepos, remote: remote({ level: "LAN", remote: true, terminal: false }) });
+    const dialog = await reposTab();
+    const pick = await within(dialog).findByRole("combobox", { name: "Default model" });
+    fireEvent.change(pick, { target: { value: "sonnet" } });
+    await waitFor(() => expect(api.state.defaultModel).toBe("sonnet"));
+    const form = modelOf("acme/gears");
+    fireEvent.change(within(form).getByRole("combobox", { name: "Model" }), { target: { value: "opus" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.state.repos.find((r) => r.name === "acme/gears")?.model).toBe("opus"));
+  });
+
+  it("says why the default model was refused, and shows the one it still is", async () => {
+    const api = installFakeApi(twoRepos);
+    api.defaultModelRefusal = refusals.defaultModelUnknown;
+    const dialog = await reposTab();
+    const pick = await within(dialog).findByRole("combobox", { name: "Default model" });
+    fireEvent.change(pick, { target: { value: "sonnet" } });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusals.defaultModelUnknown.error);
+    expect(pick).toHaveValue("opus");
   });
 });

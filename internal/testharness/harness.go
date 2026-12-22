@@ -87,6 +87,7 @@ type Repo struct {
 	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
 	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
 	MayRunOnWorkers  bool     `json:"mayRunOnWorkers,omitempty"`
+	Model            string   `json:"model,omitempty"` // opus or sonnet; empty: the default model
 }
 
 // Account is an account the config names.
@@ -144,6 +145,8 @@ type Options struct {
 	Workers []Worker
 	// MachineImplementers is this machine's implementers at once in the config; 0: not set (the default).
 	MachineImplementers int
+	// DefaultModel is the default model in the config; empty: not set (opus).
+	DefaultModel string
 	// FakeWorker reaches every worker with a fake ssh that runs each command here, as the worker would, with HOME
 	// <Server.WorkerHome> and the worker's tmux on a server of its own (Server.WorkerTmux). It refuses any forwarding
 	// (-R, -L, -D), as hosts such as Fly Sprites refuse ssh -R, but takes the options that turn it off. Its calls go
@@ -413,6 +416,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		}
 		if o.MachineImplementers != 0 {
 			c["machineImplementersAtOnce"] = o.MachineImplementers
+		}
+		if o.DefaultModel != "" {
+			c["defaultModel"] = o.DefaultModel
 		}
 		writeJSON(t, cfg, c)
 	}

@@ -107,6 +107,8 @@ type What struct {
 	Kind    Kind
 	Repo    config.Repo
 	Account config.Account
+	// Model is the model a job's session or a Claude terminal starts with (config.ModelFor); a shell has none.
+	Model string
 }
 
 // Begin is the gate before a start, and returns the start. On the Mac a job's account goes through the sign-in
@@ -175,12 +177,12 @@ func (s *Start) Open(ctx context.Context, o Opening) (Opened, error) {
 
 // terminalArgv is a blank terminal's command line: the shell, or claude with Remote Control on under the window's
 // name, as a job's session has (sessions.Spec.Argv: --remote-control always gets the name, or it would take the next
-// argument as one), and for a triage terminal "--" and its first prompt, /triage <issue>.
-func terminalArgv(claude string, shell []string, kind Kind, name string, issue int) []string {
+// argument as one), on model, and for a triage terminal "--" and its first prompt, /triage <issue>.
+func terminalArgv(claude string, shell []string, kind Kind, name, model string, issue int) []string {
 	if kind == Shell {
 		return slices.Clone(shell)
 	}
-	argv := []string{claude, "-n", name, "--remote-control", name}
+	argv := []string{claude, "-n", name, "--remote-control", name, "--model", model}
 	if issue > 0 {
 		argv = append(argv, "--", fmt.Sprintf("/triage %d", issue))
 	}
