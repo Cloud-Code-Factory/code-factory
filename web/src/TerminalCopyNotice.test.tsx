@@ -60,6 +60,13 @@ describe("a shell's copy notice", () => {
     expect(notice()).toHaveTextContent(says);
   });
 
+  it("still says so, counting code points, in a browser without Intl.Segmenter", async () => {
+    vi.stubGlobal("Intl", { Collator: Intl.Collator, DateTimeFormat: Intl.DateTimeFormat, NumberFormat: Intl.NumberFormat });
+    render(shell);
+    await copy("ok 🎉");
+    expect(notice()).toHaveTextContent("Copied 4 characters to clipboard");
+  });
+
   it("says so only once the browser has written it", async () => {
     let written = () => {};
     clipboard(() => new Promise((resolve) => (written = resolve)));

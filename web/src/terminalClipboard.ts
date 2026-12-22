@@ -36,8 +36,9 @@ export function writeOnlyClipboard(asked: () => boolean, onWrite: (copied: strin
 
 // copyNoticeText is what a shell's terminal says of a write (onWrite's copied). It counts characters as the user sees
 // them: an emoji or an accented letter is one, however many code points it is made of, and so is a newline.
+// A browser without Intl.Segmenter (Firefox before 125) counts code points instead.
 export function copyNoticeText(copied: string | null): string {
   if (copied === null) return "Couldn't copy: the browser refused";
-  const n = [...new Intl.Segmenter().segment(copied)].length;
+  const n = [...("Segmenter" in Intl ? new Intl.Segmenter().segment(copied) : copied)].length;
   return `Copied ${n} ${n === 1 ? "character" : "characters"} to clipboard`;
 }
