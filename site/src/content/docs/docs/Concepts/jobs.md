@@ -51,12 +51,12 @@ notification's tap), it opens on that window, with **Windows** behind it:
   The tab bar is the phone's only menu: there's no Repos and Terminals rail, and what the **Terminals** view shows
   is in **Windows** instead.
 - **Windows** lists every window: each running job's session and each blank or triage terminal. Windows that wait on
-  you come first, then the rest in the desktop's order. Each row shows the window's name, its repo, its status and,
+  you come first, in alphabetical order, then all the others, also in alphabetical order. Each row shows the window's name, its repo, its status and,
   for one on a [worker](/docs/workers/), the worker's name; one waiting on you also says why. A job's row also shows what
   the **Terminals** view shows of it: its issue links, its pull request, its CPU and memory while it runs, and its
   error if it has one (a blank terminal's row shows its CPU and memory). A job that needs you after
-  its window closed (its terminal ended while the job runs on) keeps its row among them, and a tap opens its window
-  again. A running job whose window closed and that doesn't wait on you is listed after the other windows, and a tap
+  its window closed (its terminal ended while the job runs on) keeps its row among those that wait on you, and a tap opens its window
+  again. A running job whose window closed and that doesn't wait on you is listed among the others, and a tap
   opens its window again too. The tab's badge counts every job waiting on you, so **Needs you** doesn't show separately here.
   After the windows, a **Finished** section lists the jobs that aren't running any more (merged, failed, stopped),
   each with its status, issue links, pull request and error, **Merge** where it applies and **Dismiss**, and

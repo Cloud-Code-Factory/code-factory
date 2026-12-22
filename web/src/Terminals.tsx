@@ -202,7 +202,7 @@ export function blankWindow(
         <CloseTerminalButton terminal={t} onProblem={p.onProblem} onChange={p.onChange} />
       </>
     ),
-    content: <JobTerminal jobId={blankKey(t)} blankTerminal={t.id} name={t.name} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal jobId={blankKey(t)} blankTerminal={t.id} copyNotice={t.kind === "shell"} name={t.name} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }
 

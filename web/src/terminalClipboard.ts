@@ -15,17 +15,29 @@ export const ASKED_MS = 3000;
 // - Writes only: an app in the pane never reads the user's clipboard, so a query (OSC 52 ; c ; ?) gets nothing back.
 // - Any selection is the clipboard: tmux sends an empty one (xterm's default, s 0), and a browser has no other.
 // - A write the browser refuses (no permission, the page not focused, Safari wanting a click, no clipboard on a page
-//   that isn't a secure context) is dropped quietly: the terminal goes on as before.
-export function writeOnlyClipboard(asked: () => boolean): IClipboardProvider {
+//   that isn't a secure context) is dropped: the terminal goes on as before.
+// - onWrite hears how each write it attempts went, once the browser has said: the text now on the clipboard, or null for
+//   a refused one. A copy it doesn't attempt is none of its business.
+export function writeOnlyClipboard(asked: () => boolean, onWrite: (copied: string | null) => void): IClipboardProvider {
   return {
     readText: () => "",
     writeText: async (_selection, text) => {
       if (!text || !asked()) return; // invalid base64 decodes to nothing: never wipe the clipboard for it
       try {
-        await navigator.clipboard?.writeText(text);
+        await navigator.clipboard.writeText(text); // throws too where the page has no clipboard
       } catch {
-        /* refused: the selection simply doesn't reach the clipboard */
+        onWrite(null);
+        return;
       }
+      onWrite(text);
     },
   };
+}
+
+// copyNoticeText is what a shell's terminal says of a write (onWrite's copied). It counts characters as the user sees
+// them: an emoji or an accented letter is one, however many code points it is made of, and so is a newline.
+export function copyNoticeText(copied: string | null): string {
+  if (copied === null) return "Couldn't copy: the browser refused";
+  const n = [...new Intl.Segmenter().segment(copied)].length;
+  return `Copied ${n} ${n === 1 ? "character" : "characters"} to clipboard`;
 }

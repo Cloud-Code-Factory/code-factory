@@ -61,14 +61,14 @@ describe("the console on a phone: the Windows list", () => {
     render(<App />);
     await toWindows();
     const r = await rows();
-    expect(r.map((x) => within(x).getByText(/-(spec|shell)-\d$/).textContent)).toEqual(["widgets-spec-2", "widgets-spec-1", "gadgets-shell-1"]);
+    expect(r.map((x) => within(x).getByText(/-(spec|shell)-\d$/).textContent)).toEqual(["widgets-spec-2", "gadgets-shell-1", "widgets-spec-1"]);
     expect(r[0]).toHaveTextContent("acme/widgets");
     expect(r[0]).toHaveTextContent("needs you");
     expect(r[0]).toHaveAttribute("data-attention", "true");
-    expect(r[1]).toHaveTextContent("working");
-    expect(r[1]).toHaveTextContent("on mini");
-    expect(r[2]).toHaveTextContent("acme/gadgets");
-    expect(r[2]).toHaveTextContent("shell");
+    expect(r[1]).toHaveTextContent("acme/gadgets");
+    expect(r[1]).toHaveTextContent("shell");
+    expect(r[2]).toHaveTextContent("working");
+    expect(r[2]).toHaveTextContent("on mini");
     for (const row of r) expect(row.querySelector(".chevron")).not.toBeNull();
     // no stacked terminals, no taskbar, and Needs you is the list's order, not a section of its own
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
@@ -176,7 +176,7 @@ describe("the console on a phone: the Repos tab", () => {
     const win = await screen.findByRole("article", { name: /shell/ });
     await waitFor(() => expect(win).toHaveAttribute("data-full", "true"));
     fireEvent.click(within(win).getByRole("button", { name: "Back to the windows" }));
-    await waitFor(async () => expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("widgets-spec-1"), expect.stringContaining("shell")]));
+    await waitFor(async () => expect((await rows()).map((r) => r.textContent)).toEqual([expect.stringContaining("shell"), expect.stringContaining("widgets-spec-1")]));
     expect(windowsTab()).toHaveAttribute("aria-selected", "true");
   });
 
@@ -464,8 +464,7 @@ describe("the console on a phone: bottom tabs only", () => {
     openLink();
     render(<App />);
     await toWindows();
-    const items = within(await list()).getAllByRole("listitem");
-    const row = items[0]!;
+    const [blankRow, row] = within(await list()).getAllByRole("listitem") as [HTMLElement, HTMLElement];
     expect(within(row).getByRole("link", { name: "#5" })).toHaveAttribute("href", "https://github.com/acme/widgets/issues/5");
     expect(within(row).getByRole("link", { name: "#6" })).toBeInTheDocument();
     // The PR link carries a pull request icon and says it is a pull request; the issue links don't
@@ -474,10 +473,10 @@ describe("the console on a phone: bottom tabs only", () => {
     expect(pr.querySelector("svg.pr-icon")).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "#5" }).querySelector("svg")).not.toBeInTheDocument();
     expect(row.querySelectorAll("svg.pr-icon")).toHaveLength(1);
-    expect(items[1]!.querySelector("svg.pr-icon")).not.toBeInTheDocument();
+    expect(blankRow.querySelector("svg.pr-icon")).not.toBeInTheDocument();
     expect(row).toHaveTextContent("CPU 140% · 2.1 GB");
     expect(row).toHaveTextContent("push was refused");
-    expect(items[1]).toHaveTextContent("CPU 3% · 50 MB");
+    expect(blankRow).toHaveTextContent("CPU 3% · 50 MB");
     // rows carry no Merge, Stop or Close
     expect(within(row).queryByRole("button", { name: /^(Merge|Stop|Close)/ })).not.toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: /widgets-spec-5/ }));
