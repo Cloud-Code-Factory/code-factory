@@ -199,7 +199,7 @@ Remote access through Code Factory's relay, with no port opened on the Mac: the 
 _Avoid_: cloud mode, proxy, hosted mode
 
 **Relay hostname**:
-The hostname a device opens the console at, at the Relay level: assigned to the Code Factory Cloud account from its GitHub login at sign-up, and kept after a rename on GitHub. The Mac's certificate names it alone.
+The hostname a device opens the console at, at the Relay level: assigned to the Code Factory Cloud account from its GitHub login when the account first gets the relay, and kept after a rename on GitHub. The Mac's certificate names it alone.
 _Avoid_: public link, cloud URL, subdomain
 
 **Relay tunnel**:

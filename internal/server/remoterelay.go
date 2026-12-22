@@ -255,8 +255,9 @@ func (u *relayUp) connect() (tun *relay.Tunnel, restart bool, err error) {
 	}
 	tun, err = relay.Dial(ctx, creds, u.l.RelayRoots)
 	var refused *cloud.Error
-	if err != nil && !fresh && errors.As(err, &refused) {
-		// The relay refused the token it was given before: it expired, or was revoked. New ones, once.
+	if err != nil && !fresh && errors.As(err, &refused) && refused.Code != cloud.CodeHostnameInUse {
+		// The relay refused the token it was given before: it expired, or was revoked. New ones, once. Not while
+		// another Mac holds the hostname: new ones would be refused the same.
 		if creds, err = u.client.TunnelCredentials(ctx); err != nil {
 			return nil, false, err
 		}

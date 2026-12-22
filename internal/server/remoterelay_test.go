@@ -50,7 +50,13 @@ type relayRig struct {
 // startRelay is a Mac with the config's remote block extra (JSON fields beside relay's cloudAddress; "" none).
 func startRelay(t *testing.T, account testharness.CloudAccount, extra string) *relayRig {
 	t.Helper()
-	rig := &relayRig{fake: testharness.StartCloud(t, account), dir: t.TempDir()}
+	return startRelayAt(t, testharness.StartCloud(t, account), extra)
+}
+
+// startRelayAt is startRelay with a fake already started: another Mac of the same account.
+func startRelayAt(t *testing.T, fake *testharness.Cloud, extra string) *relayRig {
+	t.Helper()
+	rig := &relayRig{fake: fake, dir: t.TempDir()}
 	rig.path = filepath.Join(t.TempDir(), "config.json")
 	remote := fmt.Sprintf(`{"relay": {"cloudAddress": %q}%s}`, rig.fake.URL, extra)
 	if err := os.WriteFile(rig.path, []byte(`{"repos": [], "remote": `+remote+`}`), 0o600); err != nil {
@@ -153,6 +159,20 @@ func TestRelayLevelReachesTheConsoleThroughTheRelay(t *testing.T) {
 		t.Errorf("links %+v, %v", links, err)
 	}
 	rig.consoleUp(t, "with the Relay level on")
+}
+
+// A device's connection through the relay takes request after request, as one at the other levels does.
+func TestRelayKeepsADevicesConnectionOpen(t *testing.T) {
+	testharness.Parallel(t)
+	rig := startRelay(t, relayAccount, "")
+	rig.fake.SignInMac(t, rig.dir)
+	if err := rig.sw.SetRelay(ctx(t), true); err != nil {
+		t.Fatal(err)
+	}
+	ask := rig.openDevice(t)
+	for _, when := range []string{"the first request", "the second", "the third"} {
+		ask(when)
+	}
 }
 
 // Turning the Relay level on is refused, with Code Factory Cloud's reason, while the Mac is signed out and when the

@@ -231,9 +231,9 @@ tunnel to this Mac. Each device signs in with a [passkey](#passkeys-at-the-inter
 ### What it needs
 
 A **Code Factory Cloud** account that includes the relay. Code Factory Cloud is Code Factory's hosted service, and you
-sign this Mac in to it with GitHub. The account gives you a relay hostname from your GitHub login when you sign up,
-and keeps it if you rename yourself on GitHub. Until this Mac signs in, Code Factory never contacts Code Factory
-Cloud.
+sign this Mac in to it with GitHub. The account gets a relay hostname from your GitHub login when it first includes
+the relay, and keeps it if you rename yourself on GitHub. Until this Mac signs in, Code Factory never
+contacts Code Factory Cloud.
 
 ### Signing in to Code Factory Cloud
 
@@ -289,7 +289,8 @@ status` prints:
 
 - **The Relay level: connected, at https://…**: devices reach the console at the relay link.
 - **The Relay level: reconnecting. The last error: …**: the tunnel dropped or didn't open, and this Mac tries again
-  by itself.
+  by itself. With two Macs signed in to one account, the first to turn the Relay level on keeps the relay hostname: the
+  other shows this, naming that Mac, until you turn the Relay level off there.
 - **The Relay level: down. …**: Code Factory Cloud refuses it, with the reason (signed out, the account lacks the
   relay or its subscription lapsed, say), until you put the account right.
 

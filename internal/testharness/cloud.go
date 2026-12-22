@@ -21,8 +21,8 @@ import (
 //
 // The relay's half is on the same fake (relay.go): the relay certificate, signed with a test CA a test's device trusts
 // (CAPool), the tunnel credentials, and the relay itself, routing devices by SNI over a yamux tunnel with PROXY v2
-// headers. Knobs beside DenySignIn make it lapse the subscription, switch the hostname off, or drop and refuse the
-// tunnel.
+// headers. The first Mac to open a tunnel keeps the relay hostname from another. Knobs beside DenySignIn make it lapse
+// the subscription, switch the hostname off, or drop and refuse the tunnel.
 type Cloud struct {
 	// URL is its address, http://127.0.0.1:<port>: the config's remote.relay.cloudAddress (CloudConfig).
 	URL string
@@ -36,6 +36,7 @@ type Cloud struct {
 	requests []CloudRequest
 	signIns  map[string]*cloudSignIn // by device code
 	tokens   map[string]bool         // every token handed out: true while live, false once revoked
+	macs     map[string]string       // every token handed out → the name of the Mac it signed in
 	// The test's knobs: how many polls answer pending before a sign-in finishes, and how it finishes.
 	pending int
 	deny    bool
@@ -138,7 +139,8 @@ type cloudSignIn struct {
 // signs in, unless the test says otherwise (SignInAfter, DenySignIn, ExpireSignIn).
 func StartCloud(t *testing.T, account CloudAccount) *Cloud {
 	t.Helper()
-	c := &Cloud{t: t, account: account, mux: http.NewServeMux(), signIns: map[string]*cloudSignIn{}, tokens: map[string]bool{}, pending: 1}
+	c := &Cloud{t: t, account: account, mux: http.NewServeMux(), signIns: map[string]*cloudSignIn{}, tokens: map[string]bool{},
+		macs: map[string]string{}, pending: 1}
 	c.mux.HandleFunc("POST /api/v1/sign-in", c.startSignIn)
 	c.mux.HandleFunc("POST /api/v1/sign-in/finish", c.finishSignIn)
 	c.mux.HandleFunc("GET /api/v1/account", c.signedIn(c.accountInfo))
@@ -460,14 +462,21 @@ func (c *Cloud) finishSignIn(w http.ResponseWriter, r *http.Request) {
 		cloudJSON(w, http.StatusOK, map[string]string{"status": "pending"})
 	default:
 		s.finished = true
-		tok := "cfc_" + randomHex(20)
-		c.tokens[tok] = true
+		tok := c.newToken()
 		a := c.account
 		if a.App.InstallURL == "" {
 			a.App.InstallURL = CloudAppInstallURL
 		}
 		cloudJSON(w, http.StatusOK, map[string]any{"status": "signed-in", "token": tok, "account": a})
 	}
+}
+
+// newToken is a live token for a Mac signing in, c.mu held; the Mac is named by the order they signed in.
+func (c *Cloud) newToken() string {
+	tok := "cfc_" + randomHex(20)
+	c.tokens[tok] = true
+	c.macs[tok] = fmt.Sprintf("Mac %d", len(c.macs)+1)
+	return tok
 }
 
 // signedIn admits a request with a live token, and answers signed_out to any other.
