@@ -36,7 +36,7 @@ func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	s.serveFile(w, r, "manifest.webmanifest", "application/manifest+json")
 }
 
-// icon is GET /icons/{file}: the manifest's icons and the Home Screen icon iOS takes.
+// icon is GET /icons/{file}: the manifest's icons, and the Home Screen icon and launch images iOS takes.
 func (s *Server) icon(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
 	if !assetName.MatchString(name) || path.Ext(name) != ".png" {
