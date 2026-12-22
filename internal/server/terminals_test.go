@@ -437,6 +437,31 @@ func TestBlankTerminalWindowWithoutTheOption(t *testing.T) {
 	}
 }
 
+// An unmarked window with a triage terminal's id and name may be a later terminal's of the same name: Close takes the
+// terminal off the list and leaves the window alone.
+func TestATriageTerminalsWindowWithoutTheOptionIsLeftAlone(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{})
+	tt := startTriage(t, s, "9")
+	w, ok := jobWindow(t, s, tt.Name)
+	if !ok {
+		t.Fatal("no window for the terminal")
+	}
+	if _, err := s.Tmux.Run(context.Background(), "set-option", "-w", "-u", "-t", w.ID, tmux.TerminalOption); err != nil {
+		t.Fatal(err)
+	}
+	// 404: a state read in between already took it off the list.
+	if code, b := s.Post("/api/terminal/close", `{"id":"`+tt.ID+`"}`); code != http.StatusOK && code != http.StatusNotFound {
+		t.Fatalf("close: %d %s", code, b)
+	}
+	if st := terminalsNow(t, s); len(st.Terminals) != 0 || len(st.UnknownWindows) != 1 {
+		t.Errorf("after Close: %+v %+v, want no terminal and its window unowned", st.Terminals, st.UnknownWindows)
+	}
+	if got, ok := jobWindow(t, s, tt.Name); !ok || got.ID != w.ID {
+		t.Errorf("the unmarked window was killed: %+v", got)
+	}
+}
+
 // dialBlank opens the browser terminal on blank terminal id and gives the HTTP status of the upgrade.
 func dialBlank(t *testing.T, s *testharness.Server, id string) int {
 	t.Helper()

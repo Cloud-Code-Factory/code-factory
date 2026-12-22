@@ -60,7 +60,8 @@ func (e NoTerminal) Error() string { return "no blank terminal " + e.ID }
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //
 // With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>. An issue has at most
-// one open, on any machine: while one runs, it is returned and nothing new opens.
+// one open, on any machine: while one runs, it is returned and nothing new opens. Its name (terminalName) may be
+// another's too: a terminal is told apart by its id, never by its name.
 func (m *Manager) OpenTerminal(ctx context.Context, repoName, kind string, issue int, worker string) (state.Terminal, error) {
 	repo, ok := m.Cfg.Repo(repoName)
 	if !ok {
@@ -96,7 +97,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, repoName, kind string, issue
 		return state.Terminal{}, Refused{fmt.Sprintf("no account named %q in the config", repo.Account)}
 	}
 	id := newID()
-	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Name: tmux.WindowName(fmt.Sprintf("%s-%s-%s", shortName(repo.Name), kind, id[:4])),
+	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Name: terminalName(repo.Name, kind, id, issue),
 		Created: time.Now().UTC(), Issue: issue, Worker: worker}
 	begun, dir, err := m.terminalDir(ctx, repo, acct, &t)
 	if err != nil {
@@ -115,6 +116,15 @@ func (m *Manager) OpenTerminal(ctx context.Context, repoName, kind string, issue
 		return state.Terminal{}, err
 	}
 	return m.keepTerminal(ctx, t, opened.Window)
+}
+
+// terminalName is a blank terminal's name: <repo>-<kind>-<id4>, or for a triage terminal (issue above 0)
+// <repo>-triage-<issue>, with the repo shortened when the whole is too long for a window name.
+func terminalName(repo, kind, id string, issue int) string {
+	if issue > 0 {
+		return tmux.WindowNameEnding(shortName(repo), fmt.Sprintf("-triage-%d", issue))
+	}
+	return tmux.WindowName(fmt.Sprintf("%s-%s-%s", shortName(repo), kind, id[:4]))
 }
 
 // keepTerminal puts t, opened in window w, on the state file's list; when it can't, its window and worktree go.
@@ -244,22 +254,25 @@ func (m *Manager) triageLock(repo string, issue int) (unlock func()) {
 	}
 }
 
-// markOpening marks a blank terminal's window name as opening, or no longer.
+// markOpening marks a blank terminal's window name as opening, or no longer. It counts them: two triage terminals of
+// one name can open at once, and the first one done leaves the other's mark.
 func (m *Manager) markOpening(name string, on bool) {
 	m.openMu.Lock()
 	defer m.openMu.Unlock()
 	if !on {
-		delete(m.opening, name)
+		if m.opening[name]--; m.opening[name] <= 0 {
+			delete(m.opening, name)
+		}
 		return
 	}
 	if m.opening == nil {
-		m.opening = map[string]bool{}
+		m.opening = map[string]int{}
 	}
-	m.opening[name] = true
+	m.opening[name]++
 }
 
-// openingNow is the names of the blank terminals' windows opening now.
-func (m *Manager) openingNow() map[string]bool {
+// openingNow is the names of the blank terminals' windows opening now, with how many of each.
+func (m *Manager) openingNow() map[string]int {
 	m.openMu.Lock()
 	defer m.openMu.Unlock()
 	return maps.Clone(m.opening)
@@ -272,7 +285,10 @@ func (m *Manager) openingNow() map[string]bool {
 func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window string, rule machine.Rule) error {
 	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base}
 	if window != "" {
-		e.Window = machine.Window{ID: window, Name: t.Name, Terminal: t.ID}
+		e.Window = machine.Window{ID: window, Terminal: t.ID}
+		if !sharedName(t) {
+			e.Window.Name = t.Name
+		}
 	}
 	// Its grant on a cloud worker is revoked whatever happens to its window; its folder goes with the window.
 	m.revokeGrant(ctx, t.Worker, t.ID)
@@ -456,16 +472,23 @@ func (m *Manager) DropClosedTerminals(alias string) {
 // alone isn't enough: once the tmux server that held it exits (a blank terminal's exit can close the session's last
 // window), a later server can give the id to another window, a job's, which has no such option. The option, unlike
 // the name, survives a rename by hand. A window opened before code-factory set the option has none: it is t's while
-// its name is still t's, as before (renamed, it can't be told from another window, and the record drops). w must be
-// on t's machine's tmux server.
+// its name is still t's, as before (renamed, it can't be told from another window, and the record drops), unless that
+// name can be another's (sharedName). w must be on t's machine's tmux server.
 func ownsWindow(t state.Terminal, w tmux.Window) bool {
 	if w.ID != t.Window {
 		return false
 	}
 	if w.Terminal == "" {
-		return w.Name == t.Name
+		return !sharedName(t) && w.Name == t.Name
 	}
 	return w.Terminal == t.ID
+}
+
+// sharedName is whether t's name can be another terminal's too: a triage terminal named for its issue, not its id. An
+// unmarked window of that name is never taken for t's: windows of such terminals are always marked, and one just made
+// for a later terminal has no mark yet (tmux.NewWindow).
+func sharedName(t state.Terminal) bool {
+	return t.Issue > 0 && t.Name == terminalName(t.Repo, t.Kind, t.ID, t.Issue)
 }
 
 // Terminal is the blank terminal id when it is still running (as Terminals lists it).

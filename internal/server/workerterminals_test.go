@@ -253,8 +253,15 @@ func TestATriageTerminalOnAWorkerIsTheIssuesOnlyOne(t *testing.T) {
 	s, _ := onWorker(t, testharness.Options{})
 	a := openOn(t, s, `{"repo":"acme/widgets","kind":"claude","issue":9,"worker":"cf-test"}`)
 	s.WaitFor("claude to start on the worker", func() bool { return len(s.ClaudeRuns()) == 1 })
-	if args := s.ClaudeRuns()[0].Args; !slices.Equal(args[len(args)-2:], []string{"--", "/triage 9"}) {
+	args := s.ClaudeRuns()[0].Args
+	if want := []string{"-n", "widgets-triage-9", "--remote-control", "widgets-triage-9"}; !slices.Equal(args[:4], want) {
+		t.Errorf("claude's arguments: %q, want them to start %q", args, want)
+	}
+	if !slices.Equal(args[len(args)-2:], []string{"--", "/triage 9"}) {
 		t.Errorf("claude's arguments: %q", args)
+	}
+	if ws := windowNames(t, s, true); !slices.Contains(ws, "widgets-triage-9") {
+		t.Errorf("windows on the worker: %q", ws)
 	}
 	b := openOn(t, s, `{"repo":"acme/widgets","kind":"claude","issue":9}`)
 	if b.ID != a.ID || b.Worker != "cf-test" {

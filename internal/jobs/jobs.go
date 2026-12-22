@@ -78,7 +78,7 @@ type Manager struct {
 	wholeParts map[string]bool
 
 	openMu  sync.Mutex
-	opening map[string]bool // names of blank terminals' windows made and not yet on the state file's list
+	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
 	// triageMu guards triaging: an issue's triage terminal opens under its own lock there (triageLock), so an issue
 	// has at most one, and one opening on a slow worker holds up no other issue's.
 	triageMu sync.Mutex

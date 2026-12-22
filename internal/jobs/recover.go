@@ -227,12 +227,15 @@ func (m *Manager) Unknown(ctx context.Context) ([]UnknownWindow, error) {
 	unknown := func(worker string, ws []tmux.Window) []UnknownWindow {
 		var out []UnknownWindow
 		for _, w := range ws {
-			if w.Name == "home" || opening[w.Name] ||
+			if w.Name == "home" || opening[w.Name] > 0 ||
 				slices.ContainsFunc(jobs, func(j state.Job) bool {
 					return j.Worker == worker && (Running(j) && j.Window == w.ID || j.KillOnReach == w.ID)
 				}) ||
 				slices.ContainsFunc(terms, func(t state.Terminal) bool {
-					return t.Worker == worker && (ownsWindow(t, w) || t.KillOnReach == w.ID)
+					// A window with no mark yet: a worker's windows may have been read while it was being made. Here it
+					// is only listed or not, so its id and name are enough even for a name others can have (sharedName).
+					unmarked := w.Terminal == "" && w.ID == t.Window && w.Name == t.Name
+					return t.Worker == worker && (ownsWindow(t, w) || unmarked || t.KillOnReach == w.ID)
 				}) {
 				continue
 			}

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +23,7 @@ type SessionFile struct {
 	PID             int    `json:"pid"`
 	SessionID       string `json:"sessionId"`
 	Name            string `json:"name"`
+	Cwd             string `json:"cwd"`
 	BridgeSessionID string `json:"bridgeSessionId"`
 	StartedAt       int64  `json:"startedAt"`
 }
@@ -43,6 +46,14 @@ func RemoteControlURL(files []SessionFile, sessionID, name string) string {
 		return RemoteControlList
 	}
 	return RemoteControlList + "/" + best.BridgeSessionID
+}
+
+// InWorktree is the files whose session works in worktree or a folder in it, by the worktree's own folder name (a
+// terminal's has its id: term-<id4>). The folders above it aren't compared: Claude Code writes its folder with symlinks
+// resolved, and the worktree's path may have some.
+func InWorktree(files []SessionFile, worktree string) []SessionFile {
+	dir := "/" + path.Base(worktree) + "/"
+	return slices.DeleteFunc(slices.Clone(files), func(f SessionFile) bool { return !strings.Contains(f.Cwd+"/", dir) })
 }
 
 // ParseSessionFiles is the session files in out, one JSON object a line, as a worker's shell prints them
