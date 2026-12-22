@@ -11,71 +11,6 @@ function page(path: string): Document {
   return new DOMParser().parseFromString(readFileSync(file, "utf8"), "text/html");
 }
 
-describe("Home", () => {
-  it("exists at the site's root", () => {
-    expect(page("index.html").querySelector("h1")?.textContent).toContain("Code Factory");
-  });
-
-  it("shows the exact install command", () => {
-    expect(page("index.html").body.textContent).toContain(INSTALL);
-  });
-
-  it("has a button that copies the install command", () => {
-    const copy = [...page("index.html").querySelectorAll("button[data-code]")].map((b) => b.getAttribute("data-code"));
-    expect(copy).toContain(INSTALL);
-  });
-
-  it("has a latest-version label, empty and hidden until the browser reads the tap's latest release", () => {
-    const label = page("index.html").querySelector<HTMLElement>("[data-latest-version]");
-    expect(label).not.toBeNull();
-    expect(label!.hidden).toBe(true);
-    expect(label!.textContent).toBe("");
-  });
-
-  it("never puts a version in the install command", () => {
-    const commands = [...page("index.html").querySelectorAll("pre")].map((p) => p.textContent ?? "");
-    const install = commands.filter((c) => c.includes("brew install"));
-    expect(install.length).toBeGreaterThan(0);
-    for (const c of install) expect(c).not.toMatch(/\d+\.\d+|@/);
-  });
-
-  it("shows a screenshot of the console", () => {
-    const shot = [...page("index.html").querySelectorAll("main img")].find((img) => /console/i.test(img.getAttribute("alt") ?? ""));
-    expect(shot).toBeDefined();
-    const src = shot!.getAttribute("src")!;
-    expect(src).toMatch(/\.(png|webp|avif)$/);
-    expect(existsSync(join(import.meta.dirname, "../dist", src))).toBe(true);
-  });
-
-  // The features section: cards for what Code Factory does, each linking to the page that covers it.
-  it("lists Code Factory's features as cards, each linking to a page of the site", () => {
-    const home = page("index.html");
-    expect(home.querySelector("main h2#what-it-does")?.textContent).toContain("What it does");
-    const cards = [...home.querySelectorAll("main .card-grid .card")];
-    expect(cards.length).toBeGreaterThanOrEqual(6);
-    const pages = builtPages();
-    const linked = cards.flatMap((card) => {
-      const links = [...card.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!.split("#")[0]);
-      expect(links.length, card.textContent!).toBeGreaterThan(0);
-      for (const href of links) expect(pages, card.textContent!).toContain(href);
-      return links;
-    });
-    for (const url of ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/", "/docs/remote-access/", "/docs/workers/"]) {
-      expect(linked).toContain(url);
-    }
-  });
-
-  it("loads the Cloudflare Web Analytics beacon in its head", () => {
-    const beacon = page("index.html").head.querySelector(
-      'script[src="https://static.cloudflareinsights.com/beacon.min.js"]',
-    );
-    expect(beacon).not.toBeNull();
-    // make test-site builds with a stand-in token; the deploy passes the real one, and a build with none leaves
-    // the beacon out rather than shipping a dead token.
-    expect(JSON.parse(beacon!.getAttribute("data-cf-beacon")!)).toEqual({ token: process.env.CF_WEB_ANALYTICS_TOKEN });
-  });
-});
-
 // The site's icons: the console's 🤖 as an SVG, with an .ico and an apple-touch-icon for clients that can't use an SVG.
 describe("Icons", () => {
   const dist = (href: string) => join(import.meta.dirname, "../dist", href);
@@ -135,6 +70,20 @@ describe("Install", () => {
 
   it("is linked from Home", () => {
     expect(page("index.html").querySelector('main a[href="/docs/install/"]')).not.toBeNull();
+  });
+
+  it("has a latest-version label, empty and hidden until the browser reads the tap's latest release", () => {
+    const label = page("docs/install/index.html").querySelector<HTMLElement>("main [data-latest-version]");
+    expect(label).not.toBeNull();
+    expect(label!.hidden).toBe(true);
+    expect(label!.textContent).toBe("");
+  });
+
+  it("never puts a version in the install command", () => {
+    const commands = [...page("docs/install/index.html").querySelectorAll("pre")].map((p) => p.textContent ?? "");
+    const install = commands.filter((c) => c.includes("brew install"));
+    expect(install.length).toBeGreaterThan(0);
+    for (const c of install) expect(c).not.toMatch(/\d+\.\d+|@/);
   });
 
   it("is in the sidebar", () => {
@@ -294,9 +243,9 @@ describe("Accounts and usage", () => {
   });
 });
 
-// The site's page order, as the sidebar lists it and the prev/next links walk it: Home first, FAQ last.
+// The docs' page order, as the sidebar lists it and the prev/next links walk it: Install first, FAQ last. Home isn't a
+// docs page, so it isn't one of them.
 const ORDER = [
-  "/",
   "/docs/install/",
   "/docs/updating/",
   "/docs/concepts/queue/",
@@ -321,32 +270,21 @@ function pagination(url: string, rel: "prev" | "next"): string | null {
 }
 
 describe("Page order", () => {
-  it("covers every built page, so a new page can't go unplaced", () => {
-    expect([...builtPages()].sort()).toEqual([...ORDER].sort());
+  it("covers every built page but Home, so a new page can't go unplaced", () => {
+    expect([...builtPages()].sort()).toEqual(["/", ...ORDER].sort());
   });
 
-  it("labels the home page Home in the sidebar", () => {
-    const home = page("docs/install/index.html").querySelector('#starlight__sidebar a[href="/"]');
-    expect(home?.textContent?.trim()).toBe("Home");
-  });
-
-  // Home shows the sidebar like every other page, with Home marked as the page you're on.
-  it("gives Home the full sidebar, with Home marked current, and links its next to Install", () => {
-    expect(sidebarLinks("index.html")).toEqual(ORDER);
-    const current = page("index.html").querySelector('#starlight__sidebar a[aria-current="page"]');
-    expect(current?.getAttribute("href")).toBe("/");
-    expect(pagination("/", "next")).toBe(ORDER[1]);
-  });
-
-  it.each(ORDER.slice(1))("has the full sidebar in order on %s", (url) => {
+  it.each(ORDER)("has the full sidebar in order on %s, starting at Install", (url) => {
     expect(sidebarLinks(`${url.slice(1)}index.html`)).toEqual(ORDER);
   });
 
-  it.each(ORDER.slice(1))("links %s to its neighbours as prev and next", (url) => {
+  it.each(ORDER)("links the site title to Home on %s", (url) => {
+    expect(page(`${url.slice(1)}index.html`).querySelector("header a.site-title")?.getAttribute("href")).toBe("/");
+  });
+
+  it.each(ORDER)("links %s to its neighbours as prev and next, and Install to no page before it", (url) => {
     const i = ORDER.indexOf(url);
-    // Install's prev may be Home or absent; no other page links to Home.
-    if (i === 1) expect([null, "/"]).toContain(pagination(url, "prev"));
-    else expect(pagination(url, "prev")).toBe(ORDER[i - 1]);
+    expect(pagination(url, "prev")).toBe(ORDER[i - 1] ?? null);
     expect(pagination(url, "next")).toBe(ORDER[i + 1] ?? null);
   });
 });

@@ -1,0 +1,97 @@
+/* Home's own look (src/pages/index.astro): one light theme, cobalt and amber. The docs keep Starlight's. This file is the
+   page's base; each section's styles are beside its markup. Fonts are served from the site, and only their Latin part. */
+@font-face {
+  font-family: Archivo;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url("@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Red Hat Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/red-hat-mono/files/red-hat-mono-latin-400-normal.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light;
+  --paper: #eef1ff;
+  --ink: #141b3c;
+  --ink-soft: #4f546d;
+  --cobalt: #2340c4;
+  --cobalt-dim: #c3cbf0; /* on cobalt: 4.5:1 and up */
+  --amber: #ffb629;
+  --tag: #dfe5ff;
+  --slat: #34407c;
+  --page: 1180px;
+}
+
+*,
+*::before {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 18px/1.5 Archivo, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p,
+ol {
+  margin: 0;
+  padding: 0;
+}
+ol {
+  list-style: none;
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The parts of a demo's drawing (components/home/Part.astro). In a stack they lie over each other, so it's as tall as
+   its tallest at every step, and nothing around it moves. */
+.off:not(.station) {
+  display: none;
+}
+.stack {
+  display: grid;
+}
+.stack > * {
+  grid-area: 1 / 1;
+}
+.stack > .off {
+  display: block;
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}

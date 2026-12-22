@@ -1,0 +1,190 @@
+---
+// The line: a full-width band where one made-up issue rides a conveyor belt from Queue to Merged, on a loop
+// (src/demo.ts). A drawing: screen readers get the description instead. The belt and the box on it move by the same
+// distance (--at stations of --gap each), so the belt carries the box.
+import { demo } from "../../home";
+import DemoButton from "./DemoButton.astro";
+import Part from "./Part.astro";
+
+const stations = [
+  { name: "Queue", text: "Ready issues wait here", steps: [0] },
+  { name: "Session", text: "Claude Code works on a branch", steps: [1, 2] },
+  { name: "Pull request", text: "Checks and review", steps: [3, 4] },
+  { name: "Merged", text: "The issue is closed", steps: [5] },
+];
+const details = [demo.repo, "Update(src/search/filters.ts)", demo.question, "Merge: Ask", "Checks green, findings handled", "Closes #224"];
+---
+
+<section class="line" data-demo="line" data-step="5" aria-label="Demo: the line">
+  <p class="sr-only" data-description>
+    A drawing of one issue on a conveyor belt. It goes from the queue to a Claude Code session, which stops once to ask
+    you something, then to a pull request that waits for your Merge click, and ends up merged.
+  </p>
+  <DemoButton of="the line" />
+  <div class="drawing" aria-hidden="true">
+    <div class="stations">
+      {stations.map((s) => <Part class="station" steps={s.steps}><b>{s.name}</b><span>{s.text}</span></Part>)}
+    </div>
+    <div class="track">
+      <div class="box">
+        <div class="stack title"><Part steps={[0, 1, 2]}>{demo.issue}</Part><Part steps={[3, 4, 5]}>{demo.pullRequest}</Part></div>
+        <div class="status">{demo.statuses.map((status, step) => <Part steps={[step]}>{status}</Part>)}</div>
+        <div class="stack detail">{details.map((detail, step) => <Part steps={[step]}>{detail}</Part>)}</div>
+      </div>
+    </div>
+    <div class="belt"></div>
+  </div>
+</section>
+
+<style>
+  .line {
+    --edge: 28px;
+    --gap: calc((min(100cqw, var(--page)) - 2 * var(--edge)) / 4);
+    --at: 0;
+    container-type: inline-size;
+    position: relative;
+    margin-top: 56px;
+    background: var(--cobalt);
+    color: #fff;
+    overflow: hidden;
+  }
+  .line:is([data-step="1"], [data-step="2"]) .drawing {
+    --at: 1;
+  }
+  .line:is([data-step="3"], [data-step="4"]) .drawing {
+    --at: 2;
+  }
+  .line[data-step="5"] .drawing {
+    --at: 3;
+  }
+  .line :global(.demo-button) {
+    position: absolute;
+    z-index: 1;
+    right: 20px;
+    top: 20px;
+  }
+
+  .stations,
+  .track {
+    max-width: var(--page);
+    margin: 0 auto;
+  }
+  .stations {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 26px var(--edge) 0;
+  }
+  .stations :global(.station) {
+    font-size: 15px;
+    line-height: 1.4;
+    transition: color 0.3s;
+  }
+  .stations :global(.station.off) {
+    color: var(--cobalt-dim);
+  }
+  .stations b {
+    display: block;
+    font-size: 19px;
+    font-stretch: 88%;
+    font-weight: 650;
+    line-height: 1.5;
+  }
+  .stations span {
+    display: block;
+    min-height: 46px;
+    padding-right: 20px;
+  }
+
+  .track {
+    position: relative;
+    height: 190px;
+  }
+  .box {
+    position: absolute;
+    bottom: 0;
+    left: var(--edge);
+    width: 22%;
+    min-width: 210px;
+    min-height: 136px;
+    padding: 14px 16px;
+    border-radius: 5px 5px 0 0;
+    background: #fff;
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.35;
+    translate: calc(var(--at) * var(--gap));
+    transition: translate 1s cubic-bezier(0.6, 0, 0.3, 1);
+  }
+  .title {
+    font-weight: 700;
+  }
+  .status {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 2px 9px;
+    border-radius: 3px;
+    background: var(--tag);
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .line:is([data-step="2"], [data-step="3"]) .status {
+    background: var(--amber);
+  }
+  .line[data-step="5"] .status {
+    background: var(--cobalt);
+    color: #fff;
+  }
+  .detail {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+
+  .belt {
+    height: 26px;
+    background: repeating-linear-gradient(90deg, var(--ink) 0 34px, var(--slat) 34px 37px);
+    /* Wide enough to the left to slide three stations and still cover the band. */
+    width: calc(100% + 3 * var(--gap));
+    margin-left: calc(-3 * var(--gap));
+    translate: calc(var(--at) * var(--gap));
+    transition: translate 1s cubic-bezier(0.6, 0, 0.3, 1);
+  }
+
+  /* Round again: the next issue arrives, rather than the merged one riding backwards. */
+  .line[data-step="0"] .box {
+    transition: none;
+    animation: arrive 0.5s ease-out;
+  }
+  .line[data-step="0"] .belt {
+    transition: none;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateX(-40px);
+    }
+  }
+
+  @media (max-width: 800px) {
+    .line {
+      --edge: 20px;
+      --gap: calc((100cqw - 2 * var(--edge) - 210px) / 3);
+      margin-top: 36px;
+    }
+    .stations {
+      padding-top: 58px;
+    }
+    .stations b {
+      font-size: 15px;
+    }
+    .stations span {
+      display: none;
+    }
+    .track {
+      height: 168px;
+    }
+    .box {
+      width: 210px;
+    }
+  }
+</style>

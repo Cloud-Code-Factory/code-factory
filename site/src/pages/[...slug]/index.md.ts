@@ -1,4 +1,4 @@
-// Each sidebar page's Markdown copy, at /<page>/index.md beside its index.html (/index.md for Home), made from
+// Each sidebar page's Markdown copy, at /<page>/index.md beside its index.html (Home's is ../index.md.ts), made from
 // the page's source in src/content/docs/ when the site builds. The site's Worker serves it for Accept: text/markdown.
 import type { APIRoute, GetStaticPaths, ImageMetadata } from "astro";
 import { getImage } from "astro:assets";
@@ -9,7 +9,7 @@ import { hasScheme, imageRefs, markdownCopy, sidebarIds } from "../../markdown-c
 import { sidebar } from "../../site-settings.mjs";
 
 export const getStaticPaths = (() =>
-  sidebarIds(sidebar).map((id) => ({ params: { slug: id === "index" ? undefined : id }, props: { id } }))) satisfies GetStaticPaths;
+  sidebarIds(sidebar).map((id) => ({ params: { slug: id }, props: { id } }))) satisfies GetStaticPaths;
 
 // Every image under src/assets, by its path from the project root ("src/assets/shots/queue.png").
 const assets = import.meta.glob<ImageMetadata>("/src/assets/**/*.{png,jpg,jpeg,webp,avif,gif,svg}", { eager: true, import: "default" });

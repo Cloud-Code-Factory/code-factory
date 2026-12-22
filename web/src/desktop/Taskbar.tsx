@@ -1,5 +1,5 @@
 // The taskbar: a button per window, minimized or not, and one per tmux window code-factory doesn't own that isn't
-// open yet. A click shows a window (or minimizes the one in front); a window waiting on you shows a badge, and
+// open yet, in one A to Z order by name (Desktop.tsx sorts them, with order.ts). A click shows a window (or minimizes the one in front); a window waiting on you shows a badge, and
 // flashes when it starts waiting. Written fresh after the console's Taskbar (SOURCE.md), cut down: no spaces, laptop
 // marks, tints or reordering tmux windows by dragging.
 

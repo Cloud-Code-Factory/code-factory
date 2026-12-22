@@ -6,9 +6,8 @@ import { imageRefs, llmsTxt, markdownCopy, sidebarIds } from "../src/markdown-co
 const site = "https://codefactory.cloud";
 
 describe("sidebarIds", () => {
-  it("lists the sidebar's pages in order, Home as index and a group's pages in place", () => {
-    expect(sidebarIds([{ label: "Home", link: "/" }, "install", { label: "Concepts", items: ["concepts/queue"] }, "faq"])).toEqual([
-      "index",
+  it("lists the sidebar's pages in order, a group's pages in place", () => {
+    expect(sidebarIds(["install", { label: "Concepts", items: ["concepts/queue"] }, "faq"])).toEqual([
       "install",
       "concepts/queue",
       "faq",

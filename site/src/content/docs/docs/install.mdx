@@ -3,6 +3,8 @@ title: Install
 description: What Code Factory needs, the one command that installs it, and how to get from there to a running console.
 ---
 
+import LatestVersion from "../../../components/LatestVersion.astro";
+
 Code Factory is a Mac app. Homebrew installs it, along with the command-line tools it runs on.
 
 ## Requirements
@@ -39,6 +41,8 @@ Brew prints the same reminders when the install finishes.
 ```sh
 brew install --cask cloud-code-factory/tap/code-factory
 ```
+
+<LatestVersion />
 
 This puts **Code Factory.app** in `/Applications` and adds a `code-factory` command to your PATH. The app also
 carries Code Factory's builds for Linux, for [workers](/docs/workers/) that run Linux, so it is about 10 MB bigger than a Mac

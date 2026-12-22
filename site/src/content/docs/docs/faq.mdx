@@ -134,11 +134,16 @@ Drag over text in the terminal and let go: it's copied to the clipboard. In a Cl
 it. In a shell, with tmux's mouse on, tmux copies it when you let go, and the highlight then disappears. If your tmux
 has the mouse off, the highlight stays: press Cmd-C to copy it.
 
+When tmux's copy reaches the clipboard, a shell says so for about two seconds at the bottom right of its terminal:
+**Copied 42 characters to clipboard**. Tmux windows Code Factory doesn't own do too. In its own windows, Claude Code
+shows its own message instead. A Cmd-C copy shows no notice.
+
 On a Mac, Option-drag makes a selection that stays highlighted whatever the app does with the mouse, and Cmd-C copies
 it. On other systems, Shift-drag does the same.
 
 A browser may refuse a copy it didn't see you ask for. Safari, for one, copies only on a click or a key press. Then
-nothing reaches the clipboard: use Option-drag and Cmd-C instead.
+nothing reaches the clipboard, and a shell says **Couldn't copy: the browser refused**: use Option-drag and Cmd-C
+instead.
 
 An app in the terminal never reads your clipboard. It can put text there only just after you click or type in the
 terminal, so a program a job runs can't set it while you're working elsewhere.

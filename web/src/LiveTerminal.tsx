@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { statusWord } from "./NeedsYou";
 import { openBlankSocket, openTerminalSocket, openWindowSocket } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
-import { ASKED_MS, writeOnlyClipboard } from "./terminalClipboard";
+import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { attachGestures, loadFontSize } from "./terminalGestures";
 import { type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
@@ -22,6 +22,7 @@ const SETUP = 4001; // internal/term CloseSetup: the terminal couldn't be set up
 const UNREACHABLE = 4002;
 const RETRY_FIRST = 2000;
 const RETRY_LAST = 30000;
+const NOTICE_MS = 2000; // how long a copy's notice shows
 // The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
 // it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
 // least (narrower than any phone) shows the terminal cut off, rather than drawn wrong.
@@ -65,6 +66,7 @@ export function LiveTerminal({
   tmuxWindow,
   tmuxWorker,
   blankTerminal,
+  copyNotice = false,
 }: TerminalProps) {
   const box = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -72,7 +74,12 @@ export function LiveTerminal({
   endedRef.current = onEnded;
   const focusedRef = useRef(onFocused);
   focusedRef.current = onFocused;
+  const noticeRef = useRef(copyNotice); // a ref, so a change of it never rebuilds the terminal
+  noticeRef.current = copyNotice;
   const [closed, setClosed] = useState<{ how: "ended" | "setup" | "lost" | "unreachable"; why?: string } | null>(null);
+  // What the last copy came to, while its notice shows. n tells one copy from the next with the same words, so a screen
+  // reader hears both.
+  const [notice, setNotice] = useState<{ n: number; text: string } | null>(null);
   // Whether tmux's copy mode is on in the pane (the server's mode frames): a swipe scrolled back through its history
   // (terminalGestures.ts). leaveCopyMode takes it back to the live screen: Back to live calls it, and anything that
   // sends what you write (a compose box) should call it first, as tmux reads keys in copy mode as its own commands.
@@ -134,7 +141,15 @@ export function LiveTerminal({
     zone.addEventListener("pointerdown", press, true);
     window.addEventListener("pointerup", release, true);
     zone.addEventListener("keydown", asked, true);
-    term.loadAddon(new ClipboardAddon(undefined, writeOnlyClipboard(mayCopy)));
+    let gone = false; // a write can end after the terminal has closed
+    let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+    const onWrite = (copied: string | null) => {
+      if (!noticeRef.current || gone) return;
+      setNotice((last) => ({ n: (last?.n ?? 0) + 1, text: copyNoticeText(copied) }));
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => setNotice(null), NOTICE_MS);
+    };
+    term.loadAddon(new ClipboardAddon(undefined, writeOnlyClipboard(mayCopy, onWrite)));
     term.open(el);
     // A phone's autocorrect and predictive text would rewrite what is typed into xterm's hidden input.
     const helper = term.textarea;
@@ -261,6 +276,9 @@ export function LiveTerminal({
       termRef.current = null;
       sendRef.current = () => false;
       clearTimeout(retry);
+      gone = true;
+      clearTimeout(noticeTimer);
+      setNotice(null);
       typed.dispose();
       resized.dispose();
       socket.onclose = null;
@@ -289,6 +307,11 @@ export function LiveTerminal({
         </p>
       )}
       <div ref={box} className="terminal-screen" />
+      {copyNotice && (
+        <div className="terminal-notice" aria-live="polite">
+          {notice && <span key={notice.n}>{notice.text}</span>}
+        </div>
+      )}
       {inMode && (
         <button type="button" className="terminal-live" onClick={() => leaveCopyMode.current()}>
           Back to live
