@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { build, type Rolldown } from "vite";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -35,5 +36,60 @@ describe("the built page", () => {
     const assets = [...files.keys()].filter((f) => f.startsWith("assets/"));
     expect(assets.length).toBeGreaterThanOrEqual(4);
     for (const f of assets) expect(f).toMatch(/^assets\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+  });
+});
+
+describe("the built page's splash screen", () => {
+  const icons = join(import.meta.dirname, "../public/icons");
+  const built = () => new DOMParser().parseFromString(files.get("index.html")!, "text/html");
+  const links = () => [...built().querySelectorAll('link[rel="apple-touch-startup-image"]')];
+
+  // iOS takes a launch image only when its pixels are exactly the screen's.
+  it("links a launch image for each screen, of exactly that screen's pixels", () => {
+    expect(links().length).toBeGreaterThan(0);
+    for (const link of links()) {
+      const media = link.getAttribute("media")!;
+      const m =
+        /^screen and \(device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: (portrait|landscape)\)$/.exec(media);
+      expect(m, media).not.toBeNull();
+      const [w, h, ratio] = [Number(m![1]), Number(m![2]), Number(m![3])];
+      const want = m![4] === "portrait" ? [w * ratio, h * ratio] : [h * ratio, w * ratio];
+      const name = /^\/icons\/([A-Za-z0-9][A-Za-z0-9._-]*\.png)$/.exec(link.getAttribute("href")!)?.[1];
+      expect(name, "a name the server's /icons/{file} route takes").toBeDefined();
+      const png = readFileSync(join(icons, name!));
+      expect(png.subarray(1, 4).toString()).toBe("PNG");
+      // The width and height in the PNG's header chunk.
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual(want);
+    }
+  });
+
+  it("links every launch image there is, each screen once", () => {
+    const hrefs = links().map((l) => l.getAttribute("href")!.replace("/icons/", ""));
+    expect(new Set(links().map((l) => l.getAttribute("media"))).size).toBe(hrefs.length);
+    expect([...hrefs].sort()).toEqual(readdirSync(icons).filter((f) => f.startsWith("launch-")).sort());
+  });
+
+  // Without it iOS opens the console as an app all the same, but leaves the launch images alone.
+  it("says it is a web app, which iOS needs to take the launch images", () => {
+    expect(built().querySelector('meta[name="apple-mobile-web-app-capable"]')?.getAttribute("content")).toBe("yes");
+  });
+
+  it("is the robot without its plate, in the page itself, so it needs no script", () => {
+    const splash = built().getElementById("splash")!;
+    expect(splash.getAttribute("aria-hidden")).toBe("true");
+    expect(splash.closest("#root")).toBeNull();
+    expect(splash.querySelectorAll("svg rect").length).toBeGreaterThan(5);
+    expect(splash.innerHTML).not.toContain("plate");
+    // The Content-Security-Policy lets no inline script run.
+    for (const s of built().querySelectorAll("script")) expect(s.getAttribute("src")).toMatch(/^\/assets\//);
+  });
+
+  it("shows only in the installed app", () => {
+    const css = [...built().querySelectorAll("style")].map((s) => s.textContent).join("");
+    const [tab, app] = css.split("@media (display-mode: standalone) {");
+    expect(tab!.trim()).toBe("#splash { display: none; }");
+    expect(app).toMatch(/#splash \{ display: block; position: fixed; inset: 0;/);
+    // The rules after it, for an iPhone's or iPad's screen, only place the robot.
+    expect(app!.split("@media").slice(1).every((r) => /\{ #splash \{ --screen-height: \d+px; \} \}\s*$/.test(r))).toBe(true);
   });
 });

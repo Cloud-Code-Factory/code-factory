@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountEditing } from "./Accounts";
 import {
   addAccount,
@@ -97,6 +97,12 @@ export function App() {
   const narrow = useNarrow();
   const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "repos"));
   const [load, setLoad] = useState<Load>({ kind: "loading" });
+  // The installed app's splash screen (splash.ts) is in the page from before this script ran, over everything but a
+  // modal dialog; it goes for good, before the next paint, once there is anything else to show.
+  const loading = load.kind === "loading";
+  useLayoutEffect(() => {
+    if (!loading) document.getElementById("splash")?.remove();
+  }, [loading]);
   const [problem, setProblem] = useState<string | null>(null);
   // The desktop's arrangement, kept in this browser; the job the address puts full window; the jobs whose session
   // ended (their window closes, the job stays listed); and the one pending request to give a window's terminal the
@@ -511,7 +517,8 @@ export function App() {
         value={load.kind === "ok" && load.state.canChooseFolder}
       >
         <Settings
-          open={settings && (load.kind === "loading" || configured)}
+          // In the installed app it waits for the state: a modal dialog would cover the splash screen.
+          open={settings && ((loading && !browserPush.standalone()) || configured)}
           tab={settingsTab ?? "accounts"}
           onClose={() => goDesktop()}
           repos={load.kind === "ok" ? load.state.repos : null}
@@ -540,7 +547,7 @@ export function App() {
         {load.kind === "ok" && !phoneFull && (
           <InstallBanner level={consoleLevel(load.state.remote)} />
         )}
-        {load.kind === "loading" && <p>Loading…</p>}
+        {loading && <p role="status">Loading…</p>}
         {load.kind === "noToken" && !load.signIn && (
           <p role="alert">
             This browser has no token for Code Factory: open the link

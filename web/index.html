@@ -9,6 +9,9 @@
     <!-- The installable console (ADR 0008): its manifest, and the Home Screen icon iOS takes. -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <!-- iOS opens the console on its own from the manifest alone, but takes the launch images only with this. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <!-- The installed console's splash screen, its launch images on an iPhone or iPad included, comes from splash.ts. -->
     <meta name="theme-color" content="#141c2b" />
     <meta name="apple-mobile-web-app-title" content="Code Factory" />
   </head>

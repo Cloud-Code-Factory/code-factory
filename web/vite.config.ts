@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { splash } from "./splash.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = join(here, "dist");
@@ -22,7 +23,7 @@ function keepDist(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), keepDist()],
+  plugins: [react(), splash(), keepDist()],
   build: {
     outDir: dist,
     emptyOutDir: true,

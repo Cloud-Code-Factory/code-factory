@@ -24,6 +24,7 @@ func pwaPage(t *testing.T) string {
 		"manifest.webmanifest":       `{"name":"code-factory"}`,
 		"sw.js":                      "self.addEventListener('push', () => {});",
 		"icons/icon-192.png":         "\x89PNG",
+		"icons/launch-1206x2622.png": "\x89PNG",
 		"icons/icon-512.png":         "\x89PNG",
 		"icons/apple-touch-icon.png": "\x89PNG",
 	} {
@@ -50,14 +51,15 @@ func pushFlow(t *testing.T) *flow {
 	return f
 }
 
-// The installable console at the Internet level: the manifest and icons answer before sign-in (a browser fetches the
-// manifest without cookies), with their content types; the service worker only with a passkey session.
+// The installable console at the Internet level: the manifest, icons and launch images answer before sign-in (a browser
+// fetches the manifest without cookies), with their content types; the service worker only with a passkey session.
 func TestInstallableConsoleAtTheInternetLevel(t *testing.T) {
 	testharness.Parallel(t)
 	f := pushFlow(t)
 	f.enroll(t, "phone")
 	for path, ct := range map[string]string{"/manifest.webmanifest": "application/manifest+json",
-		"/icons/icon-192.png": "image/png", "/icons/icon-512.png": "image/png", "/icons/apple-touch-icon.png": "image/png"} {
+		"/icons/icon-192.png": "image/png", "/icons/icon-512.png": "image/png", "/icons/apple-touch-icon.png": "image/png",
+		"/icons/launch-1206x2622.png": "image/png"} {
 		w := serve(f.h, f.request("GET", path, ""))
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), ct) {
 			t.Errorf("%s with no session: %d %q", path, w.Code, w.Header().Get("Content-Type"))

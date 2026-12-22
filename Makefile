@@ -8,7 +8,7 @@
 #   NOTARY_ISSUER      that key's issuer ID
 #   SKIP_NOTARIZE=1    a dry run: not notarized, and signed ad hoc unless CODESIGN_IDENTITY is set
 #   RELEASE_DIR        where Code Factory.app and code-factory-<version>.zip go (default: bin/release)
-.PHONY: gen test test-go test-web test-plugin test-packaging test-site coverage-web licenses web site site-shots build workers app install-app release \
+.PHONY: gen test test-go test-web test-plugin test-packaging test-site coverage-web licenses web launch-images site site-shots build workers app install-app release \
 	worker-dev worker-dev-stop
 
 # Go tests run the real binary against a fake gh (internal/testharness); the page's tests run against a fake API;
@@ -87,6 +87,12 @@ licenses:
 
 site-shots: web site/node_modules
 	cd site && npx playwright install chromium && node shots/shoot.ts
+
+# The launch images an iPhone or iPad shows while the installed console opens (web/splash.ts has their sizes), drawn from
+# packaging/AppIcon.svg into web/public/icons/launch-*.png, which are committed; the build and CI never run this. Run it
+# when the robot or the list of sizes changes. It draws with the site's sharp.
+launch-images: site/node_modules
+	node web/launchImages.ts
 
 coverage-web: web/node_modules
 	cd web && npm run coverage

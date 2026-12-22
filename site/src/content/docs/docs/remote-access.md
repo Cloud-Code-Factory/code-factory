@@ -592,6 +592,11 @@ time. Its **✕** closes it for good in that browser. The same offer stays in **
 
 Firefox can't install the console, so nothing is suggested there.
 
+The installed console opens on a splash screen, the robot from the app's icon, until it's ready. If you added the
+console to an iPhone's or iPad's Home Screen before it had one, the device may show a blank screen first: iOS takes the
+picture it opens with when you add the console. To get it, remove Code Factory from the Home Screen and add it again. That
+means signing in with your passkey again there, and turning notifications on again.
+
 From the console on a phone you can also open any Claude window's session in the Claude app: **Open in Claude** in
 the window's bar (see [Open in Claude](/docs/concepts/jobs/#open-in-claude)).
 
