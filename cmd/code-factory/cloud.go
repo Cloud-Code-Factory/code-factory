@@ -23,8 +23,9 @@ const cloudUsage = `usage: code-factory cloud <command> [-dir <folder>]
 
 // cloudCommand is `code-factory cloud <command>`: the Mac's Code Factory Cloud sign-in from its shell, as the
 // console's Settings has it. Its token file is the one a running code-factory reads. While Code Factory Cloud has no
-// address (config.Relay.CloudAvailable), every command only says it isn't available yet. It returns the exit code.
-func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) int {
+// address (config.Relay.CloudAvailable), every command only says it isn't available yet. macName is what this Mac is
+// called (cloud.MacName), which a sign-in sends and prints. It returns the exit code.
+func cloudCommand(args []string, defaultDir string, macName func(context.Context) string, stdout, stderr io.Writer) int {
 	unavailable := func() int {
 		fmt.Fprintf(stderr, "code-factory: %v\n", config.ErrCloudUnavailable)
 		return 1
@@ -62,7 +63,7 @@ func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) in
 	if !cfg.RemoteAccess().Relay.CloudAvailable() {
 		return unavailable()
 	}
-	c := &cloud.Client{Address: cfg.RemoteAccess().Relay.Cloud(), Dir: *dir}
+	c := &cloud.Client{Address: cfg.RemoteAccess().Relay.Cloud(), Dir: *dir, MacName: macName}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	fail := func(err error) int {
@@ -79,7 +80,11 @@ func cloudCommand(args []string, defaultDir string, stdout, stderr io.Writer) in
 		if err != nil {
 			return fail(err)
 		}
-		fmt.Fprintf(stdout, "To sign in to Code Factory Cloud, open %s and enter the code %s\nWaiting…\n", si.VerificationURI, si.UserCode)
+		fmt.Fprintf(stdout, "To sign in to Code Factory Cloud, open %s and enter the code %s\n", si.VerificationURI, si.UserCode)
+		if si.MacName != "" {
+			fmt.Fprintf(stdout, "Your account will list this Mac as %s.\n", si.MacName)
+		}
+		fmt.Fprintln(stdout, "Waiting…")
 		a, err := c.FinishSignIn(ctx, si)
 		if err != nil {
 			return fail(err)

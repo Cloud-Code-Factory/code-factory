@@ -159,11 +159,11 @@ func (c *Cloud) DialDevice(name string, cfg *tls.Config) (*tls.Conn, error) {
 }
 
 // SignInMac signs the Mac whose folder is dir in to the fake, as a finished sign-in would: a live token in its token
-// file. The relay's refusals name it by the order Macs signed in: "Mac 1", "Mac 2".
+// file. It sends no name, so the relay's refusals name it by the order Macs signed in: "Mac 1", "Mac 2".
 func (c *Cloud) SignInMac(t *testing.T, dir string) string {
 	t.Helper()
 	c.mu.Lock()
-	tok := c.newToken()
+	tok := c.newToken("")
 	c.mu.Unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)

@@ -68,6 +68,7 @@ describe("Cloud workers", () => {
     api.workers.cloud = { included: false, limit: 0 };
     const section = await openWorkers();
     expect(section).toHaveTextContent("Your Code Factory Cloud account doesn't include cloud workers");
+    expect(within(section).getByRole("link", { name: "the Cloud tab" })).toHaveAttribute("href", "#/settings/cloud");
     expect(within(section).queryByRole("form", { name: "Add cloud worker" })).not.toBeInTheDocument();
   });
 

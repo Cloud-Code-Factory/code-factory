@@ -61,8 +61,8 @@ func TestRemoteSettingsURL(t *testing.T) {
 		"http://127.0.0.1:7390/#token=abc": "http://127.0.0.1:7390/#token=abc&/settings/remote",
 		"http://127.0.0.1:7390/":           "http://127.0.0.1:7390/#/settings/remote",
 	} {
-		if got := remoteSettingsURL(console); got != want {
-			t.Errorf("remoteSettingsURL(%q) = %q, want %q", console, got, want)
+		if got := routeURL(console, remoteSettingsRoute); got != want {
+			t.Errorf("routeURL(%q) = %q, want %q", console, got, want)
 		}
 	}
 }

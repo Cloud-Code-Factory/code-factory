@@ -6,7 +6,8 @@
 //
 // The contract, all JSON, with the token as a bearer token once signed in:
 //
-//	POST /api/v1/sign-in         → {deviceCode, userCode, verificationUri, interval, expiresIn} (seconds)
+//	POST /api/v1/sign-in         {name} → {deviceCode, userCode, verificationUri, interval, expiresIn} (seconds);
+//	                               name, what the Mac is called, is optional
 //	POST /api/v1/sign-in/finish  {deviceCode} → {status: pending | denied | expired}, or
 //	                               {status: "signed-in", token, account}
 //	GET  /api/v1/account         → {login, id, relay, relayHostname, workers, workerLimit, spendCapCents,
@@ -149,6 +150,8 @@ type SignIn struct {
 	DeviceCode      string
 	UserCode        string
 	VerificationURI string
+	// MacName is the name the sign-in sent, which the account lists this Mac as; "" when it sent none.
+	MacName string
 	// Interval is how often FinishSignIn asks whether it is done; Expires is when it stops.
 	Interval time.Duration
 	Expires  time.Time
@@ -160,6 +163,8 @@ type Client struct {
 	Address string
 	// Dir is code-factory's folder, which holds TokenFile.
 	Dir string
+	// MacName is what this Mac is called (MacName), read as a sign-in starts and sent with it; nil, or "": none is sent.
+	MacName func(context.Context) string
 	// HTTP makes the requests; nil: one with a 30 s timeout.
 	HTTP *http.Client
 }
@@ -175,7 +180,7 @@ func (c *Client) AccountPage() string {
 	return strings.TrimRight(c.Address, "/") + "/account"
 }
 
-// StartSignIn starts a device-flow sign-in.
+// StartSignIn starts a device-flow sign-in, sending the Mac's name when it has one.
 func (c *Client) StartSignIn(ctx context.Context) (SignIn, error) {
 	var out struct {
 		DeviceCode      string `json:"deviceCode"`
@@ -184,7 +189,13 @@ func (c *Client) StartSignIn(ctx context.Context) (SignIn, error) {
 		Interval        int    `json:"interval"`
 		ExpiresIn       int    `json:"expiresIn"`
 	}
-	if err := c.call(ctx, http.MethodPost, "/api/v1/sign-in", "", struct{}{}, &out); err != nil {
+	var in struct {
+		Name string `json:"name,omitempty"`
+	}
+	if c.MacName != nil {
+		in.Name = c.MacName(ctx)
+	}
+	if err := c.call(ctx, http.MethodPost, "/api/v1/sign-in", "", in, &out); err != nil {
 		return SignIn{}, err
 	}
 	if out.DeviceCode == "" || out.UserCode == "" || !strings.HasPrefix(out.VerificationURI, "https://") {
@@ -199,7 +210,7 @@ func (c *Client) StartSignIn(ctx context.Context) (SignIn, error) {
 		expiresIn = 15 * time.Minute
 	}
 	return SignIn{DeviceCode: out.DeviceCode, UserCode: out.UserCode, VerificationURI: out.VerificationURI,
-		Interval: interval, Expires: time.Now().Add(expiresIn)}, nil
+		MacName: in.Name, Interval: interval, Expires: time.Now().Add(expiresIn)}, nil
 }
 
 // FinishSignIn waits for s to finish, asking every s.Interval, until it is signed in (the token saved, the account

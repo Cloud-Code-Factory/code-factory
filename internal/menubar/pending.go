@@ -2,7 +2,8 @@ package menubar
 
 import (
 	"log/slog"
-	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 )
 
 // PendingChange is a pending remote change (ADR 0006): a change to remote access proposed in this machine's console
@@ -34,18 +35,12 @@ func (a App) askPending(r *Remote, asked *string) {
 		return
 	}
 	if err := hook(ch.ID); err != nil {
-		slog.Error("remote access: "+doing+" a change", "error", err.Error())
+		slog.Error("remote access: "+doing+" a change", "error", cloud.LogText(err))
 	}
 }
 
-// remoteSettingsRoute is the console's address for the Settings modal's Remote access section.
-const remoteSettingsRoute = "/settings/remote"
-
-// remoteSettingsURL is the link Internet access settings… opens: the console with its Remote access settings open.
-func remoteSettingsURL(console string) string {
-	base, frag, ok := strings.Cut(console, "#")
-	if !ok || frag == "" {
-		return base + "#" + remoteSettingsRoute
-	}
-	return base + "#" + frag + "&" + remoteSettingsRoute
-}
+// The console's addresses for its Settings modal's Remote access and Cloud tabs.
+const (
+	remoteSettingsRoute = "/settings/remote"
+	cloudSettingsRoute  = "/settings/cloud"
+)

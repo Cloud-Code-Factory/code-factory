@@ -109,7 +109,7 @@ describe("Settings", () => {
   it("reads the Code Factory Cloud status again on reopening, rather than show the last one", async () => {
     const api = installFakeApi(twoRepos);
     api.cloud = { ...api.cloud, signedIn: true, account: { login: "alice", id: 1, relay: true } };
-    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/cloud`);
     render(<App />);
     const cloud = () => within(screen.getByRole("dialog", { name: "Settings" })).getByRole("region", { name: "Code Factory Cloud" });
     await within(await screen.findByRole("dialog", { name: "Settings" })).findByRole("region", { name: "Code Factory Cloud" });
@@ -122,7 +122,7 @@ describe("Settings", () => {
     api.cloud = { signedIn: false, accountPage: api.cloud.accountPage };
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Settings" }));
     const reopened = await screen.findByRole("dialog", { name: "Settings" });
-    fireEvent.click(within(reopened).getByRole("tab", { name: "Remote access" }));
+    fireEvent.click(within(reopened).getByRole("tab", { name: "Cloud" }));
     await within(reopened).findByRole("region", { name: "Code Factory Cloud" });
     expect(cloud()).toHaveTextContent("Loading…");
     expect(cloud()).not.toHaveTextContent("alice");
@@ -205,25 +205,44 @@ describe("Settings tabs", () => {
     ["/settings/repos", "Repos"],
     ["/settings/workers", "Workers"],
     ["/settings/remote", "Remote access"],
+    ["/settings/cloud", "Cloud"],
   ])("opens %s on its tab, %s", async (route, tab) => {
     installFakeApi(twoRepos);
     const dialog = await open(route);
-    expect(selected(dialog)).toHaveAccessibleName(tab);
+    await waitFor(() => expect(selected(dialog)).toHaveAccessibleName(tab)); // Cloud: once the state says it is there
+    expect(selected(dialog)).toHaveFocus();
     expect(await within(dialog).findByRole("tabpanel", { name: tab })).toBeInTheDocument();
   });
 
-  it("has a tablist of Accounts, Repos, Workers and Remote access, each tab controlling the one panel", async () => {
+  it.each([
+    ["on a remote device", remote({ level: "LAN", remote: true, terminal: false })],
+    ["while Code Factory Cloud has no address", remote({ cloudAvailable: false })],
+  ])("has no Cloud tab %s: its route opens the first", async (_, r) => {
+    const api = installFakeApi({ ...twoRepos, remote: r });
+    const dialog = await open("/settings/cloud");
+    expect(await within(dialog).findByRole("region", { name: "Accounts" })).toBeInTheDocument();
+    await waitFor(() => expect(api.calls.some((c) => c.path === "/api/state")).toBe(true));
+    await act(async () => {});
+    expect(selected(dialog)).toHaveAccessibleName("Accounts");
+    expect(within(dialog).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", "Remote access"]);
+    fireEvent.keyDown(selected(dialog), { key: "End" });
+    expect(selected(dialog)).toHaveAccessibleName("Remote access");
+    expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
+  });
+
+  it("has a tablist of Accounts, Repos, Workers, Remote access and Cloud, each tab controlling the one panel", async () => {
     installFakeApi(twoRepos);
     const dialog = await open("/settings/workers");
+    await within(dialog).findByRole("tab", { name: "Cloud" });
     const tabs = within(within(dialog).getByRole("tablist")).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", "Remote access"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", "Remote access", "Cloud"]);
     const panels = within(dialog).getAllByRole("tabpanel");
     expect(panels).toHaveLength(1);
     const panel = panels[0]!;
     const workers = tabs[2]!;
     expect(workers).toHaveAttribute("aria-controls", panel.id);
     expect(panel).toHaveAttribute("aria-labelledby", workers.id);
-    expect(tabs.map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
     // Only the open tab's section is there.
     expect(await within(panel).findByRole("region", { name: "Workers" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("region", { name: "Accounts" })).not.toBeInTheDocument();
@@ -239,7 +258,8 @@ describe("Settings tabs", () => {
     fireEvent.change(within(addWorker).getByLabelText("SSH alias"), { target: { value: "cf-half-typed" } });
 
     fireEvent.click(within(dialog).getByRole("tab", { name: "Remote access" }));
-    const hostname = await within(dialog).findByLabelText("Internet hostname");
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /^Your own hostname/ }));
+    const hostname = within(dialog).getByLabelText("Hostname");
     fireEvent.change(hostname, { target: { value: "half.example.net" } });
     // The Workers panel is hidden, not gone: one panel shown, still the tab's own.
     expect(within(dialog).getAllByRole("tabpanel")).toEqual([within(dialog).getByRole("tabpanel", { name: "Remote access" })]);
@@ -251,7 +271,7 @@ describe("Settings tabs", () => {
     fireEvent.touchStart(panel, { touches: [{ clientX: 200, clientY: 300 }] });
     fireEvent.touchEnd(panel, { changedTouches: [{ clientX: 120, clientY: 300 }] });
     expect(window.location.hash).toBe("#/settings/remote");
-    expect(within(within(dialog).getByRole("tabpanel", { name: "Remote access" })).getByLabelText("Internet hostname")).toHaveValue("half.example.net");
+    expect(within(within(dialog).getByRole("tabpanel", { name: "Remote access" })).getByLabelText("Hostname")).toHaveValue("half.example.net");
   });
 
   it("switches tab on a click, replacing the route, so Back closes Settings", async () => {
@@ -285,13 +305,14 @@ describe("Settings tabs", () => {
     expect(selected(dialog)).toHaveAccessibleName("Repos");
     expect(selected(dialog)).toHaveFocus();
     expect(window.location.hash).toBe("#/settings/repos");
+    await within(tablist).findByRole("tab", { name: "Cloud" });
     key("End");
-    expect(selected(dialog)).toHaveAccessibleName("Remote access");
+    expect(selected(dialog)).toHaveAccessibleName("Cloud");
     expect(selected(dialog)).toHaveFocus();
     key("ArrowRight");
-    expect(selected(dialog)).toHaveAccessibleName("Remote access");
+    expect(selected(dialog)).toHaveAccessibleName("Cloud");
     key("ArrowLeft");
-    expect(selected(dialog)).toHaveAccessibleName("Workers");
+    expect(selected(dialog)).toHaveAccessibleName("Remote access");
     key("Home");
     expect(selected(dialog)).toHaveAccessibleName("Accounts");
     expect(within(tablist).getAllByRole("tab").filter((t) => t.tabIndex === 0)).toEqual([selected(dialog)]);
@@ -306,7 +327,7 @@ describe("Settings tabs", () => {
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(await within(dialog).findByText(/Other machines that run/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Remote access" }));
-    expect(await within(dialog).findByLabelText("Internet hostname")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("switch", { name: /On this network/ })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Repos" }));
     expect(within(dialog).getByRole("tabpanel", { name: "Repos" })).toHaveTextContent("Loading…");
 
@@ -326,18 +347,24 @@ describe("Settings tabs", () => {
 
     swipe(panel(), -80);
     expect(window.location.hash).toBe("#/settings/remote");
+    await within(dialog).findByRole("tab", { name: "Cloud" });
+    swipe(panel(), -80);
+    expect(window.location.hash).toBe("#/settings/cloud");
     swipe(panel(), -80); // the last tab: no wrap-around
+    expect(window.location.hash).toBe("#/settings/cloud");
+    swipe(panel(), 80);
     expect(window.location.hash).toBe("#/settings/remote");
     swipe(panel(), 30); // too short
     expect(window.location.hash).toBe("#/settings/remote");
     swipe(panel(), 60, -90); // more up than sideways: a scroll
     expect(window.location.hash).toBe("#/settings/remote");
-    swipe(await within(panel()).findByLabelText("Internet hostname"), 80);
+    fireEvent.click(await within(panel()).findByRole("radio", { name: /^Your own hostname/ }));
+    swipe(within(panel()).getByLabelText("Hostname"), 80);
     expect(window.location.hash).toBe("#/settings/remote");
     swipe(within(dialog).getByRole("tablist"), 80);
     expect(window.location.hash).toBe("#/settings/remote");
 
-    const wide = within(panel()).getByText(/Lets other devices open this console/);
+    const wide = within(panel()).getByText(/Through your router, or a tunnel/);
     wide.style.overflowX = "auto";
     Object.defineProperty(wide, "scrollWidth", { value: 900 });
     Object.defineProperty(wide, "clientWidth", { value: 300 });
@@ -355,7 +382,8 @@ describe("Settings tabs", () => {
     try {
       const dialog = await open("/settings/remote");
       expect(dialog.style.getPropertyValue("--vv-height")).toBe("800px");
-      const field = await within(dialog).findByLabelText("Internet hostname");
+      fireEvent.click(await within(dialog).findByRole("radio", { name: /^Your own hostname/ }));
+      const field = within(dialog).getByLabelText("Hostname");
       let shown = 0;
       field.scrollIntoView = () => void shown++;
       field.focus();

@@ -119,9 +119,8 @@ describe("the install banner", () => {
     expect(prompt).toHaveBeenCalledTimes(1);
     window.location.hash = "#/settings/remote";
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    const section = await within(dialog).findByRole("region", { name: "Install the console" });
-    expect(section).toHaveTextContent(/installed as an app/);
-    expect(within(section).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+    await within(dialog).findByRole("region", { name: "Remote access" });
+    expect(within(dialog).queryByRole("region", { name: "Install the console" })).not.toBeInTheDocument();
   });
 
   it("stays when Chrome's prompt is turned down, and offers nothing it can't do again", async () => {
@@ -166,13 +165,7 @@ describe("the install banner", () => {
       browser(ua, { standalone });
       const { dialog, unmount } = await openConsole(remote, true);
       expect(banner()).not.toBeInTheDocument();
-      const section = within(dialog!).queryByRole("region", { name: "Install the console" });
-      if (standalone) {
-        expect(section).toHaveTextContent(/installed as an app/);
-        expect(within(section!).queryByRole("list")).not.toBeInTheDocument();
-      } else {
-        expect(section).not.toBeInTheDocument();
-      }
+      expect(within(dialog!).queryByRole("region", { name: "Install the console" })).not.toBeInTheDocument();
       unmount();
       vi.restoreAllMocks();
       resetInstallForTests();

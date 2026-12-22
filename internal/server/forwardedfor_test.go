@@ -2,12 +2,14 @@ package server_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -390,23 +392,18 @@ func TestForwardedForDropsTheZoneAndSharedAddresses(t *testing.T) {
 	}
 }
 
-// A config file edited by hand with trustForwardedFor and no certificate files keeps the Internet level off, saying
-// why, as the console's settings refuse it: Let's Encrypt could never reach a loopback-only listener.
-func TestForwardedForNeedsCertFilesWhenApplied(t *testing.T) {
+// macOS gives a loopback port below 1024 to root only: the error says to set another port on the Mac.
+func TestForwardedForOnALowPortSaysToSetAnother(t *testing.T) {
 	testharness.Parallel(t)
+	if ln, err := net.Listen("tcp", "127.0.0.1:443"); !errors.Is(err, syscall.EACCES) {
+		if ln != nil {
+			ln.Close()
+		}
+		t.Skip("port 443 isn't refused here")
+	}
 	l, _ := remoteListener(t)
-	port := freePort(t)
-	r := internetConfig(port, "")
-	r.Internet.TrustForwardedFor = true
-	err := l.Apply(r)
-	if err == nil || !strings.Contains(err.Error(), "trustForwardedFor needs certFile and keyFile") {
+	if err := l.Apply(tunnelConfig(443)); err == nil || !strings.Contains(err.Error(), "such as 8443") {
 		t.Errorf("applied: %v", err)
-	}
-	if l.Level() != "" {
-		t.Errorf("level %q", l.Level())
-	}
-	if !strings.Contains(l.Err(), "trustForwardedFor") {
-		t.Errorf("the status: %q", l.Err())
 	}
 }
 
@@ -441,20 +438,12 @@ func TestForwardedForSaysWhichAddressItLeftOut(t *testing.T) {
 	}
 }
 
-// The console's Remote access settings show both: a hand-edited block with no certificate files says why the
-// Internet level is off, and a left-out loopback address says which.
+// The console's Remote access settings say which loopback address was left out.
 // Serial: it swaps the package's loopbackBind, which parallel tests read.
-func TestForwardedForProblemsReachTheConsole(t *testing.T) {
+func TestForwardedForLeftOutAddressReachesTheConsole(t *testing.T) {
 	rig := startSettings(t, `{"lan": {"port": LANPORT}}`)
 	next := rig.sw.Cfg.RemoteAccess()
 	next.Internet = config.Internet{Enabled: true, Hostname: "cf.example.net", Port: freePort(t), TrustForwardedFor: true}
-	if err := rig.sw.SetRemote(next); err == nil {
-		t.Error("no error")
-	}
-	if e, _ := rig.get()["error"].(string); !strings.Contains(e, "trustForwardedFor needs certFile and keyFile") {
-		t.Errorf("the console's error: %v", rig.get())
-	}
-
 	defer server.SetLoopbackBind([]string{"127.0.0.1", "192.0.2.1"})()
 	certs := t.TempDir()
 	writeCert(t, certs, 1)

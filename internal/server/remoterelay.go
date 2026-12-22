@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -491,8 +492,20 @@ func ReadRelayStatus(dir string) (st RelayStatus, ok bool) {
 	return f.RelayStatus, true
 }
 
-// writeOwnerOnly writes b to dir/name, readable by the owner only: to a temporary file, then renamed.
-func writeOwnerOnly(dir, name string, b []byte) error {
+// writeOwnerOnly writes b to dir/name, readable by the owner only: to a temporary file, then renamed. Its error names
+// dir/name, never the temporary file, whose random name would make each try's error look like a new one to what logs
+// only a changed one (RemoteListener.Retry, tunnelCert.refresh).
+func writeOwnerOnly(dir, name string, b []byte) (err error) {
+	path := filepath.Join(dir, name)
+	defer func() {
+		var pe *fs.PathError
+		var le *os.LinkError
+		if errors.As(err, &pe) {
+			err = &fs.PathError{Op: "write", Path: path, Err: pe.Err}
+		} else if errors.As(err, &le) {
+			err = &fs.PathError{Op: "write", Path: path, Err: le.Err}
+		}
+	}()
 	tmp, err := os.CreateTemp(dir, "."+name+"-*")
 	if err != nil {
 		return err
@@ -505,7 +518,7 @@ func writeOwnerOnly(dir, name string, b []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, name))
+	return os.Rename(tmp.Name(), path)
 }
 
 func (l *RemoteListener) relayCheck() time.Duration {

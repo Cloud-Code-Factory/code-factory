@@ -25,7 +25,8 @@ type LAN struct {
 }
 
 // Internet is the Internet level: a port forwarded from the router, any peer, over TLS only, addressed by Hostname
-// only. With CertFile and KeyFile it serves them; without, a Let's Encrypt certificate for Hostname (TLS-ALPN-01).
+// only. With CertFile and KeyFile it serves them; without, a Let's Encrypt certificate for Hostname (TLS-ALPN-01), or with
+// TrustForwardedFor one code-factory signs itself (ADR 0015).
 type Internet struct {
 	Enabled  bool   `json:"enabled"`
 	Hostname string `json:"hostname"` // the public name pointed at the router, such as a dynamic DNS name
