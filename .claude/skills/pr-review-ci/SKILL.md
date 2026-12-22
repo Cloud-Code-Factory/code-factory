@@ -84,7 +84,7 @@ moved into a plugin skill, or a repo-specific rule moved into code-factory's con
 **Site docs** (the `CLAUDE.md` section of that name): when the diff changes something users see in
 one of the areas that section lists (install, requirements, updating, remote access, the queue,
 jobs, merging, accounts) and doesn't touch that area's page in `site/src/content/docs/docs/` (or
-Home, `site/src/content/docs/index.mdx`, when it's what Home says that changed), that is a clear
+Home, whose words are in `site/src/home.ts`, when it's what Home says that changed), that is a clear
 rule break: name the behavior that changed and the page that should have changed with it. A change
 to how the console page (`web/`) looks, with no new screenshots from `make site-shots` in the diff,
 is one too. Internal refactors, tests, CI and developer tooling never trigger it.

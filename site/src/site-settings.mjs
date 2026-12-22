@@ -1,18 +1,18 @@
 // @ts-check
 // The site's title, summary and sidebar, shared by astro.config.mjs (which hands them to Starlight) and the endpoints
 // that write /llms.txt and each page's Markdown copy, so a page added to the sidebar gets both with no further
-// changes.
+// changes. Home isn't a docs page: what it says is in src/home.ts.
 
 export const title = "Code Factory";
 
 export const description =
   "Runs the ready work in your GitHub repos in Claude Code sessions, and shows them in a local console.";
 
-// The sidebar, and so the prev/next links, in a fixed order: Home first, FAQ last. Every page but Home is under
-// /docs/, its source in src/content/docs/docs/. A new page goes in here by hand; the built-site test fails on a page the sidebar leaves out.
+// The sidebar, and so the prev/next links, in a fixed order: Install first, FAQ last. Every page is under
+// /docs/, its source in src/content/docs/docs/. A new page goes in here by hand; the built-site test fails on a page the
+// sidebar leaves out.
 /** @satisfies {NonNullable<import("@astrojs/starlight/types").StarlightUserConfig["sidebar"]>} */
 export const sidebar = [
-  { label: "Home", link: "/" },
   "docs/install",
   "docs/updating",
   {

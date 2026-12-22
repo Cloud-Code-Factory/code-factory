@@ -1,8 +1,9 @@
 // /llms.txt and each page's Markdown copy, as `astro build` wrote them to dist/ (make test-site builds first).
-// The pages are the sidebar's, from src/site-settings.mjs, so a new page is covered with no change here.
+// The pages are Home, then the sidebar's, from src/site-settings.mjs, so a new page is covered with no change here.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import * as home from "../src/home";
 import { markdownUrl, sidebarIds } from "../src/markdown-copy";
 import { description, sidebar } from "../src/site-settings.mjs";
 
@@ -35,10 +36,27 @@ describe("llms.txt", () => {
     expect(built("llms.txt").startsWith(`# Code Factory\n\n> ${description}\n`)).toBe(true);
   });
 
-  it("links every sidebar page's Markdown copy, in sidebar order", () => {
+  it("links Home's Markdown copy first, with its title and description", () => {
+    const first = built("llms.txt").match(/^- .*$/m)![0];
+    expect(first).toBe(`- [Code Factory](${site}/index.md): ${home.summary}`);
+  });
+
+  it("links every sidebar page's Markdown copy after it, in sidebar order", () => {
     const linked = [...built("llms.txt").matchAll(/^- \[[^\]]+\]\(([^)]+)\)/gm)].map((m) => m[1]);
-    expect(linked).toEqual(copies);
-    expect(ids.length).toBeGreaterThanOrEqual(10);
+    expect(linked).toEqual([`${site}/index.md`, ...copies]);
+    expect(ids.length).toBeGreaterThanOrEqual(9);
+  });
+});
+
+describe("Home's Markdown copy", () => {
+  it("has the pitch, the install command, the cost line, the four steps and the docs links", () => {
+    const copy = built("index.md");
+    expect(copy.startsWith("# Code Factory\n")).toBe(true);
+    for (const text of [home.pitch, home.summary, `\n${home.installCommand}\n`, home.cost]) expect(copy).toContain(text);
+    for (const { name, text } of home.steps) expect(copy).toContain(`**${name}:** ${text}`);
+    for (const path of ["install", "concepts/accounts-and-usage", "remote-access", "workers"]) {
+      expect(copy).toContain(`](${site}/docs/${path}/)`);
+    }
   });
 });
 

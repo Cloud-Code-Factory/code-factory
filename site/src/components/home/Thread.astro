@@ -1,0 +1,124 @@
+---
+// The thread: the same job as the line's, told as a GitHub-style thread, including where you answer a prompt and click
+// Merge. It plays once (src/demo.ts). A drawing: screen readers get the description instead.
+import { LAST_STEP } from "../../demo";
+import { demo } from "../../home";
+import DemoButton from "./DemoButton.astro";
+import Part from "./Part.astro";
+
+// The steps at which the nth event has happened.
+const from = (n: number) => Array.from({ length: LAST_STEP + 1 - n }, (_, i) => n + i);
+---
+
+<section class="thread" data-demo="thread" data-step="5" style="--step: 5" aria-label="Demo: the thread">
+  <p class="sr-only" data-description>
+    A drawing of the same job as a thread. Code Factory starts it on its own branch, Claude asks a question and you say
+    yes, the session opens a pull request, you click Merge, and it merges once checks are green and findings handled.
+  </p>
+  <div class="drawing" aria-hidden="true">
+    <div class="rail"></div>
+    <div class="rail done"></div>
+    <div class="stack title"><Part steps={[0, 1, 2]}>{demo.issue}</Part><Part steps={[3, 4, 5]}>{demo.pullRequest}</Part></div>
+    <div class="status">{demo.statuses.map((status, step) => <Part steps={[step]}>{status}</Part>)}</div>
+    <Part class="event" steps={from(1)}>Code Factory started a job on its own branch</Part>
+    <Part class="event" steps={from(2)}>Claude asks: {demo.question}{" "}<span class="click">Yes</span></Part>
+    <Part class="event" steps={from(3)}>The session opened pull request <b>#231</b></Part>
+    <Part class="event" steps={from(4)}>You clicked <span class="click">Merge</span></Part>
+    <Part class="event" steps={from(5)}>Checks are green and findings handled. <b>Merged.</b></Part>
+  </div>
+  <DemoButton of="the thread" />
+</section>
+
+<style>
+  .thread {
+    --rail: 36px;
+    position: relative;
+    padding: 28px 32px 20px 68px;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 17px;
+  }
+  .thread :global(.demo-button) {
+    margin-top: 10px;
+  }
+
+  .rail {
+    position: absolute;
+    left: var(--rail);
+    top: 44px;
+    bottom: 44px;
+    width: 3px;
+    background: var(--tag);
+  }
+  .rail.done {
+    background: var(--ink);
+    transform-origin: top;
+    transform: scaleY(calc(var(--step) / 5));
+    transition: transform 0.8s;
+  }
+
+  .title {
+    font-size: 24px;
+    font-stretch: 88%;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .status {
+    display: inline-block;
+    margin: 10px 0 8px;
+    padding: 2px 10px;
+    border-radius: 3px;
+    background: var(--tag);
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .thread:is([data-step="2"], [data-step="3"]) .status {
+    background: var(--amber);
+  }
+  .thread[data-step="5"] .status {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .thread :global(.event) {
+    position: relative;
+    padding: 11px 0;
+    transition:
+      opacity 0.4s,
+      transform 0.4s;
+  }
+  /* Its room is kept, so the thread is as tall from the start as at the end. */
+  .thread :global(.event.off) {
+    display: block;
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  .thread :global(.event)::before {
+    content: "";
+    position: absolute;
+    left: -39px;
+    top: 15px;
+    width: 17px;
+    height: 17px;
+    border: 4px solid var(--ink);
+    border-radius: 50%;
+    background: #fff;
+  }
+  .click {
+    padding: 2px 11px;
+    border-radius: 4px;
+    background: var(--ink);
+    color: var(--paper);
+    font-size: 15px;
+  }
+
+  @media (max-width: 800px) {
+    .thread {
+      --rail: 22px;
+      padding: 22px 18px 18px 50px;
+    }
+    .thread :global(.event)::before {
+      left: -35px;
+    }
+  }
+</style>

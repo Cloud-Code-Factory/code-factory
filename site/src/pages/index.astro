@@ -1,0 +1,221 @@
+---
+// Home: the product page at the site's root (ADR 0004). It has a design of its own and none of Starlight's; the docs are
+// under /docs/. What it says is in src/home.ts, which its Markdown copy reads too.
+import archivo from "@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url";
+import redHatMono from "@fontsource/red-hat-mono/files/red-hat-mono-latin-400-normal.woff2?url";
+import Credits from "../components/Credits.astro";
+import Line from "../components/home/Line.astro";
+import Thread from "../components/home/Thread.astro";
+import { head } from "../head.mjs";
+import { cost, installCommand, installGuide, pitch, steps, stepsHeading, summary, title } from "../home";
+import { sourcePublic, sourceRepo } from "../licence.mjs";
+import "../styles/home.css";
+
+const pageTitle = `${title}: your GitHub issues, turned into pull requests`;
+const canonical = new URL("/", Astro.site).href;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pageTitle}</title>
+    <meta name="description" content={summary} />
+    <link rel="canonical" href={canonical} />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={title} />
+    <meta property="og:title" content={pageTitle} />
+    <meta property="og:description" content={summary} />
+    <meta property="og:url" content={canonical} />
+    <link rel="preload" as="font" type="font/woff2" href={archivo} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={redHatMono} crossorigin />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {head.map(({ tag: Tag, attrs }) => <Tag {...attrs} />)}
+    <noscript><style is:inline>[data-needs-js] { display: none; }</style></noscript>
+  </head>
+  <body>
+    <header class="page">
+      <b>{title}</b>
+      <a href={installGuide}>Docs</a>
+      {sourcePublic && <a href={sourceRepo}>GitHub</a>}
+    </header>
+    <main>
+      <div class="page top">
+        <h1>{pitch}</h1>
+        <div>
+          <p>{summary}</p>
+          <div class="install" data-install>
+            <code tabindex="0" role="group" aria-label="Install command">{installCommand}</code>
+            <button type="button" data-copy={installCommand} data-needs-js>
+              <span data-copy-label>Copy</span><span class="sr-only"> the install command</span>
+            </button>
+            <span class="sr-only" role="status"></span>
+          </div>
+          <p class="cost">{cost} <a href={installGuide}>Read the install guide</a></p>
+        </div>
+      </div>
+      <Line />
+      <section class="page how">
+        <h2>{stepsHeading}</h2>
+        <div class="columns">
+          <div>
+            <ol>
+              {steps.map((step) => <li><h3>{step.name}</h3><p>{step.text}</p></li>)}
+            </ol>
+            <p class="more"><a href={installGuide}>Read the docs</a> for accounts, remote access and workers.</p>
+          </div>
+          <Thread />
+        </div>
+      </section>
+    </main>
+    <footer class="page"><Credits /></footer>
+    <script>
+      import { copyButton } from "../copy-button";
+      import { startDemo } from "../demo";
+
+      copyButton(document.querySelector<HTMLElement>("[data-install]")!);
+      startDemo(document.querySelector<HTMLElement>('[data-demo="line"]')!, { loop: true });
+      startDemo(document.querySelector<HTMLElement>('[data-demo="thread"]')!, { loop: false });
+    </script>
+  </body>
+</html>
+
+<style>
+  .page {
+    max-width: var(--page);
+    margin: 0 auto;
+    padding-inline: 28px;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 28px;
+    padding-block: 22px;
+  }
+  header b {
+    margin-right: auto;
+    font-stretch: 115%;
+    font-weight: 750;
+  }
+
+  .top {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 24px 64px;
+    align-items: end;
+    padding-top: 44px;
+  }
+  h1 {
+    font-size: clamp(40px, 6.3vw, 84px);
+    font-stretch: 78%;
+    font-weight: 750;
+    letter-spacing: -0.012em;
+    line-height: 0.96;
+    text-wrap: balance;
+  }
+
+  .install {
+    position: relative;
+    display: flex;
+    max-width: 100%;
+    margin: 20px 0 12px;
+    border-radius: 6px;
+    background: var(--ink);
+    color: #fff;
+  }
+  .install code {
+    flex: 1;
+    min-width: 0;
+    padding: 14px 16px;
+    overflow-x: auto;
+    border-radius: 6px 0 0 6px;
+    font: 14px/1.5 "Red Hat Mono", ui-monospace, monospace;
+    white-space: nowrap;
+  }
+  .install button {
+    min-width: 88px; /* room for "Copied", so nothing moves */
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0 6px 6px 0;
+    background: var(--amber);
+    color: var(--ink);
+    font-weight: 650;
+  }
+  /* Inside the box: outside it, ink on ink wouldn't show. */
+  .install :focus-visible {
+    outline-offset: -6px;
+  }
+  .cost {
+    font-size: 15px;
+  }
+
+  .how {
+    padding-block: 88px 72px;
+  }
+  h2 {
+    max-width: 18ch;
+    margin-bottom: 36px;
+    font-size: clamp(30px, 3.6vw, 46px);
+    font-stretch: 80%;
+    font-weight: 750;
+    line-height: 1.05;
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+    gap: 72px;
+    align-items: start;
+  }
+  li {
+    margin-bottom: 24px;
+  }
+  h3 {
+    margin-bottom: 6px;
+    font-size: 20px;
+    font-stretch: 90%;
+    font-weight: 700;
+  }
+  .how p {
+    font-size: 17px;
+  }
+  .more {
+    margin-top: 44px;
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    padding-block: 22px 40px;
+    border-top: 2px solid var(--cobalt);
+    font-size: 14px;
+  }
+
+  /* Sooner than the rest: the install command keeps its column wide. */
+  @media (max-width: 960px) {
+    .top {
+      grid-template-columns: minmax(0, 1fr);
+      padding-top: 14px;
+    }
+  }
+  @media (max-width: 800px) {
+    .page {
+      padding-inline: 20px;
+    }
+    header {
+      column-gap: 20px;
+    }
+    .how {
+      padding-block: 56px;
+    }
+    .columns {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 32px;
+    }
+  }
+</style>

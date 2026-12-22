@@ -1,0 +1,71 @@
+// What Home, the product page at the site's root, says. The page (src/pages/index.astro), its Markdown copy
+// (/index.md) and its line in /llms.txt all read it from here, so they can't drift apart. Home isn't a docs page and
+// isn't in the sidebar. Every claim here has to match the docs.
+import { sourcePublic, sourceRepo } from "./licence.mjs";
+import { title } from "./site-settings.mjs";
+
+export { title };
+
+export const pitch = "Your GitHub issues, turned into pull requests.";
+
+export const summary =
+  "Code Factory is a Mac app. It runs the ready issues in your repos in Claude Code sessions, each on its own branch, and opens the pull requests.";
+
+export const installCommand = "brew install --cask cloud-code-factory/tap/code-factory";
+
+export const cost = "Free, with no Code Factory account. Jobs run on your own Claude account.";
+
+export const installGuide = "/docs/install/";
+
+export const stepsHeading = "You decide what’s ready. It does the rest in the open.";
+
+export const steps = [
+  { name: "Queue", text: "Label an issue ready on GitHub and it joins the repo’s queue. Start it yourself, or let Auto do it." },
+  { name: "Session", text: "Each job gets a Claude Code session, a worktree and a branch. Watch it work, and answer when it needs you." },
+  { name: "Pull request", text: "The session opens a pull request, reviews it and fixes what the review finds." },
+  {
+    name: "Merge gate",
+    text: "Nothing merges until checks are green and review findings are handled. Ask waits for your click. Auto doesn’t.",
+  },
+];
+
+// The job both demos show, all of it made up. It goes through six steps, 0 to 5, one for each status.
+export const demo = {
+  repo: "acme/storefront",
+  issue: "#224 Search loses its filters on Back",
+  pullRequest: "PR #231 Keep search filters on Back",
+  question: "Keep the filters in the URL?",
+  statuses: ["ready", "working", "needs you", "awaiting merge", "merging", "merged"],
+};
+
+// Home's Markdown copy, /index.md.
+export function homeMarkdown(site: string): string {
+  const url = (path: string) => new URL(path, site).href;
+  return `# ${title}
+
+**${pitch}**
+
+${summary}
+
+## Install
+
+\`\`\`sh
+${installCommand}
+\`\`\`
+
+${cost} [Read the install guide](${url(installGuide)})
+
+## How it works
+
+${stepsHeading}
+
+${steps.map((step, i) => `${i + 1}. **${step.name}:** ${step.text}`).join("\n")}
+
+## Docs
+
+- [Install](${url(installGuide)})
+- [Accounts and usage](${url("/docs/concepts/accounts-and-usage/")})
+- [Remote access](${url("/docs/remote-access/")})
+- [Workers](${url("/docs/workers/")})
+${sourcePublic ? `\n[Source on GitHub](${sourceRepo})\n` : ""}`;
+}
