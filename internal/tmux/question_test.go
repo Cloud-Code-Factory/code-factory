@@ -41,9 +41,12 @@ func TestLastMessageAsks(t *testing.T) {
 		"Markdown marks":           {"⏺ **Shall I `merge it?`**" + finished + box, AsksYes},
 		"a permission's words":     {"⏺ Do you want to proceed?" + finished + box, AsksYes},
 		"your half-written answer": {"⏺ Which one?" + finished + under(79, "the first, but not\n  the second"), AsksYes},
+		"a call named first":       {"⏺ parse() is unused. Shall I\n  remove it?" + finished + box, AsksYes},
 		"a recap and a survey below": {"⏺ Which one?" + finished + "※ recap: Fixing the flag; next you pick a name.\n  (disable recaps in /config)\n\n" +
 			"● How is Claude doing this session? (optional)\n  1: Bad    2: Fine   3: Good   0: Dismiss\n\n" + box, AsksYes},
 
+		"shells running, above a long answer": {"⏺ Which one?\n\n✻ Worked for 3s · done 11:15 AM · 2 shells\n  still running\n\n" +
+			under(79, "the first"+strings.Repeat("\n  and more", 30)), AsksNo},
 		"a statement":            {"⏺ Done." + finished + box, AsksNo},
 		"a question earlier":     {"⏺ Why did it fail?\n\n  A limit. I raised it." + finished + box, AsksNo},
 		"in the same paragraph":  {"⏺ Which one? Let me know." + finished + box, AsksNo},
@@ -64,6 +67,7 @@ func TestLastMessageAsks(t *testing.T) {
 		"no input box":        {"⏺ Which one?" + finished + "> \n", AsksUnseen},
 		"nothing above it":    {box, AsksUnseen},
 		"only finished shown": {finished + box, AsksUnseen},
+		"a list item cut off": {"     leave it as it is?" + finished + box, AsksUnseen},
 		"scrolled up":         {long + "\n  Shall I go on?\n\n" + box, AsksUnseen},
 	} {
 		if got := lastMessageAsks(c.screen); got != c.want {

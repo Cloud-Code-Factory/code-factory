@@ -32,7 +32,7 @@ func (t *Tmux) PaneStateAsks(ctx context.Context, pane string) (state string, as
 }
 
 // toolCall is a tool call's line, such as "⏺ Bash(make test)" or "⏺ github - get_me (MCP)(…)", which starts as a
-// message does.
+// message does. A message can start so too ("parse() is unused. Remove it?"), but only a call ends with its bracket.
 var toolCall = regexp.MustCompile(`^[\w:.-]+(?: - .+ \(MCP\))?\(`)
 
 // messageStart is line without the bullet that starts Claude's messages (● off a Mac), and whether it had one.
@@ -90,9 +90,13 @@ func lastMessageAsks(screen string) Asks {
 		case strings.HasPrefix(block[0], "※"), // the recap Claude Code adds while you're away
 			message && strings.HasPrefix(text, "How is Claude doing this session?"): // its own survey
 		case !message && !strings.HasPrefix(block[0], " ") && finishedLine.MatchString(block[0]):
+			// agentsRunning reads only the bottom of the screen: a long answer in the input box pushes this line above it.
+			if stillRunning.MatchString(strings.Join(strings.Fields(strings.Join(block, " ")), " ")) {
+				return AsksNo
+			}
 			finished = true
 		case message:
-			if toolCall.MatchString(text) {
+			if toolCall.MatchString(text) && strings.HasSuffix(block[len(block)-1], ")") {
 				return AsksNo
 			}
 			return blockAsks(append([]string{text}, block[1:]...), false)
@@ -110,7 +114,7 @@ func lastMessageAsks(screen string) Asks {
 
 // blockAsks says whether block, which ends in text, ends its last paragraph in a question. A tool's output, under a ⎿,
 // isn't Claude's text. With the block's start cut off, the ⎿ may be too: its output is indented further than a
-// message's two spaces.
+// message's two spaces. A last paragraph cut off itself, with only such lines left, could be either: AsksUnseen.
 func blockAsks(block []string, cut bool) Asks {
 	for _, l := range block {
 		if strings.HasPrefix(strings.TrimSpace(l), "⎿") {
@@ -123,12 +127,15 @@ func blockAsks(block []string, cut bool) Asks {
 	if !cut {
 		return AsksYes
 	}
-	for i := len(block) - 1; i >= 0 && block[i] != ""; i-- {
+	for i := len(block) - 1; i >= 0; i-- {
+		if block[i] == "" {
+			return AsksNo
+		}
 		if rest, ok := strings.CutPrefix(block[i], "  "); ok && !strings.HasPrefix(rest, " ") {
 			return AsksYes
 		}
 	}
-	return AsksNo
+	return AsksUnseen
 }
 
 // endsInQuestion says whether line ends in a question mark, whatever closing quotes, brackets and Markdown marks follow
