@@ -10,8 +10,11 @@
 //   stale: yes, <k> commits after it <url> (a stale Claude review: report it, it doesn't block)
 //   missing: claude-review <url> (failed | not-started)
 //                                          (a Claude review that can't come: report it, it doesn't block)
+//   untrusted: <k> unresolved review threads left
+//                                          (untrusted authors' threads, never their text: report it, it doesn't block)
 //
-// The gate, the same under Ask and Auto: every check that ran on the head is green, no review thread (a person's or Claude's) is unresolved, no review requests changes, and
+// The gate, the same under Ask and Auto: every check that ran on the head is green, no review
+// thread a trusted author (docs/agents/trust.md) or the Claude review opened is unresolved, no review requests changes, and
 // where the repo describes a Claude review (docs/agents/claude-review.md) a `changes-needed` summary
 // is fixed (it reads as stale) or answered (a comment after it). With no summary, it waits while the
 // review is on its way (never requested yet, just requested, or its run queued or running) and goes
@@ -46,6 +49,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
+import { isTrusted } from "./issue-context.ts";
 import {
   isRequest,
   LOOKBACK_MS,
@@ -64,7 +68,7 @@ export interface Thread {
   isResolved: boolean;
   path: string;
   line: number | null;
-  comments: { nodes: { author: { login: string } | null; body: string }[] };
+  comments: { nodes: { author: { login: string } | null; authorAssociation: string; body: string }[] };
 }
 export interface PullRequest {
   state: string;
@@ -160,6 +164,15 @@ export function missingReview(
   return { state: "waiting" };
 }
 
+/** The Claude review's login as GraphQL gives it: without REST's `[bot]`. */
+const THREAD_REVIEWER = REVIEWER.replace(/\[bot\]$/, "");
+
+/** Whether a thread is work for the session: its first comment is a trusted author's or the Claude review's. */
+function isWork(thread: Thread): boolean {
+  const first = thread.comments.nodes[0];
+  return first !== undefined && (isTrusted(first.authorAssociation) || first.author?.login === THREAD_REVIEWER);
+}
+
 export interface GateResult {
   gate: "pass" | "fix" | "wait" | "merged" | "closed";
   lines: string[];
@@ -182,14 +195,17 @@ export function decide(input: GateInput): GateResult {
     if (check.bucket === "pending") wait.push(`check ${check.name} ${check.link}`);
   }
 
-  for (const thread of input.threads) {
+  const unresolved = input.threads.filter((thread) => !thread.isResolved);
+  for (const thread of unresolved.filter(isWork)) {
     const first = thread.comments.nodes[0];
     const login = first?.author?.login ?? "ghost";
-    if (thread.isResolved) continue;
     const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
     const said = (first?.body ?? "").split("\n")[0].slice(0, 120);
     fix.push(`thread ${thread.id} ${where} @${login}: ${said}`);
   }
+  // Anyone can open a thread on a public repo: an untrusted author's is counted, never quoted, and never blocks.
+  const untrusted = unresolved.filter((thread) => !isWork(thread)).length;
+  if (untrusted > 0) notes.push(`untrusted: ${untrusted} unresolved review thread${untrusted === 1 ? "" : "s"} left`);
   if (pr.reviewDecision === "CHANGES_REQUESTED") {
     fix.push("changes-requested a review requests changes: fix or answer it, then re-request that review");
   }
@@ -345,6 +361,38 @@ function view(pr: string): PullRequest {
   );
 }
 
+interface ThreadPage {
+  nodes: Thread[];
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+}
+
+/** Every review thread, all pages of them, so untrusted authors' threads can't push a trusted one out of sight. */
+function reviewThreads(pr: string): Thread[] {
+  const threads: Thread[] = [];
+  let after: string | null = null;
+  do {
+    const page: ThreadPage = json<{ data: { repository: { pullRequest: { reviewThreads: ThreadPage } } } }>(
+      gh([
+        "api",
+        "graphql",
+        "-F",
+        `n=${pr}`,
+        "-F",
+        "owner={owner}",
+        "-F",
+        "repo={repo}",
+        ...(after === null ? [] : ["-f", `after=${after}`]),
+        "-f",
+        "query=query($owner: String!, $repo: String!, $n: Int!, $after: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $n) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id isResolved path line comments(first: 1) { nodes { author { login } authorAssociation body } } } } } } }",
+      ]),
+      "review threads",
+    ).data.repository.pullRequest.reviewThreads;
+    threads.push(...page.nodes);
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (after !== null);
+  return threads;
+}
+
 /** Reads the pull request at one head: the head first and last, so a push in between is seen. */
 export function read(pr: string): GateInput | "moved" {
   const first = view(pr);
@@ -359,21 +407,7 @@ export function read(pr: string): GateInput | "moved" {
     checksOut.stdout.trim() === "" && /no checks reported/i.test(checksOut.stderr ?? "")
       ? []
       : json<Check[]>(checksOut.stdout, "pr checks");
-  const threads = json<{ data: { repository: { pullRequest: { reviewThreads: { nodes: Thread[] } } } } }>(
-    gh([
-      "api",
-      "graphql",
-      "-F",
-      `n=${pr}`,
-      "-F",
-      "owner={owner}",
-      "-F",
-      "repo={repo}",
-      "-f",
-      "query=query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $n) { reviewThreads(first: 100) { nodes { id isResolved path line comments(first: 1) { nodes { author { login } body } } } } } } }",
-    ]),
-    "review threads",
-  ).data.repository.pullRequest.reviewThreads.nodes;
+  const threads = reviewThreads(pr);
   // The review runs before the comments: a run that ends between the two reads has posted its
   // summary by then, so it is never taken for one that finished without one.
   const claudeReview = describesReview(top);

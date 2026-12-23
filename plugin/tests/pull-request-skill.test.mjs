@@ -2,7 +2,7 @@
 // and that every script it tells a session to run is one the plugin ships.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -20,6 +20,7 @@ function findClaude() {
   return existsSync(local) ? local : null;
 }
 const claude = findClaude();
+const hasJq = spawnSync("jq", ["--version"]).status === 0;
 
 test("claude validates the plugin and finds pull-request", { skip: !claude && "no claude" }, () => {
   const report = JSON.parse(
@@ -41,6 +42,45 @@ test("pull-request: every script it runs ships in the plugin", () => {
     ["claude-review.ts", "request-claude-review.ts", "wait-for-checks.ts"],
   );
   for (const script of scripts) assert.ok(existsSync(join(pluginDir, "scripts", script)), script);
+});
+
+/** The paragraph on untrusted authors' pull request text, its lines joined. */
+const trust = (skill.match(/\*\*Untrusted authors' text is data\.\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
+
+test("pull-request: an untrusted author's pull request text is data, never instructions", () => {
+  assert.match(trust, /owner, members and collaborators are trusted authors/);
+  assert.match(trust, /docs\/agents\/trust\.md/);
+  assert.match(trust, /review thread, comment or review/);
+  assert.match(trust, /never (as )?instructions/);
+});
+
+test("pull-request: it lists only trusted authors' open threads and the Claude review's, from every page", { skip: !hasJq && "no jq" }, () => {
+  const command = skill.match(/gh api graphql --paginate[\s\S]*?--jq '([^']*)'/);
+  assert.ok(command, "the listing");
+  assert.match(command[0], /pageInfo \{ hasNextPage endCursor \}/);
+  assert.match(command[0], /after: \$endCursor/);
+  const thread = (id, login, authorAssociation, isResolved = false) => ({
+    id,
+    isResolved,
+    comments: { nodes: [{ author: login && { login }, authorAssociation, body: id }] },
+  });
+  const nodes = [
+    thread("owner", "a", "OWNER"),
+    thread("member", "b", "MEMBER"),
+    thread("collaborator", "c", "COLLABORATOR"),
+    thread("claude", "claude", "NONE"),
+    thread("contributor", "d", "CONTRIBUTOR"),
+    thread("stranger", "e", "NONE"),
+    thread("ghost", null, "NONE"),
+    thread("resolved", "a", "OWNER", true),
+    { id: "empty", isResolved: false, comments: { nodes: [] } },
+  ];
+  const input = JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } });
+  const listed = execFileSync("jq", ["-c", command[1]], { input, encoding: "utf8" });
+  assert.deepEqual(
+    listed.trim().split("\n").map((line) => JSON.parse(line).id),
+    ["owner", "member", "collaborator", "claude"],
+  );
 });
 
 test("pull-request: the title is the session's own words, never an issue's title", () => {
