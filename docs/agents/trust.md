@@ -29,7 +29,8 @@ pull request was merged before.
   only for a comment whose `author_association` is trusted. A stranger's `@claude` starts nothing
   and spends nothing. A trusted author who asks for a review of a fork's pull request should read
   its diff first: the review reads the diff into a prompt. What that prompt can reach is limited by a
-  guard from `main`: comments on that pull request only, and reads inside the checkout
+  guard from `main`: comments on that pull request only, and reads inside the checkout and of its linked
+  issue, which a step rendered with `main`'s issue reader
   ([What the review may run](claude-review.md#what-the-review-may-run)).
 
 ## What a session reads

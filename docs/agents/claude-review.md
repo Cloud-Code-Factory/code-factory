@@ -21,8 +21,8 @@ that has `docs/agents/claude-review.md` (`plugin/scripts/request-claude-review.t
   - **Standards**: the root `CLAUDE.md`, `docs/agents/`, the ADRs and the glossary, plus Fowler's
     code smells as labelled judgement calls that never change the verdict. It includes the **Site
     docs** rule: a change users see whose page in `site/` wasn't updated is flagged.
-  - **Spec**: the diff against the issue its first `Closes`/`Fixes`/`Resolves #N` links, fetched
-    every time.
+  - **Spec**: the diff against what trusted authors wrote on the linked issue
+    ([How the linked issue reaches it](#how-the-linked-issue-reaches-it)).
 
   Standards and Spec each run in a subagent of their own. Inline comments go only on Correctness
   findings and clear rule breaks. The footer's `Passes:` line marks each pass ✓ or ✗ with why, and
@@ -44,6 +44,33 @@ The action restores `.claude/` and the root `CLAUDE.md` before Claude starts, fr
 on a comment's run, so the skill and its guard come from `main`: a pull request that edits
 `pr-review-ci` is reviewed with `main`'s version.
 
+## How the linked issue reaches it
+
+The review never fetches an issue. Before it starts, the `Review` job:
+
+1. checks out the default branch into a folder of its own, without credentials, and sets up the
+   plugin's Node version;
+2. runs that checkout's [linked-issue.mjs](../../.claude/skills/pr-review-ci/linked-issue.mjs) with the
+   workflow's token (it needs `issues: read` and `pull-requests: read`). It takes one thing from the
+   pull request's text, the digits of the first `Closes`/`Fixes`/`Resolves #M` in its body or, failing
+   that, its commit messages. It renders that issue with the same checkout's issue reader
+   (`plugin/scripts/issue-context.ts`) into `linked-issue.md` in the runner's temp folder;
+3. only then checks out the pull request, which empties the workspace, that first checkout included.
+
+So no code of the pull request's has a part in it, and the file is outside the checkout, where the pull
+request can't put one of its own. The reader applies the trusted-author rule a job's session reads
+issues by ([trust.md](trust.md)): a trusted author's text as it is, an untrusted author's body quoted
+as data, untrusted comments left out.
+
+The file's first line says what was found, and the Spec section follows it:
+
+| First line | Spec section |
+| --- | --- |
+| `LINKED ISSUE #M` | The pass runs against the trusted authors' text. |
+| `NO LINKED ISSUE` | _No linked issue, spec not checked._ |
+| `LINKED ISSUE #M, NO TRUSTED SPEC…` | Says there is no trusted spec, with no findings. Not a failed pass. |
+| `LINKED ISSUE #M NOT READ: …`, `LINKED ISSUE NOT LOOKED UP: …` | That line with its error: a missing issue, a pull request's number, or GitHub not answering. A pass that didn't run, so `⚠️`. |
+
 ## What the review may run
 
 A call has to pass two checks: the `Review` job's `--allowedTools`, and a guard
@@ -54,20 +81,21 @@ subagent's included. The guard allows only this:
 - **One comment command:** `gh pr comment N --body-file -` for the pull request under review, its body
   in a heredoc with a quoted delimiter (`<<'EOF'`) and nothing after it. Inline comments go through the
   action's own tool, which is tied to the same pull request.
-- **GitHub reads:** `gh pr view N` and `gh pr diff N` for that pull request, and `gh issue view M`.
-  None takes another repo, and a `--jq` can't read the environment.
+- **GitHub reads:** `gh pr view N` and `gh pr diff N` for that pull request. Neither takes another
+  repo, and a `--jq` can't read the environment. No command fetches an issue.
 - **Git reads:** `git diff`, `log`, `show`, `blame`, `status`, `rev-parse`, `merge-base` and
   `ls-files`, with the options listed in `rules.mjs`, each by its full name. None that writes a file
   (`--output`), compares or reads files outside the checkout (`--no-index`, `--contents`) or starts a
   program (`--ext-diff`, `--textconv`) is on the list.
 - **Shell reads:** `cat`, `head`, `tail`, `sed -n '<lines>p'`, `grep`, `ls`, `wc`, `sort`, `uniq`,
   `cut`, `nl`, `tr` and `echo`, alone or after a `|`. A recursive `grep` needs `--exclude-dir=.git`.
-- **File reads:** Read, Glob, Grep and LS, on paths inside the checkout once links are followed.
+- **File reads:** Read, Glob, Grep and LS, on paths inside the checkout once links are followed. The one
+  file outside it is the linked issue's, for Read only and by its exact path.
 - **The rest of the skill:** the `code-review` skill, subagents in the same checkout, the task list
   and `ReportFindings`.
 
-Paths outside the checkout are refused everywhere, and so is `.git`, whose config holds the job's
-token. So are variables, substitution, unquoted globs, background jobs and redirects to anything but
+Any other path outside the checkout is refused everywhere, and so is `.git`, whose config holds the
+job's token. So are variables, substitution, unquoted globs, background jobs and redirects to anything but
 `/dev/null`. The output of a long command is saved outside the checkout, so the review reads a long
 diff in parts.
 
