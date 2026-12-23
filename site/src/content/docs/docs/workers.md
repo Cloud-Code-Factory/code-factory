@@ -585,10 +585,37 @@ Code Factory checks each worker when it is added, when you click **Test**, and e
 A ready worker can also show a **warning**: an account signed in there as another login than on this Mac. Auto then
 starts none of that account's jobs there, but the worker takes the jobs of other accounts (see
 [Accounts on a worker](#accounts-on-a-worker)). Or a repo's tool it lacks, such as **acme/api needs go on mini**: none
-of that repo's jobs run there until you install it (see [Tools a repo needs](#tools-a-repo-needs)).
+of that repo's jobs run there until you install it (see [Tools a repo needs](#tools-a-repo-needs)). Or an SSH
+connection that uses [outdated encryption](#outdated-encryption): the worker still takes every job.
 
 Every check goes over one shared SSH connection per worker (`ControlMaster`), kept open for a few minutes, so a check
-or a command after the first doesn't connect again.
+or a command after the first doesn't connect again. Only reading which encryption the connection uses takes a short
+connection of its own.
+
+### Outdated encryption
+
+Jobs, sign-ins and code reach a worker over its SSH connection, so Code Factory warns when that connection uses
+encryption that is no longer considered safe. The warning names what is outdated, such as:
+
+> The SSH connection to mini uses an outdated key exchange (diffie-hellman-group14-sha256). Update the SSH server on
+> mini, or check ~/.ssh/config for a KexAlgorithms setting that forces it.
+
+| Part of the connection | Warned about | Setting in `~/.ssh/config` |
+| --- | --- | --- |
+| Key exchange | `diffie-hellman-*` | `KexAlgorithms` |
+| Host key | `ssh-rsa` (SHA-1 signatures) and `ssh-dss` | `HostKeyAlgorithms` |
+| Cipher | CBC ciphers, such as `aes128-cbc` and `3des-cbc` | `Ciphers` |
+
+It is only a warning: the worker stays ready and jobs run there. To fix it:
+
+1. Update the SSH server on the worker (`openssh-server` on most Linux systems, a macOS update on a Mac), and look in
+   its `/etc/ssh/sshd_config` for the same settings holding it to old algorithms.
+2. If the server is up to date, look in `~/.ssh/config` on this Mac for the setting in the table, under the worker's
+   `Host` or a `Host *`, and remove it.
+3. Click **Test**. The warning goes once the connection uses current encryption.
+
+Code Factory reads this when you add a worker, when you click **Test**, and about once a day; an asleep Fly Sprite is
+never woken for it. Behind a `ProxyJump`, only the worker's own connection counts, not the jump host's.
 
 ### Keychain locked (macOS workers)
 

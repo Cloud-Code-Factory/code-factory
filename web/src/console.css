@@ -832,6 +832,12 @@ dialog.modal[open] > .tab-panel {
 :where(dialog.modal section) > :where(* + form, * + ul, form + *, ul + *) {
   margin-top: var(--s4);
 }
+/* the same in Workers where that rule doesn't reach: a line of text after a card, as p's own margin wins over a
+   :where(), and the Mac's two cards, inside their group */
+.workers-settings > :is(form, ul) + p,
+.workers-settings > [role="group"] > form + form {
+  margin-top: var(--s4);
+}
 
 /* the usage cap is a row of its account, not a form in a box */
 form[aria-label^="Usage cap"] {

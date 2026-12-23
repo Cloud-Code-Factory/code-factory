@@ -601,7 +601,9 @@ func (s *Server) Workers(args ...string) (int, string) {
 // fakeSSH is the fake worker's ssh (Options.FakeWorker): it takes ssh's options, refuses forwarding of any kind (an
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
-// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off.
+// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off. With -v it
+// names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
+// (Server.WorkerKex).
 const fakeSSH = `#!/bin/sh
 echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
 while [ $# -gt 0 ]; do
@@ -614,12 +616,19 @@ while [ $# -gt 0 ]; do
 		esac; shift 2 ;;
 	-F|-p|-i|-l|-S|-O|-E|-c|-b|-J) shift 2 ;;
 	--) shift; break ;;
+	-v) verbose=1; shift ;;
 	-*) shift ;;
 	*) break ;;
 	esac
 done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
+if [ -n "$verbose" ]; then
+	echo "debug1: kex: algorithm: $(cat "$FAKE_WORKER_HOME/../kex" 2>/dev/null || echo curve25519-sha256)" >&2
+	echo "debug1: kex: host key algorithm: ssh-ed25519" >&2
+	echo "debug1: kex: server->client cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
+	echo "debug1: kex: client->server cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
+fi
 HOME="$FAKE_WORKER_HOME"; FAKE_ON_WORKER=1; export HOME FAKE_ON_WORKER
 cd "$HOME" || exit 255
 exec /bin/sh -c "$*"
@@ -687,6 +696,14 @@ func (s *Server) Kill() {
 func (s *Server) KillAndLog() string {
 	s.Kill()
 	return s.stderr.String()
+}
+
+// WorkerKex sets the key exchange connections to the fake worker negotiate from now on (Options.FakeWorker).
+func (s *Server) WorkerKex(name string) {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.WorkerHome, "..", "kex"), []byte(name+"\n"), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // WorkerDown makes the fake worker unreachable (down) or reachable again: ssh to it fails as when the network drops,

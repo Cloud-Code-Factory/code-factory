@@ -2,30 +2,34 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs, box lacks tmux, and anything else is down.
+// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs and an outdated key exchange, box lacks tmux, and anything else is down.
 func fakeSSHBin(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "ssh")
 	script := `#!/bin/sh
-alias=""; G=""
+alias=""; G=""; V=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o|-F) shift 2 ;;
     -G) G=1; shift ;;
+    -v) V=1; shift ;;
     -*) shift ;;
     *) alias="$1"; break ;;
   esac
 done
+[ -n "$V" ] && printf 'debug1: kex: algorithm: diffie-hellman-group14-sha256\r\n' >&2
 if [ -n "$G" ]; then echo "hostname $alias.lan"; exit 0; fi
 case "$alias" in
   mini) printf 'os Linux\narch x86_64\ncpus 8\nhas tmux\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
@@ -85,6 +89,89 @@ func TestWorkersCommand(t *testing.T) {
 	if len(cfg.WorkerList()) != 1 {
 		t.Errorf("after remove: %+v", cfg.WorkerList())
 	}
+}
+
+// add and test warn of an SSH connection on outdated algorithms, and the worker is Ready all the same.
+func TestWorkersCommandWarnsOfOutdatedAlgorithms(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	for _, cmd := range []string{"add", "test"} {
+		code, out, errOut := runWorkers(t, dir, cmd, "mini")
+		if code != 0 || !strings.Contains(out, "Ready (") ||
+			!strings.Contains(out, "Warning: The SSH connection to mini uses an outdated key exchange (diffie-hellman-group14-sha256).") {
+			t.Errorf("%s: %d %q %q", cmd, code, out, errOut)
+		}
+	}
+}
+
+// A worker the CLI removes is forgotten by the running app, its warning included, so one added again under its alias
+// starts afresh.
+func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	if code, out, errOut := runWorkers(t, dir, "add", "mini"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, 10*time.Millisecond, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("its warning", func() bool { r, _ := m.Last("mini"); return len(r.Warnings) == 1 })
+	if code, out, errOut := runWorkers(t, dir, "remove", "mini"); code != 0 {
+		t.Fatalf("remove: %d %q %q", code, out, errOut)
+	}
+	waitFor("it to be forgotten", func() bool { r, ok := m.Last("mini"); return !ok && len(r.Warnings) == 0 })
+}
+
+// A worker removed and added again between two reloads is another one: nothing of the old one's stays.
+func TestWatchWorkersForgetsAReplacedWorker(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	write := func(added string) {
+		t.Helper()
+		b := []byte(`{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1, "added": "` + added + `"}]}`)
+		if err := os.WriteFile(path+".new", b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, 10*time.Millisecond, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("its first check", func() bool { r, _ := m.Last("mini"); return len(r.Warnings) == 1 })
+	write("second")
+	waitFor("the old one to be forgotten", func() bool { return m.Forgets("mini") == 1 })
+	waitFor("the new one's check", func() bool { r, _ := m.Last("mini"); return len(r.Warnings) == 1 })
 }
 
 // A worker that can't be reached shows Unreachable, and Test exits non-zero.

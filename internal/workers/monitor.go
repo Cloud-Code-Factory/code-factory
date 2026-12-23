@@ -27,17 +27,118 @@ type Monitor struct {
 	// Busy says whether the worker has jobs, or one starting: a Fly Sprite without is Asleep. nil: every worker
 	// has, so none sleeps.
 	Busy func(alias string) bool
+	// Now is the clock the last read of each worker's algorithms is aged by; nil: time.Now.
+	Now func() time.Time
 
 	mu     sync.Mutex
 	last   map[string]Readiness
-	with   map[string][]Account   // the accounts, and this machine's logins for them, each worker's last check ran with
-	tools  map[string][]RepoTools // the repos' tools each worker's last check looked for
-	sprite map[string]bool        // whether each worker's SSH host is a Fly Sprite, as last looked up
-	rested map[string]time.Time   // when each asleep worker's shared connection was last closed (Rest)
+	with   map[string][]Account      // the accounts, and this machine's logins for them, each worker's last check ran with
+	tools  map[string][]RepoTools    // the repos' tools each worker's last check looked for
+	sprite map[string]bool           // whether each worker's SSH host is a Fly Sprite, as last looked up
+	rested map[string]time.Time      // when each asleep worker's shared connection was last closed (Rest)
+	algos  map[string]algorithmsRead // each worker's last read of what its connection negotiates
+	reads  int                       // how many of those reads have started, which numbers them
+	forgot map[string]int            // how often each alias was forgotten: what began before the last time keeps nothing
 }
 
-// Check runs the readiness check on the worker now and keeps its result.
+// algorithmsRead is the last read of what a worker's connection negotiates.
+type algorithmsRead struct {
+	tried   time.Time // when the last one started, whether or not it could be read
+	read    int       // the number (Monitor.reads) of the one warning is from: the clock may be set back between two
+	warning string    // what is outdated; "" when nothing is, or none could be read
+}
+
+// algorithmsEvery is how often Check reads a worker's algorithms again.
+const algorithmsEvery = 24 * time.Hour
+
+func (m *Monitor) now() time.Time {
+	if m.Now != nil {
+		return m.Now()
+	}
+	return time.Now().Round(0) // the wall clock: the monotonic one stops while a Mac sleeps
+}
+
+// Check runs the readiness check on the worker now and keeps its result. About once a day per worker it also reads
+// what its SSH connection negotiates, to warn of outdated algorithms; between reads the last one's warning stays.
 func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
+	return m.check(ctx, alias, false)
+}
+
+// Test is Check, on add and on Test: it always reads the connection's algorithms, so the warning of a worker fixed
+// since goes at once.
+func (m *Monitor) Test(ctx context.Context, alias string) Readiness { return m.check(ctx, alias, true) }
+
+func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness {
+	m.mu.Lock()
+	forgot := m.forgot[alias]
+	m.mu.Unlock()
+	r := m.checkReady(ctx, alias, forgot)
+	if r.Status != Unreachable {
+		m.readAlgorithms(ctx, alias, fresh, forgot)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.withAlgorithms(alias, r)
+}
+
+// readAlgorithms reads what the connection to the worker, just checked, negotiates, and keeps the warning it gives:
+// when fresh, always, else only when the last try is a day old or there was none, and never on an asleep worker (its
+// last job may have ended during the check). One that can't be read changes nothing, and waits a day like any other.
+// One for a worker forgotten since its check began (forgot: Monitor.forgot then) keeps nothing.
+func (m *Monitor) readAlgorithms(ctx context.Context, alias string, fresh bool, forgot int) {
+	if !fresh && m.asleep(alias) {
+		return
+	}
+	start := m.now()
+	m.mu.Lock()
+	if m.forgot[alias] != forgot {
+		m.mu.Unlock()
+		return
+	}
+	if m.algos == nil {
+		m.algos = map[string]algorithmsRead{}
+	}
+	e := m.algos[alias]
+	// A last try ahead of the clock, which was set back since, says nothing of its age: read again.
+	if age := start.Sub(e.tried); !fresh && !e.tried.IsZero() && age >= 0 && age < algorithmsEvery {
+		m.mu.Unlock()
+		return
+	}
+	m.reads++
+	n := m.reads
+	e.tried = start
+	m.algos[alias] = e
+	m.mu.Unlock()
+
+	a, ok := m.SSH.algorithms(ctx, alias)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.forgot[alias] != forgot {
+		return
+	}
+	e = m.algos[alias]
+	switch {
+	case ok && n > e.read: // not over a later one's, which ended first
+		e.read, e.warning = n, a.warning(alias)
+	case !ok && ctx.Err() != nil:
+		e.tried = time.Time{} // given up here (the page that asked went away), not failed: the next check reads it
+	}
+	m.algos[alias] = e
+}
+
+// withAlgorithms is r with the warning of the worker's last algorithms read, unless it can't be reached. m.mu is held.
+func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
+	if w := m.algos[alias].warning; w != "" && r.Status != Unreachable {
+		r.Warnings = append(slices.Clone(r.Warnings), w)
+	}
+	return r
+}
+
+// checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning, which
+// Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps nothing of it: one added again
+// under the alias may be another machine.
+func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Readiness {
 	var accounts []Account
 	if m.Accounts != nil {
 		accounts = m.Accounts()
@@ -47,14 +148,17 @@ func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
 		tools = m.Tools()
 	}
 	r := m.SSH.Check(ctx, alias, accounts, tools...)
+	sprite := r.Sprite
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.forgot[alias] != forgot {
+		return r
+	}
 	if r.Status == Unreachable {
 		m.Reach.Note(alias, UnreachableError{r.Error})
 	} else {
 		m.Reach.Note(alias, nil)
 	}
-	sprite := r.Sprite
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.last == nil {
 		m.last, m.with, m.tools = map[string]Readiness{}, map[string][]Account{}, map[string][]RepoTools{}
 	}
@@ -72,6 +176,7 @@ func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
 func (m *Monitor) isSprite(alias string) bool {
 	m.mu.Lock()
 	sprite, ok := m.sprite[alias]
+	forgot := m.forgot[alias]
 	m.mu.Unlock()
 	if ok {
 		return sprite
@@ -85,6 +190,9 @@ func (m *Monitor) isSprite(alias string) bool {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.forgot[alias] != forgot {
+		return sprite
+	}
 	if m.sprite == nil {
 		m.sprite = map[string]bool{}
 	}
@@ -165,21 +273,52 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 			r.Checked = since
 		}
 	}
+	m.mu.Lock()
+	r = m.withAlgorithms(alias, r)
+	m.mu.Unlock()
 	if (!ok || r.Status != Unreachable) && m.asleep(alias) {
 		r.LastStatus, r.Status, ok = r.Status, Asleep, true
 	}
 	return r, ok
 }
 
-// Forget drops the worker's last check: it was removed.
+// Forget drops the worker's last check, and what its connection negotiated: it was removed. A check still running
+// keeps nothing either.
 func (m *Monitor) Forget(alias string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.forget(alias)
+}
+
+// Forgets is how often the worker was forgotten, for ForgetIf.
+func (m *Monitor) Forgets(alias string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.forgot[alias]
+}
+
+// ForgetIf is Forget unless the worker was forgotten since Forgets answered forgets: what is known of the alias, or
+// being checked, is then newer than the removal.
+func (m *Monitor) ForgetIf(alias string, forgets int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.forgot[alias] == forgets {
+		m.forget(alias)
+	}
+}
+
+// forget is Forget with m.mu held.
+func (m *Monitor) forget(alias string) {
+	if m.forgot == nil {
+		m.forgot = map[string]int{}
+	}
+	m.forgot[alias]++
 	delete(m.last, alias)
 	delete(m.with, alias)
 	delete(m.tools, alias)
 	delete(m.sprite, alias)
 	delete(m.rested, alias)
+	delete(m.algos, alias)
 	m.Reach.Forget(alias)
 }
 

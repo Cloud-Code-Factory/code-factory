@@ -551,6 +551,9 @@ func start(o options) (*started, error) {
 	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
 	}, OnWorkerSignedIn: func(worker, _ string) {
+		if _, ok := cfg.Worker(worker); !ok {
+			return // removed, and forgotten, while it signed in
+		}
 		monitor.Check(context.Background(), worker)
 		h.Sched.Kick()
 	}}

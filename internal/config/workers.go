@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Worker is another machine that runs sessions for this one (ADR 0007), reached by an alias from the user's
@@ -20,6 +21,9 @@ type Worker struct {
 	// Cloud is set on a cloud worker: one Code Factory Cloud runs, whose Host entry code-factory writes in its
 	// own ssh config from this; nil for a worker of the operator's own.
 	Cloud *CloudWorker `json:"cloud,omitempty"`
+	// Added is when it was added (AddWorker), which tells it from one removed since that had the same alias; "" for one
+	// added before this was kept.
+	Added string `json:"added,omitempty"`
 }
 
 // CloudWorker is how a cloud worker is known to Code Factory Cloud and reached over SSH: its ID at the control plane,
@@ -190,18 +194,22 @@ func (c *Config) AddWorker(w Worker) error {
 		if slices.ContainsFunc(next.Workers, func(o Worker) bool { return o.Alias == w.Alias }) {
 			return Conflict{"there is already a worker " + w.Alias}
 		}
+		if w.Added == "" {
+			w.Added = time.Now().UTC().Format(time.RFC3339Nano)
+		}
 		next.Workers = append(next.Workers, w)
 		return nil
 	})
 }
 
-// SetWorker changes the worker with w's alias to w; an alias the config doesn't have is NotFound.
+// SetWorker changes the worker with w's alias to w, keeping when it was added; an alias the config doesn't have is NotFound.
 func (c *Config) SetWorker(w Worker) error {
 	return c.editWorkers(func(next *Config) error {
 		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == w.Alias })
 		if i < 0 {
 			return NotFound{"no worker " + w.Alias + " in the config"}
 		}
+		w.Added = next.Workers[i].Added
 		next.Workers[i] = w
 		return nil
 	})
