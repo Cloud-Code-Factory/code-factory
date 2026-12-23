@@ -37,12 +37,13 @@ type Monitor struct {
 	sprite map[string]bool           // whether each worker's SSH host is a Fly Sprite, as last looked up
 	rested map[string]time.Time      // when each asleep worker's shared connection was last closed (Rest)
 	algos  map[string]algorithmsRead // each worker's last read of what its connection negotiates
+	reads  int                       // how many of those reads have started, which numbers them
 }
 
 // algorithmsRead is the last read of what a worker's connection negotiates.
 type algorithmsRead struct {
 	tried   time.Time // when the last one started, whether or not it could be read
-	read    time.Time // when the one warning is from started
+	read    int       // the number (Monitor.reads) of the one warning is from: the clock may be set back between two
 	warning string    // what is outdated; "" when nothing is, or none could be read
 }
 
@@ -89,10 +90,13 @@ func (m *Monitor) readAlgorithms(ctx context.Context, alias string, fresh bool) 
 		m.algos = map[string]algorithmsRead{}
 	}
 	e := m.algos[alias]
-	if !fresh && !e.tried.IsZero() && start.Sub(e.tried) < algorithmsEvery {
+	// A last try ahead of the clock, which was set back since, says nothing of its age: read again.
+	if age := start.Sub(e.tried); !fresh && !e.tried.IsZero() && age >= 0 && age < algorithmsEvery {
 		m.mu.Unlock()
 		return
 	}
+	m.reads++
+	n := m.reads
 	e.tried = start
 	m.algos[alias] = e
 	m.mu.Unlock()
@@ -105,8 +109,8 @@ func (m *Monitor) readAlgorithms(ctx context.Context, alias string, fresh bool) 
 	switch {
 	case !kept: // forgotten meanwhile
 		return
-	case ok && !start.Before(e.read): // not over a later one's, which ended first
-		e.read, e.warning = start, a.warning(alias)
+	case ok && n > e.read: // not over a later one's, which ended first
+		e.read, e.warning = n, a.warning(alias)
 	case !ok && ctx.Err() != nil:
 		e.tried = time.Time{} // given up here (the page that asked went away), not failed: the next check reads it
 	}

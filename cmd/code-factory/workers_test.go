@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
@@ -100,6 +102,38 @@ func TestWorkersCommandWarnsOfOutdatedAlgorithms(t *testing.T) {
 			t.Errorf("%s: %d %q %q", cmd, code, out, errOut)
 		}
 	}
+}
+
+// A worker the CLI removes is forgotten by the running app, its warning included, so one added again under its alias
+// starts afresh.
+func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	if code, out, errOut := runWorkers(t, dir, "add", "mini"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, 10*time.Millisecond, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("its warning", func() bool { r, _ := m.Last("mini"); return len(r.Warnings) == 1 })
+	if code, out, errOut := runWorkers(t, dir, "remove", "mini"); code != 0 {
+		t.Fatalf("remove: %d %q %q", code, out, errOut)
+	}
+	waitFor("it to be forgotten", func() bool { r, ok := m.Last("mini"); return !ok && len(r.Warnings) == 0 })
 }
 
 // A worker that can't be reached shows Unreachable, and Test exits non-zero.

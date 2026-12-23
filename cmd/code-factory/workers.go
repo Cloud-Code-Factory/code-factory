@@ -250,7 +250,8 @@ func printNotes(w io.Writer, r workers.Readiness) {
 
 // watchWorkers takes in the workers the CLI writes to the config file (every reload), checks a worker that has no
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
-// machine's logins were first read), and checks every worker every recheck, until ctx ends.
+// machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker the CLI removed is
+// forgotten, so one added again under its alias, maybe another machine, starts with nothing of the old one's.
 func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, reload, recheck time.Duration) {
 	var mu sync.Mutex
 	checking := map[string]bool{}
@@ -268,13 +269,21 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, r
 		}()
 	}
 	last := time.Time{}
+	known := map[string]bool{}
 	for {
 		_, _ = cfg.ReloadWorkers()
+		for alias := range known {
+			if _, ok := cfg.Worker(alias); !ok {
+				m.Forget(alias)
+				delete(known, alias)
+			}
+		}
 		all := time.Since(last) >= recheck
 		if all {
 			last = time.Now()
 		}
 		for _, w := range cfg.WorkerList() {
+			known[w.Alias] = true
 			// An asleep Fly Sprite isn't checked: its shared connection is closed instead, so it can suspend.
 			if m.Rest(ctx, w.Alias) {
 				continue

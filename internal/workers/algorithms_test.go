@@ -181,6 +181,19 @@ func TestTheAlgorithmsAreReadOnceADayAndOnTest(t *testing.T) {
 	}
 }
 
+// A clock set back since the last read keeps neither Test's result out nor a check from reading them again.
+func TestAClockSetBackStopsNoReads(t *testing.T) {
+	f, m, c := watched(t, outdated)
+	ctx := context.Background()
+	wantWarnings(t, "first check", m.Check(ctx, "mini"), outdatedWarning)
+	f.file("mini", "kex", current) // the server is fixed
+	c.at = c.at.Add(-72 * time.Hour)
+	wantWarnings(t, "Test", m.Test(ctx, "mini"))
+	f.file("mini", "kex", outdated)
+	c.at = c.at.Add(-72 * time.Hour)
+	wantWarnings(t, "a check", m.Check(ctx, "mini"), outdatedWarning)
+}
+
 // A read that fails, or prints no algorithms, leaves the check's result as it was, and isn't tried again on every check.
 func TestAlgorithmsThatCantBeReadChangeNothing(t *testing.T) {
 	ctx := context.Background()
