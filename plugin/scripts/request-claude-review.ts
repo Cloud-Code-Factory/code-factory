@@ -8,8 +8,8 @@
 //
 // code-factory's copy (from an internal repo at ef6e7ce, see SOURCE.md) asks at most once per pull
 // request: `not-configured` when the checkout has no docs/agents/claude-review.md (nothing is read or
-// posted); `already-requested` when an `@claude review` comment is already on it, whoever posted
-// it; and it never posts a second comment when the first starts no run (`not-started`). It also
+// posted); `already-requested` when a trusted author's `@claude review` comment is already on it
+// (docs/agents/trust.md: anyone else's starts no review, so it is as if it weren't there); and it never posts a second comment when the first starts no run (`not-started`). It also
 // counts runs the pull request's own events started (a workflow on `ready_for_review`).
 //
 // `exists`: a summary is already posted (stale or not, whether to re-run is claude-review.ts's
@@ -26,7 +26,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { latestSummary, type Comment } from "./claude-review.ts";
+import { COMMENT_JQ, latestSummary, type Comment } from "./claude-review.ts";
+import { isTrusted } from "./issue-context.ts";
 
 /** The comment the workflow's Review job answers. */
 export const REQUEST = "@claude review";
@@ -84,11 +85,32 @@ export const LOOKBACK_MS = 7 * 24 * 60 * 60_000;
  */
 const CLOCK_SLACK_MS = 30_000;
 
-/** A comment that asks for the review, as the workflow's Review job reads one. */
-export const isRequest = (body: string): boolean => {
-  const text = body.trim();
-  return text === REQUEST || text.startsWith(`${REQUEST} `);
+/** A comment that asks for the review, as the workflow's Review job reads one: only a trusted author's counts. */
+export const isRequest = (comment: Comment): boolean => {
+  const text = comment.body.trim();
+  return isTrusted(comment.association) && (text === REQUEST || text.startsWith(`${REQUEST} `));
 };
+
+/**
+ * How soon after a comment its own run is taken to start. A comment's run is created within
+ * seconds; kept short, so another comment's run is seldom taken for it.
+ */
+export const COMMENT_RUN_WITHIN_MS = 60_000;
+
+/**
+ * Whether an untrusted author's comment looks to have started this run: the last comment before it is
+ * theirs. Every comment starts a run, but the Review job skips theirs, so no review comes of it.
+ */
+export function startedByUntrusted(run: ReviewRun, comments: Comment[]): boolean {
+  const ranAt = Date.parse(run.createdAt);
+  const before = comments.filter((comment) => {
+    const age = ranAt - Date.parse(comment.createdAt);
+    return age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+  });
+  const last = Math.max(...before.map((comment) => Date.parse(comment.createdAt)));
+  const starters = before.filter((comment) => Date.parse(comment.createdAt) === last);
+  return starters.length > 0 && !starters.some((comment) => isTrusted(comment.association));
+}
 
 export function requestReview(deps: RequestDeps): number {
   if (!deps.configured()) {
@@ -118,8 +140,8 @@ export function requestReview(deps: RequestDeps): number {
     deps.log(`url: ${summary.url}`);
     return 0;
   }
-  // code-factory asks once per pull request, whoever asked first: a second ask is a second, paid run.
-  const asked = comments.find((comment) => isRequest(comment.body));
+  // code-factory asks once per pull request, whichever trusted author asked first: a second ask is a second, paid run.
+  const asked = comments.find((comment) => isRequest(comment));
   if (asked !== undefined) {
     deps.log("review: already-requested");
     deps.log(`url: ${asked.url}`);
@@ -133,10 +155,13 @@ export function requestReview(deps: RequestDeps): number {
   }
   // A run whose jobs aren't listed yet counts as going while it's recent: it is likely an earlier
   // request's (a run that stopped half way, say), and posting over it would queue a second review.
+  // Not one an untrusted author's comment started: its Review job will skip.
   const running = earlier.find(
     (run) =>
       run.review === "active" ||
-      (run.review === "unknown" && Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS),
+      (run.review === "unknown" &&
+        Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS &&
+        !startedByUntrusted(run, comments)),
   );
   if (running !== undefined) {
     deps.log("review: running");
@@ -299,7 +324,7 @@ function liveDeps(pr: string): RequestDeps {
         "--paginate",
         `repos/{owner}/{repo}/issues/${pr}/comments`,
         "--jq",
-        ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+        COMMENT_JQ,
       ]);
       if (out === null) return null;
       try {

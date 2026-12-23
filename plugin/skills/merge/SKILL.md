@@ -52,7 +52,8 @@ scripts.
      second pull request.
 2. **Make sure the Claude review was asked for**, only where the repo has
    `docs/agents/claude-review.md`: `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>`.
-   It posts `@claude review` at most once per pull request, so running it again is safe. Note what
+   It posts `@claude review` at most once per pull request, so running it again is safe (an
+   untrusted author's own request doesn't count, so it posts over one). Note what
    it prints; `failed` and `not-started` mean no review is coming: the gate then goes ahead
    without it (a `missing:` line) and the report says so. **Never post `@claude review` yourself.**
 3. **Wait for everything to settle on the head**, each in the background:
@@ -100,7 +101,8 @@ scripts.
      they can lift the request, so if the gate still shows it after your fixes, it is stuck.
    - `claude-review <url>`: read the summary. Fix each Correctness item, clear Standards break and
      Spec gap; answer what is wrong or out of scope in **one** pull request comment
-     (`gh pr comment <n>`) giving the reason for each. Smells and scope creep needn't be handled.
+     (`gh pr comment <n>`) giving the reason for each. Only a trusted author's comment counts as the
+     answer. Smells and scope creep needn't be handled.
    - `repo-gate-check <text>`: the repo's own check. Read what the line describes (follow its link)
      and fix it on the branch, within the same three fix rounds. **Never dismiss or waive a
      finding.** When only a person can clear it (signing off a dismissal, say), it is stuck, with

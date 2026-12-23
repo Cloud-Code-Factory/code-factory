@@ -16,10 +16,11 @@
 // The gate, the same under Ask and Auto: every check that ran on the head is green, no review
 // thread a trusted author (docs/agents/trust.md) or the Claude review opened is unresolved, no review requests changes, and
 // where the repo describes a Claude review (docs/agents/claude-review.md) a `changes-needed` summary
-// is fixed (it reads as stale) or answered (a comment after it). With no summary, it waits while the
+// is fixed (it reads as stale) or answered (a trusted author's comment after it). With no summary, it waits while the
 // review is on its way (never requested yet, just requested, or its run queued or running) and goes
 // ahead without it when it can't come: a review run finished with no summary (a missing secret, an
-// expired token, plan limits), or the `@claude review` comment started no run. It never waits and
+// expired token, plan limits), or the `@claude review` comment started no run. Only a trusted
+// author's `@claude review` counts as a request. It never waits and
 // never posts: wait-for-checks.ts and claude-review.ts do the waiting.
 //
 // A repo can add to the gate with a repo gate check: an executable committed at
@@ -48,13 +49,15 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
+import { COMMENT_JQ, commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
 import { isTrusted } from "./issue-context.ts";
 import {
+  COMMENT_RUN_WITHIN_MS,
   isRequest,
   LOOKBACK_MS,
   reviewRuns,
   RUNNING_WINDOW_MS,
+  startedByUntrusted,
   type ReviewRun,
 } from "./request-claude-review.ts";
 
@@ -109,11 +112,6 @@ export interface RepoGateLine {
  * request-claude-review.ts watches a minute for the run; this leaves room past it.
  */
 export const NOT_STARTED_AFTER_MS = 5 * 60_000;
-/**
- * How soon after an `@claude review` comment its own run is taken to start. A comment's run is
- * created within seconds; kept short, so another comment's run is seldom taken for it.
- */
-const REQUEST_RUN_WITHIN_MS = 60_000;
 
 /** Where a Claude review with no summary stands: on its way, or one that can't come. */
 export function missingReview(
@@ -124,12 +122,14 @@ export function missingReview(
   const going = runs.some(
     (run) =>
       run.review === "active" ||
-      (run.review === "unknown" && Date.parse(run.createdAt) >= now - RUNNING_WINDOW_MS),
+      (run.review === "unknown" &&
+        Date.parse(run.createdAt) >= now - RUNNING_WINDOW_MS &&
+        !startedByUntrusted(run, comments)),
   );
   if (going) return { state: "waiting" };
-  // The latest request: a person may ask again after a run failed, and that ask is what counts.
+  // The latest request by a trusted author (anyone else's starts no review): a person may ask again after a run failed, and that ask is what counts.
   const asked = comments
-    .filter((comment) => isRequest(comment.body))
+    .filter((comment) => isRequest(comment))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
   // Only a run that started at or after the latest request answers it: an older failed run (one
   // before a re-request, or an earlier pull request's on the same branch) says nothing about it.
@@ -147,12 +147,12 @@ export function missingReview(
   if (asked !== undefined) {
     const askedAt = Date.parse(asked.createdAt);
     const own = runs
-      .filter((run) => Date.parse(run.createdAt) >= askedAt)
+      .filter((run) => Date.parse(run.createdAt) >= askedAt && !startedByUntrusted(run, comments))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
     if (
       own !== undefined &&
       (own.review === "skipped" || own.review === "cancelled") &&
-      Date.parse(own.createdAt) - askedAt <= REQUEST_RUN_WITHIN_MS
+      Date.parse(own.createdAt) - askedAt <= COMMENT_RUN_WITHIN_MS
     ) {
       return { state: "waiting" };
     }
@@ -228,7 +228,7 @@ export function decide(input: GateInput): GateResult {
         notes.push(`stale: yes, ${after.length} commit${after.length === 1 ? "" : "s"} after it ${found.url}`);
       } else if (found.verdict === "changes-needed") {
         const answered = input.comments.some(
-          (c) => c.author !== REVIEWER && Date.parse(c.createdAt) > Date.parse(found.createdAt),
+          (c) => c.author !== REVIEWER && isTrusted(c.association) && Date.parse(c.createdAt) > Date.parse(found.createdAt),
         );
         if (!answered) fix.push(`claude-review ${found.url}`);
       }
@@ -419,7 +419,7 @@ export function read(pr: string): GateInput | "moved" {
       `repos/{owner}/{repo}/issues/${pr}/comments`,
       "--paginate",
       "--jq",
-      ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+      COMMENT_JQ,
     ]),
     "comments",
   );

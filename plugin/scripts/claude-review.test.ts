@@ -18,6 +18,7 @@ import {
 
 const summary = (over: Partial<Comment> = {}): Comment => ({
   author: REVIEWER,
+  association: "NONE",
   createdAt: "2026-12-10T12:00:00Z",
   body: `${VERDICTS["changes-needed"]}\n\n## Correctness\n\n- …\n\n<sub>Reviewed at \`aaa1111\`.</sub>`,
   url: "https://github.com/acme/widgets/pull/1#issuecomment-1",

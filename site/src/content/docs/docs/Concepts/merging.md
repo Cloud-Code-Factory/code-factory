@@ -38,7 +38,7 @@ The merge gate is what a pull request must pass before Code Factory merges it, u
   resolved. A reviewer who requested changes must have their points handled. Only comments by people you trust count
   (see [Comments from people outside the repo](#comments-from-people-outside-the-repo)).
 - **The Claude review, where the repo has one, has posted or can't come.** A review that asks for changes has them
-  fixed, or answered in a comment on the pull request. A review that can't come doesn't hold the merge up (see below).
+  fixed, or answered in a comment on the pull request by someone you trust. A review that can't come doesn't hold the merge up (see below).
 - **The repo's own check, where it has one, has nothing left to fix or wait for** (see
   [Add your own check](#add-your-own-check)).
 
@@ -56,6 +56,9 @@ On a public repo, anyone can comment on a pull request. The merge step takes a r
 when the repo's owner, a member of its organization, a collaborator or the Claude review opened it. Unresolved threads
 that anyone else opened never block the merge and never use up a round. The merge step doesn't answer them: its report
 says how many were left, with none of their text, so you can read them on GitHub and decide.
+
+The same people are the only ones who can answer a Claude review that asks for changes, or whose `@claude review`
+counts as the request for one (see [The Claude review](#the-claude-review)).
 
 ## Add your own check
 
@@ -106,9 +109,15 @@ expired token, plan limits), or the `@claude review` comment started no run at a
 without the review and says so plainly in its report, with a link to the run or the comment. Code Factory still never
 asks for the review a second time.
 
+When the review asks for changes, only a later comment by the repo's owner, a member of its organization or a
+collaborator counts as the answer. Code Factory's own answer is posted from your GitHub account, so it counts. Anyone
+else's comment leaves the review to be fixed or answered.
+
 Only the repo's owner, the members of its organization and its collaborators can start one: the review workflow
 checks who wrote the comment (GitHub's `author_association`), and anyone else's `@claude review` starts nothing and
-spends nothing. Code Factory's request comes from your own GitHub account, so it counts. That's how Code Factory's own
+spends nothing. Code Factory's request comes from your own GitHub account, so it counts. When
+someone else has already written `@claude review`, Code Factory still posts its own request, and the merge step never
+waits because of theirs. That's how Code Factory's own
 review workflow (`.github/workflows/claude-review.yml`) works, and a repo that copies it gets the same check.
 
 ## Stuck merges

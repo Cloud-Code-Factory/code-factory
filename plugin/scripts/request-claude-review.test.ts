@@ -105,6 +105,7 @@ describe("requestReview", () => {
   it("posts nothing when `@claude review` was already asked for on the pull request", () => {
     const asked: Comment = {
       author: "someone",
+      association: "COLLABORATOR",
       createdAt: "2026-12-17T11:00:00Z",
       body: REQUEST,
       url: "https://earlier-request",
@@ -113,6 +114,41 @@ describe("requestReview", () => {
     expect(requestReview(deps)).toBe(0);
     expect(calls.posts).toBe(0);
     expect(calls.lines).toEqual(["review: already-requested", "url: https://earlier-request"]);
+  });
+
+  it("posts the session's own request when only an untrusted author asked, whose run it doesn't wait for", () => {
+    const theirs: Comment = {
+      author: "mallory",
+      association: "CONTRIBUTOR",
+      createdAt: "2026-12-17T12:00:00Z",
+      body: REQUEST,
+      url: "https://strangers-request",
+    };
+    // GitHub starts a run for any comment; a stranger's skips its Review job once its jobs are listed.
+    for (const review of ["skipped", "unknown"] as const) {
+      const { deps, calls } = fakes({
+        comments: [theirs],
+        before: [run(review, "theirs")],
+        after: [[run("active", "mine")]],
+      });
+      expect(requestReview(deps)).toBe(0);
+      expect(calls.posts).toBe(1);
+      expect(calls.lines).toEqual(["review: requested", "url: mine"]);
+    }
+  });
+
+  it("finds a trusted author's earlier request behind an untrusted author's", () => {
+    const ask = (association: string, url: string): Comment => ({
+      author: "someone",
+      association,
+      createdAt: "2026-12-17T11:00:00Z",
+      body: REQUEST,
+      url,
+    });
+    const { deps, calls } = fakes({ comments: [ask("NONE", "theirs"), ask("OWNER", "ours")] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines).toEqual(["review: already-requested", "url: ours"]);
   });
 
   it("doesn't post again while its run's jobs aren't listed yet", () => {
@@ -164,6 +200,7 @@ describe("requestReview", () => {
   it("posts nothing when a summary is already there, stale or not", () => {
     const summary: Comment = {
       author: REVIEWER,
+      association: "NONE",
       createdAt: "2026-12-17T11:00:00Z",
       body: `${VERDICTS.ready}\n…`,
       url: "https://summary",
@@ -290,6 +327,7 @@ describe("the command", () => {
     );
     expect(ran.stderr).toBe("");
     expect(ran.stdout).toBe("review: running\nurl: https://run/2\n");
+    expect(ran.calls.find((call) => call[0] === "api")?.join(" ")).toContain("association: .author_association");
     expect(ran.calls.some((call) => call[0] === "pr" && call[1] === "comment")).toBe(false);
     // --all: a disabled workflow is found by name only with it, so turning the review off reads
     // as runs that never start rather than an error.

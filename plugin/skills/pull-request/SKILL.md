@@ -64,8 +64,9 @@ with `gh` instead of the scripts.
      returned.
    - **Only if the repo has `docs/agents/claude-review.md`**, request the Claude review:
      `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>` (in the background: it can
-     take a minute). It posts `@claude review` at most once per pull request, and nothing at all
-     when the repo has no such doc. It prints `review:` and `url:`:
+     take a minute). It posts `@claude review` at most once per pull request (an untrusted author's
+     own request doesn't count, so it posts over one), and nothing at all when the repo has no such
+     doc. It prints `review:` and `url:`:
      - `requested`, `already-requested`, `running`, `exists`: the review is on its way or there.
      - `not-configured`: the repo has no Claude review. Skip step 6.
      - `failed` (an earlier run ended without a summary) or `not-started` (the comment started no

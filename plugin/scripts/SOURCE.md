@@ -39,7 +39,10 @@ Changed for code-factory after that, test first (`request-claude-review.ts` only
   job was cancelled is `cancelled`, not `done` (a replaced run isn't a failed review); and the
   `failed` / `not-started` notes say the merge goes ahead without the review.
 
-`claude-review.ts` changed too: its `verdict: none` note no longer says a merge stops there,
+- Only a trusted author's `@claude review` counts as a request (`docs/agents/trust.md`), and a run an
+  untrusted author's comment started isn't taken for a review on its way.
+
+`claude-review.ts` changed too: each comment carries its author's association, and its `verdict: none` note no longer says a merge stops there,
 since the merge gate now decides whether a missing review is still coming or can't come.
 
 Written fresh here: `wait-for-checks.ts` (repo A's and trip-eagle's `wait-for-checks.sh`
