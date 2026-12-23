@@ -53,7 +53,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { COMMENT_JQ, commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
+import { COMMENT_JQ, commitsAfter, latestSummary, REVIEWERS, type Comment, type Commit } from "./claude-review.ts";
 import { isTrusted } from "./issue-context.ts";
 import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
 import {
@@ -169,13 +169,13 @@ export function missingReview(
   return { state: "waiting" };
 }
 
-/** The Claude review's login as GraphQL gives it: without REST's `[bot]`. */
-const THREAD_REVIEWER = REVIEWER.replace(/\[bot\]$/, "");
+/** The Claude review's logins as GraphQL gives them: without REST's `[bot]`. */
+const THREAD_REVIEWERS = REVIEWERS.map((login) => login.replace(/\[bot\]$/, ""));
 
 /** Whether a thread is work for the session: its first comment is a trusted author's or the Claude review's. */
 function isWork(thread: Thread): boolean {
   const first = thread.comments.nodes[0];
-  return first !== undefined && (isTrusted(first.authorAssociation) || first.author?.login === THREAD_REVIEWER);
+  return first !== undefined && (isTrusted(first.authorAssociation) || THREAD_REVIEWERS.includes(first.author?.login ?? ""));
 }
 
 export interface GateResult {
@@ -233,7 +233,7 @@ export function decide(input: GateInput): GateResult {
         notes.push(`stale: yes, ${after.length} commit${after.length === 1 ? "" : "s"} after it ${found.url}`);
       } else if (found.verdict === "changes-needed") {
         const answered = input.comments.some(
-          (c) => c.author !== REVIEWER && isTrusted(c.association) && Date.parse(c.createdAt) > Date.parse(found.createdAt),
+          (c) => !REVIEWERS.includes(c.author) && isTrusted(c.association) && Date.parse(c.createdAt) > Date.parse(found.createdAt),
         );
         if (!answered) fix.push(`claude-review ${found.url}`);
       }

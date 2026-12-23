@@ -8,6 +8,8 @@
 //   only in a step that needs the check's answer, in a job that names the release environment, restores no cache, installs
 //   nothing and keeps no checkout credentials; only such a job may write to the repo (releaseProblems);
 // - in any workflow, a job that reads a signing or tap secret names the release environment (environmentProblems);
+// - a workflow that runs Claude (anthropics/claude-code-action) gives it the workflow's own token, with permission to
+//   read the repo and write to pull requests and nothing else (reviewProblems);
 // - each workflow's header states its trust model on a `# Trust:` line;
 // - a workflow this can't understand (invalid YAML, no events, no jobs) is a problem, never a pass.
 // Workflows are read as YAML (parseWorkflow), so how one is written doesn't change what is checked.
@@ -168,6 +170,45 @@ function requires(jobIf, condition) {
   return conjuncts(tokens(expr)).some((c) => c.join(" ") === want);
 }
 
+/** All the token of a workflow that runs Claude may do: read the repo, and comment on pull requests. */
+const REVIEW_PERMISSIONS = new Map([
+  ["contents", ["read", "none"]],
+  ["pull-requests", ["write", "read", "none"]],
+]);
+
+/** The action given the workflow's own token. Given none, it trades an identity token for the Claude GitHub App's. */
+const OWN_TOKEN = /^\$\{\{\s*(github\.token|secrets\.GITHUB_TOKEN)\s*\}\}$/i;
+
+/**
+ * The problems with a workflow that runs Claude, none when no job does. Claude reads text anyone may have written, so
+ * the token it holds is the workflow's own, with REVIEW_PERMISSIONS at most, listed by name at every level that sets any.
+ */
+function reviewProblems(name, { workflow, jobs }) {
+  const claudeSteps = (job) =>
+    asList(job.steps).filter((step) => /^anthropics\/claude-code-(base-)?action\b/i.test(step?.uses ?? ""));
+  if (![...jobs.values()].some((job) => claudeSteps(job).length > 0)) return [];
+  const found = [];
+  const check = (who, permissions) => {
+    // Left out, they are the repo's default, which can be to write; `write-all` and `read-all` name none.
+    if (!isMapping(permissions)) {
+      found.push(`${name}: ${who} doesn't list its token's permissions`);
+      return;
+    }
+    for (const [permission, access] of Object.entries(permissions)) {
+      if (REVIEW_PERMISSIONS.get(permission)?.includes(access)) continue;
+      found.push(`${name}: ${who} runs Claude with a token that has ${permission}: ${access}`);
+    }
+  };
+  if ("permissions" in workflow) check("the workflow", workflow.permissions);
+  for (const [id, job] of jobs) {
+    if ("permissions" in job || !("permissions" in workflow)) check(`job ${id}`, job.permissions);
+    if (claudeSteps(job).some((step) => !OWN_TOKEN.test(step.with?.github_token ?? ""))) {
+      found.push(`${name}: job ${id} runs Claude without the workflow's own token as its github_token`);
+    }
+  }
+  return found;
+}
+
 /** Whether a push trigger runs only for main, or only for tags. */
 function pushesOnlyMainOrTags(push) {
   const branches = asList(push.branches);
@@ -300,6 +341,7 @@ export function problems(name, text) {
       found.push(`${name}: reads a secret and triggers on ${event}`);
     }
   }
+  found.push(...reviewProblems(name, parsed));
   const fields = new Set([...events.keys()].filter((e) => GATED_EVENTS.has(e)).map((e) => GATED_EVENTS.get(e)));
   for (const [id, job] of jobs) {
     for (const field of fields) {
@@ -322,6 +364,62 @@ test("Claude review's two jobs both require a trusted author", () => {
   const { jobs } = parseWorkflow(text);
   assert.deepEqual([...jobs.keys()], ["review", "reply"]);
   for (const [id, job] of jobs) assert.ok(requires(job.if, TRUSTED_AUTHOR), id);
+});
+
+test("Claude review's jobs hold a token that can only write to pull requests and read the repo", () => {
+  const text = readFileSync(join(workflowsDir, "claude-review.yml"), "utf8");
+  const { workflow } = parseWorkflow(text);
+  assert.deepEqual(workflow.permissions, { contents: "read", "pull-requests": "write" });
+
+  // The workflow with one thing changed, as problems() sees it.
+  const changed = (change) => {
+    const copy = structuredClone(workflow);
+    change(copy);
+    return problems("x", TRUSTED + stringify(copy)).join("\n");
+  };
+  const action = (job) => job.steps.find((s) => s.uses?.startsWith("anthropics/claude-code-action@"));
+  assert.equal(changed(() => {}), "");
+  assert.equal(changed((wf) => (wf.jobs.reply.permissions = { contents: "read" })), "", "a job may hold less");
+
+  for (const permissions of [
+    { "id-token": "write" },
+    { contents: "write" },
+    { issues: "write" },
+    { issues: "read" },
+    { actions: "write" },
+    { "a-permission-yet-to-come": "write" },
+  ]) {
+    const [name] = Object.keys(permissions);
+    const what = JSON.stringify(permissions);
+    const want = new RegExp(`${name}: ${permissions[name]}`);
+    assert.match(changed((wf) => Object.assign(wf.permissions, permissions)), want, `workflow ${what}`);
+    for (const id of ["review", "reply"]) {
+      const found = changed((wf) => (wf.jobs[id].permissions = { ...wf.permissions, ...permissions }));
+      assert.match(found, want, `${id} ${what}`);
+      assert.match(found, new RegExp(`job ${id} `));
+    }
+  }
+  for (const all of ["write-all", "read-all", null, []]) {
+    assert.match(changed((wf) => (wf.permissions = all)), /doesn't list its token's permissions/, String(all));
+    assert.match(changed((wf) => (wf.jobs.reply.permissions = all)), /job reply doesn't list/, String(all));
+  }
+  assert.match(changed((wf) => delete wf.permissions), /job review doesn't list[\s\S]*job reply doesn't list/);
+  // One a job overrides still counts: a job added later would get it.
+  assert.match(
+    changed((wf) => {
+      for (const job of Object.values(wf.jobs)) job.permissions = { ...wf.permissions };
+      wf.permissions = "write-all";
+    }),
+    /the workflow doesn't list/,
+  );
+
+  for (const id of ["review", "reply"]) {
+    const want = new RegExp(`job ${id} runs Claude without the workflow's own token`);
+    assert.match(changed((wf) => delete action(wf.jobs[id]).with.github_token), want);
+    assert.match(changed((wf) => (action(wf.jobs[id]).with.github_token = "")), want);
+    assert.match(changed((wf) => (action(wf.jobs[id]).with.github_token = "${{ secrets.PAT }}")), want);
+    assert.match(changed((wf) => delete action(wf.jobs[id]).with), want);
+  }
 });
 
 test("Download stats runs only daily or by hand, with contents: write and nothing more", () => {

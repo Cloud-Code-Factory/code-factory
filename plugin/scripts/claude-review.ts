@@ -14,8 +14,11 @@
 // Its output is a contract the merge skill reads line by line. Docs: docs/agents/claude-review.md.
 import { spawnSync } from "node:child_process";
 
-/** Who posts the summary: the Claude GitHub App, which the workflow's action posts as. */
-export const REVIEWER = "claude[bot]";
+/**
+ * Who posts the summary, as REST names them: the Claude GitHub App, or GitHub Actions when the workflow gives the action
+ * its own token. Any workflow in the repo that comments with its token posts as the second.
+ */
+export const REVIEWERS: readonly string[] = ["claude[bot]", "github-actions[bot]"];
 /** The summary's first line, as the pr-review-ci skill writes it, keyed by what this prints. */
 export const VERDICTS = {
   ready: "✅ Ready to approve",
@@ -79,10 +82,10 @@ function verdictOf(body: string): Verdict | undefined {
   return (Object.keys(VERDICTS) as Verdict[]).find((v) => words(VERDICTS[v]) === first);
 }
 
-/** The newest comment from the review's author whose first line is a verdict. */
+/** The newest comment from one of the review's logins whose first line is a verdict. */
 export function latestSummary(comments: Comment[]): Summary | undefined {
   return comments
-    .filter((comment) => comment.author === REVIEWER)
+    .filter((comment) => REVIEWERS.includes(comment.author))
     .flatMap((comment): Summary[] => {
       const verdict = verdictOf(comment.body);
       if (verdict === undefined) return [];
