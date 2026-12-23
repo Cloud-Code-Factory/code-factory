@@ -72,6 +72,8 @@ type PR struct {
 	Head   string `json:"headRefName"`
 	State  string `json:"state"` // OPEN, MERGED or CLOSED
 	URL    string `json:"url"`
+	// CrossRepository: its head is in another repository (a fork).
+	CrossRepository bool `json:"isCrossRepository"`
 }
 
 func main() {

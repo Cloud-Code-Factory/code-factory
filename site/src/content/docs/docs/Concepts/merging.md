@@ -14,6 +14,9 @@ When a job's session finishes its work, Code Factory has the same session open t
 then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Where the repo has a Claude review, the
 session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/docs/concepts/jobs/)).
 
+A job's pull request is always one from its own branch in the repo itself. One opened from a fork is never taken for
+it, even when the fork's branch has the same name.
+
 ## Ask or Auto
 
 Each repo has a **Merge** setting, in its settings (the gear beside its name). The repo's card shows which one is on.
