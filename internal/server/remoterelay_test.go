@@ -322,13 +322,20 @@ func TestRelayLevelRefusesACertificateForAnotherName(t *testing.T) {
 	}
 }
 
-// runningJob gives the rig's jobs a tmux server of their own with one job's window running in it, and returns whether
-// that window still runs.
-func (rig *relayRig) runningJob(t *testing.T) func() bool {
+// ownTmux is a tmux server of the test's own, on its own socket, ended with the test.
+func ownTmux(t *testing.T) *tmux.Tmux {
 	t.Helper()
 	testenv.RequireTmux(t)
 	tm := &tmux.Tmux{Bin: "tmux", Socket: fmt.Sprintf("cf-relay-test-%d-%d", os.Getpid(), time.Now().UnixNano())}
 	t.Cleanup(func() { _, _ = tm.Run(context.Background(), "kill-server") })
+	return tm
+}
+
+// runningJob gives the rig's jobs a tmux server of their own with one job's window running in it, and returns whether
+// that window still runs.
+func (rig *relayRig) runningJob(t *testing.T) func() bool {
+	t.Helper()
+	tm := ownTmux(t)
 	if _, err := tm.Run(ctx(t), "new-session", "-d", "-s", "jobs", "-n", "acme-widgets-3", "sleep 600"); err != nil {
 		t.Fatal(err)
 	}

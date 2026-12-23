@@ -57,12 +57,24 @@ func (s RemoteSwitch) SetLevel(level string) error {
 	return s.Listener.Apply(s.Cfg.RemoteAccess())
 }
 
-// Rotate makes a new remote token, as `code-factory remote rotate` does: every remote device is signed out.
+// Rotate makes a new remote token, as `code-factory remote rotate` does: every remote device is signed out,
+// its live terminals closed.
 func (s RemoteSwitch) Rotate() error {
 	if _, err := RotateRemoteToken(s.Listener.Dir); err != nil {
 		return err
 	}
+	s.Listener.Server.endTerminals()
 	slog.Info("remote access: the remote token was rotated from the menu bar")
+	return nil
+}
+
+// Revoke removes a passkey and ends its sessions, as the menu bar's Passkeys and the console do, and closes its
+// devices' live terminals.
+func (s RemoteSwitch) Revoke(id string) error {
+	if err := s.Passkeys.Revoke(id); err != nil {
+		return err
+	}
+	s.Listener.Server.endTerminals()
 	return nil
 }
 

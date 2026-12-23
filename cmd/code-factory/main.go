@@ -636,7 +636,7 @@ func start(o options) (*started, error) {
 	return &started{url: console, serve: serve, waiting: waiting, loginAsk: loginAsk, updates: menuUpdates(h), config: status.Status,
 		remote: &menubar.Remote{Level: sw.Level, Levels: sw.Levels, SetLevel: sw.SetLevel, Rotate: sw.Rotate, Links: func() ([]menubar.RemoteLink, error) { return menuLinks(sw) },
 			Passkeys: func() []menubar.Passkey { return menuPasskeys(passkeys) },
-			Approve:  passkeys.Approve, Deny: passkeys.Deny, Revoke: passkeys.Revoke,
+			Approve:  passkeys.Approve, Deny: passkeys.Deny, Revoke: sw.Revoke,
 			PendingChange: func() (menubar.PendingChange, bool) {
 				ch, ok := sw.PendingChange()
 				return menubar.PendingChange{ID: ch.ID, Description: ch.Describe()}, ok

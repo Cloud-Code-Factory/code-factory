@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -33,6 +34,9 @@ const (
 	CloseSetup websocket.StatusCode = 4001
 	// CloseUnreachable: the pane is on a worker that can't be reached. The page tries again until it can.
 	CloseUnreachable websocket.StatusCode = 4002
+	// CloseAccess: the access of the device it was opened from ended (Admission). The session carries on; the page
+	// says so and doesn't try again.
+	CloseAccess websocket.StatusCode = 4003
 )
 
 const (
@@ -41,31 +45,87 @@ const (
 	screenChunk   = 32 << 10         // the most read from the pty at once
 	keepaliveTick = 25 * time.Second // between protocol pings
 	pingTimeout   = 10 * time.Second // for a pong to come back
+	accessTick    = time.Second      // between looks at whether a device's access still stands
+	closeWait     = time.Second      // the most CloseOver waits for the terminals it closes to be gone
 
 	minCols, maxCols = 40, 400
 	minRows, maxRows = 8, 200
 )
+
+// Admission is how a terminal's request was let in. The terminal stays open only while it stands. It must be safe for
+// concurrent use.
+type Admission interface {
+	// Over is whether the access that let the terminal in has ended.
+	Over() bool
+}
 
 // Terminals serves browser terminals. It is safe for concurrent use.
 type Terminals struct {
 	tm    *tmux.Tmux
 	slots chan struct{} // one held by each open terminal
 	modes *modes        // the copy-mode poll the local terminals share
+
+	mu sync.Mutex
+	// admitted are the open terminals with an Admission; this machine's own have none, so nothing here closes them.
+	admitted map[*session]bool
 }
 
 // New makes the terminals of this machine's tmux t.
 func New(t *tmux.Tmux) *Terminals {
-	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode)}
+	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode), admitted: map[*session]bool{}}
+}
+
+// CloseOver closes every open terminal whose Admission is over, its socket (CloseAccess) and its tmux client; the
+// window and its session carry on. What ends a device's access calls it, so the terminals close at once; each terminal
+// also looks for itself every accessTick, for access that ends with nobody to call this (a session's expiry, another
+// process's change). It returns once they are closed, or after closeWait: a device that doesn't answer the close
+// can't hold it up, and gets nothing through its terminal meanwhile.
+func (t *Terminals) CloseOver() {
+	t.mu.Lock()
+	open := make([]*session, 0, len(t.admitted))
+	for s := range t.admitted {
+		open = append(open, s)
+	}
+	t.mu.Unlock()
+	timeout := time.NewTimer(closeWait)
+	defer timeout.Stop()
+	var closing []*session
+	for _, s := range open {
+		if s.adm.Over() {
+			go s.endAccess()
+			closing = append(closing, s)
+		}
+	}
+	for _, s := range closing {
+		select {
+		case <-s.gone:
+		case <-timeout.C:
+			return
+		}
+	}
+}
+
+// admit keeps s in admitted until the function it returns is called.
+func (t *Terminals) admit(s *session) func() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.admitted[s] = true
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		delete(t.admitted, s)
+	}
 }
 
 // Serve is ServeOn on the tmux given to New.
-func (t *Terminals) Serve(w http.ResponseWriter, r *http.Request, pane string) {
-	t.ServeOn(w, r, t.tm, pane)
+func (t *Terminals) Serve(w http.ResponseWriter, r *http.Request, pane string, adm Admission) {
+	t.ServeOn(w, r, t.tm, pane, adm)
 }
 
 // ServeOn opens a terminal on pane, on tm's tmux server (this machine's or a worker's), at the size the query's cols
-// and rows ask for. The caller has checked the token, Host and Origin.
-func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmux, pane string) {
+// and rows ask for. The caller has checked the token, Host and Origin. adm is how it let the request in from another
+// device; nil for this machine's own page, whose terminals no one's access ends.
+func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmux, pane string, adm Admission) {
 	if !tmux.IsPane(pane) {
 		jsonError(w, http.StatusNotFound, "no terminal for that")
 		return
@@ -115,8 +175,10 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		return
 	}
 
+	s := &session{c: c, tm: tm, pane: pane, pty: f, cmd: cmd, adm: adm, gone: make(chan struct{})}
 	ctx, cancel := context.WithCancel(r.Context())
 	var wg sync.WaitGroup
+	defer close(s.gone) // after the teardown
 	defer func() {
 		cancel()
 		_ = cmd.Process.Kill()
@@ -124,7 +186,15 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		_ = f.Close()
 		wg.Wait()
 	}()
-	s := &session{c: c, tm: tm, pane: pane, pty: f, cmd: cmd}
+	if adm != nil {
+		defer t.admit(s)()
+		if adm.Over() { // it ended while the terminal opened, before CloseOver could find it
+			s.endAccess()
+			return
+		}
+		wg.Add(1)
+		go func() { defer wg.Done(); s.watchAccess(ctx) }()
+	}
 	wg.Add(2)
 	go func() { defer wg.Done(); s.screen(ctx) }()
 	go func() { defer wg.Done(); s.keepalive(ctx) }()
@@ -144,6 +214,38 @@ type session struct {
 	pane string // the job's own pane, which keys go to
 	pty  *os.File
 	cmd  *exec.Cmd
+
+	adm    Admission     // how its device was let in; nil on this machine's own page
+	ending atomic.Bool   // its device's access ended (endAccess): nothing more goes in or out
+	gone   chan struct{} // closed once it is torn down
+}
+
+// watchAccess closes the terminal once its admission is over.
+func (s *session) watchAccess(ctx context.Context) {
+	tick := time.NewTicker(accessTick)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if s.adm.Over() {
+			s.endAccess()
+			return
+		}
+	}
+}
+
+// endAccess ends the terminal because its device's access did: what the device still sends is dropped from here on, the
+// tmux client goes, and the socket closes with CloseAccess.
+func (s *session) endAccess() {
+	if s.ending.Swap(true) {
+		return
+	}
+	slog.Info("terminal: closed, the device's access ended", "pane", s.pane)
+	_ = s.cmd.Process.Kill()
+	_ = s.c.Close(CloseAccess, "access ended")
 }
 
 // screen copies what the attach client draws to the browser until the pty ends, then closes with why.
@@ -151,6 +253,9 @@ func (s *session) screen(ctx context.Context) {
 	buf := make([]byte, screenChunk)
 	for {
 		n, err := s.pty.Read(buf)
+		if s.ending.Load() {
+			return // endAccess closes the socket, saying why
+		}
 		if n > 0 {
 			if werr := s.c.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
 				return
@@ -234,6 +339,9 @@ func (s *session) input(ctx context.Context) {
 		typ, data, err := s.c.Read(ctx)
 		if err != nil {
 			return
+		}
+		if s.ending.Load() {
+			continue // until the close handshake is over
 		}
 		if typ == websocket.MessageBinary {
 			if !s.keys(ctx, data) {

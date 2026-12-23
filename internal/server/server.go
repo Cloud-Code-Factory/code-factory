@@ -439,13 +439,14 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no terminals here")
 		return
 	}
+	adm := terminalAdmission(r)
 	if id := r.URL.Query().Get("terminal"); id != "" {
 		t, ok := s.Jobs.Terminal(r.Context(), id)
 		if !ok {
 			httpError(w, http.StatusNotFound, "no running blank terminal with that id")
 			return
 		}
-		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane)
+		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane, adm)
 		return
 	}
 	if id := r.URL.Query().Get("window"); id != "" {
@@ -457,10 +458,10 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if worker != "" {
-			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane)
+			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane, adm)
 			return
 		}
-		s.Terms.Serve(w, r, ws[i].Pane)
+		s.Terms.Serve(w, r, ws[i].Pane, adm)
 		return
 	}
 	j, ok := s.Jobs.Store.Job(r.URL.Query().Get("job"))
@@ -468,7 +469,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no running job with that id")
 		return
 	}
-	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane)
+	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane, adm)
 }
 
 // decode reads a JSON body (at most 64 KiB, no unknown fields) into v, or answers 400 or 415 and is false.
