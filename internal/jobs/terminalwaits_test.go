@@ -147,3 +147,40 @@ func TestASlowTerminalHoldsUpNoJobsScreenCheck(t *testing.T) {
 	loops.Go(func() { m.WatchScreens(ctx, 10*time.Millisecond) })
 	until("the job's answered prompt to be seen", func() bool { got, _ := m.Store.Job(j.ID); return got.Status == state.Working })
 }
+
+// A terminal is ended by one caller at a time: a check that sees its window gone while Close is still removing its
+// worktree waits for that, and does nothing more.
+func TestAnEndedTerminalIsEndedOnce(t *testing.T) {
+	term := state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-claude-1", Window: "@1", Pane: "%1"}
+	m := withTerminals(t, term)
+	closing := m.awaitEnd("t1")
+	left := make(chan []state.Terminal, 1)
+	go func() { left <- m.stillRunning(context.Background(), []state.Terminal{term}, nil) }()
+	select {
+	case <-left:
+		t.Fatal("the check didn't wait for the close under way")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := m.Store.RemoveTerminal("t1"); err != nil {
+		t.Fatal(err)
+	}
+	closing()
+	// Ending it again would reach for the Mac's tmux and git, which this Manager has none of.
+	if got := <-left; len(got) != 0 {
+		t.Errorf("still running: %+v", got)
+	}
+
+	// On a worker, where ending it is over ssh, a read doesn't wait.
+	term.ID, term.Worker = "t2", "mini"
+	if err := m.Store.PutTerminal(term); err != nil {
+		t.Fatal(err)
+	}
+	closing = m.awaitEnd("t2")
+	defer closing()
+	if got := m.stillRunning(context.Background(), []state.Terminal{term}, nil); len(got) != 0 {
+		t.Errorf("still running: %+v", got)
+	}
+	if _, ok := m.Store.Terminal("t2"); !ok {
+		t.Error("the check took off a terminal another is ending")
+	}
+}

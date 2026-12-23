@@ -307,6 +307,40 @@ func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window stri
 	return nil
 }
 
+// claimEnd makes the caller the one that ends blank terminal id: Close, a state read and the screen check can each see
+// to one whose window goes, and two at once would trip over each other removing its worktree and branch. done lets it
+// go; it is nil while another has it, and then busy closes once that one is through. Whoever claims it reads its record
+// again: another may have ended it before.
+func (m *Manager) claimEnd(id string) (done func(), busy <-chan struct{}) {
+	m.endMu.Lock()
+	defer m.endMu.Unlock()
+	if c, ok := m.ending[id]; ok {
+		return nil, c
+	}
+	if m.ending == nil {
+		m.ending = map[string]chan struct{}{}
+	}
+	c := make(chan struct{})
+	m.ending[id] = c
+	return func() {
+		m.endMu.Lock()
+		defer m.endMu.Unlock()
+		delete(m.ending, id)
+		close(c)
+	}, nil
+}
+
+// awaitEnd is claimEnd, waiting while another has it.
+func (m *Manager) awaitEnd(id string) (done func()) {
+	for {
+		done, busy := m.claimEnd(id)
+		if done != nil {
+			return done
+		}
+		<-busy
+	}
+}
+
 // unopened is the KillOnReach of a blank terminal whose window never opened, on a worker that couldn't be reached
 // to discard its worktree: there is no window to kill, and its worktree and branch go once the worker is back
 // (closeOnReach).
@@ -390,6 +424,7 @@ func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Win
 // just comes off the list. One on a worker that can't be reached comes off the list now, and its window is killed
 // and its worktree seen to once the worker is back (closeOnReach).
 func (m *Manager) CloseTerminal(ctx context.Context, id string) error {
+	defer m.awaitEnd(id)()
 	t, ok := m.Store.Terminal(id)
 	if !ok || t.KillOnReach != "" {
 		return NoTerminal{id}
@@ -567,28 +602,7 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 			out = append(out, t)
 			continue
 		}
-		removed, err := m.Store.RemoveTerminal(t.ID)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if !removed {
-			continue // closed, or another read saw it ended first, which sees to its worktree
-		}
-		// Its window, dead, is killed while it is still its own, and its worktree seen to.
-		end := func() error {
-			return m.endTerminal(context.WithoutCancel(ctx), t, t.Window, machine.RemoveIfUntouched)
-		}
-		if t.Worker != "" {
-			// Over ssh, and the state read doesn't wait on it.
-			go func() {
-				if err := end(); err != nil {
-					slog.Warn("blank terminals: ending an ended one", "terminal", t.Name, "worker", t.Worker, "error", err)
-				}
-			}()
-			continue
-		}
-		if err := end(); err != nil {
+		if err := m.dropEnded(ctx, t); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -596,4 +610,38 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 		slog.Warn("blank terminals: dropping the ended ones", "error", err)
 	}
 	return out
+}
+
+// dropEnded takes t, which has ended, off the state file: its window, dead, is killed while it is still its own, and
+// its worktree seen to. One that is being ended already (Close, another read) is left to that: on the Mac this waits
+// for it, so a terminal off the list has had its worktree seen to; on a worker it doesn't, as that is over ssh.
+func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
+	var done func()
+	if t.Worker == "" {
+		done = m.awaitEnd(t.ID)
+	} else if done, _ = m.claimEnd(t.ID); done == nil {
+		return nil
+	}
+	defer done()
+	if now, ok := m.Store.Terminal(t.ID); !ok || now.KillOnReach != "" {
+		return nil // ended, or closed, since its machine's windows were read
+	}
+	end := func() error {
+		return m.endTerminal(context.WithoutCancel(ctx), t, t.Window, machine.RemoveIfUntouched)
+	}
+	if t.Worker == "" {
+		err := end()
+		_, rerr := m.Store.RemoveTerminal(t.ID)
+		return errors.Join(err, rerr)
+	}
+	if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
+		return err
+	}
+	// Over ssh, and the state read doesn't wait on it.
+	go func() {
+		if err := end(); err != nil {
+			slog.Warn("blank terminals: ending an ended one", "terminal", t.Name, "worker", t.Worker, "error", err)
+		}
+	}()
+	return nil
 }
