@@ -52,7 +52,7 @@ scripts.
      second pull request.
 2. **Make sure the Claude review was asked for**, only where the repo has
    `docs/agents/claude-review.md`: `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>`.
-   It posts `@claude review` at most once per pull request, so running it again is safe (an
+   It posts `@claude review <head commit>` at most once per pull request, so running it again is safe (an
    untrusted author's own request doesn't count, so it posts over one). Note what
    it prints; `failed` and `not-started` mean no review is coming: the gate then goes ahead
    without it (a `missing:` line) and the report says so. **Never post `@claude review` yourself.**

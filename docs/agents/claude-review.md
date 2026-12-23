@@ -12,7 +12,8 @@ that has `docs/agents/claude-review.md` (`plugin/scripts/request-claude-review.t
 
 ## What it does
 
-- **On an `@claude review` comment** on a ready pull request, the `Review` job runs the
+- **On an `@claude review <commit>` comment** on a ready pull request, the `Review` job checks out that
+  commit ([Which commit it reviews](#which-commit-it-reviews)) and runs the
   [pr-review-ci](../../.claude/skills/pr-review-ci/SKILL.md) skill. It posts one summary comment,
   whose first line is the verdict (`✅ Ready to approve` or `⚠️ Changes needed`), with three sections
   kept apart:
@@ -26,9 +27,8 @@ that has `docs/agents/claude-review.md` (`plugin/scripts/request-claude-review.t
 
   Standards and Spec each run in a subagent of their own. Inline comments go only on Correctness
   findings and clear rule breaks. The footer's `Passes:` line marks each pass ✓ or ✗ with why, and
-  names the head it reviewed (``Reviewed at `<sha>` ``).
-- **Pushes don't re-review.** For a fresh one, comment `@claude review` (alone, or followed by a
-  space and more words).
+  names the commit it reviewed (``Reviewed at `<sha>` ``).
+- **Pushes don't re-review.** For a fresh one, comment `@claude review <commit>`.
 - **Any other `@claude` comment** on a pull request, or on one of its review threads, gets a reply
   (the `Reply` job). It reads and answers only: edits, commits and pushes are denied.
 - **Skipped:** drafts, Dependabot's pull requests, comments from bots, and anyone who isn't a
@@ -44,6 +44,31 @@ The action restores `.claude/` and the root `CLAUDE.md` before Claude starts, fr
 on a comment's run, so the skill and its guard come from `main`: a pull request that edits
 `pr-review-ci` is reviewed with `main`'s version.
 
+## Which commit it reviews
+
+The one the comment names, even when later commits have been pushed since. Before any file of the pull
+request is on the runner, the job runs the default branch's
+[requested-commit.mjs](../../.claude/skills/pr-review-ci/requested-commit.mjs) on the comment. Every later
+step uses the full commit it answers with.
+
+| The comment | What happens |
+| --- | --- |
+| `@claude review <commit>` | Reviews that commit, when it is one of the pull request's as it is now: in its head's history and not in its base branch. Words after it are ignored. |
+| `@claude review <short commit>` | The same, for 7 or more characters that match exactly one of the pull request's commits. With more than 250 commits, give all 40 characters. |
+| `@claude review`, or with other words | Reviews the head as it is when the job starts, for a pull request whose head is in this repo. For one from another repository (a deleted one included) it is refused. |
+
+Refused, never reviewed at the head: a commit that isn't the pull request's (one of the base branch, of
+another pull request, or force-pushed away), a word that looks like a mistyped commit, and a commit that
+isn't right after `@claude review`. The step then fails: the run shows a notice with the reason, nothing is
+posted, and the merge gate reports `missing: claude-review … (failed)`, which doesn't block. The same goes
+when GitHub can't be read. To try again, post a new comment.
+
+Every pass reads the change as `git diff <merge base>...<commit>`, where the merge base is where that commit
+left the pull request's base branch. The guard refuses what would follow the newest head: `gh pr diff`, and
+`gh pr view`'s files, commits and head. The built-in `/code-review` gets the same range as its target,
+not the pull request's number. An inline comment goes on the reviewed commit too, so when a later commit has
+changed its line, GitHub shows it as outdated.
+
 ## How the linked issue reaches it
 
 The review never fetches an issue. Before it starts, the `Review` job:
@@ -56,7 +81,7 @@ The review never fetches an issue. Before it starts, the `Review` job:
    pull request's text, the digits of the first `Closes`/`Fixes`/`Resolves #M` in its body or, failing
    that, its commit messages. It renders that issue with the same checkout's issue reader
    (`plugin/scripts/issue-context.ts`) into `linked-issue.md` in the runner's temp folder;
-3. only then checks out the pull request, which empties the workspace, that first checkout included.
+3. only then checks out the pull request's commit, which empties the workspace, that first checkout included.
 
 So no code of the pull request's has a part in it, and the file is outside the checkout, where the pull
 request can't put one of its own. The reader applies the trusted-author rule a job's session reads
@@ -81,9 +106,9 @@ subagent's included. The guard allows only this:
 
 - **One comment command:** `gh pr comment N --body-file -` for the pull request under review, its body
   in a heredoc with a quoted delimiter (`<<'EOF'`) and nothing after it. Inline comments go through the
-  action's own tool, which is tied to the same pull request.
-- **GitHub reads:** `gh pr view N` and `gh pr diff N` for that pull request. Neither takes another
-  repo, and a `--jq` can't read the environment. No command fetches an issue.
+  action's own tool, which is tied to the same pull request, and only on the commit under review.
+- **GitHub reads:** `gh pr view N` for that pull request, with no field that follows its newest head. It
+  can't take another repo, and a `--jq` can't read the environment. No command fetches an issue.
 - **Git reads:** `git diff`, `log`, `show`, `blame`, `status`, `rev-parse`, `merge-base` and
   `ls-files`, with the options listed in `rules.mjs`, each by its full name. None that writes a file
   (`--output`), compares or reads files outside the checkout (`--no-index`, `--contents`) or starts a
@@ -112,11 +137,11 @@ about. Both take effect once merged.
 ## How code-factory treats it
 
 The plugin's `pull-request` skill requests the review once per pull request after marking it ready
-(`plugin/scripts/request-claude-review.ts`; only a trusted author's earlier `@claude review` counts as
-the request), and its merge gate waits for the summary
+(`plugin/scripts/request-claude-review.ts`), naming the head GitHub has once the push shows there. Only a
+trusted author's earlier `@claude review`, with or without a commit, counts as the request. Its merge gate then waits for the summary
 (`plugin/scripts/claude-review.ts`): a `⚠️` is fixed, or answered in a trusted author's
 later comment, before merging, and a stale one (commits after
-the head it names) is reported but doesn't block. A review still on its way (just requested, its run
+the one it names) is reported but doesn't block. A review still on its way (just requested, its run
 queued or running) is waited for; one that can't come (its run finished with no summary, or the
 request started no run) doesn't block either: the gate prints a `missing: claude-review` line and the
 merge report says it merged without one. See the **Merge gate** and
@@ -147,7 +172,7 @@ in that test.
 
 **After a change to the token or its permissions**, watch the first review: a comment's run uses the default
 branch's workflow, so nothing exercises the change before it merges. Comment `@claude review` on a ready pull
-request and check that:
+request of the repo's own and check that:
 
 1. the `Review` job finishes, and its summary posts, by `github-actions[bot]`;
 2. the summary's `Passes:` line shows the linked issue read (`Spec subagent ✓ (issue #M read)`), on a pull

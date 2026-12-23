@@ -59,14 +59,14 @@ export interface ReviewDeps {
 /** How often, and how many times, to look for a summary still to come: five minutes in all. */
 export const poll = { intervalMs: 15_000, attempts: 20 };
 
-/** The summary's footer names the head commit it reviewed: "Reviewed at `<sha>`". */
+/** The summary's footer names the commit it reviewed: "Reviewed at `<sha>`". */
 const REVIEWED_AT = /Reviewed at `([0-9a-f]{7,40})`/;
 
 export interface Summary {
   verdict: Verdict;
   createdAt: string;
   url: string;
-  /** The head commit the review saw, when its footer names one. */
+  /** The commit the review saw, when its footer names one. */
   reviewedSha?: string;
 }
 
@@ -96,8 +96,8 @@ export function latestSummary(comments: Comment[]): Summary | undefined {
 }
 
 /**
- * The commits the review can't have seen: those after the head its footer names (all of them when
- * that head is gone, after a force push). A summary naming no head falls back to commit dates.
+ * The commits the review can't have seen: those after the commit its footer names (all of them when
+ * that commit is gone, after a force push). A summary naming no head falls back to commit dates.
  */
 export function commitsAfter(summary: Summary, commits: Commit[]): Commit[] {
   const { reviewedSha } = summary;

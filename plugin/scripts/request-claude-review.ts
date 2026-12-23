@@ -1,10 +1,14 @@
-// Asks for the CI Claude review by commenting `@claude review` on a ready pull request, and checks
+// Asks for the CI Claude review by commenting `@claude review <commit>` on a ready pull request, and checks
 // GitHub actually started a run for it:
 //
 //   node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <pr number>
 //
 //   review: requested | exists | already-requested | running | failed | draft | not-started | not-configured
 //   url: <the summary comment, the run, or the earlier request>  (all but draft, not-started, not-configured)
+//
+// The commit is the pull request's head as GitHub has it, so the review runs on that one whatever is pushed later. Right
+// after a push GitHub can still give the head before it: when this checkout pushed another, it looks again a few times,
+// then names GitHub's anyway and says so on stderr. A workflow that knows no commits takes it as a bare `@claude review`.
 //
 // code-factory's copy (from an internal repo at ef6e7ce, see SOURCE.md) asks at most once per pull
 // request: `not-configured` when the checkout has no docs/agents/claude-review.md (nothing is read or
@@ -29,7 +33,7 @@ import { join } from "node:path";
 import { COMMENT_JQ, latestSummary, type Comment } from "./claude-review.ts";
 import { isTrusted } from "./issue-context.ts";
 
-/** The comment the workflow's Review job answers. */
+/** The comment the workflow's Review job answers, alone or followed by a space and the commit to review. */
 export const REQUEST = "@claude review";
 /** The workflow's `run-name` for a pull request's runs, the one way a comment's run names it. */
 export const runName = (pr: string): string => `Claude review #${pr}`;
@@ -53,13 +57,15 @@ export interface RequestDeps {
   /** Whether the repo describes a Claude review (its docs/agents/claude-review.md). */
   configured: () => boolean;
   /** The pull request, or null when it couldn't be read. */
-  pr: () => { isDraft: boolean } | null;
+  pr: () => { isDraft: boolean; head: string } | null;
+  /** The commit this checkout last pushed to (or fetched from) the pull request's branch, if it knows one. */
+  pushed: () => string | undefined;
   /** Its conversation comments, or null when they couldn't be read. */
   comments: () => Comment[] | null;
   /** Its Claude review runs created at or after `sinceMs`, or null when they couldn't be read. */
   runs: (sinceMs: number) => ReviewRun[] | null;
-  /** Posts `@claude review`; false when it couldn't. */
-  post: () => boolean;
+  /** Posts a comment on the pull request; false when it couldn't. */
+  post: (body: string) => boolean;
   now: () => number;
   sleep: (ms: number) => void;
   /** The contract lines the skills read (stdout). */
@@ -73,6 +79,8 @@ export interface RequestDeps {
  * one, since code-factory requests the review at most once per pull request.
  */
 export const watch = { intervalMs: 10_000, attempts: 6, posts: 1 };
+/** How long GitHub gets to show a push as the pull request's head: 15 seconds. */
+export const headWait = { intervalMs: 5_000, attempts: 3 };
 /** A run older than this isn't taken as one still going (a stuck one times out at 25 minutes). */
 export const RUNNING_WINDOW_MS = 30 * 60_000;
 /**
@@ -132,7 +140,7 @@ export function requestReview(deps: RequestDeps): number {
     deps.log("this repo has no docs/agents/claude-review.md, so it has no Claude review to request.");
     return 0;
   }
-  const pr = deps.pr();
+  let pr = deps.pr();
   if (pr === null) {
     deps.warn("request-claude-review: couldn't read the pull request.");
     return 3;
@@ -193,15 +201,31 @@ export function requestReview(deps: RequestDeps): number {
     deps.log(`url: ${failed.url}`);
     deps.log(
       "an earlier Claude review run finished without a summary (a missing secret, an expired token, " +
-        "plan limits); tell the user: a re-run is their call. The merge goes ahead without it.",
+        "plan limits, or a request whose commit isn't the pull request's); tell the user: a re-run is their call. The merge goes ahead without it.",
     );
     return 0;
+  }
+
+  const pushed = deps.pushed();
+  for (let look = 0; pushed !== undefined && pr.head !== pushed && look < headWait.attempts; look++) {
+    deps.sleep(headWait.intervalMs);
+    pr = deps.pr();
+    if (pr === null) {
+      deps.warn("request-claude-review: couldn't read the pull request.");
+      return 3;
+    }
+  }
+  if (pushed !== undefined && pr.head !== pushed) {
+    deps.warn(
+      `request-claude-review: this checkout has ${pushed} as the pushed branch, but the pull request's head on ` +
+        `GitHub is ${pr.head}: asking for a review of that one.`,
+    );
   }
 
   for (let post = 0; post < watch.posts; post++) {
     let pending: ReviewRun | undefined;
     const postedAt = deps.now() - CLOCK_SLACK_MS;
-    if (!deps.post()) {
+    if (!deps.post(`${REQUEST} ${pr.head}`)) {
       deps.warn("request-claude-review: couldn't post the `@claude review` comment.");
       return 3;
     }
@@ -345,11 +369,15 @@ function liveDeps(pr: string): RequestDeps {
   return {
     configured: describesReview,
     pr: () => {
-      const view = json<{ isDraft: boolean; headRefName: string }>(
-        gh(["pr", "view", pr, "--json", "isDraft,headRefName"]),
+      const view = json<{ isDraft: boolean; headRefName: string; headRefOid: string }>(
+        gh(["pr", "view", pr, "--json", "isDraft,headRefName,headRefOid"]),
       );
       branch = view?.headRefName;
-      return view;
+      return view && { isDraft: view.isDraft, head: view.headRefOid };
+    },
+    pushed: () => {
+      const ref = spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], { encoding: "utf8" });
+      return ref.status === 0 ? ref.stdout.trim() : undefined;
     },
     comments: () => {
       const out = gh([
@@ -370,7 +398,7 @@ function liveDeps(pr: string): RequestDeps {
       }
     },
     runs: (sinceMs) => reviewRuns(pr, branch, sinceMs),
-    post: () => gh(["pr", "comment", pr, "--body", REQUEST]) !== null,
+    post: (body) => gh(["pr", "comment", pr, "--body", body]) !== null,
     now: () => Date.now(),
     sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
     log: (line) => process.stdout.write(`${line}\n`),

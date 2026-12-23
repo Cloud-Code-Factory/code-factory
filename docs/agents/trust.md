@@ -31,7 +31,11 @@ pull request was merged before.
 - **The Claude review** (`.github/workflows/claude-review.yml`): both jobs, Review and Reply, run
   only for a comment whose `author_association` is trusted. A stranger's `@claude` starts nothing
   and spends nothing. A trusted author who asks for a review of a fork's pull request should read
-  its diff first: the review reads the diff into a prompt. What that prompt can reach is limited by the
+  its diff first and name the commit they read (`@claude review <commit>`): the review reads that commit's
+  diff into a prompt, and nothing pushed after it. The job checks that the commit is one of the pull
+  request's, with `main`'s script, before any of its files are on the runner. With no commit it reviews
+  only a pull request whose head is in the repo itself. A request it refuses posts nothing
+  ([Which commit it reviews](claude-review.md#which-commit-it-reviews)). What that prompt can reach is limited by the
   job's token, which can read the repo and write to pull requests and nothing else
   ([The token](claude-review.md#the-token)), and by a guard from `main`: comments on that pull request only, and
   reads inside the checkout and of its linked issue, which a step rendered with `main`'s issue reader
@@ -61,8 +65,8 @@ run, pushed, posted or deleted.
   counts every other unresolved thread in one `untrusted:` line, with none of their text: they
   never block a merge or use a fix round, and the merge report says how many were left. The
   pull-request skill lists open threads by the same rule. Only a trusted author's later comment answers
-  a "Changes needed" Claude review, and only a trusted author's `@claude review` counts as the request
-  for one: `plugin/scripts/request-claude-review.ts` posts the session's own over anyone else's, and
+  a "Changes needed" Claude review, and only a trusted author's `@claude review`, with or without a commit,
+  counts as the request for one: `plugin/scripts/request-claude-review.ts` posts the session's own over anyone else's, and
   the gate never waits because of theirs.
 - **Whose pull request**: a session judges and merges only its own work. The merge gate and the merge
   script (`plugin/scripts/merge-pr.ts`) refuse a fork's pull request, whatever its branch is called,
