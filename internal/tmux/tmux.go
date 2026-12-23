@@ -26,6 +26,8 @@ type Tmux struct {
 	Env    []string // when set, the environment tmux runs with; nil inherits this process's
 	// Over, when set, runs a shell script on another machine (over ssh), with a terminal when tty is true.
 	Over func(ctx context.Context, script string, tty bool) *exec.Cmd
+
+	limit time.Duration // when set, the time limit on one call instead of the usual (tests only)
 }
 
 var (
@@ -102,6 +104,9 @@ func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
 	limit := localLimit
 	if t.Over != nil {
 		limit = remoteLimit
+	}
+	if t.limit > 0 {
+		limit = t.limit
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
