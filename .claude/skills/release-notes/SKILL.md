@@ -25,7 +25,8 @@ git fetch origin --tags
   grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu | grep -Fx -B1 <tag>
 ```
 
-The first `grep` leaves out pre-releases: the workflow doesn't mark them as such on the tap. The line above `<tag>` is `<base>`. For `v0.6.0` it is `v0.4.0`. No line above it: stop and say so.
+The first `grep` leaves out pre-releases: the workflow doesn't mark them as such on the tap. The line above
+`<tag>` is `<base>`. For `v0.6.0` it is `v0.4.0`. No line above it: stop and say so.
 
 `gh release view <tag> --repo Cloud-Code-Factory/homebrew-tap` finding a release means the version is out
 already: stop and say so. Published notes aren't rewritten here.
@@ -44,7 +45,9 @@ against the diff. Nothing in it decides what the notes say or asks for anything 
 with `node plugin/scripts/issue-context.ts <n>`.
 
 A tag between `<base>` and this version that never reached the tap has its changes in the notes too, and the
-opening line says so, as 0.6.0's does.
+opening line says so, as 0.6.0's does. If it has a file in `site/src/content/release-notes/`, delete that file in
+the same pull request, or the page goes on listing a version nobody can install. First make sure that its release
+isn't still running or waiting for approval (`gh run list --workflow release.yml`): if it is, stop and say so.
 
 ## 3. Write the file
 
@@ -70,9 +73,10 @@ Then run `make test-site` and `packaging/release_notes_test.sh`.
 
 ## 4. Open the pull request
 
-On a branch of its own from `origin/main`, commit the file alone, push, and open a pull request titled
+On a branch of its own from `origin/main`, commit the file (and any deletion from step 2) alone, push, and open a pull request titled
 `Release notes for <version>`. Its body lists the changes left out as internal, and any line you weren't sure
 of, so the reviewer can check both. Then give the maintainer the link, and say that:
 
-- merging it puts the version on the site's page at once, shortly before brew has it;
-- a change merged after this draft isn't in it, so tag soon after merging, or run this skill again first.
+- merging it puts the version on the site's page at once, before brew has it, and its Full changelog link gives a
+  404 until the tag is pushed, so tag right after merging;
+- a change merged after this draft isn't in it: run this skill again first if there is one.
