@@ -259,10 +259,10 @@ jobs:
         run: |
           sha=$(shasum -a 256 "$ZIP" | cut -d ' ' -f 1)
           packaging/cask.sh "${GITHUB_REF_NAME#v}" "$sha" > "$RUNNER_TEMP/code-factory.rb"
-          # Idempotent, so a re-run after a failed cask push goes on: an existing release gets the zip and notes replaced.
+          # Idempotent, so a re-run after a failed cask push goes on: an existing release gets the zip replaced.
+          # Its notes stay: they were set when it was created, and may have been rewritten by hand since.
           if gh release view "$GITHUB_REF_NAME" --repo "$TAP" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$ZIP" --repo "$TAP" --clobber
-            gh release edit "$GITHUB_REF_NAME" --repo "$TAP" --notes-file "$NOTES"
           else
             gh release create "$GITHUB_REF_NAME" "$ZIP" --repo "$TAP" --title "Code Factory ${GITHUB_REF_NAME#v}" \
               --notes-file "$NOTES"
