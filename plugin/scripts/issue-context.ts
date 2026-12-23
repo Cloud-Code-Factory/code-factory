@@ -32,6 +32,8 @@ export interface Issue {
   /** The author's login; null for a deleted account (GitHub's `user: null`). */
   author: string | null;
   association: Association;
+  /** GitHub's issues API answers for a pull request's number too. */
+  isPullRequest?: boolean;
 }
 export interface Comment {
   author: string | null;
@@ -86,6 +88,9 @@ const quote = (text: string) =>
     .map((line) => (line === "" ? ">" : `> ${line}`))
     .join("\n");
 
+/** The last line of an issue no trusted author has written on. An untrusted author's text, always quoted, can't be it. */
+export const NO_BRIEF = "No trusted author has written on this issue: there is no brief to build from.";
+
 /**
  * render is the issue as a session reads it: trusted text as is, the untrusted body quoted, untrusted
  * comments and the dispatcher's claim and release comments out.
@@ -137,23 +142,23 @@ export function render(issue: Issue, comments: readonly Comment[]): string {
   }
   if (!bodyTrusted && trusted.length === 0) {
     out.push("");
-    out.push("No trusted author has written on this issue: there is no brief to build from.");
+    out.push(NO_BRIEF);
   }
   return out.join("\n") + "\n";
 }
 
-function gh(args: string[]): string {
+export function gh(args: string[]): string {
   // A long issue's comments can pass execFileSync's 1 MiB default, as merge-gate.ts allows for.
   return execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
 }
 
-function read(n: number): { issue: Issue; comments: Comment[] } {
+export function readIssue(n: number): { issue: Issue; comments: Comment[] } {
   const issue = JSON.parse(
     gh([
       "api",
       `repos/{owner}/{repo}/issues/${n}`,
       "--jq",
-      "{number, title, body, state: (.state | ascii_upcase), labels: [.labels[].name], author: .user.login, association: .author_association}",
+      "{number, title, body, state: (.state | ascii_upcase), labels: [.labels[].name], author: .user.login, association: .author_association, isPullRequest: (.pull_request != null)}",
     ]),
   ) as Issue;
   const comments = gh([
@@ -169,6 +174,12 @@ function read(n: number): { issue: Issue; comments: Comment[] } {
   return { issue, comments };
 }
 
+/** Why a read failed: what gh said, or the error itself. */
+export function whyUnread(e: unknown): string {
+  const err = e as { stderr?: string; message: string };
+  return (err.stderr || err.message).trim();
+}
+
 function main(args: string[]) {
   const n = args.length === 1 ? Number(args[0].replace(/^#/, "")) : NaN;
   if (!Number.isInteger(n) || n <= 0) {
@@ -177,10 +188,9 @@ function main(args: string[]) {
   }
   let got: { issue: Issue; comments: Comment[] };
   try {
-    got = read(n);
+    got = readIssue(n);
   } catch (e) {
-    const err = e as { stderr?: string; message: string };
-    process.stderr.write(`Couldn't read #${n}: ${(err.stderr || err.message).trim()}\n`);
+    process.stderr.write(`Couldn't read #${n}: ${whyUnread(e)}\n`);
     process.exit(3);
   }
   process.stdout.write(render(got.issue, got.comments));

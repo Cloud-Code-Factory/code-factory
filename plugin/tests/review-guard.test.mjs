@@ -26,21 +26,29 @@ function reviewSettings(workspace) {
     body.push(line);
   }
   return JSON.parse(
-    body.join("\n").replaceAll("${{ github.workspace }}", workspace).replaceAll("${{ env.PR }}", PR),
+    body
+      .join("\n")
+      .replaceAll("${{ github.workspace }}", workspace)
+      .replaceAll("${{ env.PR }}", PR)
+      .replaceAll("${{ runner.temp }}", runnerTemp),
   );
 }
+
+// The runner's temp folder, where a step before the review writes the linked issue (linked-issue.test.mjs).
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "review-guard-")));
+after(() => rmSync(temp, { recursive: true, force: true }));
+const runnerTemp = join(temp, "runner-temp");
+const issueFile = join(runnerTemp, "linked-issue.md");
 
 const [group, ...otherGroups] = reviewSettings(repo).hooks.PreToolUse;
 const [hook, ...otherHooks] = group.hooks;
 
 // A checkout as the review sees it: files, a .git with a credential, and links a pull request could carry.
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "review-guard-")));
-after(() => rmSync(temp, { recursive: true, force: true }));
 const checkout = join(temp, "checkout");
-for (const dir of ["checkout/src", "checkout/.git", "outside", "checkout-other"]) {
+for (const dir of ["checkout/src", "checkout/.git", "outside", "checkout-other", "runner-temp"]) {
   mkdirSync(join(temp, dir), { recursive: true });
 }
-for (const file of ["checkout/src/a.ts", "checkout/.git/config", "outside/secret", "checkout-other/x"]) {
+for (const file of ["checkout/src/a.ts", "checkout/.git/config", "outside/secret", "checkout-other/x", "runner-temp/linked-issue.md", "runner-temp/x"]) {
   writeFileSync(join(temp, file), "x\n");
 }
 symlinkSync(join(temp, "outside"), join(checkout, "out-dir"));
@@ -90,7 +98,7 @@ test("the workflow runs the guard before every tool call, and a hook that fails 
   assert.equal(hook.async, undefined);
   // .claude/ is what the action takes from the default branch before Claude starts.
   assert.equal(hook.args[0], join(repo, ".claude", "skills", "pr-review-ci", "guard.mjs"));
-  assert.deepEqual(hook.args.slice(1), [repo, PR]);
+  assert.deepEqual(hook.args.slice(1), [repo, PR, issueFile]);
 });
 
 test("the comment command is allowed by name for this pull request's number only", () => {
@@ -151,7 +159,6 @@ test("the pull request's details and its diff can be read, and no other's", () =
     `gh pr diff ${PR} --name-only`,
     `gh pr diff ${PR} | sed -n '1,400p'`,
     `gh pr diff ${PR} 2>&1 | head -200`,
-    "gh issue view 51 --json title,body",
   ]);
   each(refuses, bash, [
     "gh pr view 62",
@@ -161,7 +168,11 @@ test("the pull request's details and its diff can be read, and no other's", () =
     `gh pr view ${PR} --json title --jq 'env.GH_TOKEN'`,
     `gh pr view ${PR} --json title -q '$ENV'`,
     `gh pr view ${PR} --json title --template x`,
+    "gh issue view 51",
+    "gh issue view 51 --json title,body",
     "gh issue view https://github.com/other/repo/issues/1",
+    "gh issue list",
+    "gh api repos/o/r/issues/51",
     "gh issue comment 51 --body x",
     "gh api user",
     "gh auth token",
@@ -368,6 +379,25 @@ test("a file read inside the checkout works, and one outside or of git's own fil
   refuses(call("NotebookRead", { notebook_path: "/etc/x.ipynb" }));
 });
 
+test("the linked issue's file is the one file outside the checkout that can be read, by Read and its exact path", () => {
+  const read = (file_path) => call("Read", { file_path });
+  allows(read(issueFile));
+  allows(call("Read", { file_path: issueFile, offset: 400, limit: 400 }, { agent_id: "a1", agent_type: "general-purpose" }));
+  each(refuses, read, [
+    runnerTemp,
+    join(runnerTemp, "x"),
+    `${issueFile}/`,
+    `${issueFile} `,
+    `${issueFile}x`,
+    `${runnerTemp}/../runner-temp/linked-issue.md`,
+    `${runnerTemp}//linked-issue.md`,
+    "../runner-temp/linked-issue.md",
+  ]);
+  refuses(bash(`cat ${issueFile}`));
+  refuses(call("Grep", { pattern: "x", path: issueFile }));
+  refuses(call("Write", { file_path: issueFile, content: "x" }));
+});
+
 test("searches stay inside the checkout too", () => {
   allows(call("Glob", { pattern: "**/*.ts" }));
   allows(call("Glob", { pattern: "*.{ts,tsx}", path: join(checkout, "src") }));
@@ -453,6 +483,9 @@ test("a call the guard can't read, or a guard started wrong, refuses", () => {
   assert.equal(run(ok).status, 0);
   assert.equal(run(ok, hook.args.slice(0, 2)).status, 2, "no pull request number");
   assert.equal(run(ok, [...hook.args.slice(0, 2), "x"]).status, 2, "not a number");
+  assert.equal(run(ok, hook.args.slice(0, 3)).status, 2, "no linked issue file");
+  assert.equal(run(ok, [...hook.args.slice(0, 3), "linked-issue.md"]).status, 2, "a relative one");
+  assert.equal(run(ok, [...hook.args.slice(0, 3), join(checkout, "src/a.ts")]).status, 2, "one the pull request brings");
   assert.notEqual(run(ok, [join(temp, "missing.mjs"), "", PR]).status, 0, "a missing script fails, which blocks");
 });
 

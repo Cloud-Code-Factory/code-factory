@@ -1,6 +1,6 @@
-// What the Claude review may do, as one function: refusal(call, { root, pr }) returns why a tool call is refused, or
-// null. Everything is a list of what's allowed; what isn't on a list is refused. guard.mjs runs it. The rules in
-// prose: docs/agents/claude-review.md. Tests: plugin/tests/review-guard.test.mjs.
+// What the Claude review may do, as one function: refusal(call, { root, pr, issueFile }) returns why a tool call is
+// refused, or null. Everything is a list of what's allowed; what isn't on a list is refused. guard.mjs runs it. The
+// rules in prose: docs/agents/claude-review.md. Tests: plugin/tests/review-guard.test.mjs.
 import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -10,13 +10,13 @@ const refuse = (why) => {
   throw new Refused(why);
 };
 
-export function refusal(call, { root, pr }) {
+export function refusal(call, { root, pr, issueFile }) {
   try {
     const { tool_name: tool, tool_input: input, cwd } = call;
     if (typeof tool !== "string" || typeof input !== "object" || input === null) refuse("it isn't a tool call");
     if (typeof cwd !== "string") refuse("it doesn't say which directory it runs in");
     if (!Object.hasOwn(TOOLS, tool)) refuse(`the review doesn't use the ${tool} tool`);
-    TOOLS[tool](input, { root, pr, cwd });
+    TOOLS[tool](input, { root, pr, issueFile, cwd });
     return null;
   } catch (error) {
     if (error instanceof Refused) return error.message;
@@ -29,7 +29,10 @@ export function refusal(call, { root, pr }) {
 const free = () => {};
 const TOOLS = {
   Bash: ({ command }, at) => checkCommand(command, at),
-  Read: ({ file_path }, at) => checkToolPath(file_path, at),
+  // The linked issue is the one file outside the checkout the review reads, by its exact path.
+  Read: ({ file_path }, at) => {
+    if (file_path !== at.issueFile) checkToolPath(file_path, at);
+  },
   NotebookRead: ({ notebook_path }, at) => checkToolPath(notebook_path, at),
   LS: ({ path }, at) => checkToolPath(path, at),
   Glob: ({ pattern, path }, at) => {
@@ -157,7 +160,7 @@ function checkCommand(command, at) {
 
 const WHAT_RUNS =
   "it runs git diff, log, show, blame, status, rev-parse, merge-base and ls-files, gh pr view, diff and comment on its " +
-  "own pull request, gh issue view, and cat, head, tail, sed -n, grep, ls, wc, sort, uniq, cut, nl, tr and echo";
+  "own pull request, and cat, head, tail, sed -n, grep, ls, wc, sort, uniq, cut, nl, tr and echo";
 
 function sameDirectory(a, b) {
   try {
@@ -362,7 +365,6 @@ const COMMANDS = {
   },
 };
 
-const isNumber = (value) => /^[1-9]\d*$/.test(value);
 const isJq = (value) => !/env/i.test(value); // jq's env and $ENV print the job's token
 const isFields = (value) => /^[A-Za-z,]+$/.test(value);
 
@@ -381,18 +383,18 @@ function checkFlags(name, args, target, flags) {
       refuse(`the review doesn't run ${name} with that ${flag}`);
     }
   }
-  if (targets.length !== 1 || !target(targets[0])) refuse(`${name} takes one number, and a pull request's is this one's`);
+  if (targets.length !== 1 || !target(targets[0])) refuse(`${name} takes one number, this pull request's`);
 }
 
 function checkGh([noun, verb, ...args], { pr, heredoc }) {
   const name = `gh ${noun} ${verb}`;
   const isThis = (value) => value === pr;
-  const view = { "--json": isFields, "--jq": isJq, "-q": isJq };
-  if (name === "gh pr view") return checkFlags(name, args, isThis, { ...view, "--comments": null, "-c": null });
+  if (name === "gh pr view") {
+    return checkFlags(name, args, isThis, { "--json": isFields, "--jq": isJq, "-q": isJq, "--comments": null, "-c": null });
+  }
   if (name === "gh pr diff") {
     return checkFlags(name, args, isThis, { "--name-only": null, "--patch": null, "--color": (value) => value === "never" });
   }
-  if (name === "gh issue view") return checkFlags(name, args, isNumber, view);
   if (name !== "gh pr comment") refuse(`the review doesn't run ${name}; ${WHAT_RUNS}`);
   const stdin = (value) => value === "-";
   checkFlags(name, args, isThis, { "--body-file": stdin, "-F": stdin });
