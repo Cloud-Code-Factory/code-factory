@@ -20,6 +20,9 @@ pull request was merged before.
 - **Triage terminals** start only from a click on Start triage in the console, never on their own.
 - **Workflows** that reach a secret run only on pushes to `main`, `v*` tags, `workflow_dispatch`,
   or a comment from a trusted author. No workflow runs on `pull_request_target` or `workflow_run`.
+  The release (`.github/workflows/release.yml`) reads its secrets only on a commit of the default
+  branch: its first check (`packaging/release_ref.sh`) stops a pushed `v*` tag that isn't a plain
+  version or is on any other commit, and a run by hand off the default branch is a dry run.
   Each workflow's header has a `# Trust:` line saying why a fork can't reach its secrets, and
   `plugin/tests/workflows.test.mjs` fails when one breaks the rule.
 - **The Claude review** (`.github/workflows/claude-review.yml`): both jobs, Review and Reply, run

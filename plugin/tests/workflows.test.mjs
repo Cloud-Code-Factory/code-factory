@@ -4,6 +4,8 @@
 // - a workflow that reads a secret runs only on pushes to main, tags, workflow_dispatch, or a comment;
 // - every job of a comment-triggered workflow requires a trusted author_association, read from the field its event
 //   carries (the comment's, the review's, the issue's or the discussion's);
+// - a workflow that runs on a pushed tag and reads a secret checks the tag and the branch first, and reads each secret
+//   only in a step that needs the check's answer (releaseProblems);
 // - each workflow's header states its trust model on a `# Trust:` line;
 // - a workflow this can't understand (invalid YAML, no events, no jobs) is a problem, never a pass.
 // Workflows are read as YAML (parseWorkflow), so how one is written doesn't change what is checked.
@@ -12,7 +14,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMap, parseDocument } from "yaml";
+import { isMap, parseDocument, stringify } from "yaml";
 
 const workflowsDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".github", "workflows");
 const files = readdirSync(workflowsDir).filter((f) => /\.ya?ml$/.test(f));
@@ -162,6 +164,66 @@ function pushesOnlyMainOrTags(push) {
   return asList(push.tags).length > 0 && !("branches" in push) && !("branches-ignore" in push);
 }
 
+/** The tag and branch check, tested by packaging/release_ref_test.sh, and the default branch's name as it must get it. */
+const REF_CHECK = "packaging/release_ref.sh";
+const DEFAULT_BRANCH = "${{ github.event.repository.default_branch }}";
+
+/** Whether a step runs the tag and branch check and nothing else, with nothing that skips it or lets it fail. */
+const isRefCheck = (step) =>
+  isMapping(step) &&
+  String(step.run ?? "").trim() === REF_CHECK &&
+  typeof step.id === "string" &&
+  Object.keys(step).every((key) => ["name", "id", "env", "run"].includes(key)) &&
+  isMapping(step.env) &&
+  Object.keys(step.env).join() === "DEFAULT_BRANCH" &&
+  step.env.DEFAULT_BRANCH === DEFAULT_BRANCH;
+
+/** Whether a step checks out the ref that started the run, with its whole history: all that may come before the check. */
+const isRefCheckout = (step) =>
+  isMapping(step) &&
+  /^actions\/checkout@/.test(step.uses ?? "") &&
+  !("if" in step) &&
+  !["ref", "repository", "path"].some((key) => key in (step.with ?? {})) &&
+  String(step.with?.["fetch-depth"]) === "0";
+
+/**
+ * The problems with a workflow that runs on a pushed tag, none when it reads no secret. A tag can name any commit and be
+ * called anything, so each job that reads a secret starts with the tag and branch check, each step that reads one
+ * requires its answer, and no step has an expression in its script, where a tag's name would be run.
+ */
+function releaseProblems(name, parsed) {
+  const push = parsed.events.get("push");
+  const onTags = isMapping(push) && ("tags" in push || "tags-ignore" in push);
+  if (!onTags || !workflowReadsSecret(parsed)) return [];
+  const found = [];
+  const { jobs: _, ...outsideJobs } = parsed.workflow;
+  if (readsSecret(outsideJobs)) found.push(`${name}: reads a secret outside a step`);
+  for (const [id, job] of parsed.jobs) {
+    const steps = asList(job.steps);
+    for (const step of steps) {
+      if (String(step?.run ?? "").includes("${{")) {
+        found.push(`${name}: job ${id} has an expression in a script; pass it through env`);
+      }
+    }
+    const { steps: __, ...outsideSteps } = job;
+    if (readsSecret(outsideSteps) || job.secrets === "inherit") {
+      found.push(`${name}: job ${id} reads a secret outside a step`);
+    }
+    if (!readsSecret(steps)) continue;
+    const at = steps.findIndex(isRefCheck);
+    if (at < 1 || !steps.slice(0, at).every(isRefCheckout)) {
+      found.push(`${name}: job ${id} reads a secret without starting with the tag and branch check`);
+      continue;
+    }
+    for (const step of steps.filter((s) => readsSecret(s))) {
+      if (!requires(step.if, `steps.${steps[at].id}.outputs.on_default == 'true'`)) {
+        found.push(`${name}: job ${id} reads a secret in a step that doesn't require a commit on the default branch`);
+      }
+    }
+  }
+  return found;
+}
+
 /** The problems with one workflow's text, none when it keeps the trust model. */
 export function problems(name, text) {
   const parsed = parseWorkflow(text);
@@ -188,7 +250,7 @@ export function problems(name, text) {
       }
     }
   }
-  return found;
+  return [...found, ...releaseProblems(name, parsed)];
 }
 
 for (const file of files) {
@@ -211,6 +273,55 @@ test("Download stats runs only daily or by hand, with contents: write and nothin
   assert.deepEqual(parsed.workflow.permissions, { contents: "write" });
   for (const [id, job] of parsed.jobs) assert.ok(!("permissions" in job), `${id} doesn't widen them`);
   assert.ok(!workflowReadsSecret(parsed));
+});
+
+test("Release starts only from a pushed tag or by hand, and loses no part of the tag and branch check unnoticed", () => {
+  const text = readFileSync(join(workflowsDir, "release.yml"), "utf8");
+  const { events, workflow } = parseWorkflow(text);
+  assert.deepEqual([...events.keys()], ["push", "workflow_dispatch"]);
+  assert.deepEqual(Object.keys(events.get("push")), ["tags"]);
+
+  // The workflow with its one job changed, as problems() sees it.
+  const changed = (change) => {
+    const copy = structuredClone(workflow);
+    const job = copy.jobs.release;
+    change(job, job.steps.findIndex((s) => s.run?.includes("release_ref.sh")), copy);
+    return problems("x", TRUSTED + stringify(copy)).join("\n");
+  };
+  assert.equal(changed(() => {}), "");
+  const secret = "${{ secrets.T }}";
+  const noCheck = /without starting with the tag and branch check/;
+  const notRequired = /doesn't require a commit on the default branch/;
+  const outside = /reads a secret outside a step/;
+  for (const [what, want, change] of [
+    ["no check", noCheck, (job, at) => job.steps.splice(at, 1)],
+    ["a check after other steps", noCheck, (job, at) => job.steps.push(...job.steps.splice(at, 1))],
+    ["a check before the checkout", noCheck, (job, at) => job.steps.unshift(...job.steps.splice(at, 1))],
+    ["a check that is skipped", noCheck, (job, at) => (job.steps[at].if = "github.event_name == 'push'")],
+    ["a check that may fail", noCheck, (job, at) => (job.steps[at]["continue-on-error"] = true)],
+    ["a check whose failure is dropped", noCheck, (job, at) => (job.steps[at].run += " || true")],
+    ["a check against another branch", noCheck, (job, at) => (job.steps[at].env.DEFAULT_BRANCH = "dev")],
+    ["a check of another commit", noCheck, (job) => (job.steps[0].with.ref = "main")],
+    ["a check without the history", noCheck, (job) => delete job.steps[0].with["fetch-depth"]],
+    ["a secret read before it", noCheck, (job) => job.steps.unshift({ run: "x", env: { T: secret } })],
+    ["a step that doesn't need its answer", notRequired, (job) => job.steps.push({ run: "x", env: { T: secret } })],
+    [
+      "a step that needs its answer or something else",
+      notRequired,
+      (job) => job.steps.push({ if: "steps.ref.outputs.on_default == 'true' || always()", run: "x", env: { T: secret } }),
+    ],
+    ["a secret in the job's env", outside, (job) => (job.env = { T: secret })],
+    ["a secret in the workflow's env", outside, (job, at, wf) => (wf.env.T = secret)],
+    ["a second job without the check", noCheck, (job, at, wf) => (wf.jobs.b = { steps: [{ run: "x", env: { T: secret } }] })],
+    ["inherited secrets", outside, (job, at, wf) => (wf.jobs.b = { uses: "./x.yml", secrets: "inherit" })],
+    [
+      "the tag's name in a script",
+      /expression in a script/,
+      (job) => job.steps.push({ run: "make release VERSION=${{ github.ref_name }}" }),
+    ],
+  ]) {
+    assert.match(changed(change), want, what);
+  }
 });
 
 test("the check catches a job that loses the gate, a pull_request_target, and a secret on pull_request", () => {
@@ -334,9 +445,14 @@ test("the same rules hold however the YAML is written", () => {
     const text = `${TRUSTED}${on}\njobs: {a: {runs-on: x}}\n`;
     assert.match(problems("x", text).join("\n"), /triggers on pull_request_target/, on);
   }
-  for (const push of ["{branches: main}", '{"branches": ["main"]}', "{tags: ['v*']}"]) {
+  for (const push of ["{branches: main}", '{"branches": ["main"]}']) {
     const text = `${TRUSTED}on: {push: ${push}}\njobs: {a: {env: {T: "${secret}"}}}\n`;
     assert.deepEqual(problems("x", text), [], push);
+  }
+  // Tags are an allowed trigger, with the tag and branch check.
+  for (const push of ["{tags: ['v*']}", '{"tags": "v*"}', "{branches: [main], tags-ignore: [x]}"]) {
+    const text = `${TRUSTED}on: {push: ${push}}\njobs: {a: {steps: [{run: x, env: {T: "${secret}"}}]}}\n`;
+    assert.deepEqual(problems("x", text), ["x: job a reads a secret without starting with the tag and branch check"], push);
   }
   for (const push of ["", "{branches: [main, dev]}", "{branches-ignore: [main], tags: ['v*']}", "{paths: ['tags:']}"]) {
     const text = `${TRUSTED}on: {push: ${push}}\njobs: {a: {env: {T: "${secret}"}}}\n`;
