@@ -523,3 +523,47 @@ func TestType(t *testing.T) {
 		t.Errorf("got %d bytes, want %d; start %q", len(got), len(want), got[:min(len(got), 40)])
 	}
 }
+
+// Only tmux's own answer says a pane or a session isn't there: a tmux that failed, or was cut off, says nothing.
+func TestGoneIsTmuxsOwnAnswer(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx := context.Background()
+	if _, _, err := tm.Locate(ctx, panes["work"]); err != nil {
+		t.Errorf("a pane that is there: %v", err)
+	}
+	none := &Tmux{Bin: "tmux", Socket: tm.Socket + "-none"}
+	conf := filepath.Join(t.TempDir(), "tmux.conf")
+	if err := os.WriteFile(conf, []byte("set -g exit-empty off\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	empty := &Tmux{Bin: "tmux", Socket: tm.Socket + "-empty"}
+	if out, err := exec.Command("tmux", "-L", empty.Socket, "-f", conf, "start-server").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = empty.Run(context.Background(), "kill-server") })
+	for name, x := range map[string]*Tmux{"no such pane": tm, "no server": none, "a server with no session": empty} {
+		if _, _, err := x.Locate(ctx, "%999"); !errors.Is(err, ErrGone) {
+			t.Errorf("%s: %v, want ErrGone", name, err)
+		}
+		if ws, err := x.Windows(ctx, "nope"); err != nil || len(ws) != 0 {
+			t.Errorf("%s: windows %v %v, want none", name, ws, err)
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	failing := filepath.Join(t.TempDir(), "tmux")
+	if err := os.WriteFile(failing, []byte("#!/bin/sh\necho 'lost server' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, try := range map[string]struct {
+		tm  *Tmux
+		ctx context.Context
+	}{"a request cut off": {tm, cancelled}, "a tmux that fails": {&Tmux{Bin: failing}, ctx}} {
+		if _, _, err := try.tm.Locate(try.ctx, panes["work"]); err == nil || errors.Is(err, ErrGone) {
+			t.Errorf("%s: %v, want an error that isn't ErrGone", name, err)
+		}
+		if _, err := try.tm.Windows(try.ctx, "nope"); err == nil {
+			t.Errorf("%s: windows read as none", name)
+		}
+	}
+}

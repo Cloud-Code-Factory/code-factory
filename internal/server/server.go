@@ -30,8 +30,10 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/push"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/scheduler"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
 )
@@ -136,6 +138,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/config/reload", anyDevice, s.reloadConfig)
 	s.handle("POST /api/start", anyDevice, s.configured(s.start))
 	s.handle("GET /api/term", terminalOnly, s.terminal)
+	s.handle("GET /api/term/access", terminalOnly, s.terminalAccess)
 	s.handle("POST /api/terminal", terminalOnly, s.openTerminal)
 	// Closing a blank terminal goes with opening one, and Open in Claude's Remote Control link isn't the terminal:
 	// both rules were decided together.
@@ -441,6 +444,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 // terminal is the browser terminal on a working job's session: GET /api/term?job=<id>&cols=&rows=, a WebSocket. With
 // window=<tmux id> instead, it's on a window in code-factory's tmux session that no job owns: viewed and typed into
 // through its own view session, never killed or moved. With terminal=<id>, it's on a blank terminal (terminals.go).
+// What is known to be gone closes the socket as a session that ended does (term.Gone); what couldn't be looked up is
+// refused, and the page tries again.
 func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 	if s.Jobs == nil || s.Terms == nil {
 		httpError(w, http.StatusNotFound, "no terminals here")
@@ -450,7 +455,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("terminal"); id != "" {
 		t, ok := s.Jobs.Terminal(r.Context(), id)
 		if !ok {
-			httpError(w, http.StatusNotFound, "no running blank terminal with that id")
+			term.Gone(w, r, "no running blank terminal with that id")
 			return
 		}
 		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane, adm)
@@ -459,9 +464,13 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 	if id := r.URL.Query().Get("window"); id != "" {
 		worker := r.URL.Query().Get("worker") // none: the Mac's
 		ws, err := s.Jobs.Unknown(r.Context())
+		if err != nil {
+			httpError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
+			return
+		}
 		i := slices.IndexFunc(ws, func(x jobs.UnknownWindow) bool { return x.ID == id && x.Worker == worker })
-		if err != nil || i < 0 {
-			httpError(w, http.StatusNotFound, "no window with that id that no job owns")
+		if i < 0 {
+			s.noWindow(w, r, id, worker)
 			return
 		}
 		if worker != "" {
@@ -472,11 +481,50 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	j, ok := s.Jobs.Store.Job(r.URL.Query().Get("job"))
-	if !ok || !j.Status.Live() || j.Pane == "" {
-		httpError(w, http.StatusNotFound, "no running job with that id")
+	if !ok || j.Status.Finished() {
+		term.Gone(w, r, "no running job with that id")
+		return
+	}
+	if !j.Status.Live() || j.Pane == "" { // still starting
+		httpError(w, http.StatusNotFound, "that job has no window yet")
 		return
 	}
 	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane, adm)
+}
+
+// noWindow answers a terminal's request for window id on worker ("": the Mac), which isn't among the windows no job
+// owns. That alone doesn't say it is gone: a job may own it, and a worker's windows are those last read there, none
+// before the first read. So its machine is asked.
+func (s *Server) noWindow(w http.ResponseWriter, r *http.Request, id, worker string) {
+	const why = "no window with that id that no job owns"
+	if worker != "" {
+		if _, ok := s.cfg.Worker(worker); !ok {
+			term.Gone(w, r, why)
+			return
+		}
+	}
+	tm := s.Jobs.Tmux
+	if worker != "" {
+		tm = s.Jobs.TmuxOfWorker(worker)
+	}
+	ws, err := tm.Windows(r.Context(), sessions.TmuxSession)
+	switch {
+	case tm.Unreachable(err):
+		term.Unreachable(w, r)
+	case err != nil:
+		httpError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
+	case slices.ContainsFunc(ws, func(x tmux.Window) bool { return x.ID == id }):
+		httpError(w, http.StatusNotFound, why)
+	default:
+		term.Gone(w, r, why)
+	}
+}
+
+// terminalAccess is GET /api/term/access, which answers whoever may open a terminal. A browser can't read the status a
+// WebSocket is refused with, so after a lost connection the page asks here whether this device's access ended: the
+// guards refuse this route as they refuse /api/term.
+func (s *Server) terminalAccess(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 // decode reads a JSON body (at most 64 KiB, no unknown fields) into v, or answers 400 or 415 and is false.
