@@ -23,7 +23,7 @@ func (f *fakeUpdates) updates() *Updates {
 			if f.checkErr != nil {
 				return f.info, f.checkErr
 			}
-			f.info.Latest, f.info.URL = f.latest, "https://example.test/"+f.latest
+			f.info.Latest, f.info.URL = f.latest, "https://github.com/acme/code-factory/releases/tag/"+f.latest
 			f.info.Newer = update.Newer(f.info.Current, f.latest)
 			return f.info, nil
 		},
@@ -137,8 +137,23 @@ func TestCheckForUpdatesNotACask(t *testing.T) {
 		Update: menuItem{Title: "v0.2.0 is out: " + update.UpgradeCommand, Shown: true, Enabled: true}})
 	var opened string
 	m.choose(func(url string) error { opened = url; return nil })
-	if opened != "https://example.test/v0.2.0" || f.upgrades != 0 {
+	if opened != "https://github.com/acme/code-factory/releases/tag/v0.2.0" || f.upgrades != 0 {
 		t.Fatalf("opened %q, upgrades %d", opened, f.upgrades)
+	}
+}
+
+// The release page's address comes from an answer: anything but an https address on GitHub is never opened, and the item
+// says the version and the command only.
+func TestOnlyAGitHubReleasePageOpens(t *testing.T) {
+	for _, address := range []string{"", "http://github.com/acme/code-factory/releases", "https://github.com.evil.example/x",
+		"https://evil.example/github.com", "https://github.com@evil.example/x", "https://evil@github.com/x", "file:///etc/hosts",
+		"javascript:alert(1)", "https://notgithub.com/x", "//github.com/x"} {
+		f := cask("v0.1.0")
+		f.info.Updatable, f.info.Latest, f.info.Newer, f.info.URL = false, "v0.2.0", true, address
+		m := &updateMenu{u: f.updates()}
+		wantView(t, address, m.view(), updateView{Check: checkItem,
+			Update: menuItem{Title: "v0.2.0 is out: " + update.UpgradeCommand, Shown: true}})
+		m.choose(func(url string) error { t.Errorf("opened %q", url); return nil })
 	}
 }
 
@@ -146,7 +161,7 @@ func TestCheckForUpdatesNotACask(t *testing.T) {
 func TestTheScheduledCheckShowsTheUpdate(t *testing.T) {
 	f := cask("v0.1.0")
 	m := &updateMenu{u: f.updates()}
-	f.info.Latest, f.info.Newer, f.info.URL = "v0.2.0", true, "https://example.test/v0.2.0"
+	f.info.Latest, f.info.Newer, f.info.URL = "v0.2.0", true, "https://github.com/acme/code-factory/releases/tag/v0.2.0"
 	wantView(t, "after the daily check", m.view(), updateView{Check: checkItem,
 		Update: menuItem{Title: "Update to v0.2.0", Shown: true, Enabled: true}})
 }

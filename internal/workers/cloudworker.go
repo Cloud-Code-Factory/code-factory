@@ -24,7 +24,8 @@ const (
 	// so BatchMode connections never wait on one. Its public half (CloudKeyName.pub) is what Code Factory Cloud gets.
 	CloudKeyName = "cloud_worker_key"
 	// cloudKnownHosts is where cloud workers' host keys are kept, in code-factory's folder: the first connection to a
-	// cloud worker takes its key (accept-new), and later ones must match it.
+	// cloud worker takes its key (accept-new), and later ones must match it. One whose host keys Code Factory Cloud names
+	// has a file of its own instead, cloudKnownHosts.<alias>, holding just those.
 	cloudKnownHosts = "cloud_known_hosts"
 )
 
@@ -92,7 +93,10 @@ type CloudHost struct {
 	Alias, HostName, User string
 	Port                  int    // 0: 22
 	Key                   string // the cloud-worker key's path
-	KnownHosts            string // the cloud workers' known hosts file's path
+	KnownHosts            string // its known hosts file's path
+	// HostKeys are the only keys its host may have, each as config.HostKey gives it: WriteSSHConfig writes them to
+	// KnownHosts. None: the first connection takes its key.
+	HostKeys []string
 }
 
 // CloudHostsOf are the config's cloud workers' Host entries, with the cloud-worker key and known hosts in dir.
@@ -100,8 +104,12 @@ func CloudHostsOf(cfg *config.Config, dir string) []CloudHost {
 	var out []CloudHost
 	for _, w := range cfg.WorkerList() {
 		if c := w.Cloud; c != nil {
+			known := cloudKnownHosts
+			if len(c.HostKeys) > 0 {
+				known += "." + w.Alias
+			}
 			out = append(out, CloudHost{Alias: w.Alias, HostName: c.Host, User: c.User, Port: c.Port,
-				Key: filepath.Join(dir, CloudKeyName), KnownHosts: filepath.Join(dir, cloudKnownHosts)})
+				Key: filepath.Join(dir, CloudKeyName), KnownHosts: filepath.Join(dir, known), HostKeys: c.HostKeys})
 		}
 	}
 	return out
@@ -126,6 +134,33 @@ func (h CloudHost) entry() (string, error) {
 		port = 22
 	}
 	fmt.Fprintf(&b, "  Port %d\n", port)
-	fmt.Fprintf(&b, "  IdentityFile \"%s\"\n  IdentitiesOnly yes\n  UserKnownHostsFile \"%s\"\n  StrictHostKeyChecking accept-new\n", h.Key, h.KnownHosts)
+	fmt.Fprintf(&b, "  IdentityFile \"%s\"\n  IdentitiesOnly yes\n  UserKnownHostsFile \"%s\"\n", h.Key, h.KnownHosts)
+	if len(h.HostKeys) == 0 {
+		b.WriteString("  StrictHostKeyChecking accept-new\n")
+		return b.String(), nil
+	}
+	// Its own file is the only word on its keys: not the system's file, a command, DNS, or the host itself, which could
+	// add keys to the file once connected (UpdateHostKeys). Each is given, or an included Host * could turn it on.
+	fmt.Fprintf(&b, "  HostKeyAlias %s\n  GlobalKnownHostsFile none\n  KnownHostsCommand none\n  VerifyHostKeyDNS no\n"+
+		"  UpdateHostKeys no\n  StrictHostKeyChecking yes\n", h.hostKeyAlias())
 	return b.String(), nil
+}
+
+// hostKeyAlias is the name h's host keys are kept under: the worker's, whatever its host and port are.
+func (h CloudHost) hostKeyAlias() string { return "code-factory-" + h.Alias }
+
+// writeHostKeys writes the known hosts file of a worker whose host keys are named.
+func (h CloudHost) writeHostKeys() error {
+	if len(h.HostKeys) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	for _, k := range h.HostKeys {
+		key, err := config.HostKey(k)
+		if err != nil {
+			return fmt.Errorf("cloud worker %s: %w", h.Alias, err)
+		}
+		fmt.Fprintf(&b, "%s %s\n", h.hostKeyAlias(), key)
+	}
+	return replaceFile(h.KnownHosts, b.String())
 }

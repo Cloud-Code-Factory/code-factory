@@ -212,6 +212,31 @@ func TestImplementersAtOnce(t *testing.T) {
 	}
 }
 
+// A change made from a read older than a cloud worker's host keys leaves them; SetCloudWorker changes only the worker
+// with its ID.
+func TestSetWorkerKeepsHowACloudWorkerIsReached(t *testing.T) {
+	c, _ := config.Load(writeConfig(t, `{"repos": []}`))
+	if err := c.AddWorker(config.Worker{Alias: "forge", SessionsAtOnce: 1,
+		Cloud: &config.CloudWorker{ID: "w1", Host: "old.dev", User: "u", Creating: true}}); err != nil {
+		t.Fatal(err)
+	}
+	stale, _ := c.Worker("forge")
+	if err := c.SetCloudWorker("forge", config.CloudWorker{ID: "w1", Host: "new.dev", User: "u"}); err != nil {
+		t.Fatal(err)
+	}
+	stale.SessionsAtOnce = 4
+	if err := c.SetWorker(stale); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("forge"); w.SessionsAtOnce != 4 || w.Cloud == nil || w.Cloud.Host != "new.dev" || w.Cloud.Creating {
+		t.Errorf("after a change from an older read: %+v, cloud %+v", w, w.Cloud)
+	}
+	var nf config.NotFound
+	if err := c.SetCloudWorker("forge", config.CloudWorker{ID: "w2", Host: "x.dev", User: "u"}); !errors.As(err, &nf) {
+		t.Errorf("another worker's ID: %v, want NotFound", err)
+	}
+}
+
 // Each add of an alias is told from the one before it, and a change keeps when the worker was added.
 func TestAddedTellsWorkersOfOneAliasApart(t *testing.T) {
 	path := writeConfig(t, `{"repos": []}`)

@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -28,7 +29,12 @@ func (m *Manager) takeUsage(alias string, files map[string][]byte) {
 		if !m.sameLogin(alias, usageAccount(name)) {
 			continue
 		}
-		if _, err := statusline.Merge(filepath.Join(m.Dir, "usage", name), data); err != nil {
+		_, err := statusline.Merge(filepath.Join(m.Dir, "usage", name), data)
+		ahead := errors.Is(err, statusline.ErrAhead)
+		if m.leftOut(alias+"\x00ahead\x00"+name, ahead) {
+			slog.Warn("leaving out a worker's usage", "worker", alias, "file", name, "why", err.Error())
+		}
+		if err != nil && !ahead {
 			slog.Warn("taking in a worker's usage", "worker", alias, "file", name, "error", err)
 		}
 	}
@@ -57,18 +63,22 @@ func (m *Manager) sameLogin(worker, account string) bool {
 			}
 		}
 	}
-	key := worker + "\x00" + account
-	m.usageMu.Lock()
-	logged := m.usageLeft[key]
-	if m.usageLeft == nil {
-		m.usageLeft = map[string]bool{}
-	}
-	m.usageLeft[key] = !same
-	m.usageMu.Unlock()
-	if !same && !logged {
+	if m.leftOut(worker+"\x00"+account, !same) {
 		slog.Warn("leaving out a worker's usage", "worker", worker, "account", account, "why", why)
 	}
 	return same
+}
+
+// leftOut keeps whether the usage key names is left out, and is true when that starts, so it is logged once.
+func (m *Manager) leftOut(key string, left bool) bool {
+	m.usageMu.Lock()
+	defer m.usageMu.Unlock()
+	was := m.usageLeft[key]
+	if m.usageLeft == nil {
+		m.usageLeft = map[string]bool{}
+	}
+	m.usageLeft[key] = left
+	return left && !was
 }
 
 // usageAccount is the account a usage file is for, by its name (UsageFile): "default.json" is the default account.

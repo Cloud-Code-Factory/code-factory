@@ -18,12 +18,23 @@ import (
 )
 
 func TestTitleAndHeader(t *testing.T) {
-	for n, want := range map[int][2]string{0: {"", "Nothing needs you"}, 1: {"1", "1 job needs you"}, 3: {"3", "3 jobs need you"}} {
-		if got := title(n); got != want[0] {
-			t.Errorf("title(%d) = %q, want %q", n, got, want[0])
+	job, term := Waiting{Name: "a"}, Waiting{Name: "b", Terminal: true}
+	for _, c := range []struct {
+		waiting       []Waiting
+		title, header string
+	}{
+		{nil, "", "Nothing needs you"},
+		{[]Waiting{job}, "1", "1 job needs you"},
+		{[]Waiting{job, job, job}, "3", "3 jobs need you"},
+		{[]Waiting{term}, "1", "1 terminal needs you"},
+		{[]Waiting{term, term}, "2", "2 terminals need you"},
+		{[]Waiting{job, term, job}, "3", "3 jobs and terminals need you"},
+	} {
+		if got := title(len(c.waiting)); got != c.title {
+			t.Errorf("title of %+v = %q, want %q", c.waiting, got, c.title)
 		}
-		if got := header(n); got != want[1] {
-			t.Errorf("header(%d) = %q, want %q", n, got, want[1])
+		if got := header(c.waiting); got != c.header {
+			t.Errorf("header of %+v = %q, want %q", c.waiting, got, c.header)
 		}
 	}
 }
@@ -523,5 +534,24 @@ func TestChooseRelayRefused(t *testing.T) {
 		if got := a.chooseLevel(f.hooks(), config.LevelRelay); got != tc.want {
 			t.Errorf("%v: opens %q, want %q", tc.err, got, tc.want)
 		}
+	}
+}
+
+// The console of another code-factory is opened only while what has its address proves it is that one: its link has the
+// folder's token.
+func TestOpenLinkAsksForTheProofFirst(t *testing.T) {
+	var opened []string
+	a := App{Open: func(url string) error { opened = append(opened, url); return nil }}
+	var gone error
+	st := Started{Running: true, Proven: func() error { return gone }}
+	if err := a.openLink(st, "x"); err != nil || len(opened) != 1 {
+		t.Errorf("proven: %v, opened %v", err, opened)
+	}
+	gone = errors.New("another program")
+	if err := a.openLink(st, "y"); !errors.Is(err, gone) || len(opened) != 1 {
+		t.Errorf("not proven: %v, opened %v", err, opened)
+	}
+	if err := a.openLink(Started{}, "z"); err != nil || len(opened) != 2 {
+		t.Errorf("this process's own: %v, opened %v", err, opened)
 	}
 }

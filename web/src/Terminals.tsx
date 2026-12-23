@@ -162,7 +162,7 @@ function RepoGroup({
           {terminals.map((t) => (
             <li key={t.id}>
               <span>{t.name}</span> <TerminalMachine terminal={t} />
-              <span>{KIND[t.kind]}</span>
+              <span>{KIND[t.kind]}</span> <NeedsYouMark terminal={t} />
               <UseFigures use={t.resources} />{" "}
               <button type="button" aria-label={`Open ${t.name}`} onClick={() => onShowTerminal(t)}>
                 Open
@@ -176,7 +176,24 @@ function RepoGroup({
   );
 }
 
-// blankWindow is a blank terminal's window on the desktop: its name, its kind, Open in Claude for a Claude, and Close
+// NeedsYouMark is a Claude terminal's "needs you", as a job's status shows it, while a prompt on its screen waits on you.
+function NeedsYouMark({ terminal }: { terminal: BlankTerminal }) {
+  if (!terminal.waitKind) return null;
+  return <span data-status="needs-you">{statusWord("needs-you")}</span>;
+}
+
+// TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: a
+// triage terminal's issue link, and its use figures.
+export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
+  return (
+    <>
+      {t.issue && <IssueLinks repo={t.repo} numbers={[t.issue]} />}
+      <UseFigures use={t.resources} />
+    </>
+  );
+}
+
+// blankWindow is a blank terminal's window on the desktop: its name, its kind, needs you while it waits, Open in Claude for a Claude, and Close
 // in the title bar.
 export function blankWindow(
   t: BlankTerminal,
@@ -188,9 +205,10 @@ export function blankWindow(
     label: t.worker ? `${t.name} on ${t.worker}` : t.name,
     name: t.name,
     repo: t.repo,
-    status: KIND[t.kind],
+    status: t.waitKind ? statusWord("needs-you") : KIND[t.kind],
+    statusKey: t.waitKind ? "needs-you" : undefined,
     worker: t.worker,
-    details: t.resources && <UseFigures use={t.resources} />,
+    details: (t.resources || t.issue) && <TerminalDetails terminal={t} />,
     heading: (
       <>
         <span className="win-name" title={`${t.name}: a blank ${KIND[t.kind]} in ${t.repo}${t.worker ? ` on ${t.worker}` : ""}`}>
@@ -198,6 +216,7 @@ export function blankWindow(
         </span>
         <TerminalMachine terminal={t} />
         <span>{KIND[t.kind]}</span>
+        <NeedsYouMark terminal={t} />
         {t.kind === "claude" && <OpenInClaude name={t.name} of={{ terminal: t.id }} />}
         <CloseTerminalButton terminal={t} onProblem={p.onProblem} onChange={p.onChange} />
       </>
@@ -228,7 +247,7 @@ export function FinishedJobs({
   onChange,
 }: {
   jobs: Job[]; // the jobs that aren't live
-  waiting?: NeedsYou[]; // the jobs waiting on you, as Needs you lists them
+  waiting?: NeedsYou[]; // what waits on you, as Needs you lists them
   onProblem: (msg: string | null) => void;
   onChange: () => Promise<void>;
 }) {

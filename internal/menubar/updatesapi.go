@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 )
 
 // UpdatesThrough is another code-factory's update check and upgrade, asked through its API with the token in its
@@ -30,6 +32,9 @@ func UpdatesThrough(console, version string) *Updates {
 	return &Updates{Check: c.check, Last: c.lastNow, Upgrade: c.upgrade}
 }
 
+// maxAnswer is the longest answer read from another code-factory: brew's output is the most of it.
+const maxAnswer = 1 << 20
+
 type apiUpdates struct {
 	base, token string
 	client      *http.Client
@@ -39,7 +44,7 @@ type apiUpdates struct {
 	reading bool // a background read runs
 }
 
-// call sends one request with the token, and the page's own Origin, which the server asks of a request that changes
+// call sends one request with the token, once what holds the address has proved it is that code-factory (package addrproof), and the page's own Origin, which the server asks of a request that changes
 // something; a 2xx answer is decoded into out, any other is an error with the server's reason.
 func (c *apiUpdates) call(method, path string, out any) error {
 	var body io.Reader
@@ -50,6 +55,10 @@ func (c *apiUpdates) call(method, path string, out any) error {
 	if err != nil {
 		return err
 	}
+	// Asked each time: the code-factory there may have quit, and another program taken the address since.
+	if err := addrproof.Check(req.Context(), c.base, []byte(c.token)); err != nil {
+		return err
+	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Origin", c.base)
 	req.Header.Set("Content-Type", "application/json")
@@ -58,9 +67,12 @@ func (c *apiUpdates) call(method, path string, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	if err != nil {
 		return err
+	}
+	if len(b) > maxAnswer {
+		return fmt.Errorf("%s %s: the answer is too long", method, path)
 	}
 	if resp.StatusCode/100 != 2 {
 		var e struct {

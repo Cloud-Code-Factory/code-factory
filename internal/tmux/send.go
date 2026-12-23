@@ -54,9 +54,31 @@ var menuOption = regexp.MustCompile(`❯ [0-9]+\.`)
 // then, after nothing but spaces, an elapsed time in parentheses.
 var workingLine = regexp.MustCompile(`^\s*\S\s+\S.*…\s*\([0-9]+[hms]`)
 
+// inputRule is a rule Claude Code draws above and below its input box; the one above may carry the session's name,
+// anywhere in it.
+var inputRule = regexp.MustCompile(`^─(?:.*─)?$`)
+
+// belowInput is what of lines can hold a prompt: those below Claude Code's input box (a rule, then a line starting ❯,
+// then a rule), or all of them when it isn't drawn. A prompt takes the box's place, so with the box there, a numbered
+// line in it or above it is what you typed ("❯ 1. rename the flag"), not a menu.
+func belowInput(lines []string) []string {
+	for i := len(lines) - 1; i > 0; i-- {
+		if !strings.HasPrefix(lines[i], "❯") || !inputRule.MatchString(lines[i-1]) {
+			continue
+		}
+		for j := i + 1; j < len(lines); j++ {
+			if inputRule.MatchString(lines[j]) {
+				return lines[j+1:]
+			}
+		}
+	}
+	return lines
+}
+
 // screenState is the state a captured screen shows. The rules are checked in order, as some screens match several.
 func screenState(screen string) string {
-	lines := tail(screen)
+	all := tail(screen)
+	lines := belowInput(all) // where a prompt can be
 	for _, l := range lines {
 		s := lineStart(l)
 		for _, p := range setupScreens {
@@ -80,10 +102,10 @@ func screenState(screen string) string {
 	if menuOption.MatchString(text) || strings.Contains(text, "Enter to select") || strings.Contains(text, "Type something") {
 		return StateInput
 	}
-	if strings.Contains(text, "esc to interrupt") {
+	if strings.Contains(strings.Join(all, "\n"), "esc to interrupt") {
 		return StateBusy
 	}
-	for _, l := range lines {
+	for _, l := range all {
 		if workingLine.MatchString(l) {
 			return StateBusy
 		}

@@ -78,7 +78,7 @@ func serve(t *testing.T, tm *tmux.Tmux, panes map[string]string) string {
 		if !ok {
 			pane = name
 		}
-		terms.Serve(w, r, pane)
+		terms.Serve(w, r, pane, nil)
 	}))
 	t.Cleanup(srv.Close)
 	return "ws" + strings.TrimPrefix(srv.URL, "http")

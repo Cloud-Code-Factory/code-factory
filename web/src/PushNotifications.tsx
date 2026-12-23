@@ -45,8 +45,8 @@ export function PushNotifications() {
     <section aria-labelledby="settings-push" className="push-notifications">
       <h3 id="settings-push">Push notifications</h3>
       <p>
-        Get the Mac's notifications on this device too: when a job needs you, when a job fails, and when a new device
-        signs in. A tap opens the console at the job.
+        Get the Mac's notifications on this device too: when a job or a Claude terminal needs you, when a job
+        fails, and when a new device signs in. A tap opens the console at the job or terminal.
       </p>
       {support === "add-to-home-screen" && (
         <HomeScreenSteps then={<li>Open Code Factory from the Home Screen, sign in, and turn notifications on here.</li>} />

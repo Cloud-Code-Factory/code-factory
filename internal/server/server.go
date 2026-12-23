@@ -15,9 +15,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
@@ -103,12 +105,16 @@ type Server struct {
 	CloudDir string
 	// MacName is what this Mac is called (cloud.MacName): sent with a sign-in to Code Factory Cloud, and shown before
 	// and during it on the Mac's console. nil: no name is sent or shown.
-	MacName     func(context.Context) string
+	MacName func(context.Context) string
+	// quitting is set while the remote listener closes because code-factory quits (levelServer.Close).
+	quitting    atomic.Bool
 	cloudMu     sync.Mutex
 	cloudSignIn cloudSignIns
 	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:
 	// after a cloud worker is added or removed. nil: no file (a cloud worker can't be added).
 	WriteSSHConfig func() error
+	// CloseWorker ends the shared SSH connection to a worker, if one is open (workers.SSH.Close).
+	CloseWorker func(ctx context.Context, alias string)
 	// cloudWorkers are the cloud workers being made or checked after Add cloud worker, by alias (cloudworkers.go).
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
@@ -167,6 +173,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/guide/seen", anyDevice, s.markGuideSeen)
 	s.handle("GET /assets/{file}", consoleAsset, s.asset)
 	s.handle("GET /remote-link", macPage, s.remoteLinkPage)
+	s.handle("GET "+addrproof.Path, macPage, s.proveAddress)
 	s.handle("GET /enroll", enrollPage, s.enrollPage)
 	s.handle("GET /login", signInPage, s.loginPage)
 	s.handle("GET /passkey.js", enrollPage, s.passkeyScript)
@@ -267,7 +274,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		st.UnknownWindows = s.unknownWindows(r.Context())
 		s.resourceUse(r.Context(), &st, all, terms)
 	}
-	st.NeedsYou = needsYou(st.Jobs)
+	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
 	st.DefaultModel = s.cfg.GlobalModel()
 	st.CanChooseFolder = s.canChooseFolder(r)
@@ -316,7 +323,7 @@ func triageView(repo string, issues []tracker.Issue, terms []state.Terminal) []T
 	for i, is := range issues {
 		out[i] = TriageIssue{Number: is.Number, Title: is.Title}
 		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == is.Number }); j >= 0 {
-			out[i].Terminal = terms[j].ID
+			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
 		}
 	}
 	return out
@@ -328,7 +335,7 @@ func openTriage(repo string, terms []state.Terminal) []TriageIssue {
 	out := []TriageIssue{}
 	for _, t := range terms {
 		if t.Repo == repo && t.Issue > 0 {
-			out = append(out, TriageIssue{Number: t.Issue, Terminal: t.ID})
+			out = append(out, TriageIssue{Number: t.Issue, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
 		}
 	}
 	slices.SortFunc(out, func(a, b TriageIssue) int { return a.Number - b.Number })
@@ -439,13 +446,14 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no terminals here")
 		return
 	}
+	adm := terminalAdmission(r)
 	if id := r.URL.Query().Get("terminal"); id != "" {
 		t, ok := s.Jobs.Terminal(r.Context(), id)
 		if !ok {
 			httpError(w, http.StatusNotFound, "no running blank terminal with that id")
 			return
 		}
-		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane)
+		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane, adm)
 		return
 	}
 	if id := r.URL.Query().Get("window"); id != "" {
@@ -457,10 +465,10 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if worker != "" {
-			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane)
+			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane, adm)
 			return
 		}
-		s.Terms.Serve(w, r, ws[i].Pane)
+		s.Terms.Serve(w, r, ws[i].Pane, adm)
 		return
 	}
 	j, ok := s.Jobs.Store.Job(r.URL.Query().Get("job"))
@@ -468,7 +476,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no running job with that id")
 		return
 	}
-	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane)
+	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane, adm)
 }
 
 // decode reads a JSON body (at most 64 KiB, no unknown fields) into v, or answers 400 or 415 and is false.

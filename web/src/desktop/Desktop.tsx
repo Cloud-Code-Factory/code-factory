@@ -100,7 +100,7 @@ export function Desktop({
   onShowWaiting,
 }: {
   items: DeskItem[];
-  waiting?: Waiting[]; // a narrow screen's list: the jobs waiting on you with no window on the desktop
+  waiting?: Waiting[]; // a narrow screen's list: the jobs and terminals waiting on you with no window on the desktop
   finished?: ReactNode; // a narrow screen's list: its Finished section, after the rows
   onShowWaiting?: (key: string) => void; // a tap on one of those: Needs you's Show window
   list?: boolean; // a narrow screen shows the Windows list: false while another tab shows

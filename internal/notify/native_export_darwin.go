@@ -14,10 +14,12 @@ import (
 	"unsafe"
 )
 
-// cfnClicked is the delegate's click: job is the notification's job, "" for the console.
+// cfnClicked is the delegate's click: job or terminal is what the notification is about, both "" for the console.
 //
 //export cfnClicked
-func cfnClicked(job *C.char) { clicked(Target{Job: C.GoString(job)}) }
+func cfnClicked(job, terminal *C.char) {
+	clicked(Target{Job: C.GoString(job), Terminal: C.GoString(terminal)})
+}
 
 // cfnDone is a post's outcome: err (malloc'd, freed here) or NULL, to the channel behind the handle done.
 //

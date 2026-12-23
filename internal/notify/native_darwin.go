@@ -16,7 +16,7 @@ package notify
 #include <stdlib.h>
 #include <string.h>
 
-extern void cfnClicked(char *job);
+extern void cfnClicked(char *job, char *terminal);
 extern void cfnDone(uintptr_t done, char *err);
 
 @interface CFNDelegate : NSObject <UNUserNotificationCenterDelegate>
@@ -31,14 +31,19 @@ extern void cfnDone(uintptr_t done, char *err);
 		UNNotificationPresentationOptionSound);
 }
 
-// A click on the notification (not a dismissal): its job, or "" for the console.
+// cfnInfo is the string under key in a notification's userInfo, "" when there is none.
+static NSString *cfnInfo(UNNotificationResponse *response, NSString *key) {
+	id v = response.notification.request.content.userInfo[key];
+	return [v isKindOfClass:[NSString class]] ? v : @"";
+}
+
+// A click on the notification (not a dismissal): its job or terminal, or "" for the console.
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
 didReceiveNotificationResponse:(UNNotificationResponse *)response
          withCompletionHandler:(void (^)(void))handler {
 	if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
-		id job = response.notification.request.content.userInfo[@"job"];
-		NSString *s = [job isKindOfClass:[NSString class]] ? job : @"";
-		cfnClicked((char *)s.UTF8String);
+		NSString *job = cfnInfo(response, @"job"), *terminal = cfnInfo(response, @"terminal");
+		cfnClicked((char *)job.UTF8String, (char *)terminal.UTF8String);
 	}
 	handler();
 }
@@ -67,11 +72,11 @@ static NSString *cfnString(const char *s) {
 }
 
 // cfnPost asks for permission (macOS asks the operator once; after that it answers at once), then posts the
-// notification; done (a cgo.Handle) gets the outcome. Title, body and job are data on the notification's content,
+// notification; done (a cgo.Handle) gets the outcome. Title, body, job and terminal are data on the notification's content,
 // never script.
-static void cfnPost(const char *title, const char *body, const char *job, uintptr_t done) {
+static void cfnPost(const char *title, const char *body, const char *job, const char *terminal, uintptr_t done) {
 	@autoreleasepool {
-		NSString *t = cfnString(title), *b = cfnString(body), *j = cfnString(job);
+		NSString *t = cfnString(title), *b = cfnString(body), *j = cfnString(job), *term = cfnString(terminal);
 		UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
 		[center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
 			completionHandler:^(BOOL granted, NSError *err) {
@@ -87,7 +92,7 @@ static void cfnPost(const char *title, const char *body, const char *job, uintpt
 			content.title = t;
 			content.body = b;
 			content.sound = UNNotificationSound.defaultSound;
-			content.userInfo = @{@"job": j};
+			content.userInfo = @{@"job": j, @"terminal": term};
 			UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:NSUUID.UUID.UUIDString
 				content:content trigger:nil];
 			[center addNotificationRequest:req withCompletionHandler:^(NSError *err) {
@@ -146,11 +151,12 @@ func (center) Notify(ctx context.Context, title, body string, at Target) error {
 	done := make(chan error, 1)
 	h := cgo.NewHandle(done)
 	cs := func(s string) *C.char { return C.CString(strings.ToValidUTF8(s, "\uFFFD")) }
-	t, b, j := cs(title), cs(body), cs(at.Job)
+	t, b, j, term := cs(title), cs(body), cs(at.Job), cs(at.Terminal)
 	defer C.free(unsafe.Pointer(t))
 	defer C.free(unsafe.Pointer(b))
 	defer C.free(unsafe.Pointer(j))
-	C.cfnPost(t, b, j, C.uintptr_t(h))
+	defer C.free(unsafe.Pointer(term))
+	C.cfnPost(t, b, j, term, C.uintptr_t(h))
 	select {
 	case err := <-done:
 		if err != nil && err.Error() != offForTheApp {

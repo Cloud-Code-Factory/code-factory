@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Where the page is: the desktop (#/), one job's window full window (#/job/<id>), the Settings modal open over the
+// Where the page is: the desktop (#/), one window full window (#/job/<key>: a job's id, or a blank terminal's term:<id>), the Settings modal open over the
 // desktop (#/settings/<tab>, one of its tabs), or the getting-started guide in place of the console (#/guide). A hash, so
 // Back leaves full window and Settings, and a reload keeps them. After the console's hash.ts (SOURCE.md), written fresh.
 

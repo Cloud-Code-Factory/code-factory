@@ -1,4 +1,4 @@
-// Package menubar is code-factory as a macOS menu bar app: an icon whose title counts the jobs waiting on you, a menu
+// Package menubar is code-factory as a macOS menu bar app: an icon whose title counts the jobs and Claude terminals waiting on you, a menu
 // listing them, Open console, Settings…, Show log, Check for updates… and Quit. The server runs as it does from a terminal; the menu only
 // watches it.
 package menubar
@@ -12,16 +12,17 @@ import (
 	"time"
 )
 
-// Waiting is a job in Needs you, as the menu lists it.
+// Waiting is a job or a Claude terminal in Needs you, as the menu lists it.
 type Waiting struct {
-	Name string
-	Repo string
-	Why  string
+	Terminal bool // a Claude terminal, not a job
+	Name     string
+	Repo     string
+	Why      string
 }
 
 // App is what the menu shows and does.
 type App struct {
-	// Start starts the server and returns the console's link (token included), the jobs waiting on you now, and serve,
+	// Start starts the server and returns the console's link (token included), what waits on you now, and serve,
 	// which runs until ctx ends. An error is shown in the menu, which then offers only Quit; with Running set the
 	// server is already up (another code-factory), and the menu opens that one's console instead.
 	Start func() (Started, error)
@@ -84,6 +85,9 @@ type Started struct {
 	Waiting func() []Waiting
 	Serve   func(ctx context.Context) error
 	Running bool // another code-factory serves URL: nothing to serve here, nothing to watch
+	// Proven is asked, with Running, each time before URL, which carries the folder's token, is opened: an error when
+	// what has the address now doesn't prove it is that code-factory. nil: this process serves URL.
+	Proven func() error
 	// Setup is that Code Factory.app started with no config file, so the setup wizard is due: the console opens in the
 	// browser once the server serves, as Open console does, since the app has no window or Dock icon to show.
 	Setup bool
@@ -97,7 +101,17 @@ type Started struct {
 	Updates *Updates
 }
 
-// title is the menu bar's text beside the icon: the count of jobs waiting on you, or nothing.
+// openLink opens url, the console's link or one to a page of it, once what has its address is known to be code-factory.
+func (a App) openLink(st Started, url string) error {
+	if st.Proven != nil {
+		if err := st.Proven(); err != nil {
+			return err
+		}
+	}
+	return a.Open(url)
+}
+
+// title is the menu bar's text beside the icon: the count of what waits on you, or nothing.
 func title(n int) string {
 	if n == 0 {
 		return ""
@@ -105,7 +119,7 @@ func title(n int) string {
 	return fmt.Sprint(n)
 }
 
-// line is a waiting job's menu line.
+// line is a waiting job's or terminal's menu line.
 func line(w Waiting) string {
 	s := w.Name
 	if w.Repo != "" {
@@ -129,21 +143,34 @@ func versionLine(v string) string {
 	return "Code Factory " + v
 }
 
-// header is the line above the waiting jobs.
-func header(n int) string {
-	switch n {
-	case 0:
-		return "Nothing needs you"
-	case 1:
-		return "1 job needs you"
+// header is the line above what waits: "1 job needs you", "2 terminals need you", or with both "3 jobs and terminals
+// need you".
+func header(w []Waiting) string {
+	terms := 0
+	for _, x := range w {
+		if x.Terminal {
+			terms++
+		}
 	}
-	return fmt.Sprintf("%d jobs need you", n)
+	one, many := "job", "jobs"
+	switch {
+	case len(w) == 0:
+		return "Nothing needs you"
+	case terms == len(w):
+		one, many = "terminal", "terminals"
+	case terms > 0:
+		many = "jobs and terminals"
+	}
+	if len(w) == 1 {
+		return "1 " + one + " needs you"
+	}
+	return fmt.Sprintf("%d %s need you", len(w), many)
 }
 
-// maxLines is how many waiting jobs the menu lists; one more line says how many it left out.
+// maxLines is how many waiting jobs and terminals the menu lists; one more line says how many it left out.
 const maxLines = 10
 
-// lines are the menu's maxLines+1 job lines for w: a line per job, "…and N more" past maxLines, "" for a hidden line.
+// lines are the menu's maxLines+1 lines for w: a line each, "…and N more" past maxLines, "" for a hidden line.
 func lines(w []Waiting) []string {
 	out := make([]string, maxLines+1)
 	for i, j := range w {

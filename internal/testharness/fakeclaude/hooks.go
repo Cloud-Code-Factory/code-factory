@@ -141,6 +141,11 @@ func (h *hooks) cue(line string) bool {
 				"notification_type": "permission_prompt"})
 		}
 		return true
+	case "!question":
+		// A question asked in a dialog (AskUserQuestion), with no hook.
+		fmt.Print(clearScreen + "Which label fits?\n\n❯ 1. ready-for-agent\n  2. needs-info\n  3. Type something.\n\n" +
+			"Enter to select · ↑/↓ to navigate · Esc to cancel\n")
+		return true
 	case "!trust":
 		// The folder-trust check, as a first session in a folder its account hasn't trusted shows it: no hook fires.
 		wd, _ := os.Getwd()

@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
@@ -33,7 +35,7 @@ func otherCodeFactory(t *testing.T, current, latest string, failing *bool, upgra
 		if *failing {
 			return []byte("gh: not signed in"), errors.New("exit status 4")
 		}
-		return []byte(`{"tagName":"` + latest + `","url":"https://example.test/` + latest + `"}`), nil
+		return []byte(`{"tagName":"` + latest + `","url":"https://github.com/acme/code-factory/releases/tag/` + latest + `"}`), nil
 	}}
 	h.Upgrader = &update.Updater{Brew: func(_ context.Context, _ string, args ...string) ([]byte, error) {
 		if args[0] == "update" {
@@ -58,7 +60,7 @@ func TestUpdatesThroughTheAPI(t *testing.T) {
 		t.Fatalf("before a check: %+v", got)
 	}
 	info, err := u.Check()
-	if err != nil || !info.Newer || info.Latest != "v0.2.0" || !info.Updatable || info.URL != "https://example.test/v0.2.0" {
+	if err != nil || !info.Newer || info.Latest != "v0.2.0" || !info.Updatable || info.URL != "https://github.com/acme/code-factory/releases/tag/v0.2.0" {
 		t.Fatalf("Check: %+v, %v", info, err)
 	}
 	if got := u.Last(); got != info {
@@ -119,7 +121,7 @@ func TestUpdatesThroughTheAPIWhenItHangs(t *testing.T) {
 
 // Last's background read lands: the next Last has it.
 func TestUpdatesThroughTheAPIReadsInTheBackground(t *testing.T) {
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewServer(proving("x", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"current":"v0.1.0","latest":"v0.2.0","newer":true}`))
 	}))
 	t.Cleanup(ts.Close)
@@ -131,5 +133,58 @@ func TestUpdatesThroughTheAPIReadsInTheBackground(t *testing.T) {
 			t.Fatal("Last never picked up the background read")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// proving is a code-factory with token, as far as the challenge goes, answering everything else with next.
+func proving(token string, next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != addrproof.Path {
+			next(w, r)
+			return
+		}
+		proof, _ := addrproof.Proof([]byte(token), r.Host, r.URL.Query().Get("challenge"))
+		_, _ = fmt.Fprintf(w, `{"proof":%q}`, proof)
+	})
+}
+
+// A program that took the address after the menu opened is sent no token, whatever the menu asks.
+func TestUpdatesThroughTheAPISendAnotherProgramNoToken(t *testing.T) {
+	var asked, withToken atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if r.Header.Get("Authorization") != "" {
+			withToken.Add(1)
+		}
+		_, _ = w.Write([]byte(`{"current":"v0.1.0","latest":"v0.2.0","newer":true}`))
+	}))
+	t.Cleanup(ts.Close)
+	u := UpdatesThrough(ts.URL+"/#token=x", "v0.1.0")
+	if _, err := u.Check(); err == nil {
+		t.Error("Check took another program's answer")
+	}
+	if err := u.Upgrade(); err == nil {
+		t.Error("Upgrade took another program's answer")
+	}
+	if u.Last().Newer || asked.Load() == 0 || withToken.Load() != 0 {
+		t.Errorf("%d requests, %d with the token", asked.Load(), withToken.Load())
+	}
+}
+
+// An answer longer than any code-factory's is refused, not read into memory whole.
+func TestUpdatesThroughTheAPIRefuseAnEndlessAnswer(t *testing.T) {
+	ts := httptest.NewServer(proving("x", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"current":"v0.1.0","latest":"v0.2.0","newer":true,"command":"`))
+		block := []byte(strings.Repeat("a", 64<<10))
+		for range 64 { // 4 MiB
+			if _, err := w.Write(block); err != nil {
+				return
+			}
+		}
+		_, _ = w.Write([]byte(`"}`))
+	}))
+	t.Cleanup(ts.Close)
+	if info, err := UpdatesThrough(ts.URL+"/#token=x", "v0.1.0").Check(); err == nil || info.Newer {
+		t.Errorf("Check: %+v, %v", info, err)
 	}
 }

@@ -65,8 +65,8 @@ type RemoteListener struct {
 	err     string        // why a level didn't start; "" when all did
 	// lanLeft and internetLeft are the addresses a level that started left out (::1 without IPv6), as Notice says them.
 	lanLeft, internetLeft []string
-	lan                   *http.Server
-	internet              *http.Server
+	lan                   *levelServer
+	internet              *levelServer
 	relay                 *relayUp // the Relay level (remoterelay.go)
 	// tunnel is the certificate the Internet level listening serves a tunnel, when code-factory makes it (tunnelcert.go);
 	// tunnelNotice says a new CA was made for it, "" when none was.
@@ -211,7 +211,7 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 	l.mu.Lock()
 	lanUp, internetUp, relayIsUp := l.lan != nil, l.internet != nil, l.relay != nil
 	l.mu.Unlock()
-	var lan, internet *http.Server
+	var lan, internet *levelServer
 	var tunnel *tunnelCert
 	var rel *relayUp
 	var lanErr, internetErr, relayErr error
@@ -282,7 +282,7 @@ func (l *RemoteListener) start(ctx context.Context, r config.Remote, quiet bool)
 // serveInternet starts the Internet level: TLS only, by r.Internet.Hostname only, with its cert files, else behind a
 // tunnel the certificate code-factory signs itself (tunnel, nil otherwise), else a Let's Encrypt one. left are the
 // addresses it left out (serve).
-func (l *RemoteListener) serveInternet(ctx context.Context, r config.Remote, quiet bool) (srv *http.Server, tunnel *tunnelCert, left []string, err error) {
+func (l *RemoteListener) serveInternet(ctx context.Context, r config.Remote, quiet bool) (srv *levelServer, tunnel *tunnelCert, left []string, err error) {
 	in := r.Internet
 	if madeByCodeFactory(in) {
 		tunnel = &tunnelCert{dir: l.Dir, hostname: in.Hostname, now: l.now, onNewCA: l.newTunnelCA}
@@ -334,7 +334,7 @@ func (l *RemoteListener) guard(r config.Remote, port int, hostname string) *Remo
 // tries again for BindRetry or until ctx ends, unless quiet: then it tries once and logs no failure (start). A host
 // after the first that can't be listened on for any other reason (::1 on a Mac without IPv6) is left out, and said in
 // left, which Notice shows.
-func (l *RemoteListener) serve(ctx context.Context, level string, hosts []string, port int, g *RemoteGuard, tc *tls.Config, quiet bool) (*http.Server, []string, error) {
+func (l *RemoteListener) serve(ctx context.Context, level string, hosts []string, port int, g *RemoteGuard, tc *tls.Config, quiet bool) (*levelServer, []string, error) {
 	wait := l.BindRetry
 	if wait <= 0 {
 		wait = DefaultBindRetry
@@ -372,21 +372,22 @@ func (l *RemoteListener) serve(ctx context.Context, level string, hosts []string
 // ServeLevel serves a level from ln, a listener handed in rather than a port the remote listener opens itself (a
 // relay tunnel's streams, say): each connection it accepts goes through g, over TLS with tc (nil: plain HTTP), to the
 // console, as the LAN and Internet levels' do. A connection that is a DeviceConn names its device's address itself.
-// Closing the server it returns closes ln.
-func (l *RemoteListener) ServeLevel(level string, ln net.Listener, g *RemoteGuard, tc *tls.Config) *http.Server {
+// Closing the server it returns closes ln and the level's live terminals.
+func (l *RemoteListener) ServeLevel(level string, ln net.Listener, g *RemoteGuard, tc *tls.Config) *levelServer {
 	return l.serveOn(level, []net.Listener{ln}, g, tc)
 }
 
 // serveOn serves a level from lns, whatever opened them, behind g, over TLS with tc (nil: plain HTTP).
-func (l *RemoteListener) serveOn(level string, lns []net.Listener, g *RemoteGuard, tc *tls.Config) *http.Server {
+func (l *RemoteListener) serveOn(level string, lns []net.Listener, g *RemoteGuard, tc *tls.Config) *levelServer {
 	idle := l.IdleTimeout
 	if idle <= 0 {
 		idle = DefaultIdleTimeout
 	}
 	// No ReadTimeout or WriteTimeout: they bound a whole request, and would cut off a live terminal's WebSocket and a
 	// slow page's requests. The idle time only runs between requests.
-	srv := &http.Server{Handler: l.Server.RemoteHandler(g), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idle,
-		MaxHeaderBytes: maxRemoteHeaderBytes, TLSConfig: tc, ConnContext: withDeviceAddr}
+	srv := &levelServer{guard: g, s: l.Server, Server: &http.Server{Handler: l.Server.RemoteHandler(g),
+		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idle, MaxHeaderBytes: maxRemoteHeaderBytes, TLSConfig: tc,
+		ConnContext: withDeviceAddr}}
 	for _, ln := range lns {
 		go func() {
 			var err error
@@ -428,7 +429,7 @@ func listenRetrying(ctx context.Context, addr string, wait time.Duration) (net.L
 	}
 }
 
-// Close stops the remote listener, if it runs; Retry then has nothing to start. An Apply still trying a port in use
+// Close stops the remote listener as code-factory quits, if it runs; Retry then has nothing to start. An Apply still trying a port in use
 // gives up at once, so Close doesn't wait out its retries, and a Relay level's start waiting on Code Factory Cloud
 // ends, even one whose turn came just before Close asked (cancellable).
 func (l *RemoteListener) Close() {
@@ -443,6 +444,8 @@ func (l *RemoteListener) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closing--
+	l.Server.quitting.Store(true)
+	defer l.Server.quitting.Store(false)
 	l.closeLocked()
 }
 
@@ -454,7 +457,7 @@ func (l *RemoteListener) closeLocked() {
 	if l.runningLocked() {
 		slog.Info("remote access is off")
 	}
-	for _, srv := range []*http.Server{l.lan, l.internet} {
+	for _, srv := range []*levelServer{l.lan, l.internet} {
 		if srv != nil {
 			_ = srv.Close()
 		}

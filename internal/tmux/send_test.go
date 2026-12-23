@@ -83,6 +83,7 @@ func TestCleanText(t *testing.T) {
 
 func TestScreenState(t *testing.T) {
 	filler := strings.Repeat("output\n", 25)
+	rule := strings.Repeat("─", 40)
 	for screen, want := range map[string]string{
 		"":                      StateIdle,
 		"some output\n\n❯ \n\n": StateIdle,
@@ -112,6 +113,15 @@ func TestScreenState(t *testing.T) {
 		"Enter to select\n":         StateInput,
 		"Type something.\n":         StateInput,
 		"done\n❯ \n":                StateIdle,
+		// What you typed isn't a menu while the input box is drawn, in it or sent above it; a prompt below the box, or
+		// one whose own rule stands above its last option, still is.
+		"⏺ ok\n" + rule + "\n❯ 1. rename the flag\n" + rule + "\n  ? for shortcuts\n":                               StateIdle,
+		rule + "\n❯ 1. rename the flag\n  2. and the test\n" + rule + "\n":                                          StateIdle,
+		"❯ 1. Yes, do you want to proceed?\n⏺ ok\n── a name " + rule + "\n❯ \n" + rule + "\n":                       StateIdle,
+		"❯ 1. rename it\n── a name " + rule + "\n❯ \n" + rule + "\n":                                                StateIdle,
+		"❯ 1. rename it\n✶ Beaming… (6s)\n" + rule + "\n❯ \n" + rule + "\n":                                         StateBusy,
+		rule + "\n❯ /model\n" + rule + "\nSelect model\n❯ 1. Opus\n":                                                StateInput,
+		"❯ 1. rename it\n" + rule + "\nWhich one?\n  1. Red\n" + rule + "\n❯ 2. Chat about this\n\nEsc to cancel\n": StateInput,
 		// Working.
 		"⏺ Reading\n\n✶ Flibbertigibbeting… (1m 59s · ↓ 9.3k tokens)\n\n❯ \n": StateBusy,
 		"* Beaming… (6s · ↓ 366 tokens)\n":                                    StateBusy,

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
@@ -27,6 +28,20 @@ const (
 type cloudWorkerState struct {
 	State string
 	Error string
+	// Hold keeps the worker unconnected to: its host, or the host keys it must have, aren't known or saved yet.
+	Hold bool
+}
+
+// HoldsCloudWorker is whether alias is a cloud worker not to be connected to yet, as saved (config.CloudWorker.Creating)
+// or as its card's state has it (cloudWorkerState.Hold): a connection made before its host keys are known would take any
+// host's key, and stay open for later commands to share.
+func (s *Server) HoldsCloudWorker(alias string) bool {
+	wk, ok := s.cfg.Worker(alias)
+	if !ok || wk.Cloud == nil {
+		return false
+	}
+	st, _ := s.cloudWorkerState(alias)
+	return wk.Cloud.Creating || st.Hold
 }
 
 func (s *Server) cloudWorkerState(alias string) (cloudWorkerState, bool) {
@@ -139,7 +154,9 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 	}
 	sessions := max(req.SessionsAtOnce, 1)
 	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions,
-		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port}}
+		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: cw.HostKeys,
+			Creating:        cw.State != cloud.WorkerReady,
+			SuggestSessions: cw.State != cloud.WorkerReady && req.SessionsAtOnce == 0}}
 	if err := s.cfg.AddWorker(wk); err != nil {
 		// Not kept here, so not kept there either: the operator would pay for a worker the Mac doesn't know.
 		if derr := c.DeleteWorker(context.WithoutCancel(ctx), cw.ID); derr != nil {
@@ -150,11 +167,12 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 	}
 	st := cloudWorkerState{State: "checking"}
 	if cw.State != cloud.WorkerReady {
-		st.State = "creating"
+		st.State, st.Hold = "creating", true
 	}
 	s.setCloudWorker(req.Name, st)
 	if err := s.writeSSHConfig(); err != nil {
-		s.setCloudWorker(req.Name, cloudWorkerState{State: "failed", Error: "writing its alias in Code Factory's ssh config: " + err.Error()})
+		// Held: without its entry, the alias is whatever the operator's own ssh config makes of it.
+		s.setCloudWorker(req.Name, cloudWorkerState{State: "failed", Error: "writing its alias in Code Factory's ssh config: " + err.Error(), Hold: true})
 	} else {
 		go s.finishCloudWorker(c, req.Name, cw, req.SessionsAtOnce == 0)
 	}
@@ -167,6 +185,23 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 func (s *Server) cloudState(alias string) (string, string) {
 	st, _ := s.cloudWorkerState(alias)
 	return st.State, st.Error
+}
+
+// ResumeCloudWorkers takes up, at the start, the wait for each cloud worker still being made when Code Factory last
+// quit, and holds it until then. Call it before anything connects to workers.
+func (s *Server) ResumeCloudWorkers() {
+	c := s.cloudClient()
+	for _, wk := range s.cfg.WorkerList() {
+		if wk.Cloud == nil || !wk.Cloud.Creating {
+			continue
+		}
+		if c == nil {
+			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "no Code Factory Cloud here to finish making it at.", Hold: true})
+			continue
+		}
+		s.setCloudWorker(wk.Alias, cloudWorkerState{State: "creating", Hold: true})
+		go s.finishCloudWorker(c, wk.Alias, cloud.Worker{ID: wk.Cloud.ID, State: cloud.WorkerCreating}, wk.Cloud.SuggestSessions)
+	}
 }
 
 // finishCloudWorker waits for Code Factory Cloud to have the worker ready, then runs its readiness check: with
@@ -187,12 +222,12 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 	}
 	for cw.State != cloud.WorkerReady {
 		if cw.State == cloud.WorkerFailed {
-			set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't make it: remove it and add it again."})
+			set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't make it: remove it and add it again.", Hold: true})
 			return
 		}
 		select {
 		case <-ctx.Done():
-			set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud didn't have it ready in time: remove it and add it again."})
+			set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud didn't have it ready in time: remove it and add it again.", Hold: true})
 			return
 		case <-time.After(cloudWorkerPoll):
 		}
@@ -202,7 +237,11 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 		next, err := c.Worker(ctx, cw.ID)
 		if err != nil {
 			if cloud.Is(err, cloud.CodeNotFound) {
-				set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud no longer has it: remove it."})
+				set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud no longer has it: remove it.", Hold: true})
+				return
+			}
+			if errors.Is(err, cloud.ErrHostKey) {
+				set(cloudWorkerState{State: "failed", Error: err.Error() + ": remove it and add it again.", Hold: true})
 				return
 			}
 			continue // a blip: ask again
@@ -213,10 +252,24 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 		return
 	}
 	if wk, ok := s.cfg.Worker(alias); ok && wk.Cloud != nil &&
-		(wk.Cloud.Host != cw.Host || wk.Cloud.User != cw.User || wk.Cloud.Port != cw.Port) {
-		wk.Cloud = &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port}
-		if err := s.cfg.SetWorker(wk); err == nil {
-			_ = s.writeSSHConfig()
+		(wk.Cloud.Creating || wk.Cloud.Host != cw.Host || wk.Cloud.User != cw.User || wk.Cloud.Port != cw.Port ||
+			(len(cw.HostKeys) > 0 && !slices.Equal(wk.Cloud.HostKeys, cw.HostKeys))) {
+		keys := cw.HostKeys
+		if len(keys) == 0 {
+			keys = wk.Cloud.HostKeys // named before: its host stays checked
+		}
+		err := s.cfg.SetCloudWorker(alias, config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: keys})
+		if err == nil {
+			err = s.writeSSHConfig()
+		}
+		if err != nil {
+			// Not connected to as it was first answered: that may be another host, or this one with its key unchecked.
+			set(cloudWorkerState{State: "failed", Error: "saving how it is reached: " + err.Error(), Hold: true})
+			return
+		}
+		// A connection opened meanwhile was made without these keys, and ssh would share it with what follows.
+		if s.CloseWorker != nil {
+			s.CloseWorker(ctx, alias)
 		}
 	}
 	set(cloudWorkerState{State: "checking"})
@@ -240,6 +293,10 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 	if c == nil {
 		return errors.New("no Code Factory Cloud here to delete it at")
 	}
+	// Read again: its wait may have saved its host keys since, and a failed delete puts back what is read here.
+	if now, ok := s.cfg.Worker(wk.Alias); ok && now.Cloud != nil && now.Cloud.ID == wk.Cloud.ID {
+		wk = now
+	}
 	if err := s.cfg.RemoveWorker(wk.Alias, s.inUse); err != nil {
 		return err
 	}
@@ -251,7 +308,7 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 		} else if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "failed" {
 			// Its wait (finishCloudWorker) may have found it gone meanwhile and ended: its card says so rather than
 			// staying Creating or Checking. A wait still going sets it again.
-			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't delete it: remove it again."})
+			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't delete it: remove it again.", Hold: st.Hold})
 		}
 		return err
 	}
