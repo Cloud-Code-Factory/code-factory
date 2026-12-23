@@ -21,10 +21,11 @@ this repo is not it: a version can be tagged and never published, as 0.5.0 was.
 ```sh
 git fetch origin --tags
 { gh release list --repo Cloud-Code-Factory/homebrew-tap --exclude-drafts --exclude-pre-releases \
-    --limit 200 --json tagName --jq '.[].tagName'; echo <tag>; } | sort -Vu | grep -Fx -B1 <tag>
+    --limit 200 --json tagName --jq '.[].tagName'; echo <tag>; } |
+  grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu | grep -Fx -B1 <tag>
 ```
 
-The line above `<tag>` is `<base>`. For `v0.6.0` it is `v0.4.0`. No line above it: stop and say so.
+The first `grep` leaves out pre-releases: the workflow doesn't mark them as such on the tap. The line above `<tag>` is `<base>`. For `v0.6.0` it is `v0.4.0`. No line above it: stop and say so.
 
 `gh release view <tag> --repo Cloud-Code-Factory/homebrew-tap` finding a release means the version is out
 already: stop and say so. Published notes aren't rewritten here.
