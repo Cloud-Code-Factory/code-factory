@@ -495,8 +495,8 @@ export interface RemoteStatus {
    */
   cloudAvailable: boolean;
   /**
-   * CloudAccountPage is, on a remote device while the Mac is signed in to Code Factory Cloud, the account's page there:
-   * all its Cloud tab has. The Mac's console reads GET /api/cloud instead, which a remote device can't.
+   * CloudAccountPage is, on a remote device while the Mac holds a Code Factory Cloud token, the account's page there:
+   * all its Cloud tab has. The token isn't checked, so one revoked there still counts until its next use. The Mac's console reads GET /api/cloud instead, which a remote device can't.
    */
   cloudAccountPage?: string;
 }

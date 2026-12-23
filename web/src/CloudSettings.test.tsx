@@ -125,6 +125,7 @@ describe("Code Factory Cloud settings", () => {
     const section = await openCloudSettings();
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", accountPage);
     expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/signed in/i); // the token may have been revoked since
     expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
   });
 

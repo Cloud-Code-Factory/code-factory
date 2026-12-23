@@ -385,8 +385,8 @@ type RemoteStatus struct {
 	// CloudAvailable is whether Code Factory Cloud has an address (config.Relay.CloudAvailable): without one the page
 	// doesn't mention it, or the Relay level.
 	CloudAvailable bool `json:"cloudAvailable"`
-	// CloudAccountPage is, on a remote device while the Mac is signed in to Code Factory Cloud, the account's page there:
-	// all its Cloud tab has. The Mac's console reads GET /api/cloud instead, which a remote device can't.
+	// CloudAccountPage is, on a remote device while the Mac holds a Code Factory Cloud token, the account's page there:
+	// all its Cloud tab has. The token isn't checked, so one revoked there still counts until its next use. The Mac's console reads GET /api/cloud instead, which a remote device can't.
 	CloudAccountPage string `json:"cloudAccountPage,omitempty"`
 }
 

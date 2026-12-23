@@ -157,13 +157,13 @@ export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus
   );
 }
 
-// RemoteCloudSettings is the Cloud tab on a remote device, there while the Mac is signed in: a link to the account page,
-// and where the rest is done. The server tells a remote device nothing else of the account.
+// RemoteCloudSettings is the Cloud tab on a remote device, there while the Mac holds a token: a link to the account page,
+// and where the rest is done. The server tells a remote device nothing else of the account. It doesn't say that the Mac
+// is signed in: a token revoked on the account page stays until Code Factory Cloud next refuses it.
 export function RemoteCloudSettings({ accountPage }: { accountPage: string }) {
   return (
     <section aria-labelledby="settings-cloud" className="cloud-settings">
       <h3 id="settings-cloud">Code Factory Cloud</h3>
-      <p>Your Mac is signed in to Code Factory Cloud.</p>
       <p>
         <a href={accountPage} target="_blank" rel="noopener noreferrer">
           Your account
