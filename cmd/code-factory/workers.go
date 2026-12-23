@@ -82,7 +82,8 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		return 1
 	}
 	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
-		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok }},
+		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
+		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }},
 		Accounts: func() []workers.Account { return workerAccounts(cfg, local()) },
 		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
 	fail := func(err error) int {

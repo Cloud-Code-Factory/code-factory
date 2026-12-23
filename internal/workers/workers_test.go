@@ -1002,3 +1002,25 @@ func TestCloudWorkerCommandsNameTheSSHConfig(t *testing.T) {
 		t.Errorf("self-run worker accounts %+v, want sign-in %s", r.Accounts, want)
 	}
 }
+
+// Nothing connects to a held worker: every command fails as unreachable, without running ssh.
+func TestAHeldWorkerIsNotConnectedTo(t *testing.T) {
+	ran := filepath.Join(t.TempDir(), "ran")
+	bin := filepath.Join(t.TempDir(), "ssh")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := workers.SSH{Bin: bin, ControlDir: t.TempDir(), Held: func(alias string) bool { return alias == "forge" }}
+	if _, err := s.Run(context.Background(), "forge", "true"); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "still being made") {
+		t.Errorf("run on a held worker: %v", err)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("ssh ran for a held worker")
+	}
+	if _, err := s.Run(context.Background(), "mini", "true"); err != nil {
+		t.Errorf("run on another: %v", err)
+	}
+	if _, err := os.Stat(ran); err != nil {
+		t.Error("ssh didn't run for another")
+	}
+}

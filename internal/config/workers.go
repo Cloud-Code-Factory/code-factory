@@ -225,15 +225,32 @@ func (c *Config) AddWorker(w Worker) error {
 	})
 }
 
-// SetWorker changes the worker with w's alias to w, keeping when it was added; an alias the config doesn't have is NotFound.
+// SetWorker changes the worker with w's alias to w, keeping when it was added and how a cloud worker is reached
+// (SetCloudWorker changes that), so a change made from an older read never undoes its host keys; an alias the config
+// doesn't have is NotFound.
 func (c *Config) SetWorker(w Worker) error {
 	return c.editWorkers(func(next *Config) error {
 		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == w.Alias })
 		if i < 0 {
 			return NotFound{"no worker " + w.Alias + " in the config"}
 		}
-		w.Added = next.Workers[i].Added
+		w.Added, w.Cloud = next.Workers[i].Added, next.Workers[i].Cloud
 		next.Workers[i] = w
+		return nil
+	})
+}
+
+// SetCloudWorker changes how the cloud worker alias, the one with cw's ID, is reached, and nothing else of it; NotFound
+// when the config has no such worker.
+func (c *Config) SetCloudWorker(alias string, cw CloudWorker) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool {
+			return o.Alias == alias && o.Cloud != nil && o.Cloud.ID == cw.ID
+		})
+		if i < 0 {
+			return NotFound{"no cloud worker " + alias + " in the config"}
+		}
+		next.Workers[i].Cloud = &cw
 		return nil
 	})
 }

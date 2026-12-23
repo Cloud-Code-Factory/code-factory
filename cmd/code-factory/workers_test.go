@@ -169,6 +169,16 @@ func TestWatchWorkersLeavesAHeldWorkerAlone(t *testing.T) {
 	waitFor("its check once free", func() bool { _, ok := m.Last("mini"); return ok })
 }
 
+// The CLI doesn't connect to a cloud worker still being made.
+func TestWorkersCommandLeavesACloudWorkerBeingMadeAlone(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1,
+		"cloud": {"id": "w1", "host": "sprites.dev", "user": "mini", "creating": true}}]}`)
+	if code, out, _ := runWorkers(t, dir, "test", "mini"); code == 0 || !strings.Contains(out, "still being made") {
+		t.Errorf("test: %d %q", code, out)
+	}
+}
+
 // A worker removed and added again between two reloads is another one: nothing of the old one's stays.
 func TestWatchWorkersForgetsAReplacedWorker(t *testing.T) {
 	dir := t.TempDir()

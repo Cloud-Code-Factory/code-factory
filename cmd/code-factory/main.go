@@ -508,7 +508,8 @@ func start(o options) (*started, error) {
 	}
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.
 	ssh := &workers.SSH{Bin: o.ssh, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
-		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok }}
+		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
+		Held: h.HoldsCloudWorker}
 	h.CloseWorker = ssh.Close
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,

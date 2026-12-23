@@ -293,7 +293,8 @@ Then, in **Settings › Workers** on this Mac:
 1. Under **Add cloud worker**, type a **Name**: lowercase letters, digits and hyphens, such as `forge`. The name is
    its alias in the console, the taskbar and job titles.
 2. Click **Add cloud worker**. Its card shows **Creating** while Code Factory Cloud makes it, then **Checking** while
-   the usual [readiness check](#readiness) runs, then its readiness.
+   the usual [readiness check](#readiness) runs, then its readiness. Until it is made, nothing connects to it: **Test**
+   and a terminal there are refused. If Code Factory restarts meanwhile, it carries on waiting for it.
 3. Sign each account the repos use in on it, with the **Sign in** button below its card, as on any worker (see
    [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
    each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check

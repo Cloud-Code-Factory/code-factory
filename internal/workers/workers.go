@@ -44,7 +44,15 @@ type SSH struct {
 	// Cloud says whether alias is a cloud worker (ADR 0013), whose jobs reach GitHub through a grant, never a
 	// gh sign-in there: its readiness doesn't ask for one. nil: none is.
 	Cloud func(alias string) bool
+	// Held says whether alias is a worker not to be connected to yet: a cloud worker still being made, whose host keys
+	// aren't known. Every command to it fails as unreachable, with no connection made. nil: none is.
+	Held func(alias string) bool
 }
+
+// heldMsg is why a command to a held worker fails.
+const heldMsg = "it is still being made, or how it is reached couldn't be saved: not connected to"
+
+func (s SSH) held(alias string) bool { return s.Held != nil && s.Held(alias) }
 
 // cloud says whether alias is a cloud worker.
 func (s SSH) cloud(alias string) bool { return s.Cloud != nil && s.Cloud(alias) }
@@ -141,8 +149,12 @@ func (s SSH) SearchPath() string {
 
 // Cmd is the command that runs script with /bin/sh on the worker, with s.Path in front of its PATH, over the shared
 // connection; the caller sets its input and output and runs it. With tty, ssh gives the script a terminal (ssh -t),
-// as tmux attach needs. ssh exits 255 when it didn't get through (IsUnreachable tells).
+// as tmux attach needs. ssh exits 255 when it didn't get through (IsUnreachable tells), as the command for a held
+// worker (Held) does.
 func (s SSH) Cmd(ctx context.Context, alias, script string, tty bool) *exec.Cmd {
+	if s.held(alias) {
+		return exec.CommandContext(ctx, "/bin/sh", "-c", `echo "$1" >&2; exit 255`, "sh", heldMsg)
+	}
 	script = "PATH=\"" + s.SearchPath() + ":$PATH\"; export PATH\n" + script
 	args := s.args(alias, s.readyControlDir())
 	if tty {

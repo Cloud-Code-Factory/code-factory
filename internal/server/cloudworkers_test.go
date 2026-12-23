@@ -651,6 +651,19 @@ func TestACloudWorkerStillBeingMadeIsTakenUpAfterARestart(t *testing.T) {
 	}
 }
 
+// A cloud worker whose ssh config entry couldn't be written is held: its alias would be another host's, or none.
+func TestACloudWorkerWithNoSSHEntryIsHeld(t *testing.T) {
+	rig := startCloudWorkers(t, cloudWithWorkers)
+	rig.signIn(t)
+	rig.h.WriteSSHConfig = func() error { return errors.New("disk full") }
+	if code, body := rig.addCloud("forge"); code != http.StatusOK || !strings.Contains(body, "disk full") {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	if !rig.h.HoldsCloudWorker("forge") {
+		t.Error("not held")
+	}
+}
+
 // A named host key that isn't one is refused with the worker, rather than left out, which would connect unchecked.
 func TestACloudWorkerWithABrokenHostKeyIsRefused(t *testing.T) {
 	_, key := sshHost(t)
