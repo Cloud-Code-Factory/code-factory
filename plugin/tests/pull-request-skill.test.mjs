@@ -42,3 +42,9 @@ test("pull-request: every script it runs ships in the plugin", () => {
   );
   for (const script of scripts) assert.ok(existsSync(join(pluginDir, "scripts", script)), script);
 });
+
+test("pull-request: the title is the session's own words, never an issue's title", () => {
+  const text = skill.replace(/\s+/g, " ");
+  assert.match(text, /--title "<your own short summary> \(#<issue>\)"/);
+  assert.match(text, /never an issue's title/);
+});
