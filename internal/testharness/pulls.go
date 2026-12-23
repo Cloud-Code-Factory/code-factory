@@ -12,6 +12,8 @@ type PR struct {
 	Head   string `json:"headRefName"` // its branch
 	State  string `json:"state"`       // OPEN (the default), MERGED or CLOSED
 	URL    string `json:"url,omitempty"`
+	// CrossRepository: its head is in another repository (a fork), not in the repo itself.
+	CrossRepository bool `json:"isCrossRepository,omitempty"`
 }
 
 // FailPRs makes every gh pr call about repo fail from now on, with msg ("" lets them work again).

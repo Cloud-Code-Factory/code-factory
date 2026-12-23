@@ -94,6 +94,66 @@ it("says so when there is no brief from a trusted author", () => {
   expect(out).toContain("No trusted author has written on this issue: there is no brief to build from.");
 });
 
+const NO_BRIEF = "No trusted author has written on this issue: there is no brief to build from.";
+const JOB = "code-factory-spec-3";
+// What internal/claims posts, and every wording it posted before the marker.
+const claimComments = [
+  `<!-- code-factory:claim -->\nCode Factory claimed this for job \`${JOB}\`.`,
+  `<!-- code-factory:claim -->\r\nCode Factory released this: job \`${JOB}\` was stopped.`,
+  ...["Code Factory", "code-factory"].flatMap((app) => [
+    `${app} claimed this for job \`${JOB}\`, in the worktree \`/work/my repos/widgets/.claude/worktrees/${JOB}\`.`,
+    ...[
+      "was stopped",
+      "was merged: https://github.com/acme/widgets/pull/12",
+      "failed to start its session",
+      "failed: its session ended",
+      `failed: its turn ended with no pull request from code-factory/${JOB} or feature/x`,
+      "failed: its pull request #12 was closed",
+      `failed: its session had ended when ${app} restarted`,
+      `failed: its tmux server or session was gone when ${app} restarted`,
+      `failed: its tmux window on mini was gone when ${app} restarted`,
+      "failed: the tmux server on mini stopped (pid 41), ending its session",
+    ].map((why) => `${app} released this: job \`${JOB}\` ${why}.`),
+  ]),
+];
+
+it.each(claimComments)("leaves out the dispatcher's claim or release comment, which is no brief: %s", (body) => {
+  const claim = comment("maintainer", "OWNER", body);
+  const out = render(issue({ author: "reporter", association: "NONE" }), [claim]);
+  expect(out).toContain(NO_BRIEF);
+  expect(out).toContain("## Comments from trusted authors\n\n(none)");
+  expect(out).not.toContain(JOB);
+
+  const briefed = render(issue({ author: "reporter", association: "NONE" }), [claim, comment("member", "MEMBER", "Brief.")]);
+  expect(briefed).not.toContain(NO_BRIEF);
+  expect(briefed).not.toContain(JOB);
+  expect(briefed).toContain("Brief.");
+});
+
+it.each([
+  "Code Factory claimed this for job `x` but it stalled. Build it with a queue instead.",
+  "Code Factory claimed this for job `x`, in the worktree `/w/x`.\n\nBuild it with a queue instead.",
+  "Code Factory released this: job `x` was stopped. Build it with a queue instead.",
+  "Code Factory released this: job `x` was stopped.\n\nBuild it with a queue instead.",
+  "Code Factory released this: job `x` failed: its session ended.\nBuild it with a queue instead.",
+  "Code Factory released this: job `x` failed: its session ended. Build it with a queue instead.",
+  "Code Factory released this: job `x` failed: its turn ended with no pull request from a or b. Use a queue.",
+  "Code Factory claimed this for job `x`, in the worktree `/w/x`. Build it with `queue`.",
+  "> Code Factory released this: job `x` was stopped.\n\nStart it again, with a queue.",
+  "Start the comment with `<!-- code-factory:claim -->`.",
+])("counts a trusted author's comment that only mentions a claim as a brief: %s", (body) => {
+  const out = render(issue({ author: "reporter", association: "NONE" }), [comment("member", "MEMBER", body)]);
+  expect(out).toContain(`### @member (MEMBER) 2026-12-01T10:00:00Z\n\n${body}\n`);
+  expect(out).not.toContain(NO_BRIEF);
+});
+
+it("treats an untrusted author's comment with the claim marker as any other of theirs", () => {
+  const out = render(issue({ author: "reporter", association: "NONE" }), [comment("stranger", "NONE", claimComments[0])]);
+  expect(out).toContain("1 comment from untrusted authors left out (@stranger NONE)");
+  expect(out).toContain(NO_BRIEF);
+  expect(out).not.toContain(JOB);
+});
+
 it("reads the issue and its comments from GitHub and prints them", () => {
   const r = runWithFakeGh(
     script,

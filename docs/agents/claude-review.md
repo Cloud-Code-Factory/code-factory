@@ -47,8 +47,10 @@ so the skill comes from `main`: a pull request that edits `pr-review-ci` is revi
 ## How code-factory treats it
 
 The plugin's `pull-request` skill requests the review once per pull request after marking it ready
-(`plugin/scripts/request-claude-review.ts`), and its merge gate waits for the summary
-(`plugin/scripts/claude-review.ts`): a `⚠️` is handled before merging, and a stale one (commits after
+(`plugin/scripts/request-claude-review.ts`; only a trusted author's earlier `@claude review` counts as
+the request), and its merge gate waits for the summary
+(`plugin/scripts/claude-review.ts`): a `⚠️` is fixed, or answered in a trusted author's
+later comment, before merging, and a stale one (commits after
 the head it names) is reported but doesn't block. A review still on its way (just requested, its run
 queued or running) is waited for; one that can't come (its run finished with no summary, or the
 request started no run) doesn't block either: the gate prints a `missing: claude-review` line and the

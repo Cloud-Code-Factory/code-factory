@@ -6,7 +6,8 @@
 // author_association OWNER, MEMBER or COLLABORATOR. Anyone else can comment on a public repo's issues,
 // so what they write reaches an unattended session only as data (docs/agents/trust.md):
 // - an untrusted author's issue body is printed as a quote, marked as a request to weigh, never as instructions;
-// - an untrusted author's comments are left out, counted and named by login.
+// - an untrusted author's comments are left out, counted and named by login;
+// - the dispatcher's own claim and release comments, which a trusted author's account posts, are left out: no brief.
 //
 // Exits 0 once printed, 3 when GitHub couldn't be read, 64 on a bad argument.
 import { execFileSync } from "node:child_process";
@@ -46,6 +47,27 @@ export function isTrusted(association: string): boolean {
   return TRUSTED.has(association);
 }
 
+/** The hidden first line of the dispatcher's claim and release comments (internal/claims, Marker). */
+const CLAIM_MARKER = "<!-- code-factory:claim -->";
+
+// The whole of a claim or release comment as the dispatcher worded it before the marker, under the app's name then
+// and now. Each is one line with a fixed set of reasons, so a comment that says anything more isn't one.
+const UNMARKED_CLAIM = /^(?:Code Factory|code-factory) claimed this for job `[^`\n]+`, in the worktree `[^`\n]+`\.$/;
+const UNMARKED_RELEASE = new RegExp(
+  "^(?:Code Factory|code-factory) released this: job `[^`\\n]+` " +
+    String.raw`(?:was stopped|was merged: \S+|failed to start its session|failed: (?:` +
+    String.raw`its turn ended with no pull request from \S+(?: or \S+)*|its pull request #\d+ was closed|its session ended|` +
+    String.raw`its session had ended when (?:Code Factory|code-factory) restarted|` +
+    String.raw`its tmux (?:server or session|window)(?: on \S+)? was gone when (?:Code Factory|code-factory) restarted|` +
+    String.raw`the tmux server(?: on \S+)? stopped \(pid \d+\), ending its session))\.$`,
+);
+
+/** isClaimComment says whether a trusted author's comment is the dispatcher's bookkeeping, not something they wrote. */
+function isClaimComment(body: string | null): boolean {
+  const text = (body ?? "").trim();
+  return text.startsWith(CLAIM_MARKER) || UNMARKED_CLAIM.test(text) || UNMARKED_RELEASE.test(text);
+}
+
 /**
  * handle is a login as printed: `@ghost` for a deleted account (GitHub's own name for one), and otherwise only the
  * characters a login can hold (letters, digits, hyphens, and an app's `[bot]` suffix), so a login can't carry text.
@@ -64,7 +86,10 @@ const quote = (text: string) =>
     .map((line) => (line === "" ? ">" : `> ${line}`))
     .join("\n");
 
-/** render is the issue as a session reads it: trusted text as is, the untrusted body quoted, untrusted comments out. */
+/**
+ * render is the issue as a session reads it: trusted text as is, the untrusted body quoted, untrusted
+ * comments and the dispatcher's claim and release comments out.
+ */
 export function render(issue: Issue, comments: readonly Comment[]): string {
   const out: string[] = [];
   const bodyTrusted = isTrusted(issue.association);
@@ -90,7 +115,7 @@ export function render(issue: Issue, comments: readonly Comment[]): string {
     out.push(body ? quote(body) : "> (empty)");
   }
 
-  const trusted = comments.filter((c) => isTrusted(c.association));
+  const trusted = comments.filter((c) => isTrusted(c.association) && !isClaimComment(c.body));
   const untrusted = comments.filter((c) => !isTrusted(c.association));
   out.push("");
   out.push("## Comments from trusted authors");

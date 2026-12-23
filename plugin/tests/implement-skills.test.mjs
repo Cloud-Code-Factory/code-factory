@@ -90,6 +90,28 @@ for (const name of skills) {
     assert.ok(existsSync(join(pluginDir, "scripts", "issue-context.ts")), "the script is in the plugin");
   });
 
+  test(`${name}: reads blockers as repos, numbers and states only`, () => {
+    const calls = skillText(name).match(/gh api [^`]*dependencies\/blocked_by[^`]*/g) ?? [];
+    assert.ok(calls.length > 0, "reads GitHub's native dependencies");
+    // Unfiltered, the call prints each blocker's title and body, whoever wrote them.
+    for (const call of calls) {
+      assert.match(call.replace(/\s+/g, " "), /blocked_by --jq '\.\[\] \| \[\.repository_url, \.number, \.state\]'$/);
+    }
+  });
+
+  test(`${name}: merges name the issue by number, never by its title`, () => {
+    const merges = skillText(name).match(/git merge --no-ff [^`]*/g) ?? [];
+    assert.ok(merges.length > 0, "gives the merge command");
+    for (const merge of merges) assert.match(merge, /^git merge --no-ff (issue|ticket)\/<n> -m "Merge #<n>"$/);
+  });
+
+  test(`${name}: the pull request title is numbers and the session's own summary`, () => {
+    const text = skillText(name).replace(/\s+/g, " ");
+    assert.doesNotMatch(text, /<[^<>]*\btitle>/, "no issue title to fill in");
+    assert.match(text, /title `(Implement|Spec) #<[^`]*: <your own short summary>`/);
+    assert.match(text, /never (an|the) (issue|spec)'s title/);
+  });
+
   test(`${name}: opens the pull request with code-factory's own skill`, () => {
     const text = skillText(name);
     assert.match(text, /\/code-factory:pull-request/);

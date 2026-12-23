@@ -14,6 +14,10 @@ When a job's session finishes its work, Code Factory has the same session open t
 then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Where the repo has a Claude review, the
 session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/docs/concepts/jobs/)).
 
+A job's pull request is always one from its own branch in the repo itself. One opened from a fork is never taken for
+it, even when the fork's branch has the same name. The merge step holds to that too: it checks, merges and deletes the
+branch of that pull request only, and refuses any other.
+
 ## Ask or Auto
 
 Each repo has a **Merge** setting, in its settings (the gear beside its name). The repo's card shows which one is on.
@@ -35,9 +39,10 @@ The merge gate is what a pull request must pass before Code Factory merges it, u
 
 - **Every check that ran is green.** A repo with no checks on pull requests passes this.
 - **Every review finding is fixed or answered.** Each review comment is fixed, or answered with why not, and
-  resolved. A reviewer who requested changes must have their points handled.
+  resolved. A reviewer who requested changes must have their points handled. Only comments by a trusted author or the Claude review count
+  (see [Comments from people outside the repo](#comments-from-people-outside-the-repo)).
 - **The Claude review, where the repo has one, has posted or can't come.** A review that asks for changes has them
-  fixed, or answered in a comment on the pull request. A review that can't come doesn't hold the merge up (see below).
+  fixed, or answered in a comment on the pull request by a trusted author. A review that can't come doesn't hold the merge up (see below).
 - **The repo's own check, where it has one, has nothing left to fix or wait for** (see
   [Add your own check](#add-your-own-check)).
 
@@ -48,6 +53,16 @@ It gets **three rounds**. Then it squash-merges exactly the commit that passed t
 Code Factory never takes the session's word that it merged: only GitHub's. Once GitHub says the pull request is
 merged, the job shows as **merged**, its claim comes off, its terminal closes, and its worktree is removed when
 nothing in it is unsaved (otherwise it's kept, and the job says so).
+
+## Comments from people outside the repo
+
+On a public repo, anyone can comment on a pull request. The merge step takes a review thread as something to fix only
+when the repo's owner, a member of its organization, a collaborator or the Claude review opened it. Unresolved threads
+that anyone else opened never block the merge and never use up a round. The merge step doesn't answer them: its report
+says how many were left, with none of their text, so you can read them on GitHub and decide.
+
+The same people are the only ones who can answer a Claude review that asks for changes, or whose `@claude review`
+counts as the request for one (see [The Claude review](#the-claude-review)).
 
 ## Add your own check
 
@@ -98,9 +113,15 @@ expired token, plan limits), or the `@claude review` comment started no run at a
 without the review and says so plainly in its report, with a link to the run or the comment. Code Factory still never
 asks for the review a second time.
 
+When the review asks for changes, only a later comment by the repo's owner, a member of its organization or a
+collaborator counts as the answer. Code Factory's own answer is posted from your GitHub account, so it counts. Anyone
+else's comment leaves the review to be fixed or answered.
+
 Only the repo's owner, the members of its organization and its collaborators can start one: the review workflow
 checks who wrote the comment (GitHub's `author_association`), and anyone else's `@claude review` starts nothing and
-spends nothing. Code Factory's request comes from your own GitHub account, so it counts. That's how Code Factory's own
+spends nothing. Code Factory's request comes from your own GitHub account, so it counts. When
+someone else has already written `@claude review`, Code Factory still posts its own request, and the merge step never
+waits because of theirs. That's how Code Factory's own
 review workflow (`.github/workflows/claude-review.yml`) works, and a repo that copies it gets the same check.
 
 ## Stuck merges
@@ -113,6 +134,7 @@ A merge is stuck when the merge step can't get the pull request through the gate
   changes, or a finding of the repo gate check that a person must sign off);
 - the repo gate check failed twice in a row;
 - the pull request was closed, or GitHub refused the merge twice;
+- the pull request isn't the one from the branch checked out in the job's worktree (the session switched branches, say);
 - the merge step stopped without saying it merged or got stuck, its pull request still open. **Needs you** then says
   so; the job's window shows where it stopped. A merge step that is waiting on the checks or the Claude review in the
   background hasn't stopped: its window says "· 2 shells still running" (or agents), and the job stays **merging**
