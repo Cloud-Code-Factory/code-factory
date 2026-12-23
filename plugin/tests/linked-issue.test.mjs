@@ -181,6 +181,8 @@ test("the default branch's copies run before any file of the pull request is on 
   assert.equal(pull.with["fetch-depth"], 0);
   assert.ok(!("path" in pull.with) && !("clean" in pull.with));
   assert.ok(uses("anthropics/claude-code-action")(review));
+  // The action's default skips a fork's pull request without failing, though a trusted author named its commit.
+  assert.equal(review.with.allow_fork_prs, "true");
   assert.match(review.with.prompt, /\$\{\{ runner\.temp \}\}\/linked-issue\.md/);
   assert.match(review.with.prompt, /^COMMIT: \$\{\{ steps\.requested\.outputs\.commit \}\}$/m);
   assert.match(review.with.prompt, /^MERGE BASE: \$\{\{ steps\.requested\.outputs\.merge_base \}\}$/m);

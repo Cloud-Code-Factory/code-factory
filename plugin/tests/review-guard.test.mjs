@@ -293,6 +293,10 @@ test("a shell trick the guard can't read as plain commands is refused", () => {
     "git diff {--output=x,HEAD}",
     "cat {/etc/passwd,src/a.ts}",
     "cat src/{a,b}.ts",
+    // Bash expands a list with more braces in or beside its items too.
+    "cat {x{a},/etc/passwd}",
+    "cat {/etc/passwd,{a}}",
+    "git diff {{x},--output=x}",
     "git log 'unclosed",
     'git log "unclosed',
     "git log \\",
@@ -314,6 +318,7 @@ test("a shell read inside the checkout works, and one outside or of git's own fi
     "sed -n '5,10p' src/a.ts",
     "grep -n 'foo$' src/a.ts",
     "grep -rn --include=*.ts --exclude-dir=.git foo .",
+    "grep -r -e foo --exclude-dir=.git src",
     "ls -la src",
     "wc -l src/a.ts in-file",
     "git diff --name-only HEAD~1 | sort -u | uniq -c",
@@ -335,6 +340,12 @@ test("a shell read inside the checkout works, and one outside or of git's own fi
     // Recursion from the root reaches .git, which holds the job's credential.
     "grep -rn token .",
     "grep -Rn --exclude-dir=.git foo src",
+    // Here grep takes --exclude-dir=.git as a pattern, a glob or a file, so it would read .git.
+    "grep -r -e --exclude-dir=.git -e url .",
+    "grep -rne --exclude-dir=.git -e url .",
+    "grep -r --regexp --exclude-dir=.git -e url .",
+    "grep -r --include --exclude-dir=.git url .",
+    "grep -r url -- --exclude-dir=.git .",
     "grep -f /etc/passwd src/a.ts",
     "grep --file=/etc/passwd src/a.ts",
     "sed -n 'w x' src/a.ts",

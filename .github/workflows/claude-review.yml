@@ -112,6 +112,9 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          # Without this the action skips a fork's pull request and still succeeds. By here a trusted author has named the
+          # commit (requested-commit.mjs refuses a fork's pull request otherwise), and the guard below runs none of its code.
+          allow_fork_prs: "true"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ env.PR }}

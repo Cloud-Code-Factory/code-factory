@@ -191,7 +191,8 @@ function parse(text) {
     if (word === null) return;
     // grep's own filters keep their prefix whatever the shell expands them to, so they stay options.
     if (/[*?[]/.test(bare) && !/^--(include|exclude)=[^/]*$/.test(bare)) refuse("quote a pattern, or name the files: the shell would expand it");
-    if (/\{[^{}]*(,|\.\.)[^{}]*\}/.test(bare)) refuse("the shell would expand the braces: quote them, or write each word");
+    // Whatever is between them, more braces too: bash expands {{a},b} and {a{b},c}.
+    if (/\{.*(,|\.\.).*\}/s.test(bare)) refuse("the shell would expand the braces: quote them, or write each word");
     if (/(^|[=:])~/.test(bare)) refuse("the shell would expand ~");
     if (bare.startsWith("#")) refuse("leave comments out of the command");
     words.push(word);
@@ -331,6 +332,15 @@ const READERS = {
 };
 const reader = (name) => (args, at) => checkArgs(name, args, READERS[name], at);
 
+/** Whether grep takes one of `args` as the option --exclude-dir=.git, not as a file after `--` or the value of the option before it. */
+const leavesOutGit = (args) =>
+  args.some(
+    (arg, i) =>
+      arg === "--exclude-dir=.git" &&
+      !args.slice(0, i).includes("--") &&
+      !/^(-[a-zA-Z]*[eABCm]|--(regexp|include|exclude|exclude-dir|max-count|(after-|before-)?context))$/.test(args[i - 1] ?? ""),
+  );
+
 const COMMANDS = {
   git: (args, at) => {
     const [name, ...rest] = args[0] === "--no-pager" ? args.slice(1) : args;
@@ -350,7 +360,7 @@ const COMMANDS = {
   grep: (args, at) => {
     checkArgs("grep", args, READERS.grep, at);
     const recursive = args.some((arg) => arg === "--recursive" || /^-[nilLcovwxEFPHhsq]*r/.test(arg));
-    if (recursive && !args.includes("--exclude-dir=.git")) refuse("add --exclude-dir=.git to a recursive grep, or use the Grep tool");
+    if (recursive && !leavesOutGit(args)) refuse("add --exclude-dir=.git to a recursive grep, or use the Grep tool");
   },
   sed: ([quiet, script, ...files], at) => {
     if (quiet !== "-n" || !/^(\d+|\$)(,(\d+|\$))?p$/.test(script ?? "")) refuse("the review runs sed only as sed -n '1,400p'");
