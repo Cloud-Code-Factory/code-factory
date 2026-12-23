@@ -46,6 +46,9 @@ func TestLastMessageAsks(t *testing.T) {
 		"a recap and a survey below": {"⏺ Which one?" + finished + "※ recap: Fixing the flag; next you pick a name.\n  (disable recaps in /config)\n\n" +
 			"● How is Claude doing this session? (optional)\n  1: Bad    2: Fine   3: Good   0: Dismiss\n\n" + box, AsksYes},
 
+		"a survey wrapped below": {"⏺ Which one?" + finished + "● How is Claude doing this\n  session? (optional)\n  1: Bad  2: Fine\n  3: Good  0: Dismiss\n\n" + box, AsksYes},
+		"an older turn's shells": {"⏺ On it.\n\n✻ Worked for 3s · 1 shell still running\n\n❯ serve it\n\n⏺ Which port?\n\n" + box, AsksYes},
+
 		"shells running, above a long answer": {"⏺ Which one?\n\n✻ Worked for 3s · done 11:15 AM · 2 shells\n  still running\n\n" +
 			under(79, "the first"+strings.Repeat("\n  and more", 30)), AsksNo},
 		"a statement":            {"⏺ Done." + finished + box, AsksNo},

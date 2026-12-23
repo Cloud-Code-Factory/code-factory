@@ -359,8 +359,8 @@ links a triage terminal's issue, and has **Show window**. Its window, its taskba
 **Terminals** view are marked too, as is the issue's row in the **Triage** section, and you get one notification,
 such as "code-factory-triage-9 needs you". Clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
 Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself. A
-plain-text question you'd rather not answer stays there until the session works again, you clear its conversation
-(`/clear`), or the terminal ends.
+plain-text question you'd rather not answer stays there until the session works again, you run a command of Claude
+Code's own there (such as `/clear` or `/cost`), or the terminal ends.
 
 A plain-text question is read from the screen, so one can be missed. A session that finished its turn any other way isn't
 marked, including one that asked earlier in its message, or without a question mark ("Let me know which you prefer."), nor

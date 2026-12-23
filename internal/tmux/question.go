@@ -24,8 +24,8 @@ const (
 // PaneStateAsks is pane's state, and whether the session idle there ended its turn on a plain-text question. The state
 // stays idle, as such a session still takes typed text.
 func (t *Tmux) PaneStateAsks(ctx context.Context, pane string) (state string, asks Asks) {
-	state, agents, screen := t.PaneStateAgents(ctx, pane)
-	if state != StateIdle || agents {
+	state, _, screen := t.PaneStateAgents(ctx, pane)
+	if state != StateIdle {
 		return state, AsksNo
 	}
 	return state, lastMessageAsks(screen)
@@ -55,6 +55,11 @@ func isToolCall(text string) bool {
 		}
 	}
 	return strings.HasSuffix(text, ")") // a bracket in its own text never closes: "Bash(grep '(why?')"
+}
+
+// oneLine is lines, as a narrow pane wraps them, joined with single spaces.
+func oneLine(lines []string) string {
+	return strings.Join(strings.Fields(strings.Join(lines, " ")), " ")
 }
 
 // messageStart is line without the bullet that starts Claude's messages (● off a Mac), and whether it had one.
@@ -110,12 +115,13 @@ func lastMessageAsks(screen string) Asks {
 		text, message := messageStart(block[0])
 		switch {
 		case strings.HasPrefix(block[0], "※"), // the recap Claude Code adds while you're away
-			message && strings.HasPrefix(text, "How is Claude doing this session?"): // its own survey
+			message && strings.HasPrefix(oneLine(append([]string{text}, block[1:]...)), "How is Claude doing this session?"): // its own survey
 		case strings.HasPrefix(block[0], "❯"), strings.HasPrefix(block[0], "!"):
 			return AsksNo // what you typed, which can read as a finished line ("❯ wait for 5m")
 		case !message && !strings.HasPrefix(block[0], " ") && finishedLine.MatchString(block[0]):
-			// agentsRunning reads only the bottom of the screen: a long answer in the input box pushes this line above it.
-			if stillRunning.MatchString(strings.Join(strings.Fields(strings.Join(block, " ")), " ")) {
+			// Not agentsRunning's answer: it reads only the bottom of the screen, which a long answer in the input box
+			// fills, and it can be an older turn's when the last one has no finished line.
+			if stillRunning.MatchString(oneLine(block)) {
 				return AsksNo
 			}
 			finished = true

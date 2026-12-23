@@ -184,7 +184,7 @@ Each row links its issue on GitHub. **Start triage** opens a **triage terminal**
 repo's folder, on the repo's account, whose first prompt is `/triage` and the issue's number. It is a
 [blank terminal](/docs/concepts/jobs/#blank-terminals), so it holds no slot and claims nothing. While it is open the row
 offers **Open its terminal** instead, so an issue has one at a time, and says **needs you** while a permission prompt or
-a question in a dialog there waits for your answer (see
+a question there, in a dialog or at the end of Claude's last message, waits for your answer (see
 [When a Claude terminal needs you](/docs/concepts/jobs/#when-a-claude-terminal-needs-you)). It stays open after the issue leaves the
 triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
 triage terminal is open, by number only, with **Open its terminal**.
