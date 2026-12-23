@@ -82,7 +82,7 @@ func TestCheckFindsANewerRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !st.Newer || st.Latest != "v0.2.0" || st.Current != "v0.1.0" ||
-		st.URL != "https://github.com/Cloud-Code-Factory/homebrew-tap/releases/tag/v0.2.0" {
+		st.URL != "https://codefactory.cloud/docs/release-notes/#v0.2.0" {
 		t.Fatalf("status %+v", st)
 	}
 	if got := strings.Join(gh.runs[0], " "); got != "gh release view --repo Cloud-Code-Factory/homebrew-tap --json tagName,url" {
@@ -96,6 +96,25 @@ func TestCheckFindsANewerRelease(t *testing.T) {
 	}
 	if n := len(logs.Find("a newer Code Factory is available")); n != 1 {
 		t.Fatalf("logged the update %d times, want once: %v", n, logs.All())
+	}
+}
+
+// The link is the site's Release notes page at the version's anchor for a plain version, and the GitHub release for a
+// pre-release, or any other tag, which the page has no entry for.
+func TestReleaseNotesLink(t *testing.T) {
+	const github = "https://github.com/Cloud-Code-Factory/homebrew-tap/releases/tag/"
+	for tag, want := range map[string]string{
+		"v0.6.0":            "https://codefactory.cloud/docs/release-notes/#v0.6.0",
+		"v0.10.0":           "https://codefactory.cloud/docs/release-notes/#v0.10.0",
+		"v1.2.0-rc.1":       github + "v1.2.0-rc.1",
+		"v1.2.0-4-gabc1234": github + "v1.2.0-4-gabc1234",
+		"0.6.0":             github + "0.6.0",
+		"nightly":           github + "nightly",
+	} {
+		c := &update.Checker{Current: "v0.1.0", GH: (&fakeGH{tag: tag}).run}
+		if st, err := c.Check(context.Background()); err != nil || st.URL != want {
+			t.Errorf("%s links %q, want %q (%v)", tag, st.URL, want, err)
+		}
 	}
 }
 

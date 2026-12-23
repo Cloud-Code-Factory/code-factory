@@ -56,7 +56,7 @@ func TestVersionReportsTheLastCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := getVersion(t, h)
-	if !v.Newer || v.Latest != "v0.2.0" || v.URL != "https://example.test/v0.2.0" || v.Updatable ||
+	if !v.Newer || v.Latest != "v0.2.0" || v.URL != update.ReleaseNotesPage+"#v0.2.0" || v.Updatable ||
 		v.Command != update.UpgradeCommand || v.Upgrade.State != update.Idle {
 		t.Fatalf("after a check: %+v", v)
 	}

@@ -24,6 +24,10 @@ import (
 // TapRepo is the public repo whose releases are code-factory's (ADR 0002).
 const TapRepo = "Cloud-Code-Factory/homebrew-tap"
 
+// ReleaseNotesPage is the public site's page with every version's release notes (ADR 0004). A version's are at the
+// anchor of its tag's name: #v1.2.0.
+const ReleaseNotesPage = "https://codefactory.cloud/docs/release-notes/"
+
 // UpgradeCommand is what upgrades a cask install, shown to anyone who can't use the Update button. brew update comes
 // first: brew upgrade doesn't always pull the tap, and on a stale tap it finds nothing to upgrade.
 const UpgradeCommand = "brew update && brew upgrade --cask code-factory"
@@ -39,8 +43,8 @@ func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
-// Status is what the last check found: the running version, and, once a check worked, the latest release and its
-// page. Newer is whether that release is newer than the running version.
+// Status is what the last check found: the running version, and, once a check worked, the latest release and the
+// address of its release notes (notesURL). Newer is whether that release is newer than the running version.
 type Status struct {
 	Current string `json:"current"`
 	Latest  string `json:"latest,omitempty"`
@@ -102,12 +106,24 @@ func (c *Checker) Check(ctx context.Context) (Status, error) {
 		return c.last, err
 	}
 	c.failLogged = false
-	c.last = Status{Current: c.Current, Latest: rel.TagName, URL: rel.URL, Newer: Newer(c.Current, rel.TagName)}
+	c.last = Status{Current: c.Current, Latest: rel.TagName, URL: notesURL(rel.TagName, rel.URL), Newer: Newer(c.Current, rel.TagName)}
 	if c.last.Newer && c.newLogged != rel.TagName {
 		c.newLogged = rel.TagName
-		slog.Info("a newer Code Factory is available", "current", c.Current, "latest", rel.TagName, "url", rel.URL)
+		slog.Info("a newer Code Factory is available", "current", c.Current, "latest", rel.TagName, "url", c.last.URL)
 	}
 	return c.last, nil
+}
+
+// plainRe is a plain version's tag: the releases the Release notes page has.
+var plainRe = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// notesURL is where a release's notes are: on the site's page for a plain version, otherwise (a pre-release, which the
+// page has no entry for) on its GitHub release.
+func notesURL(tag, release string) string {
+	if plainRe.MatchString(tag) {
+		return ReleaseNotesPage + "#" + tag
+	}
+	return release
 }
 
 // Last is what the last check found (only Current before any worked).

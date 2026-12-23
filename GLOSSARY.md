@@ -172,7 +172,7 @@ Code Factory.app registered as a macOS login item, so it opens when you log in a
 _Avoid_: autostart, launch at login, LaunchAgent
 
 **Update check**:
-code-factory reading the latest release of the tap repo (`Cloud-Code-Factory/homebrew-tap`) with `gh`, on startup and once a day, and comparing its tag with the running version as semver. A newer one shows the console's update banner and the menu bar's Update to vX.Y.Z; the menu bar's Check for updates… runs it on demand. A `dev` build never checks. On a **cask install** (the app's binary in `/Applications`, with brew's Caskroom entry for code-factory) the banner's Update button runs `brew upgrade --cask code-factory` and restarts code-factory on the same address; code-factory never replaces its own files.
+code-factory reading the latest release of the tap repo (`Cloud-Code-Factory/homebrew-tap`) with `gh`, on startup and once a day, and comparing its tag with the running version as semver. A newer one shows the console's update banner, whose Release notes link goes to that version on the site's Release notes page (a pre-release's, to its GitHub release), and the menu bar's Update to vX.Y.Z; the menu bar's Check for updates… runs it on demand. A `dev` build never checks. On a **cask install** (the app's binary in `/Applications`, with brew's Caskroom entry for code-factory) the banner's Update button runs `brew upgrade --cask code-factory` and restarts code-factory on the same address; code-factory never replaces its own files.
 _Avoid_: auto-update, self-update
 
 **Setup screen**:

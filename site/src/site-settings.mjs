@@ -15,6 +15,7 @@ export const description =
 export const sidebar = [
   "docs/install",
   "docs/updating",
+  "docs/release-notes",
   {
     label: "Concepts",
     items: ["docs/concepts/queue", "docs/concepts/jobs", "docs/concepts/merging", "docs/concepts/accounts-and-usage"],

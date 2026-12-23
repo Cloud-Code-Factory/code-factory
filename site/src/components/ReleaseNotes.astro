@@ -1,0 +1,17 @@
+---
+// Every version's release notes, newest first, each under a heading whose anchor is its tag's name (#v1.2.0). The page's
+// Markdown copy gets the same from withReleaseNotes (src/release-notes.ts).
+import { getCollection } from "astro:content";
+import { heading, nestedHtml, newestFirst } from "../release-notes";
+
+const versions = newestFirst(await getCollection("releaseNotes"));
+---
+
+{
+  versions.map(({ id, rendered }) => (
+    <>
+      <h2 id={id}>{heading(id)}</h2>
+      <Fragment set:html={nestedHtml(id, rendered!.html)} />
+    </>
+  ))
+}

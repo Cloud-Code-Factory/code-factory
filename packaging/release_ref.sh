@@ -6,6 +6,8 @@
 #   a tag that isn't v<major>.<minor>.<patch>, optionally with a pre-release part (v1.2.0-rc.1): fails, however started
 #   a pushed version tag on a commit of the default branch: on_default=true
 #   a pushed version tag on any other commit: fails
+#   a pushed tag of a plain version (v1.2.0) with no release notes in the checkout (release_notes.sh), or empty ones: fails;
+#   a pre-release tag needs none, nor does a run by hand, which never publishes
 #   a run by hand (workflow_dispatch): on_default=true on a commit of the default branch, otherwise false, a dry run
 #   anything else: fails
 #
@@ -58,6 +60,11 @@ if [ "$on_default" = false ]; then
 fi
 if [ "$GITHUB_REF_TYPE" = tag ]; then
 	version=$GITHUB_REF_NAME
+	if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+		notes=$("$(dirname "$0")/release_notes.sh" --file "$version")
+		[ -z "$notes" ] || grep -q '[^[:space:]]' "$notes" 2>/dev/null ||
+			refuse "Not a release: its notes are missing or empty. Write $notes on $DEFAULT_BRANCH (the release-notes skill drafts it), then tag again."
+	fi
 else
 	version=$(git describe --tags --match 'v[0-9]*' --always HEAD) || refuse "Couldn't tell this commit's version."
 fi

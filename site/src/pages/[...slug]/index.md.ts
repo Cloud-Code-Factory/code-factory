@@ -2,10 +2,11 @@
 // the page's source in src/content/docs/ when the site builds. The site's Worker serves it for Accept: text/markdown.
 import type { APIRoute, GetStaticPaths, ImageMetadata } from "astro";
 import { getImage } from "astro:assets";
-import { getEntry } from "astro:content";
+import { getCollection, getEntry } from "astro:content";
 import { posix } from "node:path";
 import { withSourceLink } from "../../licence.mjs";
 import { hasScheme, imageRefs, markdownCopy, sidebarIds } from "../../markdown-copy";
+import { withReleaseNotes } from "../../release-notes";
 import { sidebar } from "../../site-settings.mjs";
 
 export const getStaticPaths = (() =>
@@ -29,6 +30,7 @@ export const GET: APIRoute = async ({ props, site }) => {
     images[ref] = (await getImage({ src: meta })).src;
   }
 
-  const text = markdownCopy({ site: site.href, id, title: entry.data.title, body: withSourceLink(entry.body), images });
+  const body = withReleaseNotes(withSourceLink(entry.body), await getCollection("releaseNotes"));
+  const text = markdownCopy({ site: site.href, id, title: entry.data.title, body, images });
   return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
 };

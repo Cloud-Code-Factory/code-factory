@@ -71,6 +71,7 @@ test-packaging:
 	packaging/identity_test.sh
 	packaging/cask_test.sh
 	packaging/release_ref_test.sh
+	packaging/release_notes_test.sh
 	packaging/release_test.sh
 	packaging/workers_test.sh
 	packaging/worker_node_test.sh
