@@ -512,10 +512,11 @@ func TestTerminalOnAWindowKnowsItsServer(t *testing.T) {
 // On a worker, an ssh that drops, while the terminal opens or once it is attached, closes it as unreachable: the page
 // connects again. Only a pane that is gone ends it.
 func TestAWorkersTerminalOutlivesItsSSH(t *testing.T) {
-	tm, panes := privateTmux(t, [2]string{"work", "cat"})
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	for name, drops := range map[string]string{"while it opens": "new-session", "once attached": "attach-session"} {
+		// A server each: the view one leaves behind would let the other open without a new-session.
+		tm, panes := privateTmux(t, [2]string{"work", "cat"})
 		over := &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
 			if strings.Contains(script, drops) {
 				script = "exit 255"
