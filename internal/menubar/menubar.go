@@ -85,6 +85,9 @@ type Started struct {
 	Waiting func() []Waiting
 	Serve   func(ctx context.Context) error
 	Running bool // another code-factory serves URL: nothing to serve here, nothing to watch
+	// Proven is asked, with Running, each time before URL, which carries the folder's token, is opened: an error when
+	// what has the address now doesn't prove it is that code-factory. nil: this process serves URL.
+	Proven func() error
 	// Setup is that Code Factory.app started with no config file, so the setup wizard is due: the console opens in the
 	// browser once the server serves, as Open console does, since the app has no window or Dock icon to show.
 	Setup bool
@@ -96,6 +99,16 @@ type Started struct {
 	// Updates is Check for updates… and Update to vX.Y.Z (updates.go): this server's update check and upgrade, or,
 	// with Running, the other code-factory's through its API (UpdatesThrough). nil: the item is disabled.
 	Updates *Updates
+}
+
+// openLink opens url, the console's link or one to a page of it, once what has its address is known to be code-factory.
+func (a App) openLink(st Started, url string) error {
+	if st.Proven != nil {
+		if err := st.Proven(); err != nil {
+			return err
+		}
+	}
+	return a.Open(url)
 }
 
 // title is the menu bar's text beside the icon: the count of what waits on you, or nothing.

@@ -155,7 +155,8 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 	sessions := max(req.SessionsAtOnce, 1)
 	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions,
 		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: cw.HostKeys,
-			Creating: cw.State != cloud.WorkerReady}}
+			Creating:        cw.State != cloud.WorkerReady,
+			SuggestSessions: cw.State != cloud.WorkerReady && req.SessionsAtOnce == 0}}
 	if err := s.cfg.AddWorker(wk); err != nil {
 		// Not kept here, so not kept there either: the operator would pay for a worker the Mac doesn't know.
 		if derr := c.DeleteWorker(context.WithoutCancel(ctx), cw.ID); derr != nil {
@@ -187,7 +188,7 @@ func (s *Server) cloudState(alias string) (string, string) {
 }
 
 // ResumeCloudWorkers takes up, at the start, the wait for each cloud worker still being made when Code Factory last
-// quit, and holds it until then. Call it before anything connects to workers. Its sessions at once stay as saved.
+// quit, and holds it until then. Call it before anything connects to workers.
 func (s *Server) ResumeCloudWorkers() {
 	c := s.cloudClient()
 	for _, wk := range s.cfg.WorkerList() {
@@ -199,7 +200,7 @@ func (s *Server) ResumeCloudWorkers() {
 			continue
 		}
 		s.setCloudWorker(wk.Alias, cloudWorkerState{State: "creating", Hold: true})
-		go s.finishCloudWorker(c, wk.Alias, cloud.Worker{ID: wk.Cloud.ID, State: cloud.WorkerCreating}, false)
+		go s.finishCloudWorker(c, wk.Alias, cloud.Worker{ID: wk.Cloud.ID, State: cloud.WorkerCreating}, wk.Cloud.SuggestSessions)
 	}
 }
 
@@ -237,6 +238,10 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 		if err != nil {
 			if cloud.Is(err, cloud.CodeNotFound) {
 				set(cloudWorkerState{State: "failed", Error: "Code Factory Cloud no longer has it: remove it.", Hold: true})
+				return
+			}
+			if errors.Is(err, cloud.ErrHostKey) {
+				set(cloudWorkerState{State: "failed", Error: err.Error() + ": remove it and add it again.", Hold: true})
 				return
 			}
 			continue // a blip: ask again

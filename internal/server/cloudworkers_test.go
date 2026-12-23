@@ -649,6 +649,33 @@ func TestACloudWorkerStillBeingMadeIsTakenUpAfterARestart(t *testing.T) {
 	if wk.Cloud == nil || wk.Cloud.Creating || len(wk.Cloud.HostKeys) != 1 || wk.Cloud.HostKeys[0] != key {
 		t.Errorf("saved as %+v, want its host key and no longer creating", wk.Cloud)
 	}
+	// Added with no sessions at once, it still gets those its CPUs suggest.
+	for deadline := time.Now().Add(15 * time.Second); wk.SessionsAtOnce == 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("its sessions at once never followed its CPUs")
+		}
+		wk, _ = cfg.Worker("forge")
+	}
+}
+
+// A host key named once the worker is ready that isn't one fails its card with that reason, rather than being asked
+// for again until the wait runs out, and the worker stays held.
+func TestABrokenHostKeyNamedLaterFailsTheCard(t *testing.T) {
+	rig := startCloudWorkers(t, cloudWithWorkers)
+	rig.signIn(t)
+	rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
+		return testharness.CloudWorkerHost{Host: "sprites.dev", User: name}, nil, nil
+	})
+	rig.fake.HoldWorkersCreating(true)
+	if code, body := rig.addCloud("forge"); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	rig.fake.NameHostKeys("forge", []string{"hello"})
+	rig.fake.HoldWorkersCreating(false)
+	w := rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "failed" })
+	if !strings.Contains(w.Error, "no usable host key") || !rig.h.HoldsCloudWorker("forge") {
+		t.Errorf("the card says %q, held %v", w.Error, rig.h.HoldsCloudWorker("forge"))
+	}
 }
 
 // A cloud worker whose ssh config entry couldn't be written is held: its alias would be another host's, or none.

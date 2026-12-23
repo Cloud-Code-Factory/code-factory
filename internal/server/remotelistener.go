@@ -429,7 +429,7 @@ func listenRetrying(ctx context.Context, addr string, wait time.Duration) (net.L
 	}
 }
 
-// Close stops the remote listener, if it runs; Retry then has nothing to start. An Apply still trying a port in use
+// Close stops the remote listener as code-factory quits, if it runs; Retry then has nothing to start. An Apply still trying a port in use
 // gives up at once, so Close doesn't wait out its retries, and a Relay level's start waiting on Code Factory Cloud
 // ends, even one whose turn came just before Close asked (cancellable).
 func (l *RemoteListener) Close() {
@@ -444,6 +444,8 @@ func (l *RemoteListener) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.closing--
+	l.Server.quitting.Store(true)
+	defer l.Server.quitting.Store(false)
 	l.closeLocked()
 }
 

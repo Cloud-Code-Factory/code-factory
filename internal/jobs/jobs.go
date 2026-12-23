@@ -83,9 +83,11 @@ type Manager struct {
 	// has at most one, and one opening on a slow worker holds up no other issue's.
 	triageMu sync.Mutex
 	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
-	endMu    sync.Mutex
-	ending   map[string]chan struct{}
-	triaging map[string]*issueLock
+	endMu  sync.Mutex
+	ending map[string]chan struct{}
+	// termChecks are the machines (a worker's alias, "" for the Mac) whose terminals' screens are being read.
+	termChecks sync.Map
+	triaging   map[string]*issueLock
 
 	// settleMu guards settling, by startSettle's key: the hooks whose busy screen is being read again (settleStop),
 	// and the jobs the flow is typing a step into (typing).

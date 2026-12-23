@@ -366,6 +366,9 @@ const (
 // sshWord is a host or user that goes in an ssh config file as itself: no spaces, quotes or line breaks.
 var sshWord = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
 
+// ErrHostKey is that Code Factory Cloud named a host key for a cloud worker that isn't one.
+var ErrHostKey = errors.New("Code Factory Cloud's answer names no usable host key")
+
 // check refuses a worker whose ID, host, user or port can't be used as is, or that names a host key that isn't one: left
 // out, its host would go unchecked. It puts the host keys in config.HostKey's form.
 func (w *Worker) check() error {
@@ -376,7 +379,7 @@ func (w *Worker) check() error {
 	for i, k := range w.HostKeys {
 		key, err := config.HostKey(k)
 		if err != nil {
-			return fmt.Errorf("Code Factory Cloud's answer names no usable host key for cloud worker %q: %w", w.ID, err)
+			return fmt.Errorf("%w for cloud worker %q: %w", ErrHostKey, w.ID, err)
 		}
 		w.HostKeys[i] = key
 	}

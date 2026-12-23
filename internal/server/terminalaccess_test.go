@@ -247,6 +247,29 @@ func TestADevicesTerminalEndsWhenItsSessionExpires(t *testing.T) {
 	mac.says("the-mac-carries-on")
 }
 
+// Code Factory quitting ends no device's access: its terminals are cut off, as by a lost connection, and never told
+// that it ended.
+func TestQuittingDoesNotSayADevicesAccessEnded(t *testing.T) {
+	testharness.Parallel(t)
+	rig := relayOn(t, `, "allowTerminal": true`)
+	catJob(t, rig.l.Server, rig.cfg)
+	d, _ := rig.signedIn(t)
+	dev := d.deviceTerminal("the device")
+	rig.l.Close()
+	for {
+		rctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, _, err := dev.c.Read(rctx)
+		cancel()
+		if err == nil {
+			continue
+		}
+		if websocket.CloseStatus(err) == term.CloseAccess {
+			t.Errorf("closed with %v", err)
+		}
+		return
+	}
+}
+
 // A LAN device's terminals, opened with the remote token, close when it is rotated, from the menu bar or by another
 // process (`code-factory remote rotate`), and when the LAN level stops.
 func TestALANDevicesTerminalsEndWithTheRemoteToken(t *testing.T) {

@@ -16,9 +16,12 @@ import (
 // screen waits on you: it is then in Needs you, with a notification, as a job is. It stays no job: it has no status,
 // OnChange isn't called, and nothing here answers it.
 
-// WatchTerminals runs the terminals' screen check every interval until ctx ends. It runs apart from the jobs'
+// WatchTerminals runs the terminals' screen check every interval until ctx ends, waiting for no machine: one still being
+// read is left out of the next check. It runs apart from the jobs'
 // (WatchScreens), so a terminal that is slow to read holds no job's screen up.
 func (m *Manager) WatchTerminals(ctx context.Context, every time.Duration) {
+	var reads sync.WaitGroup
+	defer reads.Wait()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -26,7 +29,7 @@ func (m *Manager) WatchTerminals(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			m.CheckTerminals(ctx)
+			m.checkTerminals(ctx, &reads)
 		}
 	}
 }
@@ -36,20 +39,30 @@ func (m *Manager) WatchTerminals(ctx context.Context, every time.Duration) {
 // worker doesn't hold up the others'. Only a worker with an open Claude terminal is reached, and never one known to be
 // unreachable: the spool pass tries it again (ReadSpools), and until it is back its terminals' waits stay as they were.
 func (m *Manager) CheckTerminals(ctx context.Context) {
+	var reads sync.WaitGroup
+	m.checkTerminals(ctx, &reads)
+	reads.Wait()
+}
+
+// checkTerminals starts CheckTerminals' reads, in reads, on each machine that isn't still being read.
+func (m *Manager) checkTerminals(ctx context.Context, reads *sync.WaitGroup) {
 	on := map[string][]state.Terminal{}
 	for _, t := range m.Store.Terminals() {
 		if t.Kind == state.TermClaude && t.KillOnReach == "" {
 			on[t.Worker] = append(on[t.Worker], t)
 		}
 	}
-	var wg sync.WaitGroup
 	for alias, ts := range on {
 		if alias != "" {
 			if _, ok := m.Cfg.Worker(alias); !ok || !m.WorkerReachable(alias) {
 				continue
 			}
 		}
-		wg.Go(func() {
+		if _, reading := m.termChecks.LoadOrStore(alias, true); reading {
+			continue
+		}
+		reads.Go(func() {
+			defer m.termChecks.Delete(alias)
 			// Its windows first: once a tmux server is gone, a later one's pane can have a terminal's pane id.
 			ws, ok := m.terminalWindows(ctx, alias)
 			if !ok {
@@ -60,7 +73,6 @@ func (m *Manager) CheckTerminals(ctx context.Context) {
 			}
 		})
 	}
-	wg.Wait()
 }
 
 // checkTerminal reads t's screen, for at most termReadTimeout.

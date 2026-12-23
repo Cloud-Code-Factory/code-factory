@@ -536,3 +536,22 @@ func TestChooseRelayRefused(t *testing.T) {
 		}
 	}
 }
+
+// The console of another code-factory is opened only while what has its address proves it is that one: its link has the
+// folder's token.
+func TestOpenLinkAsksForTheProofFirst(t *testing.T) {
+	var opened []string
+	a := App{Open: func(url string) error { opened = append(opened, url); return nil }}
+	var gone error
+	st := Started{Running: true, Proven: func() error { return gone }}
+	if err := a.openLink(st, "x"); err != nil || len(opened) != 1 {
+		t.Errorf("proven: %v, opened %v", err, opened)
+	}
+	gone = errors.New("another program")
+	if err := a.openLink(st, "y"); !errors.Is(err, gone) || len(opened) != 1 {
+		t.Errorf("not proven: %v, opened %v", err, opened)
+	}
+	if err := a.openLink(Started{}, "z"); err != nil || len(opened) != 2 {
+		t.Errorf("this process's own: %v, opened %v", err, opened)
+	}
+}

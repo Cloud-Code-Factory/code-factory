@@ -526,7 +526,8 @@ ready, or can't be reached, fails the job's start and says what is missing. Then
 - **Usage.** The job's status line saves the account's usage under `~/.code-factory/usage` on the worker, and Code
   Factory reads it every few seconds while the worker has jobs running, so a job on a worker counts toward its
   account's [usage cap](/docs/concepts/accounts-and-usage/) as a job on this Mac does. Usage is the account's, not the
-  machine's: the newest reading, from this Mac or any worker, is what the cap goes by.
+  machine's: the newest reading, from this Mac or any worker, is what the cap goes by. A reading from
+  a worker whose clock is more than a minute ahead of this Mac's is left out, and the log says so.
 - **Hooks.** A job's hooks don't call back to this Mac: each appends its event to a file for the job under
   `~/.code-factory/spool` on the worker, and Code Factory reads that file over SSH every second or so. It needs no
   port forwarding (`ssh -R`) and no open port on either machine, so hosts that refuse forwarding work too.

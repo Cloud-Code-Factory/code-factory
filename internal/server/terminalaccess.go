@@ -65,8 +65,12 @@ type levelServer struct {
 	s     *Server
 }
 
-// Close stops the level: its terminals first, so that a device still hears why.
+// Close stops the level: its terminals first, so that a device still hears why. As code-factory quits, no device's
+// access has ended, so its terminals are only cut off, as the Mac's own are.
 func (l *levelServer) Close() error {
+	if l.s.quitting.Load() {
+		return l.Server.Close()
+	}
 	l.guard.stopped.Store(true)
 	l.s.endTerminals()
 	return l.Server.Close()

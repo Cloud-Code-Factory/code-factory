@@ -2,6 +2,7 @@ package statusline_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -334,7 +335,7 @@ func TestMergeLeavesOutAReadingFromTheFuture(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "usage", "default.json")
 	for name, b := range map[string][]byte{"the file": reading(hour, now), "a window": reading(now, hour), "both": reading(9e18, 9e18)} {
-		if changed, err := statusline.Merge(path, b); changed || err != nil {
+		if changed, err := statusline.Merge(path, b); changed || !errors.Is(err, statusline.ErrAhead) {
 			t.Errorf("%s from the future: changed %v, %v", name, changed, err)
 		}
 	}

@@ -55,9 +55,27 @@ func TestTheMenuUsesACodeFactoryWithItsFolder(t *testing.T) {
 	if err != nil || !st.Running || st.URL != "http://"+addr.String()+"/#token="+token || st.Updates == nil {
 		t.Fatalf("%+v, %v", st, err)
 	}
+	if err := st.Proven(); err != nil {
+		t.Errorf("asked again: %v", err)
+	}
 	// Another folder's menu bar app gets nothing from it.
 	if st, err := runningAt(addr.String(), t.TempDir()); err == nil || st.URL != "" {
 		t.Fatalf("another folder's: %+v, %v", st, err)
+	}
+	// Once it quits, and another program takes the address, it is no longer proven.
+	ts.Close()
+	if err := st.Proven(); err == nil || !strings.Contains(err.Error(), "nothing is running") {
+		t.Errorf("once it quit: %v", err)
+	}
+	ln, err := net.Listen("tcp", addr.String())
+	if err != nil {
+		t.Skip("the port went to another program")
+	}
+	other := &http.Server{Handler: http.NotFoundHandler()}
+	defer other.Close()
+	go func() { _ = other.Serve(ln) }()
+	if err := st.Proven(); err == nil || !strings.Contains(err.Error(), "another program") {
+		t.Errorf("another program there: %v", err)
 	}
 }
 

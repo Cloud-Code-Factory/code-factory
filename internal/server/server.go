@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
@@ -104,7 +105,9 @@ type Server struct {
 	CloudDir string
 	// MacName is what this Mac is called (cloud.MacName): sent with a sign-in to Code Factory Cloud, and shown before
 	// and during it on the Mac's console. nil: no name is sent or shown.
-	MacName     func(context.Context) string
+	MacName func(context.Context) string
+	// quitting is set while the remote listener closes because code-factory quits (levelServer.Close).
+	quitting    atomic.Bool
 	cloudMu     sync.Mutex
 	cloudSignIn cloudSignIns
 	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:

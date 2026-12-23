@@ -223,23 +223,26 @@ func save(path string, fresh map[string]SavedWindow, now float64) error {
 // clockAhead is how far ahead of this machine's clock another's may be.
 const clockAhead = time.Minute
 
+// ErrAhead is that a usage reading says it is from later than now.
+var ErrAhead = errors.New("the reading's time is later than now: is the clock there fast?")
+
 // Merge takes in a usage file another machine saved (a worker's): usage is the account's, so when other is
 // the newer reading (its At) it is saved to path as a report there would be, at its own time: a window it leaves out
 // is kept only as save keeps one. It is true when path changed. A file that isn't a usage file, has no windows, or
 // says it is from later than now (clockAhead aside) changes nothing: kept, such a reading would be the newest for good.
+// The last is ErrAhead.
 func Merge(path string, other []byte) (bool, error) {
 	var in, last Saved
 	if json.Unmarshal(other, &in) != nil || len(in.Windows) == 0 {
 		return false, nil
 	}
 	latest := float64(time.Now().Add(clockAhead).Unix())
-	if in.At > latest {
-		return false, nil
-	}
+	at := in.At
 	for _, w := range in.Windows {
-		if w.At > latest {
-			return false, nil
-		}
+		at = max(at, w.At)
+	}
+	if at > latest {
+		return false, ErrAhead
 	}
 	if b, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(b, &last)

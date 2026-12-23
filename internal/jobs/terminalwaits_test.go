@@ -148,6 +148,34 @@ func TestASlowTerminalHoldsUpNoJobsScreenCheck(t *testing.T) {
 	until("the job's answered prompt to be seen", func() bool { got, _ := m.Store.Job(j.ID); return got.Status == state.Working })
 }
 
+// A machine still being read is left out of the next check, which goes on with the others.
+func TestASlowMachineHoldsUpNoOthersTerminals(t *testing.T) {
+	dir := t.TempDir()
+	bin, asked := filepath.Join(dir, "ssh"), filepath.Join(dir, "asked")
+	// The worker slow answers nothing; each ask of quick is counted.
+	script := "#!/bin/sh\ncase \"$*\" in *slow*) exec sleep 30;; esac\necho x >> '" + asked + "'\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "a", Worker: "slow", Window: "@1", Pane: "%1"},
+		state.Terminal{ID: "t2", Repo: "o/r", Kind: state.TermClaude, Name: "b", Worker: "quick", Window: "@1", Pane: "%1"})
+	m.Cfg = &config.Config{Workers: []config.Worker{{Alias: "slow"}, {Alias: "quick"}}}
+	m.Workers = &workers.SSH{Bin: bin, ControlDir: filepath.Join(dir, "ctl")}
+	ctx, cancel := context.WithCancel(context.Background())
+	var loops sync.WaitGroup
+	defer loops.Wait()
+	defer cancel()
+	loops.Go(func() { m.WatchTerminals(ctx, 10*time.Millisecond) })
+	for end := time.Now().Add(4 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if b, _ := os.ReadFile(asked); strings.Count(string(b), "x") >= 3 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the quick worker wasn't read again while the slow one was")
+		}
+	}
+}
+
 // A terminal is ended by one caller at a time: a check that sees its window gone while Close is still removing its
 // worktree waits for that, and does nothing more.
 func TestAnEndedTerminalIsEndedOnce(t *testing.T) {

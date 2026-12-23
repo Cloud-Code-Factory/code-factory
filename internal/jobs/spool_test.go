@@ -250,6 +250,37 @@ func TestAWorkersUsageIsTakenInByOneRule(t *testing.T) {
 	}
 }
 
+// A worker whose clock is fast has its usage left out, logged once, until its readings are from now again.
+func TestAWorkersUsageFromLaterThanNowIsLeftOutAndLoggedOnce(t *testing.T) {
+	var log bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	m, _, _, home, _ := spoolJob(t)
+	m.Dir = t.TempDir()
+	m.Readiness = func(string) (workers.Readiness, bool) {
+		return workers.Readiness{Accounts: []workers.AccountCheck{{SignedIn: true}}}, true
+	}
+	reading := func(at time.Time) {
+		writeUsage(t, filepath.Join(home, ".code-factory", "usage", "default.json"),
+			fmt.Sprintf(`{"windows":{"five_hour":{"used_percentage":85,"resets_at":%d}},"at":%d}`, time.Now().Add(5*time.Hour).Unix(), at.Unix()))
+	}
+	here := filepath.Join(m.Dir, "usage", "default.json")
+	reading(time.Now().Add(time.Hour))
+	m.ReadSpools(context.Background())
+	m.ReadSpools(context.Background())
+	if _, err := os.Stat(here); err == nil {
+		t.Error("a reading from later than now was taken in")
+	}
+	if n := strings.Count(log.String(), "leaving out a worker's usage"); n != 1 || !strings.Contains(log.String(), "clock") {
+		t.Errorf("logged %d times, want once with why: %s", n, log.String())
+	}
+	reading(time.Now())
+	m.ReadSpools(context.Background())
+	if _, err := os.Stat(here); err != nil {
+		t.Error("a reading from now wasn't taken in")
+	}
+}
+
 func writeUsage(t *testing.T, p, data string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

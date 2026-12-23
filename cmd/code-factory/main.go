@@ -300,12 +300,22 @@ func runningAt(addr, dir string) (menubar.Started, error) {
 	if err != nil {
 		return menubar.Started{}, err
 	}
-	if err := addrproof.Check(context.Background(), "http://"+addr, token); err != nil {
+	proven := func() error {
+		err := addrproof.Check(context.Background(), "http://"+addr, token)
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, syscall.ECONNREFUSED):
+			return fmt.Errorf("nothing is running at %s any more: quit Code Factory here and open it again", addr)
+		}
 		slog.Error("the console's address is in use", "address", addr, "error", err.Error())
-		return menubar.Started{}, fmt.Errorf("another program, or an older Code Factory, is using %s", addr)
+		return fmt.Errorf("another program, or an older Code Factory, is using %s", addr)
+	}
+	if err := proven(); err != nil {
+		return menubar.Started{}, err
 	}
 	console := consoleURL(addr, token)
-	return menubar.Started{URL: console, Running: true, Updates: menubar.UpdatesThrough(console, version)}, nil
+	return menubar.Started{URL: console, Running: true, Proven: proven, Updates: menubar.UpdatesThrough(console, version)}, nil
 }
 
 // confirmDialog asks one of the menu bar's questions (Rotate remote token…, a passkey's Approve, Deny or Revoke) in

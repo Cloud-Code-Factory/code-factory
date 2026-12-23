@@ -41,6 +41,8 @@ type CloudWorker struct {
 	// Creating is set until Code Factory Cloud has it ready and how it is reached, its host keys too, is saved: until
 	// then it isn't connected to, across a restart as well.
 	Creating bool `json:"creating,omitempty"`
+	// SuggestSessions is, with Creating, that its sessions at once are to follow its CPUs once it is checked.
+	SuggestSessions bool `json:"suggestSessions,omitempty"`
 }
 
 // HostKey is line, a host's public SSH key as an authorized_keys line with no options, as it goes in a known-hosts
