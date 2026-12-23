@@ -211,3 +211,34 @@ func TestImplementersAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// Each add of an alias is told from the one before it, and a change keeps when the worker was added.
+func TestAddedTellsWorkersOfOneAliasApart(t *testing.T) {
+	path := writeConfig(t, `{"repos": []}`)
+	c, _ := config.Load(path)
+	add := func() string {
+		t.Helper()
+		if err := c.AddWorker(config.Worker{Alias: "mini", SessionsAtOnce: 1}); err != nil {
+			t.Fatal(err)
+		}
+		w, _ := c.Worker("mini")
+		return w.Added
+	}
+	first := add()
+	if err := c.SetWorker(config.Worker{Alias: "mini", SessionsAtOnce: 3}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := again.Worker("mini"); first == "" || w.Added != first || w.SessionsAtOnce != 3 {
+		t.Errorf("after a change: %+v, want added %q", w, first)
+	}
+	if err := c.RemoveWorker("mini", nil); err != nil {
+		t.Fatal(err)
+	}
+	if second := add(); second == "" || second == first {
+		t.Errorf("added again: %q, the first time %q", second, first)
+	}
+}

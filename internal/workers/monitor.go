@@ -287,6 +287,28 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 func (m *Monitor) Forget(alias string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.forget(alias)
+}
+
+// Forgets is how often the worker was forgotten, for ForgetIf.
+func (m *Monitor) Forgets(alias string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.forgot[alias]
+}
+
+// ForgetIf is Forget unless the worker was forgotten since Forgets answered forgets: what is known of the alias, or
+// being checked, is then newer than the removal.
+func (m *Monitor) ForgetIf(alias string, forgets int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.forgot[alias] == forgets {
+		m.forget(alias)
+	}
+}
+
+// forget is Forget with m.mu held.
+func (m *Monitor) forget(alias string) {
 	if m.forgot == nil {
 		m.forgot = map[string]int{}
 	}

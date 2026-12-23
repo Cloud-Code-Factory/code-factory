@@ -136,6 +136,44 @@ func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
 	waitFor("it to be forgotten", func() bool { r, ok := m.Last("mini"); return !ok && len(r.Warnings) == 0 })
 }
 
+// A worker removed and added again between two reloads is another one: nothing of the old one's stays.
+func TestWatchWorkersForgetsAReplacedWorker(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	write := func(added string) {
+		t.Helper()
+		b := []byte(`{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1, "added": "` + added + `"}]}`)
+		if err := os.WriteFile(path+".new", b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("first")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, 10*time.Millisecond, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("its first check", func() bool { r, _ := m.Last("mini"); return len(r.Warnings) == 1 })
+	write("second")
+	waitFor("the old one to be forgotten", func() bool { return m.Forgets("mini") == 1 })
+	waitFor("the new one's check", func() bool { r, _ := m.Last("mini"); return len(r.Warnings) == 1 })
+}
+
 // A worker that can't be reached shows Unreachable, and Test exits non-zero.
 func TestWorkersCommandUnreachable(t *testing.T) {
 	dir := t.TempDir()

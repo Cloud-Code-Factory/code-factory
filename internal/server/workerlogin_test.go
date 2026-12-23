@@ -70,3 +70,47 @@ func TestWorkersCLIWarnsOfAnotherLogin(t *testing.T) {
 		t.Errorf("workers test, the same login: %d\n%s", code, out)
 	}
 }
+
+const kexWarn = "The SSH connection to cf-test uses an outdated key exchange (diffie-hellman-group14-sha256). " +
+	"Update the SSH server on cf-test, or check ~/.ssh/config for a KexAlgorithms setting that forces it."
+
+// A worker's outdated key exchange shows in the console and the CLI's test and add, and goes with the worker: one the
+// CLI removes and adds again under its alias at once, now up to date, is checked afresh by the running app.
+func TestOutdatedEncryptionShowsAndGoesWithTheWorker(t *testing.T) {
+	testharness.Parallel(t)
+	s := otherLoginOnWorker(t, authHere)
+	warnings := func() (warnings []string, checked bool) {
+		var v workerAccountsView
+		s.GetJSON("/api/workers", &v)
+		if len(v.Workers) != 1 || v.Workers[0].Readiness == nil || v.Workers[0].Readiness.Status != "ready" {
+			return nil, false
+		}
+		return v.Workers[0].Readiness.Warnings, true
+	}
+	s.WaitFor("a ready worker with no warning", func() bool { w, ok := warnings(); return ok && len(w) == 0 })
+
+	s.WorkerKex("diffie-hellman-group14-sha256")
+	if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != 200 || !strings.Contains(string(b), kexWarn) {
+		t.Fatalf("Test in the console: %d %s", code, b)
+	}
+	if w, ok := warnings(); !ok || len(w) != 1 || w[0] != kexWarn {
+		t.Fatalf("the console's warnings %q, want %q", w, kexWarn)
+	}
+	if code, out := s.Workers("test", "cf-test"); code != 0 || !strings.Contains(out, "cf-test: Ready") || !strings.Contains(out, "Warning: "+kexWarn+"\n") {
+		t.Errorf("workers test: %d\n%s", code, out)
+	}
+	if code, out := s.Workers("remove", "cf-test"); code != 0 {
+		t.Fatalf("workers remove: %d\n%s", code, out)
+	}
+	if code, out := s.Workers("add", "cf-test"); code != 0 || !strings.Contains(out, "Warning: "+kexWarn+"\n") {
+		t.Errorf("workers add: %d\n%s", code, out)
+	}
+
+	s.WorkerKex("curve25519-sha256")
+	for _, args := range [][]string{{"remove", "cf-test"}, {"add", "cf-test"}} {
+		if code, out := s.Workers(args...); code != 0 || strings.Contains(out, "Warning") {
+			t.Fatalf("workers %v: %d\n%s", args, code, out)
+		}
+	}
+	s.WaitFor("the new worker's own check, with no warning", func() bool { w, ok := warnings(); return ok && len(w) == 0 })
+}

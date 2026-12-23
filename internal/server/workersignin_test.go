@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
@@ -227,5 +228,27 @@ func TestSignInOnAWorkerTakesOnlyItsAccounts(t *testing.T) {
 	}
 	if n := len(s.LoginRuns()); n != 0 {
 		t.Errorf("claude auth login ran %d times", n)
+	}
+}
+
+// A worker removed while an account signs in there isn't checked once it has.
+func TestAWorkerRemovedDuringItsSignInIsntChecked(t *testing.T) {
+	testharness.Parallel(t)
+	s := signedOutWorker(t)
+	s.WaitFor("the worker's first check", func() bool { return workerReadiness(t, s).Workers[0].Readiness != nil })
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude"}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %q", code, msg)
+	}
+	waitWorkerLogin(t, s, "cf-test", "~/.claude", "waiting")
+	if code, b := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusOK {
+		t.Fatalf("remove: %d %s", code, b)
+	}
+	before := len(s.AuthChecks())
+	s.FinishLoginInBrowser()
+	// The login of a worker that's gone can't be asked about, so a check gets the time it would take to show.
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if n := len(s.AuthChecks()); n != before {
+			t.Fatalf("%d claude auth checks after the sign-in, want none", n-before)
+		}
 	}
 }

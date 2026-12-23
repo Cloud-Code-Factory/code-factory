@@ -368,3 +368,20 @@ func TestAnAsleepSpritesAlgorithmsAreReadOnlyOnTest(t *testing.T) {
 		t.Errorf("%d reads once it has a job, want 2", n)
 	}
 }
+
+// ForgetIf leaves what was learned after another Forget alone.
+func TestForgetIfKeepsWhatIsNewerThanAForget(t *testing.T) {
+	_, m, _ := watched(t, outdated)
+	ctx := context.Background()
+	m.Check(ctx, "mini")
+	forgets := m.Forgets("mini")
+	m.Forget("mini") // removed in the console
+	m.Test(ctx, "mini")
+	m.ForgetIf("mini", forgets) // the watcher sees the removal
+	r, _ := m.Last("mini")
+	wantWarnings(t, "after a late ForgetIf", r, outdatedWarning)
+	m.ForgetIf("mini", m.Forgets("mini"))
+	if r, ok := m.Last("mini"); ok {
+		t.Errorf("still known: %+v", r)
+	}
+}

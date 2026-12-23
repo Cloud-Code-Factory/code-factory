@@ -251,7 +251,8 @@ func printNotes(w io.Writer, r workers.Readiness) {
 // watchWorkers takes in the workers the CLI writes to the config file (every reload), checks a worker that has no
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
 // machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker the CLI removed is
-// forgotten, so one added again under its alias, maybe another machine, starts with nothing of the old one's.
+// forgotten, even when one was added again under its alias before the next reload: that may be another machine, and
+// starts with nothing of the old one's.
 func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, reload, recheck time.Duration) {
 	var mu sync.Mutex
 	checking := map[string]bool{}
@@ -269,12 +270,16 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, r
 		}()
 	}
 	last := time.Time{}
-	known := map[string]bool{}
+	type entry struct {
+		added   string // config.Worker.Added
+		forgets int    // Monitor.Forgets then: a removal here, unlike the CLI's, has forgotten it already
+	}
+	known := map[string]entry{}
 	for {
 		_, _ = cfg.ReloadWorkers()
-		for alias := range known {
-			if _, ok := cfg.Worker(alias); !ok {
-				m.Forget(alias)
+		for alias, was := range known {
+			if w, ok := cfg.Worker(alias); !ok || w.Added != was.added {
+				m.ForgetIf(alias, was.forgets)
 				delete(known, alias)
 			}
 		}
@@ -283,7 +288,13 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, r
 			last = time.Now()
 		}
 		for _, w := range cfg.WorkerList() {
-			known[w.Alias] = true
+			// Counted before the entry is read, so a removal in between isn't taken as already seen.
+			forgets := m.Forgets(w.Alias)
+			now, ok := cfg.Worker(w.Alias)
+			if !ok {
+				continue // removed just now
+			}
+			known[w.Alias] = entry{now.Added, forgets}
 			// An asleep Fly Sprite isn't checked: its shared connection is closed instead, so it can suspend.
 			if m.Rest(ctx, w.Alias) {
 				continue
