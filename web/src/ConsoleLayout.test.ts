@@ -234,6 +234,14 @@ describe("the Settings modal's layout", () => {
     expect(rulesIn("(max-width: 600px)").get("dialog.modal .field")).toMatchObject({ "grid-template-columns": "minmax(0, 1fr)" });
   });
 
+  // Workers' cards (its forms and list) are spaced alike: the text after one, and the Mac's two forms in their group.
+  // Written without :where(), which would give the rule no specificity and lose it to p's own margin.
+  it("sets the text after a Workers card, and the Mac's two cards, apart as the tab's other cards are", () => {
+    const apart = rule(":where(dialog.modal section) > :where(* + form, * + ul, form + *, ul + *)")["margin-top"];
+    expect(apart).toBe("var(--s4)");
+    expect(rule('.workers-settings > :is(form, ul) + p, .workers-settings > [role="group"] > form + form')["margin-top"]).toBe(apart);
+  });
+
   it("spaces Settings' controls with the spacing scale only", () => {
     const flat = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const settingsy = /modal|tab|worker|remote-pending|passkeys|\.field|\.actions|danger|account-actions|fieldset\.plain/;
