@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
@@ -46,6 +47,17 @@ func released(s *testharness.Server, number string) bool {
 	return false
 }
 
+// releaseComments is the body of each comment posted on the issue that says a claim came off.
+func releaseComments(s *testharness.Server, number string) []string {
+	var out []string
+	for _, w := range ghWrites(s) {
+		if w[1] == "comment" && w[2] == number && strings.Contains(flagValue(w, "--body"), "released this") {
+			out = append(out, flagValue(w, "--body"))
+		}
+	}
+	return out
+}
+
 func stateJob(t *testing.T, s *testharness.Server, id string) (job, jobsState) {
 	t.Helper()
 	var st jobsState
@@ -73,6 +85,10 @@ func TestStopKillsTheWindowAndReleasesTheClaim(t *testing.T) {
 	}
 	if _, ok := jobWindow(t, s, j.Name); ok {
 		t.Error("the job's window is still there")
+	}
+	want := "<!-- code-factory:claim -->\nCode Factory released this: job `" + j.Name + "` was stopped."
+	if got := releaseComments(s, "3"); !slices.Equal(got, []string{want}) {
+		t.Errorf("release comments %q, want %q", got, want)
 	}
 	if !released(s, "3") {
 		t.Errorf("in-progress not taken off: %q", ghWrites(s))
