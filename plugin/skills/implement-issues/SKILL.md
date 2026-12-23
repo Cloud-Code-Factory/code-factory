@@ -62,7 +62,7 @@ branch. Each subagent reads `CLAUDE.md` and the issue itself.
   number: it sets the implementers at once. No issue numbers: say so and stop.
 - **Read each issue**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/issue-context.ts <n>` (exit 3: GitHub
   couldn't be read; stop and say so). Leave out any that is closed or is a pull request
-  (`gh pr view <n>` succeeds). Say which.
+  (`gh pr view <n> --json number` succeeds). Say which.
 - **Spec sub-issues belong to their spec.** No label says an issue is a spec: a spec is the
   lowest level with sub-issues. Check every issue at once with
   `node ${CLAUDE_PLUGIN_ROOT}/scripts/issue-place.ts <numbers>`, which reads the sub-issue tree
