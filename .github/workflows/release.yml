@@ -1,11 +1,24 @@
 name: Release
 
-# The release (ADR 0002), on each v* tag: `make release` builds a universal Code Factory.app, signed with the Developer
-# ID, notarized and stapled, and zips it; then the zip goes on a release of the public tap repo, and the tap's cask
-# (packaging/code-factory.rb.in, filled in by packaging/cask.sh) gets the new version and sha256. The tap release's
-# notes are the ones GitHub generates for this repo's tag: the PRs merged since the tag before it.
+# The release (ADR 0002). What starts one: pushing a tag that is a plain version, optionally with a pre-release part
+# (v1.2.0, v1.2.0-rc.1), on a commit that is on the default branch. In each job, the first step after the checkout
+# (packaging/release_ref.sh) stops any other v* tag before anything is built or a secret is read.
 #
-# Repo secrets:
+# Two jobs, so the signing keys are never beside a build:
+#   Build  holds no secret and a token that can only read. It runs the tests (make test), builds a universal, unsigned
+#          Code Factory.app (make release-build) and uploads it. A failing test ends the release here.
+#   Sign   runs in the `release` environment and holds the secrets. It takes the app Build uploaded, signs it with the
+#          Developer ID, notarizes, staples and zips it (make release-sign), and publishes: the zip goes on a release of
+#          the public tap repo, and the tap's cask (packaging/code-factory.rb.in, filled in by packaging/cask.sh) gets the
+#          new version and sha256. The tap release's notes are the ones GitHub generates for this repo's tag: the PRs
+#          merged since the tag before it. It restores no cache, installs nothing, keeps no checkout credentials and never
+#          runs the app.
+#
+# The `release` environment is GitHub's to create, on first use, with no rules. A maintainer adds them in the repo's
+# settings: a required reviewer, whom every run then waits for before Sign starts, one by hand included; and which refs
+# may use it, which must be `main` as well as `v*` tags for a run by hand on main to get past Build.
+#
+# Secrets, the environment's (the repo's work too, but any job could read those):
 #   MACOS_CERTIFICATE_P12       the Developer ID Application certificate and its key, a .p12, base64
 #   MACOS_CERTIFICATE_PASSWORD  that .p12's password
 #   NOTARY_API_KEY_P8           the App Store Connect API key notarytool signs in with: the .p8 file's text
@@ -13,19 +26,23 @@ name: Release
 #   NOTARY_API_ISSUER_ID        that key's issuer ID
 #   HOMEBREW_TAP_TOKEN          a token that can create releases on and push to Cloud-Code-Factory/homebrew-tap
 #
-# Without the signing secrets (a fork, or before they are set) it's a dry run: `make release SKIP_NOTARIZE=1`, signed ad hoc,
-# and nothing is published. Without the tap token, or when run by hand (workflow_dispatch), it builds and signs but
-# doesn't publish. The zip is kept as the run's artifact either way.
-# Trust: the signing, notarization and tap secrets are reached only from a v* tag push or a run by hand, both of which
-# need write access; a fork's pull request never starts it. Never pull_request, pull_request_target or workflow_run.
+# Run by hand (workflow_dispatch), it goes through both jobs and never publishes. On a commit of the default branch it
+# builds and signs; on any other it's a dry run that reads no secret: `make release-sign SKIP_NOTARIZE=1`, signed ad hoc
+# and not notarized. A tag chosen for a run by hand must be a plain version too. Without the signing secrets (a fork, or
+# before they are set) every run is that dry run, and without the tap token nothing is published. The zip is kept as the
+# run's artifact (code-factory-release) either way.
+# Trust: the signing, notarization and tap secrets are reached only from a version tag pushed on a commit of the default
+# branch, or a run by hand on one, both of which need write access; a fork's pull request never starts it. Never
+# pull_request, pull_request_target or workflow_run. Only Sign reads them, each step that does requires the check's
+# on_default, and Sign makes that check itself: Build has run the repo's code and its dependencies', so nothing it says
+# decides whether a secret is read.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 
-# write only for the generate-notes API, which needs it even though it changes nothing here.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -35,29 +52,110 @@ env:
   TAP: Cloud-Code-Factory/homebrew-tap
 
 jobs:
-  release:
-    name: Release
+  build:
+    name: Build
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
-      # The whole history, so make's git describe names a hand-run build.
+      # The whole history: the check below looks for this commit on the default branch, and names a hand-run build with
+      # git describe.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
+      # Before anything else runs.
+      - name: Check the tag and the branch
+        id: ref
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: packaging/release_ref.sh
+
+      # No caches in either (setup-go's is on by default, setup-node's when a package.json names its package manager):
+      # what gets signed is built from the commit and its lockfiles alone.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
+          cache: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: plugin/package.json
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          package-manager-cache: false
+
+      # Every suite, as on a Mac: the release dry run and the app icon's test run here and skip in the Test workflow. The
+      # Docker worker tests are the other way round, as this runner has no Docker.
+      - name: Install tmux
+        run: command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux; tmux -V
+      - name: Test
+        env:
+          CODE_FACTORY_REQUIRE_TMUX: "1"
+        run: make test
+
+      # The version goes in the environment, where make and its recipe take it as data; as an argument, make would expand it.
+      - name: Build the app
+        env:
+          VERSION: ${{ steps.ref.outputs.version }}
+        run: make release-build
+
+      # A tar, as an artifact keeps neither modes nor symlinks. COPYFILE_DISABLE: no ._ files for extended attributes.
+      - name: Pack the app
+        id: pack
+        run: |
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/app.tar" -C bin/release "Code Factory.app"
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/app.tar" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      # overwrite: a re-run of the whole workflow uploads it again.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: code-factory-unsigned
+          path: ${{ runner.temp }}/app.tar
+          if-no-files-found: error
+          overwrite: true
+
+  sign:
+    name: Sign
+    needs: build
+    environment: release
+    runs-on: macos-15
+    timeout-minutes: 60
+    # write only for the generate-notes API, which needs it even though it changes nothing here.
+    permissions:
+      contents: write
+    steps:
+      # The whole history, for the check below and for the tag before this one, which the release notes start from.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Again, before a secret is read: Build's answer isn't taken for it. Its on_default is 'true' only on a commit of the
+      # default branch.
+      - name: Check the tag and the branch
+        id: ref
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: packaging/release_ref.sh
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: code-factory-unsigned
+          path: ${{ runner.temp }}/unsigned
+
+      # Exactly what Build uploaded, and only the app out of it.
+      - name: Unpack the app
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$SHA256  $RUNNER_TEMP/unsigned/app.tar" | shasum -a 256 -c -
+          mkdir -p bin/release
+          tar -xpf "$RUNNER_TEMP/unsigned/app.tar" -C bin/release "Code Factory.app"
 
       # Secrets can't appear in `if:`, so this step says which are set, as outputs.
       - name: Which secrets are set
         id: secrets
+        if: steps.ref.outputs.on_default == 'true'
         env:
           P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -82,7 +180,7 @@ jobs:
 
       # A keychain of its own for the certificate, deleted at the end; codesign finds the identity on the search list.
       - name: Import the Developer ID certificate
-        if: steps.secrets.outputs.sign == 'true'
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.sign == 'true'
         env:
           P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -104,27 +202,28 @@ jobs:
           [ -n "$identity" ] || { echo "::error::No Developer ID Application identity in MACOS_CERTIFICATE_P12"; exit 1; }
           printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/notary.p8"
           {
-            echo "KEYCHAIN=$keychain"
             echo "CODESIGN_IDENTITY=$identity"
             echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8"
             echo "NOTARY_KEY_ID=$KEY_ID"
             echo "NOTARY_ISSUER=$ISSUER_ID"
           } >> "$GITHUB_ENV"
 
-      - name: make release
+      - name: Sign the app
         env:
+          VERSION: ${{ steps.ref.outputs.version }}
+          # Also when the secrets step was skipped, off the default branch: its outputs are then empty.
           # Not `sign == 'true' && '' || '1'`: '' is falsy in an expression, so that would always give '1'.
           SKIP_NOTARIZE: ${{ steps.secrets.outputs.sign != 'true' && '1' || '' }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then make release VERSION="$GITHUB_REF_NAME"; else make release; fi
-          zip=$(ls bin/release/code-factory-*.zip)
-          echo "ZIP=$zip" >> "$GITHUB_ENV"
+          make release-sign
+          echo "ZIP=bin/release/code-factory-${VERSION#v}.zip" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v7
         with:
           name: code-factory-release
-          path: bin/release/code-factory-*.zip
+          path: ${{ env.ZIP }}
           if-no-files-found: error
+          overwrite: true
 
       # The PRs merged in this repo since the previous v* tag, as GitHub writes them, with the install line on top.
       # If GitHub can't generate them, the release goes out with the install line alone.
@@ -149,10 +248,10 @@ jobs:
           echo "NOTES=$notes" >> "$GITHUB_ENV"
 
       - name: Release on the tap
-        if: steps.secrets.outputs.publish == 'true'
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        # The cask is rendered first: a tag cask.sh refuses (not v<version>) stops here, before anything is published.
+        # The cask is rendered first: a version cask.sh refuses stops here, before anything is published.
         run: |
           sha=$(shasum -a 256 "$ZIP" | cut -d ' ' -f 1)
           packaging/cask.sh "${GITHUB_REF_NAME#v}" "$sha" > "$RUNNER_TEMP/code-factory.rb"
@@ -165,15 +264,18 @@ jobs:
               --notes-file "$NOTES"
           fi
 
+      # The tap is public, so reading it takes no token; the push below gets the tap's.
       - uses: actions/checkout@v7
         if: steps.secrets.outputs.publish == 'true'
         with:
           repository: ${{ env.TAP }}
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           path: tap
+          persist-credentials: false
 
       - name: Update the cask
-        if: steps.secrets.outputs.publish == 'true'
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           version=${GITHUB_REF_NAME#v}
           mkdir -p tap/Casks
@@ -187,10 +289,14 @@ jobs:
           git commit -m "code-factory $version"
           # The tap's main may have moved since the checkout.
           git pull --rebase
-          git push
+          # gh answers git's request for a password with GH_TOKEN, so the token is in no file and no command line. The empty
+          # helper drops the runner's own, which would save it in a keychain.
+          git -c credential.helper= -c credential.helper='!gh auth git-credential' push
 
-      - name: Delete the keychain
-        if: always() && steps.secrets.outputs.sign == 'true'
+      # Whatever happened, so it asks nothing of the steps before it: the import may have stopped halfway.
+      - name: Delete the keychain and the keys
+        if: always()
         run: |
-          security delete-keychain "$KEYCHAIN" || true
-          rm -f "$RUNNER_TEMP/notary.p8"
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          if [ -e "$keychain" ]; then security delete-keychain "$keychain" || rm -f "$keychain"; fi

@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vitest";
 
-import { type Association, type Comment, type Issue, handle, isTrusted, render } from "./issue-context.ts";
+import { type Association, type Comment, type Issue, handle, isTrusted, render, whyUnread } from "./issue-context.ts";
 import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
 
 const script = fileURLToPath(new URL("./issue-context.ts", import.meta.url));
@@ -177,6 +177,14 @@ it("reads the issue and its comments from GitHub and prints them", () => {
     ["api", "repos/{owner}/{repo}/issues/7"],
     ["api", "repos/{owner}/{repo}/issues/7/comments"],
   ]);
+  // GitHub answers this for a pull request's number too, so the reader asks which it is.
+  expect(r.calls[0].at(-1)).toContain("isPullRequest: (.pull_request != null)");
+});
+
+it("says why a read failed: what gh said, or else the error's own message", () => {
+  expect(whyUnread({ stderr: "gh: Not Found (HTTP 404)\n", message: "Command failed" })).toBe("gh: Not Found (HTTP 404)");
+  expect(whyUnread({ stderr: "", message: "spawn gh ENOENT" })).toBe("spawn gh ENOENT");
+  expect(whyUnread(new Error("not JSON"))).toBe("not JSON");
 });
 
 it("exits 3 when GitHub can't be read, and 64 on a bad argument", () => {

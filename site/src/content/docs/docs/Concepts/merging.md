@@ -100,18 +100,24 @@ The merge step never dismisses or waives what the check finds. A finding only a 
 
 ## The Claude review
 
-The Claude review is the review a repo's CI runs when a comment on a pull request says `@claude review`. A repo has
-one when its docs describe it (`docs/agents/claude-review.md` in the repo). Code Factory asks for it **once per pull
-request**; it never asks again by itself, since each review spends someone's Claude plan.
+The Claude review is the review a repo's CI runs when a comment on a pull request says `@claude review`, followed by the
+commit to review. A repo has one when its docs describe it (`docs/agents/claude-review.md` in the repo). Code Factory
+asks for it **once per pull request**, naming the head commit it pushed; it never asks again by itself, since each
+review spends someone's Claude plan.
+
+The review covers the commit the comment names, even when a later one has been pushed since. The commit must be one of
+the pull request's: with any other, the review's run stops with a notice and posts nothing. A comment with no commit
+gets a review of the latest commit, but only on a pull request from the repo itself. On one from a fork, name the
+commit you read.
 
 A review that later commits made stale doesn't block the merge: the merge step reports that it's stale, and asking
-for a fresh one is up to you (comment `@claude review` on the pull request).
+for a fresh one is up to you (comment `@claude review <commit>` on the pull request).
 
 A review that can't come doesn't block it either. The merge step waits while the review is on its way (just asked
 for, or its run queued or running). When the review's run finished without posting a review (a missing secret, an
-expired token, plan limits), or the `@claude review` comment started no run at all (the workflow is off), it merges
-without the review and says so plainly in its report, with a link to the run or the comment. Code Factory still never
-asks for the review a second time.
+expired token, plan limits, a commit that isn't the pull request's), or the `@claude review` comment started no run at
+all (the workflow is off), it merges without the review and says so plainly in its report, with a link to the run or
+the comment. Code Factory still never asks for the review a second time.
 
 When the review asks for changes, only a later comment by the repo's owner, a member of its organization or a
 collaborator counts as the answer. Code Factory's own answer is posted from your GitHub account, so it counts. Anyone

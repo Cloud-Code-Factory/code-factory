@@ -75,6 +75,7 @@ test("pull-request: it lists only trusted authors' open threads and the Claude r
     thread("member", "b", "MEMBER"),
     thread("collaborator", "c", "COLLABORATOR"),
     thread("claude", "claude", "NONE"),
+    thread("workflow", "github-actions", "NONE"),
     thread("contributor", "d", "CONTRIBUTOR"),
     thread("stranger", "e", "NONE"),
     thread("ghost", null, "NONE"),
@@ -85,7 +86,7 @@ test("pull-request: it lists only trusted authors' open threads and the Claude r
   const listed = execFileSync("jq", ["-c", command[1]], { input, encoding: "utf8" });
   assert.deepEqual(
     listed.trim().split("\n").map((line) => JSON.parse(line).id),
-    ["owner", "member", "collaborator", "claude"],
+    ["owner", "member", "collaborator", "claude", "workflow"],
   );
 });
 

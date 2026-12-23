@@ -64,9 +64,9 @@ with `gh` instead of the scripts.
      returned.
    - **Only if the repo has `docs/agents/claude-review.md`**, request the Claude review:
      `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>` (in the background: it can
-     take a minute). It posts `@claude review` at most once per pull request (an untrusted author's
-     own request doesn't count, so it posts over one), and nothing at all when the repo has no such
-     doc. It prints `review:` and `url:`:
+     take a minute). It posts `@claude review <head commit>` at most once per pull request, so push
+     first: the review covers that commit and no later one. An untrusted author's own request doesn't
+     count, so it posts over one. It posts nothing at all when the repo has no such doc. It prints `review:` and `url:`:
      - `requested`, `already-requested`, `running`, `exists`: the review is on its way or there.
      - `not-configured`: the repo has no Claude review. Skip step 6.
      - `failed` (an earlier run ended without a summary) or `not-started` (the comment started no
@@ -120,7 +120,7 @@ with `gh` instead of the scripts.
          nodes { id isResolved path line comments(first: 1) { nodes { databaseId author { login } authorAssociation body } } } } } } }' \
        --jq '.data.repository.pullRequest.reviewThreads.nodes[]
          | select(.isResolved | not)
-         | select(.comments.nodes[0] | .author.login == "claude"
+         | select(.comments.nodes[0] | (.author.login | IN("claude", "github-actions"))
              or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")))'
      ```
      Reply with `gh api -X POST repos/{owner}/{repo}/pulls/<n>/comments/<databaseId>/replies -f body='…'`

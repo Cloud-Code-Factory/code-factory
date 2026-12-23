@@ -66,8 +66,8 @@ const thread = (id: string, login: string, body: string, isResolved = false, aut
   line: 3,
   comments: { nodes: [{ databaseId: 7, author: { login }, authorAssociation, body }] },
 });
-const summary = (verdict: string, sha: string, createdAt = "2026-12-01T11:00:00Z") => ({
-  author: "claude[bot]",
+const summary = (verdict: string, sha: string, createdAt = "2026-12-01T11:00:00Z", author = "claude[bot]") => ({
+  author,
   association: "NONE",
   createdAt,
   body: `${verdict}\n\nCorrectness: …\n\n<sub>Reviewed at \`${sha}\`</sub>`,
@@ -183,15 +183,32 @@ it("asks to answer each unresolved review thread of a trusted author or the Clau
         threads([
           thread("T_person", "octo", "Why not reuse the helper?\nIt exists already."),
           thread("T_claude", "claude", "Null check missing", false, "NONE"),
+          thread("T_token", "github-actions", "Off by one", false, "NONE"),
           thread("T_done", "octo", "Fixed?", true),
         ]),
       ],
     }),
+    reviewedRepo(),
   );
   expect(ran.status).toBe(1);
   expect(ran.stdout).toContain("fix: thread T_person src/a.ts:3 @octo: Why not reuse the helper?");
   expect(ran.stdout).toContain("fix: thread T_claude src/a.ts:3 @claude: Null check missing");
+  expect(ran.stdout).toContain("fix: thread T_token src/a.ts:3 @github-actions: Off by one");
   expect(ran.stdout).not.toContain("T_done");
+});
+
+it("takes a workflow's or an app's thread as anyone's in a repo with no Claude review", () => {
+  const ran = gate(
+    clean({
+      "api graphql": [
+        threads([
+          thread("T_claude", "claude", "Null check missing", false, "NONE"),
+          thread("T_token", "github-actions", "Lint: unused", false, "NONE"),
+        ]),
+      ],
+    }),
+  );
+  expect(ran.stdout).toBe(`gate: pass\nhead: ${HEAD}\nuntrusted: 2 unresolved review threads left\n`);
 });
 
 it("counts an untrusted author's unresolved threads in one note, with none of their text", () => {
@@ -264,6 +281,41 @@ it("waits for the Claude review where the repo describes one and no summary has 
   expect(ran.stdout).toContain("wait: claude-review");
 });
 
+it("takes a verdict posted with the workflow's own token as the Claude review's, and its own later comment as no answer", () => {
+  const bot = "github-actions[bot]";
+  const ready = gate(clean({ [COMMENTS]: [lines([summary("✅ Ready to approve", HEAD, undefined, bot)])] }), reviewedRepo());
+  expect(ready.stdout).toBe(`gate: pass\nhead: ${HEAD}\n`);
+  const later = { ...summary("Done.", HEAD, "2026-12-01T12:00:00Z", bot), association: "COLLABORATOR" };
+  const changes = gate(
+    clean({ [COMMENTS]: [lines([summary("⚠️ Changes needed", HEAD, undefined, bot), later])] }),
+    reviewedRepo(),
+  );
+  expect(changes.stdout).toContain("fix: claude-review");
+});
+
+it("goes by the head's review, not a later one of an older commit", () => {
+  const ran = gate(
+    clean({
+      [COMMENTS]: [
+        lines([
+          summary("⚠️ Changes needed", HEAD),
+          summary("✅ Ready to approve", "0".repeat(40), "2026-12-01T12:00:00Z"),
+        ]),
+      ],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toContain("fix: claude-review");
+  expect(ran.stdout).not.toContain("stale:");
+});
+
+it("waits on when a verdict-shaped comment is anyone else's", () => {
+  const ran = gate(clean({ [COMMENTS]: [lines([summary("✅ Ready to approve", HEAD, undefined, "mallory")])] }), reviewedRepo());
+  expect(ran.status).toBe(4);
+  expect(ran.stdout).toContain("wait: claude-review");
+});
+
 const RUN_LIST = "run list";
 const RUN_VIEW = "run view";
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -278,11 +330,11 @@ const reviewRun = (id: number, createdAt: string) => ({
 const jobs = (status: string, conclusion = "") => ({
   stdout: JSON.stringify({ jobs: [{ name: "Review", status, conclusion }] }),
 });
-const request = (createdAt: string, association = "MEMBER") => ({
+const request = (createdAt: string, association = "MEMBER", body = "@claude review") => ({
   author: "octo",
   association,
   createdAt,
-  body: "@claude review",
+  body,
   url: "https://github.test/o/r/pull/12#issuecomment-9",
 });
 
@@ -354,9 +406,9 @@ it("merges without a Claude review whose run finished with no summary, saying it
   expect(ran.stdout).not.toContain("wait: claude-review");
 });
 
-it("merges without a Claude review whose request started no run, saying it is missing", () => {
+it.each(["@claude review", `@claude review ${"a1b2c3d4".repeat(5)}`])("merges without a Claude review whose request (%s) started no run, saying it is missing", (body) => {
   const ran = gate(
-    clean({ [COMMENTS]: [lines([request(minutesAgo(20))])], [RUN_LIST]: [{ stdout: "[]" }] }),
+    clean({ [COMMENTS]: [lines([request(minutesAgo(20), "MEMBER", body)])], [RUN_LIST]: [{ stdout: "[]" }] }),
     reviewedRepo(),
   );
   expect(ran.status).toBe(0);

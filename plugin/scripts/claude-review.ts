@@ -14,8 +14,11 @@
 // Its output is a contract the merge skill reads line by line. Docs: docs/agents/claude-review.md.
 import { spawnSync } from "node:child_process";
 
-/** Who posts the summary: the Claude GitHub App, which the workflow's action posts as. */
-export const REVIEWER = "claude[bot]";
+/**
+ * Who posts the summary, as REST names them: the Claude GitHub App, or GitHub Actions when the workflow gives the action
+ * its own token. Any workflow in the repo that comments with its token posts as the second.
+ */
+export const REVIEWERS: readonly string[] = ["claude[bot]", "github-actions[bot]"];
 /** The summary's first line, as the pr-review-ci skill writes it, keyed by what this prints. */
 export const VERDICTS = {
   ready: "✅ Ready to approve",
@@ -56,14 +59,14 @@ export interface ReviewDeps {
 /** How often, and how many times, to look for a summary still to come: five minutes in all. */
 export const poll = { intervalMs: 15_000, attempts: 20 };
 
-/** The summary's footer names the head commit it reviewed: "Reviewed at `<sha>`". */
+/** The summary's footer names the commit it reviewed: "Reviewed at `<sha>`". */
 const REVIEWED_AT = /Reviewed at `([0-9a-f]{7,40})`/;
 
 export interface Summary {
   verdict: Verdict;
   createdAt: string;
   url: string;
-  /** The head commit the review saw, when its footer names one. */
+  /** The commit the review saw, when its footer names one. */
   reviewedSha?: string;
 }
 
@@ -79,22 +82,36 @@ function verdictOf(body: string): Verdict | undefined {
   return (Object.keys(VERDICTS) as Verdict[]).find((v) => words(VERDICTS[v]) === first);
 }
 
-/** The newest comment from the review's author whose first line is a verdict. */
-export function latestSummary(comments: Comment[]): Summary | undefined {
+/** The comments from the review's logins whose first line is a verdict, newest first. */
+function summaries(comments: Comment[]): Summary[] {
   return comments
-    .filter((comment) => comment.author === REVIEWER)
+    .filter((comment) => REVIEWERS.includes(comment.author))
     .flatMap((comment): Summary[] => {
       const verdict = verdictOf(comment.body);
       if (verdict === undefined) return [];
       const reviewedSha = REVIEWED_AT.exec(comment.body)?.[1];
       return [{ verdict, createdAt: comment.createdAt, url: comment.url, reviewedSha }];
     })
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+/** The newest summary, whichever commit it reviewed. */
+export function latestSummary(comments: Comment[]): Summary | undefined {
+  return summaries(comments)[0];
 }
 
 /**
- * The commits the review can't have seen: those after the head its footer names (all of them when
- * that head is gone, after a force push). A summary naming no head falls back to commit dates.
+ * The summary that speaks for the pull request at `commits`: the newest one that covers its head, or else the newest. A
+ * request can name an older commit, and its review, though posted later, doesn't replace the head's.
+ */
+export function currentSummary(comments: Comment[], commits: Commit[]): Summary | undefined {
+  const all = summaries(comments);
+  return all.find((summary) => commitsAfter(summary, commits).length === 0) ?? all[0];
+}
+
+/**
+ * The commits the review can't have seen: those after the commit its footer names (all of them when
+ * that commit is gone, after a force push). A summary naming no head falls back to commit dates.
  */
 export function commitsAfter(summary: Summary, commits: Commit[]): Commit[] {
   const { reviewedSha } = summary;
@@ -124,6 +141,7 @@ export function readReview(deps: ReviewDeps): number {
         deps.warn("claude-review: couldn't read the pull request's commits; nothing is known.");
         return 3;
       }
+      found = currentSummary(comments, commits) ?? found;
       after = commitsAfter(found, commits);
       if (after.length === 0) break;
     }

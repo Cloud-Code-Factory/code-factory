@@ -23,8 +23,8 @@
 // is fixed (it reads as stale) or answered (a trusted author's comment after it). With no summary, it waits while the
 // review is on its way (never requested yet, just requested, or its run queued or running) and goes
 // ahead without it when it can't come: a review run finished with no summary (a missing secret, an
-// expired token, plan limits), or the `@claude review` comment started no run. Only a trusted
-// author's `@claude review` counts as a request. It never waits and
+// expired token, plan limits, a request whose commit isn't the pull request's), or the `@claude review` comment started no run. Only a trusted
+// author's `@claude review`, with or without a commit, counts as a request. It never waits and
 // never posts: wait-for-checks.ts and claude-review.ts do the waiting.
 //
 // A repo can add to the gate with a repo gate check: an executable committed at
@@ -53,7 +53,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { COMMENT_JQ, commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
+import { COMMENT_JQ, commitsAfter, currentSummary, latestSummary, REVIEWERS, type Comment, type Commit } from "./claude-review.ts";
 import { isTrusted } from "./issue-context.ts";
 import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
 import {
@@ -169,13 +169,17 @@ export function missingReview(
   return { state: "waiting" };
 }
 
-/** The Claude review's login as GraphQL gives it: without REST's `[bot]`. */
-const THREAD_REVIEWER = REVIEWER.replace(/\[bot\]$/, "");
+/** The Claude review's logins as GraphQL gives them: without REST's `[bot]`. */
+const THREAD_REVIEWERS = REVIEWERS.map((login) => login.replace(/\[bot\]$/, ""));
 
-/** Whether a thread is work for the session: its first comment is a trusted author's or the Claude review's. */
-function isWork(thread: Thread): boolean {
+/**
+ * Whether a thread is work for the session: its first comment is a trusted author's or, in a repo that has one, the Claude
+ * review's. Elsewhere those logins are some other workflow's or app's, which may be passing on anyone's text.
+ */
+function isWork(thread: Thread, claudeReview: boolean): boolean {
   const first = thread.comments.nodes[0];
-  return first !== undefined && (isTrusted(first.authorAssociation) || first.author?.login === THREAD_REVIEWER);
+  if (first === undefined) return false;
+  return isTrusted(first.authorAssociation) || (claudeReview && THREAD_REVIEWERS.includes(first.author?.login ?? ""));
 }
 
 export interface GateResult {
@@ -201,7 +205,7 @@ export function decide(input: GateInput): GateResult {
   }
 
   const unresolved = input.threads.filter((thread) => !thread.isResolved);
-  for (const thread of unresolved.filter(isWork)) {
+  for (const thread of unresolved.filter((thread) => isWork(thread, input.claudeReview))) {
     const first = thread.comments.nodes[0];
     const login = first?.author?.login ?? "ghost";
     const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
@@ -209,14 +213,14 @@ export function decide(input: GateInput): GateResult {
     fix.push(`thread ${thread.id} ${where} @${login}: ${said}`);
   }
   // Anyone can open a thread on a public repo: an untrusted author's is counted, never quoted, and never blocks.
-  const untrusted = unresolved.filter((thread) => !isWork(thread)).length;
+  const untrusted = unresolved.filter((thread) => !isWork(thread, input.claudeReview)).length;
   if (untrusted > 0) notes.push(`untrusted: ${untrusted} unresolved review thread${untrusted === 1 ? "" : "s"} left`);
   if (pr.reviewDecision === "CHANGES_REQUESTED") {
     fix.push("changes-requested a review requests changes: fix or answer it, then re-request that review");
   }
 
   if (input.claudeReview) {
-    const found = latestSummary(input.comments);
+    const found = currentSummary(input.comments, pr.commits);
     if (found === undefined) {
       const missing = missingReview(input.comments, input.reviewRuns, input.now);
       if (missing.state === "waiting") {
@@ -233,7 +237,7 @@ export function decide(input: GateInput): GateResult {
         notes.push(`stale: yes, ${after.length} commit${after.length === 1 ? "" : "s"} after it ${found.url}`);
       } else if (found.verdict === "changes-needed") {
         const answered = input.comments.some(
-          (c) => c.author !== REVIEWER && isTrusted(c.association) && Date.parse(c.createdAt) > Date.parse(found.createdAt),
+          (c) => !REVIEWERS.includes(c.author) && isTrusted(c.association) && Date.parse(c.createdAt) > Date.parse(found.createdAt),
         );
         if (!answered) fix.push(`claude-review ${found.url}`);
       }
