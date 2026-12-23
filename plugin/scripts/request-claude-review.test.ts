@@ -305,6 +305,21 @@ describe("the command", () => {
     expect(ran.calls).toEqual([]);
   });
 
+  it("reads past more than 1 MiB of comments, so a stranger's can't stop the request", () => {
+    const long = { author: "mallory", association: "NONE", createdAt: "2026-12-17T11:00:00Z", body: "x".repeat(2 * 1024 * 1024), url: "u" };
+    const asked = { ...long, author: "octo", association: "MEMBER", body: REQUEST, url: "https://ours" };
+    const ran = runWithFakeGh(
+      script,
+      {
+        "pr view": [{ stdout: JSON.stringify({ isDraft: false, headRefName: "feat/x" }) }],
+        "api --paginate": [{ stdout: [long, asked].map((c) => JSON.stringify(c)).join("\n") }],
+      },
+      { args: ["7"], cwd: checkout(true) },
+    );
+    expect(ran.stdout).toBe("review: already-requested\nurl: https://ours\n");
+    expect(ran.status).toBe(0);
+  });
+
   it("takes a run the pull request's own events started (a workflow that also runs on ready_for_review) as running", () => {
     const now = new Date().toISOString();
     const ran = runWithFakeGh(

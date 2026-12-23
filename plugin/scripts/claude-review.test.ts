@@ -15,6 +15,7 @@ import {
   type Commit,
   type ReviewDeps,
 } from "./claude-review.ts";
+import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
 
 const summary = (over: Partial<Comment> = {}): Comment => ({
   author: REVIEWER,
@@ -175,6 +176,20 @@ describe("the command", () => {
     );
     expect(loaded.stderr).toBe("");
     expect(loaded.status).toBe(0);
+  });
+
+  it("reads the summary past more than 1 MiB of comments", () => {
+    const long = summary({ author: "mallory", body: "x".repeat(2 * 1024 * 1024) });
+    const ran = runWithFakeGh(
+      script,
+      {
+        "api --paginate": [{ stdout: [long, summary()].map((c) => JSON.stringify(c)).join("\n") }],
+        "pr view": [{ stdout: JSON.stringify({ oid: "aaa11110000", committedDate: "2026-12-10T11:00:00Z" }) }],
+      },
+      { args: ["7"] },
+    );
+    expect(ran.stdout).toContain("verdict: changes-needed");
+    expect(ran.status).toBe(0);
   });
 
   it("exits 2 with its usage on a missing or non-numeric argument", () => {

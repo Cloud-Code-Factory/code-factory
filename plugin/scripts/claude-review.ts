@@ -156,7 +156,11 @@ export function readReview(deps: ReviewDeps): number {
 
 /** Runs gh and parses each line of its output as JSON; null when gh failed. */
 function ghLines<T>(args: string[]): T[] | null {
-  const result = spawnSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  const result = spawnSync("gh", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 256 * 1024 * 1024, // anyone's comments can pass the 1 MiB default
+  });
   if (result.status !== 0) return null;
   try {
     return result.stdout

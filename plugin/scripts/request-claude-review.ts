@@ -228,7 +228,11 @@ export function requestReview(deps: RequestDeps): number {
 
 /** Runs gh; its stdout, or null when it failed. */
 function gh(args: string[]): string | null {
-  const result = spawnSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  const result = spawnSync("gh", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 256 * 1024 * 1024, // anyone's comments can pass the 1 MiB default
+  });
   return result.status === 0 ? result.stdout : null;
 }
 
