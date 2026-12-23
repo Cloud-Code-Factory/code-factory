@@ -13,7 +13,8 @@ function v(version: string): string {
 
 // UpdateBanner says a newer code-factory is out, with its release notes. On a cask install (on this machine's
 // console) it offers Update, which runs brew upgrade and restarts code-factory; otherwise it gives the command. The
-// upgrade's states: running, failed (brew's output, and Try again), restarting.
+// upgrade's states: running, failed (brew's output, which only the Mac's
+// console gets, and Try again), restarting.
 export function UpdateBanner({ info, onUpdate }: { info: VersionInfo; onUpdate: () => Promise<void> }) {
   const [asking, setAsking] = useState(false);
   const state = info.upgrade.state;
@@ -55,8 +56,11 @@ export function UpdateBanner({ info, onUpdate }: { info: VersionInfo; onUpdate: 
       )}
       {state === "failed" && (
         <>
-          <p>The update failed; Code Factory carries on with this version. Brew said:</p>
-          <pre className="update-output">{info.upgrade.output}</pre>
+          <p>
+            The update failed; Code Factory carries on with this version.{" "}
+            {info.upgrade.output ? "Brew said:" : "The Mac's console says why."}
+          </p>
+          {info.upgrade.output && <pre className="update-output">{info.upgrade.output}</pre>}
         </>
       )}
     </div>

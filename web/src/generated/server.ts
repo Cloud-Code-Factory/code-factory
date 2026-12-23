@@ -34,7 +34,7 @@ export interface State {
    * null when tmux can't be read (not the same as none: the page keeps the windows it had).
    */
   unknownWindows: Window[] | null;
-  needsYou: NeedsYou[]; // every job waiting on you (needsyou.go)
+  needsYou: NeedsYou[]; // every job and Claude terminal waiting on you (needsyou.go)
   paused: boolean; // the global Pause: nothing starts by itself
   /**
    * MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
@@ -157,12 +157,14 @@ export interface QueueItem extends tracker.Item {
   waitsForChange?: string;
 }
 /**
- * TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open.
+ * TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open, with whether
+ * that terminal waits on you.
  */
 export interface TriageIssue {
   number: number /* int */;
   title: string;
   terminal?: string;
+  needsYou?: boolean;
 }
 /**
  * Job is a job as the page sees it: the state file's, without its hook token or tmux ids.
@@ -392,17 +394,21 @@ export interface GuideRepo {
   error?: string;
 }
 /**
- * NeedsYou is one entry of the Needs you list: a job waiting on you, and why: a prompt or a question in its session,
- * a pull request waiting for your Merge click, or a stuck merge.
+ * NeedsYou is one entry of the Needs you list: a job or a Claude terminal waiting on you, and why: a prompt or a question
+ * in its session, or, for a job, a pull request waiting for your Merge click or a stuck merge.
  */
 export interface NeedsYou {
-  job: string; // the job's id
+  /**
+   * One of the two: the job's id, or the blank terminal's.
+   */
+  job?: string;
+  terminal?: string;
   name: string;
   repo: string;
   why: string;
   since?: string;
   /**
-   * WaitKind is the job's (state.Job's WaitKind); Note, when there is one, is what to know before answering.
+   * WaitKind is the job's or terminal's (state.Job's WaitKind); Note, when there is one, is what to know before answering.
    */
   waitKind?: string;
   note?: string;
@@ -438,6 +444,13 @@ export interface BlankTerminal {
    */
   worker?: string;
   unreachable?: string;
+  /**
+   * Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait and WaitSince since when; none
+   * while it doesn't wait.
+   */
+  waiting?: string;
+  waitKind?: string;
+  waitSince?: string;
   /**
    * Resources is its pane's process tree's resource use; none without a live process (resources.go).
    */

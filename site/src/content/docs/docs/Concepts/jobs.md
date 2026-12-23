@@ -38,7 +38,7 @@ among them. The config file keeps its own order, which is the order Auto fills r
 
 Click the button of the view that's showing to hide the panel and give the desktop the whole width; click either
 button to bring it back. The **Terminals** button counts the running jobs and open blank terminals, and shows an amber
-dot while a job needs you, so you can leave the panel on **Repos**, or hidden, without missing anything. The browser
+dot while a job or a Claude terminal needs you, so you can leave the panel on **Repos**, or hidden, without missing anything. The browser
 remembers which view was showing. Accounts are in **Settings › Accounts** (the gear at the top right).
 
 ## The desktop's windows
@@ -59,10 +59,10 @@ notification's tap), it opens on that window, with **Windows** behind it:
   you come first, in alphabetical order, then all the others, also in alphabetical order. Each row shows the window's name, its repo, its status and,
   for one on a [worker](/docs/workers/), the worker's name; one waiting on you also says why. A job's row also shows what
   the **Terminals** view shows of it: its issue links, its pull request, its CPU and memory while it runs, and its
-  error if it has one (a blank terminal's row shows its CPU and memory). A job that needs you after
-  its window closed (its terminal ended while the job runs on) keeps its row among those that wait on you, and a tap opens its window
+  error if it has one (a blank terminal's row shows its CPU and memory, and a triage terminal's its issue link). A job or Claude terminal that needs you after
+  its window closed (its terminal ended while the session runs on) keeps its row among those that wait on you, and a tap opens its window
   again. A running job whose window closed and that doesn't wait on you is listed among the others, and a tap
-  opens its window again too. The tab's badge counts every job waiting on you, so **Needs you** doesn't show separately here.
+  opens its window again too. The tab's badge counts every job and Claude terminal waiting on you, so **Needs you** doesn't show separately here.
   After the windows, a **Finished** section lists the jobs that aren't running any more (merged, failed, stopped),
   each with its status, issue links, pull request and error, **Merge** where it applies and **Dismiss**, and
   **Clear finished** above them. A finished job that still waits on you is listed there only, and says why. With nothing open and nothing finished, the list points you to **Repos**.
@@ -227,6 +227,8 @@ status and its slot, and catches up once the worker is back (see
 A job that waits on you (needs you, PR open, awaiting merge, merge stuck or stalled) is also listed in **Needs you**
 at the top of the console, with why. **Show window** brings its window forward so you can answer there. Code Factory
 also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed jobs](#failed-jobs)).
+A Claude terminal you opened by hand is listed there too while a prompt on its screen waits (see
+[When a Claude terminal needs you](#when-a-claude-terminal-needs-you)); the list puts what has waited longest first.
 
 ## Slots: how many run at once
 
@@ -329,8 +331,8 @@ A **Claude** terminal (a triage terminal too) starts with Remote Control on, as 
 in Remote Control under its window name, and you can reach it from your phone: a Claude terminal's is such as
 `code-factory-claude-7079`, and a triage terminal's has its issue's number, such as `code-factory-triage-9`.
 
-A blank terminal is not a job: it has no claim, holds no slot, and Code Factory doesn't watch it or move it on.
-**Close** ends it.
+A blank terminal is not a job: it has no claim, holds no slot, never counts as failed, and Code Factory doesn't move
+it on. The one thing it watches for is a Claude terminal that needs your answer (below). **Close** ends it.
 
 A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there. A
 **Claude** terminal (a triage terminal too) works in a worktree and branch of its own, as a job does, so it never
@@ -347,6 +349,19 @@ bottom of the **Terminals** view. Code Factory never touches them. The same hold
 that no job or blank terminal there owns are listed too, each with **on** and the worker's name. They are read when
 Code Factory reaches the worker anyway, for its jobs and blank terminals, so a worker with neither isn't asked and its
 windows aren't listed.
+
+### When a Claude terminal needs you
+
+A **Claude** terminal, a triage terminal too, shows in **Needs you** while its screen waits for your answer: a
+permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. The entry says why,
+links a triage terminal's issue, and has **Show window**. Its window, its taskbar button and its row in the
+**Terminals** view are marked too, as is the issue's row in the **Triage** section, and you get one notification,
+such as "code-factory-triage-9 needs you". Clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
+Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself.
+
+A session that finished its turn and sits at its own prompt isn't marked, even if its last message asks you something
+in plain text: that looks the same as being done. A **Shell** is never checked. On a worker that can't be reached, a
+terminal stays as it was last seen until the worker is back.
 
 ### Blank terminals on a worker
 

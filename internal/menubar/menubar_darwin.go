@@ -361,9 +361,16 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 		settings.Enable()
 	}
 	openURL := func(url string) {
-		if err := a.Open(url); err != nil {
-			slog.Error("open the console", "error", err.Error())
-		}
+		go func() { // the address is asked for its proof first: never on the menu's loop
+			if err := a.openLink(st, url); err != nil {
+				slog.Error("open the console", "error", err.Error())
+				if st.Running {
+					status.SetTitle("Can't open the console: " + err.Error())
+				}
+			} else if st.Running {
+				status.SetTitle(m.Status)
+			}
+		}()
 	}
 	openConsole := func() { openURL(st.URL) }
 	// The setup wizard is due (Code Factory.app with no config file): open the console now, since the app shows no
@@ -440,7 +447,7 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 		refreshIcon()
 		iconMu.Unlock()
 		systray.SetTitle(title(len(w)))
-		status.SetTitle(header(len(w)))
+		status.SetTitle(header(w))
 		for i, text := range lines(w) {
 			if text == "" {
 				jobs[i].Hide()

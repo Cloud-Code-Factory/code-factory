@@ -30,7 +30,7 @@ type State struct {
 	// UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
 	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
 	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
-	NeedsYou       []NeedsYou `json:"needsYou"` // every job waiting on you (needsyou.go)
+	NeedsYou       []NeedsYou `json:"needsYou"` // every job and Claude terminal waiting on you (needsyou.go)
 	Paused         bool       `json:"paused"`   // the global Pause: nothing starts by itself
 	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
 	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
@@ -114,11 +114,13 @@ type QueueItem struct {
 	WaitsForChange string `json:"waitsForChange,omitempty"`
 }
 
-// TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open.
+// TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open, with whether
+// that terminal waits on you.
 type TriageIssue struct {
 	Number   int    `json:"number"`
 	Title    string `json:"title"`
 	Terminal string `json:"terminal,omitempty"`
+	NeedsYou bool   `json:"needsYou,omitempty"`
 }
 
 // Job is a job as the page sees it: the state file's, without its hook token or tmux ids.
@@ -308,15 +310,17 @@ type GuideRepo struct {
 	Error         string                 `json:"error,omitempty"`
 }
 
-// NeedsYou is one entry of the Needs you list: a job waiting on you, and why: a prompt or a question in its session,
-// a pull request waiting for your Merge click, or a stuck merge.
+// NeedsYou is one entry of the Needs you list: a job or a Claude terminal waiting on you, and why: a prompt or a question
+// in its session, or, for a job, a pull request waiting for your Merge click or a stuck merge.
 type NeedsYou struct {
-	Job   string `json:"job"` // the job's id
-	Name  string `json:"name"`
-	Repo  string `json:"repo"`
-	Why   string `json:"why"`
-	Since string `json:"since,omitempty"`
-	// WaitKind is the job's (state.Job's WaitKind); Note, when there is one, is what to know before answering.
+	// One of the two: the job's id, or the blank terminal's.
+	Job      string `json:"job,omitempty"`
+	Terminal string `json:"terminal,omitempty"`
+	Name     string `json:"name"`
+	Repo     string `json:"repo"`
+	Why      string `json:"why"`
+	Since    string `json:"since,omitempty"`
+	// WaitKind is the job's or terminal's (state.Job's WaitKind); Note, when there is one, is what to know before answering.
 	WaitKind string `json:"waitKind,omitempty"`
 	Note     string `json:"note,omitempty"`
 }
@@ -343,6 +347,11 @@ type BlankTerminal struct {
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
+	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait and WaitSince since when; none
+	// while it doesn't wait.
+	Waiting   string `json:"waiting,omitempty"`
+	WaitKind  string `json:"waitKind,omitempty"`
+	WaitSince string `json:"waitSince,omitempty"`
 	// Resources is its pane's process tree's resource use; none without a live process (resources.go).
 	Resources *resources.Use `json:"resources,omitempty"`
 }

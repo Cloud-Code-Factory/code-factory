@@ -293,7 +293,8 @@ Then, in **Settings › Workers** on this Mac:
 1. Under **Add cloud worker**, type a **Name**: lowercase letters, digits and hyphens, such as `forge`. The name is
    its alias in the console, the taskbar and job titles.
 2. Click **Add cloud worker**. Its card shows **Creating** while Code Factory Cloud makes it, then **Checking** while
-   the usual [readiness check](#readiness) runs, then its readiness.
+   the usual [readiness check](#readiness) runs, then its readiness. Until it is made, nothing connects to it: **Test**
+   and a terminal there are refused. If Code Factory restarts meanwhile, it carries on waiting for it.
 3. Sign each account the repos use in on it, with the **Sign in** button below its card, as on any worker (see
    [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
    each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check
@@ -388,7 +389,13 @@ not pay for compute by use. Both kinds sit side by side, and Auto spreads jobs o
 Over SSH, like any other worker, with a key of its own (`cloud_worker_key` in Code Factory's folder, made once,
 owner-only; only its public half is sent to Code Factory Cloud) and a `Host` entry in its own ssh config file
 (`ssh_config` in its folder), which includes your `~/.ssh/config`. Your `~/.ssh/config` is never written, and your own
-aliases keep working. Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
+aliases keep working.
+
+When Code Factory Cloud names a new cloud worker's SSH host keys, Code Factory keeps them in a file of that worker's
+own and connects only to a host that has one of them, from the first connection on; any other is refused. When it
+names none, the first connection takes the key the host shows, and later ones refuse a different one.
+
+Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
 keep-awake note; after a refused hold, the next job's start gets a new token from Code Factory Cloud.
 
 ## Which jobs run on a worker
@@ -519,7 +526,8 @@ ready, or can't be reached, fails the job's start and says what is missing. Then
 - **Usage.** The job's status line saves the account's usage under `~/.code-factory/usage` on the worker, and Code
   Factory reads it every few seconds while the worker has jobs running, so a job on a worker counts toward its
   account's [usage cap](/docs/concepts/accounts-and-usage/) as a job on this Mac does. Usage is the account's, not the
-  machine's: the newest reading, from this Mac or any worker, is what the cap goes by.
+  machine's: the newest reading, from this Mac or any worker, is what the cap goes by. A reading from
+  a worker whose clock is more than a minute ahead of this Mac's is left out, and the log says so.
 - **Hooks.** A job's hooks don't call back to this Mac: each appends its event to a file for the job under
   `~/.code-factory/spool` on the worker, and Code Factory reads that file over SSH every second or so. It needs no
   port forwarding (`ssh -R`) and no open port on either machine, so hosts that refuse forwarding work too.

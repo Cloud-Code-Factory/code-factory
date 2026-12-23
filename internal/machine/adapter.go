@@ -60,8 +60,12 @@ type Folders struct {
 
 // repoPrep is a repo on a machine, as sh: where its checkout is (an expression), what to run before a worktree is
 // made there (lines, with $d the checkout), and which commit to branch from (a command, with $d the checkout).
+//
+// folder is the checkout as this machine knows it, absolute or under the machine's home: what the machine says of the
+// checkout is held to it.
 type repoPrep struct {
 	checkout, prepare, base string
+	folder                  string
 }
 
 // mac is the Mac: sh runs here, the repo is the operator's checkout, and the base is its current commit.
@@ -90,7 +94,7 @@ func (m mac) folders(context.Context) (Folders, error) {
 }
 
 func (mac) repo(r config.Repo) repoPrep {
-	return repoPrep{checkout: quote(filepath.Clean(r.Folder)), base: `git -C "$d" rev-parse HEAD`}
+	return repoPrep{checkout: quote(filepath.Clean(r.Folder)), folder: filepath.Clean(r.Folder), base: `git -C "$d" rev-parse HEAD`}
 }
 
 func (mac) name() string  { return "this Mac" }
@@ -166,8 +170,10 @@ func (w worker) folders(ctx context.Context) (Folders, error) {
 // and a fetch otherwise, which never touches the clone's working tree or checked-out branch. A clone that fails ends
 // with cloneFailedMark on stderr, after what gh and git said (cloneFailed).
 func (worker) repo(r config.Repo) repoPrep {
+	folder := "code-factory/" + r.Name
 	return repoPrep{
-		checkout: `"$HOME"/` + quote("code-factory/"+r.Name),
+		checkout: `"$HOME"/` + quote(folder),
+		folder:   folder,
 		prepare: fmt.Sprintf(`if [ -d "$d/.git" ]; then
 	git -C "$d" fetch -q origin >&2
 else

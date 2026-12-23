@@ -1,5 +1,5 @@
-// Package notify sends the operator a notification when a job starts waiting on them, fails, or a new device signs
-// in. Inside Code Factory.app it posts as the app (UNUserNotificationCenter), and a click opens the console; elsewhere
+// Package notify sends the operator a notification when a job or a Claude terminal starts waiting on them, a job fails,
+// or a new device signs in. Inside Code Factory.app it posts as the app (UNUserNotificationCenter), and a click opens the console; elsewhere
 // it goes through osascript. Fanout hands the same notifications to the devices' push notifications as well
 // (internal/push, ADR 0008).
 package notify
@@ -18,20 +18,21 @@ type Notifier interface {
 	Notify(ctx context.Context, title, body string, at Target) error
 }
 
-// Target is where a click on a notification takes you: a job's window in the console, or (the zero Target) the
-// console itself.
+// Target is where a click on a notification takes you: a job's or a blank terminal's window in the console, or (the zero
+// Target) the console itself.
 type Target struct {
-	Job string // the job's ID; "": the console
+	Job      string // the job's ID
+	Terminal string // the blank terminal's ID
 }
 
 // URL is the link a click on a notification opens: console (the console's link, its token in the fragment) with the
-// job's route after the token (#token=…&/job/<id>), as the menu bar's Settings… link carries #/settings, so the page
-// takes the token and then shows the job. The ID is escaped as the page's encodeURIComponent does.
+// window's route after the token (#token=…&/job/<id>), as the menu bar's Settings… link carries #/settings, so the page
+// takes the token and then shows the window. The ID is escaped as the page's encodeURIComponent does.
 func (t Target) URL(console string) string {
-	if t.Job == "" {
+	route := t.route()
+	if route == "" {
 		return console
 	}
-	route := t.route()
 	base, frag, ok := strings.Cut(console, "#")
 	if !ok || frag == "" {
 		return base + "#" + route
@@ -39,18 +40,27 @@ func (t Target) URL(console string) string {
 	return base + "#" + frag + "&" + route
 }
 
-// route is the page's route for a job: /job/<id>, the ID escaped as the page's encodeURIComponent does.
+// route is the page's route for a window: /job/<key>, the key escaped as the page's encodeURIComponent does; "" for the
+// console. A job's key is its ID, a blank terminal's term:<id>, as the page keys their windows.
 func (t Target) route() string {
-	return "/job/" + strings.ReplaceAll(url.QueryEscape(t.Job), "+", "%20")
+	key := t.Job
+	if t.Terminal != "" {
+		key = "term:" + t.Terminal
+	}
+	if key == "" {
+		return ""
+	}
+	return "/job/" + strings.ReplaceAll(url.QueryEscape(key), "+", "%20")
 }
 
-// Path is where a tap on a push notification goes, on the console's own origin: /#/job/<id> for a job, / for the
+// Path is where a tap on a push notification goes, on the console's own origin: /#/job/<key> for a window, / for the
 // console. A device whose passkey session ended signs in at /login first and then lands there.
 func (t Target) Path() string {
-	if t.Job == "" {
+	route := t.route()
+	if route == "" {
 		return "/"
 	}
-	return "/#" + t.route()
+	return "/#" + route
 }
 
 // Fanout is the one list of notifications' channels: each notification shows on Primary (this Mac) and goes to each

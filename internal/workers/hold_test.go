@@ -551,3 +551,16 @@ func TestASelfRunSpriteStillMintsWithFly(t *testing.T) {
 		t.Errorf("token %q, %d minted at Code Factory Cloud", b, mints)
 	}
 }
+
+// A worker is a Fly Sprite, and its keep-awake token sent there, only when its host is the Sprite domain or under it.
+func TestOnlyAHostUnderTheSpriteDomainIsASprite(t *testing.T) {
+	for host, want := range map[string]bool{"sprites.dev": true, "my-box.sprites.dev": true, "My-Box.Sprites.DEV": true,
+		"notsprites.dev": false, "evil-sprites.dev": false, "sprites.dev.evil.example": false, "mini.local": false} {
+		f := newFakeSSH(t)
+		f.worker("box", "Linux", "x86_64", 4)
+		f.file("box", "hostname", host)
+		if r := (&workers.Monitor{SSH: f.ssh()}).Check(context.Background(), "box"); r.Status != workers.Ready || r.Sprite != want {
+			t.Errorf("%s: %s, a Sprite %v, want %v", host, r.Status, r.Sprite, want)
+		}
+	}
+}

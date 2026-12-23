@@ -257,6 +257,12 @@ func TestUsageWrittenOnAWorkerCountsTowardTheAccount(t *testing.T) {
 		return a.Usage[0].UsedPercentage
 	}
 	s.WaitFor("the worker's usage to count", func() bool { return used() == 85 })
+	// One from later than now, as a worker with a fast clock writes, is left out, so the next true one still counts.
+	write(filepath.Join(s.WorkerHome, ".code-factory", "usage", "default.json"), 99, time.Now().Add(time.Hour))
+	time.Sleep(3 * time.Second)
+	if got := used(); got != 85 {
+		t.Errorf("usage %v after a reading from later than now, want 85", got)
+	}
 	// An older reading on the worker doesn't undo a newer one here.
 	write(filepath.Join(s.Dir, "usage", "default.json"), 20, time.Now().Add(time.Minute))
 	s.WaitFor("the newer reading here to count", func() bool { return used() == 20 })

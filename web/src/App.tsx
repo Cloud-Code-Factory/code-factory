@@ -40,7 +40,7 @@ import { SidePanel } from "./SidePanel";
 import { CanChooseFolder, NamesFolders } from "./FolderField";
 import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
-import { NeedsYouPanel, statusWord } from "./NeedsYou";
+import { NeedsYouPanel, statusWord, waitKey } from "./NeedsYou";
 import { MergeButton } from "./Merge";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
 import type { Waiting } from "./desktop/WindowList";
@@ -63,7 +63,7 @@ import {
 import { Guide } from "./Guide";
 import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
-import { blankKey, blankWindow, FinishedJobs, TerminalsView } from "./Terminals";
+import { blankKey, blankWindow, FinishedJobs, TerminalDetails, TerminalsView } from "./Terminals";
 import { takeToken } from "./token";
 import { RemoteChip } from "./Remote";
 import { TerminalAllowed } from "./Terminal";
@@ -136,7 +136,7 @@ export function App() {
     setLayout((l) => raised(l, id));
     if (withKeyboard) askFocus(id);
   };
-  // The jobs that started waiting on you since the page last looked flash for a moment (not those already waiting
+  // The jobs and terminals that started waiting on you since the page last looked flash for a moment (not those already waiting
   // when the page opened).
   const waiting = useRef<ReadonlySet<string> | null>(null);
   const [flashing, setFlashing] = useState<ReadonlySet<string>>(new Set());
@@ -146,17 +146,17 @@ export function App() {
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, []);
   const needsYou = load.kind === "ok" ? (load.state.needsYou ?? []) : null;
-  const needsKey = needsYou?.map((n) => n.job).join("\n");
-  // whyOf is why a job waits on you, and what to know before answering, as Needs you says it: a phone's list row shows it.
-  const whyOf = (id: string) => {
-    const n = needsYou?.find((x) => x.job === id);
+  const needsKey = needsYou?.map(waitKey).join("\n");
+  // whyOf is why a window waits on you, and what to know before answering, as Needs you says it: a phone's list row shows it.
+  const whyOf = (key: string) => {
+    const n = needsYou?.find((x) => waitKey(x) === key);
     return n ? { why: n.why, note: n.note } : {};
   };
   // The tab's icon carries a dot while something needs you; while loading, without a token or on an error, it has none.
   useFavicon((needsYou?.length ?? 0) > 0);
   useEffect(() => {
     if (!needsYou) return;
-    const now = new Set(needsYou.map((n) => n.job));
+    const now = new Set(needsYou.map(waitKey));
     const fresh = waiting.current
       ? [...now].filter((id) => !waiting.current!.has(id))
       : [];
@@ -218,27 +218,28 @@ export function App() {
   const fullOn = full && onDesk?.has(full) ? full : null;
   // A phone's window full screen hides the console's header and the tab bar.
   const phoneFull = narrow && fullOn !== null;
-  // On a phone Needs you folds into the Windows list: a job waiting on you whose window isn't on the desktop (its
+  // On a phone Needs you folds into the Windows list: a job or terminal waiting on you whose window isn't on the desktop (its
   // terminal ended while the job runs on) has its row there too, with what Needs you shows. A job that isn't live has
   // its row in Finished instead, which says why it waits on you, so it isn't listed twice.
   const waitingAway: Waiting[] =
     load.kind === "ok"
       ? (needsYou ?? [])
-          .filter((n) => !onDesk?.has(n.job))
+          .filter((n) => !onDesk?.has(waitKey(n)))
           .filter((n) => load.state.jobs.find((x) => x.id === n.job)?.live !== false)
           .map((n): Waiting => {
             const j = load.state.jobs.find((x) => x.id === n.job);
+            const t = terminals.find((x) => x.id === n.terminal);
             return {
-              key: n.job,
+              key: waitKey(n),
               name: n.name,
               repo: n.repo,
               status: statusWord(j?.status ?? "needs-you"),
               statusKey: j?.status ?? "needs-you",
-              worker: j?.worker,
+              worker: (j ?? t)?.worker,
               why: n.why,
               note: n.note,
-              details: j && <JobDetails job={j} />,
-              canShow: !!j,
+              details: j ? <JobDetails job={j} /> : t && <TerminalDetails terminal={t} />,
+              canShow: !!(j || t),
             };
           })
           // A running job whose window closed (its terminal ended) and that doesn't wait on you keeps a row too: with no
@@ -267,7 +268,7 @@ export function App() {
               ),
           )
       : [];
-  // How many jobs wait on you, every one Needs you lists: the Windows tab's badge.
+  // How many jobs and terminals wait on you, every one Needs you lists: the Windows tab's badge.
   const waitingWindows = needsYou?.length ?? 0;
   // That address goes back to the desktop, in its place in the history, so the window doesn't jump to full window if
   // it comes back (Show window on a job whose terminal ended, a closed tmux window opened again), and Back doesn't land
@@ -591,7 +592,8 @@ export function App() {
               <NeedsYouPanel
                 items={load.state.needsYou ?? []}
                 jobs={load.state.jobs}
-                onOpen={show}
+                terminals={terminals}
+                onOpen={showKey}
                 actions={(j) => (
                   <MergeButton
                     job={j}
@@ -612,7 +614,10 @@ export function App() {
                     load.state.jobs.filter((j) => j.live).length +
                     terminals.length
                   }
-                  needsYou={load.state.jobs.some((j) => j.waitsOnYou)}
+                  needsYou={{
+                    jobs: load.state.jobs.some((j) => j.waitsOnYou),
+                    terminals: terminals.some((t) => t.waitKind),
+                  }}
                   repos={
                     <>
                       <div className="side-head">
@@ -690,15 +695,18 @@ export function App() {
                   .concat(
                     terminals
                       .filter((t) => !ended.has(blankKey(t)))
-                      .map((t) =>
-                        blankWindow(t, {
+                      .map((t): DeskItem => ({
+                        ...blankWindow(t, {
                           ...focusOf(blankKey(t)),
                           onEnded: () =>
                             setEnded((e) => new Set(e).add(blankKey(t))),
                           onProblem: setProblem,
                           onChange: refresh,
                         }),
-                      ),
+                        ...whyOf(blankKey(t)),
+                        attention: !!t.waitKind,
+                        flash: flashing.has(blankKey(t)),
+                      })),
                   )
                   .concat(
                     (unowned ?? [])
@@ -736,10 +744,7 @@ export function App() {
                     />
                   )
                 }
-                onShowWaiting={(key) => {
-                  const j = load.state.jobs.find((x) => x.id === key);
-                  if (j) show(j);
-                }}
+                onShowWaiting={showKey}
               />
             </div>
             {narrow && !phoneFull && (

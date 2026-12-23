@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/grant"
@@ -279,13 +281,7 @@ func runMenuBar(o options) {
 		Start: func() (menubar.Started, error) {
 			srv, err := start(o)
 			if errors.Is(err, syscall.EADDRINUSE) {
-				// Another code-factory with this folder has the address: the token is the folder's, so its link is ours.
-				token, terr := server.ReadToken(o.dir)
-				if terr != nil {
-					return menubar.Started{}, err
-				}
-				console := consoleURL(o.listen, token)
-				return menubar.Started{URL: console, Running: true, Updates: menubar.UpdatesThrough(console, version)}, nil
+				return runningAt(o.listen, o.dir)
 			}
 			if err != nil {
 				return menubar.Started{}, err
@@ -294,6 +290,32 @@ func runMenuBar(o options) {
 				Updates: srv.updates, Setup: openOnStart(o.app, srv.config)}, nil
 		},
 	})
+}
+
+// runningAt is what the menu offers when addr is in use: the console of the code-factory there, once it proves it has
+// this folder (package addrproof), whose token is then its console's; else the error, that another program has the address.
+// Nothing is sent the token before that.
+func runningAt(addr, dir string) (menubar.Started, error) {
+	token, err := server.ReadToken(dir)
+	if err != nil {
+		return menubar.Started{}, err
+	}
+	proven := func() error {
+		err := addrproof.Check(context.Background(), "http://"+addr, token)
+		switch {
+		case err == nil:
+			return nil
+		case errors.Is(err, syscall.ECONNREFUSED):
+			return fmt.Errorf("nothing is running at %s any more: quit Code Factory here and open it again", addr)
+		}
+		slog.Error("the console's address is in use", "address", addr, "error", err.Error())
+		return fmt.Errorf("another program, or an older Code Factory, is using %s", addr)
+	}
+	if err := proven(); err != nil {
+		return menubar.Started{}, err
+	}
+	console := consoleURL(addr, token)
+	return menubar.Started{URL: console, Running: true, Proven: proven, Updates: menubar.UpdatesThrough(console, version)}, nil
 }
 
 // confirmDialog asks one of the menu bar's questions (Rotate remote token…, a passkey's Approve, Deny or Revoke) in
@@ -363,7 +385,7 @@ func livePluginDirs(jobs []state.Job) []string {
 type started struct {
 	url     string
 	serve   func(ctx context.Context) error // serves until ctx ends
-	waiting func() []menubar.Waiting        // the jobs in Needs you
+	waiting func() []menubar.Waiting        // what is in Needs you
 	remote  *menubar.Remote                 // remote access, as the menu bar turns it (never the page's API)
 	// loginAsk is the menu bar's one-time Open at login question: due when started with a config loaded and never
 	// asked (with none, the setup wizard asks).
@@ -496,7 +518,9 @@ func start(o options) (*started, error) {
 	}
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.
 	ssh := &workers.SSH{Bin: o.ssh, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
-		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok }}
+		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
+		Held: h.HoldsCloudWorker}
+	h.CloseWorker = ssh.Close
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
@@ -565,6 +589,7 @@ func start(o options) (*started, error) {
 		if err := remote.Apply(cfg.RemoteAccess()); err != nil {
 			slog.Error("remote access is off", "error", cloud.LogText(err))
 		}
+		h.ResumeCloudWorkers() // before anything connects to a worker
 		wasRunning := runningJobs(store)
 		if err := h.Jobs.Recover(context.Background()); err != nil {
 			slog.Error("the restart check", "error", err.Error())
@@ -573,13 +598,17 @@ func start(o options) (*started, error) {
 			"recovered", runningJobs(store), "failed", wasRunning-runningJobs(store))
 		bg.start(
 			func(ctx context.Context) { h.Jobs.WatchScreens(ctx, o.screenCheck) },
+			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
+			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
 			// The hooks of jobs on workers, from their spools there.
 			func(ctx context.Context) { h.Jobs.WatchSpools(ctx, time.Second) },
 			func(ctx context.Context) { h.Sched.Run(ctx, o.refresh) },
 			// The CLI's remote setup, terminal and confirm write the config file: their remote block applies here.
 			func(ctx context.Context) { sw.Watch(ctx, 2*time.Second) },
 			// The CLI's workers commands write the config file too: their workers are taken in here.
-			func(ctx context.Context) { watchWorkers(ctx, cfg, monitor, 2*time.Second, 5*time.Minute) },
+			func(ctx context.Context) {
+				watchWorkers(ctx, cfg, monitor, h.HoldsCloudWorker, 2*time.Second, 5*time.Minute)
+			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },
 		)
@@ -622,27 +651,43 @@ func start(o options) (*started, error) {
 		slog.Info("Code Factory stopped")
 		return nil
 	}
-	waiting := func() []menubar.Waiting {
-		var out []menubar.Waiting
-		for _, j := range store.Jobs() {
-			if !j.Dismissed && j.Status.WaitsOnYou() {
-				out = append(out, menubar.Waiting{Name: j.Name, Repo: j.Repo, Why: j.Waiting})
-			}
-		}
-		return out
-	}
+	waiting := func() []menubar.Waiting { return menuWaiting(store.Jobs(), h.Jobs.WaitingTerminals()) }
 	loaded := status.Status == server.ConfigLoaded
 	loginAsk := &menubar.LoginAsk{Due: func() bool { return loaded && !store.LoginItemAsked() }, Asked: store.SetLoginItemAsked}
 	return &started{url: console, serve: serve, waiting: waiting, loginAsk: loginAsk, updates: menuUpdates(h), config: status.Status,
 		remote: &menubar.Remote{Level: sw.Level, Levels: sw.Levels, SetLevel: sw.SetLevel, Rotate: sw.Rotate, Links: func() ([]menubar.RemoteLink, error) { return menuLinks(sw) },
 			Passkeys: func() []menubar.Passkey { return menuPasskeys(passkeys) },
-			Approve:  passkeys.Approve, Deny: passkeys.Deny, Revoke: passkeys.Revoke,
+			Approve:  passkeys.Approve, Deny: passkeys.Deny, Revoke: sw.Revoke,
 			PendingChange: func() (menubar.PendingChange, bool) {
 				ch, ok := sw.PendingChange()
 				return menubar.PendingChange{ID: ch.ID, Description: ch.Describe()}, ok
 			},
 			ConfirmChange: sw.Confirm, DeclineChange: sw.Decline, ApplyError: remote.Err,
 			RelayStatus: func() string { return sw.RelayStatus().Line() }}}, nil
+}
+
+// menuWaiting is Needs you as the menu bar lists it: the jobs of all and the terminals waiting on you, the longest
+// waiting first.
+func menuWaiting(all []state.Job, terminals []state.Terminal) []menubar.Waiting {
+	type wait struct {
+		since time.Time
+		w     menubar.Waiting
+	}
+	var waits []wait
+	for _, j := range all {
+		if !j.Dismissed && j.Status.WaitsOnYou() {
+			waits = append(waits, wait{j.Since, menubar.Waiting{Name: j.Name, Repo: j.Repo, Why: j.Waiting}})
+		}
+	}
+	for _, t := range terminals {
+		waits = append(waits, wait{t.WaitSince, menubar.Waiting{Name: t.Name, Repo: t.Repo, Why: t.Waiting, Terminal: true}})
+	}
+	slices.SortStableFunc(waits, func(a, b wait) int { return a.since.Compare(b.since) })
+	var out []menubar.Waiting
+	for _, w := range waits {
+		out = append(out, w.w)
+	}
+	return out
 }
 
 // menuUpdates is the server's update check and upgrade as the menu bar uses them: the same Checker and Updater as

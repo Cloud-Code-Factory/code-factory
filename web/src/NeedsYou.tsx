@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Job, NeedsYou } from "./api";
+import type { BlankTerminal, Job, NeedsYou } from "./api";
 import { IssueLinks } from "./IssueLink";
 
 // What the page calls each job status.
@@ -21,17 +21,22 @@ export function statusWord(status: string): string {
   return statusWords[status] ?? status;
 }
 
-// NeedsYouPanel is every job waiting on you, with why; Show window brings its window forward, and actions adds the job's other
-// buttons (Merge).
+// waitKey is the key of the window of what waits on you: a job's id, or a blank terminal's key (Terminals.tsx's blankKey).
+export const waitKey = (n: NeedsYou): string => (n.terminal ? `term:${n.terminal}` : (n.job ?? ""));
+
+// NeedsYouPanel is every job and Claude terminal waiting on you, with why; Show window brings its window forward, and
+// actions adds a job's other buttons (Merge).
 export function NeedsYouPanel({
   items,
   jobs,
+  terminals,
   onOpen,
   actions,
 }: {
   items: NeedsYou[];
   jobs: Job[];
-  onOpen: (j: Job) => void;
+  terminals: BlankTerminal[];
+  onOpen: (key: string) => void;
   actions?: (j: Job) => ReactNode;
 }) {
   if (items.length === 0) return null;
@@ -40,21 +45,24 @@ export function NeedsYouPanel({
       <h2 id="needs-you">Needs you</h2>
       <ul>
         {items.map((n) => {
+          const key = waitKey(n);
           const j = jobs.find((x) => x.id === n.job);
+          const t = terminals.find((x) => x.id === n.terminal);
+          const numbers = j?.numbers ?? (t?.issue ? [t.issue] : []);
           return (
-            <li key={n.job}>
+            <li key={key}>
               <span>{n.name}</span>{" "}
-              {j && (
+              {numbers.length > 0 && (
                 <>
                   <span>
-                    <IssueLinks repo={n.repo} numbers={j.numbers} />
+                    <IssueLinks repo={n.repo} numbers={numbers} />
                   </span>{" "}
                 </>
               )}
               <span>{n.repo}</span> <span>{n.why}</span>
               {n.note && <span> {n.note}</span>}
-              {j && (
-                <button type="button" aria-label={`Show window ${n.name}`} onClick={() => onOpen(j)}>
+              {(j || t) && (
+                <button type="button" aria-label={`Show window ${n.name}`} onClick={() => onOpen(key)}>
                   Show window
                 </button>
               )}

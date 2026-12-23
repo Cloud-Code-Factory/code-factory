@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Worker is another machine that runs sessions for this one (ADR 0007), reached by an alias from the user's
@@ -33,6 +35,24 @@ type CloudWorker struct {
 	Host string `json:"host"`
 	User string `json:"user"`
 	Port int    `json:"port,omitempty"`
+	// HostKeys are its host's public SSH keys as Code Factory Cloud named them, each "<type> <base64>" (HostKey): the
+	// only ones it may answer with. None: not named, and the first connection takes its key.
+	HostKeys []string `json:"hostKeys,omitempty"`
+	// Creating is set until Code Factory Cloud has it ready and how it is reached, its host keys too, is saved: until
+	// then it isn't connected to, across a restart as well.
+	Creating bool `json:"creating,omitempty"`
+	// SuggestSessions is, with Creating, that its sessions at once are to follow its CPUs once it is checked.
+	SuggestSessions bool `json:"suggestSessions,omitempty"`
+}
+
+// HostKey is line, a host's public SSH key as an authorized_keys line with no options, as it goes in a known-hosts
+// file: its type and key, any comment left out. An error for anything else.
+func HostKey(line string) (string, error) {
+	key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || len(options) > 0 || len(rest) > 0 || strings.ContainsAny(line, "\r\n") {
+		return "", fmt.Errorf("%q isn't a host's public SSH key", line)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), nil
 }
 
 // cloudWorkerName is a cloud worker's name, which is its alias, its Host in code-factory's ssh config and its
@@ -84,6 +104,11 @@ func (w Worker) check() error {
 		}
 		if c.ID == "" || !sshWord.MatchString(c.Host) || !sshWord.MatchString(c.User) || c.Port < 0 || c.Port > 65535 {
 			return Invalid{fmt.Sprintf("cloud worker %s: its id, host, user or port isn't usable", w.Alias)}
+		}
+		for _, k := range c.HostKeys {
+			if key, err := HostKey(k); err != nil || key != k {
+				return Invalid{fmt.Sprintf("cloud worker %s: a host key of its isn't usable", w.Alias)}
+			}
 		}
 	}
 	if w.SessionsAtOnce < 1 {
@@ -202,15 +227,32 @@ func (c *Config) AddWorker(w Worker) error {
 	})
 }
 
-// SetWorker changes the worker with w's alias to w, keeping when it was added; an alias the config doesn't have is NotFound.
+// SetWorker changes the worker with w's alias to w, keeping when it was added and how a cloud worker is reached
+// (SetCloudWorker changes that), so a change made from an older read never undoes its host keys; an alias the config
+// doesn't have is NotFound.
 func (c *Config) SetWorker(w Worker) error {
 	return c.editWorkers(func(next *Config) error {
 		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == w.Alias })
 		if i < 0 {
 			return NotFound{"no worker " + w.Alias + " in the config"}
 		}
-		w.Added = next.Workers[i].Added
+		w.Added, w.Cloud = next.Workers[i].Added, next.Workers[i].Cloud
 		next.Workers[i] = w
+		return nil
+	})
+}
+
+// SetCloudWorker changes how the cloud worker alias, the one with cw's ID, is reached, and nothing else of it; NotFound
+// when the config has no such worker.
+func (c *Config) SetCloudWorker(alias string, cw CloudWorker) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool {
+			return o.Alias == alias && o.Cloud != nil && o.Cloud.ID == cw.ID
+		})
+		if i < 0 {
+			return NotFound{"no cloud worker " + alias + " in the config"}
+		}
+		next.Workers[i].Cloud = &cw
 		return nil
 	})
 }
