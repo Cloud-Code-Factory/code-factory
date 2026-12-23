@@ -242,8 +242,8 @@ function EstimateChip({
           <p>
             Should finish around {at}, in {timeLeft(finish, now)}
           </p>
-          {rate !== undefined && <p>Merging {rateFigure(rate)} issues an hour</p>}
-          {/* The rate still counts a paused repo; only the finish leaves it out. */}
+          {rate !== undefined && <p>Auto rate: {rateFigure(rate)} issues an hour</p>}
+          {/* The rate, which may not be what is merging now, still counts a paused repo; only the finish leaves it out. */}
           {paused > 0 && (
             <p>
               {paused === 1 ? "1 repo is" : `${paused} repos are`} paused: not

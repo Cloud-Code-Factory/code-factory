@@ -207,13 +207,13 @@ repo with Auto off that has a typical job length, and shows the latest of their 
 the details, leaving out what doesn't apply:
 
 - The finish and the time left.
-- How many issues an hour are merging: the Auto-on repos' rates added together. Repos with Auto off add nothing to
-  it, since they have no rate, so it isn't there when every repo's Auto is off.
+- The Auto rate, in issues an hour: the Auto-on repos' rates added together, those of paused repos included. Repos
+  with Auto off have no rate, so it isn't there when every repo's Auto is off.
 - How many repos with work left are paused. They aren't counted in the finish time.
 - How many repos have Auto off. Only their running jobs count; a repo that has never merged a job is left out.
 - How many repos have no estimate yet: no job has merged since Auto was turned on, or the queue hasn't been read or
   can't be read.
 
 With no finish time there is no chip: nothing is running or queued, everything with work left is paused, or no repo
-has merged a job yet. Each repo's card says which. The global Pause and a memory pause don't hold back a repo with
+has an estimate yet (no job has merged since Auto was turned on, say). Each repo's card says which. The global Pause and a memory pause don't hold back a repo with
 Auto off: nothing of its own starts anyway, and its running jobs carry on.

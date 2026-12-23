@@ -247,11 +247,11 @@ label:has(> select) > select {
   flex: 1 1 auto;
 }
 
-/* header: the title and the global Pause */
+/* header: the title and the global Pause; above the sticky Needs you panel, which its chips' popovers open over */
 header.top {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
