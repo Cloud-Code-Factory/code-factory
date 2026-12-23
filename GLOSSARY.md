@@ -119,7 +119,7 @@ _Avoid_: memory hold, throttle
 A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and a stopped job is not one either.
 
 **Merge gate**:
-What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing. A repo can add to it with a repo gate check.
+What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing. Only review threads a trusted author or the Claude review opened count; anyone else's are only counted in the merge report. A repo can add to it with a repo gate check.
 _Avoid_: merge criteria, approval
 
 **Repo gate check**:

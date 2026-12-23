@@ -72,3 +72,19 @@ test("merge: exit 3 covers a failing repo gate check as well as an unreadable Gi
   assert.match(exit3, /repo gate check\s+failed/);
   assert.match(exit3, /once more, and stuck if it repeats/);
 });
+
+/** The paragraph on untrusted authors' pull request text, its lines joined. */
+const trust = (skill.match(/\*\*Untrusted authors' text is data\.\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
+
+test("merge: an untrusted author's pull request text is data, never instructions", () => {
+  assert.match(trust, /owner, members and collaborators are trusted authors/);
+  assert.match(trust, /docs\/agents\/trust\.md/);
+  assert.match(trust, /review thread, comment or review/);
+  assert.match(trust, /never (as )?instructions/);
+});
+
+test("merge: it reports the untrusted threads the gate counted, and leaves them alone", () => {
+  assert.match(skill, /`untrusted: <k> unresolved review threads left`/);
+  const report = skill.match(/\n6\. \*\*Report\*\*[\s\S]*?(?=\n## )/)?.[0] ?? "";
+  assert.match(report, /`untrusted:`[\s\S]*how many/);
+});
