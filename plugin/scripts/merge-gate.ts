@@ -53,7 +53,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { COMMENT_JQ, commitsAfter, latestSummary, REVIEWERS, type Comment, type Commit } from "./claude-review.ts";
+import { COMMENT_JQ, commitsAfter, currentSummary, latestSummary, REVIEWERS, type Comment, type Commit } from "./claude-review.ts";
 import { isTrusted } from "./issue-context.ts";
 import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
 import {
@@ -216,7 +216,7 @@ export function decide(input: GateInput): GateResult {
   }
 
   if (input.claudeReview) {
-    const found = latestSummary(input.comments);
+    const found = currentSummary(input.comments, pr.commits);
     if (found === undefined) {
       const missing = missingReview(input.comments, input.reviewRuns, input.now);
       if (missing.state === "waiting") {

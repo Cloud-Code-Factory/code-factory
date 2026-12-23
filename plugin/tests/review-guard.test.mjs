@@ -59,6 +59,10 @@ symlinkSync(join(temp, "outside", "secret"), join(checkout, "out-file"));
 symlinkSync("src/a.ts", join(checkout, "in-file"));
 symlinkSync(".git", join(checkout, "git-link"));
 symlinkSync("loop", join(checkout, "loop"));
+symlinkSync(join(temp, "outside", "later"), join(checkout, "dangling"));
+// Links named like options: a command takes each as a file after `--`, and cd takes each as an option.
+for (const name of ["-n", "--include=x"]) symlinkSync(join(temp, "outside", "secret"), join(checkout, name));
+for (const name of ["-", "--", "-P"]) symlinkSync(".", join(checkout, name));
 
 /** Runs the hook as Claude Code does (exec form: the command with its args, the call on stdin). */
 function run(input, args = hook.args) {
@@ -321,6 +325,9 @@ test("a shell read inside the checkout works, and one outside or of git's own fi
     "grep -r -e foo --exclude-dir=.git src",
     "ls -la src",
     "wc -l src/a.ts in-file",
+    "cat -n -- src/a.ts",
+    // A pattern too long to be a file name is no file.
+    `grep -E '${"x".repeat(300)}' src/a.ts`,
     "git diff --name-only HEAD~1 | sort -u | uniq -c",
   ]);
   each(refuses, bash, [
@@ -331,6 +338,12 @@ test("a shell read inside the checkout works, and one outside or of git's own fi
     "cat out-file",
     "cat out-dir/secret",
     "cat loop",
+    "cat dangling",
+    "cat dangling/x",
+    "cat -- -n",
+    "cat ./-n",
+    "head -- -n",
+    "grep x -- --include=*",
     "cat .git/config",
     "cat git-link/config",
     "cat src/*.ts",
@@ -362,6 +375,8 @@ test("a shell read inside the checkout works, and one outside or of git's own fi
     "cd out-dir",
     "cd",
     "cd -",
+    "cd -P && cat x",
+    "cd -- && cat x",
   ]);
 });
 
@@ -389,6 +404,7 @@ test("a file read inside the checkout works, and one outside or of git's own fil
     join(checkout, "out-dir/secret"),
     join(checkout, "out-dir/missing"),
     join(checkout, "loop"),
+    join(checkout, "dangling"),
     join(checkout, ".git/config"),
     join(checkout, "git-link/config"),
     "",

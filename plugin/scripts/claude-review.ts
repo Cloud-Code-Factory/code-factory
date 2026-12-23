@@ -82,8 +82,8 @@ function verdictOf(body: string): Verdict | undefined {
   return (Object.keys(VERDICTS) as Verdict[]).find((v) => words(VERDICTS[v]) === first);
 }
 
-/** The newest comment from one of the review's logins whose first line is a verdict. */
-export function latestSummary(comments: Comment[]): Summary | undefined {
+/** The comments from the review's logins whose first line is a verdict, newest first. */
+function summaries(comments: Comment[]): Summary[] {
   return comments
     .filter((comment) => REVIEWERS.includes(comment.author))
     .flatMap((comment): Summary[] => {
@@ -92,7 +92,21 @@ export function latestSummary(comments: Comment[]): Summary | undefined {
       const reviewedSha = REVIEWED_AT.exec(comment.body)?.[1];
       return [{ verdict, createdAt: comment.createdAt, url: comment.url, reviewedSha }];
     })
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+/** The newest summary, whichever commit it reviewed. */
+export function latestSummary(comments: Comment[]): Summary | undefined {
+  return summaries(comments)[0];
+}
+
+/**
+ * The summary that speaks for the pull request at `commits`: the newest one that covers its head, or else the newest. A
+ * request can name an older commit, and its review, though posted later, doesn't replace the head's.
+ */
+export function currentSummary(comments: Comment[], commits: Commit[]): Summary | undefined {
+  const all = summaries(comments);
+  return all.find((summary) => commitsAfter(summary, commits).length === 0) ?? all[0];
 }
 
 /**
@@ -127,6 +141,7 @@ export function readReview(deps: ReviewDeps): number {
         deps.warn("claude-review: couldn't read the pull request's commits; nothing is known.");
         return 3;
       }
+      found = currentSummary(comments, commits) ?? found;
       after = commitsAfter(found, commits);
       if (after.length === 0) break;
     }

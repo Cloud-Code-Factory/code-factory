@@ -1,7 +1,7 @@
 // What the Claude review may do, as one function: refusal(call, { root, pr, issueFile, commit }) returns why a tool call
 // is refused, or null. Everything is a list of what's allowed; what isn't on a list is refused. guard.mjs runs it. The
 // rules in prose: docs/agents/claude-review.md. Tests: plugin/tests/review-guard.test.mjs.
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /** Why a call is refused. Anything else thrown is a fault, which guard.mjs refuses too. */
@@ -88,6 +88,8 @@ function checkPath(path, { root, cwd }) {
       real = realpathSync(existing);
     } catch (error) {
       if (!["ENOENT", "ENOTDIR", "ENAMETOOLONG"].includes(error.code) || dirname(existing) === existing) outside();
+      // A link whose target isn't there now could lead anywhere by the time the call reads it.
+      if (error.code !== "ENAMETOOLONG" && lstatSync(existing, { throwIfNoEntry: false })?.isSymbolicLink()) outside();
       missing = join(basename(existing), missing);
       existing = dirname(existing);
     }
@@ -261,9 +263,13 @@ function parse(text) {
 
 /** `args` are options that `options` matches in full, or paths and revisions that don't lead out of the checkout. */
 function checkArgs(name, args, options, at) {
+  let ended = false;
   for (const arg of args) {
-    if (arg === "--") continue; // What follows is checked the same way: `-S --` takes it as a value and options go on.
-    if (arg.startsWith("-")) {
+    if (arg === "--") {
+      ended = true; // Or maybe not: `-S --` takes it as a value and options go on, so an option is no more allowed after it.
+    } else if (arg.startsWith("-")) {
+      // After `--` it's a file, which can be a link out of the checkout that the pull request named like an option.
+      if (ended) refuse(`put options before --, and write a file whose name starts with - as ./${arg}`);
       if (!options.test(arg)) refuse(`the review doesn't run ${name} with ${JSON.stringify(arg)}`);
     } else {
       checkPath(arg, at);
@@ -374,7 +380,8 @@ const COMMANDS = {
   pwd: free,
   true: free,
   cd: (args, { root }) => {
-    if (args.length !== 1 || !sameDirectory(resolve(root, args[0]), root)) refuse("commands run from the checkout's root: name paths from there");
+    // cd reads -P, -- and the like as options, and goes to the home folder, whatever the pull request has by that name.
+    if (args.length !== 1 || args[0].startsWith("-") || !sameDirectory(resolve(root, args[0]), root)) refuse("commands run from the checkout's root: name paths from there");
   },
 };
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   commitsAfter,
+  currentSummary,
   latestSummary,
   poll,
   readReview,
@@ -154,6 +155,23 @@ describe("latestSummary", () => {
     expect(verdictOf("✅ Ready To Approve\r\n…")).toBe("ready");
     expect(verdictOf("Changes needed\n…")).toBe("changes-needed");
     expect(verdictOf("Changes needed on the helper\n…")).toBeUndefined();
+  });
+});
+
+describe("currentSummary", () => {
+  const commits: Commit[] = [
+    { oid: "aaa1111", committedDate: "2026-12-10T10:00:00Z" },
+    { oid: "bbb2222", committedDate: "2026-12-10T11:00:00Z" },
+  ];
+  const at = (sha: string, createdAt: string) =>
+    summary({ url: sha, createdAt, body: `${VERDICTS.ready}\n\nReviewed at \`${sha}\`` });
+
+  it("is the newest that covers the head, or else the newest", () => {
+    const head = at("bbb2222", "2026-12-10T12:00:00Z");
+    const older = at("aaa1111", "2026-12-10T13:00:00Z");
+    expect(currentSummary([head, older], commits)?.url).toBe("bbb2222");
+    expect(currentSummary([older], commits)?.url).toBe("aaa1111");
+    expect(currentSummary([], commits)).toBeUndefined();
   });
 });
 

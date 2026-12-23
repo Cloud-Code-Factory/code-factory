@@ -278,6 +278,23 @@ it("takes a verdict posted with the workflow's own token as the Claude review's,
   expect(changes.stdout).toContain("fix: claude-review");
 });
 
+it("goes by the head's review, not a later one of an older commit", () => {
+  const ran = gate(
+    clean({
+      [COMMENTS]: [
+        lines([
+          summary("⚠️ Changes needed", HEAD),
+          summary("✅ Ready to approve", "0".repeat(40), "2026-12-01T12:00:00Z"),
+        ]),
+      ],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toContain("fix: claude-review");
+  expect(ran.stdout).not.toContain("stale:");
+});
+
 it("waits on when a verdict-shaped comment is anyone else's", () => {
   const ran = gate(clean({ [COMMENTS]: [lines([summary("✅ Ready to approve", HEAD, undefined, "mallory")])] }), reviewedRepo());
   expect(ran.status).toBe(4);
