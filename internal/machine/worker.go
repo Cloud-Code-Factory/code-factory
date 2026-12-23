@@ -107,7 +107,7 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	if err != nil {
 		return Opened{}, err
 	}
-	l := sessions.Launch{Dir: o.Dir, OwnEnv: true}
+	l := sessions.Launch{Dir: o.Dir, OwnEnv: true, Claude: s.what.Kind != Shell}
 	switch {
 	case strings.HasPrefix(configDir, "~/"):
 		l.Env = []string{"CLAUDE_CONFIG_DIR=$HOME/" + strings.TrimPrefix(configDir, "~/")}

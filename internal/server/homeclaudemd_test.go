@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
 // A named account runs with CLAUDE_CONFIG_DIR set, so Claude Code skips ~/.claude/CLAUDE.md and its rules. Each
 // named account has a switch for the Mac and one for workers: with the switch for where a job runs on, its
-// claude gets that machine's files through --append-system-prompt. The account's own folder is never written to.
+// claude gets that machine's files through --append-system-prompt, after the built-in instructions every Claude
+// session gets. The account's own folder is never written to.
 
 // writeFiles writes each file (by path under dir).
 func writeFiles(t *testing.T, dir string, files map[string]string) {
@@ -57,9 +59,9 @@ func homeClaudeMdServer(t *testing.T, here, onWorkers bool) (*testharness.Server
 	return s, work
 }
 
-// appendedBy starts job number here (worker "") or on the worker, and returns its claude's --append-system-prompt ("" for none)
-// and whether it had the flag.
-func appendedBy(t *testing.T, s *testharness.Server, number int, worker string) (string, bool) {
+// appendedBy starts job number here (worker "") or on the worker, and returns what its claude's one
+// --append-system-prompt has after the built-in instructions ("" for nothing).
+func appendedBy(t *testing.T, s *testharness.Server, number int, worker string) string {
 	t.Helper()
 	before := len(s.ClaudeRuns())
 	body := `{"repo":"acme/widgets","number":` + map[int]string{3: "3", 5: "5"}[number]
@@ -71,7 +73,11 @@ func appendedBy(t *testing.T, s *testharness.Server, number int, worker string) 
 	}
 	s.WaitFor("the session to start", func() bool { return len(s.ClaudeRuns()) > before })
 	args := s.ClaudeRuns()[before].Args
-	return flagValue(args, "--append-system-prompt"), slices.Contains(args, "--append-system-prompt")
+	home, ok := strings.CutPrefix(flagValue(args, "--append-system-prompt"), sessions.BuiltInInstructions)
+	if n := len(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a != "--append-system-prompt" })); !ok || n != 1 {
+		t.Errorf("job %d (worker %q): %d --append-system-prompt in %q, want one that starts with the built-in instructions", number, worker, n, args)
+	}
+	return home
 }
 
 // accountFolderUntouched fails when anything but the fake claude's own transcripts was written to the account's
@@ -89,42 +95,42 @@ func accountFolderUntouched(t *testing.T, s *testharness.Server, work string) {
 }
 
 // The Mac's switch on, the workers' off: a job here gets the Mac's CLAUDE.md, then its rules in name order;
-// a job on the worker gets no flag.
+// a job on the worker gets only the built-in instructions.
 func TestThisMachinesSwitchGivesJobsHereTheHomeClaudeMd(t *testing.T) {
 	testharness.Parallel(t)
 	s, work := homeClaudeMdServer(t, true, false)
-	text, ok := appendedBy(t, s, 3, "")
+	text := appendedBy(t, s, 3, "")
 	main, a, b := strings.Index(text, "MAC MAIN"), strings.Index(text, "MAC RULE A"), strings.Index(text, "MAC RULE B")
-	if !ok || main < 0 || a < main || b < a {
+	if main < 0 || a < main || b < a {
 		t.Errorf("the job here appended %q, want CLAUDE.md, rules/a.md, rules/b.md in order", text)
 	}
-	if text, ok := appendedBy(t, s, 5, "cf-test"); ok {
-		t.Errorf("the job on the worker appended %q, want no flag", text)
+	if text := appendedBy(t, s, 5, "cf-test"); text != "" {
+		t.Errorf("the job on the worker appended %q, want no home files", text)
 	}
 	accountFolderUntouched(t, s, work)
 }
 
 // The workers' switch on, the Mac's off: a job on the worker gets the worker's own files, not the Mac's; a
-// job here gets no flag.
+// job here gets only the built-in instructions.
 func TestTheWorkersSwitchGivesJobsThereTheWorkersHomeClaudeMd(t *testing.T) {
 	testharness.Parallel(t)
 	s, work := homeClaudeMdServer(t, false, true)
-	text, ok := appendedBy(t, s, 3, "cf-test")
-	if !ok || !strings.Contains(text, "WORKER MAIN") || !strings.Contains(text, "WORKER RULE") || strings.Contains(text, "MAC") {
+	text := appendedBy(t, s, 3, "cf-test")
+	if !strings.Contains(text, "WORKER MAIN") || !strings.Contains(text, "WORKER RULE") || strings.Contains(text, "MAC") {
 		t.Errorf("the job on the worker appended %q, want the worker's files only", text)
 	}
-	if text, ok := appendedBy(t, s, 5, ""); ok {
-		t.Errorf("the job here appended %q, want no flag", text)
+	if text := appendedBy(t, s, 5, ""); text != "" {
+		t.Errorf("the job here appended %q, want no home files", text)
 	}
 	accountFolderUntouched(t, s, work)
 }
 
-// Both switches off (the default): no job gets the flag.
+// Both switches off (the default): each job gets only the built-in instructions.
 func TestWithTheSwitchesOffNoJobGetsTheHomeClaudeMd(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := homeClaudeMdServer(t, false, false)
 	for n, worker := range map[int]string{3: "", 5: "cf-test"} {
-		if text, ok := appendedBy(t, s, n, worker); ok {
+		if text := appendedBy(t, s, n, worker); text != "" {
 			t.Errorf("job %d (worker %q) appended %q", n, worker, text)
 		}
 	}

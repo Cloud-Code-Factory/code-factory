@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -180,7 +181,8 @@ func TestStartTriageOpensOneTriageTerminalPerIssue(t *testing.T) {
 	}
 	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 2 })
 	run := s.ClaudeRuns()[1]
-	if want := []string{"-n", "widgets-triage-9", "--remote-control", "widgets-triage-9", "--model", "opus", "--", "/triage 9"}; !slices.Equal(run.Args, want) {
+	if want := []string{"-n", "widgets-triage-9", "--remote-control", "widgets-triage-9", "--model", "opus",
+		"--append-system-prompt", sessions.BuiltInInstructions, "--", "/triage 9"}; !slices.Equal(run.Args, want) {
 		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 	}
 	if run.Env["CLAUDE_CONFIG_DIR"] != work {

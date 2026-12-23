@@ -160,7 +160,7 @@ describe("FAQ / troubleshooting", () => {
 
   it("answers the common problems", () => {
     const headings = [...page("docs/faq/index.html").querySelectorAll("h2, h3")].map((h) => h.textContent!).join("\n");
-    for (const problem of ["tmux", "gh", "signed in", "trust", "stuck merge", "waiting on you", "usage cap", "prevented from modifying apps"]) {
+    for (const problem of ["tmux", "gh", "signed in", "trust", "stuck merge", "waiting on you", "usage cap", "prevented from modifying apps", "would like to access files in your Desktop folder"]) {
       expect(headings).toContain(problem);
     }
   });

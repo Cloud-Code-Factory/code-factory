@@ -103,7 +103,7 @@ func writeHome(t *testing.T, files map[string]string) string {
 var jobArgv = []string{"/bin/claude", "--session-id", "s1", "--settings", "{}", "--", "/code-factory:implement-issue 3"}
 
 // With HomeInstructions, the job's claude gets ~/.claude/CLAUDE.md, then each ~/.claude/rules/*.md in name order, in
-// one --append-system-prompt before the "--" that ends the flags. Other files in rules/ aren't read.
+// one --append-system-prompt, after the built-in instructions, before the "--" that ends the flags. Other files in rules/ aren't read.
 func TestLaunchAppendsTheHomeClaudeMdAndRules(t *testing.T) {
 	home := writeHome(t, map[string]string{
 		".claude/CLAUDE.md":       "MAIN @~/other.md",
@@ -111,12 +111,15 @@ func TestLaunchAppendsTheHomeClaudeMdAndRules(t *testing.T) {
 		".claude/rules/a.md":      "RULE A",
 		".claude/rules/notes.txt": "NOT A RULE",
 	})
-	argv, _ := launchedArgv(t, Launch{Argv: jobArgv, Env: []string{"HOME=" + home}, HomeInstructions: true})
+	argv, _ := launchedArgv(t, Launch{Argv: jobArgv, Env: []string{"HOME=" + home}, Claude: true, HomeInstructions: true})
 	i := slices.Index(argv, "--append-system-prompt")
 	if i < 0 || i+2 >= len(argv) || argv[i+2] != "--" || !slices.Equal(argv[len(argv)-2:], jobArgv[len(jobArgv)-2:]) {
 		t.Fatalf("argv %q", argv)
 	}
 	text := argv[i+1]
+	if !strings.HasPrefix(text, BuiltInInstructions) {
+		t.Errorf("appended %q, want the built-in instructions first", text)
+	}
 	main, a, b := strings.Index(text, "MAIN @~/other.md"), strings.Index(text, "RULE A"), strings.Index(text, "RULE B")
 	if main < 0 || a < main || b < a || strings.Contains(text, "NOT A RULE") {
 		t.Errorf("appended %q, want CLAUDE.md, rules/a.md, rules/b.md in order", text)
@@ -131,22 +134,63 @@ func TestLaunchOnAWorkerReadsTheWorkersHome(t *testing.T) {
 	home := writeHome(t, map[string]string{".claude/rules/only.md": "WORKER RULE"})
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", "/usr/bin:/bin")
-	argv, _ := launchedArgv(t, Launch{Argv: jobArgv, OwnEnv: true, HomeInstructions: true})
+	argv, _ := launchedArgv(t, Launch{Argv: jobArgv, OwnEnv: true, Claude: true, HomeInstructions: true})
 	if i := slices.Index(argv, "--append-system-prompt"); i < 0 || !strings.Contains(argv[i+1], "WORKER RULE") {
 		t.Errorf("argv %q", argv)
 	}
 }
 
-// No CLAUDE.md and no rules, or the switch off: the command line is as it was.
-func TestLaunchWithoutHomeInstructionsLeavesTheCommandLine(t *testing.T) {
+// Every Claude session gets the built-in instructions, whether or not the home files are asked for or exist: before
+// the "--" when there is one, at the end when there isn't, with the rest of the command line as it was.
+func TestLaunchGivesEveryClaudeTheBuiltInInstructions(t *testing.T) {
 	empty := t.TempDir()
 	full := writeHome(t, map[string]string{".claude/CLAUDE.md": "MAIN"})
-	for _, l := range []Launch{
-		{Argv: jobArgv, Env: []string{"HOME=" + empty}, HomeInstructions: true},
-		{Argv: jobArgv, Env: []string{"HOME=" + full}},
+	blankArgv := []string{"/bin/claude", "-n", "x", "--model", "opus"}
+	flag := []string{"--append-system-prompt", BuiltInInstructions}
+	job := slices.Concat(jobArgv[:len(jobArgv)-2], flag, jobArgv[len(jobArgv)-2:])
+	for name, c := range map[string]struct {
+		l    Launch
+		want []string
+	}{
+		"no home files":  {Launch{Argv: jobArgv, Env: []string{"HOME=" + empty}, Claude: true, HomeInstructions: true}, job},
+		"no HOME":        {Launch{Argv: jobArgv, Claude: true, HomeInstructions: true}, job},
+		"switch off":     {Launch{Argv: jobArgv, Env: []string{"HOME=" + full}, Claude: true}, job},
+		"blank terminal": {Launch{Argv: blankArgv, Env: []string{"HOME=" + full}, Claude: true}, slices.Concat(blankArgv, flag)},
 	} {
-		if argv, stderr := launchedArgv(t, l); !slices.Equal(argv, jobArgv) || stderr != "" {
-			t.Errorf("%+v: argv %q, stderr %q", l, argv, stderr)
+		if argv, stderr := launchedArgv(t, c.l); !slices.Equal(argv, c.want) || stderr != "" {
+			t.Errorf("%s: argv %q, want %q; stderr %q", name, argv, c.want, stderr)
+		}
+	}
+}
+
+// A shell's command line is as it was.
+func TestLaunchLeavesAShellsCommandLine(t *testing.T) {
+	home := writeHome(t, map[string]string{".claude/CLAUDE.md": "MAIN"})
+	shell := []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}
+	if argv, stderr := launchedArgv(t, Launch{Argv: shell, Env: []string{"HOME=" + home}}); !slices.Equal(argv, shell) || stderr != "" {
+		t.Errorf("argv %q, stderr %q", argv, stderr)
+	}
+}
+
+// Home files past the size limit are left out and said; the built-in instructions stay, and with home files right up
+// to the limit the one argument still fits Linux's 128 KiB.
+func TestLaunchKeepsTheBuiltInInstructionsPastTheSizeLimit(t *testing.T) {
+	const linuxArgLimit = 128 << 10
+	for name, c := range map[string]struct {
+		size   int
+		loaded bool
+	}{
+		"just under": {maxHomeInstructions - 200, true},
+		"over":       {maxHomeInstructions + 1, false},
+	} {
+		home := writeHome(t, map[string]string{".claude/CLAUDE.md": strings.Repeat("x", c.size)})
+		argv, stderr := launchedArgv(t, Launch{Argv: jobArgv, Env: []string{"HOME=" + home}, Claude: true, HomeInstructions: true})
+		text := argv[slices.Index(argv, "--append-system-prompt")+1]
+		if !strings.HasPrefix(text, BuiltInInstructions) || len(text) >= linuxArgLimit {
+			t.Errorf("%s: %d bytes starting %.80q", name, len(text), text)
+		}
+		if strings.Contains(text, "xxx") != c.loaded || strings.Contains(stderr, "left out") == c.loaded {
+			t.Errorf("%s: loaded should be %v; stderr %q", name, c.loaded, stderr)
 		}
 	}
 }
@@ -157,8 +201,8 @@ func TestLaunchSkipsAnUnreadableFile(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(home, ".claude", "CLAUDE.md"), 0o700); err != nil { // a folder can't be read as a file
 		t.Fatal(err)
 	}
-	argv, stderr := launchedArgv(t, Launch{Argv: jobArgv, Env: []string{"HOME=" + home}, HomeInstructions: true})
-	if i := slices.Index(argv, "--append-system-prompt"); i < 0 || !strings.Contains(argv[i+1], "RULE OK") {
+	argv, stderr := launchedArgv(t, Launch{Argv: jobArgv, Env: []string{"HOME=" + home}, Claude: true, HomeInstructions: true})
+	if i := slices.Index(argv, "--append-system-prompt"); i < 0 || !strings.HasPrefix(argv[i+1], BuiltInInstructions) || !strings.Contains(argv[i+1], "RULE OK") {
 		t.Errorf("argv %q", argv)
 	}
 	if !strings.Contains(stderr, "CLAUDE.md") {

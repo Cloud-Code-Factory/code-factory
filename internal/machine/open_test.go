@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -123,7 +124,8 @@ func TestContractWhatTheGatePreparesLaunchesAWindow(t *testing.T) {
 		if d, _ := filepath.EvalSymlinks(run.Dir); d != wt.Path {
 			t.Errorf("claude ran in %s, want %s", run.Dir, wt.Path)
 		}
-		if want := []string{"-n", "widgets-claude-ab12", "--remote-control", "widgets-claude-ab12", "--model", "sonnet"}; !slices.Equal(run.Args, want) {
+		if want := []string{"-n", "widgets-claude-ab12", "--remote-control", "widgets-claude-ab12", "--model", "sonnet",
+			"--append-system-prompt", sessions.BuiltInInstructions}; !slices.Equal(run.Args, want) {
 			t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 		}
 		if v, ok := run.Env["ANTHROPIC_API_KEY"]; ok {

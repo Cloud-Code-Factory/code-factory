@@ -238,17 +238,19 @@ type Launch struct {
 	// gets the launcher's environment less the forbidden variables (CleanEnv), with Env's variables set over it, each
 	// value's $VARIABLES expanded there ($HOME/...).
 	OwnEnv bool `json:"ownEnv,omitempty"`
-	// HomeInstructions: the command is a job's claude on a named account, which skips ~/.claude/CLAUDE.md and
+	// Claude: the command is claude (a job's session, a blank Claude terminal or a triage terminal), not a shell. The
+	// launcher adds BuiltInInstructions to its system prompt (appendInstructions).
+	Claude bool `json:"claude,omitempty"`
+	// HomeInstructions, with Claude: the command is a job's claude on a named account, which skips ~/.claude/CLAUDE.md and
 	// ~/.claude/rules (CLAUDE_CONFIG_DIR is set). The launcher reads them under the command's HOME, on the machine
-	// it runs on, and adds their text with --append-system-prompt before the "--" that ends the flags
-	// (appendHomeInstructions).
+	// it runs on, and adds their text after the built-in instructions, in the same --append-system-prompt.
 	HomeInstructions bool `json:"homeInstructions,omitempty"`
 }
 
 // Start opens s's tmux window, which runs `self launch <file>` (self: this binary), and returns it.
 func Start(ctx context.Context, t *tmux.Tmux, self, launchDir string, s Spec) (tmux.Window, error) {
 	return Open(ctx, t, self, launchDir, s.SessionID, s.Name, true, "", Launch{Dir: s.Dir, Argv: s.Argv(), Env: s.Env,
-		HomeInstructions: s.HomeInstructions})
+		Claude: true, HomeInstructions: s.HomeInstructions})
 }
 
 // Open opens a window named name in code-factory's tmux session that runs l through `self launch <file>`; the file
@@ -302,8 +304,14 @@ func RunLaunch(file string) error {
 		return err
 	}
 	argv := l.Argv
-	if l.HomeInstructions {
-		argv = appendHomeInstructions(argv, envValue(env, "HOME"), launchErr)
+	if l.Claude {
+		text := BuiltInInstructions
+		if l.HomeInstructions {
+			if home := homeInstructions(envValue(env, "HOME"), launchErr); home != "" {
+				text += "\n\n" + home
+			}
+		}
+		argv = appendInstructions(argv, text)
 	}
 	return execve(bin, argv, terminalEnv(env))
 }
@@ -311,17 +319,36 @@ func RunLaunch(file string) error {
 // launchErr is where the launcher says what it left out: the window's own output, before claude takes it over.
 var launchErr io.Writer = os.Stderr
 
-// maxHomeInstructions keeps the appended text inside one argument's limit (Linux's is 128 KiB): a file that would
-// go past it is left out, and said.
+// BuiltInInstructions is what every Claude session code-factory starts is told in its system prompt, on every machine
+// and account. On a Mac, a search of the whole disk or home folder makes macOS ask the user, in Code Factory's name,
+// for access to each personal folder it walks into. It is guidance: a session asked to look in one still can.
+const BuiltInInstructions = `Instructions from Code Factory, which started this session:
+
+- When you search for files, search the repo or the specific folder you need. Don't search all of /, the whole home folder (~) or all of /Volumes, with find, grep -r or anything else.
+- Stay out of the Desktop, Documents, Downloads, Pictures, Music and Movies folders unless the task or the user calls for them.
+
+On a Mac, a search that reaches those folders makes macOS ask the user for access to their personal files.`
+
+// appendInstructions is argv with text in one --append-system-prompt, before the "--" that ends the flags, or at the
+// end when there is none.
+func appendInstructions(argv []string, text string) []string {
+	at := slices.Index(argv, "--")
+	if at < 0 {
+		at = len(argv)
+	}
+	return slices.Concat(argv[:at:at], []string{"--append-system-prompt", text}, argv[at:])
+}
+
+// maxHomeInstructions keeps the appended text inside one argument's limit (Linux's is 128 KiB), with room to spare
+// for BuiltInInstructions, which don't count towards it: a file that would go past it is left out, and said.
 const maxHomeInstructions = 100 << 10
 
-// appendHomeInstructions is argv with the text of home's .claude/CLAUDE.md, then each .claude/rules/*.md in name
-// order, added in one --append-system-prompt before the "--" that ends the flags. Their @imports aren't followed.
-// A missing file is skipped quietly, one that can't be read is skipped and said on errw; with no text at all, argv
-// is as it was.
-func appendHomeInstructions(argv []string, home string, errw io.Writer) []string {
+// homeInstructions is the text of home's .claude/CLAUDE.md, then each .claude/rules/*.md in name order. Their
+// @imports aren't followed. A missing file is skipped quietly, one that can't be read is skipped and said on errw;
+// "" with no text at all.
+func homeInstructions(home string, errw io.Writer) string {
 	if home == "" {
-		return argv
+		return ""
 	}
 	claude := filepath.Join(home, ".claude")
 	files := []string{filepath.Join(claude, "CLAUDE.md")}
@@ -352,14 +379,7 @@ func appendHomeInstructions(argv []string, home string, errw io.Writer) []string
 		}
 		text.WriteString(part)
 	}
-	if text.Len() == 0 {
-		return argv
-	}
-	at := slices.Index(argv, "--")
-	if at < 0 {
-		at = len(argv)
-	}
-	return slices.Concat(argv[:at:at], []string{"--append-system-prompt", strings.TrimSpace(text.String())}, argv[at:])
+	return strings.TrimSpace(text.String())
 }
 
 // envValue is name's value in env, "" when it isn't there.
