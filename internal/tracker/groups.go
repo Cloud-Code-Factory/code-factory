@@ -70,7 +70,7 @@ func (t *tracker) groups(list []ghIssue) ([]Item, []Held, error) {
 		if len(group) == 0 {
 			break
 		}
-		it := Item{Kind: Issues, Stamp: t.stamp(group...)}
+		it := Item{Kind: Issues, Stamp: t.stamp(group...), Comments: t.comments(group...)}
 		for _, n := range group {
 			grouped[n] = true
 			it.Issues = append(it.Issues, Issue{Number: n, Title: t.open[n].Title})
