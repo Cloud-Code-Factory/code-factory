@@ -3,6 +3,8 @@ package machine
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +20,7 @@ func TestContractAnImageIsSavedAndGoesWithItsWindow(t *testing.T) {
 		image := bytes.Repeat([]byte("\x89PNG\r\n\x1a\n\x00'\"$"), 100_000) // over a pipe's buffer, with bytes a shell would mangle
 		save := func(owner string) string {
 			t.Helper()
-			p, err := r.machine.SaveImage(ctx, owner, ".png", image)
+			p, err := r.machine.SaveImage(ctx, owner, ".png", image, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,24 +53,33 @@ func TestContractAnImageIsSavedAndGoesWithItsWindow(t *testing.T) {
 	})
 }
 
-// Images whose owner's End never came go once they are old, when another is saved.
+// Images whose owner's End never came go once they are old, when another is saved; those of an open window stay.
 func TestContractOldImagesGo(t *testing.T) {
 	contract(t, func(t *testing.T, r rig) {
 		ctx := context.Background()
-		old, err := r.machine.SaveImage(ctx, "old", ".png", []byte("x"))
+		old, err := r.machine.SaveImage(ctx, "old", ".png", []byte("x"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		open, err := r.machine.SaveImage(ctx, "open", ".png", []byte("x"), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		then := time.Now().AddDate(0, 0, -imageDays-2)
-		if err := os.Chtimes(filepath.Dir(old), then, then); err != nil {
-			t.Fatal(err)
+		for _, p := range []string{old, open} {
+			if err := os.Chtimes(filepath.Dir(p), then, then); err != nil {
+				t.Fatal(err)
+			}
 		}
-		now, err := r.machine.SaveImage(ctx, "new", ".png", []byte("x"))
+		now, err := r.machine.SaveImage(ctx, "new", ".png", []byte("x"), []string{"open", "new"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(old); !os.IsNotExist(err) {
 			t.Errorf("the old image is still there: %v", err)
+		}
+		if _, err := os.Stat(open); err != nil {
+			t.Errorf("the old image of a window that is still open: %v", err)
 		}
 		if _, err := os.Stat(now); err != nil {
 			t.Errorf("the new image: %v", err)
@@ -80,11 +91,33 @@ func TestContractOldImagesGo(t *testing.T) {
 func TestAnImagesOwnerIsAPlainID(t *testing.T) {
 	m := Machines{Dir: t.TempDir()}.For("")
 	for _, owner := range []string{"", "..", "a/b"} {
-		if p, err := m.SaveImage(context.Background(), owner, ".png", []byte("x")); err == nil {
+		if p, err := m.SaveImage(context.Background(), owner, ".png", []byte("x"), nil); err == nil {
 			t.Errorf("owner %q: saved at %q", owner, p)
 		}
 	}
 	if _, err := m.End(context.Background(), Ending{Images: "../x"}); err == nil || !strings.Contains(err.Error(), "no image folder") {
 		t.Errorf("End: %v", err)
 	}
+}
+
+// An image a slow connection doesn't bring in time is an error, but the machine answered: not ErrUnreachable, and the
+// worker isn't noted as down.
+func TestContractASlowImageLeavesTheMachineReachable(t *testing.T) {
+	contract(t, func(t *testing.T, r rig) {
+		slow, stop := io.Pipe()
+		t.Cleanup(func() { _ = stop.Close() })
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		// The pipe ends as the time does, so the Mac's cat isn't waited on past it.
+		context.AfterFunc(ctx, func() { _ = stop.CloseWithError(errors.New("cut off")) })
+		_, err := r.machine.saveImage(ctx, "ab12cd", ".png", slow, 5, nil)
+		if err == nil || errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "took too long") {
+			t.Errorf("a slow image: %v", err)
+		}
+		if r.reach != nil {
+			if _, msg, down := r.reach.Down("cf-test"); down {
+				t.Errorf("the worker is noted as down: %s", msg)
+			}
+		}
+	})
 }

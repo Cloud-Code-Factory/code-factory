@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -110,17 +111,20 @@ func TestImagesRefused(t *testing.T) {
 		query string
 		body  []byte
 		want  int
+		name  string // its recording, for one the console's tests show
 	}{
-		"text called an image": {"terminal=" + claude.ID, []byte("#!/bin/sh\necho hi\n"), http.StatusUnsupportedMediaType},
-		"an SVG":               {"terminal=" + claude.ID, []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), http.StatusUnsupportedMediaType},
-		"too large":            {"terminal=" + claude.ID, large, http.StatusRequestEntityTooLarge},
-		"a shell":              {"terminal=" + shell.ID, []byte(png), http.StatusConflict},
-		"no such terminal":     {"terminal=nope", []byte(png), http.StatusNotFound},
-		"no such job":          {"job=nope", []byte(png), http.StatusNotFound},
-		"nothing named":        {"", []byte(png), http.StatusNotFound},
+		"text called an image": {"terminal=" + claude.ID, []byte("#!/bin/sh\necho hi\n"), http.StatusUnsupportedMediaType, ""},
+		"an SVG":               {"terminal=" + claude.ID, []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), http.StatusUnsupportedMediaType, ""},
+		"too large":            {"terminal=" + claude.ID, large, http.StatusRequestEntityTooLarge, "imageTooLarge"},
+		"a shell":              {"terminal=" + shell.ID, []byte(png), http.StatusConflict, ""},
+		"no such terminal":     {"terminal=nope", []byte(png), http.StatusNotFound, ""},
+		"no such job":          {"job=nope", []byte(png), http.StatusNotFound, ""},
+		"nothing named":        {"", []byte(png), http.StatusNotFound, ""},
 	} {
 		if code, b := postImage(s, c.query, "image/png", c.body); code != c.want {
 			t.Errorf("%s: %d %s, want %d", name, code, b, c.want)
+		} else if c.name != "" {
+			refusals.Check(t, c.name, code, []byte(b))
 		}
 	}
 }

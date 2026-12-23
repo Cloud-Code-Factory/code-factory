@@ -595,10 +595,19 @@ export async function updateNow(): Promise<VersionInfo> {
 
 // addImage puts an image on the machine of a Claude window code-factory opened (a job's, or a blank terminal's), and
 // answers its path there, which Claude Code takes as the image once it is pasted into its prompt.
+// One that takes longer than ADD_IMAGE_MS is given up, so a stalled connection doesn't hold up the window's others.
 export async function addImage(to: { job: string } | { terminal: string }, image: Blob): Promise<string> {
-  const r = await call<{ path: string }>(`/api/image?${new URLSearchParams(to)}`, { method: "POST", body: image });
-  return r.path;
+  try {
+    const signal = AbortSignal.timeout(ADD_IMAGE_MS);
+    const r = await call<{ path: string }>(`/api/image?${new URLSearchParams(to)}`, { method: "POST", body: image, signal });
+    return r.path;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") throw new Error("it took too long to send");
+    throw e;
+  }
 }
+
+const ADD_IMAGE_MS = 120_000;
 
 async function call<T>(path: string, init: RequestInit): Promise<T> {
   // With no token the call goes only over https, where the Internet level's passkey session cookie signs it in. Over

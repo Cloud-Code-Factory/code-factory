@@ -45,7 +45,7 @@ const KEYS: { name: string; label: string; bytes: string | Arrow }[] = [
 
 // Shift+Enter as Claude Code reads it, a new line in its prompt rather than a submit: ESC CR, what its /terminal-setup
 // binds Shift+Enter to. There is no Enter key: an empty Send is Enter, and so is the phone keyboard's own.
-const SHIFT_ENTER = "\x1b\r";
+export const SHIFT_ENTER = "\x1b\r";
 
 // withLineBreak is the compose box's text with a line break in place of the selection from start to end, and where
 // the caret goes after it.
@@ -98,7 +98,7 @@ export function TouchKeys({ input, onImages }: { input: TerminalInput; onImages?
     input.send(SHIFT_ENTER);
   };
   const submit = () => {
-    // Kept while the connection is down, so what was typed isn't lost: Send again once it is back.
+    // Kept while the connection is down or an image is on its way, so what was typed isn't lost: Send again after it.
     if (input.send(composedBytes(text, input.modes().bracketedPasteMode))) setText("");
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

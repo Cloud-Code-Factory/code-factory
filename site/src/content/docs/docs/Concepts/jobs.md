@@ -115,7 +115,9 @@ from another device, and for a session on a [worker](/docs/workers/): Code Facto
 session runs on.
 
 It takes PNG, JPEG, GIF and WebP images of up to 10 MB each. When one can't be added, the window says why at its bottom
-right. When what you copied has text too, as cells from a spreadsheet do, the text is pasted instead.
+right. When what you copied has text too, as cells from a spreadsheet do, the text is pasted instead. While an image is
+on its way, Enter and **Send** do nothing, so the prompt doesn't go without it; if the connection drops meanwhile, the
+image goes in once the terminal is back.
 
 The images are kept in Code Factory's own folder on that machine, never in the repo, and are deleted when the session's
 window closes. A shell takes no images, and neither does a tmux window Code Factory didn't open.
