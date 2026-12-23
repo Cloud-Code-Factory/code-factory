@@ -42,7 +42,11 @@ passes() { # WANT-on_default, then ref's arguments
 	want=$1; shift
 	ref "$@"
 	[ "$status" = 0 ] || { bad "$* was refused:"; cat "$tmp/log"; }
-	[ "$(cat "$tmp/output")" = "on_default=$want" ] || bad "$* gave '$(cat "$tmp/output")', want on_default=$want"
+	grep -qx "on_default=$want" "$tmp/output" || bad "$* gave '$(cat "$tmp/output")', want on_default=$want"
+}
+# The version the ref just checked is to be built and signed as.
+version() { # WANT
+	grep -qxF "version=$1" "$tmp/output" || bad "gave '$(cat "$tmp/output")', want version=$1"
 }
 refused() {
 	ref "$@"
@@ -55,11 +59,25 @@ refused() {
 sha=$(printf '%064d' 0)
 for tag in v1.2.3 v0.4.0 v10.20.30 v1.2.3-rc.1 v1.2.3-beta v1.2.3-beta-2; do
 	passes true push tag "$tag" "$main"
+	version "$tag"
 	"$root/packaging/cask.sh" "${tag#v}" "$sha" >/dev/null || bad "cask.sh refuses $tag"
 done
 passes true push tag v1.2.3 "$old"
 g tag -a -m annotated v9.9.9 "$main"
 passes true push tag v9.9.9 v9.9.9
+version v9.9.9
+# Two tags on one commit: the one that started the run names the version.
+passes true push tag v1.2.3 "$main"
+version v1.2.3
+# From a branch it's git describe's, by version tags only, whatever the build has left in the checkout.
+passes true workflow_dispatch branch trunk "$main"
+version v9.9.9
+passes false workflow_dispatch branch side "$side"
+version "v9.9.9-1-g$(g rev-parse --short "$side")"
+passes true workflow_dispatch branch trunk "$old"
+version "$(g rev-parse --short "$old")"
+passes false workflow_dispatch tag v1.2.3 "$side"
+version v1.2.3
 
 # A tag that isn't a plain version, pushed or run by hand.
 nl='

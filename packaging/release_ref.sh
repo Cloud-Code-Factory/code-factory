@@ -9,7 +9,10 @@
 #   a run by hand (workflow_dispatch): on_default=true on a commit of the default branch, otherwise false, a dry run
 #   anything else: fails
 #
-# on_default goes to $GITHUB_OUTPUT, and only when this succeeds. The rest of the environment is the runner's
+# It also says which version this is: the tag's name, or from a branch what git describe says of the commit by its version
+# tags. The build and the sign job each run this, so they agree without the sign job taking the build's word for it.
+#
+# on_default and version go to $GITHUB_OUTPUT, and only when this succeeds. The rest of the environment is the runner's
 # (GITHUB_EVENT_NAME, GITHUB_REF_TYPE, GITHUB_REF_NAME) and DEFAULT_BRANCH, the default branch's name.
 # Every version it lets through is one cask.sh takes; release_ref_test.sh checks that.
 set -eu
@@ -53,4 +56,9 @@ if [ "$on_default" = false ]; then
 		refuse "Not a release: the tag's commit isn't on $DEFAULT_BRANCH."
 	echo "::notice::This commit isn't on $DEFAULT_BRANCH: a dry run (signed ad hoc, not notarized), nothing published."
 fi
-echo "on_default=$on_default" >>"$GITHUB_OUTPUT"
+if [ "$GITHUB_REF_TYPE" = tag ]; then
+	version=$GITHUB_REF_NAME
+else
+	version=$(git describe --tags --match 'v[0-9]*' --always HEAD) || refuse "Couldn't tell this commit's version."
+fi
+printf 'on_default=%s\nversion=%s\n' "$on_default" "$version" >>"$GITHUB_OUTPUT"

@@ -22,7 +22,10 @@ pull request was merged before.
   or a comment from a trusted author. No workflow runs on `pull_request_target` or `workflow_run`.
   The release (`.github/workflows/release.yml`) reads its secrets only on a commit of the default
   branch: its first check (`packaging/release_ref.sh`) stops a pushed `v*` tag that isn't a plain
-  version or is on any other commit, and a run by hand off the default branch is a dry run.
+  version or is on any other commit, and a run by hand off the default branch is a dry run. Its Build
+  job runs the tests and the build with no secret and a read-only token. Only its Sign job, in the
+  `release` environment, reads the signing and tap secrets and may write to the repo; it makes that
+  check again itself, restores no cache, installs nothing and keeps no checkout credentials.
   Each workflow's header has a `# Trust:` line saying why a fork can't reach its secrets, and
   `plugin/tests/workflows.test.mjs` fails when one breaks the rule.
 - **The Claude review** (`.github/workflows/claude-review.yml`): both jobs, Review and Reply, run
