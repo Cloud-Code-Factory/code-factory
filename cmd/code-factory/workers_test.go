@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -119,7 +120,7 @@ func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
 	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -134,6 +135,38 @@ func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
 		t.Fatalf("remove: %d %q %q", code, out, errOut)
 	}
 	waitFor("it to be forgotten", func() bool { r, ok := m.Last("mini"); return !ok && len(r.Warnings) == 0 })
+}
+
+// A worker held (a cloud worker still being made) isn't connected to until it no longer is.
+func TestWatchWorkersLeavesAHeldWorkerAlone(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1}]}`)
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	var free atomic.Bool
+	var asked atomic.Int32
+	held := func(string) bool { asked.Add(1); return !free.Load() }
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, held, 10*time.Millisecond, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("some passes", func() bool { return asked.Load() > 20 })
+	if _, ok := m.Last("mini"); ok {
+		t.Error("checked while held")
+	}
+	free.Store(true)
+	waitFor("its check once free", func() bool { _, ok := m.Last("mini"); return ok })
 }
 
 // A worker removed and added again between two reloads is another one: nothing of the old one's stays.
@@ -158,7 +191,7 @@ func TestWatchWorkersForgetsAReplacedWorker(t *testing.T) {
 	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()

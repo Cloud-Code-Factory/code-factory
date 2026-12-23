@@ -509,6 +509,7 @@ func start(o options) (*started, error) {
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.
 	ssh := &workers.SSH{Bin: o.ssh, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok }}
+	h.CloseWorker = ssh.Close
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
@@ -577,6 +578,7 @@ func start(o options) (*started, error) {
 		if err := remote.Apply(cfg.RemoteAccess()); err != nil {
 			slog.Error("remote access is off", "error", cloud.LogText(err))
 		}
+		h.ResumeCloudWorkers() // before anything connects to a worker
 		wasRunning := runningJobs(store)
 		if err := h.Jobs.Recover(context.Background()); err != nil {
 			slog.Error("the restart check", "error", err.Error())
@@ -593,7 +595,9 @@ func start(o options) (*started, error) {
 			// The CLI's remote setup, terminal and confirm write the config file: their remote block applies here.
 			func(ctx context.Context) { sw.Watch(ctx, 2*time.Second) },
 			// The CLI's workers commands write the config file too: their workers are taken in here.
-			func(ctx context.Context) { watchWorkers(ctx, cfg, monitor, 2*time.Second, 5*time.Minute) },
+			func(ctx context.Context) {
+				watchWorkers(ctx, cfg, monitor, h.HoldsCloudWorker, 2*time.Second, 5*time.Minute)
+			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },
 		)

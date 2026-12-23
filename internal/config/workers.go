@@ -38,6 +38,9 @@ type CloudWorker struct {
 	// HostKeys are its host's public SSH keys as Code Factory Cloud named them, each "<type> <base64>" (HostKey): the
 	// only ones it may answer with. None: not named, and the first connection takes its key.
 	HostKeys []string `json:"hostKeys,omitempty"`
+	// Creating is set until Code Factory Cloud has it ready and how it is reached, its host keys too, is saved: until
+	// then it isn't connected to, across a restart as well.
+	Creating bool `json:"creating,omitempty"`
 }
 
 // HostKey is line, a host's public SSH key as an authorized_keys line with no options, as it goes in a known-hosts

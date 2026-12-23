@@ -562,6 +562,95 @@ func TestACloudWorkersNamedHostKeyIsPinned(t *testing.T) {
 	}
 }
 
+// While a cloud worker is made it is held, and a connection opened to it before its host keys were named is closed once
+// they are, so none carries on unchecked.
+func TestACloudWorkerIsHeldUntilItsHostKeysAreSaved(t *testing.T) {
+	_, key := sshHost(t)
+	rig := startCloudWorkers(t, cloudWithWorkers)
+	closed := make(chan string, 10)
+	rig.h.CloseWorker = func(_ context.Context, alias string) {
+		b, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName))
+		if !strings.Contains(string(b), "StrictHostKeyChecking yes") {
+			t.Error("closed before its keys were in the ssh config")
+		}
+		closed <- alias
+	}
+	rig.signIn(t)
+	rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
+		return testharness.CloudWorkerHost{Host: "sprites.dev", User: name}, nil, nil
+	})
+	rig.fake.HoldWorkersCreating(true)
+	if code, body := rig.addCloud("forge"); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	if !rig.h.HoldsCloudWorker("forge") {
+		t.Error("not held while it is made")
+	}
+	rig.fake.NameHostKeys("forge", []string{key})
+	rig.fake.HoldWorkersCreating(false)
+	rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "" && w.Readiness != nil })
+	if rig.h.HoldsCloudWorker("forge") {
+		t.Error("still held once ready")
+	}
+	select {
+	case alias := <-closed:
+		if alias != "forge" {
+			t.Errorf("closed %q", alias)
+		}
+	default:
+		t.Error("its earlier connection wasn't closed")
+	}
+}
+
+// A cloud worker still being made when Code Factory restarts is held by the new run too, which takes up the wait and
+// pins the host keys named since.
+func TestACloudWorkerStillBeingMadeIsTakenUpAfterARestart(t *testing.T) {
+	_, key := sshHost(t)
+	rig := startCloudWorkers(t, cloudWithWorkers)
+	rig.signIn(t)
+	rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
+		return testharness.CloudWorkerHost{Host: "sprites.dev", User: name}, nil, nil
+	})
+	rig.fake.HoldWorkersCreating(true)
+	if code, body := rig.addCloud("forge"); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, body)
+	}
+
+	// The restart: a new server on the same config file and folder.
+	path := filepath.Join(t.TempDir(), "config.json")
+	saved, err := os.ReadFile(rig.path)
+	if err == nil {
+		err = os.WriteFile(path, saved, 0o600) // a copy: the first run's wait goes on in this process, and mustn't do the second's work
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
+	next.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store}
+	next.Workers = rig.checker
+	next.CloudDir = rig.dir
+	next.WriteSSHConfig = func() error { return nil }
+	next.ResumeCloudWorkers()
+	if !next.HoldsCloudWorker("forge") {
+		t.Error("not held after the restart")
+	}
+	rig.fake.NameHostKeys("forge", []string{key})
+	rig.fake.HoldWorkersCreating(false)
+	for deadline := time.Now().Add(15 * time.Second); next.HoldsCloudWorker("forge"); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("still held once ready")
+		}
+	}
+	wk, _ := cfg.Worker("forge")
+	if wk.Cloud == nil || wk.Cloud.Creating || len(wk.Cloud.HostKeys) != 1 || wk.Cloud.HostKeys[0] != key {
+		t.Errorf("saved as %+v, want its host key and no longer creating", wk.Cloud)
+	}
+}
+
 // A named host key that isn't one is refused with the worker, rather than left out, which would connect unchecked.
 func TestACloudWorkerWithABrokenHostKeyIsRefused(t *testing.T) {
 	_, key := sshHost(t)

@@ -252,8 +252,9 @@ func printNotes(w io.Writer, r workers.Readiness) {
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
 // machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker the CLI removed is
 // forgotten, even when one was added again under its alias before the next reload: that may be another machine, and
-// starts with nothing of the old one's.
-func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, reload, recheck time.Duration) {
+// starts with nothing of the old one's. A worker held (server.HoldsCloudWorker) is left alone until it no longer is; nil
+// holds none.
+func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, held func(alias string) bool, reload, recheck time.Duration) {
 	var mu sync.Mutex
 	checking := map[string]bool{}
 	check := func(alias string) {
@@ -295,6 +296,9 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, r
 				continue // removed just now
 			}
 			known[w.Alias] = entry{now.Added, forgets}
+			if held != nil && held(w.Alias) {
+				continue
+			}
 			// An asleep Fly Sprite isn't checked: its shared connection is closed instead, so it can suspend.
 			if m.Rest(ctx, w.Alias) {
 				continue

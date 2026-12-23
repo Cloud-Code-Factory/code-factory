@@ -110,6 +110,8 @@ type Server struct {
 	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:
 	// after a cloud worker is added or removed. nil: no file (a cloud worker can't be added).
 	WriteSSHConfig func() error
+	// CloseWorker ends the shared SSH connection to a worker, if one is open (workers.SSH.Close).
+	CloseWorker func(ctx context.Context, alias string)
 	// cloudWorkers are the cloud workers being made or checked after Add cloud worker, by alias (cloudworkers.go).
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
