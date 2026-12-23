@@ -634,12 +634,13 @@ exit 0
 `
 
 // FlyLog is every call of the fake fly so far (Options.FakeWorker), each as its SPRITE_TOKEN and its arguments.
+// The last newline alone is trimmed: a call with no token starts with a space, on the first line too.
 func (s *Server) FlyLog() []string {
 	b, _ := os.ReadFile(filepath.Join(s.WorkerHome, "..", "fly.log"))
 	if len(b) == 0 {
 		return nil
 	}
-	return strings.Split(strings.TrimSpace(string(b)), "\n")
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 }
 
 var (
