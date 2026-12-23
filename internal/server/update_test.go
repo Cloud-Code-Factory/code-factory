@@ -131,7 +131,7 @@ func TestARemoteDeviceSeesAnUpgradeWithoutItsOutput(t *testing.T) {
 	rm := startRemote(t, true)
 	rm.server.Updates = &update.Checker{Current: "v0.1.0"}
 	rm.server.Upgrader = &update.Updater{Brew: func(context.Context, string, ...string) ([]byte, error) {
-		return []byte("Error: /Users/someone/Applications is not writable"), errors.New("exit status 1")
+		return []byte("Error: /opt/apps/someone is not writable"), errors.New("exit status 1")
 	}}
 	if err := rm.server.Upgrader.Start(); err != nil {
 		t.Fatal(err)
