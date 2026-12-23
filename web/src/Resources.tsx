@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, useState } from "react";
 import type { MachineUse, TreeUse, WorkerMachine } from "./api";
 import { useNarrow } from "./desktop/narrow";
+import { useChipPopover } from "./popover";
 
 // Resource use as the console shows it: the machines' figures in the header (with workers, a Machines chip that opens
 // to each machine's), and
@@ -91,34 +91,7 @@ function MachinesChip({
   // accessible name and title.
   compact?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const id = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    // pointerdown as well as mousedown: iOS Safari sends no mousedown for a tap on plain content, so a phone's tap
-    // outside the compact chip's popover would not close it.
-    const onDown = (e: Event) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node))
-        setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open]);
-
+  const { open, wrap, popoverId, button } = useChipPopover();
   const { level, names } = worst(machine, workers);
   const count = `${workers.length} ${workers.length === 1 ? "worker" : "workers"}`;
   const summary = level
@@ -144,15 +117,11 @@ function MachinesChip({
   return (
     <div className="machines-wrap" ref={wrap}>
       <button
-        ref={button}
-        type="button"
+        {...button}
         className={`machine-use machines-chip${compact ? " compact" : ""}`}
         data-level={level}
         aria-label={compact ? `Machines: ${compactLabel}` : "Machines"}
         title={`Machines: ${summary}. ${compact ? "Tap" : "Click"} for every machine's figures.`}
-        aria-expanded={open}
-        aria-controls={`${id}-popover`}
-        onClick={() => setOpen((o) => !o)}
       >
         {compact ? (
           compactText
@@ -183,7 +152,7 @@ function MachinesChip({
       </span>
       {open && (
         <div
-          id={`${id}-popover`}
+          id={popoverId}
           className={`machines-popover${compact ? " compact" : ""}`}
         >
           {machine ? (

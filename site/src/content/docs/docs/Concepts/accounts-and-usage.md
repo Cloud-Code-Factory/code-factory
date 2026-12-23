@@ -6,7 +6,7 @@ description: Running Code Factory's jobs on more than one Claude account, the us
 Every job runs Claude Code on a Claude account, and every account has usage limits. Code Factory lets you spread repos
 over several accounts, pauses Auto before an account runs out, and estimates when each repo's work will be done.
 
-![The Code Factory console: a repo whose Auto paused at its account's usage cap, with its warning icon's popover open, a repo's Auto rate and finish estimate, and a repo with Auto off and its running jobs' finish](../../../../assets/shots/console-accounts.png)
+![The Code Factory console: a repo whose Auto paused at its account's usage cap, with its warning icon's popover open, a repo's Auto rate and finish estimate, and a repo with Auto off and its running jobs' finish, and the chip with all repos' finish, its popover open](../../../../assets/shots/console-accounts.png)
 
 ## Accounts
 
@@ -201,14 +201,18 @@ its running jobs should finish instead, such as `Auto off · jobs take ~55m · r
 
 ### All repos
 
-Beside the Pause icon at the top of the console (**Pause all starting**), the console sums it up under **All repos**, over every repo with Auto on and every repo
-with Auto off that has a typical job length: the Auto-on repos' rates added together, and the latest of everyone's
-finish estimates. Repos that their own pauses hold back are left out of that finish and counted apart
-(`+1 repo paused`), as are repos with no rate yet (`+1 repo not yet estimated`).
+Beside the Pause icon at the top of the console (**Pause all starting**), a small chip shows when all repos should
+finish, such as `~11:17 PM`, with the date first when that isn't today. It covers every repo with Auto on and every
+repo with Auto off that has a typical job length, and shows the latest of their finish estimates. Click or tap it for
+the details, leaving out what doesn't apply:
 
-Repos with Auto off are counted apart (`+1 repo Auto off`). They add their running jobs' finish but nothing to the
-issues/h, since they have no rate; one that has never merged a job is left out. When the only finishes missing are
-those of repos their pauses hold back and of Auto-off repos with no jobs running, the line says `paused`.
-**All repos** shows even when every repo's Auto is off, as long as one of them has merged a job, and then it has no
-issues/h. The global Pause and a memory pause
-don't hold back a repo with Auto off: nothing of its own starts anyway, and its running jobs carry on.
+- The finish and the time left.
+- How many issues an hour are merging: the Auto-on repos' rates added together. Repos with Auto off add nothing to
+  it, since they have no rate, so it isn't there when every repo's Auto is off.
+- How many repos with work left are paused. They aren't counted in the finish time.
+- How many repos have Auto off. Only their running jobs count; a repo that has never merged a job is left out.
+- How many repos have no estimate until their first merge.
+
+With no finish time there is no chip: nothing is running or queued, everything with work left is paused, or no repo
+has merged a job yet. Each repo's card says which. The global Pause and a memory pause don't hold back a repo with
+Auto off: nothing of its own starts anyway, and its running jobs carry on.

@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { GlobalEstimate, NoFinish, RepoState } from "./api";
+import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
+import { useChipPopover } from "./popover";
 
 // AutoControls is a repo's Auto switch, its sessions at once and the slots its jobs hold, and why Auto is paused: an
 // amber icon whose popover gives each pause's reason. A pause for failed jobs is lifted by turning Auto on again,
@@ -137,9 +139,9 @@ function PausedIcon({ reasons }: { reasons: string[] }) {
 }
 
 // GlobalPause stops all starting, in every repo; running jobs carry on.
-// Beside it, the one line a memory pause shows while it is on (it covers every repo, so no repo repeats it): Auto
-// paused when every machine is memory-paused, else the machines Auto places nothing new on. Then the
-// estimate over every repo with Auto on or with a typical job length while Auto is off, when there is one.
+// Beside it, a chip with the finish estimate over every repo with Auto on or with a typical job length while Auto is
+// off, when there is one. Then the one line a memory pause shows while it is on (it covers every repo, so no repo
+// repeats it): Auto paused when every machine is memory-paused, else the machines Auto places nothing new on.
 export function GlobalPause({
   paused,
   memoryPaused,
@@ -156,6 +158,9 @@ export function GlobalPause({
   return (
     <>
       <PauseButton paused={paused} onPause={onPause} />
+      {estimate?.finish && !estimate.why && (
+        <EstimateChip estimate={estimate} finish={new Date(estimate.finish)} />
+      )}
       {memoryPaused ? (
         <p role="status" className="memory-pause">
           {memoryPausedOn.some((m) => m !== "")
@@ -174,21 +179,86 @@ export function GlobalPause({
           </p>
         )
       )}
-      {estimate && (
-        <p data-testid="global-estimate">
-          All repos:{" "}
-          {join([
-            ...rateAndFinish(estimate),
-            count(estimate.paused, "paused"),
-            count(estimate.autoOff, "Auto off"),
-            // With no repo rated, "estimate after first merge" already says it.
-            estimate.why === "not-yet"
-              ? null
-              : count(estimate.notEstimated, "not yet estimated"),
-          ])}
-        </p>
-      )}
     </>
+  );
+}
+
+// EstimateChip is when all repos should finish, and only that: "~11:17 PM". Its popover says the rest, a fact a line,
+// leaving out what doesn't apply. On a narrow screen the popover spans the screen; on a wider one it opens under the
+// chip, moved left when it would run past the screen's right edge.
+function EstimateChip({
+  estimate,
+  finish,
+}: {
+  estimate: GlobalEstimate;
+  finish: Date;
+}) {
+  const narrow = useNarrow();
+  const { open, wrap, popoverId, button } = useChipPopover();
+  const popover = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = popover.current;
+    if (!el) return;
+    el.style.left = "";
+    if (narrow) return;
+    const margin = 8;
+    const past =
+      el.getBoundingClientRect().right +
+      margin -
+      document.documentElement.clientWidth;
+    if (past > 0) el.style.left = `${-past}px`;
+  }, [open, narrow]);
+  const now = new Date();
+  const at = finishTime(finish, now);
+  const name = `All repos should finish around ${at}`;
+  const { rate, paused, autoOff, notEstimated } = estimate;
+  return (
+    <div className="estimate-wrap" ref={wrap}>
+      <button
+        {...button}
+        className="estimate-chip"
+        aria-label={name}
+        title={`${name}. ${narrow ? "Tap" : "Click"} for details.`}
+      >
+        ~{at}
+      </button>
+      {open && (
+        <div
+          ref={popover}
+          id={popoverId}
+          className={`estimate-popover${narrow ? " compact" : ""}`}
+        >
+          <p>
+            <strong>All repos</strong>
+          </p>
+          <p>
+            Should finish around {at}, in {timeLeft(finish, now)}
+          </p>
+          {rate !== undefined && <p>Merging {rateFigure(rate)} issues an hour</p>}
+          {/* The rate still counts a paused repo; only the finish leaves it out. */}
+          {paused > 0 && (
+            <p>
+              {paused === 1 ? "1 repo is" : `${paused} repos are`} paused: not
+              counted in the finish time
+            </p>
+          )}
+          {autoOff > 0 && (
+            <p>
+              {autoOff === 1
+                ? "1 repo has Auto off: only its running jobs count"
+                : `${autoOff} repos have Auto off: only their running jobs count`}
+            </p>
+          )}
+          {notEstimated > 0 && (
+            <p>
+              {notEstimated === 1
+                ? "1 repo has no estimate until its first merge"
+                : `${notEstimated} repos have no estimate until their first merge`}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -288,10 +358,7 @@ function rateAndFinish(
   e: { rate?: number; jobLength?: number; finish?: string; why?: NoFinish },
   off = false,
 ): (string | null)[] {
-  // A small rate would read 0.0 at one decimal, so it gets two.
-  const digits = e.rate !== undefined && e.rate > 0 && e.rate < 0.1 ? 2 : 1;
-  const rate =
-    e.rate === undefined ? null : `${e.rate.toFixed(digits)} issues/h`;
+  const rate = e.rate === undefined ? null : `${rateFigure(e.rate)} issues/h`;
   const length =
     e.jobLength === undefined ? null : `jobs take ~${duration(e.jobLength)}`;
   const finish = e.why
@@ -300,6 +367,11 @@ function rateAndFinish(
       ? `${off ? "running jobs " : ""}${finishAt(new Date(e.finish), new Date())}`
       : null;
   return [off ? "Auto off" : null, rate, length, finish];
+}
+
+// rateFigure is a rate to one decimal; a small one would read 0.0, so it gets two.
+function rateFigure(rate: number): string {
+  return rate.toFixed(rate > 0 && rate < 0.1 ? 2 : 1);
 }
 
 // duration is seconds as "55m" or "1h 5m", to the nearest minute.
@@ -311,25 +383,28 @@ function duration(secs: number): string {
 
 // finishAt is "~3:40 PM (in 2h 10m)", with the date in front when it isn't today.
 function finishAt(finish: Date, now: Date): string {
+  return `~${finishTime(finish, now)} (in ${timeLeft(finish, now)})`;
+}
+
+// finishTime is "3:40 PM", or "Dec 18, 9:05 AM" when it isn't today.
+function finishTime(finish: Date, now: Date): string {
   const time = finish.toLocaleTimeString("en-US", {
     hour: "numeric",
     minute: "2-digit",
   });
-  const day =
-    finish.toDateString() === now.toDateString()
-      ? ""
-      : `${finish.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, `;
+  return finish.toDateString() === now.toDateString()
+    ? time
+    : `${finish.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
+}
+
+// timeLeft is "2h 10m" or "34m", and "0m" once the finish has passed.
+function timeLeft(finish: Date, now: Date): string {
   const mins = Math.max(
     0,
     Math.round((finish.getTime() - now.getTime()) / 60000),
   );
   const h = Math.floor(mins / 60);
-  return `~${day}${time} (in ${h > 0 ? `${h}h ` : ""}${mins % 60}m)`;
-}
-
-// count is "+2 repos paused"; null for none.
-function count(n: number, what: string): string | null {
-  return n > 0 ? `+${n} ${n === 1 ? "repo" : "repos"} ${what}` : null;
+  return `${h > 0 ? `${h}h ` : ""}${mins % 60}m`;
 }
 
 function join(parts: (string | null)[]): string {

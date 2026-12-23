@@ -318,11 +318,13 @@ scenes.push({
       `${blue("✻")} Checking contrast in dark mode… ${dim("(31s)")}`,
     ),
   },
-  // billing-api has no job and docs-site's Auto is off, so their panels start collapsed: open them to show the
-  // usage-cap pause and the Auto-off estimate, then hover the pause's ⚠ to show its reason.
+  // Only docs-site's panel starts open, as the repo of the latest started job, and shows the Auto-off estimate: open
+  // the others to show a rate with its finish and the usage-cap pause, then hover the pause's ⚠ to show its reason, with the popover of
+  // all repos' finish estimate open too.
   then: async (page) => {
+    await page.getByRole("button", { name: "acme/storefront", exact: true }).click();
     await page.getByRole("button", { name: "acme/billing-api", exact: true }).click();
-    await page.getByRole("button", { name: "acme/docs-site", exact: true }).click();
+    await page.getByRole("button", { name: /^All repos should finish/ }).click();
     await page.getByRole("button", { name: /^Auto paused: / }).hover();
   },
 });

@@ -7,10 +7,12 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RepoState } from "./api";
+import type { GlobalEstimate, RepoState } from "./api";
 import { App } from "./App";
+import { GlobalPause } from "./Auto";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf } from "./test/builders";
+import { screenWidth } from "./test/screen";
 
 const repo: RepoState = repoOf("acme/widgets", {
   queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
@@ -422,107 +424,191 @@ describe("the estimate", () => {
       }),
     ).toHaveTextContent(/^Auto off · jobs take ~30m · no jobs running$/);
   });
+});
 
-  it("counts Auto-off repos apart in the global line, which shows with every repo's Auto off", async () => {
-    installFakeApi({
-      repos: [repo],
-      estimate: {
-        rate: 2.5,
+describe("the finish estimate over all repos", () => {
+  // Local times, so the clock reads the same in any time zone.
+  const now = new Date(2026, 11, 17, 13, 30);
+  const at = (day: number, h: number, m: number) =>
+    new Date(2026, 11, day, h, m).toISOString();
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const none = { paused: 0, autoOff: 0, notEstimated: 0 };
+  const chipName = /^All repos should finish around /;
+
+  async function chip(estimate: GlobalEstimate) {
+    installFakeApi({ repos: [repo], estimate });
+    openLink();
+    render(<App />);
+    return screen.findByRole("button", { name: chipName });
+  }
+
+  // popoverOf is the popover the chip says it opens; null while it is closed.
+  function popoverOf(c: HTMLElement) {
+    return document.getElementById(c.getAttribute("aria-controls")!);
+  }
+
+  async function lines(estimate: GlobalEstimate) {
+    const c = await chip(estimate);
+    fireEvent.click(c);
+    return [...popoverOf(c)!.children].map((l) => l.textContent);
+  }
+
+  it.each([1280, 390])(
+    "is a header chip with only the time, saying what it is by name and tooltip, %ipx wide",
+    async (width) => {
+      screenWidth(width);
+      const c = await chip({
+        rate: 7.7,
+        finish: at(17, 23, 17),
+        paused: 2,
+        autoOff: 3,
+        notEstimated: 1,
+      });
+      expect(c.closest("header")).not.toBeNull();
+      expect(c.textContent).toBe("~11:17 PM");
+      expect(c).toHaveAccessibleName("All repos should finish around 11:17 PM");
+      expect(c.title).toContain("All repos should finish around 11:17 PM");
+      expect(c).toHaveAttribute("aria-expanded", "false");
+      expect(c.closest("header")).not.toHaveTextContent("All repos");
+      expect(c.closest("header")).not.toHaveTextContent("issues");
+    },
+  );
+
+  it("puts the date first when the finish isn't today", async () => {
+    const c = await chip({ ...none, rate: 1, finish: at(18, 9, 5) });
+    expect(c.textContent).toBe("~Dec 18, 9:05 AM");
+    expect(c).toHaveAccessibleName(
+      "All repos should finish around Dec 18, 9:05 AM",
+    );
+    fireEvent.click(c);
+    expect(popoverOf(c)).toHaveTextContent(
+      "Should finish around Dec 18, 9:05 AM, in 19h 35m",
+    );
+  });
+
+  it("opens to every fact on a line of its own", async () => {
+    expect(
+      await lines({
+        rate: 7.7,
+        finish: at(17, 14, 4),
+        paused: 2,
+        autoOff: 3,
+        notEstimated: 2,
+      }),
+    ).toEqual([
+      "All repos",
+      "Should finish around 2:04 PM, in 34m",
+      "Merging 7.7 issues an hour",
+      "2 repos are paused: not counted in the finish time",
+      "3 repos have Auto off: only their running jobs count",
+      "2 repos have no estimate until their first merge",
+    ]);
+  });
+
+  it("speaks of one repo in the singular", async () => {
+    expect(
+      await lines({
+        rate: 6,
         finish: at(17, 16, 30),
-        paused: 0,
-        notEstimated: 0,
+        paused: 1,
         autoOff: 1,
-      },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      /^All repos: 2\.5 issues\/h · ~4:30 PM \(in 3h 0m\) · \+1 repo Auto off$/,
-    );
-    cleanup();
-    installFakeApi({
-      repos: [repo],
-      estimate: { finish: at(17, 16, 30), paused: 0, notEstimated: 0, autoOff: 2 },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      /^All repos: ~4:30 PM \(in 3h 0m\) · \+2 repos Auto off$/,
-    );
-    cleanup();
-    installFakeApi({
-      repos: [repo],
-      estimate: { paused: 0, notEstimated: 0, autoOff: 2, why: "no-jobs" },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      /^All repos: no jobs running · \+2 repos Auto off$/,
-    );
+        notEstimated: 1,
+      }),
+    ).toEqual([
+      "All repos",
+      "Should finish around 4:30 PM, in 3h 0m",
+      "Merging 6.0 issues an hour",
+      "1 repo is paused: not counted in the finish time",
+      "1 repo has Auto off: only its running jobs count",
+      "1 repo has no estimate until its first merge",
+    ]);
   });
 
-  it("sums the repos near the global Pause, and counts those not yet estimated", async () => {
-    installFakeApi({
-      repos: [repo],
-      estimate: { rate: 6, finish: at(17, 16, 30), paused: 0, autoOff: 0, notEstimated: 1 },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      "All repos: 6.0 issues/h · ~4:30 PM (in 3h 0m) · +1 repo not yet estimated",
-    );
-  });
-
-  it("says paused globally, and not yet when no repo has a rate", async () => {
-    installFakeApi({
-      repos: [repo],
-      paused: true,
-      estimate: { rate: 6, paused: 0, autoOff: 0, notEstimated: 2, why: "paused" },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      "All repos: 6.0 issues/h · paused · +2 repos not yet estimated",
-    );
+  it("leaves out the lines that don't apply, and keeps two decimals of a small rate", async () => {
+    expect(await lines({ ...none, finish: at(17, 16, 30) })).toEqual([
+      "All repos",
+      "Should finish around 4:30 PM, in 3h 0m",
+    ]);
     cleanup();
-    installFakeApi({
-      repos: [repo],
-      estimate: { paused: 0, autoOff: 0, notEstimated: 1, why: "not-yet" },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      /^All repos: estimate after first merge$/,
-    );
+    expect(
+      await lines({ ...none, rate: 0.04, finish: at(17, 16, 30) }),
+    ).toContain("Merging 0.04 issues an hour");
   });
 
-  it("counts repos paused by their own pauses, and finishes with the others", async () => {
-    installFakeApi({
-      repos: [repo],
-      estimate: { rate: 6, finish: at(17, 16, 30), autoOff: 0, notEstimated: 0, paused: 1 },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      /^All repos: 6\.0 issues\/h · ~4:30 PM \(in 3h 0m\) · \+1 repo paused$/,
-    );
-    cleanup();
-    installFakeApi({
-      repos: [repo],
-      estimate: { rate: 6, autoOff: 0, notEstimated: 0, paused: 2 },
-    });
-    openLink();
-    render(<App />);
-    expect(await screen.findByTestId("global-estimate")).toHaveTextContent(
-      /^All repos: 6\.0 issues\/h · \+2 repos paused$/,
-    );
+  it("closes on a second click, on Escape with focus back on the chip, and on a click or tap outside", async () => {
+    const c = await chip({ ...none, rate: 6, finish: at(17, 16, 30) });
+    fireEvent.click(c);
+    expect(c).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(c);
+    expect(popoverOf(c)).toBeNull();
+    expect(c).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(c);
+    fireEvent.pointerDown(popoverOf(c)!);
+    expect(popoverOf(c)).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(popoverOf(c)).toBeNull();
+    expect(c).toHaveFocus();
+
+    // iOS Safari sends pointerdown but no mousedown for a tap on plain content.
+    for (const outside of [fireEvent.pointerDown, fireEvent.mouseDown]) {
+      fireEvent.click(c);
+      expect(popoverOf(c)).not.toBeNull();
+      outside(screen.getByRole("main"));
+      expect(popoverOf(c)).toBeNull();
+    }
   });
 
-  it("shows no global line when no repo has Auto on", async () => {
-    installFakeApi({ repos: [repo] });
+  it.each<[string, GlobalEstimate | undefined]>([
+    ["queue-empty", { ...none, rate: 3, why: "queue-empty" }],
+    ["no-jobs", { ...none, autoOff: 2, why: "no-jobs" }],
+    ["paused", { ...none, rate: 6, notEstimated: 2, why: "paused" }],
+    ["not-yet", { ...none, notEstimated: 1, why: "not-yet" }],
+    ["no reason, every repo with work left paused", { ...none, rate: 6, paused: 2 }],
+    ["no estimate at all", undefined],
+  ])("shows nothing without a finish: %s", async (_, estimate) => {
+    installFakeApi({ repos: [repo], estimate });
     openLink();
     render(<App />);
     await panel();
-    expect(screen.queryByTestId("global-estimate")).not.toBeInTheDocument();
+    const header = screen.getByRole("banner");
+    expect(
+      within(header).queryByRole("button", { name: chipName }),
+    ).not.toBeInTheDocument();
+    expect(header).not.toHaveTextContent(
+      /All repos|issues|estimate|queue empty|no jobs|paused/i,
+    );
+  });
+
+  it("goes with its popover when the finish does, and comes back closed", () => {
+    const finish = at(17, 16, 30);
+    const pause = (estimate: GlobalEstimate) => (
+      <GlobalPause
+        paused={false}
+        memoryPaused={false}
+        estimate={estimate}
+        onPause={async () => {}}
+      />
+    );
+    const { rerender } = render(pause({ ...none, rate: 6, finish }));
+    fireEvent.click(screen.getByRole("button", { name: chipName }));
+    expect(screen.getByText("Merging 6.0 issues an hour")).toBeInTheDocument();
+    rerender(pause({ ...none, rate: 6, why: "queue-empty" }));
+    expect(screen.queryByRole("button", { name: chipName })).toBeNull();
+    expect(screen.queryByText("Merging 6.0 issues an hour")).toBeNull();
+    rerender(pause({ ...none, rate: 6, finish }));
+    expect(screen.getByRole("button", { name: chipName })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.queryByText("Merging 6.0 issues an hour")).toBeNull();
   });
 });
