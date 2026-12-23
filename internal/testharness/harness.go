@@ -313,10 +313,10 @@ var linkLine = regexp.MustCompile(`(http://127\.0\.0\.1:(\d+))/#token=([0-9a-f]+
 
 var sockets atomic.Int64
 
-// tempDir is t.TempDir for a server's folders. A process the test started can still be writing there as the test
-// ends (a fake claude a pane ran, which outlives the pane), and t.TempDir's removal then fails the test with
-// "directory not empty". So a cleanup registered after it, which runs before that removal and after the cleanups
-// that stop the server and its tmux, removes the folder itself, trying again for up to 5 s.
+// tempDir is t.TempDir for a server's folders and its repos' checkouts. A process the test started can still be
+// writing there as the test ends (a fake claude a pane ran, which outlives the pane), and t.TempDir's removal then
+// fails the test with "directory not empty". So a cleanup registered after it, which runs before that removal and
+// after the cleanups that stop the server and its tmux, removes the folder itself, trying again for up to 5 s.
 func tempDir(t *testing.T) string {
 	dir := t.TempDir()
 	t.Cleanup(func() {
@@ -975,10 +975,11 @@ func (s *Server) WaitFor(what string, ok func() bool) {
 	s.t.Fatalf("timed out waiting for %s", what)
 }
 
-// GitRepo is a new git repository with one commit on main, as a repo's checkout.
+// GitRepo is a new git repository with one commit on main, as a repo's checkout. Its folder is a tempDir: a job
+// Auto starts as the test ends can still be writing there.
 func GitRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDir(t)
 	for _, a := range [][]string{
 		{"init", "-q", "-b", "main"},
 		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start"},
