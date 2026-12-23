@@ -47,7 +47,8 @@ were untested and named their own CI workflow and jobs; this one watches whateve
 commit has), with `wait-for-checks.test.ts` and the fake `gh` in `testdata/`.
 
 Written fresh here for `/code-factory:merge`, with their tests against the fake `gh`:
-`merge-gate.ts` (the merge gate read once at one head: checks, conflicts, review threads, a review
+`merge-gate.ts` (the merge gate read once at one head: checks, conflicts, review threads (trusted
+authors' and the Claude review's; anyone else's only counted, `docs/agents/trust.md`), a review
 requesting changes, and the Claude review through
 `claude-review.ts`'s, plus its review runs through `request-claude-review.ts`'s
 `reviewRuns()`, to tell a review on its way from one that can't come, plus the lines of the repo's own
