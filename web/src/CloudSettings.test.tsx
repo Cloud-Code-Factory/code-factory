@@ -119,7 +119,17 @@ describe("Code Factory Cloud settings", () => {
     expect(api.calls.some((c) => c.method === "POST" && c.path === "/api/cloud/sign-out")).toBe(true);
   });
 
-  it("isn't on a remote device, which never asks for it", async () => {
+  it("on a remote device only links to the account page, while the Mac is signed in", async () => {
+    const accountPage = "https://cloud.example.net/account";
+    const api = installFakeApi({ ...noRepos, remote: remoteOf({ level: "LAN", remote: true, terminal: false, cloudAccountPage: accountPage }) });
+    const section = await openCloudSettings();
+    expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", accountPage);
+    expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/signed in/i); // the token may have been revoked since
+    expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
+  });
+
+  it("isn't on a remote device while the Mac is signed out, which never asks for it", async () => {
     const api = installFakeApi({ ...noRepos, remote: remoteOf({ level: "LAN", remote: true, terminal: false }) });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/remote`);
     render(<App />);

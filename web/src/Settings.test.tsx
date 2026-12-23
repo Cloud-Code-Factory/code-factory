@@ -215,7 +215,7 @@ describe("Settings tabs", () => {
   });
 
   it.each([
-    ["on a remote device", remote({ level: "LAN", remote: true, terminal: false })],
+    ["on a remote device while the Mac is signed out", remote({ level: "LAN", remote: true, terminal: false })],
     ["while Code Factory Cloud has no address", remote({ cloudAvailable: false })],
   ])("has no Cloud tab %s: its route opens the first", async (_, r) => {
     const api = installFakeApi({ ...twoRepos, remote: r });

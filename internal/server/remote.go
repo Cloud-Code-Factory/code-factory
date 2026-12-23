@@ -435,6 +435,9 @@ func (s *Server) remoteStatus(r *http.Request) RemoteStatus {
 	if g := remoteRequest(r); g != nil {
 		st.Internet = false
 		st.Remote, st.Terminal, st.Push = true, g.AllowTerminal, g.Hostname != ""
+		if c := s.cloudClient(); c != nil && c.SignedIn() {
+			st.CloudAccountPage = c.AccountPage()
+		}
 	}
 	return st
 }

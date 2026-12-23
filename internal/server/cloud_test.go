@@ -172,6 +172,45 @@ func TestRemoteDeviceRefusedCloudSignIn(t *testing.T) {
 	}
 }
 
+// A remote device's state has the account page's address while the Mac is signed in, and nothing else of the account;
+// the Mac's own state never has it.
+func TestRemoteDeviceGetsTheAccountPage(t *testing.T) {
+	rig := startCloud(t)
+	rig.fake.SignInAfter(0)
+	state := func(h http.Handler, host, from, token string) (string, string) {
+		t.Helper()
+		r := httptestRequest("GET", "/api/state", host)
+		r.RemoteAddr = from
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := serve(h, r)
+		var st struct{ Remote server.RemoteStatus }
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("GET /api/state: %d, %v", w.Code, err)
+		}
+		return st.Remote.CloudAccountPage, w.Body.String()
+	}
+	device := func() (string, string) { return state(rig.lan, lanHost, "192.168.1.20:50000", rig.remoteToken) }
+	if page, _ := device(); page != "" {
+		t.Errorf("signed out: %q", page)
+	}
+	rig.mac("POST", "/api/cloud/sign-in")
+	want := rig.waitStatus(t, func(st server.CloudStatus) bool { return st.SignedIn }).AccountPage
+	page, body := device()
+	if page != want || want == "" {
+		t.Errorf("signed in: %q, want %q", page, want)
+	}
+	if strings.Contains(body, aliceCloud.Login) {
+		t.Errorf("the device's state names the account: %s", body)
+	}
+	if page, _ := state(rig.local, "127.0.0.1:7390", "127.0.0.1:50000", rig.localToken); page != "" {
+		t.Errorf("the Mac's own: %q", page)
+	}
+	rig.mac("POST", "/api/cloud/sign-out")
+	if page, _ := device(); page != "" {
+		t.Errorf("signed out again: %q", page)
+	}
+}
+
 // With no Code Factory Cloud token, starting the app and using the console (the Mac's, its Settings included) makes no
 // request to Code Factory Cloud. Then a sign-in from the console's Settings reaches it, end to end.
 func TestNoCloudRequestWithoutAToken(t *testing.T) {

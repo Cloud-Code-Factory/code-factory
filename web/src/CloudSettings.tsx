@@ -49,8 +49,8 @@ export function useCloud(on: boolean, needed: boolean): Cloud {
   return { status, problem, setStatus };
 }
 
-// CloudSettings is Settings' Cloud tab, on the Mac's console only (a remote device can't link the Mac to an account, and
-// its API refuses these calls): what is paid, Sign in with GitHub's device flow (its code shown and its page opened),
+// CloudSettings is Settings' Cloud tab, on the Mac's console (a remote device can't link the Mac to an account, and
+// its API refuses these calls: it has RemoteCloudSettings): what is paid, Sign in with GitHub's device flow (its code shown and its page opened),
 // with the name a sign-in sends for this Mac, and once signed in what the account includes, a link to the account page,
 // and Sign out. Settings keeps the status (useCloud), so Remote access follows a sign-in or sign-out made here.
 export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus } }: { cloud: Cloud }) {
@@ -153,6 +153,24 @@ export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus
           )}
         </>
       )}
+    </section>
+  );
+}
+
+// RemoteCloudSettings is the Cloud tab on a remote device, there while the Mac holds a token: a link to the account page,
+// and where the rest is done. The server tells a remote device nothing else of the account. It doesn't say that the Mac
+// is signed in: a token revoked on the account page stays until Code Factory Cloud next refuses it.
+export function RemoteCloudSettings({ accountPage }: { accountPage: string }) {
+  return (
+    <section aria-labelledby="settings-cloud" className="cloud-settings">
+      <h3 id="settings-cloud">Code Factory Cloud</h3>
+      <p>
+        <a href={accountPage} target="_blank" rel="noopener noreferrer">
+          Your account
+        </a>{" "}
+        <span className="muted">to subscribe, change your plan or cancel.</span>
+      </p>
+      <p className="muted">To see what your account includes or sign out, open Settings on your Mac.</p>
     </section>
   );
 }

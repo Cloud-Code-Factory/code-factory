@@ -9,7 +9,8 @@ import (
 )
 
 // The Mac's Cloud tab in Settings: sign in with GitHub's device flow, see the account, sign out. Every
-// route is the Mac's only (macOnly): a remote device can't link this Mac to an account. Without a token, nothing here
+// route is the Mac's only (macOnly): a remote device can't link this Mac to an account, and its Cloud tab only links to
+// the account page (RemoteStatus.CloudAccountPage). Without a token, nothing here
 // calls Code Factory Cloud: GET /api/cloud then answers from the token file alone.
 
 // cloudSignIns is the console's sign-in under way, or the way the last one ended.

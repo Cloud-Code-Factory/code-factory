@@ -266,8 +266,10 @@ paid: **Relay**, by subscription, and **Cloud workers**, billed by use. Choose *
 GitHub's page, where you enter it. Once signed in, the tab says whether your account includes the relay (and its relay
 hostname) and [cloud workers](/docs/workers/#cloud-workers), and shows your GitHub login, **Your account**, the account page
 where you subscribe, change your plan or cancel, and **Sign out**. With cloud workers it also shows their usage this month
-against your spend cap, and where the Code Factory GitHub App is installed. Only this Mac's console has the tab, once Code
-Factory Cloud is open: a remote device can't sign this Mac in.
+against your spend cap, and where the Code Factory GitHub App is installed. The tab shows once Code Factory Cloud is open.
+
+On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account**: a remote device
+can't sign this Mac in or out.
 
 Signing in sends this Mac's name, the one in **System Settings › General › About** (or its hostname, when that can't be
 read), and your account keeps it, so you can tell your Macs apart. The tab says which name, above **Sign in** and
