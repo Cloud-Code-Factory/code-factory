@@ -64,6 +64,7 @@ const thread = (id: string, login: string, body: string, isResolved = false, aut
 });
 const summary = (verdict: string, sha: string, createdAt = "2026-12-01T11:00:00Z") => ({
   author: "claude[bot]",
+  association: "NONE",
   createdAt,
   body: `${verdict}\n\nCorrectness: …\n\n<sub>Reviewed at \`${sha}\`</sub>`,
   url: "https://github.test/o/r/pull/12#issuecomment-1",
@@ -248,11 +249,64 @@ const reviewRun = (id: number, createdAt: string) => ({
 const jobs = (status: string, conclusion = "") => ({
   stdout: JSON.stringify({ jobs: [{ name: "Review", status, conclusion }] }),
 });
-const request = (createdAt: string) => ({
+const request = (createdAt: string, association = "MEMBER") => ({
   author: "octo",
+  association,
   createdAt,
   body: "@claude review",
   url: "https://github.test/o/r/pull/12#issuecomment-9",
+});
+
+/** A stranger's `@claude review`: GitHub starts a run for it, whose Review job skips. */
+const strangersRequest = (createdAt: string) => ({
+  ...request(createdAt, "CONTRIBUTOR"),
+  author: "mallory",
+  url: "https://github.test/o/r/pull/12#issuecomment-666",
+});
+
+it("works out a missing review from trusted authors' requests, whatever a stranger asked for since", () => {
+  const notStarted = gate(
+    clean({ [COMMENTS]: [lines([request(minutesAgo(20)), strangersRequest(minutesAgo(1))])] }),
+    reviewedRepo(),
+  );
+  expect(notStarted.stdout).toBe(
+    `gate: pass\nhead: ${HEAD}\nmissing: claude-review https://github.test/o/r/pull/12#issuecomment-9 (not-started)\n`,
+  );
+  const failed = gate(
+    clean({
+      [COMMENTS]: [lines([request(minutesAgo(20)), strangersRequest(minutesAgo(1))])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(5, minutesAgo(19))]) }],
+      [RUN_VIEW]: [jobs("completed", "failure")],
+    }),
+    reviewedRepo(),
+  );
+  expect(failed.stdout).toBe(
+    `gate: pass\nhead: ${HEAD}\nmissing: claude-review https://github.test/o/r/actions/runs/5 (failed)\n`,
+  );
+});
+
+it("never takes a stranger's request as one that started no run", () => {
+  const ran = gate(clean({ [COMMENTS]: [lines([strangersRequest(minutesAgo(20))])] }), reviewedRepo());
+  // Nobody trusted has asked yet, which is the same wait as with no request at all.
+  expect(ran.stdout).toContain("wait: claude-review");
+  expect(ran.stdout).not.toContain("missing:");
+});
+
+it.each([
+  ["skipped its Review job", jobs("completed", "skipped"), 20],
+  ["has no jobs listed yet", { stdout: JSON.stringify({ jobs: [] }) }, 20],
+])("doesn't wait on the run a stranger's request started, when it %s", (_what, view, asked) => {
+  const theirs = new Date(Date.parse(minutesAgo(asked)) + 30_000).toISOString();
+  const ran = gate(
+    clean({
+      [COMMENTS]: [lines([request(minutesAgo(asked)), strangersRequest(theirs)])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(8, new Date(Date.parse(theirs) + 2_000).toISOString())]) }],
+      [RUN_VIEW]: [view],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(0);
+  expect(ran.stdout).toContain("missing: claude-review https://github.test/o/r/pull/12#issuecomment-9 (not-started)");
 });
 
 it("merges without a Claude review whose run finished with no summary, saying it is missing", () => {
@@ -415,13 +469,25 @@ it("asks to handle a current Changes-needed summary nobody has answered", () => 
   expect(ran.stdout).toContain("fix: claude-review https://github.test/o/r/pull/12#issuecomment-1");
 });
 
-it("passes a current Changes-needed summary answered in a later comment", () => {
-  const answer = { author: "chanan", createdAt: "2026-12-01T11:30:00Z", body: "1. Out of scope: …", url: "u" };
-  const ran = gate(
-    clean({ [COMMENTS]: [lines([summary("⚠️ Changes needed", "abc1234"), answer])] }),
-    reviewedRepo(),
-  );
-  expect(ran.stdout.split("\n")[0]).toBe("gate: pass");
+/** The gate on a current Changes-needed summary, with one later comment by an author of this association. */
+const answeredBy = (association: string) => {
+  const answer = { author: "octo", association, createdAt: "2026-12-01T11:30:00Z", body: "1. Out of scope: …", url: "u" };
+  return gate(clean({ [COMMENTS]: [lines([summary("⚠️ Changes needed", "abc1234"), answer])] }), reviewedRepo());
+};
+
+it.each(["OWNER", "MEMBER", "COLLABORATOR"])("passes a current Changes-needed summary a later %s comment answers", (association) => {
+  expect(answeredBy(association).stdout.split("\n")[0]).toBe("gate: pass");
+});
+
+it.each(["CONTRIBUTOR", "NONE"])("still asks to handle a Changes-needed summary after an untrusted (%s) comment", (association) => {
+  const ran = answeredBy(association);
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toContain("fix: claude-review https://github.test/o/r/pull/12#issuecomment-1");
+});
+
+it("asks GitHub for each comment's author association", () => {
+  const ran = gate(clean());
+  expect(ran.calls.find((c) => c[1].endsWith("/issues/12/comments"))?.join(" ")).toContain("association: .author_association");
 });
 
 it("reports a stale Claude review without blocking on it", () => {

@@ -119,7 +119,7 @@ _Avoid_: memory hold, throttle
 A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and a stopped job is not one either.
 
 **Merge gate**:
-What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing. Only review threads a trusted author or the Claude review opened count; anyone else's are only counted in the merge report. A repo can add to it with a repo gate check.
+What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing. Only review threads a trusted author or the Claude review opened count; anyone else's are only counted in the merge report. Only a trusted author's comment answers a Claude review that asks for changes. A repo can add to it with a repo gate check.
 _Avoid_: merge criteria, approval
 
 **Repo gate check**:
@@ -127,7 +127,7 @@ A repo's own addition to the merge gate: an executable committed at `.code-facto
 _Avoid_: hook, plugin, extension
 
 **Claude review**:
-The review a repo's CI runs when a pull request comment says `@claude review`. A repo has one when its docs describe it. code-factory asks for it once per pull request; a review made stale by later commits doesn't block the merge, and neither does one that can't come.
+The review a repo's CI runs when a pull request comment says `@claude review`. A repo has one when its docs describe it. code-factory asks for it once per pull request, unless a trusted author already has; a review made stale by later commits doesn't block the merge, and neither does one that can't come.
 
 **Stuck merge**:
 A job whose pull request still fails the merge gate after three rounds of fixes. It waits for you, and counts as a failed job.

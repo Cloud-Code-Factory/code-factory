@@ -50,7 +50,10 @@ run, pushed, posted or deleted.
   something to fix only when its first comment is a trusted author's or the Claude review's. It
   counts every other unresolved thread in one `untrusted:` line, with none of their text: they
   never block a merge or use a fix round, and the merge report says how many were left. The
-  pull-request skill lists open threads by the same rule.
+  pull-request skill lists open threads by the same rule. Only a trusted author's later comment answers
+  a "Changes needed" Claude review, and only a trusted author's `@claude review` counts as the request
+  for one: `plugin/scripts/request-claude-review.ts` posts the session's own over anyone else's, and
+  the gate never waits because of theirs.
 
 ## Not here
 

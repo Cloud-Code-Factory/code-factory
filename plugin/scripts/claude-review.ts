@@ -25,6 +25,8 @@ export type Verdict = keyof typeof VERDICTS;
 
 export interface Comment {
   author: string;
+  /** The author's association with the repo (REST's author_association), for isTrusted(). */
+  association: string;
   createdAt: string;
   body: string;
   url: string;
@@ -33,6 +35,10 @@ export interface Commit {
   oid: string;
   committedDate: string;
 }
+
+/** The --jq filter that prints each of REST's issue comments as a Comment, one per line. */
+export const COMMENT_JQ =
+  ".[] | {author: .user.login, association: .author_association, createdAt: .created_at, body, url: .html_url}";
 
 /** What reading the review reaches outside itself, so a test can stand in for each. */
 export interface ReviewDeps {
@@ -170,7 +176,7 @@ function liveDeps(pr: string): ReviewDeps {
         "--paginate",
         `repos/{owner}/{repo}/issues/${pr}/comments`,
         "--jq",
-        ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+        COMMENT_JQ,
       ]),
     commits: () =>
       ghLines<Commit>([
