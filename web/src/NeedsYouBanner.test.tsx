@@ -228,8 +228,31 @@ describe("the Needs you banner while the pointer is down", () => {
     await act(() => new Promise((r) => setTimeout(r, 600)));
     expect(banner()).toBeInTheDocument();
     expect(reason(a)).not.toBeInTheDocument(); // it would resize the terminal, which drops the selection
+    // a right-click to copy it, or leaving the page, leaves it selected
+    press(a, { button: 2, buttons: 2 });
+    release(a, { button: 2 });
+    fireEvent.blur(window);
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    expect(banner()).toBeInTheDocument();
     act(() => term.select(""));
     await waitFor(() => expect(banner()).not.toBeInTheDocument());
+  });
+
+  it("doesn't wait for good on a selection left in a terminal", async () => {
+    const { a } = await behind();
+    const term = terms.find((t) => t.helper && a.contains(t.helper))!;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      press(a);
+      release(a);
+      act(() => term.select("an error"));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(banner()).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(11_000));
+      expect(banner()).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stays as it is when the wait ends during a press, and follows once the press is cancelled", async () => {

@@ -1,4 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import type { NeedsYou } from "../api";
 import { useKeyboardFit } from "../keyboardFit";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
@@ -41,11 +42,7 @@ function follow(move: (e: PointerEvent) => void, end: () => void) {
 }
 
 // Why the window of key waits on you, and what to know before answering, as Needs you says it.
-export interface Reason {
-  key: string;
-  why: string;
-  note?: string;
-}
+export type Reason = Pick<NeedsYou, "why" | "note"> & { key: string };
 
 export function WindowFrame(p: {
   label: string;

@@ -788,14 +788,24 @@ describe("the desktop, when the desk changes size", () => {
     const a = await windowOf("widgets-spec-1");
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
     drag(titleBar(a), [100, 20], [200, 120]);
-    const height = window.innerHeight;
-    try {
-      window.innerHeight = height - 200;
-      deskResized(1200, 600);
-      await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 582, h: 576 }));
-    } finally {
-      window.innerHeight = height;
-    }
+    await waitFor(() => expect(rectOf(a).x).toBe(112));
+    deskResized(1185, 700); // Needs you coming, and with it the page's scrollbar
+    expect(rectOf(a).x).toBe(112);
+    fireEvent(window, new Event("resize"));
+    deskResized(1185, 600);
+    await waitFor(() => expect(rectOf(a).x).toBe(12));
+  });
+
+  it("tiles a window maximized by dragging it to the top back in when it's restored, Auto tile on", async () => {
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const b = await windowOf("widgets-spec-2");
+    await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
+    drag(titleBar(b), [600, 420], [600, 2]);
+    fireEvent.click(within(b).getByRole("button", { name: "Restore widgets-spec-2" }));
+    await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
   });
 
   it("tiles a restored window in with the others, tiled without it meanwhile, Auto tile on", async () => {

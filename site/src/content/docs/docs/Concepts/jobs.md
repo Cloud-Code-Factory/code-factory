@@ -44,7 +44,9 @@ remembers which view was showing. Accounts are in **Settings › Accounts** (the
 ## The desktop's windows
 
 The taskbar lists the desktop's windows in alphabetical order, ignoring case, and **Tile**, **Cascade** and
-**Auto tile** arrange them in the same order.
+**Auto tile** arrange them in the same order. **Auto tile** tiles again when a window
+opens, closes, is minimized or comes back, and when the browser window changes size. A window you moved or resized by hand
+stays there while only **Needs you** comes or goes.
 
 ## On a phone
 

@@ -1,4 +1,4 @@
-import { type Dispatch, type ReactNode, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cascade, inView, maximized, place, reachable, type Rect, type Size, snapRect, tile } from "./geometry";
 import { type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
@@ -45,10 +45,15 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
   return { ...l, wins };
 }
 
-// placedByHand is whether any of keys was put where it is by hand since it was last tiled; a maximized one, which
+// A desk that changes size this soon after the browser window did changed because of it.
+const RESIZE_MS = 500;
+// The most a scrollbar takes: the page's comes and goes with Needs you, in a short window.
+const SCROLLBAR = 20;
+
+// placedByHand is whether any of items' windows was put where it is by hand since it was last tiled; a maximized one, which
 // follows the desk, only counts with withMax.
-const placedByHand = (l: Layout, keys: string[], withMax = false) =>
-  keys.some((k) => l.wins[k]?.moved && (withMax || !l.wins[k].max));
+const placedByHand = (l: Layout, items: DeskItem[], withMax = false) =>
+  items.some(({ key }) => l.wins[key]?.moved && (withMax || !l.wins[key].max));
 
 // Cascaded, the windows on show also stack in keys' order, each over the one before it: one left in front (raised, or
 // opened since) would cover the titles of those after it.
@@ -211,7 +216,14 @@ export function Desktop({
   const onShowKeys = byKey(onShow).map((i) => i.key).join("\n"); // the set, whatever its order
   const lastSize = useRef<Size | null>(null);
   const lastKeys = useRef<string | null>(null);
-  const lastBrowser = useRef(0); // the browser window's height then
+  const browserResizedAt = useRef(-Infinity);
+  useEffect(() => {
+    const resized = () => {
+      browserResizedAt.current = performance.now();
+    };
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
   useLayoutEffect(() => {
     if (narrow || desk.w === 0) {
       // what changes while there's no desktop isn't a change seen: wide again, they stay put
@@ -221,9 +233,7 @@ export function Desktop({
     }
     const wasSize = lastSize.current;
     const wasKeys = lastKeys.current;
-    const wasBrowser = lastBrowser.current;
     lastSize.current = desk;
-    lastBrowser.current = window.innerHeight;
     lastKeys.current = onShowKeys;
     if (wasSize === null || wasKeys === null || !layout.autoTile) return;
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
@@ -231,8 +241,9 @@ export function Desktop({
       if (!resized) return;
       // Selecting a window can change the desk's height (Needs you comes and goes with the window in front), which
       // mustn't undo an arrangement made by hand. The browser window resized, or the side panel, does.
-      const byPage = wasSize.w === desk.w && wasBrowser === window.innerHeight;
-      if (byPage && placedByHand(layout, onShowKeys.split("\n"))) return;
+      const browserResized = performance.now() - browserResizedAt.current < RESIZE_MS;
+      const panelResized = Math.abs(wasSize.w - desk.w) > SCROLLBAR;
+      if (!browserResized && !panelResized && placedByHand(layout, onShow)) return;
     }
     setLayout((l) => arranged(l, orderedKeys, desk, tile, resized));
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
@@ -362,7 +373,8 @@ export function Desktop({
               onGeometry={(g, s) =>
                 update(it.key, (x) => {
                   const base = { ...x, used: Date.now(), min: false, moved: true };
-                  if (s === "max") return { ...base, ...g, max: true, restore: undefined, side: undefined };
+                  // Maximized isn't a place of its own: restored under Auto tile, it's tiled in with the others.
+                  if (s === "max") return { ...base, ...g, moved: x.moved, max: true, restore: undefined, side: undefined };
                   if (s) return { ...base, ...snapRect(s, desk), max: false, restore: { x: g.x, y: g.y, w: g.w, h: g.h }, side: s };
                   return { ...base, ...g, max: false, restore: undefined, side: undefined };
                 })
@@ -373,7 +385,7 @@ export function Desktop({
               onToggleMax={() => {
                 update(it.key, (x) => ({ ...x, max: !x.max, used: Date.now() }));
                 // Restored under Auto tile, it goes back in among the others, which may have been tiled without it.
-                if (w?.max && layout.autoTile && !placedByHand(layout, onShowKeys.split("\n"), true)) {
+                if (w?.max && layout.autoTile && !placedByHand(layout, onShow, true)) {
                   setLayout((l) => arranged(l, orderedKeys, desk, tile, true));
                 }
                 withKeyboard(it.key);
