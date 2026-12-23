@@ -10,7 +10,7 @@ import { InstallSection } from "./Install";
 import { PushNotifications } from "./PushNotifications";
 import { SignOut } from "./SignOut";
 import { RemoteAccessSettings } from "./RemoteSettings";
-import { CloudSettings, useCloud } from "./CloudSettings";
+import { CloudSettings, RemoteCloudSettings, useCloud } from "./CloudSettings";
 import type { ConsoleLevel } from "./webInstall";
 import { WorkersSettings } from "./Workers";
 
@@ -28,8 +28,8 @@ const tabLabels: Record<SettingsTab, string> = {
 // an edit not yet saved on one (an account, Add worker, Remote access) is still there after a look at another tab.
 // Accounts, added, edited and removed here; Repos, each with a button to its own Settings modal (where it can also be
 // removed), under the default model they follow, and Add repo, the side panel's own; Workers (Workers.tsx); Remote access
-// (RemoteSettings.tsx), with Install the console (Install.tsx) above it; and Cloud (CloudSettings.tsx), on the Mac's
-// console only, once Code Factory Cloud has an address. Closing it clears the route.
+// (RemoteSettings.tsx), with Install the console (Install.tsx) above it; and Cloud (CloudSettings.tsx), once
+// Code Factory Cloud has an address: on the Mac's console, and on a remote device while the Mac is signed in. Closing it clears the route.
 export function Settings({
   open,
   tab: asked,
@@ -47,6 +47,7 @@ export function Settings({
   level,
   mac,
   cloudAvailable = false,
+  cloudAccountPage = "",
 }: {
   open: boolean;
   tab: SettingsTab;
@@ -62,15 +63,16 @@ export function Settings({
   onSignedIn?: () => Promise<void> | void;
   push?: boolean; // this device came through the Internet level: Remote access offers its push notifications
   level?: ConsoleLevel; // where the page came from: Remote access offers to install the console, but not at the LAN level
-  mac?: boolean; // this page is the Mac's own console: it has the Cloud tab
+  mac?: boolean; // this page is the Mac's own console: its Cloud tab signs in and out
   cloudAvailable?: boolean; // Code Factory Cloud has an address, as the server says: without one, nothing mentions it
+  cloudAccountPage?: string; // on a remote device while the Mac is signed in to Code Factory Cloud: what its Cloud tab links to
 }) {
-  const hasCloud = mac === true && cloudAvailable;
+  const hasCloud = cloudAvailable && (mac === true || cloudAccountPage !== "");
   const tabs = SETTINGS_TABS.filter((t) => t !== "cloud" || hasCloud);
   const tab = tabs.includes(asked) ? asked : tabs[0]!;
   // The Mac's Code Factory Cloud status: the Cloud tab changes it, Remote access offers Relay by it, so a sign-in or
   // sign-out shows in both at once.
-  const cloud = useCloud(open && hasCloud, tab === "remote" || tab === "cloud");
+  const cloud = useCloud(open && mac === true && cloudAvailable, tab === "remote" || tab === "cloud");
   return (
     <Modal open={open} onClose={onClose} title="Settings">
       <SettingsTabs tabs={tabs} tab={tab} />
@@ -98,7 +100,7 @@ export function Settings({
               <RemoteAccessSettings mac={mac} cloud={cloud.status} cloudProblem={cloud.problem} cloudAvailable={cloudAvailable} />
             </>
           ),
-          cloud: () => <CloudSettings cloud={cloud} />,
+          cloud: () => (mac ? <CloudSettings cloud={cloud} /> : <RemoteCloudSettings accountPage={cloudAccountPage} />),
         }}
       </SettingsPanels>
       <div className="actions modal-actions">

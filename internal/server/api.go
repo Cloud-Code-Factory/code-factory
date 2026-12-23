@@ -385,6 +385,9 @@ type RemoteStatus struct {
 	// CloudAvailable is whether Code Factory Cloud has an address (config.Relay.CloudAvailable): without one the page
 	// doesn't mention it, or the Relay level.
 	CloudAvailable bool `json:"cloudAvailable"`
+	// CloudAccountPage is, on a remote device while the Mac is signed in to Code Factory Cloud, the account's page there:
+	// all its Cloud tab has. The Mac's console reads GET /api/cloud instead, which a remote device can't.
+	CloudAccountPage string `json:"cloudAccountPage,omitempty"`
 }
 
 // RemoteSettings are what the console's Remote access section edits.
@@ -601,7 +604,8 @@ type PushSubscription struct {
 }
 
 // CloudStatus is the Mac's Cloud tab in Settings (GET /api/cloud; cloud.go): whether this Mac is
-// signed in, to which account, and a sign-in under way. Never sent to a remote device.
+// signed in, to which account, and a sign-in under way. Never sent to a remote device, which gets the account page's
+// address alone (RemoteStatus.CloudAccountPage).
 type CloudStatus struct {
 	SignedIn bool `json:"signedIn"`
 	// Account is the account signed in to, when Code Factory Cloud answered; Error says why it didn't.

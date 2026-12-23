@@ -494,6 +494,11 @@ export interface RemoteStatus {
    * doesn't mention it, or the Relay level.
    */
   cloudAvailable: boolean;
+  /**
+   * CloudAccountPage is, on a remote device while the Mac is signed in to Code Factory Cloud, the account's page there:
+   * all its Cloud tab has. The Mac's console reads GET /api/cloud instead, which a remote device can't.
+   */
+  cloudAccountPage?: string;
 }
 /**
  * RemoteSettings are what the console's Remote access section edits.
@@ -756,7 +761,8 @@ export interface PushSubscription {
 }
 /**
  * CloudStatus is the Mac's Cloud tab in Settings (GET /api/cloud; cloud.go): whether this Mac is
- * signed in, to which account, and a sign-in under way. Never sent to a remote device.
+ * signed in, to which account, and a sign-in under way. Never sent to a remote device, which gets the account page's
+ * address alone (RemoteStatus.CloudAccountPage).
  */
 export interface CloudStatus {
   signedIn: boolean;
