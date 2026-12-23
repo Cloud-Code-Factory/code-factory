@@ -31,12 +31,19 @@ const RETRY_LAST = 30000;
 // before it attaches, and answers no ping until it has.
 const ALIVE_MS = 5000;
 const CONNECTING_MS = 15000;
+// How long any socket has to open before the terminal gives it up and tries again: on a network that drops everything, a
+// browser can take minutes to say so. Longer than the server takes to say a worker can't be reached (internal/tmux
+// remoteLimit), which it does before it opens the socket.
+const OPEN_MS = 30000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
 // The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
 // it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
 // least (narrower than any phone) shows the terminal cut off, rather than drawn wrong.
 const COLS = [40, 400] as const;
 const ROWS = [8, 200] as const;
+// What xterm sends by itself, not typed: focus reports, and its answers to what tmux asks when it attaches (device
+// attributes, modes, positions, sizes, and DCS and OSC strings), as internal/term isReply knows them.
+const REPLY = /^\x1b(?:\[(?:[IO]|[?>]?[\d;]*c|\??[\d;]*\$y|\??\d+;\d+R|\d*n|[\d;]+t)|[\]P][^\x1b\x07]*(?:\x07|\x1b\\))$/;
 const within = (n: number, [lo, hi]: readonly [number, number]) => Math.min(Math.max(n, lo), hi);
 
 // Prompts like oh-my-posh and starship draw their icons from a Nerd Font's private-use glyphs, which plain monospace
@@ -237,12 +244,20 @@ export function LiveTerminal({
           endedRef.current?.();
         } else if (e.code === ACCESS) finish({ how: "access" });
         else if (e.code === SETUP) finish({ how: "setup", why: e.reason });
-        else {
-          disconnect(e.code === UNREACHABLE ? "unreachable" : "lost");
-          retry = setTimeout(reconnect, wait);
-          wait = Math.min(2 * wait, RETRY_LAST);
-        }
+        else retryLater(e.code === UNREACHABLE ? "unreachable" : "lost");
       };
+      clearTimeout(alive);
+      alive = setTimeout(() => {
+        // Hidden, it is left to wake.
+        if (s !== socket || isOpen(s) || document.visibilityState === "hidden") return;
+        retryLater("lost");
+        s.close();
+      }, OPEN_MS);
+    };
+    const retryLater = (how: "lost" | "unreachable") => {
+      disconnect(how);
+      retry = setTimeout(reconnect, wait);
+      wait = Math.min(2 * wait, RETRY_LAST);
     };
     const finish = (how: { how: "ended" | "setup" | "access"; why?: string }) => {
       final = true;
@@ -309,9 +324,10 @@ export function LiveTerminal({
       return send(d);
     };
     // Typed into xterm (a phone's own keyboard) after a swipe scrolled back: copy mode is left first, as for the key
-    // bar, or tmux would read the keys as its own commands. Not for xterm's focus reports, which a tap sends.
+    // bar, or tmux would read the keys as its own commands. Not for what xterm sends by itself (REPLY): a tap's focus
+    // report, or its answers to tmux on connecting again, which would lose your place in the history.
     const typed = term.onData((d) => {
-      if (scrolledBack.current && !/^\x1b\[[IO]$/.test(d)) leaveCopyMode.current();
+      if (scrolledBack.current && !REPLY.test(d)) leaveCopyMode.current();
       send(fullStopRef.current ? spaces.typed(d) : d);
     });
     const sendText = (m: object) => {

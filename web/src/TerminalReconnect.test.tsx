@@ -165,6 +165,47 @@ describe("a terminal whose connection was lost", () => {
     expect(sockets).toHaveLength(2);
   });
 
+  it("gives up a socket that never opens, and tries again after the wait", async () => {
+    open();
+    close(1006);
+    await pass(2000);
+    last().readyState = 0;
+    await pass(29_999);
+    expect(last().closed).toBe(false);
+    await pass(1);
+    expect(sockets[1]!.socket.closed).toBe(true);
+    expect(screen.getByRole("status")).toHaveTextContent(LOST);
+    await pass(3999);
+    expect(sockets).toHaveLength(2);
+    await pass(1);
+    expect(sockets).toHaveLength(3);
+  });
+
+  it("keeps your place in the history when xterm answers tmux on connecting again, until you type", async () => {
+    const { container } = open();
+    draw("first");
+    const el = container.querySelector(".terminal-screen")!;
+    const touch = (type: string, y: number) =>
+      act(() => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(e, { touches: type === "touchend" ? [] : [{ clientX: 0, clientY: y }] });
+        el.dispatchEvent(e);
+      });
+    touch("touchstart", 0);
+    touch("touchmove", 100);
+    touch("touchend", 100);
+    expect(frames(last()).some((m) => m.type === "scroll")).toBe(true);
+    close(1006);
+    await pass(2000);
+    draw("back");
+    const replies = ["\x1b[?1;2c", "\x1b[>0;276;0c", "\x1bP>|xterm.js(6.0.0)\x1b\\", "\x1b]11;rgb:0000/0000/0000\x1b\\"];
+    for (const d of replies) act(() => terms[0]!.onDataFn?.(d));
+    expect(typed(last())).toEqual(replies);
+    expect(frames(last())).toEqual([]);
+    act(() => terms[0]!.onDataFn?.("y"));
+    expect(frames(last())).toEqual([{ type: "leave" }]);
+  });
+
   it("sends its size once open when it was resized while connecting", async () => {
     open();
     close(1006);
