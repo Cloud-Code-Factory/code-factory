@@ -20,6 +20,7 @@ export type TerminalProps = {
   tmuxWorker?: string; // the worker tmuxWindow is on; none for the Mac's
   blankTerminal?: string;
   copyNotice?: boolean; // say what each copy came to: for a shell, since Claude Code says so itself in its own windows
+  claude?: boolean; // Claude Code runs in it: on a touch screen, two quick spaces type a full stop (doubleSpace.ts)
 };
 
 // TerminalAllowed is whether this device may use the terminal: not a remote device, unless the config allows it.

@@ -42,7 +42,7 @@ export function jobWindow(
         <StopButton job={job} onProblem={p.onProblem} onChange={p.onChange} />
       </>
     ),
-    content: <JobTerminal jobId={job.id} name={job.name} outcome={job} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal jobId={job.id} claude name={job.name} outcome={job} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }
 
