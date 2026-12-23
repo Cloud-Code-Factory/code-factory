@@ -175,8 +175,9 @@ func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 				WaitsOutside: outside})
 			continue
 		}
+		all := append([]int{is.Number}, tickets[is.Number]...)
 		q.Items = append(q.Items, Item{Kind: Spec, Number: is.Number, Title: is.Title,
-			Stamp: t.stamp(append([]int{is.Number}, tickets[is.Number]...)...)})
+			Stamp: t.stamp(all...), Comments: t.comments(all...)})
 	}
 	groups, held, err := t.groups(list)
 	if err != nil {
@@ -372,9 +373,18 @@ func (t *tracker) stamp(numbers ...int) string {
 			}
 		}
 		slices.Sort(labels)
-		fmt.Fprintf(&b, "#%d %q c%d s%d;", n, labels, is.Comments, t.tree[n].openSubIssues)
+		fmt.Fprintf(&b, "#%d %q s%d;", n, labels, t.tree[n].openSubIssues)
 	}
 	return b.String()
+}
+
+// comments is Item.Comments for these issues.
+func (t *tracker) comments(numbers ...int) map[int]int {
+	counts := map[int]int{}
+	for _, n := range numbers {
+		counts[n] = t.open[n].Comments
+	}
+	return counts
 }
 
 // tracker is one Read's view of the repo.

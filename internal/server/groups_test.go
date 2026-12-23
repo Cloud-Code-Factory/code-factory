@@ -256,7 +256,7 @@ func TestStartAGroupClaimsEachIssue(t *testing.T) {
 		if w[1] == "edit" && flagValue(w, "--add-label") == "in-progress" {
 			labelled = append(labelled, w[2])
 		}
-		if w[1] == "comment" && strings.Contains(flagValue(w, "--body"), j.Worktree) {
+		if w[1] == "comment" && strings.Contains(flagValue(w, "--body"), j.Name) {
 			commented = append(commented, w[2])
 		}
 	}
