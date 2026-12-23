@@ -129,7 +129,7 @@ memory pressure is critical, Auto starts nothing new on it (a
 [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)); **Start** by hand still works.
 
 Just before a job's session starts, Code Factory **claims** its queue item: it puts the in-progress label on each of
-its issues and comments on each one with the job's name and the folder it works in. The claim keeps any other job,
+its issues and comments on each one with the job's name. The claim keeps any other job,
 in any repo or on any Mac, from starting the same work, and tells anyone looking at the issue that a job has it. The
 claim comes off, with a comment saying why, when the job is merged, stopped or fails. A stuck merge keeps it, since
 its session waits for you.

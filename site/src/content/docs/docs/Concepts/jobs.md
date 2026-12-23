@@ -188,6 +188,8 @@ organization and its collaborators) and everyone else:
 - A trusted author's issue body and comments are read as they are.
 - An untrusted author's issue body is quoted as data: a request the session weighs, never steps it follows.
 - An untrusted author's comments are left out; the session sees only how many there were and who wrote them.
+- The comments Code Factory posts itself when it [claims](/docs/concepts/queue/#starting-the-claim) an issue or takes
+  the claim off are left out too, and never count as a brief.
 
 The brief a job builds from comes only from trusted authors. A ticket that has no trusted author's text is left out,
 and so is every ticket that waits on it; the session says why when it ends. To have one built, write its brief

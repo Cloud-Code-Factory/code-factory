@@ -87,7 +87,7 @@ func flagValue(args []string, flag string) string {
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// Start on a spec claims it in GitHub (in-progress and a comment naming the worktree), makes the job's worktree and
+// Start on a spec claims it in GitHub (in-progress and a comment naming the job), makes the job's worktree and
 // tmux window, and runs claude there with the skill line, its flags, and an environment without the forbidden
 // variables, after a sign-in check run the same way.
 func TestStartClaimsASpecAndRunsClaude(t *testing.T) {
@@ -104,7 +104,7 @@ func TestStartClaimsASpecAndRunsClaude(t *testing.T) {
 		t.Errorf("worktree %q isn't under the repo's .claude/worktrees", j.Worktree)
 	}
 
-	// The claim: in-progress on the spec, and a comment naming the worktree.
+	// The claim: in-progress on the spec, and a marked comment naming the job and no folder (the repo is public).
 	writes := ghWrites(s)
 	if len(writes) != 2 {
 		t.Fatalf("gh writes: %q", writes)
@@ -112,7 +112,7 @@ func TestStartClaimsASpecAndRunsClaude(t *testing.T) {
 	if w := writes[0]; !slices.Equal(w, []string{"issue", "edit", "3", "--repo", "acme/widgets", "--add-label", "in-progress"}) {
 		t.Errorf("claim label: %q", w)
 	}
-	if w := writes[1]; w[2] != "3" || !strings.Contains(flagValue(w, "--body"), j.Worktree) || !strings.Contains(flagValue(w, "--body"), j.Name) {
+	if w := writes[1]; w[2] != "3" || flagValue(w, "--body") != "<!-- code-factory:claim -->\nCode Factory claimed this for job `"+j.Name+"`." {
 		t.Errorf("claim comment: %q", w)
 	}
 	var st jobsState

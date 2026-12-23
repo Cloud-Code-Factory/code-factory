@@ -23,7 +23,7 @@ The name is `code-factory`, taking over from your old project of that name on Gi
 - **Your phone:** it can't reach `127.0.0.1`, so every session starts with `--remote-control <job name>`. That is `/rc` as a start flag: the session shows in the Claude app with nothing typed.
 - **Two limits on that:** it needs your normal `/login` (Remote Control refuses a `setup-token` token), and a session shows under the account that started it.
 - **Load:** one session already runs up to 5 implementers, so two sessions can mean 10 agents.
-- **The dispatcher claims, the skills never do.** Just before a session starts, it adds `in-progress` and a claim comment naming the job's worktree to the spec or each issue in the group. It takes them off on Stop and after the merge.
+- **The dispatcher claims, the skills never do.** Just before a session starts, it adds `in-progress` and a claim comment naming the job to the spec or each issue in the group. It takes them off on Stop and after the merge.
 
 ## Language and copying
 - **Go for the server and dispatcher.** tmux owns the sessions, so a server crash loses none of them. The terminal per browser window needs a pty, which is plain Go (`creack/pty`); the WebSocket is `coder/websocket`. One binary.

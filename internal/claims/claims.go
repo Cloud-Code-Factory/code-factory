@@ -1,5 +1,5 @@
 // Package claims adds and removes a job's claim on its queue items: the in-progress label and a comment naming the
-// job and its worktree, so that no other job, repo or hand session takes the same work.
+// job, so that no other job, repo or hand session takes the same work.
 package claims
 
 import (
@@ -15,17 +15,22 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
-// Claim puts in-progress on each issue, then a comment naming the job and its worktree. When a label or a comment
+// Marker is the hidden first line of every claim and release comment. The issue reader
+// (plugin/scripts/issue-context.ts, CLAIM_MARKER) leaves a comment that starts with it out of what a session reads, so
+// it's never taken for a brief: change it in both, and keep the reader knowing the old one.
+const Marker = "<!-- code-factory:claim -->"
+
+// Claim puts in-progress on each issue, then a comment naming the job (and no folder: the repo may be public). When a label or a comment
 // can't be added, the claim is taken back: the labels already added come off, the comments already posted are
 // deleted, and the error says why.
-func Claim(ctx context.Context, r config.Repo, numbers []int, job, worktree string) error {
+func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error {
 	for i, n := range numbers {
 		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--add-label", r.Labels.InProgress); err != nil {
 			_ = unlabel(context.WithoutCancel(ctx), r, numbers[:i])
 			return err
 		}
 	}
-	body := fmt.Sprintf("Code Factory claimed this for job `%s`, in the worktree `%s`.", job, worktree)
+	body := fmt.Sprintf("%s\nCode Factory claimed this for job `%s`.", Marker, job)
 	var posted []string // the comments' URLs
 	for _, n := range numbers {
 		url, err := ghOut(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body)
@@ -58,7 +63,7 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 // failure; the first error comes back.
 func Release(ctx context.Context, r config.Repo, numbers []int, job, why string) error {
 	err := unlabel(ctx, r, numbers)
-	body := fmt.Sprintf("Code Factory released this: job `%s` %s.", job, why)
+	body := fmt.Sprintf("%s\nCode Factory released this: job `%s` %s.", Marker, job, why)
 	for _, n := range numbers {
 		if e := gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body); e != nil && err == nil {
 			err = e
