@@ -196,18 +196,26 @@ function EstimateChip({
   const narrow = useNarrow();
   const { open, wrap, popoverId, button } = useChipPopover();
   const popover = useRef<HTMLDivElement>(null);
+  // Placed again on every render, as new figures change the popover's width and the header's other items move the chip,
+  // and when the window is resized.
   useLayoutEffect(() => {
-    const el = popover.current;
-    if (!el) return;
-    el.style.left = "";
-    if (narrow) return;
-    const margin = 8;
-    const past =
-      el.getBoundingClientRect().right +
-      margin -
-      document.documentElement.clientWidth;
-    if (past > 0) el.style.left = `${-past}px`;
-  }, [open, narrow]);
+    if (!open) return;
+    const place = () => {
+      const el = popover.current;
+      if (!el) return;
+      el.style.left = "";
+      if (narrow) return;
+      const margin = 8;
+      const past =
+        el.getBoundingClientRect().right +
+        margin -
+        document.documentElement.clientWidth;
+      if (past > 0) el.style.left = `${-past}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  });
   const now = new Date();
   const at = finishTime(finish, now);
   const name = `All repos should finish around ${at}`;
@@ -252,8 +260,8 @@ function EstimateChip({
           {notEstimated > 0 && (
             <p>
               {notEstimated === 1
-                ? "1 repo has no estimate until its first merge"
-                : `${notEstimated} repos have no estimate until their first merge`}
+                ? "1 repo has no estimate yet"
+                : `${notEstimated} repos have no estimate yet`}
             </p>
           )}
         </div>

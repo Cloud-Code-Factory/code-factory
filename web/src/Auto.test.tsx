@@ -509,7 +509,7 @@ describe("the finish estimate over all repos", () => {
       "Merging 7.7 issues an hour",
       "2 repos are paused: not counted in the finish time",
       "3 repos have Auto off: only their running jobs count",
-      "2 repos have no estimate until their first merge",
+      "2 repos have no estimate yet",
     ]);
   });
 
@@ -528,7 +528,7 @@ describe("the finish estimate over all repos", () => {
       "Merging 6.0 issues an hour",
       "1 repo is paused: not counted in the finish time",
       "1 repo has Auto off: only its running jobs count",
-      "1 repo has no estimate until its first merge",
+      "1 repo has no estimate yet",
     ]);
   });
 
