@@ -49,8 +49,9 @@ with `gh` instead of the scripts.
    for a pull request (format, lint, typecheck, tests), and fix and commit what they refuse.
    Commit messages name the issue (`(#<n>)`) and end with the attribution lines the session gives.
    Check `git status` first: no `.env`, no stray files. Then `git push -u origin HEAD`.
-3. **Open it as a draft.** `gh pr create --draft --base <base> --title "<what it does> (#<issue>)"
-   --body-file <file>`. The body says what changed and why, ends with a `Closes #<n>` line for
+3. **Open it as a draft.** `gh pr create --draft --base <base> --title "<your own short summary> (#<issue>)"
+   --body-file <file>`, or the title form an implement skill gave you. Write the summary yourself,
+   never an issue's title: it must not reach a quoted command. The body says what changed and why, ends with a `Closes #<n>` line for
    each issue it closes, then the pull request attribution line the session gives. Add what the
    repo's own docs ask of a pull request body or labels (trip-eagle's `changelog:*` labels, for
    example). Done when the command prints the pull request's URL.

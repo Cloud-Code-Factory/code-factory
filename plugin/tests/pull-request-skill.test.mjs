@@ -82,3 +82,9 @@ test("pull-request: it lists only trusted authors' open threads and the Claude r
     ["owner", "member", "collaborator", "claude"],
   );
 });
+
+test("pull-request: the title is the session's own words, never an issue's title", () => {
+  const text = skill.replace(/\s+/g, " ");
+  assert.match(text, /--title "<your own short summary> \(#<issue>\)"/);
+  assert.match(text, /never an issue's title/);
+});
