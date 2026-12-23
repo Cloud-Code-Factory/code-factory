@@ -23,7 +23,9 @@
 //     that line wrapped, as on a narrow pane), `!idle-shells-late` fires
 //     idle_prompt at a busy screen and then draws that line, `!shells-running` draws that line with no hook,
 //     `!stop-ask` fires the Stop hook with a permission dialog on screen, `!question` shows a question's dialog and `!trust` the folder-trust check (no
-//     hook), `!first-run` Claude Code's first-run theme picker and `!login` its "Select login method" (no hook, no
+//     hook), `!plain <message>` ends the turn on Claude Code's own screen, the message above its input box, with no hook
+//     (`!plain-shells <message>` with background shells still running), `!clear` empties that screen as /clear does,
+//     `!first-run` Claude Code's first-run theme picker and `!login` its "Select login method" (no hook, no
 //     transcript), `!starting` a still, idle-looking startup screen with no transcript yet, `!quiet-run` prints a line every 50ms with no working line until the next cue (a long tool run), `!exit`
 //     ends the session (as a crash or /exit would), `!sh <script>` runs script with sh in the session's folder and
 //     environment, as Claude's Bash tool would, appending "\n$ <script>\n", what it printed and "exit <status>\n" to

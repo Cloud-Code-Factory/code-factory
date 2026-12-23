@@ -227,7 +227,7 @@ status and its slot, and catches up once the worker is back (see
 A job that waits on you (needs you, PR open, awaiting merge, merge stuck or stalled) is also listed in **Needs you**
 at the top of the console, with why. **Show window** brings its window forward so you can answer there. Code Factory
 also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed jobs](#failed-jobs)).
-A Claude terminal you opened by hand is listed there too while a prompt on its screen waits (see
+A Claude terminal you opened by hand is listed there too while a prompt or a question on its screen waits (see
 [When a Claude terminal needs you](#when-a-claude-terminal-needs-you)); the list puts what has waited longest first.
 
 ## Slots: how many run at once
@@ -353,14 +353,18 @@ windows aren't listed.
 ### When a Claude terminal needs you
 
 A **Claude** terminal, a triage terminal too, shows in **Needs you** while its screen waits for your answer: a
-permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. The entry says why,
+permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. It shows there too
+when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?". The entry says why,
 links a triage terminal's issue, and has **Show window**. Its window, its taskbar button and its row in the
 **Terminals** view are marked too, as is the issue's row in the **Triage** section, and you get one notification,
 such as "code-factory-triage-9 needs you". Clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
-Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself.
+Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself. A
+plain-text question you'd rather not answer stays there until the session works again, you clear its conversation
+(`/clear`), or the terminal ends.
 
-A session that finished its turn and sits at its own prompt isn't marked, even if its last message asks you something
-in plain text: that looks the same as being done. A **Shell** is never checked. On a worker that can't be reached, a
+A plain-text question is read from the screen, so one can be missed. A session that finished its turn any other way isn't
+marked, including one that asked earlier in its message, or without a question mark ("Let me know which you prefer."), nor
+is one whose background agents or shells still run. A **Shell** is never checked. On a worker that can't be reached, a
 terminal stays as it was last seen until the worker is back.
 
 ### Blank terminals on a worker

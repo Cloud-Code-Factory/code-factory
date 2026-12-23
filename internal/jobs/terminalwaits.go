@@ -12,9 +12,9 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
 
-// A blank or triage Claude terminal runs without the job hooks, so the screen check alone says when a prompt on its
-// screen waits on you: it is then in Needs you, with a notification, as a job is. It stays no job: it has no status,
-// OnChange isn't called, and nothing here answers it.
+// A blank or triage Claude terminal runs without the job hooks, so the screen check alone says when it waits on you: on
+// a prompt on its screen, or on a plain-text question that ended its turn. It is then in Needs you, with a notification,
+// as a job is. It stays no job: it has no status, OnChange isn't called, and nothing here answers it.
 
 // WatchTerminals runs the terminals' screen check every interval until ctx ends, waiting for no machine: one still being
 // read is left out of the next check. It runs apart from the jobs'
@@ -82,19 +82,28 @@ func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
 	}
 	rctx, cancel := context.WithTimeout(ctx, termReadTimeout)
 	defer cancel()
-	m.noteTerminal(ctx, t.ID, m.TmuxOfTerminal(t).PaneState(rctx, t.Pane))
+	seen, asks := m.TmuxOfTerminal(t).PaneStateAsks(rctx, t.Pane)
+	m.noteTerminal(ctx, t.ID, seen, asks)
 }
 
+// askedWaiting is what the page says of a Claude terminal whose turn ended on a plain-text question. Its wait kind is a
+// question dialog's, waitScreen.
+const askedWaiting = "a question in its last message"
+
 // noteTerminal records on terminal id what its screen, read as seen, waits on, and notifies you when it starts
-// waiting. A wait lasts until its screen reads busy or idle, whatever other prompt takes the first one's place: it
-// keeps its start and is notified once, across a restart too, as it is saved. A screen that couldn't be read changes
-// nothing.
-func (m *Manager) noteTerminal(ctx context.Context, id, seen string) {
+// waiting; asks is whether an idle one ended its turn on a plain-text question. A wait lasts until its screen reads busy,
+// or idle on no such question, whatever other prompt or question takes the first one's place: it keeps its start and is
+// notified once, across a restart too, as it is saved. A screen that couldn't be read changes nothing, nor does an idle
+// one that doesn't show how the last message ends, for a wait on such a question.
+func (m *Manager) noteTerminal(ctx context.Context, id, seen string, asks tmux.Asks) {
 	t, ok := m.Store.Terminal(id)
 	if !ok || seen == tmux.StateGone || seen == tmux.StateDead {
 		return
 	}
 	kind, why := screenWait(seen, t.Worktree, t.Worker)
+	if seen == tmux.StateIdle && (asks == tmux.AsksYes || asks == tmux.AsksUnseen && t.Waiting == askedWaiting) {
+		kind, why = waitScreen, askedWaiting
+	}
 	if t.WaitKind == kind && t.Waiting == why {
 		return
 	}

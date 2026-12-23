@@ -176,7 +176,7 @@ function RepoGroup({
   );
 }
 
-// NeedsYouMark is a Claude terminal's "needs you", as a job's status shows it, while a prompt on its screen waits on you.
+// NeedsYouMark is a Claude terminal's "needs you", as a job's status shows it, while it waits on you.
 function NeedsYouMark({ terminal }: { terminal: BlankTerminal }) {
   if (!terminal.waitKind) return null;
   return <span data-status="needs-you">{statusWord("needs-you")}</span>;
