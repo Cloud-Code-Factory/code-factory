@@ -247,11 +247,11 @@ label:has(> select) > select {
   flex: 1 1 auto;
 }
 
-/* header: the title and the global Pause */
+/* header: the title and the global Pause; above the sticky Needs you panel, which its chips' popovers open over */
 header.top {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -315,7 +315,8 @@ header.top .machines-chip {
 header.top .machines-chip[data-level="warn"] {
   border-color: var(--warn-border);
 }
-header.top .machines-popover {
+header.top .machines-popover,
+header.top .estimate-popover {
   position: absolute;
   top: calc(100% + var(--s1));
   left: 0;
@@ -334,14 +335,37 @@ header.top .machines-popover {
 header.top .machines-popover .machine-use {
   margin: 0;
 }
-/* On a phone, the compact chip: its popover spans the screen, under the chip, so it fits however narrow. */
-header.top .machines-popover.compact {
+/* On a phone, the popover of the compact chip or of the finish estimate's spans the screen, under the chip, so it fits however narrow. */
+header.top .machines-popover.compact,
+header.top .estimate-popover.compact {
   position: fixed;
   top: auto;
   left: var(--s2);
   right: var(--s2);
   width: auto;
   max-width: none;
+}
+/* The finish estimate over all repos (Auto.tsx): a chip with only the time, as neutral as the Machines chip, opening to
+   a popover with a fact a line. */
+header.top .estimate-wrap {
+  position: relative;
+}
+header.top .estimate-chip {
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  line-height: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+header.top .estimate-popover {
+  color: var(--muted);
+  font-size: 0.85em;
 }
 /* The global Pause: its icon, and while paused the Play icon with an amber Paused tag beside it. */
 header.top .global-pause {

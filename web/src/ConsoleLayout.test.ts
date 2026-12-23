@@ -66,6 +66,11 @@ describe("the console's layout", () => {
     expect(rule('section[aria-labelledby="needs-you"] > ul')).toMatchObject({ "overflow-y": "auto", "min-height": "0" });
   });
 
+  it("puts the header, and the popovers its chips open, above the sticky Needs you panel", () => {
+    const needsYou = rule('section[aria-labelledby="needs-you"]');
+    expect(Number(rule("header.top")["z-index"])).toBeGreaterThan(Number(needsYou["z-index"]));
+  });
+
   it("keeps the header, banners and problem lines at their own height, taking it from the desk", () => {
     expect(rule("main > *")).toMatchObject({ "flex-shrink": "0" });
     expect(rule(".taskbar")).toMatchObject({ "flex-shrink": "0" });
