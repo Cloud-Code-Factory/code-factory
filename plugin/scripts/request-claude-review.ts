@@ -44,6 +44,8 @@ export interface ReviewRun {
    * unknown: no jobs yet.
    */
   review: "active" | "done" | "cancelled" | "skipped" | "unknown";
+  /** What started it: `issue_comment`, or `pull_request` for the pull request's own events. */
+  event?: string;
 }
 
 /** What requesting the review reaches outside itself, so a test can stand in for each. */
@@ -98,18 +100,30 @@ export const isRequest = (comment: Comment): boolean => {
 export const COMMENT_RUN_WITHIN_MS = 60_000;
 
 /**
- * Whether an untrusted author's comment looks to have started this run: the last comment before it is
- * theirs. Every comment starts a run, but the Review job skips theirs, so no review comes of it.
+ * The runs untrusted authors' comments look to have started. Every comment starts one run, but the
+ * Review job skips theirs, so no review comes of it. A run doesn't name its comment, so each run, in
+ * order, is paired with the last comment just before it that no earlier run took: with a stranger's
+ * comment right after a trusted author's request, one of the two runs stays the request's.
  */
-export function startedByUntrusted(run: ReviewRun, comments: Comment[]): boolean {
-  const ranAt = Date.parse(run.createdAt);
-  const before = comments.filter((comment) => {
-    const age = ranAt - Date.parse(comment.createdAt);
-    return age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
-  });
-  const last = Math.max(...before.map((comment) => Date.parse(comment.createdAt)));
-  const starters = before.filter((comment) => Date.parse(comment.createdAt) === last);
-  return starters.length > 0 && !starters.some((comment) => isTrusted(comment.association));
+export function startedByUntrusted(runs: ReviewRun[], comments: Comment[]): Set<ReviewRun> {
+  const theirs = new Set<ReviewRun>();
+  const taken = new Set<Comment>();
+  const byTime = (a: { createdAt: string }, b: { createdAt: string }) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  // The pull request's own events start runs too, with no comment.
+  for (const run of runs.filter((r) => r.event !== "pull_request").sort(byTime)) {
+    const starter = comments
+      .filter((comment) => {
+        const age = Date.parse(run.createdAt) - Date.parse(comment.createdAt);
+        return !taken.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+      })
+      // Of two in the same second, a trusted author's.
+      .sort((a, b) => byTime(a, b) || Number(isTrusted(a.association)) - Number(isTrusted(b.association)))
+      .at(-1);
+    if (starter === undefined) continue;
+    taken.add(starter);
+    if (!isTrusted(starter.association)) theirs.add(run);
+  }
+  return theirs;
 }
 
 export function requestReview(deps: RequestDeps): number {
@@ -156,12 +170,13 @@ export function requestReview(deps: RequestDeps): number {
   // A run whose jobs aren't listed yet counts as going while it's recent: it is likely an earlier
   // request's (a run that stopped half way, say), and posting over it would queue a second review.
   // Not one an untrusted author's comment started: its Review job will skip.
+  const strangers = startedByUntrusted(earlier, comments);
   const running = earlier.find(
     (run) =>
       run.review === "active" ||
       (run.review === "unknown" &&
         Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS &&
-        !startedByUntrusted(run, comments)),
+        !strangers.has(run)),
   );
   if (running !== undefined) {
     deps.log("review: running");
@@ -319,7 +334,7 @@ export function reviewRuns(pr: string, branch: string | undefined, sinceMs: numb
       gh(["run", "view", String(run.databaseId), "--json", "jobs"]),
     );
     if (view === null) return null;
-    runs.push({ createdAt: run.createdAt, url: run.url, review: reviewState(view.jobs) });
+    runs.push({ createdAt: run.createdAt, url: run.url, review: reviewState(view.jobs), event: run.event });
   }
   return runs;
 }

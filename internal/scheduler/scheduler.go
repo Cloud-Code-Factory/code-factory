@@ -416,10 +416,14 @@ func (s *Scheduler) noteComments(ctx context.Context, repo string, last state.Jo
 		return
 	}
 	for n, count := range it.Comments {
-		if had[n] == count {
+		before, known := had[n]
+		if known && before == count {
 			continue
 		}
-		found, err := tracker.TrustedCommentSince(ctx, repo, n, last.Since)
+		if !known {
+			before = -1
+		}
+		found, err := tracker.TrustedCommentSince(ctx, repo, n, before, last.Since)
 		if err != nil {
 			slog.Warn("reading who commented on a failed item", "repo", repo, "number", n, "job", last.Name, "error", err)
 			continue

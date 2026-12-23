@@ -382,10 +382,9 @@ func api(w World, args []string) {
 	pages(out, perPage, paginate)
 }
 
-var issueCommentsPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/(\d+)/comments\?per_page=(\d+)&since=([^&]+)$`)
+var issueCommentsPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/(\d+)/comments\?per_page=(\d+)$`)
 
-// issueComments answers gh api repos/R/issues/N/comments?per_page=P&since=T: the issue's comments from T on, oldest
-// first, with times in whole seconds, as the REST API lists them.
+// issueComments answers gh api repos/R/issues/N/comments?per_page=P: the issue's comments, oldest first, with times in whole seconds, as the REST API lists them.
 func issueComments(w World, m []string, paginate bool) {
 	if msg, ok := w.Failures[m[1]]; ok {
 		fail(msg)
@@ -396,16 +395,9 @@ func issueComments(w World, m []string, paginate bool) {
 		fail(`{"message":"Not Found","status":"404"}`)
 	}
 	perPage, _ := strconv.Atoi(m[3])
-	since, err := time.Parse(time.RFC3339, m[4])
-	if err != nil {
-		fail("bad since " + m[4])
-	}
 	out := []map[string]any{}
 	for _, c := range w.Issues[m[1]][i].Comments {
 		at := c.CreatedAt.UTC().Truncate(time.Second)
-		if at.Before(since) {
-			continue
-		}
 		by := c.Association
 		if by == "" {
 			by = "OWNER"

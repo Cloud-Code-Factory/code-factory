@@ -13,6 +13,7 @@ import {
   reviewState,
   LOOKBACK_MS,
   runName,
+  startedByUntrusted,
   watch,
   type RequestDeps,
   type ReviewRun,
@@ -135,6 +136,35 @@ describe("requestReview", () => {
       expect(calls.posts).toBe(1);
       expect(calls.lines).toEqual(["review: requested", "url: mine"]);
     }
+  });
+
+  describe("startedByUntrusted", () => {
+    const at = (second: number) => `2026-12-17T12:00:${String(second).padStart(2, "0")}Z`;
+    const said = (association: string, body: string, second: number): Comment => ({
+      author: "someone",
+      association,
+      createdAt: at(second),
+      body,
+      url: "u",
+    });
+    const started = (over: Partial<ReviewRun> = {}): ReviewRun => ({ ...run("unknown"), createdAt: at(10), ...over });
+
+    const theirs = (runs: ReviewRun[], comments: Comment[]) => {
+      const found = startedByUntrusted(runs, comments);
+      return runs.map((one) => found.has(one));
+    };
+
+    it("has the run a stranger's comment started", () => {
+      expect(theirs([started()], [said("NONE", REQUEST, 5)])).toEqual([true]);
+      expect(theirs([started()], [said("MEMBER", REQUEST, 1), said("NONE", "hi", 5)])).toEqual([true]);
+    });
+    it("leaves a trusted author's request a run when a stranger comments before that run is created", () => {
+      const both = [started({ createdAt: at(3) }), started({ createdAt: at(4) })];
+      expect(theirs(both, [said("MEMBER", REQUEST, 1), said("NONE", "hi", 2)]).filter((one) => !one)).toHaveLength(1);
+    });
+    it("never has a run the pull request's own events started", () => {
+      expect(theirs([started({ event: "pull_request" })], [said("NONE", REQUEST, 5)])).toEqual([false]);
+    });
   });
 
   it("finds a trusted author's earlier request behind an untrusted author's", () => {

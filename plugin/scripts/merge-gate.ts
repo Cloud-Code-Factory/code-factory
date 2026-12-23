@@ -123,12 +123,13 @@ export function missingReview(
   runs: ReviewRun[],
   now: number,
 ): { state: "waiting" } | { state: "failed" | "not-started"; url: string } {
+  const strangers = startedByUntrusted(runs, comments);
   const going = runs.some(
     (run) =>
       run.review === "active" ||
       (run.review === "unknown" &&
         Date.parse(run.createdAt) >= now - RUNNING_WINDOW_MS &&
-        !startedByUntrusted(run, comments)),
+        !strangers.has(run)),
   );
   if (going) return { state: "waiting" };
   // The latest request by a trusted author (anyone else's starts no review): a person may ask again after a run failed, and that ask is what counts.
@@ -151,7 +152,7 @@ export function missingReview(
   if (asked !== undefined) {
     const askedAt = Date.parse(asked.createdAt);
     const own = runs
-      .filter((run) => Date.parse(run.createdAt) >= askedAt && !startedByUntrusted(run, comments))
+      .filter((run) => Date.parse(run.createdAt) >= askedAt && !strangers.has(run))
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
     if (
       own !== undefined &&

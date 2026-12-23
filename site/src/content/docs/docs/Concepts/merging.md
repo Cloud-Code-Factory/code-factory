@@ -39,10 +39,10 @@ The merge gate is what a pull request must pass before Code Factory merges it, u
 
 - **Every check that ran is green.** A repo with no checks on pull requests passes this.
 - **Every review finding is fixed or answered.** Each review comment is fixed, or answered with why not, and
-  resolved. A reviewer who requested changes must have their points handled. Only comments by people you trust count
+  resolved. A reviewer who requested changes must have their points handled. Only comments by a trusted author or the Claude review count
   (see [Comments from people outside the repo](#comments-from-people-outside-the-repo)).
 - **The Claude review, where the repo has one, has posted or can't come.** A review that asks for changes has them
-  fixed, or answered in a comment on the pull request by someone you trust. A review that can't come doesn't hold the merge up (see below).
+  fixed, or answered in a comment on the pull request by a trusted author. A review that can't come doesn't hold the merge up (see below).
 - **The repo's own check, where it has one, has nothing left to fix or wait for** (see
   [Add your own check](#add-your-own-check)).
 

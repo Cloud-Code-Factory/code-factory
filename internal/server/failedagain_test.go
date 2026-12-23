@@ -3,6 +3,7 @@ package server_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
@@ -20,7 +21,7 @@ func ghCalls(s *testharness.Server, part string) int {
 
 const (
 	queueReads   = "/issues?state=open"
-	commentReads = "/comments?"
+	commentReads = "/comments?per_page="
 )
 
 // passes waits until the queue was read from GitHub twice more, so that a whole pass came after the call.
@@ -75,6 +76,14 @@ func TestOnlyATrustedAuthorsCommentStartsAFailedItemAgain(t *testing.T) {
 		}
 	}
 	s.CommentAs("acme/widgets", 7, "COLLABORATOR", "use the other gauge")
+	startsAgain(t, s)
+}
+
+// A trusted author's comment after the failure counts whatever GitHub's clock says next to this machine's.
+func TestATrustedCommentCountsWithGitHubsClockBehind(t *testing.T) {
+	testharness.Parallel(t)
+	s := autoFailedItem(t)
+	s.CommentAt("acme/widgets", 7, "OWNER", "use the other gauge", time.Now().Add(-time.Hour))
 	startsAgain(t, s)
 }
 

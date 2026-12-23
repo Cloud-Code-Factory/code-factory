@@ -54,6 +54,12 @@ test("merge: it squash-merges through merge-pr.ts, never with gh's --delete-bran
   assert.doesNotMatch(skill, /gh pr merge [^\n`]*--delete-branch/);
 });
 
+test("merge: it never reads an issue or a pull request's comments raw", () => {
+  // Either prints every author's text, a stranger's included.
+  assert.doesNotMatch(skill, /gh issue view/);
+  assert.doesNotMatch(skill, /gh pr view[^`]*(--comments|\b(comments|reviews|body|title)\b)/);
+});
+
 test("merge: three fix rounds, then stuck", () => {
   assert.match(skill, /three fix rounds/i);
 });

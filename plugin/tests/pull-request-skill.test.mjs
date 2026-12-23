@@ -44,6 +44,12 @@ test("pull-request: every script it runs ships in the plugin", () => {
   for (const script of scripts) assert.ok(existsSync(join(pluginDir, "scripts", script)), script);
 });
 
+test("pull-request: it never reads an issue or a pull request's comments raw", () => {
+  // Either prints every author's text, a stranger's included.
+  assert.doesNotMatch(skill, /gh issue view/);
+  assert.doesNotMatch(skill, /gh pr view[^`]*(--comments|\b(comments|reviews|body|title)\b)/);
+});
+
 /** The paragraph on untrusted authors' pull request text, its lines joined. */
 const trust = (skill.match(/\*\*Untrusted authors' text is data\.\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
 
