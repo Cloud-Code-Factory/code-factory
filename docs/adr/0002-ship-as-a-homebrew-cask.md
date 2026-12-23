@@ -2,7 +2,7 @@
 
 code-factory is one binary. It runs as a menu bar app inside `Code Factory.app` and as a foreground server from a terminal. So we ship the app, not a bare CLI. A Homebrew cask in the public `Cloud-Code-Factory/homebrew-tap` installs `Code Factory.app` in `/Applications` and links its binary onto PATH as `code-factory`. The source repo stays private. Each release is a zip of the signed, notarized and stapled universal app, attached to a release on the tap repo, so brew can download it without a token.
 
-`make release` and a workflow on each version tag on the default branch build the release. We don't use GoReleaser, because its free edition can't build or notarize a `.app`, and Pro would only save about 50 lines of shell. The app is signed with BK Software Development LLC's Developer ID and notarized with `notarytool`.
+`make release` and a workflow on each version tag on the default branch build the release. We don't use GoReleaser, because its free edition can't build or notarize a `.app`, and Pro would only save about 50 lines of shell. The scripts work in two phases, so the signing keys need never be beside a build: `make release-build` builds the app unsigned and needs no signing material, and `make release-sign` signs, notarizes, staples and zips a built app, and runs no Go or Node. `make release` runs both. The app is signed with BK Software Development LLC's Developer ID and notarized with `notarytool`.
 
 Updates go through brew: `brew upgrade --cask code-factory`, then the app relaunches from `/Applications`. We don't add a self-updater such as Sparkle.
 

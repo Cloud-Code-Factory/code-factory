@@ -1,6 +1,7 @@
 # code-factory: one Go binary with the page (web/) embedded.
 #
-# make release (packaging/release.sh; ADR 0002) reads these from the environment:
+# make release (packaging/release.sh; ADR 0002) builds the release's app (make release-build) and signs it (make
+# release-sign). They read these from the environment; the build needs only the version, and RELEASE_DIR if it's set:
 #   VERSION            the release's tag, such as v1.2.0 (default: git describe); also taken as make release VERSION=...
 #   CODESIGN_IDENTITY  the Developer ID Application identity codesign signs with
 #   NOTARY_KEY         path to the App Store Connect API key (.p8) notarytool signs in with
@@ -8,7 +9,8 @@
 #   NOTARY_ISSUER      that key's issuer ID
 #   SKIP_NOTARIZE=1    a dry run: not notarized, and signed ad hoc unless CODESIGN_IDENTITY is set
 #   RELEASE_DIR        where Code Factory.app and code-factory-<version>.zip go (default: bin/release)
-.PHONY: gen test test-go test-web test-plugin test-packaging test-site coverage-web licenses web launch-images site site-shots build workers app install-app release \
+.PHONY: gen test test-go test-web test-plugin test-packaging test-site coverage-web licenses web launch-images site site-shots build workers app install-app \
+	release release-build release-sign \
 	worker-dev worker-dev-stop
 
 # The version make release was given, in the environment or on the command line, as data: $(value) is the text as it was
@@ -25,7 +27,8 @@ endif
 # is type-checked, built and tested. The Linux builds workers receive are built everywhere, so a darwin-only import
 # fails the test run (in CI they also run). The dependency licence check's code, the issue templates' labels and the tap's
 # download log (scripts/download-stats.mjs) are tested with the packaging.
-RACE := $(shell test "$$(go env CGO_ENABLED 2>/dev/null)" = 1 && echo -race)
+# Not :=, so only make test-go runs go here: make release-sign needs no Go.
+RACE = $(shell test "$$(go env CGO_ENABLED 2>/dev/null)" = 1 && echo -race)
 test: test-go test-web test-plugin test-packaging test-site
 
 # The Go tests run tmux, and a test run from inside a tmux pane (a job's session, yours) inherits TMUX, so a tmux
@@ -161,12 +164,22 @@ install-app: app
 # The release (ADR 0002): a universal Code Factory.app, signed with the Developer ID, notarized and stapled, zipped as
 # bin/release/code-factory-<version>.zip. The environment is checked before the page is built, so a missing variable
 # fails at once. The release workflow (.github/workflows/release.yml) runs this for a version tag on the default branch.
-# The recipe reads the version from the environment, so its shell never runs a part of it.
-release: export RELEASE_VERSION := $(or $(RELEASE_VERSION),$(VERSION))
+# release-build and release-sign are its two phases, for separate machines: the first builds the unsigned app in
+# $RELEASE_DIR and needs no signing material; the second signs the app it finds there and needs no Go, Node or
+# dependencies. Give both the same VERSION: release-sign refuses an app of another one.
+# The recipes read the version from the environment, so their shell never runs a part of it.
+release release-build release-sign: export RELEASE_VERSION := $(or $(RELEASE_VERSION),$(VERSION))
 release:
 	packaging/release.sh --check "$$RELEASE_VERSION"
 	$(MAKE) web
-	packaging/release.sh "$$RELEASE_VERSION"
+	packaging/release.sh build "$$RELEASE_VERSION"
+	packaging/release.sh sign "$$RELEASE_VERSION"
+
+release-build: web
+	packaging/release.sh build "$$RELEASE_VERSION"
+
+release-sign:
+	packaging/release.sh sign "$$RELEASE_VERSION"
 
 # A Linux worker on this machine, for testing workers by hand (docs/workers.md): packaging/worker's image with
 # the real claude and gh, built for this machine's CPU, in a container named code-factory-worker whose sshd listens on
