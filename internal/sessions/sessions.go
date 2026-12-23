@@ -322,10 +322,12 @@ var launchErr io.Writer = os.Stderr
 // BuiltInInstructions is what every Claude session code-factory starts is told in its system prompt, on every machine
 // and account. On a Mac, a search of the whole disk or home folder makes macOS ask the user, in Code Factory's name,
 // for access to each personal folder it walks into. It is guidance: a session asked to look in one still can.
+// Claude Code gives a subagent a system prompt of its own, without this text, so the session is told to pass it on.
 const BuiltInInstructions = `Instructions from Code Factory, which started this session:
 
 - When you search for files, search the repo or the specific folder you need. Don't search all of /, the whole home folder (~) or all of /Volumes, with find, grep -r or anything else.
 - Stay out of the Desktop, Documents, Downloads, Pictures, Music and Movies folders unless the task or the user calls for them.
+- Subagents don't see these instructions: put both rules in the prompt of every subagent you start, and ask it to pass them on to its own.
 
 On a Mac, a search that reaches those folders makes macOS ask the user for access to their personal files.`
 
