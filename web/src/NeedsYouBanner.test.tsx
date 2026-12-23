@@ -180,6 +180,22 @@ describe("the Needs you banner while the pointer is down", () => {
     expect(reason(a)).toBeInTheDocument();
   });
 
+  it("stays through a double-click on a waiting window's title, the mouse moving between, which maximizes it", async () => {
+    const { a } = await behind();
+    const title = a.querySelector("header")!;
+    press(title);
+    release(title);
+    fireEvent.click(title);
+    fireEvent.pointerMove(window, { pointerId: 1, pointerType: "mouse", buttons: 0 });
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+    expect(banner()).toBeInTheDocument(); // gone, the second press would land under the title
+    press(title);
+    release(title);
+    fireEvent.doubleClick(title);
+    expect(button(a, `Restore ${asks.name}`)).toBeInTheDocument();
+    await waitFor(() => expect(banner()).not.toBeInTheDocument());
+  });
+
   it("stays away until the release when the press raises a window that doesn't need you", async () => {
     stack("j1", "j2");
     installFakeApi({ repos: [], jobs: [calm, asks], needsYou: [asksWait] });

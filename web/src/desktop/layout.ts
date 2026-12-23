@@ -13,6 +13,8 @@ export interface Win extends Rect {
   restore?: Rect;
   /** The half it's snapped to (follows the desk as it resizes). */
   side?: "left" | "right";
+  /** Put where it is by hand (dragged, resized, snapped or cascaded) since it was last tiled. */
+  moved?: boolean;
   /** ms timestamp of its last move or raise, for forgetting the oldest. */
   used: number;
 }

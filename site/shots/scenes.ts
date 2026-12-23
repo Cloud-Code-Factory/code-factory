@@ -24,7 +24,10 @@ const blue = (s: string) => `\x1b[34m${s}\x1b[0m`;
 const screen = (...lines: string[]) => lines.join("\r\n");
 
 // inFront brings a window to the front by its title: one that waits on nobody, so the Needs you banner shows.
-const inFront = (name: string) => (page: Page) => page.getByRole("article", { name }).locator(".win-name").click();
+const inFront = (name: string) => async (page: Page) => {
+  await page.getByRole("article", { name }).locator(".win-name").click();
+  await page.getByRole("region", { name: "Needs you" }).waitFor(); // it waits for a double-click to be over (pressHold.ts)
+};
 
 // A busy console: a few queue items, two jobs working, one waiting on you. Shown on Home.
 const checkout = job("j1", "storefront", "issues", [212, 214], 18);

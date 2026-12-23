@@ -40,7 +40,7 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
   const now = Date.now();
   const wins = { ...l.wins };
   on.forEach((k, n) => {
-    if (rects[n]) wins[k] = { ...wins[k]!, ...rects[n], max: false, restore: undefined, side: undefined, used: now };
+    if (rects[n]) wins[k] = { ...wins[k]!, ...rects[n], max: false, restore: undefined, side: undefined, moved: undefined, used: now };
   });
   return { ...l, wins };
 }
@@ -51,7 +51,7 @@ function cascaded(l: Layout, keys: string[], desk: Size): Layout {
   const next = arranged(l, keys, desk, cascade);
   const wins = { ...next.wins };
   let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
-  for (const k of keys) if (wins[k] && !wins[k].min) wins[k] = { ...wins[k], z: ++z };
+  for (const k of keys) if (wins[k] && !wins[k].min) wins[k] = { ...wins[k], z: ++z, moved: true };
   return { ...next, wins };
 }
 
@@ -199,7 +199,7 @@ export function Desktop({
     setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
 
   // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (Needs you coming or
-  // going). Not when the desktop first shows them (a visit or the screen wide again finds them where they were
+  // going) while none was moved by hand. Not when the desktop first shows them (a visit or the screen wide again finds them where they were
   // left), only on a change seen since.
   // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
   // window opening as Needs you appears): Needs you coming or going shouldn't undo it.
@@ -219,7 +219,12 @@ export function Desktop({
     lastKeys.current = onShowKeys;
     if (wasSize === null || wasKeys === null || !layout.autoTile) return;
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
-    if (!resized && wasKeys === onShowKeys) return;
+    if (wasKeys === onShowKeys) {
+      if (!resized) return;
+      // Selecting a window can resize the desk (Needs you comes and goes with the window in front), which mustn't undo
+      // an arrangement made by hand: that stays until the set changes.
+      if (onShow.some((i) => layout.wins[i.key]!.moved && !layout.wins[i.key]!.max)) return;
+    }
     setLayout((l) => arranged(l, orderedKeys, desk, tile, resized));
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -347,7 +352,7 @@ export function Desktop({
               onRaise={(withKeyboard) => onRaise(it.key, withKeyboard)}
               onGeometry={(g, s) =>
                 update(it.key, (x) => {
-                  const base = { ...x, used: Date.now(), min: false };
+                  const base = { ...x, used: Date.now(), min: false, moved: true };
                   if (s === "max") return { ...base, ...g, max: true, restore: undefined, side: undefined };
                   if (s) return { ...base, ...snapRect(s, desk), max: false, restore: { x: g.x, y: g.y, w: g.w, h: g.h }, side: s };
                   return { ...base, ...g, max: false, restore: undefined, side: undefined };

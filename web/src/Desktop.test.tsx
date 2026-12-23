@@ -763,6 +763,22 @@ describe("the desktop, when the desk changes size", () => {
     }
   });
 
+  it("keeps a window where it was dragged when the desk changes size, Auto tile on, until the windows on show change", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
+    drag(titleBar(a), [100, 20], [200, 120]);
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 112, y: 112, w: 1176, h: 382 }));
+    deskResized(1200, 700); // Needs you coming, as another window is selected
+    expect(rectOf(a)).toEqual({ x: 112, y: 112, w: 1176, h: 382 });
+    fireEvent.click(within(await windowOf("widgets-spec-2")).getByRole("button", { name: "Minimize widgets-spec-2" }));
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 676 }));
+  });
+
   it("keeps a maximized window maximized when Auto tile tiles again, the windows on show changing too or not", async () => {
     const deskResized = fakeResizeObserver();
     keepAutoTile();

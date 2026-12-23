@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-// A tap's click can come some time after its release (a tablet waits to see whether it's a double tap).
-const TAP_CLICK_MS = 350;
+// How long after a release the value stays: a tap's click can come some time after it (a tablet waits to see whether
+// it's a double tap), and a double-click's second press must land where the first did (macOS and Windows allow 500 ms).
+const AFTER_RELEASE_MS = 500;
 
 // useHeldWhilePressed is value, kept as it was from the moment a pointer goes down anywhere on the page until it's
-// released (its click included) or cancelled: for what moves the page as it changes, which mustn't move under a press,
+// released (its click, or double-click, included) or cancelled: for what moves the page as it changes, which mustn't move under a press,
 // a drag or a text selection.
 export function useHeldWhilePressed<T>(value: T): T {
   const pressed = useRef(false);
@@ -15,21 +16,24 @@ export function useHeldWhilePressed<T>(value: T): T {
     // Listened for on the window, capturing: before a window's own handler raises it, and whoever stops the event.
     const down = () => {
       window.clearTimeout(timer);
+      timer = undefined;
       pressed.current = true;
     };
     const letGo = (after: number) => {
       if (!pressed.current) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
+        timer = undefined;
         pressed.current = false;
         again((n) => n + 1);
       }, after);
     };
-    const up = (e: PointerEvent) => letGo(e.pointerType === "touch" ? TAP_CLICK_MS : 0);
+    const up = () => letGo(AFTER_RELEASE_MS);
     const cancel = () => letGo(0);
-    // A release can go missing (a context menu, another app): the pointer then moves with no button down.
+    // A release can go missing (a context menu, another app): the pointer then moves with no button down. Not one
+    // that came, whose wait is running.
     const move = (e: PointerEvent) => {
-      if (pressed.current && e.pointerType === "mouse" && e.buttons === 0) letGo(0);
+      if (pressed.current && timer === undefined && e.pointerType === "mouse" && e.buttons === 0) letGo(0);
     };
     const on = { capture: true };
     window.addEventListener("pointerdown", down, on);
