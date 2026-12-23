@@ -80,6 +80,7 @@ describe("a terminal whose connection was lost", () => {
       close(code); // and the wait started over
       await pass(2000);
       expect(sockets).toHaveLength(4);
+      draw("back");
       await pass(60_000);
       expect(sockets).toHaveLength(4);
     });
@@ -89,6 +90,7 @@ describe("a terminal whose connection was lost", () => {
       close(code);
       await online();
       expect(sockets).toHaveLength(2);
+      draw("back");
       await pass(60_000); // the wait it overtook opens nothing
       expect(sockets).toHaveLength(2);
     });
@@ -150,6 +152,34 @@ describe("a terminal whose connection was lost", () => {
     expect(sockets).toHaveLength(1);
     await pass(1000);
     expect(sockets).toHaveLength(2);
+  });
+
+  it("gives up a socket that opened but never sends its screen, woken meanwhile or not", async () => {
+    open();
+    last().readyState = 0;
+    await pass(20_000);
+    await show("visible");
+    last().readyState = 1;
+    act(() => last().onopen?.());
+    act(() => last().onmessage?.({ data: '{"type":"server","server":"41"}' })); // no screen yet
+    await pass(29_000);
+    expect(sockets).toHaveLength(1);
+    await pass(1000);
+    expect(sockets[0]!.socket.closed).toBe(true);
+    expect(screen.getByRole("status")).toHaveTextContent(LOST);
+    await pass(2000);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("names the tmux server a window was on when it connects again", async () => {
+    render(<JobTerminal jobId="w" name="by-hand" tmuxWindow="@3" tmuxWorker="mini" />);
+    act(() => last().onmessage?.({ data: '{"type":"server","server":"41"}' }));
+    close(1006);
+    await pass(2000);
+    expect(sockets.map((s) => s.url)).toEqual([
+      "/api/term?window=@3&worker=mini&cols=100&rows=30",
+      "/api/term?window=@3&worker=mini&server=41&cols=100&rows=30",
+    ]);
   });
 
   it("gives a socket that opened but hasn't drawn yet the longer time too", async () => {

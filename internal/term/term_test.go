@@ -485,6 +485,50 @@ func TestTerminalSaysEndedOnlyWhenThePaneIsGone(t *testing.T) {
 	}
 }
 
+// A window's terminal is told its tmux server, and naming another one on connecting again finds the window gone: a new
+// server gives its id to another window.
+func TestTerminalOnAWindowKnowsItsServer(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	base := serve(t, tm, panes)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	pid, err := tm.ServerPID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := fmt.Sprintf(`{"type":"server","server":"%d"}`, pid)
+	if got := readText(ctx, t, dial(ctx, t, base, "work&window=x")); got != frame {
+		t.Errorf("told %s, want %s", got, frame)
+	}
+	if got := readText(ctx, t, dial(ctx, t, base, fmt.Sprintf("work&window=x&server=%d", pid))); got != frame {
+		t.Errorf("on the same server: %s, want %s", got, frame)
+	}
+	c := dial(ctx, t, base, "work&window=x&server=1")
+	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != CloseEnded {
+		t.Errorf("on another server: %v, want %d", err, CloseEnded)
+	}
+}
+
+// On a worker, an ssh that drops, while the terminal opens or once it is attached, closes it as unreachable: the page
+// connects again. Only a pane that is gone ends it.
+func TestAWorkersTerminalOutlivesItsSSH(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for name, drops := range map[string]string{"while it opens": "new-session", "once attached": "attach-session"} {
+		over := &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+			if strings.Contains(script, drops) {
+				script = "exit 255"
+			}
+			return exec.CommandContext(ctx, "sh", "-c", script)
+		}}
+		c := dial(ctx, t, serve(t, over, panes), "work")
+		if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != CloseUnreachable {
+			t.Errorf("%s: %v, want %d", name, err, CloseUnreachable)
+		}
+	}
+}
+
 // A scroll frame scrolls the pane's history in copy mode, by its lines (back, above 0; forward, below 0), and scrolling
 // forward past the bottom leaves copy mode; a leave frame leaves it. The page hears of each through mode frames.
 func TestTerminalScrolls(t *testing.T) {

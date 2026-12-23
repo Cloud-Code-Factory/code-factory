@@ -139,9 +139,9 @@ export function openFakeSocket(job: string, cols: number, rows: number): FakeSoc
 
 // openFakeWindowSocket stands for the terminal on a tmux window code-factory doesn't own.
 // worker is the worker it is on; none for the Mac's.
-export function openFakeWindowSocket(window: string, cols: number, rows: number, worker?: string): FakeSocket {
+export function openFakeWindowSocket(window: string, cols: number, rows: number, worker?: string, server?: string): FakeSocket {
   const socket = new FakeSocket();
-  const on = worker ? `&worker=${worker}` : "";
+  const on = (worker ? `&worker=${worker}` : "") + (server ? `&server=${server}` : "");
   sockets.push({ job: "", window, worker, cols, rows, url: `/api/term?window=${window}${on}&cols=${cols}&rows=${rows}`, socket });
   return socket;
 }

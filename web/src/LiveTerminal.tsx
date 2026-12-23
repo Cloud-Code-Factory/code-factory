@@ -31,7 +31,8 @@ const RETRY_LAST = 30000;
 // before it attaches, and answers no ping until it has.
 const ALIVE_MS = 5000;
 const CONNECTING_MS = 15000;
-// How long any socket has to open before the terminal gives it up and tries again: on a network that drops everything, a
+// How long any socket has to open, and then to send its first screen, before the terminal gives it up and tries again:
+// on a network that drops everything, a
 // browser can take minutes to say so. Longer than the server takes to say a worker can't be reached (internal/tmux
 // remoteLimit), which it does before it opens the socket.
 const OPEN_MS = 30000;
@@ -185,11 +186,12 @@ export function LiveTerminal({
       }
     };
     fitBox();
+    let server: string | undefined; // the tmux server a window's terminal is on, once it has said (its server frame)
     const open = () =>
       blankTerminal
         ? openBlankSocket(blankTerminal, term.cols, term.rows)
         : tmuxWindow
-          ? openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker)
+          ? openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker, server)
           : openTerminalSocket(jobId, term.cols, term.rows);
     // The socket in use, or null while disconnected: waiting to connect again, or for good (final). Events of any other
     // socket are late ones, and change nothing.
@@ -211,7 +213,9 @@ export function LiveTerminal({
       // Resized while it connected (a phone turned, its keyboard gone), which couldn't be sent then.
       const { cols, rows } = term;
       s.onopen = () => {
-        if (s === socket && (term.cols !== cols || term.rows !== rows)) sendSize(term);
+        if (s !== socket) return;
+        expectScreen(s);
+        if (term.cols !== cols || term.rows !== rows) sendSize(term);
       };
       // A pane scrolled back before the socket dropped may still be in copy mode (a worker's sends no mode frame to
       // say so): scrolledBack is kept, so what is sent next still leaves it first.
@@ -219,7 +223,7 @@ export function LiveTerminal({
       setInMode(false);
       s.onmessage = (e: MessageEvent) => {
         if (s !== socket) return;
-        clearTimeout(alive);
+        if (drawn || typeof e.data !== "string") clearTimeout(alive);
         // Text frames: {"type":"mode"} says whether copy mode is on ({"type":"pong"} needs nothing); the rest is the
         // screen.
         if (typeof e.data === "string") {
@@ -228,7 +232,7 @@ export function LiveTerminal({
             inModeRef.current = m.in_mode === true;
             if (!inModeRef.current) scrolledBack.current = false;
             setInMode(inModeRef.current);
-          }
+          } else if (m?.type === "server") server = m.server;
         } else {
           wait = RETRY_FIRST;
           away = false;
@@ -246,10 +250,13 @@ export function LiveTerminal({
         else if (e.code === SETUP) finish({ how: "setup", why: e.reason });
         else retryLater(e.code === UNREACHABLE ? "unreachable" : "lost");
       };
+      expectScreen(s);
+    };
+    const expectScreen = (s: WebSocket) => {
       clearTimeout(alive);
       alive = setTimeout(() => {
         // Hidden, it is left to wake.
-        if (s !== socket || isOpen(s) || document.visibilityState === "hidden") return;
+        if (s !== socket || document.visibilityState === "hidden") return;
         retryLater("lost");
         s.close();
       }, OPEN_MS);
@@ -299,7 +306,6 @@ export function LiveTerminal({
       alive = setTimeout(
         () => {
           if (s !== socket || document.visibilityState === "hidden") return;
-          if (!opened && isOpen(s)) return;
           disconnect("lost");
           s.close();
           wait = RETRY_FIRST;
@@ -445,9 +451,9 @@ function endedText(outcome?: Outcome): string {
 }
 
 // parseFrame is a text frame from the server, or null for one that isn't JSON.
-function parseFrame(data: string): { type?: string; in_mode?: boolean } | null {
+function parseFrame(data: string): { type?: string; in_mode?: boolean; server?: string } | null {
   try {
-    return JSON.parse(data) as { type?: string; in_mode?: boolean };
+    return JSON.parse(data) as { type?: string; in_mode?: boolean; server?: string };
   } catch {
     return null;
   }

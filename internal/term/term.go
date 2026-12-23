@@ -127,13 +127,15 @@ func (t *Terminals) Serve(w http.ResponseWriter, r *http.Request, pane string, a
 
 // ServeOn opens a terminal on pane, on tm's tmux server (this machine's or a worker's), at the size the query's cols
 // and rows ask for. The caller has checked the token, Host and Origin. adm is how it let the request in from another
-// device; nil for this machine's own page, whose terminals no one's access ends.
+// device; nil for this machine's own page, whose terminals no one's access ends. A terminal on a window (the query's
+// window) is told which tmux server it is on, and gives it as server when it connects again: a new server gives the
+// window's id to another window, so there the one it was on is Gone.
 func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmux, pane string, adm Admission) {
 	if !tmux.IsPane(pane) {
 		jsonError(w, http.StatusNotFound, "no terminal for that")
 		return
 	}
-	_, window, err := tm.Locate(r.Context(), pane)
+	_, window, server, err := tm.LocateServer(r.Context(), pane)
 	if err != nil {
 		if tm.Unreachable(err) {
 			Unreachable(w, r)
@@ -146,6 +148,11 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		// No proof that it is gone: refused, so the page tries again.
 		slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
 		jsonError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
+		return
+	}
+	q := r.URL.Query()
+	if was := q.Get("server"); was != "" && was != server {
+		Gone(w, r, "that window's tmux server is gone")
 		return
 	}
 	select {
@@ -164,11 +171,14 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 
 	view, err := tm.NewView(r.Context(), window)
 	if err != nil {
+		if tm.Unreachable(err) {
+			_ = c.Close(CloseUnreachable, "the worker can't be reached")
+			return
+		}
 		slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
 		_ = c.Close(CloseSetup, "couldn't open that window")
 		return
 	}
-	q := r.URL.Query()
 	cols, rows := clampSize(atoi(q.Get("cols")), atoi(q.Get("rows")))
 	// The attach client outlives the request's context going away: teardown below ends it.
 	procCtx, stopProc := context.WithCancel(context.WithoutCancel(r.Context()))
@@ -200,6 +210,12 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		}
 		wg.Add(1)
 		go func() { defer wg.Done(); s.watchAccess(ctx) }()
+	}
+	if q.Has("window") {
+		frame, _ := json.Marshal(serverFrame{Type: "server", Server: server})
+		if err := c.Write(ctx, websocket.MessageText, frame); err != nil {
+			return
+		}
 	}
 	wg.Add(2)
 	go func() { defer wg.Done(); s.screen(ctx) }()
@@ -299,7 +315,8 @@ func (s *session) screen(ctx context.Context) {
 		return // torn down: nothing ended
 	}
 	if s.tm.Remote() {
-		if _, _, err := s.tm.Locate(ctx, s.pane); err != nil && s.tm.Unreachable(err) {
+		// The ssh the client ran over may have dropped and be back already: the session ended only if its pane is gone.
+		if _, _, err := s.tm.Locate(ctx, s.pane); !errors.Is(err, tmux.ErrGone) {
 			_ = s.c.Close(CloseUnreachable, "the worker can't be reached")
 			return
 		}
@@ -351,6 +368,11 @@ func (s *session) copyMode(ctx context.Context, updates <-chan map[string]bool) 
 type modeFrame struct {
 	Type   string `json:"type"`
 	InMode bool   `json:"in_mode"`
+}
+
+type serverFrame struct {
+	Type   string `json:"type"`
+	Server string `json:"server"`
 }
 
 // message is a text frame from the browser.

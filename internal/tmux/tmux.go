@@ -147,8 +147,8 @@ func (t *Tmux) Unreachable(err error) bool {
 var ErrGone = errors.New("no such pane")
 
 // notThere is what tmux says (exit status 1) when it looked and what it was asked for isn't there, or no server is
-// running to have it.
-var notThere = regexp.MustCompile(`(?m)(^|: )(can't find (pane|window|session)|no server running on |error connecting to .*\(No such file or directory\))`)
+// running to have it ("no current target": a server that holds no session).
+var notThere = regexp.MustCompile(`(?m)(^|: )(can't find (pane|window|session)|no current target|no server running on |error connecting to .*\(No such file or directory\))`)
 
 // saysNotThere is whether err, from Run, is tmux's own answer that what it was asked for isn't there, rather than a
 // tmux that couldn't be asked (a time limit, a cancelled request, a machine that can't be reached).
@@ -343,24 +343,32 @@ func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // Locate finds the session and window holding pane. ErrGone when tmux answered that there is no such pane.
 func (t *Tmux) Locate(ctx context.Context, target string) (session, window string, err error) {
+	session, window, _, err = t.LocateServer(ctx, target)
+	return session, window, err
+}
+
+// LocateServer is Locate, with the pid of the tmux server that answered: ids start over with a new server, so a pane or
+// window id is the same one only on the same server.
+func (t *Tmux) LocateServer(ctx context.Context, target string) (session, window, server string, err error) {
 	if err := checkPane(target); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	out, err := t.Run(ctx, "display-message", "-p", "-t", target, "#{window_id} #{session_name}")
+	out, err := t.Run(ctx, "display-message", "-p", "-t", target, "#{?window_id,#{pid},} #{window_id} #{session_name}")
 	if saysNotThere(err) {
-		return "", "", fmt.Errorf("%w: %w", ErrGone, err)
+		return "", "", "", fmt.Errorf("%w: %w", ErrGone, err)
 	}
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if out != "" && strings.TrimSpace(out) == "" { // display-message fills the format with nothing for a pane it can't find
-		return "", "", fmt.Errorf("%w: %s", ErrGone, target)
+		return "", "", "", fmt.Errorf("%w: %s", ErrGone, target)
 	}
-	window, session, _ = strings.Cut(strings.TrimRight(out, "\r\n"), " ")
+	server, rest, _ := strings.Cut(strings.TrimRight(out, "\r\n"), " ")
+	window, session, _ = strings.Cut(rest, " ")
 	if !windowID.MatchString(window) || session == "" {
-		return "", "", fmt.Errorf("tmux gave %q for %s", out, target)
+		return "", "", "", fmt.Errorf("tmux gave %q for %s", out, target)
 	}
-	return session, window, nil
+	return session, window, server, nil
 }
 
 // ViewPrefix begins every view's session name.
@@ -549,6 +557,9 @@ func ParseWindows(out string) []Window {
 // Windows lists session's windows in order; none when tmux answers that there is no such session or no server.
 func (t *Tmux) Windows(ctx context.Context, session string) ([]Window, error) {
 	out, err := t.Run(ctx, "list-windows", "-t", "="+session, "-F", WindowsFormat)
+	if t.Unreachable(err) {
+		return nil, err // has-session would only wait as long again
+	}
 	if err != nil {
 		if _, herr := t.Run(ctx, "has-session", "-t", "="+session); saysNotThere(herr) {
 			return nil, nil

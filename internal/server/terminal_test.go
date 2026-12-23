@@ -78,6 +78,22 @@ func TestTerminalReachesTheJobsSession(t *testing.T) {
 	}
 }
 
+// A window's terminal is refused, not closed as ended, while tmux can't be read: the page would close its window.
+func TestAWindowThatCouldntBeLookedUpIsntReportedEnded(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{BreakableTmux: true})
+	startWorking(t, s)
+	q := "window=" + url.QueryEscape("@999")
+	s.BreakTmuxReads(true)
+	if code, status := closedWith(t, s, q); code != 0 || status != http.StatusServiceUnavailable {
+		t.Errorf("tmux can't be read: closed with %d, refused with %d; want a 503", code, status)
+	}
+	s.BreakTmuxReads(false)
+	if code, status := closedWith(t, s, q); code != 4000 {
+		t.Errorf("tmux reads again: closed with %d, refused with %d; want 4000", code, status)
+	}
+}
+
 // closedWith is the code the terminal at /api/term?<query> closes with, opened from the page; 0 when it was refused
 // before the upgrade, with that status.
 func closedWith(t *testing.T, s *testharness.Server, query string) (code websocket.StatusCode, status int) {
@@ -105,6 +121,7 @@ func closedWith(t *testing.T, s *testharness.Server, query string) (code websock
 func TestATerminalThatIsGoneClosesAsEnded(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := widgets(t, testharness.Options{})
+	j := startWorking(t, s)
 	shell := openBlank(t, s, "acme/widgets", "shell")
 	if code, b := s.Post("/api/terminal/close", `{"id":"`+shell.ID+`"}`); code != http.StatusOK {
 		t.Fatalf("close: %d %s", code, b)
@@ -118,6 +135,12 @@ func TestATerminalThatIsGoneClosesAsEnded(t *testing.T) {
 		if code, status := closedWith(t, s, q); code != 4000 {
 			t.Errorf("%s: closed with %d, refused with %d; want 4000", name, code, status)
 		}
+	}
+	if code, b := s.Post("/api/stop", `{"id":"`+j.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("stop: %d %s", code, b)
+	}
+	if code, status := closedWith(t, s, "job="+j.ID); code != 4000 {
+		t.Errorf("a stopped job: closed with %d, refused with %d; want 4000", code, status)
 	}
 	r, err := http.NewRequest("GET", s.URL+"/api/term?job=nope", nil)
 	if err != nil {

@@ -532,7 +532,16 @@ func TestGoneIsTmuxsOwnAnswer(t *testing.T) {
 		t.Errorf("a pane that is there: %v", err)
 	}
 	none := &Tmux{Bin: "tmux", Socket: tm.Socket + "-none"}
-	for name, x := range map[string]*Tmux{"no such pane": tm, "no server": none} {
+	conf := filepath.Join(t.TempDir(), "tmux.conf")
+	if err := os.WriteFile(conf, []byte("set -g exit-empty off\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	empty := &Tmux{Bin: "tmux", Socket: tm.Socket + "-empty"}
+	if out, err := exec.Command("tmux", "-L", empty.Socket, "-f", conf, "start-server").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Cleanup(func() { _, _ = empty.Run(context.Background(), "kill-server") })
+	for name, x := range map[string]*Tmux{"no such pane": tm, "no server": none, "a server with no session": empty} {
 		if _, _, err := x.Locate(ctx, "%999"); !errors.Is(err, ErrGone) {
 			t.Errorf("%s: %v, want ErrGone", name, err)
 		}
