@@ -388,7 +388,13 @@ not pay for compute by use. Both kinds sit side by side, and Auto spreads jobs o
 Over SSH, like any other worker, with a key of its own (`cloud_worker_key` in Code Factory's folder, made once,
 owner-only; only its public half is sent to Code Factory Cloud) and a `Host` entry in its own ssh config file
 (`ssh_config` in its folder), which includes your `~/.ssh/config`. Your `~/.ssh/config` is never written, and your own
-aliases keep working. Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
+aliases keep working.
+
+When Code Factory Cloud names a new cloud worker's SSH host keys, Code Factory keeps them in a file of that worker's
+own and connects only to a host that has one of them, from the first connection on; any other is refused. When it
+names none, the first connection takes the key the host shows, and later ones refuse a different one.
+
+Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
 keep-awake note; after a refused hold, the next job's start gets a new token from Code Factory Cloud.
 
 ## Which jobs run on a worker

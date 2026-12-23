@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
@@ -167,6 +168,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/guide/seen", anyDevice, s.markGuideSeen)
 	s.handle("GET /assets/{file}", consoleAsset, s.asset)
 	s.handle("GET /remote-link", macPage, s.remoteLinkPage)
+	s.handle("GET "+addrproof.Path, macPage, s.proveAddress)
 	s.handle("GET /enroll", enrollPage, s.enrollPage)
 	s.handle("GET /login", signInPage, s.loginPage)
 	s.handle("GET /passkey.js", enrollPage, s.passkeyScript)
@@ -439,13 +441,14 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no terminals here")
 		return
 	}
+	adm := terminalAdmission(r)
 	if id := r.URL.Query().Get("terminal"); id != "" {
 		t, ok := s.Jobs.Terminal(r.Context(), id)
 		if !ok {
 			httpError(w, http.StatusNotFound, "no running blank terminal with that id")
 			return
 		}
-		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane)
+		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane, adm)
 		return
 	}
 	if id := r.URL.Query().Get("window"); id != "" {
@@ -457,10 +460,10 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if worker != "" {
-			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane)
+			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane, adm)
 			return
 		}
-		s.Terms.Serve(w, r, ws[i].Pane)
+		s.Terms.Serve(w, r, ws[i].Pane, adm)
 		return
 	}
 	j, ok := s.Jobs.Store.Job(r.URL.Query().Get("job"))
@@ -468,7 +471,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "no running job with that id")
 		return
 	}
-	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane)
+	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane, adm)
 }
 
 // decode reads a JSON body (at most 64 KiB, no unknown fields) into v, or answers 400 or 415 and is false.

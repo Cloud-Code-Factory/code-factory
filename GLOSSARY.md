@@ -73,7 +73,7 @@ A shell or a Claude Code session opened by hand in a repo, in a tmux window of i
 _Avoid_: scratch session, ad-hoc job
 
 **Live terminal**:
-Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; a remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
+Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; its open terminals close when the access that opened them ends. A remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
 _Avoid_: shell access, remote terminal
 
 **Triage queue**:

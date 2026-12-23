@@ -2,6 +2,7 @@ package menubar
 
 import (
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -96,7 +97,7 @@ func (m *updateMenu) choose(open func(url string) error) {
 		return
 	}
 	if !info.Updatable {
-		if info.URL != "" {
+		if isReleasePage(info.URL) {
 			if err := open(info.URL); err != nil {
 				slog.Error("open the release page", "error", err.Error())
 			}
@@ -111,6 +112,13 @@ func (m *updateMenu) choose(open func(url string) error) {
 		m.upgradeErr = err.Error()
 		slog.Error("update", "error", err.Error())
 	}
+}
+
+// isReleasePage is whether address is one the menu may open as a release's page: on GitHub, over https. It comes from
+// an answer, another program's perhaps, so nothing else is handed to the browser.
+func isReleasePage(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil
 }
 
 func busy(state string) bool { return state == update.Running || state == update.Restarting }
@@ -147,7 +155,7 @@ func (m *updateMenu) view() updateView {
 	case info.Newer && info.Updatable:
 		v.Update = menuItem{Title: "Update to " + latest, Shown: true, Enabled: true}
 	case info.Newer:
-		v.Update = menuItem{Title: latest + " is out: " + update.UpgradeCommand, Shown: true, Enabled: info.URL != ""}
+		v.Update = menuItem{Title: latest + " is out: " + update.UpgradeCommand, Shown: true, Enabled: isReleasePage(info.URL)}
 	}
 	switch {
 	case m.checking:

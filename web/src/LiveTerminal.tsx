@@ -21,6 +21,7 @@ const SETUP = 4001; // internal/term CloseSetup: the terminal couldn't be set up
 // internal/term CloseUnreachable: the job's worker can't be reached. Its session carries on there: the terminal
 // connects again, on the same screen, waiting longer each time (RETRY_FIRST doubled, up to RETRY_LAST).
 const UNREACHABLE = 4002;
+const ACCESS = 4003; // internal/term CloseAccess: this device's access ended (signed out, revoked); the session carries on
 const RETRY_FIRST = 2000;
 const RETRY_LAST = 30000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
@@ -78,7 +79,7 @@ export function LiveTerminal({
   focusedRef.current = onFocused;
   const noticeRef = useRef(copyNotice); // a ref, so a change of it never rebuilds the terminal
   noticeRef.current = copyNotice;
-  const [closed, setClosed] = useState<{ how: "ended" | "setup" | "lost" | "unreachable"; why?: string } | null>(null);
+  const [closed, setClosed] = useState<{ how: "ended" | "setup" | "lost" | "unreachable" | "access"; why?: string } | null>(null);
   // What the last copy came to, while its notice shows. n tells one copy from the next with the same words, so a screen
   // reader hears both.
   const [notice, setNotice] = useState<{ n: number; text: string } | null>(null);
@@ -210,6 +211,8 @@ export function LiveTerminal({
           setClosed({ how: "unreachable" });
           retry = setTimeout(connect, wait);
           wait = Math.min(2 * wait, RETRY_LAST);
+        } else if (e.code === ACCESS) {
+          setClosed({ how: "access" });
         } else setClosed(e.code === SETUP ? { how: "setup", why: e.reason } : { how: "lost" });
       };
     };
@@ -311,7 +314,9 @@ export function LiveTerminal({
               ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: reload the page to connect again.`
               : closed.how === "unreachable"
                 ? "The worker can't be reached: the terminal connects again once it's back."
-                : "The connection was lost: reload the page to connect again."}
+                : closed.how === "access"
+                  ? "This device's access has ended, so the terminal closed. The session itself carries on."
+                  : "The connection was lost: reload the page to connect again."}
         </p>
       )}
       <div ref={box} className="terminal-screen" />

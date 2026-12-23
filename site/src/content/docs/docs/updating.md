@@ -30,7 +30,8 @@ and the console reloads once it's back:
 If Code Factory isn't back within two minutes, the console says it can't reach it, as it does whenever Code Factory
 is down, and still reloads once it's back.
 
-The button shows only on this Mac's console. A remote device sees the banner and the command, not the button. A copy
+The button shows only on this Mac's console. A remote device sees the banner and the command, not the button, and whether an
+update is running or failed, but not brew's output. A copy
 of the app not installed by brew (such as one built from source with `make install-app`) gets the command too, not the
 button.
 
@@ -50,7 +51,9 @@ The daily check updates the menu too: when it finds a new release, **Update to v
 
 A copy of the app not installed by brew's cask shows the new version and the command to run instead, and choosing it
 opens the release notes. A development build has **Check for updates… (dev build)**, disabled. If another Code
-Factory is already running with the same folder, the menu asks that one to check and to update.
+Factory is already running with the same folder, the menu asks that one to check and to update. If another program (or
+a Code Factory too old to prove it uses your folder) has the console's address, the menu says so instead and offers no
+console: quit that program, then open Code Factory again.
 
 ### Update by hand
 

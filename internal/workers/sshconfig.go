@@ -65,27 +65,37 @@ func WriteSSHConfig(dir, include string, hosts ...CloudHost) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(dir, SSHConfigName)
-	// Written whole to a file of its own, then moved over the old one: a connection starting meanwhile reads either.
-	f, err := os.CreateTemp(dir, SSHConfigName+".*")
-	if err != nil {
-		return "", err
+	for _, h := range hosts {
+		if err := h.writeHostKeys(); err != nil { // before the config that names it
+			return "", err
+		}
 	}
-	defer os.Remove(f.Name())
-	if _, err := f.WriteString(b.String()); err != nil {
-		f.Close()
-		return "", err
-	}
-	if err := f.Chmod(0o600); err != nil {
-		f.Close()
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
+	if err := replaceFile(path, b.String()); err != nil {
 		return "", err
 	}
 	return path, nil
+}
+
+// replaceFile writes text to path, owner-only: whole to a file of its own, then moved over the old one, so a connection
+// starting meanwhile reads either.
+func replaceFile(path, text string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(text); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // checkInclude refuses a path ssh's Include would read as other than itself: a quote or line break ends it, and

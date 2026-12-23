@@ -103,6 +103,14 @@ describe("the update banner", () => {
     expect(within(b).getByRole("button", { name: "Try again" })).toBeEnabled();
   });
 
+  it("says on another device that the upgrade failed, without brew's output", async () => {
+    installFakeApi({ repos: [widgets], update: info({ updatable: false, upgrade: { state: "failed" } }) });
+    render(<App />);
+    const b = await banner();
+    expect(b).toHaveTextContent("The update failed; Code Factory carries on with this version. The Mac's console says why.");
+    expect(b).not.toHaveTextContent("Brew said");
+  });
+
   it("says it's restarting, keeps the console while the server is away, and reloads once it's back", async () => {
     const api = installFakeApi({ repos: [widgets], update: info({ updatable: true, upgrade: { state: "restarting" } }) });
     vi.useFakeTimers({ shouldAdvanceTime: true });
