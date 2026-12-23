@@ -88,9 +88,13 @@ jobs:
       # Docker worker tests are the other way round, as this runner has no Docker.
       - name: Install tmux
         run: command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux; tmux -V
+      # GO_TEST_LOAD: every Go test, but one package at a time and fewer tests at once than make test-go's own setting,
+      # which overloads this runner until tests that wait on a server or tmux time out. That takes longer, so each package
+      # gets more than go test's 10 minutes.
       - name: Test
         env:
           CODE_FACTORY_REQUIRE_TMUX: "1"
+          GO_TEST_LOAD: -p 1 -parallel 3 -timeout 30m
         run: make test
 
       # The version goes in the environment, where make and its recipe take it as data; as an argument, make would expand it.

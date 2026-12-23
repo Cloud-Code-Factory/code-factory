@@ -37,11 +37,14 @@ test: test-go test-web test-plugin test-packaging test-site
 # empty one of their own. Afterwards, testworker-sweep removes any worker container a test binary left behind when it
 # died without its cleanup (a timeout); those of test runs still going, in other worktrees, stay. -parallel 8: the
 # tests that start a server (internal/testharness) run in parallel and spend most of their time waiting on it, so
-# running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too.
+# running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too. GO_TEST_LOAD, in the
+# environment or on the command line, sets how much runs at once instead: the Release workflow's Mac runner is too slow
+# for this much.
+GO_TEST_LOAD ?= -parallel 8
 test-go:
 	@d=$$(mktemp -d /tmp/cf-test-tmux.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
-	echo "go vet ./... && go test -count=1 -parallel 8 $(RACE) ./... (TMUX_TMPDIR=$$d)" && \
-	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 -parallel 8 $(RACE) ./...'
+	echo "go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./... (TMUX_TMPDIR=$$d)" && \
+	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./...'
 
 # The console's API types (ADR 0011): web/src/generated/, generated from the Go types the server sends and decodes
 # (each package's api.go) by tygo, a tool in go.mod, as tygo.yaml says. Committed: web's TestGeneratedTypes, in
