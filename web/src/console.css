@@ -1777,12 +1777,14 @@ button.terminal-live {
     background: none;
   }
   /* a window full screen fills the screen, inside its safe area; while the on-screen keyboard is up it fits the space
-     above it (--vv-height and --vv-top, keyboardFit.ts), and its terminal refits its rows to that */
+     above it (--vv-height and --vv-top, keyboardFit.ts), and its terminal refits its rows to that. The shadow paints
+     the page's colour over all around it, so the header behind never shows beside it as the keyboard comes and goes */
   .win-full[data-phone] {
     inset: var(--vv-top, 0) 0 auto 0;
     height: var(--vv-height, 100dvh);
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     box-sizing: border-box;
+    box-shadow: 0 0 0 100vmax var(--bg);
   }
   .win-full[data-phone] .win-title {
     height: auto;

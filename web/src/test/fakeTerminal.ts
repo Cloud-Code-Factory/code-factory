@@ -139,9 +139,9 @@ export function openFakeSocket(job: string, cols: number, rows: number): FakeSoc
 
 // openFakeWindowSocket stands for the terminal on a tmux window code-factory doesn't own.
 // worker is the worker it is on; none for the Mac's.
-export function openFakeWindowSocket(window: string, cols: number, rows: number, worker?: string): FakeSocket {
+export function openFakeWindowSocket(window: string, cols: number, rows: number, worker?: string, server?: string): FakeSocket {
   const socket = new FakeSocket();
-  const on = worker ? `&worker=${worker}` : "";
+  const on = (worker ? `&worker=${worker}` : "") + (server ? `&server=${server}` : "");
   sockets.push({ job: "", window, worker, cols, rows, url: `/api/term?window=${window}${on}&cols=${cols}&rows=${rows}`, socket });
   return socket;
 }
@@ -160,7 +160,18 @@ export function openFakeBlankSocket(terminal: string, cols: number, rows: number
   return socket;
 }
 
+// access is the server's answer to whether this device's access to the terminal ended, asked before a terminal connects
+// again; asked counts the times.
+export const access = { ended: false, asked: 0 };
+
+export function fakeAccessEnded(): Promise<boolean> {
+  access.asked++;
+  return Promise.resolve(access.ended);
+}
+
 export function resetTerminals() {
+  access.ended = false;
+  access.asked = 0;
   terms.length = 0;
   sockets.length = 0;
   fit.propose = null;

@@ -7,11 +7,13 @@ package term
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -28,7 +30,8 @@ const Subprotocol = "code-factory.v1"
 
 // The codes a terminal closes with, which the page tells apart.
 const (
-	// CloseEnded: the session ended (the pane is gone, or the attach client exited). The page closes the window.
+	// CloseEnded: the session ended (the pane is gone, or the attach client exited), or had when the terminal was opened
+	// (Gone). The page closes the window.
 	CloseEnded websocket.StatusCode = 4000
 	// CloseSetup: the terminal couldn't be set up; the reason says why. The session may still be running.
 	CloseSetup websocket.StatusCode = 4001
@@ -124,22 +127,32 @@ func (t *Terminals) Serve(w http.ResponseWriter, r *http.Request, pane string, a
 
 // ServeOn opens a terminal on pane, on tm's tmux server (this machine's or a worker's), at the size the query's cols
 // and rows ask for. The caller has checked the token, Host and Origin. adm is how it let the request in from another
-// device; nil for this machine's own page, whose terminals no one's access ends.
+// device; nil for this machine's own page, whose terminals no one's access ends. A terminal on a window (the query's
+// window) is told which tmux server it is on, and gives it as server when it connects again: a new server gives the
+// window's id to another window, so there the one it was on is Gone.
 func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmux, pane string, adm Admission) {
 	if !tmux.IsPane(pane) {
 		jsonError(w, http.StatusNotFound, "no terminal for that")
 		return
 	}
-	_, window, err := tm.Locate(r.Context(), pane)
+	_, window, server, err := tm.LocateServer(r.Context(), pane)
 	if err != nil {
 		if tm.Unreachable(err) {
-			// The page reads the reason from the close code, so it needs a socket.
-			if c, err := accept(w, r); err == nil {
-				_ = c.Close(CloseUnreachable, "the worker can't be reached")
-			}
+			Unreachable(w, r)
 			return
 		}
-		jsonError(w, http.StatusNotFound, "that job's window is gone")
+		if errors.Is(err, tmux.ErrGone) {
+			Gone(w, r, "that job's window is gone")
+			return
+		}
+		// No proof that it is gone: refused, so the page tries again.
+		slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
+		jsonError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
+		return
+	}
+	q := r.URL.Query()
+	if was := q.Get("server"); was != "" && was != server {
+		Gone(w, r, "that window's tmux server is gone")
 		return
 	}
 	select {
@@ -158,11 +171,14 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 
 	view, err := tm.NewView(r.Context(), window)
 	if err != nil {
+		if tm.Unreachable(err) {
+			_ = c.Close(CloseUnreachable, "the worker can't be reached")
+			return
+		}
 		slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
 		_ = c.Close(CloseSetup, "couldn't open that window")
 		return
 	}
-	q := r.URL.Query()
 	cols, rows := clampSize(atoi(q.Get("cols")), atoi(q.Get("rows")))
 	// The attach client outlives the request's context going away: teardown below ends it.
 	procCtx, stopProc := context.WithCancel(context.WithoutCancel(r.Context()))
@@ -195,6 +211,12 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		wg.Add(1)
 		go func() { defer wg.Done(); s.watchAccess(ctx) }()
 	}
+	if q.Has("window") {
+		frame, _ := json.Marshal(serverFrame{Type: "server", Server: server})
+		if err := c.Write(ctx, websocket.MessageText, frame); err != nil {
+			return
+		}
+	}
 	wg.Add(2)
 	go func() { defer wg.Done(); s.screen(ctx) }()
 	go func() { defer wg.Done(); s.keepalive(ctx) }()
@@ -205,6 +227,30 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		go func() { defer wg.Done(); s.copyMode(ctx, updates) }()
 	}
 	s.input(ctx)
+}
+
+// Gone answers a request for a terminal whose session is known to have ended: never for one that couldn't be looked up,
+// since the page closes the window. A browser can't read the HTTP status a WebSocket is refused with, so the page gets a
+// socket that closes with CloseEnded; a request that isn't a WebSocket's gets a 404 saying why. As for ServeOn, the
+// caller has checked the token, Host and Origin.
+func Gone(w http.ResponseWriter, r *http.Request, why string) {
+	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		jsonError(w, http.StatusNotFound, why)
+		return
+	}
+	refuse(w, r, CloseEnded, why)
+}
+
+// Unreachable answers a request for a terminal on a worker that can't be reached, as Gone does: CloseUnreachable.
+func Unreachable(w http.ResponseWriter, r *http.Request) {
+	refuse(w, r, CloseUnreachable, "the worker can't be reached")
+}
+
+// refuse accepts the socket only to close it with code, which the page reads.
+func refuse(w http.ResponseWriter, r *http.Request, code websocket.StatusCode, why string) {
+	if c, err := accept(w, r); err == nil {
+		_ = c.Close(code, why)
+	}
 }
 
 // session is one open terminal.
@@ -269,7 +315,8 @@ func (s *session) screen(ctx context.Context) {
 		return // torn down: nothing ended
 	}
 	if s.tm.Remote() {
-		if _, _, err := s.tm.Locate(ctx, s.pane); err != nil && s.tm.Unreachable(err) {
+		// The ssh the client ran over may have dropped and be back already: the session ended only if its pane is gone.
+		if _, _, err := s.tm.Locate(ctx, s.pane); !errors.Is(err, tmux.ErrGone) {
 			_ = s.c.Close(CloseUnreachable, "the worker can't be reached")
 			return
 		}
@@ -321,6 +368,11 @@ func (s *session) copyMode(ctx context.Context, updates <-chan map[string]bool) 
 type modeFrame struct {
 	Type   string `json:"type"`
 	InMode bool   `json:"in_mode"`
+}
+
+type serverFrame struct {
+	Type   string `json:"type"`
+	Server string `json:"server"`
 }
 
 // message is a text frame from the browser.
@@ -391,7 +443,7 @@ func (s *session) keys(ctx context.Context, data []byte) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if s.tm.PaneState(ctx, s.pane) == tmux.StateGone {
+	if _, _, lerr := s.tm.Locate(ctx, s.pane); errors.Is(lerr, tmux.ErrGone) {
 		_ = s.c.Close(CloseEnded, "the job's pane is gone")
 		return false
 	}

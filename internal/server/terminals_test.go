@@ -273,8 +273,8 @@ func TestBrowserTerminalOnABlankTerminal(t *testing.T) {
 		}
 		seen.Write(data)
 	}
-	if _, resp, err := dial("nope"); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
-		t.Errorf("no such terminal: %v %v", resp, err)
+	if code, status := closedWith(t, s, "terminal=nope"); code != 4000 {
+		t.Errorf("no such terminal: closed with %d, refused with %d; want 4000", code, status)
 	}
 }
 
@@ -353,8 +353,8 @@ func TestBlankTerminalWhoseWindowIdNowNamesAnotherWindow(t *testing.T) {
 					t.Errorf("the window that has the id now isn't listed as unknown: %+v", st.UnknownWindows)
 				}
 			case "attach":
-				if code := dialBlank(t, s, bt.ID); code != http.StatusNotFound {
-					t.Errorf("attaching to the stale record: %d", code)
+				if code, status := closedWith(t, s, "terminal="+bt.ID); code != 4000 {
+					t.Errorf("attaching to the stale record: closed with %d, refused with %d; want 4000", code, status)
 				}
 			case "close":
 				if code, body := s.Post("/api/terminal/close", `{"id":"`+bt.ID+`"}`); code != http.StatusOK {
