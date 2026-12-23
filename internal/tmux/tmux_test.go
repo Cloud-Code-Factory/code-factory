@@ -187,6 +187,7 @@ func TestPanePIDs(t *testing.T) {
 // their terminal, each keeping a pty, until the machine had none left.
 func TestNewViewLeavesNoPlaceholder(t *testing.T) {
 	tm, _ := privateTmux(t, [2]string{"base", "cat"})
+	tm.limit = time.Minute // the views queue for one server: on CI's Macs the last of them waits past the usual limit
 	ctx := context.Background()
 	// A placeholder only this run makes, short enough to wait past: any process still running it after that is stuck.
 	dur := fmt.Sprintf("2.%06d", os.Getpid()%1000000)

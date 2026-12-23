@@ -467,14 +467,20 @@ func TestIdlePromptWithNothingRunningIsNeedsYou(t *testing.T) {
 	}
 }
 
-// A permission prompt or a question waits on you whether or not background shells run.
+// A permission prompt or a question waits on you whether or not background shells run. That it did is seen by its
+// notification: the fake's screen shows no prompt, so the screen check takes the job out of needs you again within a
+// second, too soon for a slow machine to be sure of polling it.
 func TestAPromptWhileBackgroundShellsRunIsNeedsYou(t *testing.T) {
 	testharness.Parallel(t)
 	for _, kind := range []string{"permission_prompt", "elicitation_dialog"} {
 		t.Run(kind, func(t *testing.T) {
 			s, j := startedJob(t)
 			s.TypeInto(j.Name, "!notify-shells "+kind)
-			s.WaitFor("needs you", func() bool { got, _ := status(s, j.ID); return got == "needs-you" })
+			s.WaitFor("the notification that it needs you", func() bool {
+				return slices.ContainsFunc(s.Notifications(), func(n []string) bool {
+					return strings.Contains(strings.Join(n, " "), j.Name+" needs you")
+				})
+			})
 		})
 	}
 }
