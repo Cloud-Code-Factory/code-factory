@@ -221,7 +221,7 @@ at posting time, when a push during the review would name a head you didn't revi
 compares it with the current head to tell whether the review is stale.
 
 The first line is the verdict alone (`✅ Ready to approve` or `⚠️ Changes needed`): the merge skill takes
-the newest comment by `claude[bot]` (the Claude GitHub App the workflow posts as) whose first line is
+the newest comment by `github-actions[bot]` (who the workflow's own token posts as) whose first line is
 one of those two as the review, so anything else you post must not start with either. Keep each section
 short: findings, not a narration of what you read. Post nothing else, and don't repeat the summary
 as your final message.

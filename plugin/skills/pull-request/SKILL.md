@@ -120,7 +120,7 @@ with `gh` instead of the scripts.
          nodes { id isResolved path line comments(first: 1) { nodes { databaseId author { login } authorAssociation body } } } } } } }' \
        --jq '.data.repository.pullRequest.reviewThreads.nodes[]
          | select(.isResolved | not)
-         | select(.comments.nodes[0] | .author.login == "claude"
+         | select(.comments.nodes[0] | (.author.login | IN("claude", "github-actions"))
              or (.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")))'
      ```
      Reply with `gh api -X POST repos/{owner}/{repo}/pulls/<n>/comments/<databaseId>/replies -f body='…'`

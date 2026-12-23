@@ -9,7 +9,7 @@ import {
   latestSummary,
   poll,
   readReview,
-  REVIEWER,
+  REVIEWERS,
   VERDICTS,
   type Comment,
   type Commit,
@@ -18,7 +18,7 @@ import {
 import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
 
 const summary = (over: Partial<Comment> = {}): Comment => ({
-  author: REVIEWER,
+  author: "claude[bot]",
   association: "NONE",
   createdAt: "2026-12-10T12:00:00Z",
   body: `${VERDICTS["changes-needed"]}\n\n## Correctness\n\n- …\n\n<sub>Reviewed at \`aaa1111\`.</sub>`,
@@ -80,7 +80,22 @@ describe("readReview", () => {
     expect(calls.lines.slice(0, 2)).toEqual(["verdict: changes-needed", "url: newer"]);
   });
 
-  it("ignores a verdict posted by anyone but claude[bot], and the bot's replies that aren't one", () => {
+  it("reads a summary posted with the workflow's own token, or as the Claude GitHub App", () => {
+    for (const author of ["github-actions[bot]", "claude[bot]"]) {
+      // What GitHub says the bot is to the repo doesn't matter.
+      for (const association of ["NONE", "CONTRIBUTOR"]) {
+        expect(latestSummary([summary({ author, association })])?.verdict, author).toBe("changes-needed");
+      }
+    }
+  });
+
+  it("ignores a verdict from any other login, a trusted author's or a lookalike's", () => {
+    for (const author of ["chanan", "github-actions", "claude", "dependabot[bot]", "my-github-actions[bot]", ""]) {
+      expect(latestSummary([summary({ author, association: "OWNER" })]), author).toBeUndefined();
+    }
+  });
+
+  it("ignores a person's verdict, and the bot's replies that aren't one", () => {
     const person = summary({ author: "chanan", createdAt: "2026-12-10T14:00:00Z" });
     const reply = summary({
       body: "The helper moved to app/lib.",
@@ -205,5 +220,5 @@ it("matches the summary the pr-review-ci skill posts: its verdict lines and its 
   const skill = readFileSync(new URL("./testdata/pr-review-ci.SKILL.md", import.meta.url), "utf8");
   for (const verdict of Object.values(VERDICTS)) expect(skill).toContain(verdict);
   expect(skill).toContain("Reviewed at `<head sha>`");
-  expect(skill).toContain(REVIEWER);
+  expect(skill).toContain(REVIEWERS[0]);
 });

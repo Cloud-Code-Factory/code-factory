@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { REVIEWER, VERDICTS, type Comment } from "./claude-review.ts";
+import { REVIEWERS, VERDICTS, type Comment } from "./claude-review.ts";
 import {
   REQUEST,
   requestReview,
@@ -229,7 +229,7 @@ describe("requestReview", () => {
 
   it("posts nothing when a summary is already there, stale or not", () => {
     const summary: Comment = {
-      author: REVIEWER,
+      author: REVIEWERS[0],
       association: "NONE",
       createdAt: "2026-12-17T11:00:00Z",
       body: `${VERDICTS.ready}\n…`,

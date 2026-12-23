@@ -51,7 +51,8 @@ The review never fetches an issue. Before it starts, the `Review` job:
 1. checks out the default branch into a folder of its own, without credentials, and sets up the
    plugin's Node version;
 2. runs that checkout's [linked-issue.mjs](../../.claude/skills/pr-review-ci/linked-issue.mjs) with the
-   workflow's token (it needs `issues: read` and `pull-requests: read`). It takes one thing from the
+   workflow's token (`pull-requests: write` covers reading the pull request, and a public repo's issues
+   need no permission). It takes one thing from the
    pull request's text, the digits of the first `Closes`/`Fixes`/`Resolves #M` in its body or, failing
    that, its commit messages. It renders that issue with the same checkout's issue reader
    (`plugin/scripts/issue-context.ts`) into `linked-issue.md` in the runner's temp folder;
@@ -125,8 +126,38 @@ merge report says it merged without one. See the **Merge gate** and
 
 - A `claude setup-token` token from the maintainer's Max plan, stored as the repository secret
   `CLAUDE_CODE_OAUTH_TOKEN`. Runs count against that plan's limits, not API billing.
-- The action posts as the **Claude GitHub App**, installed on the `Cloud-Code-Factory` organization;
-  the workflow's `id-token: write` is how it gets the app's token.
+- On GitHub, both jobs act with the **workflow's own token**, passed to the action as `github_token`, so
+  what they post is by `github-actions[bot]`. The merge gate reads the summary under that login and under
+  `claude[bot]`, the Claude GitHub App's, which other repos' reviews post as. Any workflow here that
+  comments with its own token posts as `github-actions[bot]` too, so none may post a comment that starts with a
+  verdict line, and the merge gate takes any review thread one opens for the review's.
+
+**What the review can do on GitHub.** The workflow's `permissions:` are all of it:
+
+- `contents: read`: read the repo. It can't push, merge or release.
+- `pull-requests: write`: comment on pull requests. GitHub has no narrower permission for that, and this one
+  also covers a pull request's labels, title, state and reviews. The commands and tools each job allows are
+  what keep it to comments.
+- Nothing else: it can't label, edit or comment on an issue. With no `id-token`, it can't get the Claude GitHub
+  App's token, which can write to the repo's contents and issues.
+
+`plugin/tests/workflows.test.mjs` fails when the workflow or either job gains another permission, or runs the
+action without this token. In a private repo, reading the linked issue would also need `issues: read`, there and
+in that test.
+
+**After a change to the token or its permissions**, watch the first review: a comment's run uses the default
+branch's workflow, so nothing exercises the change before it merges. Comment `@claude review` on a ready pull
+request and check that:
+
+1. the `Review` job finishes, and its summary posts, by `github-actions[bot]`;
+2. the summary's `Passes:` line shows the linked issue read (`Spec subagent ✓ (issue #M read)`), on a pull
+   request that closes one;
+3. an inline comment posts, when the review has one to make;
+4. another `@claude` comment gets its reply.
+
+If the summary doesn't post, the merge gate reports `missing: claude-review` and doesn't block, so pull requests
+merge without a review until it's fixed. The job's log names the refused call (`Resource not accessible by
+integration` is a missing permission).
 
 **Setting or rotating it:** run `claude setup-token`, then
 `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo Cloud-Code-Factory/code-factory` and paste the token at
