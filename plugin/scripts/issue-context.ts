@@ -52,9 +52,15 @@ const CLAIM_MARKER = "<!-- code-factory:claim -->";
 
 // The whole of a claim or release comment as the dispatcher worded it before the marker, under the app's name then
 // and now. Each is one line with a fixed set of reasons, so a comment that says anything more isn't one.
-const UNMARKED_CLAIM = /^(?:Code Factory|code-factory) claimed this for job `[^`\n]+`, in the worktree `[^\n]+`\.$/;
-const UNMARKED_RELEASE =
-  /^(?:Code Factory|code-factory) released this: job `[^`\n]+` (?:was stopped|was merged: \S+|failed to start its session|failed: (?:its (?:turn|pull request|session|tmux) |the tmux server )[^\n]+)\.$/;
+const UNMARKED_CLAIM = /^(?:Code Factory|code-factory) claimed this for job `[^`\n]+`, in the worktree `[^`\n]+`\.$/;
+const UNMARKED_RELEASE = new RegExp(
+  "^(?:Code Factory|code-factory) released this: job `[^`\\n]+` " +
+    String.raw`(?:was stopped|was merged: \S+|failed to start its session|failed: (?:` +
+    String.raw`its turn ended with no pull request from \S+(?: or \S+)*|its pull request #\d+ was closed|its session ended|` +
+    String.raw`its session had ended when (?:Code Factory|code-factory) restarted|` +
+    String.raw`its tmux (?:server or session|window)(?: on \S+)? was gone when (?:Code Factory|code-factory) restarted|` +
+    String.raw`the tmux server(?: on \S+)? stopped \(pid \d+\), ending its session))\.$`,
+);
 
 /** isClaimComment says whether a trusted author's comment is the dispatcher's bookkeeping, not something they wrote. */
 function isClaimComment(body: string | null): boolean {

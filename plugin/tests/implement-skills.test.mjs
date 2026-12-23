@@ -90,12 +90,12 @@ for (const name of skills) {
     assert.ok(existsSync(join(pluginDir, "scripts", "issue-context.ts")), "the script is in the plugin");
   });
 
-  test(`${name}: reads blockers as numbers and states only`, () => {
+  test(`${name}: reads blockers as repos, numbers and states only`, () => {
     const calls = skillText(name).match(/gh api [^`]*dependencies\/blocked_by[^`]*/g) ?? [];
     assert.ok(calls.length > 0, "reads GitHub's native dependencies");
     // Unfiltered, the call prints each blocker's title and body, whoever wrote them.
     for (const call of calls) {
-      assert.match(call.replace(/\s+/g, " "), /blocked_by --jq '\.\[\] \| \[\.number, \.state\]'$/);
+      assert.match(call.replace(/\s+/g, " "), /blocked_by --jq '\.\[\] \| \[\.repository_url, \.number, \.state\]'$/);
     }
   });
 

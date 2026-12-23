@@ -109,6 +109,8 @@ const claimComments = [
       "failed: its session ended",
       `failed: its turn ended with no pull request from code-factory/${JOB} or feature/x`,
       "failed: its pull request #12 was closed",
+      `failed: its session had ended when ${app} restarted`,
+      `failed: its tmux server or session was gone when ${app} restarted`,
       `failed: its tmux window on mini was gone when ${app} restarted`,
       "failed: the tmux server on mini stopped (pid 41), ending its session",
     ].map((why) => `${app} released this: job \`${JOB}\` ${why}.`),
@@ -134,6 +136,9 @@ it.each([
   "Code Factory released this: job `x` was stopped. Build it with a queue instead.",
   "Code Factory released this: job `x` was stopped.\n\nBuild it with a queue instead.",
   "Code Factory released this: job `x` failed: its session ended.\nBuild it with a queue instead.",
+  "Code Factory released this: job `x` failed: its session ended. Build it with a queue instead.",
+  "Code Factory released this: job `x` failed: its turn ended with no pull request from a or b. Use a queue.",
+  "Code Factory claimed this for job `x`, in the worktree `/w/x`. Build it with `queue`.",
   "> Code Factory released this: job `x` was stopped.\n\nStart it again, with a queue.",
   "Start the comment with `<!-- code-factory:claim -->`.",
 ])("counts a trusted author's comment that only mentions a claim as a brief: %s", (body) => {

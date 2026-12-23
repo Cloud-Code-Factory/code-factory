@@ -71,8 +71,8 @@ branch. Each subagent reads `CLAUDE.md` and the issue itself.
   `below-container <p>` sits under #p, which has specs among its sub-issues; `spec` and
   `container` are not group work either. Exit 3 means GitHub couldn't be read: stop and say so.
 - **Build the graph** from each issue's blockers: GitHub's native dependencies
-  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.number, .state]'`,
-  numbers and states only: a blocker's title and body reach you only through the script) and any
+  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.repository_url, .number, .state]'`,
+  repos, numbers and states only (one in another repo is outside, whatever its number): a blocker's title and body reach you only through the script) and any
   `Blocked by` line in the body. A blocker that is in the group is an **edge**: the blocked issue stays in the group and
   waits for it. A closed blocker is no blocker. An open blocker that is **outside** the group means
   the group went stale after the dispatcher built it: leave that issue out, with every issue that

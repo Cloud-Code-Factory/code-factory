@@ -72,8 +72,8 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
 - **Only tickets with a trusted brief are built.** A ticket the script says has no brief to build
   from is left out too, and left open, like one that isn't ready; the plan says why.
 - **Build the graph** from each ticket's blockers: GitHub's native dependencies
-  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.number, .state]'`,
-  numbers and states only: a blocker's title and body reach you only through the script) and any
+  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.repository_url, .number, .state]'`,
+  repos, numbers and states only (one in another repo is outside, whatever its number): a blocker's title and body reach you only through the script) and any
   `Blocked by` line in the body. A blocker that is another ready ticket is an edge. A ticket with an **open blocker
   outside the spec**, or blocked by a ticket left out (not ready, or with no trusted brief), can't be built here: leave it
   out, with every ticket that depends on it.

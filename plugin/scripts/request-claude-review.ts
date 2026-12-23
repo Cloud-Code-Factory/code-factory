@@ -265,7 +265,8 @@ function describesReview(): boolean {
  * state, or null when GitHub couldn't be read. A comment's run names its pull request only through
  * the workflow's `run-name`. Every comment on the repo starts a run, so the list is bounded by time,
  * not just a count. A repo whose workflow also runs on the pull request's own events (such as
- * `ready_for_review`) has runs that name it only by their branch, so those count too.
+ * `ready_for_review`) has runs that name it only by their branch, so those count too when the branch
+ * is the repo's own, not a fork's.
  */
 export function reviewRuns(pr: string, branch: string | undefined, sinceMs: number): ReviewRun[] | null {
   const list = json<
@@ -301,6 +302,19 @@ export function reviewRuns(pr: string, branch: string | undefined, sinceMs: numb
       (run.event === "issue_comment" && run.displayTitle === runName(pr)) ||
       (run.event === "pull_request" && branch !== undefined && run.headBranch === branch);
     if (!ours || Date.parse(run.createdAt) < sinceMs) continue;
+    if (run.event === "pull_request") {
+      // A fork's branch can have the same name, and its run says nothing about this pull request's review.
+      const own = json<boolean>(
+        gh([
+          "api",
+          `repos/{owner}/{repo}/actions/runs/${run.databaseId}`,
+          "--jq",
+          ".head_repository.full_name == .repository.full_name",
+        ]),
+      );
+      if (own === null) return null;
+      if (!own) continue;
+    }
     const view = json<{ jobs: { name: string; status: string; conclusion: string }[] }>(
       gh(["run", "view", String(run.databaseId), "--json", "jobs"]),
     );

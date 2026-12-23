@@ -330,12 +330,16 @@ describe("the command", () => {
         "run list": [
           {
             stdout: JSON.stringify([
-              // Another pull request's run, and this one's, which names it only by its branch.
+              // Another pull request's run, one from a fork's branch of the same name, and this one's, which names it
+              // only by its branch.
               { databaseId: 1, displayTitle: "Other", event: "pull_request", headBranch: "feat/y", createdAt: now, url: "https://run/1" },
+              { databaseId: 3, displayTitle: "A fork's", event: "pull_request", headBranch: "feat/x", createdAt: now, url: "https://run/3" },
               { databaseId: 2, displayTitle: "Add x", event: "pull_request", headBranch: "feat/x", createdAt: now, url: "https://run/2" },
             ]),
           },
         ],
+        "api repos/{owner}/{repo}/actions/runs/3": [{ stdout: "false\n" }],
+        "api repos/{owner}/{repo}/actions/runs/2": [{ stdout: "true\n" }],
         "run view": [{ stdout: JSON.stringify({ jobs: [{ name: "Review", status: "in_progress", conclusion: "" }] }) }],
       },
       { args: ["7"], cwd: checkout(true) },
