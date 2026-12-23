@@ -15,9 +15,11 @@ import {
   type Commit,
   type ReviewDeps,
 } from "./claude-review.ts";
+import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
 
 const summary = (over: Partial<Comment> = {}): Comment => ({
   author: REVIEWER,
+  association: "NONE",
   createdAt: "2026-12-10T12:00:00Z",
   body: `${VERDICTS["changes-needed"]}\n\n## Correctness\n\n- …\n\n<sub>Reviewed at \`aaa1111\`.</sub>`,
   url: "https://github.com/acme/widgets/pull/1#issuecomment-1",
@@ -174,6 +176,20 @@ describe("the command", () => {
     );
     expect(loaded.stderr).toBe("");
     expect(loaded.status).toBe(0);
+  });
+
+  it("reads the summary past more than 1 MiB of comments", () => {
+    const long = summary({ author: "mallory", body: "x".repeat(2 * 1024 * 1024) });
+    const ran = runWithFakeGh(
+      script,
+      {
+        "api --paginate": [{ stdout: [long, summary()].map((c) => JSON.stringify(c)).join("\n") }],
+        "pr view": [{ stdout: JSON.stringify({ oid: "aaa11110000", committedDate: "2026-12-10T11:00:00Z" }) }],
+      },
+      { args: ["7"] },
+    );
+    expect(ran.stdout).toContain("verdict: changes-needed");
+    expect(ran.status).toBe(0);
   });
 
   it("exits 2 with its usage on a missing or non-numeric argument", () => {

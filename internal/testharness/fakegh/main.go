@@ -41,6 +41,9 @@ type Issue struct {
 type Comment struct {
 	ID   int    `json:"id"`
 	Body string `json:"body"`
+	// Association is its author's author_association; empty is OWNER, as those code-factory posts are the operator's.
+	Association string    `json:"association,omitempty"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 // World is everything the fake serves, by repo (owner/name): its issues, or the error every call about it fails with.
@@ -72,6 +75,8 @@ type PR struct {
 	Head   string `json:"headRefName"`
 	State  string `json:"state"` // OPEN, MERGED or CLOSED
 	URL    string `json:"url"`
+	// CrossRepository: its head is in another repository (a fork).
+	CrossRepository bool `json:"isCrossRepository"`
 }
 
 func main() {
@@ -253,7 +258,7 @@ func issueComment(dir string, w World, number string, args []string) {
 			id = max(id, c.ID+1)
 		}
 	}
-	w.Issues[repo][i].Comments = append(w.Issues[repo][i].Comments, Comment{ID: id, Body: body})
+	w.Issues[repo][i].Comments = append(w.Issues[repo][i].Comments, Comment{ID: id, Body: body, CreatedAt: time.Now()})
 	save(dir, w)
 	fmt.Printf("https://github.com/%s/issues/%d#issuecomment-%d\n", repo, n, id)
 }
@@ -340,6 +345,10 @@ func api(w World, args []string) {
 		issuesREST(w, m, paginate)
 		return
 	}
+	if m := issueCommentsPath.FindStringSubmatch(path); m != nil {
+		issueComments(w, m, paginate)
+		return
+	}
 	m := apiIssuePath.FindStringSubmatch(path)
 	if m == nil {
 		fail("fake gh doesn't know: gh api " + path)
@@ -371,6 +380,31 @@ func api(w World, args []string) {
 		out = append(out, map[string]any{"number": r, "title": title, "state": st})
 	}
 	pages(out, perPage, paginate)
+}
+
+var issueCommentsPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/(\d+)/comments\?per_page=(\d+)$`)
+
+// issueComments answers gh api repos/R/issues/N/comments?per_page=P: the issue's comments, oldest first, with times in whole seconds, as the REST API lists them.
+func issueComments(w World, m []string, paginate bool) {
+	if msg, ok := w.Failures[m[1]]; ok {
+		fail(msg)
+	}
+	n, _ := strconv.Atoi(m[2])
+	i := slices.IndexFunc(w.Issues[m[1]], func(is Issue) bool { return is.Number == n })
+	if i < 0 {
+		fail(`{"message":"Not Found","status":"404"}`)
+	}
+	perPage, _ := strconv.Atoi(m[3])
+	out := []map[string]any{}
+	for _, c := range w.Issues[m[1]][i].Comments {
+		at := c.CreatedAt.UTC().Truncate(time.Second)
+		by := c.Association
+		if by == "" {
+			by = "OWNER"
+		}
+		out = append(out, map[string]any{"id": c.ID, "body": c.Body, "author_association": by, "created_at": at.Format(time.RFC3339)})
+	}
+	pages(out, min(max(perPage, 1), 100), paginate)
 }
 
 // pages prints a REST list a page at a time: without paginate only the first page, with it every page, each as its

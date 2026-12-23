@@ -79,7 +79,8 @@ func pickPR(repo string, pr PR, fields string) map[string]any {
 	if url == "" {
 		url = fmt.Sprintf("https://github.com/%s/pull/%d", repo, pr.Number)
 	}
-	all := map[string]any{"number": pr.Number, "headRefName": pr.Head, "state": prState(pr), "url": url}
+	all := map[string]any{"number": pr.Number, "headRefName": pr.Head, "state": prState(pr), "url": url,
+		"isCrossRepository": pr.CrossRepository}
 	m := map[string]any{}
 	for _, f := range strings.Split(fields, ",") {
 		v, ok := all[f]

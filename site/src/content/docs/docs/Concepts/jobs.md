@@ -188,6 +188,8 @@ organization and its collaborators) and everyone else:
 - A trusted author's issue body and comments are read as they are.
 - An untrusted author's issue body is quoted as data: a request the session weighs, never steps it follows.
 - An untrusted author's comments are left out; the session sees only how many there were and who wrote them.
+- The comments Code Factory posts itself when it [claims](/docs/concepts/queue/#starting-the-claim) an issue or takes
+  the claim off are left out too, and never count as a brief.
 
 The brief a job builds from comes only from trusted authors. A ticket that has no trusted author's text is left out,
 and so is every ticket that waits on it; the session says why when it ends. To have one built, write its brief
@@ -299,8 +301,9 @@ job breaks the run; a stopped one doesn't count either way, and nor does one tha
 stopped.
 
 When a job's work ends with no pull request, Auto doesn't start the same queue item again straight away: another
-session would most likely end the same way. It waits until one of the item's issues changes (its labels, its comments
-or its sub-issues), then starts it again. The exception is a spec held out at the first read after its job failed
+session would most likely end the same way. It waits until one of the item's issues has a change to its labels or its
+sub-issues, or a new comment from a trusted author (the repo's owner, a member of its organization, or a collaborator),
+then starts it again. A comment from anyone else changes nothing. The exception is a spec held out at the first read after its job failed
 because one of its ready tickets waits on a blocker outside the spec: it is started again as soon as it is back in the
 queue, since that blocker closing is what changed. A spec out for any other reason (its tickets' blockers form a
 cycle, it is still claimed, or skipped) waits for a change. **Start** by hand starts it at once.

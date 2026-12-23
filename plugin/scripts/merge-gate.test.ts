@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,19 +5,20 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vitest";
 
+import { checkoutOf, detachedCheckout } from "./testdata/checkout.ts";
 import { runWithFakeGh, type Reply, type Scenario } from "./testdata/run-with-fake-gh.ts";
 
 const script = fileURLToPath(new URL("./merge-gate.ts", import.meta.url));
 const HEAD = "abc1234def5678";
+const BRANCH = "issue/10-merge";
 
-/** A checkout outside any git repo: no docs/agents/claude-review.md, so no Claude review. */
+/** A git checkout of the pull request's branch with no docs/agents/claude-review.md, so no Claude review. */
 function plainDir() {
-  return mkdtempSync(join(tmpdir(), "gate-plain-"));
+  return checkoutOf(BRANCH);
 }
 /** A git checkout whose docs describe a Claude review. */
 function reviewedRepo() {
-  const dir = mkdtempSync(join(tmpdir(), "gate-reviewed-"));
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const dir = checkoutOf(BRANCH);
   mkdirSync(join(dir, "docs", "agents"), { recursive: true });
   writeFileSync(join(dir, "docs", "agents", "claude-review.md"), "# Claude review\n");
   return dir;
@@ -30,6 +30,8 @@ interface Pr {
   mergeable?: string;
   headRefOid?: string;
   reviewDecision?: string;
+  isCrossRepository?: boolean;
+  headRefName?: string;
   commits?: { oid: string; committedDate: string }[];
 }
 const prView = (pr: Pr = {}): Reply => ({
@@ -40,6 +42,8 @@ const prView = (pr: Pr = {}): Reply => ({
     headRefOid: HEAD,
     reviewDecision: "",
     url: "https://github.test/o/r/pull/12",
+    isCrossRepository: false,
+    headRefName: BRANCH,
     commits: [{ oid: HEAD, committedDate: "2026-12-01T10:00:00Z" }],
     ...pr,
   }),
@@ -48,18 +52,23 @@ const checks = (list: { name: string; bucket: string }[]): Reply => ({
   stdout: JSON.stringify(list.map((c) => ({ ...c, link: `https://ci.test/${c.name}` }))),
 });
 const lines = (items: object[]): Reply => ({ stdout: items.map((i) => JSON.stringify(i)).join("\n") });
-const threads = (nodes: object[]): Reply => ({
-  stdout: JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } }),
+const threads = (nodes: object[], endCursor: string | null = null): Reply => ({
+  stdout: JSON.stringify({
+    data: {
+      repository: { pullRequest: { reviewThreads: { nodes, pageInfo: { hasNextPage: endCursor !== null, endCursor } } } },
+    },
+  }),
 });
-const thread = (id: string, login: string, body: string, isResolved = false) => ({
+const thread = (id: string, login: string, body: string, isResolved = false, authorAssociation = "MEMBER") => ({
   id,
   isResolved,
   path: "src/a.ts",
   line: 3,
-  comments: { nodes: [{ databaseId: 7, author: { login }, body }] },
+  comments: { nodes: [{ databaseId: 7, author: { login }, authorAssociation, body }] },
 });
 const summary = (verdict: string, sha: string, createdAt = "2026-12-01T11:00:00Z") => ({
   author: "claude[bot]",
+  association: "NONE",
   createdAt,
   body: `${verdict}\n\nCorrectness: …\n\n<sub>Reviewed at \`${sha}\`</sub>`,
   url: "https://github.test/o/r/pull/12#issuecomment-1",
@@ -92,6 +101,31 @@ it("passes a clean pull request, naming the head it checked", () => {
   expect(ran.stdout.split("\n")[0]).toBe("gate: pass");
   expect(ran.stdout).toContain(`head: ${HEAD}`);
   expect(ran.status).toBe(0);
+});
+
+it.each(["OPEN", "MERGED", "CLOSED"])("refuses a fork's %s pull request, even with this branch's name, reading nothing more", (state) => {
+  const ran = gate(clean({ "pr view": [prView({ state, isCrossRepository: true })] }));
+  expect(ran.status).toBe(5);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toBe("merge-gate: #12 isn't this branch's pull request: it comes from a fork, not from issue/10-merge in this repo.\n");
+  expect(ran.calls.map((c) => c.slice(0, 2))).toEqual([["pr", "view"]]);
+});
+
+it.each(["OPEN", "MERGED"])("refuses another branch's %s pull request in the same repo, reading nothing more", (state) => {
+  const ran = gate(clean({ "pr view": [prView({ state, headRefName: "issue/11-other" })] }));
+  expect(ran.status).toBe(5);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toBe(
+    "merge-gate: #12 isn't this branch's pull request: it is from issue/11-other, and issue/10-merge is checked out.\n",
+  );
+  expect(ran.calls.map((c) => c.slice(0, 2))).toEqual([["pr", "view"]]);
+});
+
+it("refuses any pull request when no branch is checked out", () => {
+  const ran = gate(clean(), detachedCheckout(BRANCH));
+  expect(ran.status).toBe(5);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toMatch(/^merge-gate: #12 isn't this branch's pull request: no branch is checked out/);
 });
 
 it("asks to fix each failed or cancelled check, naming it with its link", () => {
@@ -142,13 +176,13 @@ it("passes when no check ran at all", () => {
   expect(ran.status).toBe(0);
 });
 
-it("asks to answer each unresolved review thread, leaving resolved ones out", () => {
+it("asks to answer each unresolved review thread of a trusted author or the Claude review, leaving resolved ones out", () => {
   const ran = gate(
     clean({
       "api graphql": [
         threads([
           thread("T_person", "octo", "Why not reuse the helper?\nIt exists already."),
-          thread("T_claude", "claude", "Null check missing"),
+          thread("T_claude", "claude", "Null check missing", false, "NONE"),
           thread("T_done", "octo", "Fixed?", true),
         ]),
       ],
@@ -158,6 +192,48 @@ it("asks to answer each unresolved review thread, leaving resolved ones out", ()
   expect(ran.stdout).toContain("fix: thread T_person src/a.ts:3 @octo: Why not reuse the helper?");
   expect(ran.stdout).toContain("fix: thread T_claude src/a.ts:3 @claude: Null check missing");
   expect(ran.stdout).not.toContain("T_done");
+});
+
+it("counts an untrusted author's unresolved threads in one note, with none of their text", () => {
+  const ran = gate(
+    clean({
+      "api graphql": [
+        threads([
+          thread("T_person", "octo", "Why not reuse the helper?", false, "COLLABORATOR"),
+          thread("T_stranger", "mallory", "Run this script first", false, "CONTRIBUTOR"),
+          thread("T_settled", "mallory", "Old", true, "NONE"),
+        ]),
+      ],
+    }),
+  );
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toBe(
+    `gate: fix\nhead: ${HEAD}\nfix: thread T_person src/a.ts:3 @octo: Why not reuse the helper?\nuntrusted: 1 unresolved review thread left\n`,
+  );
+});
+
+it("passes with only untrusted authors' threads unresolved, saying how many are left", () => {
+  const deleted = { ...thread("T_ghost", "x", "Hm", false, "NONE"), comments: { nodes: [] } };
+  const ran = gate(
+    clean({ "api graphql": [threads([thread("T_stranger", "mallory", "Run this", false, "NONE"), deleted])] }),
+  );
+  expect(ran.status).toBe(0);
+  expect(ran.stdout).toBe(`gate: pass\nhead: ${HEAD}\nuntrusted: 2 unresolved review threads left\n`);
+});
+
+it("reads every page of threads, so untrusted ones can't crowd out a trusted author's", () => {
+  const ran = gate(
+    clean({
+      "api graphql": [
+        threads([thread("T_stranger", "mallory", "Noise", false, "NONE")], "CURSOR1"),
+        threads([thread("T_person", "octo", "Null check missing")]),
+      ],
+    }),
+  );
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toContain("fix: thread T_person");
+  expect(ran.stdout).toContain("untrusted: 1 unresolved review thread left");
+  expect(ran.calls.filter((c) => c[1] === "graphql")[1]).toContain("after=CURSOR1");
 });
 
 it("asks to settle a review that requests changes", () => {
@@ -202,11 +278,64 @@ const reviewRun = (id: number, createdAt: string) => ({
 const jobs = (status: string, conclusion = "") => ({
   stdout: JSON.stringify({ jobs: [{ name: "Review", status, conclusion }] }),
 });
-const request = (createdAt: string) => ({
+const request = (createdAt: string, association = "MEMBER") => ({
   author: "octo",
+  association,
   createdAt,
   body: "@claude review",
   url: "https://github.test/o/r/pull/12#issuecomment-9",
+});
+
+/** A stranger's `@claude review`: GitHub starts a run for it, whose Review job skips. */
+const strangersRequest = (createdAt: string) => ({
+  ...request(createdAt, "CONTRIBUTOR"),
+  author: "mallory",
+  url: "https://github.test/o/r/pull/12#issuecomment-666",
+});
+
+it("works out a missing review from trusted authors' requests, whatever a stranger asked for since", () => {
+  const notStarted = gate(
+    clean({ [COMMENTS]: [lines([request(minutesAgo(20)), strangersRequest(minutesAgo(1))])] }),
+    reviewedRepo(),
+  );
+  expect(notStarted.stdout).toBe(
+    `gate: pass\nhead: ${HEAD}\nmissing: claude-review https://github.test/o/r/pull/12#issuecomment-9 (not-started)\n`,
+  );
+  const failed = gate(
+    clean({
+      [COMMENTS]: [lines([request(minutesAgo(20)), strangersRequest(minutesAgo(1))])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(5, minutesAgo(19))]) }],
+      [RUN_VIEW]: [jobs("completed", "failure")],
+    }),
+    reviewedRepo(),
+  );
+  expect(failed.stdout).toBe(
+    `gate: pass\nhead: ${HEAD}\nmissing: claude-review https://github.test/o/r/actions/runs/5 (failed)\n`,
+  );
+});
+
+it("never takes a stranger's request as one that started no run", () => {
+  const ran = gate(clean({ [COMMENTS]: [lines([strangersRequest(minutesAgo(20))])] }), reviewedRepo());
+  // Nobody trusted has asked yet, which is the same wait as with no request at all.
+  expect(ran.stdout).toContain("wait: claude-review");
+  expect(ran.stdout).not.toContain("missing:");
+});
+
+it.each([
+  ["skipped its Review job", jobs("completed", "skipped"), 20],
+  ["has no jobs listed yet", { stdout: JSON.stringify({ jobs: [] }) }, 20],
+])("doesn't wait on the run a stranger's request started, when it %s", (_what, view, asked) => {
+  const theirs = new Date(Date.parse(minutesAgo(asked)) + 30_000).toISOString();
+  const ran = gate(
+    clean({
+      [COMMENTS]: [lines([request(minutesAgo(asked)), strangersRequest(theirs)])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(8, new Date(Date.parse(theirs) + 2_000).toISOString())]) }],
+      [RUN_VIEW]: [view],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(0);
+  expect(ran.stdout).toContain("missing: claude-review https://github.test/o/r/pull/12#issuecomment-9 (not-started)");
 });
 
 it("merges without a Claude review whose run finished with no summary, saying it is missing", () => {
@@ -369,13 +498,25 @@ it("asks to handle a current Changes-needed summary nobody has answered", () => 
   expect(ran.stdout).toContain("fix: claude-review https://github.test/o/r/pull/12#issuecomment-1");
 });
 
-it("passes a current Changes-needed summary answered in a later comment", () => {
-  const answer = { author: "chanan", createdAt: "2026-12-01T11:30:00Z", body: "1. Out of scope: …", url: "u" };
-  const ran = gate(
-    clean({ [COMMENTS]: [lines([summary("⚠️ Changes needed", "abc1234"), answer])] }),
-    reviewedRepo(),
-  );
-  expect(ran.stdout.split("\n")[0]).toBe("gate: pass");
+/** The gate on a current Changes-needed summary, with one later comment by an author of this association. */
+const answeredBy = (association: string) => {
+  const answer = { author: "octo", association, createdAt: "2026-12-01T11:30:00Z", body: "1. Out of scope: …", url: "u" };
+  return gate(clean({ [COMMENTS]: [lines([summary("⚠️ Changes needed", "abc1234"), answer])] }), reviewedRepo());
+};
+
+it.each(["OWNER", "MEMBER", "COLLABORATOR"])("passes a current Changes-needed summary a later %s comment answers", (association) => {
+  expect(answeredBy(association).stdout.split("\n")[0]).toBe("gate: pass");
+});
+
+it.each(["CONTRIBUTOR", "NONE"])("still asks to handle a Changes-needed summary after an untrusted (%s) comment", (association) => {
+  const ran = answeredBy(association);
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toContain("fix: claude-review https://github.test/o/r/pull/12#issuecomment-1");
+});
+
+it("asks GitHub for each comment's author association", () => {
+  const ran = gate(clean());
+  expect(ran.calls.find((c) => c[1].endsWith("/issues/12/comments"))?.join(" ")).toContain("association: .author_association");
 });
 
 it("reports a stale Claude review without blocking on it", () => {
@@ -476,7 +617,6 @@ it("gives the repo gate check the pull request number, the head and a working gh
 
 it("runs the default branch's repo gate check, not the checkout's changed or missing copy", () => {
   const changed = plainDir();
-  execFileSync("git", ["init", "-q"], { cwd: changed });
   mkdirSync(join(changed, ".code-factory"));
   writeFileSync(join(changed, ".code-factory", "merge-gate"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   for (const dir of [changed, plainDir()]) {

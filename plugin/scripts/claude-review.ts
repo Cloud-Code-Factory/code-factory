@@ -25,6 +25,8 @@ export type Verdict = keyof typeof VERDICTS;
 
 export interface Comment {
   author: string;
+  /** The author's association with the repo (REST's author_association), for isTrusted(). */
+  association: string;
   createdAt: string;
   body: string;
   url: string;
@@ -33,6 +35,10 @@ export interface Commit {
   oid: string;
   committedDate: string;
 }
+
+/** The --jq filter that prints each of REST's issue comments as a Comment, one per line. */
+export const COMMENT_JQ =
+  ".[] | {author: .user.login, association: .author_association, createdAt: .created_at, body, url: .html_url}";
 
 /** What reading the review reaches outside itself, so a test can stand in for each. */
 export interface ReviewDeps {
@@ -150,7 +156,11 @@ export function readReview(deps: ReviewDeps): number {
 
 /** Runs gh and parses each line of its output as JSON; null when gh failed. */
 function ghLines<T>(args: string[]): T[] | null {
-  const result = spawnSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  const result = spawnSync("gh", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 256 * 1024 * 1024, // anyone's comments can pass the 1 MiB default
+  });
   if (result.status !== 0) return null;
   try {
     return result.stdout
@@ -170,7 +180,7 @@ function liveDeps(pr: string): ReviewDeps {
         "--paginate",
         `repos/{owner}/{repo}/issues/${pr}/comments`,
         "--jq",
-        ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+        COMMENT_JQ,
       ]),
     commits: () =>
       ghLines<Commit>([

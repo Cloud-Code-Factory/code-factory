@@ -8,8 +8,8 @@
 //
 // code-factory's copy (from an internal repo at ef6e7ce, see SOURCE.md) asks at most once per pull
 // request: `not-configured` when the checkout has no docs/agents/claude-review.md (nothing is read or
-// posted); `already-requested` when an `@claude review` comment is already on it, whoever posted
-// it; and it never posts a second comment when the first starts no run (`not-started`). It also
+// posted); `already-requested` when a trusted author's `@claude review` comment is already on it
+// (docs/agents/trust.md: anyone else's starts no review, so it is as if it weren't there); and it never posts a second comment when the first starts no run (`not-started`). It also
 // counts runs the pull request's own events started (a workflow on `ready_for_review`).
 //
 // `exists`: a summary is already posted (stale or not, whether to re-run is claude-review.ts's
@@ -26,7 +26,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { latestSummary, type Comment } from "./claude-review.ts";
+import { COMMENT_JQ, latestSummary, type Comment } from "./claude-review.ts";
+import { isTrusted } from "./issue-context.ts";
 
 /** The comment the workflow's Review job answers. */
 export const REQUEST = "@claude review";
@@ -43,6 +44,8 @@ export interface ReviewRun {
    * unknown: no jobs yet.
    */
   review: "active" | "done" | "cancelled" | "skipped" | "unknown";
+  /** What started it: `issue_comment`, or `pull_request` for the pull request's own events. */
+  event?: string;
 }
 
 /** What requesting the review reaches outside itself, so a test can stand in for each. */
@@ -84,11 +87,44 @@ export const LOOKBACK_MS = 7 * 24 * 60 * 60_000;
  */
 const CLOCK_SLACK_MS = 30_000;
 
-/** A comment that asks for the review, as the workflow's Review job reads one. */
-export const isRequest = (body: string): boolean => {
-  const text = body.trim();
-  return text === REQUEST || text.startsWith(`${REQUEST} `);
+/** A comment that asks for the review, as the workflow's Review job reads one: only a trusted author's counts. */
+export const isRequest = (comment: Comment): boolean => {
+  const text = comment.body.trim();
+  return isTrusted(comment.association) && (text === REQUEST || text.startsWith(`${REQUEST} `));
 };
+
+/**
+ * How soon after a comment its own run is taken to start. A comment's run is created within
+ * seconds; kept short, so another comment's run is seldom taken for it.
+ */
+export const COMMENT_RUN_WITHIN_MS = 60_000;
+
+/**
+ * The runs untrusted authors' comments look to have started. Every comment starts one run, but the
+ * Review job skips theirs, so no review comes of it. A run doesn't name its comment, so each run, in
+ * order, is paired with the last comment just before it that no earlier run took: with a stranger's
+ * comment right after a trusted author's request, one of the two runs stays the request's.
+ */
+export function startedByUntrusted(runs: ReviewRun[], comments: Comment[]): Set<ReviewRun> {
+  const theirs = new Set<ReviewRun>();
+  const taken = new Set<Comment>();
+  const byTime = (a: { createdAt: string }, b: { createdAt: string }) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  // The pull request's own events start runs too, with no comment.
+  for (const run of runs.filter((r) => r.event !== "pull_request").sort(byTime)) {
+    const starter = comments
+      .filter((comment) => {
+        const age = Date.parse(run.createdAt) - Date.parse(comment.createdAt);
+        return !taken.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+      })
+      // Of two in the same second, a trusted author's.
+      .sort((a, b) => byTime(a, b) || Number(isTrusted(a.association)) - Number(isTrusted(b.association)))
+      .at(-1);
+    if (starter === undefined) continue;
+    taken.add(starter);
+    if (!isTrusted(starter.association)) theirs.add(run);
+  }
+  return theirs;
+}
 
 export function requestReview(deps: RequestDeps): number {
   if (!deps.configured()) {
@@ -118,8 +154,8 @@ export function requestReview(deps: RequestDeps): number {
     deps.log(`url: ${summary.url}`);
     return 0;
   }
-  // code-factory asks once per pull request, whoever asked first: a second ask is a second, paid run.
-  const asked = comments.find((comment) => isRequest(comment.body));
+  // code-factory asks once per pull request, whichever trusted author asked first: a second ask is a second, paid run.
+  const asked = comments.find((comment) => isRequest(comment));
   if (asked !== undefined) {
     deps.log("review: already-requested");
     deps.log(`url: ${asked.url}`);
@@ -133,10 +169,14 @@ export function requestReview(deps: RequestDeps): number {
   }
   // A run whose jobs aren't listed yet counts as going while it's recent: it is likely an earlier
   // request's (a run that stopped half way, say), and posting over it would queue a second review.
+  // Not one an untrusted author's comment started: its Review job will skip.
+  const strangers = startedByUntrusted(earlier, comments);
   const running = earlier.find(
     (run) =>
       run.review === "active" ||
-      (run.review === "unknown" && Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS),
+      (run.review === "unknown" &&
+        Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS &&
+        !strangers.has(run)),
   );
   if (running !== undefined) {
     deps.log("review: running");
@@ -203,7 +243,11 @@ export function requestReview(deps: RequestDeps): number {
 
 /** Runs gh; its stdout, or null when it failed. */
 function gh(args: string[]): string | null {
-  const result = spawnSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  const result = spawnSync("gh", args, {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 256 * 1024 * 1024, // anyone's comments can pass the 1 MiB default
+  });
   return result.status === 0 ? result.stdout : null;
 }
 
@@ -236,7 +280,8 @@ function describesReview(): boolean {
  * state, or null when GitHub couldn't be read. A comment's run names its pull request only through
  * the workflow's `run-name`. Every comment on the repo starts a run, so the list is bounded by time,
  * not just a count. A repo whose workflow also runs on the pull request's own events (such as
- * `ready_for_review`) has runs that name it only by their branch, so those count too.
+ * `ready_for_review`) has runs that name it only by their branch, so those count too when the branch
+ * is the repo's own, not a fork's.
  */
 export function reviewRuns(pr: string, branch: string | undefined, sinceMs: number): ReviewRun[] | null {
   const list = json<
@@ -272,11 +317,24 @@ export function reviewRuns(pr: string, branch: string | undefined, sinceMs: numb
       (run.event === "issue_comment" && run.displayTitle === runName(pr)) ||
       (run.event === "pull_request" && branch !== undefined && run.headBranch === branch);
     if (!ours || Date.parse(run.createdAt) < sinceMs) continue;
+    if (run.event === "pull_request") {
+      // A fork's branch can have the same name, and its run says nothing about this pull request's review.
+      const own = json<boolean>(
+        gh([
+          "api",
+          `repos/{owner}/{repo}/actions/runs/${run.databaseId}`,
+          "--jq",
+          ".head_repository.full_name == .repository.full_name",
+        ]),
+      );
+      if (own === null) return null;
+      if (!own) continue;
+    }
     const view = json<{ jobs: { name: string; status: string; conclusion: string }[] }>(
       gh(["run", "view", String(run.databaseId), "--json", "jobs"]),
     );
     if (view === null) return null;
-    runs.push({ createdAt: run.createdAt, url: run.url, review: reviewState(view.jobs) });
+    runs.push({ createdAt: run.createdAt, url: run.url, review: reviewState(view.jobs), event: run.event });
   }
   return runs;
 }
@@ -299,7 +357,7 @@ function liveDeps(pr: string): RequestDeps {
         "--paginate",
         `repos/{owner}/{repo}/issues/${pr}/comments`,
         "--jq",
-        ".[] | {author: .user.login, createdAt: .created_at, body, url: .html_url}",
+        COMMENT_JQ,
       ]);
       if (out === null) return null;
       try {

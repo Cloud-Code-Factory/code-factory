@@ -393,23 +393,37 @@ type prInfo struct {
 	URL    string `json:"url"`
 }
 
-// findPR is the newest pull request from branch, nil when there is none: `gh pr list` finds it, `gh pr view` says
-// where it stands.
+// everyPR is a --limit that leaves no pull request out: gh reads pages until it has them all.
+const everyPR = "1000000"
+
+// findPR is the newest pull request from branch in repo itself, nil when there is none: `gh pr list` finds it,
+// `gh pr view` says where it stands. --head matches a branch's name in any repository, so anyone can open one under
+// that name from a fork: those are passed over, and all are read so that they can't push repo's own past a limit.
 func findPR(ctx context.Context, repo, branch string) (*prInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	out, err := ghOut(ctx, "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--json", "number", "--limit", "1")
+	out, err := ghOut(ctx, "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--json", "number,isCrossRepository", "--limit", everyPR)
 	if err != nil {
 		return nil, err
 	}
-	var list []prInfo
+	var list []struct {
+		Number          int
+		CrossRepository bool `json:"isCrossRepository"`
+	}
 	if err := json.Unmarshal(out, &list); err != nil {
 		return nil, fmt.Errorf("gh pr list: %w", err)
 	}
-	if len(list) == 0 {
+	number := 0
+	for _, pr := range list { // newest first
+		if !pr.CrossRepository {
+			number = pr.Number
+			break
+		}
+	}
+	if number == 0 {
 		return nil, nil
 	}
-	out, err = ghOut(ctx, "pr", "view", strconv.Itoa(list[0].Number), "--repo", repo, "--json", "number,state,url")
+	out, err = ghOut(ctx, "pr", "view", strconv.Itoa(number), "--repo", repo, "--json", "number,state,url")
 	if err != nil {
 		return nil, err
 	}

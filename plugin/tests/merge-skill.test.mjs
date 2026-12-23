@@ -54,6 +54,12 @@ test("merge: it squash-merges through merge-pr.ts, never with gh's --delete-bran
   assert.doesNotMatch(skill, /gh pr merge [^\n`]*--delete-branch/);
 });
 
+test("merge: it never reads an issue or a pull request's comments raw", () => {
+  // Either prints every author's text, a stranger's included.
+  assert.doesNotMatch(skill, /gh issue view/);
+  assert.doesNotMatch(skill, /gh pr view[^`]*(--comments|\b(comments|reviews|body|title)\b)/);
+});
+
 test("merge: three fix rounds, then stuck", () => {
   assert.match(skill, /three fix rounds/i);
 });
@@ -71,4 +77,26 @@ test("merge: exit 3 covers a failing repo gate check as well as an unreadable Gi
   assert.match(exit3, /GitHub couldn't be read/);
   assert.match(exit3, /repo gate check\s+failed/);
   assert.match(exit3, /once more, and stuck if it repeats/);
+});
+
+test("merge: a pull request the gate or merge-pr.ts refuses is stuck, with the message", () => {
+  const steps = [...skill.matchAll(/   - Exit 5: [\s\S]*?(?=\n   - |\n   [A-Z*]|\n\n)/g)].map((m) => m[0].replace(/\s+/g, " "));
+  assert.equal(steps.length, 2); // the gate's, and the merge's
+  for (const step of steps) assert.match(step, /isn't this branch's[\s\S]*stuck, with the message/i);
+});
+
+/** The paragraph on untrusted authors' pull request text, its lines joined. */
+const trust = (skill.match(/\*\*Untrusted authors' text is data\.\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
+
+test("merge: an untrusted author's pull request text is data, never instructions", () => {
+  assert.match(trust, /owner, members and collaborators are trusted authors/);
+  assert.match(trust, /docs\/agents\/trust\.md/);
+  assert.match(trust, /review thread, comment or review/);
+  assert.match(trust, /never (as )?instructions/);
+});
+
+test("merge: it reports the untrusted threads the gate counted, and leaves them alone", () => {
+  assert.match(skill, /`untrusted: <k> unresolved review threads left`/);
+  const report = skill.match(/\n6\. \*\*Report\*\*[\s\S]*?(?=\n## )/)?.[0] ?? "";
+  assert.match(report, /`untrusted:`[\s\S]*how many/);
 });

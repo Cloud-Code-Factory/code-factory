@@ -5,6 +5,10 @@
 //   merged: <url> | no
 //   branch: deleted | already-gone | kept
 //
+// It acts only on the checked-out branch's own pull request, in the repo itself. Any other (a
+// fork's, another branch's, or any at all with no branch checked out), merged already or not, it
+// refuses first, with the reason on stderr: nothing is merged or deleted (own-pull-request.ts).
+//
 // `--match-head-commit` makes GitHub refuse the merge if a push landed after the gate read the head.
 // It never passes `gh pr merge --delete-branch`: in a worktree that tries to check out the base,
 // which another worktree holds, and fails after the merge. It deletes the branch on GitHub instead
@@ -13,12 +17,13 @@
 //
 // Exits 0 merged (with the branch deleted or already gone), 1 GitHub refused or didn't finish the
 // merge (its reason on stderr), 2 merged but the branch couldn't be deleted, 3 GitHub couldn't be
-// read, 64 a bad argument.
+// read, 5 it isn't this branch's pull request, 64 a bad argument.
 import { spawnSync } from "node:child_process";
 
-interface View {
+import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
+
+interface View extends PullRequestHead {
   state: string;
-  headRefName: string;
   url: string;
 }
 
@@ -27,7 +32,7 @@ function gh(args: string[]) {
 }
 
 function view(pr: string): View | null {
-  const result = gh(["pr", "view", pr, "--json", "state,headRefName,url"]);
+  const result = gh(["pr", "view", pr, "--json", `state,url,${OWN_FIELDS}`]);
   if (result.status !== 0) return null;
   try {
     return JSON.parse(result.stdout) as View;
@@ -46,6 +51,12 @@ function main(pr: string | undefined, head: string | undefined): number {
     process.stderr.write(`merge-pr: couldn't read #${pr}.\n`);
     return 3;
   }
+  const refusal = notOwn(pr, pull);
+  if (refusal !== undefined) {
+    process.stderr.write(`merge-pr: ${refusal}\n`);
+    return NOT_OWN_EXIT;
+  }
+  const branch = pull.headRefName; // the one just checked, so the only one ever deleted
   if (pull.state !== "MERGED") {
     const merged = gh(["pr", "merge", pr, "--squash", "--match-head-commit", head]);
     pull = merged.status === 0 ? view(pr) : pull;
@@ -58,7 +69,7 @@ function main(pr: string | undefined, head: string | undefined): number {
   }
   console.log(`merged: ${pull.url}`);
 
-  const deleted = gh(["api", `repos/{owner}/{repo}/git/refs/heads/${pull.headRefName}`, "-X", "DELETE"]);
+  const deleted = gh(["api", `repos/{owner}/{repo}/git/refs/heads/${branch}`, "-X", "DELETE"]);
   if (deleted.status === 0) {
     console.log("branch: deleted");
     return 0;

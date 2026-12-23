@@ -25,4 +25,4 @@ const reply = replies.length > 1 ? replies.shift()! : replies[0];
 writeFileSync(scenarioFile, JSON.stringify(scenario));
 if (reply.stdout) process.stdout.write(reply.stdout);
 if (reply.stderr) process.stderr.write(reply.stderr);
-process.exit(reply.status ?? 0);
+process.exitCode = reply.status ?? 0; // not exit(): that would cut off a long reply still being written to the pipe

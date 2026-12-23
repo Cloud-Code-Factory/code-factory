@@ -13,6 +13,7 @@ import {
   reviewState,
   LOOKBACK_MS,
   runName,
+  startedByUntrusted,
   watch,
   type RequestDeps,
   type ReviewRun,
@@ -105,6 +106,7 @@ describe("requestReview", () => {
   it("posts nothing when `@claude review` was already asked for on the pull request", () => {
     const asked: Comment = {
       author: "someone",
+      association: "COLLABORATOR",
       createdAt: "2026-12-17T11:00:00Z",
       body: REQUEST,
       url: "https://earlier-request",
@@ -113,6 +115,70 @@ describe("requestReview", () => {
     expect(requestReview(deps)).toBe(0);
     expect(calls.posts).toBe(0);
     expect(calls.lines).toEqual(["review: already-requested", "url: https://earlier-request"]);
+  });
+
+  it("posts the session's own request when only an untrusted author asked, whose run it doesn't wait for", () => {
+    const theirs: Comment = {
+      author: "mallory",
+      association: "CONTRIBUTOR",
+      createdAt: "2026-12-17T12:00:00Z",
+      body: REQUEST,
+      url: "https://strangers-request",
+    };
+    // GitHub starts a run for any comment; a stranger's skips its Review job once its jobs are listed.
+    for (const review of ["skipped", "unknown"] as const) {
+      const { deps, calls } = fakes({
+        comments: [theirs],
+        before: [run(review, "theirs")],
+        after: [[run("active", "mine")]],
+      });
+      expect(requestReview(deps)).toBe(0);
+      expect(calls.posts).toBe(1);
+      expect(calls.lines).toEqual(["review: requested", "url: mine"]);
+    }
+  });
+
+  describe("startedByUntrusted", () => {
+    const at = (second: number) => `2026-12-17T12:00:${String(second).padStart(2, "0")}Z`;
+    const said = (association: string, body: string, second: number): Comment => ({
+      author: "someone",
+      association,
+      createdAt: at(second),
+      body,
+      url: "u",
+    });
+    const started = (over: Partial<ReviewRun> = {}): ReviewRun => ({ ...run("unknown"), createdAt: at(10), ...over });
+
+    const theirs = (runs: ReviewRun[], comments: Comment[]) => {
+      const found = startedByUntrusted(runs, comments);
+      return runs.map((one) => found.has(one));
+    };
+
+    it("has the run a stranger's comment started", () => {
+      expect(theirs([started()], [said("NONE", REQUEST, 5)])).toEqual([true]);
+      expect(theirs([started()], [said("MEMBER", REQUEST, 1), said("NONE", "hi", 5)])).toEqual([true]);
+    });
+    it("leaves a trusted author's request a run when a stranger comments before that run is created", () => {
+      const both = [started({ createdAt: at(3) }), started({ createdAt: at(4) })];
+      expect(theirs(both, [said("MEMBER", REQUEST, 1), said("NONE", "hi", 2)]).filter((one) => !one)).toHaveLength(1);
+    });
+    it("never has a run the pull request's own events started", () => {
+      expect(theirs([started({ event: "pull_request" })], [said("NONE", REQUEST, 5)])).toEqual([false]);
+    });
+  });
+
+  it("finds a trusted author's earlier request behind an untrusted author's", () => {
+    const ask = (association: string, url: string): Comment => ({
+      author: "someone",
+      association,
+      createdAt: "2026-12-17T11:00:00Z",
+      body: REQUEST,
+      url,
+    });
+    const { deps, calls } = fakes({ comments: [ask("NONE", "theirs"), ask("OWNER", "ours")] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines).toEqual(["review: already-requested", "url: ours"]);
   });
 
   it("doesn't post again while its run's jobs aren't listed yet", () => {
@@ -164,6 +230,7 @@ describe("requestReview", () => {
   it("posts nothing when a summary is already there, stale or not", () => {
     const summary: Comment = {
       author: REVIEWER,
+      association: "NONE",
       createdAt: "2026-12-17T11:00:00Z",
       body: `${VERDICTS.ready}\n…`,
       url: "https://summary",
@@ -268,6 +335,21 @@ describe("the command", () => {
     expect(ran.calls).toEqual([]);
   });
 
+  it("reads past more than 1 MiB of comments, so a stranger's can't stop the request", () => {
+    const long = { author: "mallory", association: "NONE", createdAt: "2026-12-17T11:00:00Z", body: "x".repeat(2 * 1024 * 1024), url: "u" };
+    const asked = { ...long, author: "octo", association: "MEMBER", body: REQUEST, url: "https://ours" };
+    const ran = runWithFakeGh(
+      script,
+      {
+        "pr view": [{ stdout: JSON.stringify({ isDraft: false, headRefName: "feat/x" }) }],
+        "api --paginate": [{ stdout: [long, asked].map((c) => JSON.stringify(c)).join("\n") }],
+      },
+      { args: ["7"], cwd: checkout(true) },
+    );
+    expect(ran.stdout).toBe("review: already-requested\nurl: https://ours\n");
+    expect(ran.status).toBe(0);
+  });
+
   it("takes a run the pull request's own events started (a workflow that also runs on ready_for_review) as running", () => {
     const now = new Date().toISOString();
     const ran = runWithFakeGh(
@@ -278,18 +360,23 @@ describe("the command", () => {
         "run list": [
           {
             stdout: JSON.stringify([
-              // Another pull request's run, and this one's, which names it only by its branch.
+              // Another pull request's run, one from a fork's branch of the same name, and this one's, which names it
+              // only by its branch.
               { databaseId: 1, displayTitle: "Other", event: "pull_request", headBranch: "feat/y", createdAt: now, url: "https://run/1" },
+              { databaseId: 3, displayTitle: "A fork's", event: "pull_request", headBranch: "feat/x", createdAt: now, url: "https://run/3" },
               { databaseId: 2, displayTitle: "Add x", event: "pull_request", headBranch: "feat/x", createdAt: now, url: "https://run/2" },
             ]),
           },
         ],
+        "api repos/{owner}/{repo}/actions/runs/3": [{ stdout: "false\n" }],
+        "api repos/{owner}/{repo}/actions/runs/2": [{ stdout: "true\n" }],
         "run view": [{ stdout: JSON.stringify({ jobs: [{ name: "Review", status: "in_progress", conclusion: "" }] }) }],
       },
       { args: ["7"], cwd: checkout(true) },
     );
     expect(ran.stderr).toBe("");
     expect(ran.stdout).toBe("review: running\nurl: https://run/2\n");
+    expect(ran.calls.find((call) => call[0] === "api")?.join(" ")).toContain("association: .author_association");
     expect(ran.calls.some((call) => call[0] === "pr" && call[1] === "comment")).toBe(false);
     // --all: a disabled workflow is found by name only with it, so turning the review off reads
     // as runs that never start rather than an error.

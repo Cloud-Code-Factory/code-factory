@@ -39,7 +39,13 @@ Changed for code-factory after that, test first (`request-claude-review.ts` only
   job was cancelled is `cancelled`, not `done` (a replaced run isn't a failed review); and the
   `failed` / `not-started` notes say the merge goes ahead without the review.
 
-`claude-review.ts` changed too: its `verdict: none` note no longer says a merge stops there,
+- Only a trusted author's `@claude review` counts as a request (`docs/agents/trust.md`), and a run an
+  untrusted author's comment started isn't taken for a review on its way.
+- A `pull_request` run counts only when its head is in the repo itself: anyone can open a pull request
+  from a fork's branch of the same name, and its failed run would read as this one's.
+- It reads up to 256 MiB from `gh`, not Node's 1 MiB, so a stranger's long comments can't stop it.
+
+`claude-review.ts` changed too: it reads up to 256 MiB from `gh` for the same reason, each comment carries its author's association, and its `verdict: none` note no longer says a merge stops there,
 since the merge gate now decides whether a missing review is still coming or can't come.
 
 Written fresh here: `wait-for-checks.ts` (repo A's and trip-eagle's `wait-for-checks.sh`
@@ -47,12 +53,14 @@ were untested and named their own CI workflow and jobs; this one watches whateve
 commit has), with `wait-for-checks.test.ts` and the fake `gh` in `testdata/`.
 
 Written fresh here for `/code-factory:merge`, with their tests against the fake `gh`:
-`merge-gate.ts` (the merge gate read once at one head: checks, conflicts, review threads, a review
+`merge-gate.ts` (the merge gate read once at one head: checks, conflicts, review threads (trusted
+authors' and the Claude review's; anyone else's only counted, `docs/agents/trust.md`), a review
 requesting changes, and the Claude review through
 `claude-review.ts`'s, plus its review runs through `request-claude-review.ts`'s
 `reviewRuns()`, to tell a review on its way from one that can't come, plus the lines of the repo's own
 repo gate check, where it has one; ADR 0014) and `merge-pr.ts` (a squash merge at the gate's head, then the branch deleted
-on GitHub).
+on GitHub), which share `own-pull-request.ts` (both refuse any pull request but the checked-out
+branch's own in the repo itself).
 
 Written fresh here for `/code-factory:implement-issues`, with its tests against the
 fake `gh`: `issue-place.ts` (where each issue sits among sub-issues, by the rule code-factory's
