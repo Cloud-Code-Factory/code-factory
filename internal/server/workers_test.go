@@ -27,6 +27,7 @@ type fakeChecker struct {
 	results map[string]workers.Readiness
 	last    map[string]workers.Readiness
 	checks  []string
+	tests   []string        // the checks that were Tests
 	sprites map[string]bool // Fly Sprites with no jobs: Last says Asleep, as the Monitor's does
 }
 
@@ -43,6 +44,13 @@ func (f *fakeChecker) Check(_ context.Context, alias string) workers.Readiness {
 	}
 	f.last[alias] = r
 	return r
+}
+
+func (f *fakeChecker) Test(ctx context.Context, alias string) workers.Readiness {
+	f.mu.Lock()
+	f.tests = append(f.tests, alias)
+	f.mu.Unlock()
+	return f.Check(ctx, alias)
 }
 
 func (f *fakeChecker) Last(alias string) (workers.Readiness, bool) {
@@ -180,6 +188,9 @@ func TestWorkerAddTestChangeRemove(t *testing.T) {
 	resp = rig.do("POST", "/api/worker/check", `{"alias": "mini"}`)
 	if resp.StatusCode != http.StatusOK || len(rig.checker.checks) != 2 {
 		t.Errorf("test: %d, checks %v", resp.StatusCode, rig.checker.checks)
+	}
+	if !slices.Equal(rig.checker.tests, []string{"mini", "mini"}) {
+		t.Errorf("add and Test read the connection's algorithms: %v, want both", rig.checker.tests)
 	}
 	if resp := rig.do("POST", "/api/worker", `{"alias": "mini", "sessionsAtOnce": 3}`); resp.StatusCode != http.StatusOK {
 		t.Errorf("change: %d", resp.StatusCode)

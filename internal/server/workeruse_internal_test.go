@@ -13,6 +13,9 @@ import (
 
 type readyWorkers struct{}
 
+func (readyWorkers) Test(context.Context, string) workers.Readiness {
+	return workers.Readiness{Status: workers.Ready}
+}
 func (readyWorkers) Check(context.Context, string) workers.Readiness {
 	return workers.Readiness{Status: workers.Ready}
 }
