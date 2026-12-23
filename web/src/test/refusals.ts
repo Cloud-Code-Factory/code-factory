@@ -17,6 +17,7 @@ import cloudWorkerLimit from "./refusals/cloudWorkerLimit.json";
 import defaultModelUnknown from "./refusals/defaultModelUnknown.json";
 import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
+import imageTooLarge from "./refusals/imageTooLarge.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
 import refreshNoConfig from "./refusals/refreshNoConfig.json";
 import remoteCertWithoutKey from "./refusals/remoteCertWithoutKey.json";
@@ -48,6 +49,7 @@ export const refusals = {
   defaultModelUnknown,
   dismissNotFinished,
   editRepoAnotherCheckout,
+  imageTooLarge,
   mergeNotWaiting,
   refreshNoConfig,
   remoteCertWithoutKey,

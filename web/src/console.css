@@ -1740,8 +1740,17 @@ button.terminal-live {
 }
 .terminal-compose > button {
   flex: none;
+  min-width: 44px;
   min-height: 44px;
   touch-action: manipulation;
+}
+/* Add image, in the key bar's colours: the page's own would hide it in light mode */
+.terminal-compose > button[type="button"] {
+  padding: 0;
+  border: 1px solid #4b5563;
+  background: #1f2937;
+  color: inherit;
+  font-size: 20px;
 }
 
 /* laptop width and below */

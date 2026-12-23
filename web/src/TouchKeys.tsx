@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { IMAGE_TYPES } from "./terminalImages";
 
 // Typing into a live terminal from a touch screen. A phone's on-screen keyboard has no Esc, Tab, Ctrl or arrow
 // keys, which Claude's prompts need, and its autocorrect and predictive text fight xterm.js's hidden input. So under the
@@ -44,7 +45,7 @@ const KEYS: { name: string; label: string; bytes: string | Arrow }[] = [
 
 // Shift+Enter as Claude Code reads it, a new line in its prompt rather than a submit: ESC CR, what its /terminal-setup
 // binds Shift+Enter to. There is no Enter key: an empty Send is Enter, and so is the phone keyboard's own.
-const SHIFT_ENTER = "\x1b\r";
+export const SHIFT_ENTER = "\x1b\r";
 
 // withLineBreak is the compose box's text with a line break in place of the selection from start to end, and where
 // the caret goes after it.
@@ -70,7 +71,9 @@ export function composedBytes(text: string, bracketedPaste: boolean): string {
 // prevented, so focus stays where it was.
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-export function TouchKeys({ input }: { input: TerminalInput }) {
+// onImages, in a window that takes images, is given those picked with the compose box's Add image button.
+export function TouchKeys({ input, onImages }: { input: TerminalInput; onImages?: (files: File[]) => void }) {
+  const picker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   // Where the caret goes once a line break the new-line key put in has rendered.
@@ -95,7 +98,7 @@ export function TouchKeys({ input }: { input: TerminalInput }) {
     input.send(SHIFT_ENTER);
   };
   const submit = () => {
-    // Kept while the connection is down, so what was typed isn't lost: Send again once it is back.
+    // Kept while the connection is down or an image is on its way, so what was typed isn't lost: Send again after it.
     if (input.send(composedBytes(text, input.modes().bracketedPasteMode))) setText("");
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -129,6 +132,25 @@ export function TouchKeys({ input }: { input: TerminalInput }) {
           submit();
         }}
       >
+        {onImages && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              multiple
+              aria-label="Images to add"
+              accept={IMAGE_TYPES.join(",")}
+              onChange={(e) => {
+                onImages([...(e.target.files ?? [])]);
+                e.target.value = ""; // so the same image can be picked again
+              }}
+            />
+            <button type="button" aria-label="Add image" onMouseDown={keepFocus} onClick={() => picker.current?.click()}>
+              +
+            </button>
+          </>
+        )}
         <textarea
           ref={box}
           aria-label="Type to the terminal"

@@ -3,13 +3,15 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
+import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
 import { statusWord } from "./NeedsYou";
 import { openBlankSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
+import { filesPasted, isImage, NOT_AN_IMAGE, pastedPath } from "./terminalImages";
 import { attachGestures, loadFontSize } from "./terminalGestures";
-import { type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
+import { SHIFT_ENTER, type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
 // A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
 // binary frames to the session's own pane. Written fresh after the console's TerminalPane (SOURCE.md), without its
@@ -37,6 +39,7 @@ const CONNECTING_MS = 15000;
 // remoteLimit), which it does before it opens the socket.
 const OPEN_MS = 30000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
+const FAILED_MS = 8000; // and why an image couldn't be added
 // The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
 // it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
 // least (narrower than any phone) shows the terminal cut off, rather than drawn wrong.
@@ -98,6 +101,19 @@ export function LiveTerminal({
   // What the last copy came to, while its notice shows. n tells one copy from the next with the same words, so a screen
   // reader hears both.
   const [notice, setNotice] = useState<{ n: number; text: string } | null>(null);
+  // How adding an image is going, or why it failed, in the copy notice's place. Only a Claude window code-factory opened
+  // takes images (addImages): pasted, dropped, or picked with the compose box's button. Each goes to the session's machine
+  // and its path there into the prompt, where Claude Code makes it an attached image.
+  const [imageNote, setImageNote] = useState<string | null>(null);
+  const imageTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const takesImages = claude && !tmuxWindow;
+  const addImages = useRef<(files: File[]) => void>(() => {});
+  // While images are on their way, Enter and Send do nothing (what is typed stays), so the prompt isn't sent without them.
+  const adding = useRef(false);
+  // pasteImage pastes an image's path, only over a connection known to be alive. "wait" is not now: imagesReady is
+  // called once it can be tried again, and when it never will be ("never").
+  const pasteImage = useRef<(d: string) => "pasted" | "wait" | "never">(() => "never");
+  const imagesReady = useRef<() => void>(() => {});
   // Whether tmux's copy mode is on in the pane (the server's mode frames): a swipe scrolled back through its history
   // (terminalGestures.ts). leaveCopyMode takes it back to the live screen: Back to live calls it, and anything that
   // sends what you write (a compose box) should call it first, as tmux reads keys in copy mode as its own commands.
@@ -114,6 +130,7 @@ export function LiveTerminal({
   fullStopRef.current = claude && coarse;
   const [input] = useState<TerminalInput>(() => ({
     send: (d) => {
+      if (adding.current && d.endsWith("\r") && d !== SHIFT_ENTER) return false;
       leaveCopyMode.current();
       return sendRef.current(d);
     },
@@ -200,6 +217,7 @@ export function LiveTerminal({
     let away = false; // from a lost connection until the screen is back: what is typed meanwhile is dropped
     let retry: ReturnType<typeof setTimeout> | undefined;
     let alive: ReturnType<typeof setTimeout> | undefined;
+    let checking = false; // the page is back, and the socket hasn't shown yet that it is alive (wake)
     let drawn = false; // whether the socket in use has sent its screen
     let wait = RETRY_FIRST;
     let attempt = 0; // the latest reconnect: one that was overtaken while it asked about access opens nothing
@@ -223,7 +241,11 @@ export function LiveTerminal({
       setInMode(false);
       s.onmessage = (e: MessageEvent) => {
         if (s !== socket) return;
-        if (drawn || typeof e.data !== "string") clearTimeout(alive);
+        const checked = drawn || typeof e.data !== "string";
+        if (checked) {
+          clearTimeout(alive);
+          checking = false;
+        }
         // Text frames: {"type":"mode"} says whether copy mode is on ({"type":"pong"} needs nothing); the rest is the
         // screen.
         if (typeof e.data === "string") {
@@ -240,6 +262,7 @@ export function LiveTerminal({
           setClosed(null);
           term.write(new Uint8Array(e.data as ArrayBuffer));
         }
+        if (checked) imagesReady.current();
       };
       s.onclose = (e: CloseEvent) => {
         if (s !== socket) return;
@@ -271,10 +294,12 @@ export function LiveTerminal({
       socket = null;
       clearTimeout(alive);
       setClosed(how);
+      imagesReady.current();
     };
     const disconnect = (how: "lost" | "unreachable") => {
       socket = null;
       away = true;
+      checking = false;
       clearTimeout(alive);
       setClosed({ how });
     };
@@ -301,6 +326,7 @@ export function LiveTerminal({
       }
       const s = socket;
       const opened = isOpen(s);
+      checking = true;
       if (opened) sendText({ type: "ping" });
       clearTimeout(alive);
       alive = setTimeout(
@@ -329,10 +355,17 @@ export function LiveTerminal({
       spaces.reset();
       return send(d);
     };
+    pasteImage.current = (d) => {
+      if (final) return "never";
+      if (checking || !connected()) return "wait";
+      leaveCopyMode.current();
+      return sendRef.current(d) ? "pasted" : "wait";
+    };
     // Typed into xterm (a phone's own keyboard) after a swipe scrolled back: copy mode is left first, as for the key
     // bar, or tmux would read the keys as its own commands. Not for what xterm sends by itself (REPLY): a tap's focus
     // report, or its answers to tmux on connecting again, which would lose your place in the history.
     const typed = term.onData((d) => {
+      if (adding.current && d === "\r") return;
       if (scrolledBack.current && !REPLY.test(d)) leaveCopyMode.current();
       send(fullStopRef.current ? spaces.typed(d) : d);
     });
@@ -391,6 +424,7 @@ export function LiveTerminal({
       zone.removeEventListener("keydown", asked, true);
       termRef.current = null;
       sendRef.current = () => false;
+      pasteImage.current = () => "never";
       clearTimeout(retry);
       clearTimeout(alive);
       attempt++;
@@ -405,6 +439,87 @@ export function LiveTerminal({
       term.dispose();
     };
   }, [jobId, tmuxWindow, tmuxWorker, blankTerminal]);
+
+  useEffect(() => {
+    const zone = box.current?.parentElement;
+    if (!zone || !takesImages) return;
+    let gone = false;
+    let last = Promise.resolve(); // one image at a time, in the order they came
+    let left = 0; // the batches not done yet
+    let wake = () => {};
+    imagesReady.current = () => wake();
+    // Pasted once the terminal is connected, if it is reconnecting: the image is on the machine already. False when it
+    // never will be.
+    const pasteOnce = async (path: string) => {
+      for (;;) {
+        const did = gone ? "never" : pasteImage.current(pastedPath(path));
+        if (did !== "wait") return did === "pasted";
+        await new Promise<void>((r) => (wake = r));
+      }
+    };
+    const add = async (files: File[]) => {
+      if (gone) return;
+      clearTimeout(imageTimer.current);
+      const images = files.filter(isImage);
+      let failed: string | null = images.length < files.length ? NOT_AN_IMAGE : null; // the first failure, which a later image's success doesn't hide
+      if (images.length > 0) setImageNote("Adding the image… You can send once it's in.");
+      for (const file of images) {
+        try {
+          const path = await addImage(blankTerminal ? { terminal: blankTerminal } : { job: jobId }, file);
+          if (!(await pasteOnce(path))) failed ??= "the terminal isn't connected";
+        } catch (e) {
+          failed ??= e instanceof Error ? e.message : String(e);
+        }
+        if (gone) return;
+      }
+      setImageNote(failed && `Couldn't add ${files.length > 1 ? "every file" : "the image"}: ${failed}`);
+      if (failed) imageTimer.current = setTimeout(() => setImageNote(null), FAILED_MS);
+    };
+    addImages.current = (files) => {
+      if (files.length === 0) return;
+      left++;
+      adding.current = true;
+      last = last
+        .then(() => add(files))
+        .finally(() => {
+          left--;
+          if (!gone) adding.current = left > 0;
+        });
+    };
+    // Caught on the way down, before xterm or the compose box takes the paste as text.
+    const paste = (e: ClipboardEvent) => {
+      const files = filesPasted(e.clipboardData);
+      if (files.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      addImages.current(files);
+    };
+    // A file dropped on a page otherwise opens in place of it.
+    const over = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes("Files")) return;
+      e.preventDefault();
+      addImages.current([...e.dataTransfer.files]);
+      termRef.current?.focus();
+    };
+    zone.addEventListener("paste", paste, true);
+    zone.addEventListener("dragover", over);
+    zone.addEventListener("drop", drop);
+    return () => {
+      gone = true;
+      wake();
+      adding.current = false;
+      addImages.current = () => {};
+      imagesReady.current = () => {};
+      clearTimeout(imageTimer.current);
+      setImageNote(null);
+      zone.removeEventListener("paste", paste, true);
+      zone.removeEventListener("dragover", over);
+      zone.removeEventListener("drop", drop);
+    };
+  }, [jobId, blankTerminal, takesImages, input]);
 
   useEffect(() => {
     if (focusTick === 0 || !termRef.current) return;
@@ -428,9 +543,10 @@ export function LiveTerminal({
         </p>
       )}
       <div ref={box} className="terminal-screen" />
-      {copyNotice && (
+      {(copyNotice || takesImages) && (
         <div className="terminal-notice" aria-live="polite">
           {notice && <span key={notice.n}>{notice.text}</span>}
+          {imageNote && <span>{imageNote}</span>}
         </div>
       )}
       {inMode && (
@@ -438,7 +554,9 @@ export function LiveTerminal({
           Back to live
         </button>
       )}
-      {coarse && (!closed || closed.how === "lost" || closed.how === "unreachable") && <TouchKeys input={input} />}
+      {coarse && (!closed || closed.how === "lost" || closed.how === "unreachable") && (
+        <TouchKeys input={input} onImages={takesImages ? (files) => addImages.current(files) : undefined} />
+      )}
     </section>
   );
 }

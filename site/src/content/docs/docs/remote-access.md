@@ -649,7 +649,7 @@ a repo's and an account's settings but the folder saves from a remote device (th
 name, usage cap and `CLAUDE.md` switches), and so does the **Default model**. **Remove** still works too.
 
 **The live terminal** is off for remote devices unless you allow it. With it off, a remote device can't open a job's
-live terminal, type into a session, open or close a blank terminal, or **Sign in** an account. Turn on **Allow the live
+live terminal, type into a session or add an image to it, open or close a blank terminal, or **Sign in** an account. Turn on **Allow the live
 terminal from other devices** in the console's Remote access settings (and confirm it on this Mac), or run
 `code-factory remote terminal on`, to allow them.
 

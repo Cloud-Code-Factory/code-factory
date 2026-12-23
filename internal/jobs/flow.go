@@ -314,7 +314,7 @@ func (m *Manager) endJob(ctx context.Context, j *state.Job, rule machine.Rule) (
 	if j.Window == "" && (rule == machine.Keep || j.Worktree == "") {
 		return "", nil
 	}
-	e := machine.Ending{Window: machine.Window{ID: j.Window}, Worktree: j.Worktree, Rule: rule, Branch: j.Branch}
+	e := machine.Ending{Window: machine.Window{ID: j.Window}, Worktree: j.Worktree, Rule: rule, Branch: j.Branch, Images: j.ID}
 	var err error
 	ended := machine.Ended{}
 	if m.downNow(*j) { // known down: don't wait on it (as Stop doesn't)
