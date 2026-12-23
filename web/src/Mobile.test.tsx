@@ -7,11 +7,11 @@ import { resetTerminals, sizeTheDesk, sockets, terms } from "./test/fakeTerminal
 import { screenWidth } from "./test/screen";
 import { jobRows } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
-import { terminal } from "./test/builders";
+import { remote as remoteOf, terminal } from "./test/builders";
 
 // The console on a phone: at 900px and below, a bottom tab bar with Repos (the side panel's Repos view: the queue
 // and Start), where the console opens, and Windows (a list of every window, needs-you first). A row opens its window full screen, the console's
-// header hidden, with a back chevron; Back, browser Back and a reload behave as on a phone app.
+// header out of reach behind it, with a back chevron; Back, browser Back and a reload behave as on a phone app.
 
 const LAYOUT_KEY = "code-factory.desktop.v1";
 
@@ -33,6 +33,15 @@ const toWindows = async () => fireEvent.click(await screen.findByRole("tab", { n
 const sidePanel = () => document.querySelector("aside.side");
 // The console's own header (a window's title bar is a header too).
 const topHeader = () => document.querySelector("header.top");
+// Behind a window full screen the header stays in the page, inert: no focus, taps or screen reader reach it.
+const headerInReach = () => {
+  expect(topHeader()).toBeInTheDocument();
+  expect(topHeader()).not.toHaveAttribute("inert");
+};
+const headerOutOfReach = () => {
+  expect(topHeader()).toBeVisible(); // still drawn: not display: none, which iOS would have to draw anew
+  expect(topHeader()).toHaveAttribute("inert");
+};
 // atList says the address is the list's: the desktop's route, or the bare page Back returns to.
 const atList = () => expect(["", "#/"]).toContain(window.location.hash);
 
@@ -218,19 +227,19 @@ describe("the console on a phone: the Repos tab", () => {
 });
 
 describe("the console on a phone: a window full screen", () => {
-  it("opens a row's window full screen, the header hidden, with a back chevron, its name, status and actions", async () => {
+  it("opens a row's window full screen, the header out of reach, with a back chevron, its name, status and actions", async () => {
     screenWidth(390);
     scrolled(0);
     installFakeApi({ repos: [], jobs: [one, two], needsYou: [waits(two)] });
     openLink();
     render(<App />);
     await toWindows();
-    expect(topHeader()).toBeInTheDocument();
+    headerInReach();
     fireEvent.click((await rows())[0]!);
     await waitFor(() => expect(window.location.hash).toBe("#/job/j2"));
     const win = await screen.findByRole("article", { name: "widgets-spec-2" });
     expect(win).toHaveAttribute("data-full", "true");
-    expect(topHeader()).not.toBeInTheDocument();
+    headerOutOfReach();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Windows" })).not.toBeInTheDocument();
     const bar = within(win.querySelector("header")!);
@@ -259,7 +268,7 @@ describe("the console on a phone: a window full screen", () => {
     await list();
     atList();
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
-    expect(topHeader()).toBeInTheDocument();
+    headerInReach();
     expect(to).toHaveBeenLastCalledWith(0, 340);
   });
 
@@ -277,6 +286,78 @@ describe("the console on a phone: a window full screen", () => {
     await waitFor(atList);
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
     expect(to).toHaveBeenLastCalledWith(0, 120);
+  });
+
+  it("keeps the same header element behind the window, by the back chevron and the browser's Back", async () => {
+    screenWidth(390);
+    scrolled(0);
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    await toWindows();
+    const header = topHeader();
+    for (const back of [
+      () => fireEvent.click(screen.getByRole("button", { name: "Back to the windows" })),
+      () => act(() => window.history.back()),
+    ]) {
+      headerInReach();
+      fireEvent.click((await rows())[0]!);
+      await screen.findByRole("article", { name: "widgets-spec-1" });
+      headerOutOfReach();
+      expect(topHeader()).toBe(header);
+      back();
+      await list();
+      await waitFor(headerInReach);
+      expect(topHeader()).toBe(header);
+    }
+    // usable again
+    fireEvent.click(within(header as HTMLElement).getByRole("button", { name: "Pause all starting" }));
+    expect(await within(header as HTMLElement).findByRole("button", { name: "Resume starting" })).toBeInTheDocument();
+  });
+
+  it.each([/^Machines/, /^All repos should finish/, /^Remote access/])("closes the header's %s popover as a window goes full screen, and leaves it closed", async (name) => {
+    screenWidth(390);
+    scrolled(0);
+    installFakeApi({
+      repos: [],
+      jobs: [one],
+      machine: { cpuPercent: 10, memoryUsedBytes: 1e9, memoryTotalBytes: 16e9 },
+      estimate: { finish: new Date(Date.now() + 3_600_000).toISOString(), paused: 0, autoOff: 0, notEstimated: 0 },
+      remote: remoteOf({ level: "LAN" }),
+    });
+    openLink();
+    render(<App />);
+    await toWindows();
+    const chip = await screen.findByRole("button", { name });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-expanded", "true");
+    // a route opens the window (a push notification's tap): no tap outside the popover closes it first
+    act(() => {
+      window.location.hash = "#/job/j1";
+    });
+    await screen.findByRole("article", { name: "widgets-spec-1" });
+    expect(chip).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Back to the windows" }));
+    await waitFor(headerInReach);
+    expect(chip).toBeInTheDocument();
+    expect(chip).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes the header's Passkeys modal as a window goes full screen", async () => {
+    screenWidth(390);
+    scrolled(0);
+    installFakeApi({ repos: [], jobs: [one], remote: remoteOf({ level: "Internet", internet: true }) });
+    openLink();
+    render(<App />);
+    await toWindows();
+    fireEvent.click(await screen.findByRole("button", { name: /^Remote access/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Passkeys" }));
+    expect(await screen.findByRole("dialog", { name: "Passkeys" })).toBeInTheDocument();
+    act(() => {
+      window.location.hash = "#/job/j1";
+    });
+    await screen.findByRole("article", { name: "widgets-spec-1" });
+    expect(screen.queryByRole("dialog", { name: "Passkeys" })).not.toBeInTheDocument();
   });
 
   it("opens a window full screen when the page loads at its route, and goes back to the list from there", async () => {
@@ -371,14 +452,14 @@ describe("the console crossing 900px", () => {
     expect(sockets).toHaveLength(1);
 
     resize(1400);
-    await waitFor(() => expect(topHeader()).toBeInTheDocument());
+    await waitFor(headerInReach);
     expect(screen.getByRole("article", { name: "widgets-spec-2" })).toBe(win);
     expect(win).toHaveAttribute("data-full", "true");
     expect(within(win).getByRole("button", { name: "Exit full window, back to the desktop" })).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
 
     resize(390);
-    await waitFor(() => expect(topHeader()).not.toBeInTheDocument());
+    await waitFor(headerOutOfReach);
     expect(screen.getByRole("article", { name: "widgets-spec-2" })).toBe(win);
     expect(within(win).getByRole("button", { name: "Back to the windows" })).toBeInTheDocument();
     expect(sockets.filter((s) => s.job === "j2")).toHaveLength(1);

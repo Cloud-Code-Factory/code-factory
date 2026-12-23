@@ -97,7 +97,10 @@ describe("the console's layout", () => {
     expect(narrow.get(".win-full[data-phone]")).toMatchObject({
       inset: "var(--vv-top, 0) 0 auto 0",
       height: "var(--vv-height, 100dvh)",
+      // the header stays in the page behind it: painted over wherever the fitted window doesn't reach
+      "box-shadow": "0 0 0 100vmax var(--bg)",
     });
+    expect(Number(rule(".win-full")["z-index"])).toBeGreaterThan(Number(rule("header.top")["z-index"]));
     expect(narrow.get(".desktop[data-narrow] .desk")).toMatchObject({ "min-height": "0", flex: "none" });
     expect(css).not.toMatch(/win-stacked|\.stack \{/);
   });

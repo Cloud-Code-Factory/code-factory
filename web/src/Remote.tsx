@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import {
   addPasskey,
   type Enrollment,
@@ -9,6 +9,7 @@ import {
   signOutPasskeyDevices,
 } from "./api";
 import { Modal } from "./Modal";
+import { HeaderCovered, useChipPopover } from "./popover";
 import { token } from "./token";
 
 // RemoteChip says remote access is on, and at which level, on every device: this machine's console and a remote one
@@ -19,31 +20,13 @@ import { token } from "./token";
 // Internet level is on, the popover also offers this machine's passkeys (ADR 0005). On a remote device there is
 // nothing more to show, so the chip is a plain label.
 export function RemoteChip({ remote }: { remote: RemoteStatus }) {
-  const [open, setOpen] = useState(false);
+  const { open, wrap, popoverId, close, button } = useChipPopover();
   const [passkeys, setPasskeys] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const id = useId();
+  // A window covering the header closes the Passkeys modal too, which would lie over the window.
+  const covered = useContext(HeaderCovered);
+  if (covered && passkeys) setPasskeys(false);
   const sentence = `Remote access is on: ${remote.level}.`;
   const name = `Remote access: ${remote.level}`;
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    const onDown = (e: MouseEvent) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [open]);
 
   const label = (
     <>
@@ -66,19 +49,15 @@ export function RemoteChip({ remote }: { remote: RemoteStatus }) {
   return (
     <div className="remote-chip-wrap" ref={wrap}>
       <button
-        ref={button}
-        type="button"
+        {...button}
         className="remote-chip"
         aria-label={name}
         title={sentence}
-        aria-expanded={open}
-        aria-controls={`${id}-popover`}
-        onClick={() => setOpen((o) => !o)}
       >
         {label}
       </button>
       {open && (
-        <div id={`${id}-popover`} className="remote-popover">
+        <div id={popoverId} className="remote-popover">
           <p>{sentence}</p>
           <p>
             <a href={`/remote-link?token=${token() ?? ""}`} target="_blank" rel="noopener noreferrer">
@@ -90,7 +69,7 @@ export function RemoteChip({ remote }: { remote: RemoteStatus }) {
               <button
                 type="button"
                 onClick={() => {
-                  setOpen(false);
+                  close();
                   setPasskeys(true);
                 }}
               >
