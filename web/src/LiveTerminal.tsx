@@ -3,6 +3,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
+import { doubleSpace } from "./doubleSpace";
 import { statusWord } from "./NeedsYou";
 import { openBlankSocket, openTerminalSocket, openWindowSocket } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
@@ -67,6 +68,7 @@ export function LiveTerminal({
   tmuxWorker,
   blankTerminal,
   copyNotice = false,
+  claude = false,
 }: TerminalProps) {
   const box = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -92,6 +94,8 @@ export function LiveTerminal({
   // the key bar or compose box sends leaves copy mode first, so it reaches the session, not tmux's history.
   const sendRef = useRef<(data: string) => boolean>(() => false);
   const coarse = useCoarsePointer();
+  const fullStopRef = useRef(false); // whether two quick spaces type a full stop; a ref, as noticeRef is
+  fullStopRef.current = claude && coarse;
   const [input] = useState<TerminalInput>(() => ({
     send: (d) => {
       leaveCopyMode.current();
@@ -216,12 +220,16 @@ export function LiveTerminal({
       socket.send(enc.encode(d));
       return true;
     };
-    sendRef.current = send;
+    const spaces = doubleSpace();
+    sendRef.current = (d) => {
+      spaces.reset();
+      return send(d);
+    };
     // Typed into xterm (a phone's own keyboard) after a swipe scrolled back: copy mode is left first, as for the key
     // bar, or tmux would read the keys as its own commands. Not for xterm's focus reports, which a tap sends.
     const typed = term.onData((d) => {
       if (scrolledBack.current && !/^\x1b\[[IO]$/.test(d)) leaveCopyMode.current();
-      send(d);
+      send(fullStopRef.current ? spaces.typed(d) : d);
     });
     const sendText = (m: object) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));

@@ -88,7 +88,8 @@ the on-screen keyboard:
   keyboard's autocorrect and suggestions: nothing reaches the session until you send it. **Send** (or the keyboard's Enter) sends its text followed by Enter, and an empty
   **Send** is Enter on its own, which is how you answer a prompt with Enter. Pasted text of several lines goes in as a paste would.
 
-To type key by key instead, tap the terminal itself. With a mouse and keyboard neither row shows.
+To type key by key instead, tap the terminal itself. In a Claude window, two quick spaces after a word type a full stop
+and a space there, as they do elsewhere on a phone. With a mouse and keyboard neither row shows.
 
 ### Reading on a phone
 
