@@ -52,12 +52,12 @@ var waitKinds = map[string]string{
 // and which only the screen check sees.
 const WaitTrust = "trust"
 
-// trustWaiting is what the page says of j stopped at the folder-trust check: the folder it asks about.
-func trustWaiting(j state.Job) string {
-	if j.Worktree == "" {
+// trustWaiting is what the page says of a session stopped at the folder-trust check: the folder it asks about.
+func trustWaiting(worktree string) string {
+	if worktree == "" {
 		return "the folder-trust check: does its account trust this folder?"
 	}
-	return "the folder-trust check: does its account trust " + j.Worktree + "?"
+	return "the folder-trust check: does its account trust " + worktree + "?"
 }
 
 // WaitSetup is the wait kind of a session on Claude Code's first-run setup (its welcome, theme picker and sign-in
@@ -65,12 +65,33 @@ func trustWaiting(j state.Job) string {
 // the screen check sees it.
 const WaitSetup = "setup"
 
-// setupWaiting is what the page says of j stopped at Claude Code's first-run setup: where its account isn't set up.
-func setupWaiting(j state.Job) string {
-	if j.Worker == "" {
+// setupWaiting is what the page says of a session on worker (empty: the Mac) stopped at Claude Code's first-run setup:
+// where its account isn't set up.
+func setupWaiting(worker string) string {
+	if worker == "" {
 		return "Claude Code's first-run setup: its account isn't set up on the Mac"
 	}
-	return "Claude Code's first-run setup: its account isn't set up on " + j.Worker
+	return "Claude Code's first-run setup: its account isn't set up on " + worker
+}
+
+// waitScreen is the wait kind of a permission prompt or a question the screen check saw.
+const waitScreen = "screen"
+
+// screenWait is what a session whose screen reads seen waits on you for, a job's or a Claude terminal's, in worktree
+// on worker (empty: the Mac): the kind of wait, and what the page says of it. Both are empty when it isn't waiting.
+// code-factory never answers any of them: trusting a folder, and the account's setup and sign-in, are yours.
+func screenWait(seen, worktree, worker string) (kind, why string) {
+	switch seen {
+	case tmux.StateTrust:
+		return WaitTrust, trustWaiting(worktree)
+	case tmux.StateFirstRun:
+		return WaitSetup, setupWaiting(worker)
+	case tmux.StatePermission:
+		return waitScreen, "a prompt on its screen"
+	case tmux.StateInput:
+		return waitScreen, "a question on its screen"
+	}
+	return "", ""
 }
 
 // Hook applies one hook post from job id's session, after checking its token (in constant time).
@@ -345,18 +366,11 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			if j.Status != was || m.typing(j.ID) {
 				return false // a hook moved it meanwhile, or the flow is typing its next step and moves it itself
 			}
+			kind, why := screenWait(seen, j.Worktree, j.Worker)
 			switch {
-			case seen == tmux.StateTrust && j.WaitKind != WaitTrust:
-				// code-factory never answers it: trusting a folder is yours to decide.
-				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, WaitTrust, trustWaiting(*j)
-			case seen == tmux.StateFirstRun && j.WaitKind != WaitSetup:
-				// code-factory never answers it either: the account's setup and sign-in are yours.
-				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, WaitSetup, setupWaiting(*j)
-			case (seen == tmux.StatePermission || seen == tmux.StateInput) && j.Status != state.NeedsYou:
-				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, "screen", "a prompt on its screen"
-				if seen == tmux.StateInput {
-					j.Waiting = "a question on its screen"
-				}
+			case (kind == WaitTrust || kind == WaitSetup) && j.WaitKind != kind,
+				kind == waitScreen && j.Status != state.NeedsYou:
+				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, kind, why
 			case seen == tmux.StateBusy && !busy(j.Status),
 				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt) still waits, unless
 				// background agents or shells still run there

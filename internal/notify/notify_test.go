@@ -22,6 +22,7 @@ func TestClickURL(t *testing.T) {
 		{"the console", notify.Target{}, console},
 		{"a job", notify.Target{Job: "code-factory-issues-98"}, console + "&/job/code-factory-issues-98"},
 		{"a job id with characters to escape", notify.Target{Job: "a b/c&d#e"}, console + "&/job/a%20b%2Fc%26d%23e"},
+		{"a blank terminal, as the page keys its window", notify.Target{Terminal: "abcd1234"}, console + "&/job/term%3Aabcd1234"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := c.at.URL(console); got != c.want {
@@ -53,6 +54,9 @@ func TestTargetPath(t *testing.T) {
 	}
 	if got, want := (notify.Target{Job: "a b/c"}).Path(), "/#/job/a%20b%2Fc"; got != want {
 		t.Errorf("a job: %q, want %q", got, want)
+	}
+	if got, want := (notify.Target{Terminal: "abcd1234"}).Path(), "/#/job/term%3Aabcd1234"; got != want {
+		t.Errorf("a blank terminal: %q, want %q", got, want)
 	}
 }
 

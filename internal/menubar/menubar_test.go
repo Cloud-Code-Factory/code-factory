@@ -18,12 +18,23 @@ import (
 )
 
 func TestTitleAndHeader(t *testing.T) {
-	for n, want := range map[int][2]string{0: {"", "Nothing needs you"}, 1: {"1", "1 job needs you"}, 3: {"3", "3 jobs need you"}} {
-		if got := title(n); got != want[0] {
-			t.Errorf("title(%d) = %q, want %q", n, got, want[0])
+	job, term := Waiting{Name: "a"}, Waiting{Name: "b", Terminal: true}
+	for _, c := range []struct {
+		waiting       []Waiting
+		title, header string
+	}{
+		{nil, "", "Nothing needs you"},
+		{[]Waiting{job}, "1", "1 job needs you"},
+		{[]Waiting{job, job, job}, "3", "3 jobs need you"},
+		{[]Waiting{term}, "1", "1 terminal needs you"},
+		{[]Waiting{term, term}, "2", "2 terminals need you"},
+		{[]Waiting{job, term, job}, "3", "3 jobs and terminals need you"},
+	} {
+		if got := title(len(c.waiting)); got != c.title {
+			t.Errorf("title of %+v = %q, want %q", c.waiting, got, c.title)
 		}
-		if got := header(n); got != want[1] {
-			t.Errorf("header(%d) = %q, want %q", n, got, want[1])
+		if got := header(c.waiting); got != c.header {
+			t.Errorf("header of %+v = %q, want %q", c.waiting, got, c.header)
 		}
 	}
 }

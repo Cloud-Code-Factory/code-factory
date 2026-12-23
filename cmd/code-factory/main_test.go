@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/logtest"
+	"github.com/Cloud-Code-Factory/code-factory/internal/menubar"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 )
@@ -270,5 +272,24 @@ func TestStableSelf(t *testing.T) {
 		if got := stableSelf(self); got != want {
 			t.Errorf("stableSelf(%q) = %q, want %q", self, got, want)
 		}
+	}
+}
+
+// The menu bar lists the jobs and the Claude terminals waiting on you together, the longest waiting first.
+func TestTheMenuListsWaitingTerminalsWithJobs(t *testing.T) {
+	at := func(min int) time.Time { return time.Date(2026, 12, 17, 12, min, 0, 0, time.UTC) }
+	got := menuWaiting([]state.Job{
+		{Name: "w-spec-3", Repo: "acme/w", Status: state.NeedsYou, Waiting: "a prompt", Since: at(2)},
+		{Name: "w-spec-4", Repo: "acme/w", Status: state.Working, Since: at(0)},
+		{Name: "w-spec-5", Repo: "acme/w", Status: state.MergeStuck, Waiting: "checks", Since: at(0), Dismissed: true},
+	}, []state.Terminal{
+		{Name: "w-triage-9", Repo: "acme/w", Kind: state.TermClaude, Waiting: "a question", WaitKind: "screen", WaitSince: at(1)},
+	})
+	want := []menubar.Waiting{
+		{Name: "w-triage-9", Repo: "acme/w", Why: "a question", Terminal: true},
+		{Name: "w-spec-3", Repo: "acme/w", Why: "a prompt"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("menu: %+v, want %+v", got, want)
 	}
 }

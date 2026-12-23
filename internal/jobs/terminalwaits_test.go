@@ -1,0 +1,149 @@
+package jobs
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+)
+
+// withTerminals is a Manager whose state file has ts, with a worker mini.
+func withTerminals(t *testing.T, ts ...state.Terminal) *Manager {
+	t.Helper()
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, term := range ts {
+		if err := store.PutTerminal(term); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &Manager{Store: store, Cfg: &config.Config{Workers: []config.Worker{{Alias: "mini"}}}, Reach: &workers.Reach{}}
+}
+
+// The terminals' screen check reaches a worker only for an open Claude terminal there, and one it found unreachable
+// not again: the spool pass tries that one, on its backoff.
+func TestTheTerminalCheckLeavesWorkersAlone(t *testing.T) {
+	dir := t.TempDir()
+	bin, log := filepath.Join(dir, "ssh"), filepath.Join(dir, "calls")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho call >> '"+log+"'\nexit 255\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	calls := func() int {
+		b, _ := os.ReadFile(log)
+		return strings.Count(string(b), "call")
+	}
+	m := withTerminals(t,
+		state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermShell, Name: "r-shell-1", Worker: "mini", Window: "@1", Pane: "%1"},
+		state.Terminal{ID: "t2", Repo: "o/r", Kind: state.TermClaude, Name: "r-claude-2", Worker: "mini", KillOnReach: "@2"})
+	m.Workers = &workers.SSH{Bin: bin, ControlDir: filepath.Join(dir, "ctl")}
+	m.CheckTerminals(context.Background())
+	if n := calls(); n != 0 {
+		t.Fatalf("%d calls to a worker with no open Claude terminal", n)
+	}
+
+	since := time.Now().UTC().Add(-time.Hour)
+	if err := m.Store.PutTerminal(state.Terminal{ID: "t3", Repo: "o/r", Kind: state.TermClaude, Name: "r-claude-3", Worker: "mini", Window: "@3", Pane: "%3",
+		Waiting: "a prompt on its screen", WaitKind: "screen", WaitSince: since}); err != nil {
+		t.Fatal(err)
+	}
+	m.CheckTerminals(context.Background())
+	if m.WorkerReachable("mini") {
+		t.Fatal("the worker isn't noted unreachable")
+	}
+	was := calls()
+	time.Sleep(600 * time.Millisecond) // past the first retry's backoff
+	for range 3 {
+		m.CheckTerminals(context.Background())
+	}
+	if n := calls(); n != was {
+		t.Errorf("%d more calls to a worker known to be unreachable", n-was)
+	}
+	if got, _ := m.Store.Terminal("t3"); got.WaitKind != "screen" || !got.WaitSince.Equal(since) {
+		t.Errorf("its wait changed: %+v", got)
+	}
+}
+
+// One wait is one notification with one start, whatever prompt follows the first before the screen reads busy or idle;
+// a screen that couldn't be read ends no wait.
+func TestATerminalsWaitLastsUntilItsScreenReadsBusyOrIdle(t *testing.T) {
+	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-triage-9", Issue: 9, Worktree: "/w"})
+	s := watched(m)
+	read := func(seen string) state.Terminal {
+		m.noteTerminal(context.Background(), "t1", seen)
+		got, _ := m.Store.Terminal("t1")
+		return got
+	}
+	first := read(tmux.StateTrust)
+	s.notified(t, "Code Factory: r-triage-9 needs you", true)
+	if first.WaitKind != WaitTrust || first.WaitSince.IsZero() || len(m.WaitingTerminals()) != 1 {
+		t.Fatalf("waiting: %+v", first)
+	}
+	for _, seen := range []string{tmux.StateFirstRun, tmux.StatePermission, tmux.StateInput, tmux.StateGone, tmux.StateDead} {
+		if got := read(seen); got.WaitKind == "" || !got.WaitSince.Equal(first.WaitSince) {
+			t.Errorf("then %s: %+v", seen, got)
+		}
+	}
+	for _, seen := range []string{tmux.StateIdle, tmux.StateBusy} {
+		read(tmux.StateInput)
+		if got := read(seen); got.WaitKind != "" || got.Waiting != "" || !got.WaitSince.IsZero() || len(m.WaitingTerminals()) != 0 {
+			t.Errorf("then %s: %+v", seen, got)
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.titles) != 2 {
+		t.Errorf("notifications for two waits: %q", s.titles)
+	}
+	if len(s.changes) != 0 {
+		t.Errorf("the scheduler heard of a terminal: %+v", s.changes)
+	}
+}
+
+// A terminal whose machine is slow to answer holds up no job's screen check: the two run apart.
+func TestASlowTerminalHoldsUpNoJobsScreenCheck(t *testing.T) {
+	m, j, _ := busyPane(t)
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+		x.Status, x.WaitKind, x.Waiting = state.NeedsYou, "screen", "a prompt on its screen"
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Store.PutTerminal(state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-claude-1", Worker: "mini", Window: "@1", Pane: "%1"}); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	bin, asked := filepath.Join(dir, "ssh"), filepath.Join(dir, "asked")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+asked+"'\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.Cfg, m.Reach = &config.Config{Workers: []config.Worker{{Alias: "mini"}}}, &workers.Reach{}
+	m.Workers = &workers.SSH{Bin: bin, ControlDir: filepath.Join(dir, "ctl")}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var loops sync.WaitGroup
+	defer loops.Wait()
+	defer cancel()
+	loops.Go(func() { m.WatchTerminals(ctx, 10*time.Millisecond) })
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	until("the terminal's worker to be asked", func() bool { _, err := os.Stat(asked); return err == nil })
+	loops.Go(func() { m.WatchScreens(ctx, 10*time.Millisecond) })
+	until("the job's answered prompt to be seen", func() bool { got, _ := m.Store.Job(j.ID); return got.Status == state.Working })
+}

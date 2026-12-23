@@ -9,8 +9,12 @@ import (
 )
 
 func terminalView(t state.Terminal) BlankTerminal {
-	return BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
-		Issue: t.Issue, Worker: t.Worker}
+	v := BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
+		Issue: t.Issue, Worker: t.Worker, Waiting: t.Waiting, WaitKind: t.WaitKind}
+	if !t.WaitSince.IsZero() {
+		v.WaitSince = t.WaitSince.Format("2006-01-02T15:04:05Z")
+	}
+	return v
 }
 
 // openTerminal opens a blank terminal (a shell in a repo's checkout, a Claude in a worktree of its own): POST /api/terminal {repo, kind: shell|claude}. With issue

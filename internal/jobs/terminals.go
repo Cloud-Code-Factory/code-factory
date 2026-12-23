@@ -416,7 +416,10 @@ func (m *Manager) closeLater(ctx context.Context, t state.Terminal) error {
 	// Its grant on a cloud worker is revoked now, at Code Factory Cloud, which doesn't need the worker; its
 	// folder goes once the worker is back (endTerminal).
 	m.revokeGrant(context.WithoutCancel(ctx), t.Worker, t.ID)
-	if _, err := m.Store.UpdateTerminal(t.ID, func(x *state.Terminal) { x.KillOnReach, x.Window, x.Pane = t.Window, "", "" }); err != nil {
+	if _, err := m.Store.UpdateTerminal(t.ID, func(x *state.Terminal) {
+		x.KillOnReach, x.Window, x.Pane = t.Window, "", ""
+		x.Waiting, x.WaitKind, x.WaitSince = "", "", time.Time{}
+	}); err != nil {
 		return err
 	}
 	slog.Info("blank terminal closed while its worker can't be reached: its window goes once the worker is back", "terminal", t.Name, "worker", t.Worker)
@@ -543,21 +546,34 @@ func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
 		reads[alias] = got[i]
 	}
 	var out []state.Terminal
-	var errs []error
 	for _, t := range all {
-		r := reads[t.Worker]
-		if !r.ok {
+		if r := reads[t.Worker]; r.ok {
+			out = append(out, m.stillRunning(ctx, []state.Terminal{t}, r.ws)...)
+		} else {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// stillRunning is those of ts, all on the machine whose windows ws are, that still run; the others have ended, and
+// come off the list as Terminals says.
+func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tmux.Window) []state.Terminal {
+	var out []state.Terminal
+	var errs []error
+	for _, t := range ts {
+		i := slices.IndexFunc(ws, func(w tmux.Window) bool { return ownsWindow(t, w) })
+		if i >= 0 && !ws[i].Dead {
 			out = append(out, t)
 			continue
 		}
-		i := slices.IndexFunc(r.ws, func(w tmux.Window) bool { return ownsWindow(t, w) })
-		if i >= 0 && !r.ws[i].Dead {
-			out = append(out, t)
-			continue
-		}
-		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
+		removed, err := m.Store.RemoveTerminal(t.ID)
+		if err != nil {
 			errs = append(errs, err)
 			continue
+		}
+		if !removed {
+			continue // closed, or another read saw it ended first, which sees to its worktree
 		}
 		// Its window, dead, is killed while it is still its own, and its worktree seen to.
 		end := func() error {

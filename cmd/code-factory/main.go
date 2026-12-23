@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -363,7 +364,7 @@ func livePluginDirs(jobs []state.Job) []string {
 type started struct {
 	url     string
 	serve   func(ctx context.Context) error // serves until ctx ends
-	waiting func() []menubar.Waiting        // the jobs in Needs you
+	waiting func() []menubar.Waiting        // what is in Needs you
 	remote  *menubar.Remote                 // remote access, as the menu bar turns it (never the page's API)
 	// loginAsk is the menu bar's one-time Open at login question: due when started with a config loaded and never
 	// asked (with none, the setup wizard asks).
@@ -573,6 +574,8 @@ func start(o options) (*started, error) {
 			"recovered", runningJobs(store), "failed", wasRunning-runningJobs(store))
 		bg.start(
 			func(ctx context.Context) { h.Jobs.WatchScreens(ctx, o.screenCheck) },
+			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
+			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
 			// The hooks of jobs on workers, from their spools there.
 			func(ctx context.Context) { h.Jobs.WatchSpools(ctx, time.Second) },
 			func(ctx context.Context) { h.Sched.Run(ctx, o.refresh) },
@@ -622,15 +625,7 @@ func start(o options) (*started, error) {
 		slog.Info("Code Factory stopped")
 		return nil
 	}
-	waiting := func() []menubar.Waiting {
-		var out []menubar.Waiting
-		for _, j := range store.Jobs() {
-			if !j.Dismissed && j.Status.WaitsOnYou() {
-				out = append(out, menubar.Waiting{Name: j.Name, Repo: j.Repo, Why: j.Waiting})
-			}
-		}
-		return out
-	}
+	waiting := func() []menubar.Waiting { return menuWaiting(store.Jobs(), h.Jobs.WaitingTerminals()) }
 	loaded := status.Status == server.ConfigLoaded
 	loginAsk := &menubar.LoginAsk{Due: func() bool { return loaded && !store.LoginItemAsked() }, Asked: store.SetLoginItemAsked}
 	return &started{url: console, serve: serve, waiting: waiting, loginAsk: loginAsk, updates: menuUpdates(h), config: status.Status,
@@ -643,6 +638,30 @@ func start(o options) (*started, error) {
 			},
 			ConfirmChange: sw.Confirm, DeclineChange: sw.Decline, ApplyError: remote.Err,
 			RelayStatus: func() string { return sw.RelayStatus().Line() }}}, nil
+}
+
+// menuWaiting is Needs you as the menu bar lists it: the jobs of all and the terminals waiting on you, the longest
+// waiting first.
+func menuWaiting(all []state.Job, terminals []state.Terminal) []menubar.Waiting {
+	type wait struct {
+		since time.Time
+		w     menubar.Waiting
+	}
+	var waits []wait
+	for _, j := range all {
+		if !j.Dismissed && j.Status.WaitsOnYou() {
+			waits = append(waits, wait{j.Since, menubar.Waiting{Name: j.Name, Repo: j.Repo, Why: j.Waiting}})
+		}
+	}
+	for _, t := range terminals {
+		waits = append(waits, wait{t.WaitSince, menubar.Waiting{Name: t.Name, Repo: t.Repo, Why: t.Waiting, Terminal: true}})
+	}
+	slices.SortStableFunc(waits, func(a, b wait) int { return a.since.Compare(b.since) })
+	var out []menubar.Waiting
+	for _, w := range waits {
+		out = append(out, w.w)
+	}
+	return out
 }
 
 // menuUpdates is the server's update check and upgrade as the menu bar uses them: the same Checker and Updater as
