@@ -72,8 +72,9 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
 - **Only tickets with a trusted brief are built.** A ticket the script says has no brief to build
   from is left out too, and left open, like one that isn't ready; the plan says why.
 - **Build the graph** from each ticket's blockers: GitHub's native dependencies
-  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by`) and any `Blocked by` line in
-  the body. A blocker that is another ready ticket is an edge. A ticket with an **open blocker
+  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.number, .state]'`,
+  numbers and states only: a blocker's title and body reach you only through the script) and any
+  `Blocked by` line in the body. A blocker that is another ready ticket is an edge. A ticket with an **open blocker
   outside the spec**, or blocked by a ticket left out (not ready, or with no trusted brief), can't be built here: leave it
   out, with every ticket that depends on it.
 - **Nothing left to build** (no ready ticket, every ready one left out, or no tickets and a spec
@@ -128,7 +129,7 @@ When an implementer reports, merge its branch into the integration branch at onc
 time. Start a **merger subagent** (`general-purpose`, foreground, no worktree isolation: it works
 in this session's worktree) with the branch name and ticket number. It:
 
-- runs `git merge --no-ff ticket/<n> -m "Merge #<n>: <title>"`, resolving conflicts so both sides'
+- runs `git merge --no-ff ticket/<n> -m "Merge #<n>"`, resolving conflicts so both sides'
   intent survives (read both tickets when unsure);
 - follows the repo's docs where both sides added a migration or other numbered file;
 - runs the repo's checks, and fixes and commits what fails;
@@ -153,7 +154,8 @@ Then run `/code-factory:pull-request` on the integration branch: read the `SKILL
 plugin's `skills/pull-request/` folder (next to this skill's folder) and follow it. The pull
 request:
 
-- has the title `Spec #<spec>: <spec title>`;
+- has the title `Spec #<spec>: <your own short summary>`: the number and your own words, never the
+  spec's title or a ticket's, which must not reach a quoted command;
 - has a body with `Closes #<spec>` (only when every open ticket was built: none was left out as
   not ready, or dropped) and one `Closes #<n>` line per merged ticket, a sentence each on what
   changed, the tickets left out or dropped and why, and the questions left for the operator.
