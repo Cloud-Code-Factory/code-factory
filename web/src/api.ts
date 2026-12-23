@@ -593,6 +593,13 @@ export async function updateNow(): Promise<VersionInfo> {
   });
 }
 
+// addImage puts an image on the machine of a Claude window code-factory opened (a job's, or a blank terminal's), and
+// answers its path there, which Claude Code takes as the image once it is pasted into its prompt.
+export async function addImage(to: { job: string } | { terminal: string }, image: Blob): Promise<string> {
+  const r = await call<{ path: string }>(`/api/image?${new URLSearchParams(to)}`, { method: "POST", body: image });
+  return r.path;
+}
+
 async function call<T>(path: string, init: RequestInit): Promise<T> {
   // With no token the call goes only over https, where the Internet level's passkey session cookie signs it in. Over
   // http nothing can sign it in, and the LAN level counts it as a wrong token: polling would block this address.
@@ -600,7 +607,7 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
   if (!t && !passkeySessionMayExist()) throw new NoToken();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (t) headers.Authorization = `Bearer ${t}`;
-  if (init.body !== undefined) headers["Content-Type"] = "application/json";
+  if (init.body !== undefined) headers["Content-Type"] = init.body instanceof Blob ? init.body.type || "application/octet-stream" : "application/json";
   const r = await fetch(path, { ...init, headers });
   const data: unknown = await r.json().catch(() => ({}));
   if (r.status === 401) {

@@ -91,6 +91,8 @@ the on-screen keyboard:
 To type key by key instead, tap the terminal itself. In a Claude window, two quick spaces after a word type a full stop
 and a space there, as they do elsewhere on a phone. With a mouse and keyboard neither row shows.
 
+In a Claude window, **+** beside the compose box adds [images](#adding-images-to-a-claude-window) from the phone.
+
 ### Reading on a phone
 
 On a touch screen, swipe down on a terminal to scroll back through what the session printed, and up to come forward
@@ -103,6 +105,20 @@ terminal. A tap still brings up the keyboard; a swipe doesn't.
 
 Turning a tablet, or resizing the browser past 900 pixels, switches between the desktop and the tabs without closing
 an open window or its connection.
+
+## Adding images to a Claude window
+
+Paste an image into a Claude window (a job's session, a blank Claude terminal or a triage terminal), or drop an image
+file on it, and it lands in Claude's prompt as **[Image #1]**, for you to write around and send. On a Mac, paste with
+Cmd-V. On a touch screen, tap **+** beside the compose box to pick images, or paste one into the box. It works the same
+from another device, and for a session on a [worker](/docs/workers/): Code Factory copies the image to the machine the
+session runs on.
+
+It takes PNG, JPEG, GIF and WebP images of up to 10 MB each. When one can't be added, the window says why at its bottom
+right. When what you copied has text too, as cells from a spreadsheet do, the text is pasted instead.
+
+The images are kept in Code Factory's own folder on that machine, never in the repo, and are deleted when the session's
+window closes. A shell takes no images, and neither does a tmux window Code Factory didn't open.
 
 ## Open in Claude
 

@@ -283,7 +283,7 @@ func (m *Manager) openingNow() map[string]int {
 // from before worktrees, has no worktree to touch. An error is the window not ended (a machine that can't be reached
 // is machine.ErrUnreachable), and then its worktree is left as it is.
 func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window string, rule machine.Rule) error {
-	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base}
+	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base, Images: t.ID}
 	if window != "" {
 		e.Window = machine.Window{ID: window, Terminal: t.ID}
 		if !sharedName(t) {

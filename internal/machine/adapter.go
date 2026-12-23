@@ -27,6 +27,8 @@ type adapter interface {
 	read(ctx context.Context, parts []part) ([]got, error)
 	// folders are the machine's folders, absolute.
 	folders(ctx context.Context) (Folders, error)
+	// own is code-factory's own folder on the machine, as an sh expression.
+	own() string
 	// repo describes the repo on the machine.
 	repo(r config.Repo) repoPrep
 	// name is the machine's name in a message, and on is " on <it>" for a worker, nothing for the Mac.
@@ -91,6 +93,13 @@ func (mac) run(ctx context.Context, script string, stdin io.Reader) ([]byte, err
 func (m mac) folders(context.Context) (Folders, error) {
 	own, err := filepath.Abs(m.dir)
 	return Folders{Own: own}, err
+}
+
+func (m mac) own() string {
+	if own, err := filepath.Abs(m.dir); err == nil {
+		return quote(own)
+	}
+	return quote(m.dir)
 }
 
 func (mac) repo(r config.Repo) repoPrep {
@@ -165,6 +174,8 @@ func (w worker) folders(ctx context.Context) (Folders, error) {
 	}
 	return Folders{Own: home + "/.code-factory"}, nil
 }
+
+func (worker) own() string { return `"$HOME"/.code-factory` }
 
 // repo is the clone at ~/code-factory/<owner>/<repo>: gh repo clone, with the worker's gh sign-in, the first time,
 // and a fetch otherwise, which never touches the clone's working tree or checked-out branch. A clone that fails ends

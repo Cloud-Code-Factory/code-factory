@@ -55,7 +55,7 @@ func (m *Manager) killStopped(ctx context.Context, alias string) {
 		if j.Worker != alias || j.KillOnReach == "" {
 			continue
 		}
-		e := machine.Ending{Window: machine.Window{ID: j.KillOnReach, Name: tmux.WindowName(j.Name)}, Rule: machine.Keep}
+		e := machine.Ending{Window: machine.Window{ID: j.KillOnReach, Name: tmux.WindowName(j.Name)}, Rule: machine.Keep, Images: j.ID}
 		if _, err := m.end(ctx, alias, e); err != nil {
 			slog.Warn("killing the window of a job stopped while its worker was away", "job", j.Name, "worker", alias, "error", err)
 			if errors.Is(err, machine.ErrUnreachable) {

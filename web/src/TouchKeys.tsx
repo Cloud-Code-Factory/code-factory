@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type MouseEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { IMAGE_TYPES } from "./terminalImages";
 
 // Typing into a live terminal from a touch screen. A phone's on-screen keyboard has no Esc, Tab, Ctrl or arrow
 // keys, which Claude's prompts need, and its autocorrect and predictive text fight xterm.js's hidden input. So under the
@@ -70,7 +71,9 @@ export function composedBytes(text: string, bracketedPaste: boolean): string {
 // prevented, so focus stays where it was.
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-export function TouchKeys({ input }: { input: TerminalInput }) {
+// onImages, in a window that takes images, is given those picked with the compose box's Add image button.
+export function TouchKeys({ input, onImages }: { input: TerminalInput; onImages?: (files: File[]) => void }) {
+  const picker = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   // Where the caret goes once a line break the new-line key put in has rendered.
@@ -129,6 +132,25 @@ export function TouchKeys({ input }: { input: TerminalInput }) {
           submit();
         }}
       >
+        {onImages && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              multiple
+              aria-label="Images to add"
+              accept={IMAGE_TYPES.join(",")}
+              onChange={(e) => {
+                onImages([...(e.target.files ?? [])]);
+                e.target.value = ""; // so the same image can be picked again
+              }}
+            />
+            <button type="button" aria-label="Add image" onMouseDown={keepFocus} onClick={() => picker.current?.click()}>
+              +
+            </button>
+          </>
+        )}
         <textarea
           ref={box}
           aria-label="Type to the terminal"

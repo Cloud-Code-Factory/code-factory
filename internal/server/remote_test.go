@@ -153,7 +153,8 @@ func TestRemoteTerminalOnlyWhenAllowed(t *testing.T) {
 	}
 }
 
-// Typing into a job's session (/api/send) and opening a blank terminal (/api/terminal) are the terminal too: refused
+// Typing into a job's session (/api/send), opening a blank terminal (/api/terminal) and adding an image to a Claude
+// window's prompt (/api/image) are the terminal too: refused
 // from another device unless allowTerminal. The folder picker and setup, which work the Mac's own screen and
 // config, are refused from another device always.
 func TestRemoteRefusesTerminalAndHostActions(t *testing.T) {
@@ -163,6 +164,7 @@ func TestRemoteRefusesTerminalAndHostActions(t *testing.T) {
 		for path, refused := range map[string]bool{
 			"/api/send":          !allow,
 			"/api/terminal":      !allow,
+			"/api/image":         !allow,
 			"/api/choose-folder": true,
 			"/api/setup":         true,
 			"/api/update":        true,

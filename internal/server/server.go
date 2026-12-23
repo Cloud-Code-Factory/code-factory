@@ -143,6 +143,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	// Closing a blank terminal goes with opening one, and Open in Claude's Remote Control link isn't the terminal:
 	// both rules were decided together.
 	s.handle("POST /api/terminal/close", terminalOnly, s.closeTerminal)
+	s.handle("POST /api/image", terminalOnly, s.addImage)
 	s.handle("GET /api/remote-control", anyDevice, s.remoteControl)
 	s.handle("POST /hook/{id}", macPage, s.hook)
 	s.handle("POST /api/refresh", anyDevice, s.configured(s.refresh))

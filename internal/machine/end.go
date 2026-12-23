@@ -47,6 +47,8 @@ type Ending struct {
 	Rule     Rule
 	Branch   string
 	Base     string
+	// Images is whose pasted images go once the window has (SaveImage's owner); "" none.
+	Images string
 }
 
 // Ended is what End did: whether it killed the window, and a note that says what it did with the worktree and, when
@@ -88,8 +90,16 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 	for i, a := range args {
 		q[i] = quote(a)
 	}
+	images := ""
+	if e.Images != "" {
+		dir, err := m.imageFolder(e.Images)
+		if err != nil {
+			return Ended{}, err
+		}
+		images = dir
+	}
 	script := "set -- " + strings.Join(q, " ") + "\ntm() { " + m.a.tmux() + ` "$@"; }` + "\nsession=" + quote(sessions.TmuxSession) +
-		"\nmark=" + quote(tmux.TerminalOption) + "\n" + endScript
+		"\nmark=" + quote(tmux.TerminalOption) + "\nimages=" + images + "\n" + endScript
 	out, err := m.a.run(ctx, script, nil)
 	var got Ended
 	rest := string(out)
@@ -118,7 +128,8 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 }
 
 // endScript is End's step, with $1 to $7 the window's id, name and terminal, the worktree, the rule, the branch and
-// the base, tm the machine's tmux, and $session and $mark code-factory's tmux session and the terminal mark. It
+// the base, tm the machine's tmux, $session and $mark code-factory's tmux session and the terminal mark, and $images
+// its owner's pasted images, which go unless the window couldn't be read or killed. It
 // prints "killed" when it killed the window, then "worktree" (worktreeMark) when it goes on to the worktree, then one
 // of: what it did with the worktree (note), or why the window
 // couldn't be read (unreadable) or killed (unkilled), after which the worktree is left alone.
@@ -153,6 +164,7 @@ EOF
 		exit 0
 	fi
 fi
+[ -z "$images" ] || rm -rf "$images" 2>/dev/null
 note() { printf 'note\t%s\n' "$1"; exit 0; }
 [ -n "$wt" ] && [ "$rule" != keep ] && [ -e "$wt" ] || exit 0
 echo worktree
