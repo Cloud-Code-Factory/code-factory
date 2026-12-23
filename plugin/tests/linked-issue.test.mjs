@@ -153,7 +153,7 @@ const { steps } = parse(readFileSync(join(repo, ".github", "workflows", "claude-
 const uses = (action) => (step) => String(step.uses ?? "").startsWith(`${action}@`);
 
 test("the default branch's copies run before any file of the pull request is on the runner", () => {
-  const [trusted, node, link, pull, review, ...rest] = steps;
+  const [trusted, node, requested, link, pull, review, ...rest] = steps;
   assert.deepEqual(rest, []);
   assert.ok(uses("actions/checkout")(trusted));
   assert.deepEqual(trusted.with, {
@@ -169,12 +169,21 @@ test("the default branch's copies run before any file of the pull request is on 
   });
   assert.equal(link.run, 'node default-branch/.claude/skills/pr-review-ci/linked-issue.mjs "$PR" "$RUNNER_TEMP/linked-issue.md"');
   assert.deepEqual(link.env, { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" });
+  // What the comment says reaches the script as data. Its failure ends the job, so nothing it refused is reviewed.
+  assert.equal(requested.run, 'node default-branch/.claude/skills/pr-review-ci/requested-commit.mjs "$PR"');
+  assert.deepEqual(requested.env, { ...link.env, COMMENT: "${{ github.event.comment.body }}" });
+  for (const step of steps) assert.ok(!("if" in step) && !("continue-on-error" in step));
   // At the workspace's root, where checkout first deletes what is there: default-branch/ is never among its files.
   assert.ok(uses("actions/checkout")(pull));
-  assert.match(pull.with.ref, /^refs\/pull\//);
+  // The checked commit itself, not a ref that moves with the pull request's head.
+  assert.equal(requested.id, "requested");
+  assert.equal(pull.with.ref, "${{ steps.requested.outputs.commit }}");
+  assert.equal(pull.with["fetch-depth"], 0);
   assert.ok(!("path" in pull.with) && !("clean" in pull.with));
   assert.ok(uses("anthropics/claude-code-action")(review));
   assert.match(review.with.prompt, /\$\{\{ runner\.temp \}\}\/linked-issue\.md/);
+  assert.match(review.with.prompt, /^COMMIT: \$\{\{ steps\.requested\.outputs\.commit \}\}$/m);
+  assert.match(review.with.prompt, /^MERGE BASE: \$\{\{ steps\.requested\.outputs\.merge_base \}\}$/m);
 });
 
 test("no script in the review job has an expression in it", () => {
@@ -190,6 +199,15 @@ test("the review never fetches the issue itself", () => {
   assert.doesNotMatch(skill, /gh issue|gh api|issues\/M/);
   const { claude_args: args } = steps.at(-1).with;
   assert.doesNotMatch(args.match(/--allowedTools "([^"]*)"/)[1], /gh issue|gh api/);
+});
+
+test("every pass reviews the checked-out commit against its merge base, not the pull request's newest head", () => {
+  assert.doesNotMatch(skill, /gh pr diff|headRefOid|medium N\b/);
+  assert.doesNotMatch(steps.at(-1).with.claude_args, /gh pr diff/);
+  assert.match(flat, /skill `code-review`, args `medium MERGE BASE\.\.\.COMMIT`/);
+  assert.match(flat, /its prompt must carry: .*the _One commit, one diff_ paragraph above, pasted in full/);
+  // The merge gate's stale rule reads this line (plugin/scripts/claude-review.ts).
+  assert.match(skill, /Reviewed at `<COMMIT>`/);
 });
 
 test("the skill handles every status the file can start with", () => {

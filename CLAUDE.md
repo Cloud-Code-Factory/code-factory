@@ -18,7 +18,7 @@ Only the repo's owner, members and collaborators (`author_association` `OWNER`, 
 
 ### Claude review
 
-Pull requests get a Claude review in CI on an `@claude review` comment. See `docs/agents/claude-review.md`.
+Pull requests get a Claude review in CI on an `@claude review <commit>` comment. See `docs/agents/claude-review.md`.
 
 ### Tests in CI
 

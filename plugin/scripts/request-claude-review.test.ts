@@ -21,6 +21,8 @@ import {
 import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
+const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const OLD_HEAD = "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567";
 const run = (review: ReviewRun["review"], url = "https://run/1"): ReviewRun => ({
   createdAt: "2026-12-17T12:00:01Z",
   url,
@@ -39,28 +41,36 @@ function fakes(
     after?: (ReviewRun[] | null)[];
     post?: boolean;
     configured?: boolean;
+    /** The head GitHub gives at each read of the pull request (the last repeats). */
+    heads?: string[];
+    pushed?: string;
   } = {},
 ) {
   const calls = {
     posts: 0,
+    posted: [] as string[],
     sleeps: 0,
     since: [] as number[],
     lines: [] as string[],
     errors: [] as string[],
   };
   let look = 0;
+  let reads = 0;
+  const heads = opts.heads ?? [HEAD];
   const after = opts.after ?? [[]];
   const deps: RequestDeps = {
     configured: () => opts.configured ?? true,
-    pr: () => ({ isDraft: opts.isDraft ?? false }),
+    pr: () => ({ isDraft: opts.isDraft ?? false, head: heads[Math.min(reads++, heads.length - 1)]! }),
+    pushed: () => opts.pushed,
     comments: () => (opts.comments === undefined ? [] : opts.comments),
     runs: (since) => {
       calls.since.push(since);
       if (calls.posts === 0) return opts.before === undefined ? [] : opts.before;
       return after[Math.min(look++, after.length - 1)]!;
     },
-    post: () => {
+    post: (body) => {
       calls.posts++;
+      calls.posted.push(body);
       return opts.post ?? true;
     },
     now: () => NOW,
@@ -77,11 +87,26 @@ describe("requestReview", () => {
   it("posts once and reports the run it started", () => {
     const { deps, calls } = fakes({ after: [[], [run("active")]] });
     expect(requestReview(deps)).toBe(0);
-    expect(calls.posts).toBe(1);
+    expect(calls.posted).toEqual([`@claude review ${HEAD}`]);
     expect(calls.lines).toEqual(["review: requested", "url: https://run/1"]);
     // Runs are matched from just before the comment, not from earlier ones.
     expect(calls.since.at(-1)).toBeLessThanOrEqual(NOW);
     expect(calls.since.at(-1)).toBeGreaterThan(NOW - 60_000);
+  });
+
+  it("waits for GitHub to have the head that was just pushed, and names that one", () => {
+    const { deps, calls } = fakes({ heads: [OLD_HEAD, OLD_HEAD, HEAD], pushed: HEAD, after: [[run("active")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posted).toEqual([`@claude review ${HEAD}`]);
+    expect(calls.errors).toEqual([]);
+  });
+
+  it("names the head GitHub has when it stays another than the one pushed from here, and says so", () => {
+    const { deps, calls } = fakes({ heads: [HEAD], pushed: OLD_HEAD, after: [[run("active")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posted).toEqual([`@claude review ${HEAD}`]);
+    expect(calls.lines).toEqual(["review: requested", "url: https://run/1"]);
+    expect(calls.errors.join("\n")).toContain(OLD_HEAD);
   });
 
   it("never posts a second comment when GitHub starts no run for the first (code-factory: once per PR)", () => {
@@ -103,12 +128,16 @@ describe("requestReview", () => {
     expect(calls.lines[0]).toBe("review: not-configured");
   });
 
-  it("posts nothing when `@claude review` was already asked for on the pull request", () => {
+  it.each([
+    ["with no commit", REQUEST],
+    ["with a commit", `${REQUEST} ${OLD_HEAD}`],
+    ["with a short commit and more words", `${REQUEST} 0f1e2d3 please`],
+  ])("posts nothing when a review was already asked for on the pull request, %s", (_what, body) => {
     const asked: Comment = {
       author: "someone",
       association: "COLLABORATOR",
       createdAt: "2026-12-17T11:00:00Z",
-      body: REQUEST,
+      body,
       url: "https://earlier-request",
     };
     const { deps, calls } = fakes({ comments: [asked] });
@@ -350,6 +379,24 @@ describe("the command", () => {
     expect(ran.status).toBe(0);
   });
 
+  it("posts the request with the pull request's head commit as GitHub has it", () => {
+    const now = new Date().toISOString();
+    const started = { databaseId: 1, displayTitle: runName("7"), event: "issue_comment", headBranch: "main", createdAt: now, url: "https://run/1" };
+    const ran = runWithFakeGh(
+      script,
+      {
+        "pr view": [{ stdout: JSON.stringify({ isDraft: false, headRefName: "feat/x", headRefOid: HEAD }) }],
+        "api --paginate": [{ stdout: "" }],
+        "pr comment": [{ stderr: "stop before the wait for a run", status: 1 }],
+        "run list": [{ stdout: JSON.stringify([started]) }],
+        "run view": [{ stdout: JSON.stringify({ jobs: [{ name: "Review", status: "completed", conclusion: "skipped" }] }) }],
+      },
+      { args: ["7"], cwd: checkout(true) },
+    );
+    expect(ran.status).toBe(3);
+    expect(ran.calls.find((call) => call[1] === "comment")).toEqual(["pr", "comment", "7", "--body", `@claude review ${HEAD}`]);
+  });
+
   it("takes a run the pull request's own events started (a workflow that also runs on ready_for_review) as running", () => {
     const now = new Date().toISOString();
     const ran = runWithFakeGh(
@@ -394,6 +441,7 @@ it("posts the comment the workflow's Review job answers, as its job name", () =>
     "utf8",
   );
   expect(workflow).toContain(`github.event.comment.body == '${REQUEST}'`);
+  expect(workflow).toContain(`startsWith(github.event.comment.body, '${REQUEST} ')`);
   expect(workflow).toMatch(/^ {4}name: Review$/m);
   expect(workflow).not.toMatch(/^ {2}pull_request:/m);
   // The run name is how a comment's run is matched to its pull request.

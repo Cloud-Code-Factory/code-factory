@@ -39,6 +39,8 @@ Changed for code-factory after that, test first (`request-claude-review.ts` only
   job was cancelled is `cancelled`, not `done` (a replaced run isn't a failed review); and the
   `failed` / `not-started` notes say the merge goes ahead without the review.
 
+- It asks with the pull request's head commit (`@claude review <commit>`), waiting up to 15 seconds for GitHub to
+  show the head this checkout pushed. A request counts with or without a commit.
 - Only a trusted author's `@claude review` counts as a request (`docs/agents/trust.md`), and a run an
   untrusted author's comment started isn't taken for a review on its way.
 - A `pull_request` run counts only when its head is in the repo itself: anyone can open a pull request

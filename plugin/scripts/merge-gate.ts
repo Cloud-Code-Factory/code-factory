@@ -23,8 +23,8 @@
 // is fixed (it reads as stale) or answered (a trusted author's comment after it). With no summary, it waits while the
 // review is on its way (never requested yet, just requested, or its run queued or running) and goes
 // ahead without it when it can't come: a review run finished with no summary (a missing secret, an
-// expired token, plan limits), or the `@claude review` comment started no run. Only a trusted
-// author's `@claude review` counts as a request. It never waits and
+// expired token, plan limits, a request whose commit isn't the pull request's), or the `@claude review` comment started no run. Only a trusted
+// author's `@claude review`, with or without a commit, counts as a request. It never waits and
 // never posts: wait-for-checks.ts and claude-review.ts do the waiting.
 //
 // A repo can add to the gate with a repo gate check: an executable committed at

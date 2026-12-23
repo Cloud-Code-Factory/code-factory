@@ -14,6 +14,8 @@ const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workflow = readFileSync(join(repo, ".github", "workflows", "claude-review.yml"), "utf8");
 const reviewJob = workflow.slice(workflow.indexOf("\n  review:\n"), workflow.indexOf("\n  reply:\n"));
 const PR = "61";
+const COMMIT = "c0337".padEnd(40, "0");
+const MERGE_BASE = "5ba5e".padEnd(40, "0");
 
 /** The Review job's `settings:` input, with the workflow's expressions filled in for a checkout at `workspace`. */
 function reviewSettings(workspace) {
@@ -30,6 +32,7 @@ function reviewSettings(workspace) {
       .join("\n")
       .replaceAll("${{ github.workspace }}", workspace)
       .replaceAll("${{ env.PR }}", PR)
+      .replaceAll("${{ steps.requested.outputs.commit }}", COMMIT)
       .replaceAll("${{ runner.temp }}", runnerTemp),
   );
 }
@@ -98,7 +101,7 @@ test("the workflow runs the guard before every tool call, and a hook that fails 
   assert.equal(hook.async, undefined);
   // .claude/ is what the action takes from the default branch before Claude starts.
   assert.equal(hook.args[0], join(repo, ".claude", "skills", "pr-review-ci", "guard.mjs"));
-  assert.deepEqual(hook.args.slice(1), [repo, PR, issueFile]);
+  assert.deepEqual(hook.args.slice(1), [repo, PR, issueFile, COMMIT]);
 });
 
 test("the comment command is allowed by name for this pull request's number only", () => {
@@ -151,19 +154,18 @@ test("a comment anywhere else, or with any other body, is refused", () => {
   ]);
 });
 
-test("the pull request's details and its diff can be read, and no other's", () => {
+test("the pull request's details can be read, and no other's, nor what follows its newest head", () => {
   each(allows, bash, [
-    `gh pr view ${PR} --json title,body,baseRefName,headRefName,headRefOid,files,commits`,
-    `gh pr view ${PR} --json files --jq '.files[].path'`,
-    `gh pr diff ${PR}`,
-    `gh pr diff ${PR} --name-only`,
-    `gh pr diff ${PR} | sed -n '1,400p'`,
-    `gh pr diff ${PR} 2>&1 | head -200`,
+    `gh pr view ${PR} --json title,body,baseRefName,headRefName`,
+    `gh pr view ${PR} --json title --jq .title`,
   ]);
   each(refuses, bash, [
     "gh pr view 62",
-    "gh pr diff",
-    `gh pr diff ${PR} --web`,
+    `gh pr diff ${PR}`,
+    `gh pr diff ${PR} --name-only`,
+    `gh pr view ${PR} --json files`,
+    `gh pr view ${PR} --json title,commits`,
+    `gh pr view ${PR} --json headRefOid`,
     `gh pr view ${PR} -R other/repo`,
     `gh pr view ${PR} --json title --jq 'env.GH_TOKEN'`,
     `gh pr view ${PR} --json title -q '$ENV'`,
@@ -183,6 +185,12 @@ test("the pull request's details and its diff can be read, and no other's", () =
 
 test("the git reads the passes make are allowed", () => {
   each(allows, bash, [
+    `git diff ${MERGE_BASE}...${COMMIT}`,
+    `git diff ${MERGE_BASE}...${COMMIT} | sed -n '1,400p'`,
+    `git diff --stat ${MERGE_BASE}...${COMMIT}`,
+    `git log ${MERGE_BASE}..${COMMIT}`,
+    `git show ${COMMIT}:.claude/skills/x/SKILL.md`,
+    `git rev-parse ${COMMIT}`,
     "git diff origin/main...HEAD",
     "git diff @{upstream}...HEAD",
     "git diff HEAD~1 -- src/a.ts",
@@ -449,13 +457,19 @@ test("searches stay inside the checkout too", () => {
 });
 
 test("the passes' other tools work: the review skills, subagents, the task list, findings, inline comments", () => {
-  allows(call("Skill", { skill: "code-review", args: `medium ${PR}` }));
+  allows(call("Skill", { skill: "code-review", args: `medium ${MERGE_BASE}...${COMMIT}` }));
   allows(call("Skill", { skill: "pr-review-ci" }));
   allows(call("Agent", { subagent_type: "general-purpose", prompt: "x", description: "y" }));
   allows(call("TodoWrite", { todos: [] }));
   allows(call("ToolSearch", { query: "select:ReportFindings" }));
   allows(call("ReportFindings", { findings: [] }));
-  allows(call("mcp__github_inline_comment__create_inline_comment", { path: "src/a.ts", body: "x" }));
+});
+
+test("an inline comment goes on the commit under review, never on the newest head", () => {
+  const inline = (more) => call("mcp__github_inline_comment__create_inline_comment", { path: "src/a.ts", line: 1, body: "x", ...more });
+  allows(inline({ commit_id: COMMIT }));
+  refuses(inline({}));
+  refuses(inline({ commit_id: MERGE_BASE }));
 });
 
 test("a tool the review has no use for is refused, and so is a skill or a worktree the pull request could bring", () => {
@@ -470,7 +484,7 @@ test("a tool the review has no use for is refused, and so is a skill or a worktr
 
 test("a subagent's calls meet the same rules", () => {
   const inAgent = { agent_id: "a1", agent_type: "general-purpose" };
-  allows(call("Bash", { command: `gh pr diff ${PR}` }, inAgent));
+  allows(call("Bash", { command: `git diff ${MERGE_BASE}...${COMMIT}` }, inAgent));
   refuses(call("Bash", { command: summary(62) }, inAgent));
   refuses(call("Read", { file_path: "/etc/passwd" }, inAgent));
 });
@@ -484,8 +498,10 @@ test("a call the guard can't read, or a guard started wrong, refuses", () => {
   assert.equal(run(ok, hook.args.slice(0, 2)).status, 2, "no pull request number");
   assert.equal(run(ok, [...hook.args.slice(0, 2), "x"]).status, 2, "not a number");
   assert.equal(run(ok, hook.args.slice(0, 3)).status, 2, "no linked issue file");
-  assert.equal(run(ok, [...hook.args.slice(0, 3), "linked-issue.md"]).status, 2, "a relative one");
-  assert.equal(run(ok, [...hook.args.slice(0, 3), join(checkout, "src/a.ts")]).status, 2, "one the pull request brings");
+  assert.equal(run(ok, [...hook.args.slice(0, 3), "linked-issue.md", COMMIT]).status, 2, "a relative one");
+  assert.equal(run(ok, [...hook.args.slice(0, 3), join(checkout, "src/a.ts"), COMMIT]).status, 2, "one the pull request brings");
+  assert.equal(run(ok, hook.args.slice(0, 4)).status, 2, "no commit");
+  assert.equal(run(ok, [...hook.args.slice(0, 4), "HEAD"]).status, 2, "not a full commit");
   assert.notEqual(run(ok, [join(temp, "missing.mjs"), "", PR]).status, 0, "a missing script fails, which blocks");
 });
 

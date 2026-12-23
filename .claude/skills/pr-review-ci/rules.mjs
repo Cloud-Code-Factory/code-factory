@@ -1,5 +1,5 @@
-// What the Claude review may do, as one function: refusal(call, { root, pr, issueFile }) returns why a tool call is
-// refused, or null. Everything is a list of what's allowed; what isn't on a list is refused. guard.mjs runs it. The
+// What the Claude review may do, as one function: refusal(call, { root, pr, issueFile, commit }) returns why a tool call
+// is refused, or null. Everything is a list of what's allowed; what isn't on a list is refused. guard.mjs runs it. The
 // rules in prose: docs/agents/claude-review.md. Tests: plugin/tests/review-guard.test.mjs.
 import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -10,13 +10,13 @@ const refuse = (why) => {
   throw new Refused(why);
 };
 
-export function refusal(call, { root, pr, issueFile }) {
+export function refusal(call, { root, pr, issueFile, commit }) {
   try {
     const { tool_name: tool, tool_input: input, cwd } = call;
     if (typeof tool !== "string" || typeof input !== "object" || input === null) refuse("it isn't a tool call");
     if (typeof cwd !== "string") refuse("it doesn't say which directory it runs in");
     if (!Object.hasOwn(TOOLS, tool)) refuse(`the review doesn't use the ${tool} tool`);
-    TOOLS[tool](input, { root, pr, issueFile, cwd });
+    TOOLS[tool](input, { root, pr, issueFile, commit, cwd });
     return null;
   } catch (error) {
     if (error instanceof Refused) return error.message;
@@ -62,8 +62,11 @@ const TOOLS = {
   TodoWrite: free,
   ToolSearch: free,
   WaitForMcpServers: free,
-  // The action's server takes the pull request's number from the event, not from the call.
-  mcp__github_inline_comment__create_inline_comment: free,
+  // The action's server takes the pull request's number from the event, not from the call. Without a commit it would
+  // comment on the newest head, whose lines may not be the ones reviewed.
+  mcp__github_inline_comment__create_inline_comment: ({ commit_id }, { commit }) => {
+    if (commit_id !== commit) refuse(`comment on the commit under review: commit_id ${commit}`);
+  },
 };
 
 function checkAgent({ isolation, cwd }) {
@@ -159,7 +162,7 @@ function checkCommand(command, at) {
 }
 
 const WHAT_RUNS =
-  "it runs git diff, log, show, blame, status, rev-parse, merge-base and ls-files, gh pr view, diff and comment on its " +
+  "it runs git diff, log, show, blame, status, rev-parse, merge-base and ls-files, gh pr view and comment on its " +
   "own pull request, and cat, head, tail, sed -n, grep, ls, wc, sort, uniq, cut, nl, tr and echo";
 
 function sameDirectory(a, b) {
@@ -366,7 +369,9 @@ const COMMANDS = {
 };
 
 const isJq = (value) => !/env/i.test(value); // jq's env and $ENV print the job's token
-const isFields = (value) => /^[A-Za-z,]+$/.test(value);
+// What stays true of the commit under review. The rest (files, commits, headRefOid) is the newest head's.
+const FIELDS = ["author", "baseRefName", "body", "headRefName", "isDraft", "labels", "number", "state", "title", "url"];
+const isFields = (value) => value.split(",").every((field) => FIELDS.includes(field));
 
 /** `args` are one positional that `target` accepts and flags from `flags`, each with a check of its value (or null). */
 function checkFlags(name, args, target, flags) {
@@ -392,9 +397,7 @@ function checkGh([noun, verb, ...args], { pr, heredoc }) {
   if (name === "gh pr view") {
     return checkFlags(name, args, isThis, { "--json": isFields, "--jq": isJq, "-q": isJq, "--comments": null, "-c": null });
   }
-  if (name === "gh pr diff") {
-    return checkFlags(name, args, isThis, { "--name-only": null, "--patch": null, "--color": (value) => value === "never" });
-  }
+  if (name === "gh pr diff") refuse("gh pr diff shows the newest head: use git diff <merge base>...<commit>");
   if (name !== "gh pr comment") refuse(`the review doesn't run ${name}; ${WHAT_RUNS}`);
   const stdin = (value) => value === "-";
   checkFlags(name, args, isThis, { "--body-file": stdin, "-F": stdin });

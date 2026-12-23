@@ -1,7 +1,7 @@
 name: Claude review
 
 # A Claude review on pull requests, and replies to `@claude` comments. Not a required check;
-# comments only. The review runs only on an `@claude review` comment, which the pull-request skill
+# comments only. The review runs only on an `@claude review <commit>` comment, which the pull-request skill
 # posts once a pull request is ready (plugin/scripts/request-claude-review.ts, which
 # checks a run started). There's no `ready_for_review` trigger: GitHub sometimes never delivered
 # that event, and the review silently didn't run. The merge skill waits for its summary
@@ -29,7 +29,7 @@ permissions:
   pull-requests: write
 
 jobs:
-  # On an `@claude review` comment on a pull request (alone, or followed by a space). Drafts,
+  # On an `@claude review` comment on a pull request (alone, or followed by a space and the commit to review). Drafts,
   # Dependabot and bots' comments (the review's own summary names `@claude review`) are skipped, and so is
   # anyone who isn't the owner, a member or a collaborator (the header's trust note).
   review:
@@ -54,8 +54,8 @@ jobs:
       group: claude-review-${{ github.event.issue.number }}
       cancel-in-progress: false
     steps:
-      # The linked issue reaches the review as a file, rendered by the issue reader by the trusted-author rule. The
-      # script and the reader are the default branch's, and run before any file of the pull request is on the runner; the
+      # The scripts of the next steps are the default branch's, and run before any file of the pull request is on the
+      # runner. The linked issue reaches the review as a file, rendered by the issue reader by the trusted-author rule; the
       # file is in the runner's temp folder, outside the checkout. So the pull request can't supply, replace or see any
       # of it. The checkout below empties the workspace first, this folder included.
       - uses: actions/checkout@v7
@@ -71,6 +71,18 @@ jobs:
           node-version-file: default-branch/plugin/package.json
           package-manager-cache: false
 
+      # The commit the comment names, once GitHub says it is one of the pull request's, or the head for a comment that
+      # names none on a pull request from the repo itself. Every later step uses this step's answer, so a push meanwhile
+      # changes nothing. With any other commit, or none for a pull request from another repository, the step fails with a
+      # notice, so the job ends here: nothing is posted, and the merge gate reports the review as missing.
+      - name: Find the commit to review
+        id: requested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: node default-branch/.claude/skills/pr-review-ci/requested-commit.mjs "$PR"
+
       # Takes only an issue number from the pull request's text, which it reads from GitHub itself. A link it can't read
       # is written to the file for the review to report; it doesn't fail the job.
       - name: Read the linked issue
@@ -80,17 +92,19 @@ jobs:
         run: node default-branch/.claude/skills/pr-review-ci/linked-issue.mjs "$PR" "$RUNNER_TEMP/linked-issue.md"
 
       # With a prompt the action runs in agent mode, which doesn't check out the pull request itself:
-      # check out its head (a comment's run would otherwise see main). The action then restores
-      # .claude/ and CLAUDE.md from the base branch, so the skill and rules come from main.
+      # check out the commit found above (a comment's run would otherwise see main), by its sha, which GitHub serves for a
+      # fork's commit too, even once the head has moved. The action then restores .claude/ and CLAUDE.md in the working
+      # tree from the default branch, so the skill and rules come from main; the commit itself keeps the pull request's.
       - uses: actions/checkout@v7
         with:
-          ref: refs/pull/${{ env.PR }}/head
-          # Full history, so /code-review can diff the head against its merge base with main.
+          ref: ${{ steps.requested.outputs.commit }}
+          # Full history, so the review can diff the commit against its merge base.
           fetch-depth: 0
 
       # `default` permission mode: only what --allowedTools lists runs, and reads. The settings add a hook that checks
-      # every tool call, a subagent's too, and refuses what a rule can't express: a comment that isn't the summary, a git
-      # read that writes a file, a read outside the checkout (but the linked issue's file). It fails closed (onFailure,
+      # every tool call, a subagent's too, and refuses what a rule can't express: a comment that isn't the summary, an
+      # inline comment on another commit, a git read that writes a file, a read outside the checkout (but the linked issue's
+      # file). It fails closed (onFailure,
       # Claude Code 2.1.295 or later).
       # Its script is beside the skill, in the .claude/ the action restores from the default branch, and these settings
       # are in this file, which a comment's run takes from the default branch: the pull request can change neither.
@@ -101,11 +115,14 @@ jobs:
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ env.PR }}
+            COMMIT: ${{ steps.requested.outputs.commit }}
+            MERGE BASE: ${{ steps.requested.outputs.merge_base }}
             LINKED ISSUE FILE: ${{ runner.temp }}/linked-issue.md
 
             Review this pull request by following the pr-review-ci skill
             (.claude/skills/pr-review-ci/SKILL.md) exactly, with N = the PR number above.
-            The pull request's head is checked out in the working directory. The linked issue file is outside it.
+            COMMIT is checked out in the working directory: review it, not the pull request's newest head. The linked
+            issue file is outside the working directory.
             Post only GitHub comments, as the skill says; never edit, commit or push.
           settings: |
             {
@@ -121,7 +138,8 @@ jobs:
                           "${{ github.workspace }}/.claude/skills/pr-review-ci/guard.mjs",
                           "${{ github.workspace }}",
                           "${{ env.PR }}",
-                          "${{ runner.temp }}/linked-issue.md"
+                          "${{ runner.temp }}/linked-issue.md",
+                          "${{ steps.requested.outputs.commit }}"
                         ],
                         "timeout": 30,
                         "onFailure": "block"
@@ -135,7 +153,7 @@ jobs:
             --model claude-sonnet-5-6
             --max-turns 60
             --permission-mode default
-            --allowedTools "Read,Glob,Grep,LS,Skill,Agent,TodoWrite,ReportFindings,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment ${{ env.PR }}:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git status:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-files:*)"
+            --allowedTools "Read,Glob,Grep,LS,Skill,Agent,TodoWrite,ReportFindings,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr comment ${{ env.PR }}:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git status:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-files:*)"
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash(git push:*),Bash(git commit:*),Bash(gh pr review:*),Bash(gh pr merge:*),mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files"
 
   # Any other `@claude` comment on a pull request, from a trusted person: read and reply only.

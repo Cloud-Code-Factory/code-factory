@@ -298,11 +298,11 @@ const reviewRun = (id: number, createdAt: string) => ({
 const jobs = (status: string, conclusion = "") => ({
   stdout: JSON.stringify({ jobs: [{ name: "Review", status, conclusion }] }),
 });
-const request = (createdAt: string, association = "MEMBER") => ({
+const request = (createdAt: string, association = "MEMBER", body = "@claude review") => ({
   author: "octo",
   association,
   createdAt,
-  body: "@claude review",
+  body,
   url: "https://github.test/o/r/pull/12#issuecomment-9",
 });
 
@@ -374,9 +374,9 @@ it("merges without a Claude review whose run finished with no summary, saying it
   expect(ran.stdout).not.toContain("wait: claude-review");
 });
 
-it("merges without a Claude review whose request started no run, saying it is missing", () => {
+it.each(["@claude review", `@claude review ${"a1b2c3d4".repeat(5)}`])("merges without a Claude review whose request (%s) started no run, saying it is missing", (body) => {
   const ran = gate(
-    clean({ [COMMENTS]: [lines([request(minutesAgo(20))])], [RUN_LIST]: [{ stdout: "[]" }] }),
+    clean({ [COMMENTS]: [lines([request(minutesAgo(20), "MEMBER", body)])], [RUN_LIST]: [{ stdout: "[]" }] }),
     reviewedRepo(),
   );
   expect(ran.status).toBe(0);

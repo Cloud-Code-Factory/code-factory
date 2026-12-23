@@ -127,7 +127,7 @@ A repo's own addition to the merge gate: an executable committed at `.code-facto
 _Avoid_: hook, plugin, extension
 
 **Claude review**:
-The review a repo's CI runs when a pull request comment says `@claude review`. A repo has one when its docs describe it. code-factory asks for it once per pull request, unless a trusted author already has; a review made stale by later commits doesn't block the merge, and neither does one that can't come.
+The review a repo's CI runs when a pull request comment says `@claude review <commit>`. It covers that commit, not one pushed later; without a commit it covers the head. A repo has one when its docs describe it. code-factory asks for it once per pull request, naming the head it pushed, unless a trusted author already has; a review made stale by later commits doesn't block the merge, and neither does one that can't come.
 
 **Stuck merge**:
 A job whose pull request still fails the merge gate after three rounds of fixes. It waits for you, and counts as a failed job.
