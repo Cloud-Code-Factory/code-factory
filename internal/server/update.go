@@ -8,7 +8,7 @@ import (
 )
 
 // versionInfo is the update check for r: a remote device sees the banner and the command, never the Update button
-// (an upgrade restarts code-factory, so it's this machine's).
+// (an upgrade restarts code-factory, so it's this machine's), and that an upgrade runs or failed, never its output.
 func (s *Server) versionInfo(r *http.Request) VersionInfo {
 	st := update.Status{Current: s.Version}
 	if s.Updates != nil {
@@ -18,6 +18,9 @@ func (s *Server) versionInfo(r *http.Request) VersionInfo {
 		Updatable: s.updatable() && remoteRequest(r) == nil, Command: update.UpgradeCommand, Upgrade: update.Upgrade{State: update.Idle}}
 	if s.Upgrader != nil {
 		v.Upgrade = s.Upgrader.State()
+	}
+	if remoteRequest(r) != nil {
+		v.Upgrade.Output = "" // it names folders on the Mac
 	}
 	return v
 }

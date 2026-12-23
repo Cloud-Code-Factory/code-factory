@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +57,7 @@ const RelayStatusFile = "relay-status.json"
 // from (whichever tunnel is open), and what it keeps the tunnel open with.
 type relayUp struct {
 	l        *RemoteListener
-	srv      *http.Server
+	srv      *levelServer
 	conns    *relayConns
 	hostname string
 	client   *cloud.Client
@@ -74,8 +73,8 @@ type relayUp struct {
 	creds  cloud.Tunnel  // the tunnel credentials last given
 }
 
-// close stops the Relay level: its server, its tunnel, and its keeping them up. It doesn't wait, so it may be called
-// with the listener's mu held.
+// close stops the Relay level: its server and live terminals, then its tunnel, which they close through, and its
+// keeping them up. It waits a moment at most (term.CloseOver), so it may be called with the listener's mu held.
 func (u *relayUp) close() {
 	u.stop()
 	_ = u.srv.Close()

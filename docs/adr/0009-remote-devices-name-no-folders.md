@@ -9,6 +9,8 @@ So, at both levels and whatever `remote.allowTerminal` says:
 - **A remote device never names a folder on the Mac.** Adding a repo, changing a repo's folder, adding an account and changing an account's config folder are the Mac's alone: its console and the CLI. The server refuses them from a remote device with the answer its other host-only actions give (403, "only from the Mac"). A repo or account edit that carries the folder is refused whole, with nothing applied, even when the folder is the one saved, so the page on a remote device shows the folders read-only and never sends them. Every other field of a repo or an account, and removing either, stays a remote device's.
 - **A remote device signs an account in only when the live terminal is allowed.** A sign-in is as good as typing into a session: it is refused from a remote device with the live terminal off.
 
+- **An open live terminal lasts only as long as the access that opened it.** A terminal is one long request, so being admitted once isn't enough: each remote terminal keeps how it was admitted (its level, and the remote token or the passkey session), and closes when that ends: a sign-out, a passkey revoked, a session's expiry, the remote token rotated, `remote.allowTerminal` turned off, or its level stopped or changed. Whatever ends the access closes its terminals at once, and each terminal also checks every second, for an expiry or a change another process made (the CLI). The socket and its tmux client go; the window, its session and its job carry on. The Mac's own terminals are never closed this way.
+
 This follows ADR 0006 and ADR 0007: what widens where code-factory runs commands (remote access, a worker, and now a folder or a Claude login) is the Mac's.
 
 ## Considered options

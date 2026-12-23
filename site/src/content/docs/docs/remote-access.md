@@ -468,7 +468,8 @@ notification still goes by exact address.
 
 ### Signing every device out
 
-Rotating the remote token signs out every device that used it at once. Each one then needs the new remote link.
+Rotating the remote token signs out every device that used it at once, and closes the live terminals they have open.
+Each one then needs the new remote link.
 Choose **Rotate remote token…** in the menu bar app, or run:
 
 ```sh
@@ -549,6 +550,9 @@ To end a session sooner and keep the passkey:
 
 To take a device's access away for good, revoke its passkey: in the console's **Passkeys**, the menu bar app's
 **Passkeys**, or with `code-factory remote revoke <id>`. Its sessions end at once.
+
+A device's open live terminals close with its session, whichever of these ends it: see [What ends a device's
+terminal](#what-ends-a-devices-terminal).
 
 ### Changing the hostname
 
@@ -675,3 +679,17 @@ These work only on this Mac, whatever you allow, the live terminal included:
 
 Every device's console shows a **Remote** chip in its header while remote access is on, with its level, so you can
 always see that it is.
+
+### What ends a device's terminal
+
+A live terminal open on another device closes, within a second or so, when what let the device in ends:
+
+- its passkey session ends: **Sign out** on the device, **Sign out its devices** or **Revoke** on this Mac, or its 7
+  days are up;
+- the remote token is rotated, for a device on the LAN level;
+- **Allow the live terminal from other devices** is turned off;
+- the level it came through is turned off or its settings change, or remote access stops. A device that may still use
+  the console opens its terminals again by reloading the page.
+
+The terminal then says that the device's access has ended. Only the view closes: the job or session in it carries on,
+and so do the terminals open on this Mac.

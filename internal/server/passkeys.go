@@ -395,6 +395,7 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	s.endTerminals()
 	slog.Info("passkeys: a device signed out")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -487,6 +488,7 @@ func (s *Server) revokePasskey(w http.ResponseWriter, r *http.Request) {
 		httpError(w, code, err.Error())
 		return
 	}
+	s.endTerminals()
 	slog.Info("passkeys: revoked from the console", "id", req.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -515,6 +517,7 @@ func (s *Server) signOutPasskey(w http.ResponseWriter, r *http.Request) {
 		httpError(w, code, err.Error())
 		return
 	}
+	s.endTerminals()
 	slog.Info("passkeys: its devices signed out from the console", "id", req.ID)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

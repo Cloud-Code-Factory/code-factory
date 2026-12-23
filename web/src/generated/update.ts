@@ -4,7 +4,7 @@
 // source: api.go
 
 /**
- * Upgrade is where the upgrade stands, and brew's output.
+ * Upgrade is where the upgrade stands, and brew's output (left out for a remote device).
  */
 export interface Upgrade {
   state: 'idle' | 'running' | 'failed' | 'restarting';

@@ -23,8 +23,10 @@
 //	GET    /api/v1/workers/{id}  → Worker
 //	DELETE /api/v1/workers/{id}  → 204: the Sprite and its disk gone
 //
-// A Worker is {id, name, host, user, port (0: 22), state: creating | ready | failed, usageCents}; it is reachable over
-// SSH, with the public key sent, once ready. Usage is this month's, in US cents, as the account's is.
+// A Worker is {id, name, host, user, port (0: 22), state: creating | ready | failed, usageCents, hostKeys}; it is
+// reachable over SSH, with the public key sent, once ready. hostKeys, optional, are its host's public SSH keys, each an
+// authorized_keys line with no options: named, by the time it is ready, the Mac connects to a host with one of them
+// only; left out, the Mac takes the key of the first connection. Usage is this month's, in US cents, as the account's is.
 //
 // Any other answer is an error: {"error": {"code", "message"}}, the code stable and the message a sentence the
 // console shows (Error).
@@ -44,6 +46,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
 // TokenFile is the Code Factory Cloud token's file in code-factory's folder, beside the remote token.
@@ -346,6 +350,8 @@ type Worker struct {
 	User  string `json:"user"`
 	Port  int    `json:"port,omitempty"` // 0: 22
 	State string `json:"state"`
+	// HostKeys are its host's public SSH keys, when Code Factory Cloud names them, each as config.HostKey gives it.
+	HostKeys []string `json:"hostKeys,omitempty"`
 	// UsageCents is what it has used this month, in US cents.
 	UsageCents int64 `json:"usageCents,omitempty"`
 }
@@ -360,11 +366,19 @@ const (
 // sshWord is a host or user that goes in an ssh config file as itself: no spaces, quotes or line breaks.
 var sshWord = regexp.MustCompile(`^[A-Za-z0-9._-]{1,253}$`)
 
-// check refuses a worker whose ID, host, user or port can't be used as is.
-func (w Worker) check() error {
+// check refuses a worker whose ID, host, user or port can't be used as is, or that names a host key that isn't one: left
+// out, its host would go unchecked. It puts the host keys in config.HostKey's form.
+func (w *Worker) check() error {
 	if w.ID == "" || strings.ContainsAny(w.ID, "/?#% \t\r\n") || !sshWord.MatchString(w.Host) || !sshWord.MatchString(w.User) ||
 		w.Port < 0 || w.Port > 65535 {
 		return fmt.Errorf("Code Factory Cloud's answer names no usable cloud worker (id %q, host %q, user %q, port %d)", w.ID, w.Host, w.User, w.Port)
+	}
+	for i, k := range w.HostKeys {
+		key, err := config.HostKey(k)
+		if err != nil {
+			return fmt.Errorf("Code Factory Cloud's answer names no usable host key for cloud worker %q: %w", w.ID, err)
+		}
+		w.HostKeys[i] = key
 	}
 	return nil
 }
@@ -403,7 +417,8 @@ func (c *Client) Worker(ctx context.Context, id string) (Worker, error) {
 	if err := c.call(ctx, http.MethodGet, "/api/v1/workers/"+url.PathEscape(id), tok, nil, &w); err != nil {
 		return Worker{}, err
 	}
-	return w, w.check()
+	err = w.check()
+	return w, err
 }
 
 // Workers are the account's cloud workers.
@@ -418,8 +433,8 @@ func (c *Client) Workers(ctx context.Context) ([]Worker, error) {
 	if err := c.call(ctx, http.MethodGet, "/api/v1/workers", tok, nil, &out); err != nil {
 		return nil, err
 	}
-	for _, w := range out.Workers {
-		if err := w.check(); err != nil {
+	for i := range out.Workers {
+		if err := out.Workers[i].check(); err != nil {
 			return nil, err
 		}
 	}

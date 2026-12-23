@@ -100,6 +100,23 @@ describe("a job's terminal", () => {
     expect(onEnded).not.toHaveBeenCalled();
   });
 
+  it("says this device's access ended, not that the connection was lost, and doesn't connect again", () => {
+    vi.useFakeTimers();
+    try {
+      const onEnded = vi.fn();
+      render(<JobTerminal jobId="j1" name="widgets-spec-3" onEnded={onEnded} />);
+      act(() => sockets[0]!.socket.onclose?.({ code: 4003, reason: "access ended" }));
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This device's access has ended, so the terminal closed. The session itself carries on.",
+      );
+      expect(onEnded).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(sockets).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("connects again, on the same screen, while the job's worker can't be reached", () => {
     vi.useFakeTimers();
     try {

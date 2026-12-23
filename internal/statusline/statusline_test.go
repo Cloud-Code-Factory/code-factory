@@ -323,3 +323,25 @@ func TestMergeKeepsTheNewestReading(t *testing.T) {
 		t.Errorf("a broken file was taken in")
 	}
 }
+
+// A worker's reading from later than now, in the file's time or a window's, is left out: taken in, it would be the
+// newest for good and keep every true reading out. A clock a little ahead is no more than that.
+func TestMergeLeavesOutAReadingFromTheFuture(t *testing.T) {
+	now := float64(time.Now().Unix())
+	hour := now + 3600
+	reading := func(at, windowAt float64) []byte {
+		return []byte(fmt.Sprintf(`{"windows":{"five_hour":{"used_percentage":1,"resets_at":9999999999,"at":%f}},"at":%f}`, windowAt, at))
+	}
+	path := filepath.Join(t.TempDir(), "usage", "default.json")
+	for name, b := range map[string][]byte{"the file": reading(hour, now), "a window": reading(now, hour), "both": reading(9e18, 9e18)} {
+		if changed, err := statusline.Merge(path, b); changed || err != nil {
+			t.Errorf("%s from the future: changed %v, %v", name, changed, err)
+		}
+	}
+	if changed, err := statusline.Merge(path, reading(now+20, now+20)); !changed || err != nil {
+		t.Errorf("a clock 20 seconds ahead: changed %v, %v", changed, err)
+	}
+	if changed, err := statusline.Merge(path, reading(now+30, now+25)); !changed || err != nil {
+		t.Errorf("the next reading: changed %v, %v", changed, err)
+	}
+}

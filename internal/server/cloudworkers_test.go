@@ -2,15 +2,21 @@ package server_test
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
@@ -447,5 +453,131 @@ func TestAddCloudWorkerOutlivesItsRequest(t *testing.T) {
 	cfg, _ := config.Load(rig.path)
 	if kept := len(cfg.WorkerList()); made != kept || kept != 1 {
 		t.Errorf("made at Code Factory Cloud %d, kept here %d", made, kept)
+	}
+}
+
+// sshHost is an SSH server on loopback with a host key of its own, taking anyone and answering any command with exit
+// status 0: its port, and its public key as an authorized_keys line.
+func sshHost(t *testing.T) (port int, hostKey string) {
+	t.Helper()
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ssh.ServerConfig{NoClientAuth: true}
+	cfg.AddHostKey(signer)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, chans, reqs, err := ssh.NewServerConn(c, cfg)
+				if err != nil {
+					return
+				}
+				go ssh.DiscardRequests(reqs)
+				for nc := range chans {
+					ch, reqs, err := nc.Accept()
+					if err != nil {
+						return
+					}
+					for r := range reqs {
+						_ = r.Reply(true, nil)
+						if r.Type == "exec" {
+							_, _ = ch.SendRequest("exit-status", false, []byte{0, 0, 0, 0})
+							ch.Close()
+						}
+					}
+				}
+			}()
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port, strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
+}
+
+// A cloud worker whose host key Code Factory Cloud names is held to it: a host with another key is refused, on the
+// first connection too. One with no named key connects as before, its key taken on the first connection.
+func TestACloudWorkersNamedHostKeyIsPinned(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh")
+	}
+	port, key := sshHost(t)
+	_, other := sshHost(t)
+	for name, c := range map[string]struct {
+		keys     []string
+		creating bool // named only once the worker is ready
+		connects bool
+	}{
+		"its key":                 {keys: []string{key}, connects: true},
+		"its key among others":    {keys: []string{other, key + " its comment"}, connects: true},
+		"another key":             {keys: []string{other}},
+		"another key, once ready": {keys: []string{other}, creating: true},
+		"no key named":            {connects: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := startCloudWorkers(t, cloudWithWorkers)
+			rig.signIn(t)
+			rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
+				h := testharness.CloudWorkerHost{Host: "127.0.0.1", User: name, Port: port}
+				if !c.creating {
+					h.HostKeys = c.keys
+				}
+				return h, nil, nil
+			})
+			rig.fake.HoldWorkersCreating(c.creating)
+			if code, body := rig.addCloud("forge"); code != http.StatusOK {
+				t.Fatalf("add: %d %s", code, body)
+			}
+			if c.creating {
+				rig.fake.NameHostKeys("forge", c.keys)
+				rig.fake.HoldWorkersCreating(false)
+			}
+			rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "" && w.Readiness != nil })
+			for _, when := range []string{"first", "second"} {
+				out, err := exec.Command("ssh", "-F", filepath.Join(rig.dir, workers.SSHConfigName), "-o", "BatchMode=yes",
+					"-o", "ConnectTimeout=10", "--", "forge", "true").CombinedOutput()
+				if (err == nil) != c.connects {
+					t.Errorf("the %s connection: %v, want connected %v\n%s", when, err, c.connects, out)
+				}
+				if err != nil && !strings.Contains(string(out), "Host key verification failed") {
+					t.Errorf("the %s connection was refused for another reason: %s", when, out)
+				}
+			}
+			if cfg, _ := config.Load(rig.path); cfg == nil || len(cfg.WorkerList()) != 1 || len(cfg.WorkerList()[0].Cloud.HostKeys) != len(c.keys) {
+				t.Errorf("in the config: %+v", cfg.WorkerList())
+			}
+		})
+	}
+}
+
+// A named host key that isn't one is refused with the worker, rather than left out, which would connect unchecked.
+func TestACloudWorkerWithABrokenHostKeyIsRefused(t *testing.T) {
+	_, key := sshHost(t)
+	for name, bad := range map[string]string{"not a key": "hello", "two lines": key + "\n* " + key, "an option": "cert-authority " + key, "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			rig := startCloudWorkers(t, cloudWithWorkers)
+			rig.signIn(t)
+			rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
+				return testharness.CloudWorkerHost{Host: "sprites.dev", User: name, HostKeys: []string{key, bad}}, nil, nil
+			})
+			if code, body := rig.addCloud("forge"); code != http.StatusBadGateway {
+				t.Errorf("add: %d %s", code, body)
+			}
+			if cfg, _ := config.Load(rig.path); len(cfg.WorkerList()) != 0 || len(rig.fake.CloudWorkers()) != 0 {
+				t.Errorf("kept: %+v, at Code Factory Cloud %+v", cfg.WorkerList(), rig.fake.CloudWorkers())
+			}
+		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
@@ -25,7 +26,7 @@ func ReadRemoteToken(dir string) ([]byte, error) {
 }
 
 // RotateRemoteToken replaces the remote token in dir with a new one: every remote device is signed out at once
-// (RemoteGuard reads the file on each sign-in). Only `code-factory remote rotate` and the menu bar's
+// (RemoteGuard reads the file on each sign-in), its live terminals closed (terminalaccess.go). Only `code-factory remote rotate` and the menu bar's
 // Rotate remote token… (RemoteSwitch) call it, never the page.
 func RotateRemoteToken(dir string) ([]byte, error) {
 	return writeTokenFile(dir, remoteTokenFile)
@@ -91,6 +92,8 @@ type RemoteGuard struct {
 	SignIns *SignIns
 
 	once sync.Once
+	// stopped is set once its level stops (levelServer): the live terminals it admitted close.
+	stopped atomic.Bool
 }
 
 // SignIns is what the remote guards remember of addresses: the bad tokens each holder sent within the window, the

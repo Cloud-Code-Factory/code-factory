@@ -127,6 +127,7 @@ func (rig *relayRig) mac(t *testing.T, method, path, body string) (int, []byte) 
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.Repeat("a", 64))
 	req.Header.Set("Origin", "http://127.0.0.1:7390")
+	req.Header.Set("Content-Type", "application/json")
 	req.Host = "127.0.0.1:7390"
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
