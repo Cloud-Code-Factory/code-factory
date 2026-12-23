@@ -51,7 +51,8 @@ const (
 	// signInCall is the passkey sign-in's API: at the Internet level once a passkey exists; at the LAN level, any
 	// device with the token, where it answers 404.
 	signInCall
-	// macPage is a page that is this machine's: a job's hook and the remote link. At the LAN level refused before
+	// macPage is a page that is this machine's: a job's hook, the remote link and the answer
+	// that proves who holds the address (addrproof.go). At the LAN level refused before
 	// the token, at the Internet level once signed in.
 	macPage
 )

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/grant"
@@ -279,13 +280,7 @@ func runMenuBar(o options) {
 		Start: func() (menubar.Started, error) {
 			srv, err := start(o)
 			if errors.Is(err, syscall.EADDRINUSE) {
-				// Another code-factory with this folder has the address: the token is the folder's, so its link is ours.
-				token, terr := server.ReadToken(o.dir)
-				if terr != nil {
-					return menubar.Started{}, err
-				}
-				console := consoleURL(o.listen, token)
-				return menubar.Started{URL: console, Running: true, Updates: menubar.UpdatesThrough(console, version)}, nil
+				return runningAt(o.listen, o.dir)
 			}
 			if err != nil {
 				return menubar.Started{}, err
@@ -294,6 +289,22 @@ func runMenuBar(o options) {
 				Updates: srv.updates, Setup: openOnStart(o.app, srv.config)}, nil
 		},
 	})
+}
+
+// runningAt is what the menu offers when addr is in use: the console of the code-factory there, once it proves it has
+// this folder (package addrproof), whose token is then its console's; else the error, that another program has the address.
+// Nothing is sent the token before that.
+func runningAt(addr, dir string) (menubar.Started, error) {
+	token, err := server.ReadToken(dir)
+	if err != nil {
+		return menubar.Started{}, err
+	}
+	if err := addrproof.Check(context.Background(), "http://"+addr, token); err != nil {
+		slog.Error("the console's address is in use", "address", addr, "error", err.Error())
+		return menubar.Started{}, fmt.Errorf("another program, or an older Code Factory, is using %s", addr)
+	}
+	console := consoleURL(addr, token)
+	return menubar.Started{URL: console, Running: true, Updates: menubar.UpdatesThrough(console, version)}, nil
 }
 
 // confirmDialog asks one of the menu bar's questions (Rotate remote token…, a passkey's Approve, Deny or Revoke) in

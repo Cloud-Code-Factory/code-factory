@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
+	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
@@ -167,6 +168,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/guide/seen", anyDevice, s.markGuideSeen)
 	s.handle("GET /assets/{file}", consoleAsset, s.asset)
 	s.handle("GET /remote-link", macPage, s.remoteLinkPage)
+	s.handle("GET "+addrproof.Path, macPage, s.proveAddress)
 	s.handle("GET /enroll", enrollPage, s.enrollPage)
 	s.handle("GET /login", signInPage, s.loginPage)
 	s.handle("GET /passkey.js", enrollPage, s.passkeyScript)

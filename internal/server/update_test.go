@@ -124,6 +124,40 @@ func TestUpdateEndpoint(t *testing.T) {
 	}
 }
 
+// A remote device sees that an upgrade runs or failed, in the version answer and the page's state, never brew's output,
+// which names folders on the Mac.
+func TestARemoteDeviceSeesAnUpgradeWithoutItsOutput(t *testing.T) {
+	testharness.Parallel(t)
+	rm := startRemote(t, true)
+	rm.server.Updates = &update.Checker{Current: "v0.1.0"}
+	rm.server.Upgrader = &update.Updater{Brew: func(context.Context, string, ...string) ([]byte, error) {
+		return []byte("Error: /Users/someone/Applications is not writable"), errors.New("exit status 1")
+	}}
+	if err := rm.server.Upgrader.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); rm.server.Upgrader.State().State != update.Failed; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the upgrade never failed: %+v", rm.server.Upgrader.State())
+		}
+	}
+	var v versionAnswer
+	var st struct {
+		Update versionAnswer `json:"update"`
+	}
+	for path, out := range map[string]any{"/api/version": &v, "/api/state": &st} {
+		w := serve(rm.lan, rm.request("GET", path))
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %v", path, w.Code, err)
+		}
+	}
+	for _, got := range []versionAnswer{v, st.Update} {
+		if got.Upgrade.State != update.Failed || got.Upgrade.Output != "" {
+			t.Errorf("a remote device gets %+v", got.Upgrade)
+		}
+	}
+}
+
 // POST /api/version/check checks now (the menu bar's Check for updates… on another code-factory): it answers what the
 // check found, or, when it failed, why, and the last good check stands.
 func TestVersionCheckChecksNow(t *testing.T) {
