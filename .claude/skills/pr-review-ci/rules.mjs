@@ -412,7 +412,8 @@ function checkGh([noun, verb, ...args], { pr, heredoc }) {
   const name = `gh ${noun} ${verb}`;
   const isThis = (value) => value === pr;
   if (name === "gh pr view") {
-    return checkFlags(name, args, isThis, { "--json": isFields, "--jq": isJq, "-q": isJq, "--comments": null, "-c": null });
+    // Not --comments: it prints strangers' comments, which nothing in the review needs.
+    return checkFlags(name, args, isThis, { "--json": isFields, "--jq": isJq, "-q": isJq });
   }
   if (name === "gh pr diff") refuse("gh pr diff shows the newest head: use git diff <merge base>...<commit>");
   if (name !== "gh pr comment") refuse(`the review doesn't run ${name}; ${WHAT_RUNS}`);

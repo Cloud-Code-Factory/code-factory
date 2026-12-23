@@ -188,12 +188,27 @@ it("asks to answer each unresolved review thread of a trusted author or the Clau
         ]),
       ],
     }),
+    reviewedRepo(),
   );
   expect(ran.status).toBe(1);
   expect(ran.stdout).toContain("fix: thread T_person src/a.ts:3 @octo: Why not reuse the helper?");
   expect(ran.stdout).toContain("fix: thread T_claude src/a.ts:3 @claude: Null check missing");
   expect(ran.stdout).toContain("fix: thread T_token src/a.ts:3 @github-actions: Off by one");
   expect(ran.stdout).not.toContain("T_done");
+});
+
+it("takes a workflow's or an app's thread as anyone's in a repo with no Claude review", () => {
+  const ran = gate(
+    clean({
+      "api graphql": [
+        threads([
+          thread("T_claude", "claude", "Null check missing", false, "NONE"),
+          thread("T_token", "github-actions", "Lint: unused", false, "NONE"),
+        ]),
+      ],
+    }),
+  );
+  expect(ran.stdout).toBe(`gate: pass\nhead: ${HEAD}\nuntrusted: 2 unresolved review threads left\n`);
 });
 
 it("counts an untrusted author's unresolved threads in one note, with none of their text", () => {

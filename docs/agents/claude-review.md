@@ -78,7 +78,7 @@ The review never fetches an issue. Before it starts, the `Review` job:
 2. runs that checkout's [linked-issue.mjs](../../.claude/skills/pr-review-ci/linked-issue.mjs) with the
    workflow's token (`pull-requests: write` covers reading the pull request, and a public repo's issues
    need no permission). It takes one thing from the
-   pull request's text, the digits of the first `Closes`/`Fixes`/`Resolves #M` in its body or, failing
+   pull request's text, the digits of the first `Closes #M` (or another of GitHub's closing keywords) in its body or, failing
    that, its commit messages. It renders that issue with the same checkout's issue reader
    (`plugin/scripts/issue-context.ts`) into `linked-issue.md` in the runner's temp folder;
 3. only then checks out the pull request's commit, which empties the workspace, that first checkout included.
@@ -107,8 +107,8 @@ subagent's included. The guard allows only this:
 - **One comment command:** `gh pr comment N --body-file -` for the pull request under review, its body
   in a heredoc with a quoted delimiter (`<<'EOF'`) and nothing after it. Inline comments go through the
   action's own tool, which is tied to the same pull request, and only on the commit under review.
-- **GitHub reads:** `gh pr view N` for that pull request, with no field that follows its newest head. It
-  can't take another repo, and a `--jq` can't read the environment. No command fetches an issue.
+- **GitHub reads:** `gh pr view N` for that pull request, with no field that follows its newest head and
+  without its comments, which anyone can write. It can't take another repo, and a `--jq` can't read the environment. No command fetches an issue.
 - **Git reads:** `git diff`, `log`, `show`, `blame`, `status`, `rev-parse`, `merge-base` and
   `ls-files`, with the options listed in `rules.mjs`, each by its full name. None that writes a file
   (`--output`), compares or reads files outside the checkout (`--no-index`, `--contents`) or starts a

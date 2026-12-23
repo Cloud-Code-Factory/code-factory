@@ -115,7 +115,7 @@ test("a commit named anywhere but right after the request is refused, not passed
 });
 
 test("a request with no commit reviews the head of a pull request from the repo itself, whatever else it says", () => {
-  for (const words of ["", " ", " please look at X", " again: added a decade facade", " v1.2.3", " #64", " the 2nd fix"]) {
+  for (const words of ["", " ", " please look at X", " again: added a decade facade", " v1.2.3", " #64", " #1234 again", " 2026 dates", " the 2nd fix"]) {
     reviews(`@claude review${words}`, HEAD);
   }
 });

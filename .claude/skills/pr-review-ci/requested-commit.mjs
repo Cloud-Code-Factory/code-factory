@@ -75,7 +75,8 @@ function namedCommit(comment) {
   const said = comment.trim().replace(/^@claude\s+review/i, "");
   const word = (said.trim().split(/\s+/)[0] ?? "").replace(/^[^0-9a-z]+|[^0-9a-z]+$/gi, "").toLowerCase();
   if (/^[0-9a-f]{7,40}$/.test(word)) return word;
-  if (/^(?=.*\d)[0-9a-f]{4,6}$/.test(word)) refuse(`${word} is too short for a commit: give at least 7 characters of it.`);
+  // Digits alone, this short, are an issue's number or a year.
+  if (/^(?=.*\d)(?=.*[a-f])[0-9a-f]{4,6}$/.test(word)) refuse(`${word} is too short for a commit: give at least 7 characters of it.`);
   // Letters and digits run together, as in a commit with a wrong character or too many.
   if (/^(?=.*\d)[0-9a-z]{7,}$/.test(word)) refuse(`${word} isn't a commit: check it and ask again.`);
   // One in a link, a range or later in the same line was meant as the commit, or may have been.

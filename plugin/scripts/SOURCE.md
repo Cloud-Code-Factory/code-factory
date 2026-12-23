@@ -40,7 +40,8 @@ Changed for code-factory after that, test first (`request-claude-review.ts` only
   `failed` / `not-started` notes say the merge goes ahead without the review.
 
 - It asks with the pull request's head commit (`@claude review <commit>`), waiting up to 15 seconds for GitHub to
-  show the head this checkout pushed. A request counts with or without a commit.
+  show the head this checkout pushed. The review runs on the commit its request names, so a push meanwhile can't change
+  what is reviewed. A request counts with or without a commit, since a person may leave it out.
 - Only a trusted author's `@claude review` counts as a request (`docs/agents/trust.md`), and a run an
   untrusted author's comment started isn't taken for a review on its way.
 - A `pull_request` run counts only when its head is in the repo itself: anyone can open a pull request
@@ -48,7 +49,10 @@ Changed for code-factory after that, test first (`request-claude-review.ts` only
 - It reads up to 256 MiB from `gh`, not Node's 1 MiB, so a stranger's long comments can't stop it.
 
 `claude-review.ts` changed too: it reads up to 256 MiB from `gh` for the same reason, each comment carries its author's association, and its `verdict: none` note no longer says a merge stops there,
-since the merge gate now decides whether a missing review is still coming or can't come.
+since the merge gate now decides whether a missing review is still coming or can't come. It takes summaries from
+`github-actions[bot]` as well as `claude[bot]` (`REVIEWERS`), since this repo's review posts with the workflow's own token
+and other repos keep the Claude GitHub App. When there are several, the newest one that covers the head counts
+(`currentSummary`), since a request can name an older commit and its review mustn't hide the head's.
 
 Written fresh here: `wait-for-checks.ts` (repo A's and trip-eagle's `wait-for-checks.sh`
 were untested and named their own CI workflow and jobs; this one watches whatever checks the head

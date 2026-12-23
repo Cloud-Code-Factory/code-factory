@@ -172,10 +172,14 @@ export function missingReview(
 /** The Claude review's logins as GraphQL gives them: without REST's `[bot]`. */
 const THREAD_REVIEWERS = REVIEWERS.map((login) => login.replace(/\[bot\]$/, ""));
 
-/** Whether a thread is work for the session: its first comment is a trusted author's or the Claude review's. */
-function isWork(thread: Thread): boolean {
+/**
+ * Whether a thread is work for the session: its first comment is a trusted author's or, in a repo that has one, the Claude
+ * review's. Elsewhere those logins are some other workflow's or app's, which may be passing on anyone's text.
+ */
+function isWork(thread: Thread, claudeReview: boolean): boolean {
   const first = thread.comments.nodes[0];
-  return first !== undefined && (isTrusted(first.authorAssociation) || THREAD_REVIEWERS.includes(first.author?.login ?? ""));
+  if (first === undefined) return false;
+  return isTrusted(first.authorAssociation) || (claudeReview && THREAD_REVIEWERS.includes(first.author?.login ?? ""));
 }
 
 export interface GateResult {
@@ -201,7 +205,7 @@ export function decide(input: GateInput): GateResult {
   }
 
   const unresolved = input.threads.filter((thread) => !thread.isResolved);
-  for (const thread of unresolved.filter(isWork)) {
+  for (const thread of unresolved.filter((thread) => isWork(thread, input.claudeReview))) {
     const first = thread.comments.nodes[0];
     const login = first?.author?.login ?? "ghost";
     const where = thread.line === null ? thread.path : `${thread.path}:${thread.line}`;
@@ -209,7 +213,7 @@ export function decide(input: GateInput): GateResult {
     fix.push(`thread ${thread.id} ${where} @${login}: ${said}`);
   }
   // Anyone can open a thread on a public repo: an untrusted author's is counted, never quoted, and never blocks.
-  const untrusted = unresolved.filter((thread) => !isWork(thread)).length;
+  const untrusted = unresolved.filter((thread) => !isWork(thread, input.claudeReview)).length;
   if (untrusted > 0) notes.push(`untrusted: ${untrusted} unresolved review thread${untrusted === 1 ? "" : "s"} left`);
   if (pr.reviewDecision === "CHANGES_REQUESTED") {
     fix.push("changes-requested a review requests changes: fix or answer it, then re-request that review");

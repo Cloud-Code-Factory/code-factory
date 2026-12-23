@@ -69,6 +69,7 @@ test("the first Closes, Fixes or Resolves line wins, the body's before a commit 
   for (const [body, commits, n] of [
     ["Fixes #12, then Closes #7", [], 12],
     ["resolves #12", [], 12],
+    ...["close", "closed", "fix", "Fixed", "resolve", "Resolved:"].map((word) => [`${word} #12`, [], 12]),
     ["Closes #12", ["Closes #7"], 12],
     ["No link here, only #7", ["Add x", "Add y\n\nFixes #12\nCloses #7"], 12],
     [null, ["Closes #12"], 12],
@@ -80,7 +81,7 @@ test("the first Closes, Fixes or Resolves line wins, the body's before a commit 
 });
 
 test("a pull request that links no issue says so", () => {
-  for (const body of ["", null, "See #7", "Closes other/repo#7", "Closes #x", "Closes # 7"]) {
+  for (const body of ["", null, "See #7", "Prefix #7", "Fixing #7", "Closes other/repo#7", "Closes #x", "Closes # 7"]) {
     const { text, paths } = link({ body, commits: ["Add x (#7)"] });
     assert.equal(text, "NO LINKED ISSUE\n", String(body));
     assert.ok(!paths.some((p) => p.includes("/issues/")));

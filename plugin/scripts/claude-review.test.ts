@@ -240,3 +240,10 @@ it("matches the summary the pr-review-ci skill posts: its verdict lines and its 
   expect(skill).toContain("Reviewed at `<head sha>`");
   expect(skill).toContain(REVIEWERS[0]);
 });
+
+it("matches this repo's own pr-review-ci skill too, which testdata's copy no longer is", () => {
+  const skill = readFileSync(new URL("../../.claude/skills/pr-review-ci/SKILL.md", import.meta.url), "utf8");
+  for (const verdict of Object.values(VERDICTS)) expect(skill).toContain(`\`${verdict}\``);
+  expect(skill).toContain("Reviewed at `<COMMIT>`");
+  expect(skill).toContain(REVIEWERS[1]);
+});

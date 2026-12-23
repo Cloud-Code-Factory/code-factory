@@ -4,8 +4,9 @@
 //
 // A step of the Review job (.github/workflows/claude-review.yml) runs this from a checkout of the default branch,
 // before any file of the pull request is on the runner, so neither this, the reader nor the file can be the pull
-// request's. The pull request's text is data: only an issue number's digits come out of it. The number is the first
-// `Closes #M`, `Fixes #M` or `Resolves #M` in its body or, failing that, in its commit messages, oldest first.
+// request's. The pull request's text is data: only an issue number's digits come out of it. The number is the one
+// after the first of GitHub's closing keywords (`Closes #M`, `Fixed #M`, `resolve #M`) in its body or, failing that, in
+// its commit messages, oldest first.
 //
 // The file's first line says what was found, in the script's own words; the review skill (SKILL.md) goes by it:
 //   NO LINKED ISSUE
@@ -59,7 +60,7 @@ function linkedNumber() {
 }
 
 function closes(text) {
-  return text.match(/\b(?:closes|fixes|resolves):?[ \t]+#(\d{1,10})\b/i)?.[1];
+  return text.match(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+#(\d{1,10})\b/i)?.[1];
 }
 
 function oneLine(text) {
