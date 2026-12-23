@@ -5,7 +5,9 @@
 // - every job of a comment-triggered workflow requires a trusted author_association, read from the field its event
 //   carries (the comment's, the review's, the issue's or the discussion's);
 // - a workflow that runs on a pushed tag and reads a secret checks the tag and the branch first, and reads each secret
-//   only in a step that needs the check's answer (releaseProblems);
+//   only in a step that needs the check's answer, in a job that names the release environment, restores no cache, installs
+//   nothing and keeps no checkout credentials; only such a job may write to the repo (releaseProblems);
+// - in any workflow, a job that reads a signing or tap secret names the release environment (environmentProblems);
 // - a workflow that runs Claude (anthropics/claude-code-action) gives it the workflow's own token, with permission to
 //   read the repo and write to pull requests and nothing else (reviewProblems);
 // - each workflow's header states its trust model on a `# Trust:` line;
@@ -13,7 +15,9 @@
 // Workflows are read as YAML (parseWorkflow), so how one is written doesn't change what is checked.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMap, parseDocument, stringify } from "yaml";
@@ -100,10 +104,17 @@ const LITERAL = "'(?:[^']|'')*'";
 // Any read of the secrets context inside an expression but GITHUB_TOKEN (secrets.X, toJSON(secrets), secrets['X'],
 // secrets.*, format('{0}', secrets.X); names are case-insensitive). The word inside an expression's string literal or
 // outside any expression reads nothing.
-const readsSecret = (value) =>
-  [...strings(value)].some((s) =>
-    [...s.matchAll(new RegExp(`\\$\\{\\{((?:${LITERAL}|[^'])*?)\\}\\}`, "g"))].some(([, expr]) =>
-      /(?<![\w.-])secrets\b(?!\s*\.\s*GITHUB_TOKEN\b)/i.test(expr.replace(new RegExp(LITERAL, "g"), "''")),
+const readsSecret = (value) => secretsRead(value).length > 0;
+
+/** The secrets a value reads, by name in capitals; "*" for a read that doesn't name one as secrets.NAME. */
+const secretsRead = (value) =>
+  [...strings(value)].flatMap((s) =>
+    [...s.matchAll(new RegExp(`\\$\\{\\{((?:${LITERAL}|[^'])*?)\\}\\}`, "g"))].flatMap(([, expr]) =>
+      [
+        ...expr
+          .replace(new RegExp(LITERAL, "g"), "''")
+          .matchAll(/(?<![\w.-])secrets\b(?!\s*\.\s*GITHUB_TOKEN\b)(?:\s*\.\s*([\w-]+))?/gi),
+      ].map(([, name]) => name?.toUpperCase() ?? "*"),
     ),
   );
 
@@ -227,10 +238,44 @@ const isRefCheckout = (step) =>
   !["ref", "repository", "path"].some((key) => key in (step.with ?? {})) &&
   String(step.with?.["fetch-depth"]) === "0";
 
+/** The environment whose rules (a required reviewer, which refs may use it) stand in front of the release's secrets. */
+const RELEASE_ENVIRONMENT = "release";
+const namesReleaseEnvironment = (job) =>
+  (isMapping(job.environment) ? job.environment.name : job.environment) === RELEASE_ENVIRONMENT;
+
+/** Whether a value reads a signing or tap secret, or secrets it doesn't name, which may be one. */
+const readsReleaseSecret = (value) =>
+  secretsRead(value).some((name) => name === "*" || /^(MACOS|NOTARY|HOMEBREW)_/.test(name));
+
+/** The problems with where any workflow reads the signing and tap secrets: only a job in the release environment may. */
+function environmentProblems(name, { workflow, jobs }) {
+  const found = [];
+  const { jobs: _, ...outsideJobs } = workflow;
+  if (readsReleaseSecret(outsideJobs)) found.push(`${name}: reads a signing or tap secret outside a job`);
+  for (const [id, job] of jobs) {
+    if ((readsReleaseSecret(job) || job.secrets === "inherit") && !namesReleaseEnvironment(job)) {
+      found.push(`${name}: job ${id} may read a signing or tap secret without naming the ${RELEASE_ENVIRONMENT} environment`);
+    }
+  }
+  return found;
+}
+
+/** Whether a job's token can only read. With no permissions set anywhere, it has the repo's default, which may write. */
+function readOnly(job, workflow) {
+  const permissions = job.permissions ?? workflow.permissions;
+  if (isMapping(permissions)) return Object.values(permissions).every((p) => p === "read" || p === "none");
+  return permissions === "read-all";
+}
+
+/** All the actions a job that reads a release's secrets may use: none that restores a cache or installs anything. */
+const SIGNING_ACTIONS = /^actions\/(checkout|download-artifact|upload-artifact)@/;
+
 /**
  * The problems with a workflow that runs on a pushed tag, none when it reads no secret. A tag can name any commit and be
  * called anything, so each job that reads a secret starts with the tag and branch check, each step that reads one
- * requires its answer, and no step has an expression in its script, where a tag's name would be run.
+ * requires its answer, and no step has an expression in its script, where a tag's name would be run. A job that reads a
+ * secret is in the release environment, uses only SIGNING_ACTIONS and keeps no checkout credentials; any other job, such
+ * as the build, has a token that can only read.
  */
 function releaseProblems(name, parsed) {
   const push = parsed.events.get("push");
@@ -250,7 +295,20 @@ function releaseProblems(name, parsed) {
     if (readsSecret(outsideSteps) || job.secrets === "inherit") {
       found.push(`${name}: job ${id} reads a secret outside a step`);
     }
+    if (!namesReleaseEnvironment(job) && !readOnly(job, parsed.workflow)) {
+      found.push(`${name}: job ${id} has a token that may write, outside the ${RELEASE_ENVIRONMENT} environment`);
+    }
     if (!readsSecret(steps)) continue;
+    if (!namesReleaseEnvironment(job)) {
+      found.push(`${name}: job ${id} reads a secret without naming the ${RELEASE_ENVIRONMENT} environment`);
+    }
+    for (const step of steps.filter((s) => isMapping(s) && "uses" in s)) {
+      if (!SIGNING_ACTIONS.test(step.uses)) {
+        found.push(`${name}: job ${id} reads a secret and uses ${step.uses}, which may restore a cache or install something`);
+      } else if (/^actions\/checkout@/.test(step.uses) && step.with?.["persist-credentials"] !== false) {
+        found.push(`${name}: job ${id} reads a secret and keeps a checkout's credentials`);
+      }
+    }
     const at = steps.findIndex(isRefCheck);
     if (at < 1 || !steps.slice(0, at).every(isRefCheckout)) {
       found.push(`${name}: job ${id} reads a secret without starting with the tag and branch check`);
@@ -292,7 +350,7 @@ export function problems(name, text) {
       }
     }
   }
-  return [...found, ...releaseProblems(name, parsed)];
+  return [...found, ...environmentProblems(name, parsed), ...releaseProblems(name, parsed)];
 }
 
 for (const file of files) {
@@ -379,10 +437,10 @@ test("Release starts only from a pushed tag or by hand, and loses no part of the
   assert.deepEqual([...events.keys()], ["push", "workflow_dispatch"]);
   assert.deepEqual(Object.keys(events.get("push")), ["tags"]);
 
-  // The workflow with its one job changed, as problems() sees it.
+  // The workflow with its sign job changed, as problems() sees it.
   const changed = (change) => {
     const copy = structuredClone(workflow);
-    const job = copy.jobs.release;
+    const job = copy.jobs.sign;
     change(job, job.steps.findIndex((s) => s.run?.includes("release_ref.sh")), copy);
     return problems("x", TRUSTED + stringify(copy)).join("\n");
   };
@@ -417,9 +475,94 @@ test("Release starts only from a pushed tag or by hand, and loses no part of the
       /expression in a script/,
       (job) => job.steps.push({ run: "make release VERSION=${{ github.ref_name }}" }),
     ],
+    ["no environment", /reads a secret without naming the release environment/, (job) => delete job.environment],
+    ["another environment", /reads a secret without naming the release environment/, (job) => (job.environment = "dev")],
+    ["a cache", /may restore a cache/, (job) => job.steps.push({ uses: "actions/cache/restore@v6" })],
+    ["a toolchain", /may restore a cache or install/, (job) => job.steps.push({ uses: "actions/setup-go@v7" })],
+    ["kept credentials", /keeps a checkout's credentials/, (job) => delete job.steps[0].with["persist-credentials"]],
+    ["a second checkout's", /keeps a checkout's credentials/, (job) => job.steps.push({ uses: "actions/checkout@v7" })],
+    ["a build that can write", /job build has a token that may write/, (job, at, wf) => (wf.jobs.build.permissions = { contents: "write" })],
+    ["a build with write-all", /job build has a token that may write/, (job, at, wf) => (wf.jobs.build.permissions = "write-all")],
+    [
+      "a build with the repo's default token",
+      /job build has a token that may write/,
+      (job, at, wf) => {
+        delete wf.permissions;
+        delete wf.jobs.build.permissions;
+      },
+    ],
   ]) {
     assert.match(changed(change), want, what);
   }
+});
+
+test("Release signs what a build job without secrets built, once its tests passed", () => {
+  const { jobs, workflow } = parseWorkflow(readFileSync(join(workflowsDir, "release.yml"), "utf8"));
+  assert.deepEqual([...jobs.keys()], ["build", "sign"]);
+  const { build, sign } = Object.fromEntries(jobs);
+  assert.ok(!readsSecret(build));
+  assert.ok(readOnly(build, workflow));
+  assert.deepEqual(sign.permissions, { contents: "write" });
+
+  // A failing test ends the build job before it uploads anything, and the sign job never starts.
+  const runs = (job, command) => job.steps.findIndex((s) => new RegExp(`^\\s*${command}\\b`, "m").test(s.run ?? ""));
+  assert.ok(runs(build, "make test") > 0 && runs(build, "make test") < runs(build, "make release-build"));
+  assert.ok(!("continue-on-error" in build) && build.steps.every((s) => !("continue-on-error" in s) && !("if" in s)));
+  assert.deepEqual(asList(sign.needs), ["build"]);
+  assert.ok(!("if" in sign));
+
+  // The one artifact the sign job takes is the build's, checked against the digest the build gave for it.
+  const uses = (job, action) => job.steps.filter((s) => s.uses?.startsWith(`actions/${action}@`));
+  assert.equal(uses(build, "upload-artifact").length, 1);
+  assert.deepEqual(uses(sign, "download-artifact").map((s) => s.with.name), [uses(build, "upload-artifact")[0].with.name]);
+  assert.notEqual(uses(sign, "upload-artifact")[0].with.name, uses(build, "upload-artifact")[0].with.name);
+  assert.ok(sign.steps.some((s) => s.env?.SHA256 === "${{ needs.build.outputs.sha256 }}"));
+});
+
+test("Release removes the keychain and the keys whatever happened, an import that stopped halfway included", () => {
+  const { jobs } = parseWorkflow(readFileSync(join(workflowsDir, "release.yml"), "utf8"));
+  const cleanup = jobs.get("sign").steps.at(-1);
+  assert.equal(cleanup.if, "always()");
+  const temp = mkdtempSync(join(tmpdir(), "release-cleanup-"));
+  try {
+    const left = ["cert.p12", "notary.p8", "release.keychain-db"].map((f) => join(temp, f));
+    writeFileSync(join(temp, "security"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    // As the runner runs it, with nothing from the import but the runner's own variables; then with nothing to remove.
+    for (const files of [left, left.slice(0, 1), []]) {
+      for (const f of files) writeFileSync(f, "x");
+      const env = { PATH: `${temp}:${process.env.PATH}`, RUNNER_TEMP: temp };
+      const { status, stderr } = spawnSync("bash", ["-e", "-c", cleanup.run], { env, encoding: "utf8" });
+      assert.equal(status, 0, stderr);
+      assert.deepEqual(left.filter((f) => existsSync(f)), []);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("a signing or tap secret is read only by a job that names the release environment, in any workflow", () => {
+  const want = /job a may read a signing or tap secret without naming the release environment/;
+  const wf = (job) => `${TRUSTED}on: {push: {branches: main}}\njobs:\n  a: ${JSON.stringify(job)}\n`;
+  const names = [
+    "MACOS_CERTIFICATE_P12",
+    "MACOS_CERTIFICATE_PASSWORD",
+    "NOTARY_API_KEY_P8",
+    "NOTARY_API_KEY_ID",
+    "NOTARY_API_ISSUER_ID",
+    "HOMEBREW_TAP_TOKEN",
+  ];
+  const reads = [...names.map((n) => `secrets.${n}`), "secrets . homebrew_tap_token", "secrets['NOTARY_API_KEY_P8']", "toJSON(secrets)"];
+  for (const expr of reads) {
+    const steps = [{ run: "x", env: { S: `\${{ ${expr} }}` } }];
+    assert.match(problems("x", wf({ steps })).join("\n"), want, expr);
+    assert.match(problems("x", wf({ steps, environment: "github-pages" })).join("\n"), want, expr);
+    assert.deepEqual(problems("x", wf({ steps, environment: "release" })), [], expr);
+    assert.deepEqual(problems("x", wf({ steps, environment: { name: "release" } })), [], expr);
+  }
+  assert.match(problems("x", wf({ uses: "./x.yml", secrets: "inherit" })).join("\n"), want);
+  assert.deepEqual(problems("x", wf({ env: { S: "${{ secrets.CLOUDFLARE_API_TOKEN }}" } })), []);
+  const shared = `${TRUSTED}on: {push: {branches: main}}\nenv: {T: "\${{ secrets.HOMEBREW_TAP_TOKEN }}"}\njobs: {a: {runs-on: x}}\n`;
+  assert.match(problems("x", shared).join("\n"), /reads a signing or tap secret outside a job/);
 });
 
 test("the check catches a job that loses the gate, a pull_request_target, and a secret on pull_request", () => {
@@ -549,7 +692,7 @@ test("the same rules hold however the YAML is written", () => {
   }
   // Tags are an allowed trigger, with the tag and branch check.
   for (const push of ["{tags: ['v*']}", '{"tags": "v*"}', "{branches: [main], tags-ignore: [x]}"]) {
-    const text = `${TRUSTED}on: {push: ${push}}\njobs: {a: {steps: [{run: x, env: {T: "${secret}"}}]}}\n`;
+    const text = `${TRUSTED}on: {push: ${push}}\njobs: {a: {environment: release, steps: [{run: x, env: {T: "${secret}"}}]}}\n`;
     assert.deepEqual(problems("x", text), ["x: job a reads a secret without starting with the tag and branch check"], push);
   }
   for (const push of ["", "{branches: [main, dev]}", "{branches-ignore: [main], tags: ['v*']}", "{paths: ['tags:']}"]) {
