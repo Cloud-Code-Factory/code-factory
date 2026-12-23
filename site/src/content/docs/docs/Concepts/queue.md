@@ -137,15 +137,17 @@ its session waits for you.
 ### Waiting for a change
 
 When a job's turn ends with no pull request, the job fails, and its session most likely couldn't build the item. Auto
-then won't start that item again until something on it changes: a label (other than the in-progress label), a comment,
-or a sub-issue on any of its issues. Until then the item stays in the queue with a **waiting for a change** badge.
-Hover over the badge (or tap it) to see why: it names the job that failed, such as `storefront-issues-229`.
+then won't start that item again until something on it changes: a label (other than the in-progress label) or a
+sub-issue on any of its issues, or a new comment there from a
+[trusted author](/docs/concepts/jobs/#what-a-session-reads-from-an-issue). A comment from anyone else doesn't count, and
+nor do the ones Code Factory posts when it claims or releases an issue. Until then the item stays in the queue
+with a **waiting for a change** badge. Hover over the badge (or tap it) to see why: it names the job that failed, such as `storefront-issues-229`.
 
 Two things lift the wait:
 
 - **Start** by hand: the item runs now, and its new job takes the failed one's place.
-- **A change to the issue**: add a comment saying what to do differently, or change a label, and Auto tries it again
-  at its next pass.
+- **A change to the issue**: add a comment saying what to do differently (as a trusted author), or change a label, and
+  Auto tries it again at its next pass.
 
 A collapsed repo's header counts these items apart from the ready ones, such as **2 ready** and
 **1 waiting for a change**, and the log says once, for each failed job, that Auto waits on its item. After a restart,

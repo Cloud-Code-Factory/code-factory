@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -89,6 +90,11 @@ type Scheduler struct {
 	stamps       sync.Mutex
 	failedStamps map[string]string
 	waitLogged   map[string]bool
+	// failedComments is, by job id, how many comments each issue of the job's item had (tracker.Item.Comments) when
+	// failedStamps took its stamp, or when a pass last looked at who commented since; trustedSince is the jobs whose
+	// item a trusted author commented on since they failed (noteComments). Under stamps too, as failedStamps.
+	failedComments map[string]map[int]int
+	trustedSince   map[string]bool
 	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartItemOn. Tests fake it.
 	startItem func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error)
 	// readQueue reads repo's queue from GitHub; nil: Jobs.RefreshQueue. Tests fake it.
@@ -213,7 +219,7 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		return err
 	}
 	s.noteHeld(repo.Name, q)
-	s.noteStamps(repo.Name, q)
+	s.noteStamps(ctx, repo.Name, q)
 	if !s.Store.AutoOf(repo.Name).On {
 		s.hold(repo.Name, "")
 		return nil
@@ -327,16 +333,17 @@ func (s *Scheduler) WaitsOn(repo string, it tracker.Item) string {
 	}
 	s.stamps.Lock()
 	stamp, seen := s.failedStamps[last.ID]
+	trusted := s.trustedSince[last.ID]
 	s.stamps.Unlock()
-	if !waits(stamp, seen, it) {
+	if trusted || !waits(stamp, seen, it) {
 		return ""
 	}
 	return last.Name
 }
 
 // waitsForChange says whether Auto's pass leaves it alone because its last job failed with no pull request and none of
-// its issues has changed since: labels, comments or sub-issues (tracker.Item.Stamp), or it was held for blockers
-// outside it at the first read after (noteHeld). The stamp to wait on is taken from a queue read that began after the
+// its issues has changed since: labels or sub-issues (tracker.Item.Stamp), a trusted author's comment (noteComments),
+// or it was held for blockers outside it at the first read after (noteHeld). The stamp to wait on is taken from a queue read that began after the
 // job failed (read), so after its claims came off. The first time it passes the item over for a job, it says so.
 func (s *Scheduler) waitsForChange(repo string, it tracker.Item, read time.Time) bool {
 	last, ok := s.lastFailed(repo, it)
@@ -346,7 +353,7 @@ func (s *Scheduler) waitsForChange(repo string, it tracker.Item, read time.Time)
 	s.stamps.Lock()
 	defer s.stamps.Unlock()
 	stamp, seen := s.takeStamp(last, it, read)
-	if !waits(stamp, seen, it) {
+	if s.trustedSince[last.ID] || !waits(stamp, seen, it) {
 		return false
 	}
 	if !s.waitLogged[last.ID] {
@@ -365,27 +372,70 @@ func (s *Scheduler) waitsForChange(repo string, it tracker.Item, read time.Time)
 func (s *Scheduler) takeStamp(last state.Job, it tracker.Item, read time.Time) (string, bool) {
 	stamp, seen := s.failedStamps[last.ID]
 	if (!seen && !read.Before(last.Since)) || (seen && stamp == outAfterFailing) {
-		if s.failedStamps == nil {
-			s.failedStamps = map[string]string{}
-		}
-		s.failedStamps[last.ID] = it.Stamp
+		s.keepStamp(last.ID, it.Stamp, it.Comments)
 		stamp, seen = it.Stamp, true
 	}
 	return stamp, seen
 }
 
+// keepStamp records the stamp to wait on for a failed job, and its item's comment counts then. Called under stamps.
+func (s *Scheduler) keepStamp(id, stamp string, comments map[int]int) {
+	if s.failedStamps == nil {
+		s.failedStamps, s.failedComments = map[string]string{}, map[string]map[int]int{}
+	}
+	s.failedStamps[id], s.failedComments[id] = stamp, maps.Clone(comments)
+}
+
 // noteStamps takes the stamp to wait on for every item of q whose last job failed with no pull request, whether or
 // not this pass gets to it: with Auto off, or its slots full, a change made before the pass reaches the item still
-// counts as one, as the console's waiting for a change badge says.
-func (s *Scheduler) noteStamps(repo string, q tracker.Queue) {
+// counts as one, as the console's waiting for a change badge says. Then it looks at who commented (noteComments).
+func (s *Scheduler) noteStamps(ctx context.Context, repo string, q tracker.Queue) {
 	for _, it := range q.Items {
 		last, ok := s.lastFailed(repo, it)
 		if !ok {
 			continue
 		}
 		s.stamps.Lock()
-		s.takeStamp(last, it, q.Started)
+		stamp, seen := s.takeStamp(last, it, q.Started)
 		s.stamps.Unlock()
+		if waits(stamp, seen, it) {
+			s.noteComments(ctx, repo, last, it)
+		}
+	}
+}
+
+// noteComments records whether a trusted author commented on an item since its job last failed with no pull request.
+// GitHub is asked only about the issues whose comment count moved since a pass last looked, so a queue read with no
+// failed item, or no new comment on one, costs nothing more. One that can't be read is looked at again next pass.
+func (s *Scheduler) noteComments(ctx context.Context, repo string, last state.Job, it tracker.Item) {
+	s.stamps.Lock()
+	had, seen := s.failedComments[last.ID]
+	had, trusted := maps.Clone(had), s.trustedSince[last.ID]
+	s.stamps.Unlock()
+	if !seen || trusted {
+		return
+	}
+	for n, count := range it.Comments {
+		if had[n] == count {
+			continue
+		}
+		found, err := tracker.TrustedCommentSince(ctx, repo, n, last.Since)
+		if err != nil {
+			slog.Warn("reading who commented on a failed item", "repo", repo, "number", n, "job", last.Name, "error", err)
+			continue
+		}
+		s.stamps.Lock()
+		s.failedComments[last.ID][n] = count
+		if found {
+			if s.trustedSince == nil {
+				s.trustedSince = map[string]bool{}
+			}
+			s.trustedSince[last.ID] = true
+		}
+		s.stamps.Unlock()
+		if found {
+			return
+		}
 	}
 }
 
@@ -414,20 +464,18 @@ func (s *Scheduler) noteHeld(repo string, q tracker.Queue) {
 		if _, seen := s.failedStamps[j.ID]; seen {
 			continue
 		}
-		if s.failedStamps == nil {
-			s.failedStamps = map[string]string{}
-		}
 		mark := outAfterFailing
+		var comments map[int]int
 		if i := slices.IndexFunc(q.Items, func(it tracker.Item) bool {
 			return it.Kind == j.Kind && slices.Equal(it.Numbers(), j.Numbers)
 		}); i >= 0 {
-			mark = q.Items[i].Stamp
+			mark, comments = q.Items[i].Stamp, q.Items[i].Comments
 		} else if slices.ContainsFunc(q.Held, func(h tracker.Held) bool {
 			return slices.Equal([]int{h.Number}, j.Numbers) && h.WaitsOutside
 		}) {
 			mark = heldAfterFailing
 		}
-		s.failedStamps[j.ID] = mark
+		s.keepStamp(j.ID, mark, comments)
 	}
 }
 

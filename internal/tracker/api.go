@@ -9,9 +9,13 @@ type Item struct {
 	Number int     `json:"number,omitempty"`                // the spec's
 	Title  string  `json:"title,omitempty"`                 // the spec's
 	Issues []Issue `json:"issues,omitempty"`                // the group's, in dependency order (blockers first)
-	// Stamp changes when any of its issues' (a spec's tickets too) labels (but the claim label), comment count or
-	// open sub-issue count does: Auto waits for that after the item's job failed with no pull request.
+	// Stamp changes when any of its issues' (a spec's tickets too) labels (but the claim label) or open sub-issue
+	// count does: Auto waits for that, or for a trusted author's comment, after the item's job failed with no pull
+	// request.
 	Stamp string `json:"-"`
+	// Comments is how many comments each of those issues has, anyone's: a count that moved says there may be a trusted
+	// author's to look for (TrustedCommentSince).
+	Comments map[int]int `json:"-"`
 }
 
 // Issue is one issue of a group.
