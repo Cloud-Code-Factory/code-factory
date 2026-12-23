@@ -5,7 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { doubleSpace } from "./doubleSpace";
 import { statusWord } from "./NeedsYou";
-import { openBlankSocket, openTerminalSocket, openWindowSocket } from "./socket";
+import { openBlankSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { attachGestures, loadFontSize } from "./terminalGestures";
@@ -13,17 +13,23 @@ import { type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
 // A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
 // binary frames to the session's own pane. Written fresh after the console's TerminalPane (SOURCE.md), without its
-// reconnects (but for a worker that can't be reached) and link handling. Copying works two ways: what tmux copies
+// link handling. A lost connection (a phone that suspended the page, a network drop, a worker that can't be reached)
+// connects again by itself, on the same screen. Copying works two ways: what tmux copies
 // (a drag in a shell, with tmux's mouse on) arrives as OSC 52 and goes on the clipboard (terminalClipboard.ts), and on a
 // Mac, Option-drag makes xterm's own selection, which Cmd-C copies, whoever has the mouse.
 const ENDED = 4000; // internal/term CloseEnded: the session ended, and its window closes
 const SETUP = 4001; // internal/term CloseSetup: the terminal couldn't be set up (the reason says why); the window stays
 // internal/term CloseUnreachable: the job's worker can't be reached. Its session carries on there: the terminal
-// connects again, on the same screen, waiting longer each time (RETRY_FIRST doubled, up to RETRY_LAST).
+// connects again, as after a close with none of these codes, which is a lost connection.
 const UNREACHABLE = 4002;
 const ACCESS = 4003; // internal/term CloseAccess: this device's access ended (signed out, revoked); the session carries on
+// Connecting again waits longer each time: RETRY_FIRST doubled, up to RETRY_LAST, started over once the screen is back.
 const RETRY_FIRST = 2000;
 const RETRY_LAST = 30000;
+// How long a socket has to show it is alive once the page is back: with a frame (the answer to a ping), or, still
+// connecting, by opening, which on a worker can take several seconds.
+const ALIVE_MS = 5000;
+const CONNECTING_MS = 15000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
 // The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
 // it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
@@ -177,17 +183,28 @@ export function LiveTerminal({
         : tmuxWindow
           ? openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker)
           : openTerminalSocket(jobId, term.cols, term.rows);
-    let socket: WebSocket;
+    // The socket in use, or null while disconnected: waiting to connect again, or for good (final). Events of any other
+    // socket are late ones, and change nothing.
+    let socket: WebSocket | null = null;
+    let final = false; // the session or this device's access ended, or the terminal couldn't be set up
+    let away = false; // from a lost connection until the screen is back: what is typed meanwhile is dropped
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let alive: ReturnType<typeof setTimeout> | undefined;
     let wait = RETRY_FIRST;
+    let attempt = 0; // the latest reconnect: one that was overtaken while it asked about access opens nothing
+    const isOpen = (s: WebSocket | null) => s?.readyState === WebSocket.OPEN;
+    const connected = () => !away && isOpen(socket);
     const connect = () => {
-      socket = open();
-      socket.binaryType = "arraybuffer";
+      const s = open();
+      socket = s;
+      s.binaryType = "arraybuffer";
       // A pane scrolled back before the socket dropped may still be in copy mode (a worker's sends no mode frame to
       // say so): scrolledBack is kept, so what is sent next still leaves it first.
       inModeRef.current = false;
       setInMode(false);
-      socket.onmessage = (e: MessageEvent) => {
+      s.onmessage = (e: MessageEvent) => {
+        if (s !== socket) return;
+        clearTimeout(alive);
         // Text frames: {"type":"mode"} says whether copy mode is on ({"type":"pong"} needs nothing); the rest is the
         // screen.
         if (typeof e.data === "string") {
@@ -199,27 +216,81 @@ export function LiveTerminal({
           }
         } else {
           wait = RETRY_FIRST;
-          setClosed((c) => (c?.how === "unreachable" ? null : c));
+          away = false;
+          setClosed(null);
           term.write(new Uint8Array(e.data as ArrayBuffer));
         }
       };
-      socket.onclose = (e: CloseEvent) => {
+      s.onclose = (e: CloseEvent) => {
+        if (s !== socket) return;
         if (e.code === ENDED) {
-          setClosed({ how: "ended" });
+          finish({ how: "ended" });
           endedRef.current?.();
-        } else if (e.code === UNREACHABLE) {
-          setClosed({ how: "unreachable" });
-          retry = setTimeout(connect, wait);
+        } else if (e.code === ACCESS) finish({ how: "access" });
+        else if (e.code === SETUP) finish({ how: "setup", why: e.reason });
+        else {
+          disconnect(e.code === UNREACHABLE ? "unreachable" : "lost");
+          retry = setTimeout(reconnect, wait);
           wait = Math.min(2 * wait, RETRY_LAST);
-        } else if (e.code === ACCESS) {
-          setClosed({ how: "access" });
-        } else setClosed(e.code === SETUP ? { how: "setup", why: e.reason } : { how: "lost" });
+        }
       };
+    };
+    const finish = (how: { how: "ended" | "setup" | "access"; why?: string }) => {
+      final = true;
+      socket = null;
+      clearTimeout(alive);
+      setClosed(how);
+    };
+    const disconnect = (how: "lost" | "unreachable") => {
+      socket = null;
+      away = true;
+      clearTimeout(alive);
+      setClosed({ how });
+    };
+    // reconnect opens a new socket, unless this device's access has ended. Not while the page is hidden: wake does it
+    // once the page is back.
+    const reconnect = () => {
+      clearTimeout(retry);
+      if (document.visibilityState === "hidden") return;
+      const n = ++attempt;
+      void terminalAccessEnded().then((ended) => {
+        if (n !== attempt || document.visibilityState === "hidden") return;
+        if (ended) finish({ how: "access" });
+        else connect();
+      });
+    };
+    // wake is the page back in view, or the browser back online: a terminal that is disconnected connects at once, and
+    // one whose socket reads as open has to show that it is, since a phone that slept isn't told of a dead connection.
+    const wake = () => {
+      if (final || document.visibilityState === "hidden") return;
+      if (!socket) {
+        wait = RETRY_FIRST;
+        reconnect();
+        return;
+      }
+      const s = socket;
+      const opened = isOpen(s);
+      if (opened) sendText({ type: "ping" });
+      clearTimeout(alive);
+      alive = setTimeout(
+        () => {
+          if (s !== socket || document.visibilityState === "hidden") return;
+          if (!opened && isOpen(s)) return;
+          disconnect("lost");
+          s.close();
+          wait = RETRY_FIRST;
+          reconnect();
+        },
+        opened ? ALIVE_MS : CONNECTING_MS,
+      );
     };
     connect();
     const enc = new TextEncoder();
     const send = (d: string) => {
-      if (socket.readyState !== WebSocket.OPEN) return false;
+      if (!socket || !connected()) {
+        spaces.reset();
+        return false;
+      }
       socket.send(enc.encode(d));
       return true;
     };
@@ -235,15 +306,14 @@ export function LiveTerminal({
       send(fullStopRef.current ? spaces.typed(d) : d);
     });
     const sendText = (m: object) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
     };
     leaveCopyMode.current = () => {
+      if (!connected()) return; // still to leave once it is back
       if (inModeRef.current || scrolledBack.current) sendText({ type: "leave" });
       scrolledBack.current = false;
     };
-    const sendSize = ({ cols, rows }: { cols: number; rows: number }) => {
-      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "resize", cols, rows }));
-    };
+    const sendSize = ({ cols, rows }: { cols: number; rows: number }) => sendText({ type: "resize", cols, rows });
     const resized = term.onResize(sendSize);
     // Fitted again whenever its box changes size: its window resized, snapped or maximized, or the browser's.
     const refit = () => fitBox();
@@ -270,9 +340,12 @@ export function LiveTerminal({
       sendSize(term);
     };
     const shown = () => {
-      if (document.visibilityState === "visible") resend();
+      if (document.visibilityState !== "visible") return;
+      resend();
+      wake();
     };
     document.addEventListener("visibilitychange", shown);
+    window.addEventListener("online", wake);
     el.addEventListener("focusin", resend);
     return () => {
       detachGestures();
@@ -280,6 +353,7 @@ export function LiveTerminal({
       ro?.disconnect();
       window.removeEventListener("resize", refit);
       document.removeEventListener("visibilitychange", shown);
+      window.removeEventListener("online", wake);
       el.removeEventListener("focusin", resend);
       zone.removeEventListener("pointerdown", press, true);
       window.removeEventListener("pointerup", release, true);
@@ -287,13 +361,16 @@ export function LiveTerminal({
       termRef.current = null;
       sendRef.current = () => false;
       clearTimeout(retry);
+      clearTimeout(alive);
+      attempt++;
       gone = true;
       clearTimeout(noticeTimer);
       setNotice(null);
       typed.dispose();
       resized.dispose();
-      socket.onclose = null;
-      socket.close();
+      const last = socket;
+      socket = null;
+      last?.close();
       term.dispose();
     };
   }, [jobId, tmuxWindow, tmuxWorker, blankTerminal]);
@@ -316,7 +393,7 @@ export function LiveTerminal({
                 ? "The worker can't be reached: the terminal connects again once it's back."
                 : closed.how === "access"
                   ? "This device's access has ended, so the terminal closed. The session itself carries on."
-                  : "The connection was lost: reload the page to connect again."}
+                  : "The connection was lost: connecting again…"}
         </p>
       )}
       <div ref={box} className="terminal-screen" />
@@ -330,7 +407,7 @@ export function LiveTerminal({
           Back to live
         </button>
       )}
-      {coarse && !closed && <TouchKeys input={input} />}
+      {coarse && (!closed || closed.how === "lost" || closed.how === "unreachable") && <TouchKeys input={input} />}
     </section>
   );
 }

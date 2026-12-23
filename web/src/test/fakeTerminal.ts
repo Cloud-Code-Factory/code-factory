@@ -160,7 +160,18 @@ export function openFakeBlankSocket(terminal: string, cols: number, rows: number
   return socket;
 }
 
+// access is the server's answer to whether this device's access to the terminal ended, asked before a terminal connects
+// again; asked counts the times.
+export const access = { ended: false, asked: 0 };
+
+export function fakeAccessEnded(): Promise<boolean> {
+  access.asked++;
+  return Promise.resolve(access.ended);
+}
+
 export function resetTerminals() {
+  access.ended = false;
+  access.asked = 0;
   terms.length = 0;
   sockets.length = 0;
   fit.propose = null;

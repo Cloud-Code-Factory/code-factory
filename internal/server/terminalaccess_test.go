@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -223,6 +224,79 @@ func TestADevicesTerminalsEndWithItsPasskeyAccess(t *testing.T) {
 			mac.says("the-mac-carries-on")
 		})
 	}
+}
+
+// A device whose access ended while its connection was lost finds that out from GET /api/term/access, which answers it
+// while it may use the terminal; the terminal itself is refused before any upgrade.
+func TestADeviceReconnectingIsToldItsAccessEnded(t *testing.T) {
+	testharness.Parallel(t)
+	for name, c := range map[string]struct {
+		end  func(t *testing.T, rig *relayRig, d *relayDevice, id string)
+		want int
+	}{
+		"signed out": {func(t *testing.T, _ *relayRig, d *relayDevice, _ string) {
+			if st, b, _ := d.call("POST", "/api/passkey/signout", ""); st != http.StatusOK {
+				t.Fatalf("sign out: %d %s", st, b)
+			}
+		}, http.StatusUnauthorized},
+		"its passkey, the last one, revoked": {func(t *testing.T, rig *relayRig, _ *relayDevice, id string) {
+			if st, b := rig.mac(t, "POST", "/api/passkeys/revoke", `{"id":"`+id+`"}`); st != http.StatusOK {
+				t.Fatalf("revoke: %d %s", st, b)
+			}
+		}, http.StatusNotFound},
+		"the live terminal turned off": {func(t *testing.T, rig *relayRig, _ *relayDevice, _ string) {
+			if st, b := rig.mac(t, "POST", "/api/remote-access", settingsBody(config.LevelRelay, "", 443, false)); st != http.StatusOK {
+				t.Fatalf("the live terminal off: %d %s", st, b)
+			}
+		}, http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := relayOn(t, `, "allowTerminal": true`)
+			catJob(t, rig.srv, rig.cfg)
+			d, id := rig.signedIn(t)
+			if st, b, _ := d.call("GET", "/api/term/access", ""); st != http.StatusOK {
+				t.Fatalf("access while it stands: %d %s", st, b)
+			}
+			c.end(t, rig, d, id)
+			// Turning the live terminal off starts the level again: until it is back, nothing answers.
+			st, b := 0, []byte(nil)
+			for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+				if st, b = accessNow(d); st == c.want {
+					break
+				}
+			}
+			if st != c.want || !strings.Contains(string(b), `"error"`) {
+				t.Fatalf("access once it ended: %d %s, want %d and why", st, b, c.want)
+			}
+			hc := d.rig.fake.DeviceClient()
+			for _, job := range []string{"j1", "nope"} {
+				conn, resp, err := websocket.Dial(ctx(t), "https://"+relayName+"/api/term?job="+job, &websocket.DialOptions{HTTPClient: hc,
+					HTTPHeader: http.Header{"Origin": {relayOrigin}, "Cookie": {server.SessionCookie + "=" + d.session}}, Subprotocols: []string{term.Subprotocol}})
+				if err == nil {
+					_ = conn.CloseNow()
+					t.Errorf("job %s: the terminal opened", job)
+				} else if resp == nil || resp.StatusCode != c.want {
+					t.Errorf("job %s: %v %v, want %d", job, resp, err, c.want)
+				}
+			}
+		})
+	}
+}
+
+// accessNow is the device's GET /api/term/access; 0 when nothing answered.
+func accessNow(d *relayDevice) (int, []byte) {
+	r, err := http.NewRequest("GET", "https://"+relayName+"/api/term/access", nil)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	r.Header.Set("Cookie", server.SessionCookie+"="+d.session)
+	resp, err := d.rig.fake.DeviceClient().Do(r)
+	if err != nil {
+		return 0, nil
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, b
 }
 
 // A passkey session's terminals close when its 7 days are up, with nothing asked of the server meanwhile.

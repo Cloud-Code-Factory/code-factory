@@ -7,11 +7,13 @@ package term
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -28,7 +30,8 @@ const Subprotocol = "code-factory.v1"
 
 // The codes a terminal closes with, which the page tells apart.
 const (
-	// CloseEnded: the session ended (the pane is gone, or the attach client exited). The page closes the window.
+	// CloseEnded: the session ended (the pane is gone, or the attach client exited), or had when the terminal was opened
+	// (Gone). The page closes the window.
 	CloseEnded websocket.StatusCode = 4000
 	// CloseSetup: the terminal couldn't be set up; the reason says why. The session may still be running.
 	CloseSetup websocket.StatusCode = 4001
@@ -133,13 +136,16 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	_, window, err := tm.Locate(r.Context(), pane)
 	if err != nil {
 		if tm.Unreachable(err) {
-			// The page reads the reason from the close code, so it needs a socket.
-			if c, err := accept(w, r); err == nil {
-				_ = c.Close(CloseUnreachable, "the worker can't be reached")
-			}
+			Unreachable(w, r)
 			return
 		}
-		jsonError(w, http.StatusNotFound, "that job's window is gone")
+		if errors.Is(err, tmux.ErrGone) {
+			Gone(w, r, "that job's window is gone")
+			return
+		}
+		// No proof that it is gone: refused, so the page tries again.
+		slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
+		jsonError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
 		return
 	}
 	select {
@@ -205,6 +211,30 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 		go func() { defer wg.Done(); s.copyMode(ctx, updates) }()
 	}
 	s.input(ctx)
+}
+
+// Gone answers a request for a terminal whose session is known to have ended: never for one that couldn't be looked up,
+// since the page closes the window. A browser can't read the HTTP status a WebSocket is refused with, so the page gets a
+// socket that closes with CloseEnded; a request that isn't a WebSocket's gets a 404 saying why. As for ServeOn, the
+// caller has checked the token, Host and Origin.
+func Gone(w http.ResponseWriter, r *http.Request, why string) {
+	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		jsonError(w, http.StatusNotFound, why)
+		return
+	}
+	refuse(w, r, CloseEnded, why)
+}
+
+// Unreachable answers a request for a terminal on a worker that can't be reached, as Gone does: CloseUnreachable.
+func Unreachable(w http.ResponseWriter, r *http.Request) {
+	refuse(w, r, CloseUnreachable, "the worker can't be reached")
+}
+
+// refuse accepts the socket only to close it with code, which the page reads.
+func refuse(w http.ResponseWriter, r *http.Request, code websocket.StatusCode, why string) {
+	if c, err := accept(w, r); err == nil {
+		_ = c.Close(code, why)
+	}
 }
 
 // session is one open terminal.
@@ -391,7 +421,7 @@ func (s *session) keys(ctx context.Context, data []byte) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if s.tm.PaneState(ctx, s.pane) == tmux.StateGone {
+	if _, _, lerr := s.tm.Locate(ctx, s.pane); errors.Is(lerr, tmux.ErrGone) {
 		_ = s.c.Close(CloseEnded, "the job's pane is gone")
 		return false
 	}

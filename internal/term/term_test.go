@@ -459,6 +459,32 @@ func TestTerminalSaysWhyItCouldntOpen(t *testing.T) {
 	}
 }
 
+// A pane that is gone closes the socket with CloseEnded, which closes the page's window. A tmux that couldn't be asked is
+// no proof of that: the terminal is refused before the upgrade, and the page tries again.
+func TestTerminalSaysEndedOnlyWhenThePaneIsGone(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c := dial(ctx, t, serve(t, tm, panes), "%25999")
+	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != CloseEnded {
+		t.Errorf("a pane that is gone: %v, want %d", err, CloseEnded)
+	}
+	for name, script := range map[string]string{
+		"a tmux that fails":   "echo 'server exited unexpectedly' >&2; exit 1",
+		"a tmux that is shot": "kill -9 $$",
+	} {
+		wrapper := filepath.Join(t.TempDir(), "tmux")
+		if err := os.WriteFile(wrapper, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		_, resp, err := websocket.Dial(ctx, serve(t, &tmux.Tmux{Bin: wrapper, Socket: tm.Socket}, panes)+"/term?pane=work",
+			&websocket.DialOptions{Subprotocols: []string{Subprotocol}})
+		if err == nil || resp == nil || resp.StatusCode != http.StatusServiceUnavailable {
+			t.Errorf("%s: %v %v, want a 503", name, resp, err)
+		}
+	}
+}
+
 // A scroll frame scrolls the pane's history in copy mode, by its lines (back, above 0; forward, below 0), and scrolling
 // forward past the bottom leaves copy mode; a leave frame leaves it. The page hears of each through mode frames.
 func TestTerminalScrolls(t *testing.T) {

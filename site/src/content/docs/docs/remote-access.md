@@ -681,6 +681,12 @@ These work only on this Mac, whatever you allow, the live terminal included:
 Every device's console shows a **Remote** chip in its header while remote access is on, with its level, so you can
 always see that it is.
 
+### When a terminal loses its connection
+
+A live terminal that loses its connection, as when a phone sleeps or changes networks, connects again by itself. It
+says *The connection was lost: connecting again…* until its screen is back, and coming back to the page makes it try
+at once. The session carries on meanwhile. What you type into the terminal before its screen is back isn't sent.
+
 ### What ends a device's terminal
 
 A live terminal open on another device closes, within a second or so, when what let the device in ends:

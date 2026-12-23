@@ -338,9 +338,17 @@ func TestTerminalOnAWorkersUnknownWindow(t *testing.T) {
 		return websocket.Dial(ctx, "ws"+strings.TrimPrefix(s.URL, "http")+"/api/term?cols=100&rows=30&"+q,
 			&websocket.DialOptions{HTTPHeader: h, Subprotocols: []string{"code-factory.v1", "token." + s.Token}})
 	}
-	if _, resp, err := dial("window=" + url.QueryEscape(w.ID)); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
-		t.Errorf("the worker's window without its worker: %v %v, want 404", resp, err)
+	if code, status := closedWith(t, s, "window="+url.QueryEscape(w.ID)); code != 4000 && status != http.StatusNotFound {
+		t.Errorf("the worker's window without its worker: closed with %d, refused with %d", code, status)
 	}
+	if code, status := closedWith(t, s, "worker=cf-test&window="+url.QueryEscape("@999")); code != 4000 {
+		t.Errorf("no such window on the worker: closed with %d, refused with %d; want 4000", code, status)
+	}
+	s.WorkerDown(true)
+	if code, status := closedWith(t, s, "worker=cf-test&window="+url.QueryEscape("@999")); code != 4002 {
+		t.Errorf("a window not listed on a worker that can't be reached: closed with %d, refused with %d; want 4002", code, status)
+	}
+	s.WorkerDown(false)
 	c, _, err := dial("window=" + url.QueryEscape(w.ID) + "&worker=cf-test")
 	if err != nil {
 		t.Fatal(err)

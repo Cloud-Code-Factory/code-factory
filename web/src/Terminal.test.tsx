@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { JobTerminal } from "./Terminal";
-import { type FakeSocket, fit, sockets, terms } from "./test/fakeTerminal";
+import { type FakeSocket, fit, frames, sockets, terms } from "./test/fakeTerminal";
 
 // xterm.js and the socket are the shared stand-ins (test/fakeTerminal.ts): the fit addon proposes fit.propose, the size
 // its box holds, and the terminal resizes itself to that; the test drives the socket as the server would.
@@ -46,6 +46,7 @@ describe("a job's terminal", () => {
     fit.propose = () => ({ cols: 45, rows: 30 });
     const { container } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
     const { socket } = sockets[0]!;
+    const resizes = (s: FakeSocket) => frames(s).filter((m) => m.type === "resize");
     expect(resizes(socket)).toEqual([]);
 
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
@@ -78,7 +79,7 @@ describe("a job's terminal", () => {
     expect(new TextDecoder().decode(sent)).toBe("yes\r");
   });
 
-  it("says when the session has ended, or the connection was lost", () => {
+  it("says when the session has ended, or that it connects again after a lost connection", () => {
     const { unmount } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
     act(() => sockets[0]!.socket.onclose?.({ code: 4000 }));
     expect(screen.getByRole("status")).toHaveTextContent(/session has ended/i);
@@ -87,7 +88,7 @@ describe("a job's terminal", () => {
 
     render(<JobTerminal jobId="j2" name="widgets-spec-4" />);
     act(() => sockets[1]!.socket.onclose?.({ code: 1006 }));
-    expect(screen.getByRole("status")).toHaveTextContent(/connection was lost/i);
+    expect(screen.getByRole("status")).toHaveTextContent("The connection was lost: connecting again…");
   });
 
   it("says why it couldn't connect, without ending, when the server couldn't set it up", () => {
@@ -100,7 +101,7 @@ describe("a job's terminal", () => {
     expect(onEnded).not.toHaveBeenCalled();
   });
 
-  it("says this device's access ended, not that the connection was lost, and doesn't connect again", () => {
+  it("says this device's access ended, not that the connection was lost, and doesn't connect again", async () => {
     vi.useFakeTimers();
     try {
       const onEnded = vi.fn();
@@ -110,14 +111,14 @@ describe("a job's terminal", () => {
         "This device's access has ended, so the terminal closed. The session itself carries on.",
       );
       expect(onEnded).not.toHaveBeenCalled();
-      act(() => vi.advanceTimersByTime(60_000));
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
       expect(sockets).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("connects again, on the same screen, while the job's worker can't be reached", () => {
+  it("connects again, on the same screen, while the job's worker can't be reached", async () => {
     vi.useFakeTimers();
     try {
       const onEnded = vi.fn();
@@ -125,12 +126,12 @@ describe("a job's terminal", () => {
       act(() => sockets[0]!.socket.onclose?.({ code: 4002, reason: "the worker can't be reached" }));
       expect(screen.getByRole("status")).toHaveTextContent("The worker can't be reached: the terminal connects again once it's back.");
       expect(onEnded).not.toHaveBeenCalled();
-      act(() => vi.advanceTimersByTime(2000));
+      await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(sockets).toHaveLength(2);
       act(() => sockets[1]!.socket.onclose?.({ code: 4002 }));
-      act(() => vi.advanceTimersByTime(2000));
+      await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(sockets).toHaveLength(2); // it waits longer each time
-      act(() => vi.advanceTimersByTime(2000));
+      await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(sockets).toHaveLength(3);
       act(() => sockets[2]!.socket.onmessage?.({ data: new TextEncoder().encode("back again").buffer }));
       expect(screen.queryByRole("status")).not.toBeInTheDocument();

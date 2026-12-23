@@ -63,10 +63,10 @@ func TestTerminalReachesTheJobsSession(t *testing.T) {
 		url, origin, token string
 		want               int
 	}{
-		"no token":     {ws, s.URL, strings.Repeat("0", 64), http.StatusUnauthorized},
-		"another site": {ws, "http://evil.example", s.Token, http.StatusForbidden},
-		"no origin":    {ws, "", s.Token, http.StatusForbidden},
-		"no such job":  {strings.Replace(ws, j.ID, "nope", 1), s.URL, s.Token, http.StatusNotFound},
+		"no token":                  {ws, s.URL, strings.Repeat("0", 64), http.StatusUnauthorized},
+		"another site":              {ws, "http://evil.example", s.Token, http.StatusForbidden},
+		"no origin":                 {ws, "", s.Token, http.StatusForbidden},
+		"no such job, and no token": {strings.Replace(ws, j.ID, "nope", 1), s.URL, strings.Repeat("0", 64), http.StatusUnauthorized},
 	} {
 		if _, resp, err := dial(try.url, try.origin, try.token); err == nil || resp == nil || resp.StatusCode != try.want {
 			code := 0
@@ -75,6 +75,63 @@ func TestTerminalReachesTheJobsSession(t *testing.T) {
 			}
 			t.Errorf("%s: %d %v, want %d", name, code, err, try.want)
 		}
+	}
+}
+
+// closedWith is the code the terminal at /api/term?<query> closes with, opened from the page; 0 when it was refused
+// before the upgrade, with that status.
+func closedWith(t *testing.T, s *testharness.Server, query string) (code websocket.StatusCode, status int) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(s.URL, "http")+"/api/term?cols=100&rows=30&"+query,
+		&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {s.URL}}, Subprotocols: []string{"code-factory.v1", "token." + s.Token}})
+	if err != nil {
+		if resp == nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return 0, resp.StatusCode
+	}
+	defer c.CloseNow()
+	for {
+		if _, _, err := c.Read(ctx); err != nil {
+			return websocket.CloseStatus(err), 0
+		}
+	}
+}
+
+// Reconnecting to a job or a blank terminal that is gone closes the socket as a session ending does, since a browser
+// can't read the status an upgrade is refused with. A request that isn't a WebSocket's still gets the 404.
+func TestATerminalThatIsGoneClosesAsEnded(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{})
+	shell := openBlank(t, s, "acme/widgets", "shell")
+	if code, b := s.Post("/api/terminal/close", `{"id":"`+shell.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("close: %d %s", code, b)
+	}
+	for name, q := range map[string]string{
+		"no such job":             "job=nope",
+		"a closed blank terminal": "terminal=" + shell.ID,
+		"a closed window":         "window=" + url.QueryEscape("@999"),
+		"a removed worker's":      "worker=gone&window=" + url.QueryEscape("@1"),
+	} {
+		if code, status := closedWith(t, s, q); code != 4000 {
+			t.Errorf("%s: closed with %d, refused with %d; want 4000", name, code, status)
+		}
+	}
+	r, err := http.NewRequest("GET", s.URL+"/api/term?job=nope", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Origin", s.URL)
+	r.Header.Set("Authorization", "Bearer "+s.Token)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("not a WebSocket: %d, want 404", resp.StatusCode)
 	}
 }
 
@@ -130,13 +187,13 @@ func TestTerminalOnAWindowCodeFactoryDoesNotOwn(t *testing.T) {
 	}
 	c.Close(websocket.StatusNormalClosure, "")
 
-	for name, window := range map[string]string{"a job's window": mine.ID, "no such window": "@999", "not a window": "%1"} {
-		if _, resp, err := dial(window); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
-			code := 0
-			if resp != nil {
-				code = resp.StatusCode
-			}
-			t.Errorf("%s: %d %v, want 404", name, code, err)
+	// A job's window is there, so it isn't reported as ended.
+	if code, status := closedWith(t, s, "window="+url.QueryEscape(mine.ID)); code != 0 || status != http.StatusNotFound {
+		t.Errorf("a job's window: closed with %d, refused with %d; want a 404", code, status)
+	}
+	for name, window := range map[string]string{"no such window": "@999", "not a window": "%1"} {
+		if code, status := closedWith(t, s, "window="+url.QueryEscape(window)); code != 4000 {
+			t.Errorf("%s: closed with %d, refused with %d; want 4000", name, code, status)
 		}
 	}
 	s.WaitFor("the view to go", func() bool { return order() == before })
