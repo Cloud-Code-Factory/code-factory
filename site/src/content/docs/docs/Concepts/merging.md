@@ -35,7 +35,8 @@ The merge gate is what a pull request must pass before Code Factory merges it, u
 
 - **Every check that ran is green.** A repo with no checks on pull requests passes this.
 - **Every review finding is fixed or answered.** Each review comment is fixed, or answered with why not, and
-  resolved. A reviewer who requested changes must have their points handled.
+  resolved. A reviewer who requested changes must have their points handled. Only comments by people you trust count
+  (see [Comments from people outside the repo](#comments-from-people-outside-the-repo)).
 - **The Claude review, where the repo has one, has posted or can't come.** A review that asks for changes has them
   fixed, or answered in a comment on the pull request. A review that can't come doesn't hold the merge up (see below).
 - **The repo's own check, where it has one, has nothing left to fix or wait for** (see
@@ -48,6 +49,13 @@ It gets **three rounds**. Then it squash-merges exactly the commit that passed t
 Code Factory never takes the session's word that it merged: only GitHub's. Once GitHub says the pull request is
 merged, the job shows as **merged**, its claim comes off, its terminal closes, and its worktree is removed when
 nothing in it is unsaved (otherwise it's kept, and the job says so).
+
+## Comments from people outside the repo
+
+On a public repo, anyone can comment on a pull request. The merge step takes a review thread as something to fix only
+when the repo's owner, a member of its organization, a collaborator or the Claude review opened it. Unresolved threads
+that anyone else opened never block the merge and never use up a round. The merge step doesn't answer them: its report
+says how many were left, with none of their text, so you can read them on GitHub and decide.
 
 ## Add your own check
 

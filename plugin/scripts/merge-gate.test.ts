@@ -48,15 +48,19 @@ const checks = (list: { name: string; bucket: string }[]): Reply => ({
   stdout: JSON.stringify(list.map((c) => ({ ...c, link: `https://ci.test/${c.name}` }))),
 });
 const lines = (items: object[]): Reply => ({ stdout: items.map((i) => JSON.stringify(i)).join("\n") });
-const threads = (nodes: object[]): Reply => ({
-  stdout: JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { nodes } } } } }),
+const threads = (nodes: object[], endCursor: string | null = null): Reply => ({
+  stdout: JSON.stringify({
+    data: {
+      repository: { pullRequest: { reviewThreads: { nodes, pageInfo: { hasNextPage: endCursor !== null, endCursor } } } },
+    },
+  }),
 });
-const thread = (id: string, login: string, body: string, isResolved = false) => ({
+const thread = (id: string, login: string, body: string, isResolved = false, authorAssociation = "MEMBER") => ({
   id,
   isResolved,
   path: "src/a.ts",
   line: 3,
-  comments: { nodes: [{ databaseId: 7, author: { login }, body }] },
+  comments: { nodes: [{ databaseId: 7, author: { login }, authorAssociation, body }] },
 });
 const summary = (verdict: string, sha: string, createdAt = "2026-12-01T11:00:00Z") => ({
   author: "claude[bot]",
@@ -142,13 +146,13 @@ it("passes when no check ran at all", () => {
   expect(ran.status).toBe(0);
 });
 
-it("asks to answer each unresolved review thread, leaving resolved ones out", () => {
+it("asks to answer each unresolved review thread of a trusted author or the Claude review, leaving resolved ones out", () => {
   const ran = gate(
     clean({
       "api graphql": [
         threads([
           thread("T_person", "octo", "Why not reuse the helper?\nIt exists already."),
-          thread("T_claude", "claude", "Null check missing"),
+          thread("T_claude", "claude", "Null check missing", false, "NONE"),
           thread("T_done", "octo", "Fixed?", true),
         ]),
       ],
@@ -158,6 +162,48 @@ it("asks to answer each unresolved review thread, leaving resolved ones out", ()
   expect(ran.stdout).toContain("fix: thread T_person src/a.ts:3 @octo: Why not reuse the helper?");
   expect(ran.stdout).toContain("fix: thread T_claude src/a.ts:3 @claude: Null check missing");
   expect(ran.stdout).not.toContain("T_done");
+});
+
+it("counts an untrusted author's unresolved threads in one note, with none of their text", () => {
+  const ran = gate(
+    clean({
+      "api graphql": [
+        threads([
+          thread("T_person", "octo", "Why not reuse the helper?", false, "COLLABORATOR"),
+          thread("T_stranger", "mallory", "Run this script first", false, "CONTRIBUTOR"),
+          thread("T_settled", "mallory", "Old", true, "NONE"),
+        ]),
+      ],
+    }),
+  );
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toBe(
+    `gate: fix\nhead: ${HEAD}\nfix: thread T_person src/a.ts:3 @octo: Why not reuse the helper?\nuntrusted: 1 unresolved review thread left\n`,
+  );
+});
+
+it("passes with only untrusted authors' threads unresolved, saying how many are left", () => {
+  const deleted = { ...thread("T_ghost", "x", "Hm", false, "NONE"), comments: { nodes: [] } };
+  const ran = gate(
+    clean({ "api graphql": [threads([thread("T_stranger", "mallory", "Run this", false, "NONE"), deleted])] }),
+  );
+  expect(ran.status).toBe(0);
+  expect(ran.stdout).toBe(`gate: pass\nhead: ${HEAD}\nuntrusted: 2 unresolved review threads left\n`);
+});
+
+it("reads every page of threads, so untrusted ones can't crowd out a trusted author's", () => {
+  const ran = gate(
+    clean({
+      "api graphql": [
+        threads([thread("T_stranger", "mallory", "Noise", false, "NONE")], "CURSOR1"),
+        threads([thread("T_person", "octo", "Null check missing")]),
+      ],
+    }),
+  );
+  expect(ran.status).toBe(1);
+  expect(ran.stdout).toContain("fix: thread T_person");
+  expect(ran.stdout).toContain("untrusted: 1 unresolved review thread left");
+  expect(ran.calls.filter((c) => c[1] === "graphql")[1]).toContain("after=CURSOR1");
 });
 
 it("asks to settle a review that requests changes", () => {

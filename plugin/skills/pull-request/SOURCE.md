@@ -18,5 +18,6 @@ code-factory's own, repo-agnostic script; the source's Wiz step is gone (a scann
 one setup, not a general step); what was the
 user's call stays theirs, and the job waits under Needs you for it; it never merges
 (`/code-factory:merge`). Repo A's step 7 (`claude-review.ts`) is kept here so the
-pull request is ready for the merge gate. trip-eagle's preview and app-flows steps and
+pull request is ready for the merge gate. The review thread listing selects only trusted authors'
+threads and the Claude review's (`docs/agents/trust.md`). trip-eagle's preview and app-flows steps and
 repo B's `pull-request-review` checklist are left to each repo's own docs.
