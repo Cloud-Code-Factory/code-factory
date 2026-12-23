@@ -97,23 +97,25 @@ func TestRelaySecondMacWaitsForTheHostname(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	refusals := first.fake.TunnelRefusals()
-	shortest := time.Hour // of the waits once they have grown to the longest
+	grew := true // whether every wait after they reached the longest was as long as if they had kept doubling
 	for i := 1; i < tries; i++ {
 		if code := refusals[i].Code; code != cloud.CodeHostnameInUse {
 			t.Errorf("refusal %d: %s", i, code)
 		}
-		wait, want := refusals[i].At.Sub(refusals[i-1].At), min(retry<<(i-1), longest)
+		doubled := retry << (i - 1)
+		wait, want := refusals[i].At.Sub(refusals[i-1].At), min(doubled, longest)
 		// A few ms' grace: a wait is reckoned from when the Mac heard the refusal before, not when the relay gave it.
 		if wait < want*3/4-5*time.Millisecond {
 			t.Errorf("wait %d was %s, want about %s", i, wait, want)
 		}
-		if want == longest {
-			shortest = min(shortest, wait)
+		if doubled > longest && wait < doubled*3/4 {
+			grew = false
 		}
 	}
-	// Were they to grow on, the last would be 640 ms and more; only one need come in time on a busy machine.
-	if shortest >= 2*longest*3/4 {
-		t.Errorf("the waits grew past the longest, %s: %s at least", longest, shortest)
+	// Were they to double on, the last three would be 640, 1280 and 2560 ms, less up to a quarter. A busy machine adds
+	// to every wait, so only one of the three need be shorter than that.
+	if grew {
+		t.Errorf("the waits grew past the longest, %s", longest)
 	}
 
 	ask("after the second Mac was refused")
