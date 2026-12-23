@@ -16,12 +16,18 @@
 #   SKIP_NOTARIZE=1    a dry run: no notarization, and signed ad hoc unless CODESIGN_IDENTITY is set
 #   RELEASE_DIR        where the app and the zip go (default: bin/release)
 #
-# --check only checks the environment, so make release fails before building the page when it's missing.
+# --check only checks the version and the environment, so make release fails before building the page when it's missing.
 set -eu
 check_only=
 [ "${1:-}" = --check ] && { check_only=1; shift; }
 [ $# = 1 ] && [ -n "$1" ] || { echo "usage: release.sh [--check] VERSION" >&2; exit 2; }
 version=$1
+# The version goes into go's -ldflags, a PlistBuddy command and file names, each of which would read a space, a quote or
+# a slash as more than a version. What git describe says of a version tag or a commit always passes.
+if [ "$(printf '%s' "$version" | LC_ALL=C tr -dc '0-9A-Za-z.+_-')" != "$version" ] || [ "${version#-}" != "$version" ]; then
+	echo "make release: the version may have only letters, digits and . + _ - in it, and not start with -" >&2
+	exit 1
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 skip=${SKIP_NOTARIZE:-}

@@ -1,9 +1,13 @@
 name: Release
 
-# The release (ADR 0002), on each v* tag: `make release` builds a universal Code Factory.app, signed with the Developer
-# ID, notarized and stapled, and zips it; then the zip goes on a release of the public tap repo, and the tap's cask
-# (packaging/code-factory.rb.in, filled in by packaging/cask.sh) gets the new version and sha256. The tap release's
-# notes are the ones GitHub generates for this repo's tag: the PRs merged since the tag before it.
+# The release (ADR 0002). What starts one: pushing a tag that is a plain version, optionally with a pre-release part
+# (v1.2.0, v1.2.0-rc.1), on a commit that is on the default branch. The first step after the checkout
+# (packaging/release_ref.sh) stops any other v* tag before a secret is read.
+#
+# `make release` builds a universal Code Factory.app, signed with the Developer ID, notarized and stapled, and zips it;
+# then the zip goes on a release of the public tap repo, and the tap's cask (packaging/code-factory.rb.in, filled in by
+# packaging/cask.sh) gets the new version and sha256. The tap release's notes are the ones GitHub generates for this
+# repo's tag: the PRs merged since the tag before it.
 #
 # Repo secrets:
 #   MACOS_CERTIFICATE_P12       the Developer ID Application certificate and its key, a .p12, base64
@@ -13,11 +17,13 @@ name: Release
 #   NOTARY_API_ISSUER_ID        that key's issuer ID
 #   HOMEBREW_TAP_TOKEN          a token that can create releases on and push to Cloud-Code-Factory/homebrew-tap
 #
-# Without the signing secrets (a fork, or before they are set) it's a dry run: `make release SKIP_NOTARIZE=1`, signed ad hoc,
-# and nothing is published. Without the tap token, or when run by hand (workflow_dispatch), it builds and signs but
-# doesn't publish. The zip is kept as the run's artifact either way.
-# Trust: the signing, notarization and tap secrets are reached only from a v* tag push or a run by hand, both of which
-# need write access; a fork's pull request never starts it. Never pull_request, pull_request_target or workflow_run.
+# Run by hand (workflow_dispatch), it never publishes. On a commit of the default branch it builds and signs; on any other
+# it's a dry run that reads no secret: `make release SKIP_NOTARIZE=1`, signed ad hoc and not notarized. A tag chosen for a
+# run by hand must be a plain version too. Without the signing secrets (a fork, or before they are set) every run is that
+# dry run, and without the tap token nothing is published. The zip is kept as the run's artifact either way.
+# Trust: the signing, notarization and tap secrets are reached only from a version tag pushed on a commit of the default
+# branch, or a run by hand on one, both of which need write access; a fork's pull request never starts it. Never
+# pull_request, pull_request_target or workflow_run. Each step that reads a secret requires the check's on_default.
 on:
   push:
     tags: ["v*"]
@@ -40,10 +46,18 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      # The whole history, so make's git describe names a hand-run build.
+      # The whole history: the check below looks for this commit on the default branch, and make's git describe names a
+      # hand-run build.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      # Before anything else runs or reads a secret. Its on_default is 'true' only on a commit of the default branch.
+      - name: Check the tag and the branch
+        id: ref
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: packaging/release_ref.sh
 
       - uses: actions/setup-go@v7
         with:
@@ -58,6 +72,7 @@ jobs:
       # Secrets can't appear in `if:`, so this step says which are set, as outputs.
       - name: Which secrets are set
         id: secrets
+        if: steps.ref.outputs.on_default == 'true'
         env:
           P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -82,7 +97,7 @@ jobs:
 
       # A keychain of its own for the certificate, deleted at the end; codesign finds the identity on the search list.
       - name: Import the Developer ID certificate
-        if: steps.secrets.outputs.sign == 'true'
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.sign == 'true'
         env:
           P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
           P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -113,10 +128,13 @@ jobs:
 
       - name: make release
         env:
+          # Also when the secrets step was skipped, off the default branch: its outputs are then empty.
           # Not `sign == 'true' && '' || '1'`: '' is falsy in an expression, so that would always give '1'.
           SKIP_NOTARIZE: ${{ steps.secrets.outputs.sign != 'true' && '1' || '' }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then make release VERSION="$GITHUB_REF_NAME"; else make release; fi
+          # In the environment, where make and its recipe take it as data; as an argument, make would expand it.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then export VERSION="$GITHUB_REF_NAME"; fi
+          make release
           zip=$(ls bin/release/code-factory-*.zip)
           echo "ZIP=$zip" >> "$GITHUB_ENV"
 
@@ -149,10 +167,10 @@ jobs:
           echo "NOTES=$notes" >> "$GITHUB_ENV"
 
       - name: Release on the tap
-        if: steps.secrets.outputs.publish == 'true'
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        # The cask is rendered first: a tag cask.sh refuses (not v<version>) stops here, before anything is published.
+        # The cask is rendered first: a version cask.sh refuses stops here, before anything is published.
         run: |
           sha=$(shasum -a 256 "$ZIP" | cut -d ' ' -f 1)
           packaging/cask.sh "${GITHUB_REF_NAME#v}" "$sha" > "$RUNNER_TEMP/code-factory.rb"
@@ -166,7 +184,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
-        if: steps.secrets.outputs.publish == 'true'
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.publish == 'true'
         with:
           repository: ${{ env.TAP }}
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}

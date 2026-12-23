@@ -1,7 +1,7 @@
 # code-factory: one Go binary with the page (web/) embedded.
 #
 # make release (packaging/release.sh; ADR 0002) reads these from the environment:
-#   VERSION            the release's tag, such as v1.2.0 (default: git describe)
+#   VERSION            the release's tag, such as v1.2.0 (default: git describe); also taken as make release VERSION=...
 #   CODESIGN_IDENTITY  the Developer ID Application identity codesign signs with
 #   NOTARY_KEY         path to the App Store Connect API key (.p8) notarytool signs in with
 #   NOTARY_KEY_ID      that key's ID
@@ -10,6 +10,14 @@
 #   RELEASE_DIR        where Code Factory.app and code-factory-<version>.zip go (default: bin/release)
 .PHONY: gen test test-go test-web test-plugin test-packaging test-site coverage-web licenses web launch-images site site-shots build workers app install-app release \
 	worker-dev worker-dev-stop
+
+# The version make release was given, in the environment or on the command line, as data: $(value) is the text as it was
+# given, where $(VERSION) would have make expand a $(...) in it. Exporting a command-line variable expands it too, for a
+# recipe or a $(shell), so this comes before the first of either.
+RELEASE_VERSION := $(value VERSION)
+ifeq ($(origin VERSION),command line)
+override VERSION := $(value VERSION)
+endif
 
 # Go tests run the real binary against a fake gh (internal/testharness); the page's tests run against a fake API;
 # the plugin's tests run with vitest and node --test; the app icon's build and a dry run of the release are tested on
@@ -56,6 +64,7 @@ test-packaging:
 	packaging/icns_test.sh
 	packaging/identity_test.sh
 	packaging/cask_test.sh
+	packaging/release_ref_test.sh
 	packaging/release_test.sh
 	packaging/workers_test.sh
 	packaging/worker_node_test.sh
@@ -151,11 +160,13 @@ install-app: app
 
 # The release (ADR 0002): a universal Code Factory.app, signed with the Developer ID, notarized and stapled, zipped as
 # bin/release/code-factory-<version>.zip. The environment is checked before the page is built, so a missing variable
-# fails at once. The release workflow (.github/workflows/release.yml) runs this on each v* tag.
+# fails at once. The release workflow (.github/workflows/release.yml) runs this for a version tag on the default branch.
+# The recipe reads the version from the environment, so its shell never runs a part of it.
+release: export RELEASE_VERSION := $(or $(RELEASE_VERSION),$(VERSION))
 release:
-	packaging/release.sh --check "$(VERSION)"
+	packaging/release.sh --check "$$RELEASE_VERSION"
 	$(MAKE) web
-	packaging/release.sh "$(VERSION)"
+	packaging/release.sh "$$RELEASE_VERSION"
 
 # A Linux worker on this machine, for testing workers by hand (docs/workers.md): packaging/worker's image with
 # the real claude and gh, built for this machine's CPU, in a container named code-factory-worker whose sshd listens on
