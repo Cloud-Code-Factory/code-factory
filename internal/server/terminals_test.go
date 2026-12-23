@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
@@ -142,7 +143,8 @@ func TestBlankClaudeRunsClaudeWithNoPromptOnTheReposAccount(t *testing.T) {
 	bt := openBlank(t, s, "acme/widgets", "claude")
 	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 1 })
 	run := s.ClaudeRuns()[0]
-	if want := []string{"-n", bt.Name, "--remote-control", bt.Name, "--model", "opus"}; !slices.Equal(run.Args, want) {
+	if want := []string{"-n", bt.Name, "--remote-control", bt.Name, "--model", "opus",
+		"--append-system-prompt", sessions.BuiltInInstructions}; !slices.Equal(run.Args, want) {
 		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 	}
 	if d, _ := filepath.EvalSymlinks(run.Dir); d != termWorktree(folder, bt) {

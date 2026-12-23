@@ -76,6 +76,20 @@ If an update you started with the console's **Update** button or the menu bar's 
 moment, what macOS blocked may be brew replacing Code Factory itself. Run the update command in a terminal instead (see
 [Update by hand](/docs/updating/#update-by-hand)).
 
+## macOS says "Code Factory" would like to access files in your Desktop folder
+
+The same prompt can come for Documents, Downloads, Music or Photos, often several in a row. It usually means that a
+program running in a session reached that folder, not that Code Factory itself did, often through a search of the whole
+disk such as `find /`. macOS names Code Factory because it started the session.
+
+**Don't Allow** is the safe answer unless a session needs that folder: allowing it lets programs in every session read
+it. To change an answer later, open **System Settings › Privacy & Security**: **Files & Folders** has Desktop, Documents
+and Downloads, and Photos and music have entries of their own.
+
+Code Factory tells every Claude session it starts to search only the repo or the folder it needs, and to stay out of
+your personal folders unless the task or you call for them. That is guidance, not a block, so the prompts can still
+appear now and then.
+
 ## A stuck merge
 
 Before merging, a pull request must pass the merge gate: every check that ran is green, every review finding is fixed

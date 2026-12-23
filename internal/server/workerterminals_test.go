@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -134,7 +135,8 @@ func TestABlankClaudeOnAWorkerHasAWorktreeOfItsOwnThere(t *testing.T) {
 	if d, _ := filepath.EvalSymlinks(run.Dir); d != wt {
 		t.Errorf("claude ran in %s, want %s", run.Dir, wt)
 	}
-	if want := []string{"-n", bt.Name, "--remote-control", bt.Name, "--model", "opus"}; !slices.Equal(run.Args, want) {
+	if want := []string{"-n", bt.Name, "--remote-control", bt.Name, "--model", "opus",
+		"--append-system-prompt", sessions.BuiltInInstructions}; !slices.Equal(run.Args, want) {
 		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 	}
 	if run.Env["HOME"] != s.WorkerHome || run.Env["FAKE_ON_WORKER"] == "" {
@@ -257,7 +259,7 @@ func TestATriageTerminalOnAWorkerIsTheIssuesOnlyOne(t *testing.T) {
 	if want := []string{"-n", "widgets-triage-9", "--remote-control", "widgets-triage-9"}; !slices.Equal(args[:4], want) {
 		t.Errorf("claude's arguments: %q, want them to start %q", args, want)
 	}
-	if !slices.Equal(args[len(args)-2:], []string{"--", "/triage 9"}) {
+	if !slices.Equal(args[len(args)-4:], []string{"--append-system-prompt", sessions.BuiltInInstructions, "--", "/triage 9"}) {
 		t.Errorf("claude's arguments: %q", args)
 	}
 	if ws := windowNames(t, s, true); !slices.Contains(ws, "widgets-triage-9") {
