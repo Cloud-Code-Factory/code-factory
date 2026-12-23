@@ -27,11 +27,15 @@ type fakeChecker struct {
 	results map[string]workers.Readiness
 	last    map[string]workers.Readiness
 	checks  []string
-	tests   []string        // the checks that were Tests
-	sprites map[string]bool // Fly Sprites with no jobs: Last says Asleep, as the Monitor's does
+	tests   []string           // the checks that were Tests
+	sprites map[string]bool    // Fly Sprites with no jobs: Last says Asleep, as the Monitor's does
+	during  func(alias string) // runs while a check does; nil: nothing
 }
 
 func (f *fakeChecker) Check(_ context.Context, alias string) workers.Readiness {
+	if f.during != nil {
+		f.during(alias)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.checks = append(f.checks, alias)
@@ -476,5 +480,31 @@ func TestSavingARepoToolsLeavesAnAsleepSpriteAsleep(t *testing.T) {
 	}
 	if checks := rig.checker.checked(); slices.Contains(checks, "sprite") {
 		t.Errorf("the never-checked asleep Sprite was checked (woken): %v", checks)
+	}
+}
+
+// A worker removed while a changed repo's tools are looked for on the workers before it isn't checked after: that would
+// keep a result for a worker already forgotten.
+func TestAWorkerRemovedDuringTheToolsChecksIsntChecked(t *testing.T) {
+	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "/w", "mayRunOnWorkers": true}],
+		"workers": [{"alias": "mini", "sessionsAtOnce": 1}, {"alias": "box", "sessionsAtOnce": 1}, {"alias": "nas", "sessionsAtOnce": 1}]}`)
+	rig.checker.during = func(alias string) {
+		if alias != "mini" {
+			return
+		}
+		if resp := rig.do("POST", "/api/worker/remove", `{"alias": "box"}`); resp.StatusCode != http.StatusOK {
+			t.Errorf("remove: %d", resp.StatusCode)
+		}
+	}
+	if resp := rig.do("POST", "/api/repo", `{"name": "acme/widgets", "workerTools": ["go"]}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("edit: %d", resp.StatusCode)
+	}
+	for end := time.Now().Add(10 * time.Second); !slices.Contains(rig.checker.checked(), "nas"); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("checks %v, want nas's", rig.checker.checked())
+		}
+	}
+	if got := rig.checker.checked(); !slices.Equal(got, []string{"mini", "nas"}) {
+		t.Errorf("checks %v, want mini and nas", got)
 	}
 }

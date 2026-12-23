@@ -2,6 +2,7 @@ package workers_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -267,6 +268,60 @@ func TestForgetDropsTheAlgorithms(t *testing.T) {
 	m.Forget("mini")
 	f.file("mini", "kex", current)
 	wantWarnings(t, "after Forget", m.Check(context.Background(), "mini"))
+}
+
+// A check still running when its worker is forgotten keeps nothing, whether it was checking or reading the algorithms,
+// and whether or not a worker was added again under the alias, and checked, meanwhile.
+func TestACheckRunningAtForgetKeepsNothing(t *testing.T) {
+	for name, during := range map[string]string{"the check": "", "the read": "-v"} {
+		for _, again := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, added again %v", name, again), func(t *testing.T) {
+				f, m, _ := watched(t, outdated)
+				ctx := context.Background()
+				// The first ssh of its kind runs, then waits for release before it ends.
+				held, release := filepath.Join(f.dir, "held"), filepath.Join(f.dir, "release")
+				bin := filepath.Join(t.TempDir(), "ssh")
+				script := fmt.Sprintf(`#!/bin/sh
+v=""; [ "$1" = -v ] && v=-v
+for a in "$@"; do [ "$a" = -G ] && v=G; done
+if [ "$v" != "%s" ] || ! mkdir "%s" 2>/dev/null; then exec "%s" "$@"; fi
+"%s" "$@"; rc=$?
+while [ ! -e "%s" ]; do sleep 0.02; done
+exit $rc
+`, during, held, f.bin, f.bin, release)
+				if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				m.SSH.Bin = bin
+				done := make(chan struct{})
+				go func() { defer close(done); m.Check(ctx, "mini") }()
+				for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+					if _, err := os.Stat(held); err == nil {
+						break
+					}
+					if time.Now().After(end) {
+						t.Fatal("the check never got there")
+					}
+				}
+				time.Sleep(200 * time.Millisecond) // the held ssh has printed the old worker's algorithms
+				m.Forget("mini")
+				if again {
+					f.file("mini", "kex", current)
+					wantWarnings(t, "added again", m.Check(ctx, "mini"))
+				}
+				f.file("mini", "../release", "")
+				<-done
+				r, ok := m.Last("mini")
+				if ok != again || len(r.Warnings) != 0 {
+					t.Errorf("last %+v %v, want one only once added again, with no warnings", r, ok)
+				}
+				if !again {
+					f.file("mini", "kex", current)
+					wantWarnings(t, "added again later", m.Check(ctx, "mini"))
+				}
+			})
+		}
+	}
 }
 
 // The check a job's start runs (SSH.Check) opens no connection but the shared one.

@@ -138,6 +138,9 @@ func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			ctx := context.WithoutCancel(r.Context())
 			for _, w := range s.cfg.WorkerList() {
+				if _, ok := s.cfg.Worker(w.Alias); !ok {
+					continue // removed, and forgotten, during the checks before its own
+				}
 				if last, _ := s.Workers.Last(w.Alias); last.Status != workers.Asleep {
 					s.Workers.Check(ctx, w.Alias)
 				}
