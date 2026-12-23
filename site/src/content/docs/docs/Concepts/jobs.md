@@ -143,6 +143,12 @@ way. Only when auto mode turns down several actions in a row, or many in one ses
 go back to asking about its actions, and those prompts come to **Needs you**. You can still switch its mode with shift+tab in its window; Code Factory only sets the mode it starts
 in. Blank terminals keep the account's own mode.
 
+Every Claude session Code Factory starts (a job's, a blank Claude terminal's or a triage terminal's, on any machine) is
+also told to search only the repo or the folder it needs, not the whole disk or home folder, and to stay out of
+personal folders such as Desktop and Documents unless the task or you call for them. On a Mac, such a search makes macOS
+[ask you for access to them](/docs/faq/#macos-says-code-factory-would-like-to-access-files-in-your-desktop-folder).
+Shells are told nothing.
+
 ### Which model a session runs on
 
 Code Factory picks the model each Claude session starts on: the latest **Opus** unless you choose **Sonnet**. There are

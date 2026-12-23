@@ -304,7 +304,7 @@ func RunLaunch(file string) error {
 		return err
 	}
 	argv := l.Argv
-	if l.Claude {
+	if l.Claude || l.HomeInstructions { // a launch file from before Claude was added has only HomeInstructions
 		text := BuiltInInstructions
 		if l.HomeInstructions {
 			if home := homeInstructions(envValue(env, "HOME"), launchErr); home != "" {
@@ -323,9 +323,10 @@ var launchErr io.Writer = os.Stderr
 // and account. On a Mac, a search of the whole disk or home folder makes macOS ask the user, in Code Factory's name,
 // for access to each personal folder it walks into. It is guidance: a session asked to look in one still can.
 // Claude Code gives a subagent a system prompt of its own, without this text, so the session is told to pass it on.
+// It shows in claude's command line, so it names no search command: a pkill -f for one would match every session.
 const BuiltInInstructions = `Instructions from Code Factory, which started this session:
 
-- When you search for files, search the repo or the specific folder you need. Don't search all of /, the whole home folder (~) or all of /Volumes, with find, grep -r or anything else.
+- When you search for files, search the repo or the specific folder you need. Don't search all of /, the whole home folder (~) or all of /Volumes, whatever command you use.
 - Stay out of the Desktop, Documents, Downloads, Pictures, Music and Movies folders unless the task or the user calls for them.
 - Subagents don't see these instructions: put both rules in the prompt of every subagent you start, and ask it to pass them on to its own.
 

@@ -163,6 +163,15 @@ func TestLaunchGivesEveryClaudeTheBuiltInInstructions(t *testing.T) {
 	}
 }
 
+// A launch file written by a version from before Launch.Claude, read by an updated launcher: its home files still load.
+func TestLaunchReadsAnOlderVersionsJob(t *testing.T) {
+	home := writeHome(t, map[string]string{".claude/CLAUDE.md": "MAIN"})
+	argv, _ := launchedArgv(t, Launch{Argv: jobArgv, Env: []string{"HOME=" + home}, HomeInstructions: true})
+	if i := slices.Index(argv, "--append-system-prompt"); i < 0 || !strings.HasPrefix(argv[i+1], BuiltInInstructions) || !strings.Contains(argv[i+1], "MAIN") {
+		t.Errorf("argv %q", argv)
+	}
+}
+
 // A shell's command line is as it was.
 func TestLaunchLeavesAShellsCommandLine(t *testing.T) {
 	home := writeHome(t, map[string]string{".claude/CLAUDE.md": "MAIN"})
