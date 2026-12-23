@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
@@ -139,7 +140,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 	}
 	sessions := max(req.SessionsAtOnce, 1)
 	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions,
-		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port}}
+		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: cw.HostKeys}}
 	if err := s.cfg.AddWorker(wk); err != nil {
 		// Not kept here, so not kept there either: the operator would pay for a worker the Mac doesn't know.
 		if derr := c.DeleteWorker(context.WithoutCancel(ctx), cw.ID); derr != nil {
@@ -213,10 +214,21 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 		return
 	}
 	if wk, ok := s.cfg.Worker(alias); ok && wk.Cloud != nil &&
-		(wk.Cloud.Host != cw.Host || wk.Cloud.User != cw.User || wk.Cloud.Port != cw.Port) {
-		wk.Cloud = &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port}
-		if err := s.cfg.SetWorker(wk); err == nil {
-			_ = s.writeSSHConfig()
+		(wk.Cloud.Host != cw.Host || wk.Cloud.User != cw.User || wk.Cloud.Port != cw.Port ||
+			(len(cw.HostKeys) > 0 && !slices.Equal(wk.Cloud.HostKeys, cw.HostKeys))) {
+		keys := cw.HostKeys
+		if len(keys) == 0 {
+			keys = wk.Cloud.HostKeys // named before: its host stays checked
+		}
+		wk.Cloud = &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: keys}
+		err := s.cfg.SetWorker(wk)
+		if err == nil {
+			err = s.writeSSHConfig()
+		}
+		if err != nil {
+			// Not connected to as it was first answered: that may be another host, or this one with its key unchecked.
+			set(cloudWorkerState{State: "failed", Error: "saving how it is reached: " + err.Error()})
+			return
 		}
 	}
 	set(cloudWorkerState{State: "checking"})

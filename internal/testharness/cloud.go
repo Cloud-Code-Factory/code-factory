@@ -82,6 +82,8 @@ type CloudWorker struct {
 	Port      int    `json:"port,omitempty"`
 	State     string `json:"state"`
 	PublicKey string `json:"-"`
+	// HostKeys are its host's public SSH keys, when the control plane names them.
+	HostKeys []string `json:"hostKeys,omitempty"`
 	// UsageCents is its usage this month, in US cents (SetWorkerUsage).
 	UsageCents int64 `json:"usageCents,omitempty"`
 	remove     func()
@@ -91,6 +93,7 @@ type CloudWorker struct {
 type CloudWorkerHost struct {
 	Host, User string
 	Port       int
+	HostKeys   []string // nil: not named
 }
 
 // CloudAccount is the account the fake signs in to: what the contract's account answers.
@@ -310,6 +313,17 @@ func (c *Cloud) HoldWorkersCreating(hold bool) {
 	c.holdCreating = hold
 }
 
+// NameHostKeys has the cloud worker called name answer with these host keys from now on.
+func (c *Cloud) NameHostKeys(name string, keys []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.workers {
+		if w.Name == name {
+			w.HostKeys = keys
+		}
+	}
+}
+
 // OnDeleteWorker has the fake call f as each delete of a cloud worker arrives, before it deletes anything: an error
 // from f fails the delete (500), and the worker stays.
 func (c *Cloud) OnDeleteWorker(f func(id string) error) {
@@ -374,7 +388,7 @@ func (c *Cloud) createWorker(w http.ResponseWriter, r *http.Request, _ string) {
 			return
 		}
 	}
-	cw := &CloudWorker{ID: "cw_" + randomHex(8), Name: req.Name, Host: host.Host, User: host.User, Port: host.Port,
+	cw := &CloudWorker{ID: "cw_" + randomHex(8), Name: req.Name, Host: host.Host, User: host.User, Port: host.Port, HostKeys: host.HostKeys,
 		PublicKey: strings.TrimSpace(req.PublicKey), remove: remove}
 	c.mu.Lock()
 	c.workers = append(c.workers, cw)

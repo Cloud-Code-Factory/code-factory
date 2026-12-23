@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Worker is another machine that runs sessions for this one (ADR 0007), reached by an alias from the user's
@@ -33,6 +35,19 @@ type CloudWorker struct {
 	Host string `json:"host"`
 	User string `json:"user"`
 	Port int    `json:"port,omitempty"`
+	// HostKeys are its host's public SSH keys as Code Factory Cloud named them, each "<type> <base64>" (HostKey): the
+	// only ones it may answer with. None: not named, and the first connection takes its key.
+	HostKeys []string `json:"hostKeys,omitempty"`
+}
+
+// HostKey is line, a host's public SSH key as an authorized_keys line with no options, as it goes in a known-hosts
+// file: its type and key, any comment left out. An error for anything else.
+func HostKey(line string) (string, error) {
+	key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || len(options) > 0 || len(rest) > 0 || strings.ContainsAny(line, "\r\n") {
+		return "", fmt.Errorf("%q isn't a host's public SSH key", line)
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))), nil
 }
 
 // cloudWorkerName is a cloud worker's name, which is its alias, its Host in code-factory's ssh config and its
@@ -84,6 +99,11 @@ func (w Worker) check() error {
 		}
 		if c.ID == "" || !sshWord.MatchString(c.Host) || !sshWord.MatchString(c.User) || c.Port < 0 || c.Port > 65535 {
 			return Invalid{fmt.Sprintf("cloud worker %s: its id, host, user or port isn't usable", w.Alias)}
+		}
+		for _, k := range c.HostKeys {
+			if key, err := HostKey(k); err != nil || key != k {
+				return Invalid{fmt.Sprintf("cloud worker %s: a host key of its isn't usable", w.Alias)}
+			}
 		}
 	}
 	if w.SessionsAtOnce < 1 {
