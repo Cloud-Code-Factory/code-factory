@@ -71,8 +71,9 @@ branch. Each subagent reads `CLAUDE.md` and the issue itself.
   `below-container <p>` sits under #p, which has specs among its sub-issues; `spec` and
   `container` are not group work either. Exit 3 means GitHub couldn't be read: stop and say so.
 - **Build the graph** from each issue's blockers: GitHub's native dependencies
-  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by`) and any `Blocked by` line in
-  the body. A blocker that is in the group is an **edge**: the blocked issue stays in the group and
+  (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.number, .state]'`,
+  numbers and states only: a blocker's title and body reach you only through the script) and any
+  `Blocked by` line in the body. A blocker that is in the group is an **edge**: the blocked issue stays in the group and
   waits for it. A closed blocker is no blocker. An open blocker that is **outside** the group means
   the group went stale after the dispatcher built it: leave that issue out, with every issue that
   depends on it, and say why.
@@ -110,8 +111,8 @@ no merge commit. Make no other branch.
 4. **Commit** on the integration branch with `(#<n>)` in each message and the session's
    attribution footer, and push it.
 5. **Open the pull request** as step 6 says: the repo's slower suites first (fix what fails
-   yourself), then `/code-factory:pull-request`, with the title `Implement #<n>: <title>` and one
-   `Closes #<n>` line.
+   yourself), then `/code-factory:pull-request`, with the title
+   `Implement #<n>: <your own short summary>` (never the issue's title) and one `Closes #<n>` line.
 6. **Report** as step 7 says. There are no implementer worktrees or `issue/<n>` branches to remove.
 
 If the issue can't be done, push nothing new, and report why.
@@ -148,7 +149,7 @@ When an implementer reports, merge its branch into the integration branch at onc
 time. Start a **merger subagent** (`general-purpose`, foreground, no worktree isolation: it works
 in this session's worktree) with the branch name and issue number. It:
 
-- runs `git merge --no-ff issue/<n> -m "Merge #<n>: <title>"`, resolving conflicts so both sides'
+- runs `git merge --no-ff issue/<n> -m "Merge #<n>"`, resolving conflicts so both sides'
   intent survives (read both issues when unsure);
 - follows the repo's docs where both sides added a migration or other numbered file;
 - runs the repo's checks, and fixes and commits what fails;
@@ -174,8 +175,9 @@ Then run `/code-factory:pull-request` on the integration branch: read the `SKILL
 plugin's `skills/pull-request/` folder (next to this skill's folder) and follow it. The pull
 request:
 
-- has the title `Implement #<a>–#<b>: <short theme>` for a range, or `Implement #<a>, #<b>, #<c>: …`
-  for a list;
+- has the title `Implement #<a>–#<b>: <your own short summary>` for a range, or
+  `Implement #<a>, #<b>, #<c>: …` for a list: numbers and your own words, never an issue's title,
+  which must not reach a quoted command;
 - has a body with one `Closes #<n>` line per merged issue, a sentence each on what changed, the
   issues left out or dropped and why, and the questions left for the operator.
 
