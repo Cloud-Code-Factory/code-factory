@@ -248,6 +248,7 @@ describe("Accounts and usage", () => {
 const ORDER = [
   "/docs/install/",
   "/docs/updating/",
+  "/docs/release-notes/",
   "/docs/concepts/queue/",
   "/docs/concepts/jobs/",
   "/docs/concepts/merging/",

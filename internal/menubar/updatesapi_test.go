@@ -60,7 +60,7 @@ func TestUpdatesThroughTheAPI(t *testing.T) {
 		t.Fatalf("before a check: %+v", got)
 	}
 	info, err := u.Check()
-	if err != nil || !info.Newer || info.Latest != "v0.2.0" || !info.Updatable || info.URL != "https://github.com/acme/code-factory/releases/tag/v0.2.0" {
+	if err != nil || !info.Newer || info.Latest != "v0.2.0" || !info.Updatable || info.URL != update.ReleaseNotesPage+"#v0.2.0" {
 		t.Fatalf("Check: %+v, %v", info, err)
 	}
 	if got := u.Last(); got != info {

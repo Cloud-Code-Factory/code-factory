@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test for what a release may start from and how its version travels (make test-packaging). packaging/release_ref.sh runs
+# Test for what a release may start from (its release notes included) and how its version travels (make test-packaging). packaging/release_ref.sh runs
 # in a temporary repo with a clone's remote branches; then make release runs with a stand-in release.sh, to see that a
 # version with shell and make characters arrives as it was given, and the real release.sh refuses one it can't use.
 set -eu
@@ -57,6 +57,10 @@ refused() {
 
 # A version tag on the default branch, at its tip or before it. The cask takes every version the check does.
 sha=$(printf '%064d' 0)
+# Their release notes, untracked, so they're there on each commit the check runs on.
+notes="$repo/site/src/content/release-notes"
+mkdir -p "$notes"
+for v in 1.2.3 0.4.0 10.20.30 9.9.9; do echo '## New' >"$notes/v$v.md"; done
 for tag in v1.2.3 v0.4.0 v10.20.30 v1.2.3-rc.1 v1.2.3-beta v1.2.3-beta-2; do
 	passes true push tag "$tag" "$main"
 	version "$tag"
@@ -101,6 +105,22 @@ passes true workflow_dispatch branch 'odd;name' "$old"
 refused push branch trunk "$main"
 refused push branch v1.2.3 "$main"
 refused schedule branch trunk "$main"
+# A pushed plain version needs its release notes, and says which file is missing. A pre-release and a run by hand don't.
+needs_notes() { # WHAT
+	refused push tag v1.3.0 "$main"
+	grep -qF 'site/src/content/release-notes/v1.3.0.md' "$tmp/log" || { bad "$1: the error doesn't name the file:"; cat "$tmp/log"; }
+	passes true push tag v1.3.0-rc.1 "$main"
+	passes true workflow_dispatch tag v1.3.0 "$main"
+	passes true workflow_dispatch branch trunk "$main"
+}
+needs_notes "no notes"
+: >"$notes/v1.3.0.md"
+needs_notes "empty notes"
+printf ' \n\t\n' >"$notes/v1.3.0.md"
+needs_notes "blank notes"
+echo '## Fixed' >"$notes/v1.3.0.md"
+passes true push tag v1.3.0 "$main"
+
 # A default branch that isn't there, or isn't named, is an error, never "off the default branch".
 default=gone refused workflow_dispatch branch trunk "$main"
 default='' refused workflow_dispatch branch trunk "$main"

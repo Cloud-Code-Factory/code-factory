@@ -2,7 +2,9 @@ name: Release
 
 # The release (ADR 0002). What starts one: pushing a tag that is a plain version, optionally with a pre-release part
 # (v1.2.0, v1.2.0-rc.1), on a commit that is on the default branch. In each job, the first step after the checkout
-# (packaging/release_ref.sh) stops any other v* tag before anything is built or a secret is read.
+# (packaging/release_ref.sh) stops any other v* tag before anything is built or a secret is read. It also stops a plain
+# version (v1.2.0) with no release notes: write site/src/content/release-notes/<tag>.md on the default branch first (the
+# release-notes skill, .claude/skills/release-notes, drafts it), then tag. A pre-release needs none.
 #
 # Two jobs, so the signing keys are never beside a build:
 #   Build  holds no secret and a token that can only read. It runs the tests (make test), builds a universal, unsigned
@@ -10,9 +12,10 @@ name: Release
 #   Sign   runs in the `release` environment and holds the secrets. It takes the app Build uploaded, signs it with the
 #          Developer ID, notarizes, staples and zips it (make release-sign), and publishes: the zip goes on a release of
 #          the public tap repo, and the tap's cask (packaging/code-factory.rb.in, filled in by packaging/cask.sh) gets the
-#          new version and sha256. The tap release's notes are the ones GitHub generates for this repo's tag: the PRs
-#          merged since the tag before it. It restores no cache, installs nothing, keeps no checkout credentials and never
-#          runs the app.
+#          new version and sha256. The tap release's notes (packaging/release_notes.sh) are the install line
+#          and that notes file, which the site's Release notes page shows too; a pre-release's are the list GitHub
+#          generates of the PRs merged since the tag before it. It restores no cache, installs nothing, keeps no checkout
+#          credentials and never runs the app.
 #
 # The `release` environment is GitHub's to create, on first use, with no rules. A maintainer adds them in the repo's
 # settings: a required reviewer, whom every run then waits for before Sign starts, one by hand included; and which refs
@@ -128,7 +131,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      # The whole history, for the check below and for the tag before this one, which the release notes start from.
+      # The whole history, for the check below and for the tag before this one, which a pre-release's notes start from.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -229,27 +232,14 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      # The PRs merged in this repo since the previous v* tag, as GitHub writes them, with the install line on top.
-      # If GitHub can't generate them, the release goes out with the install line alone.
+      # The install line, then the version's file in site/src/content/release-notes, or a pre-release's automatic list.
       - name: Release notes
         if: steps.secrets.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="$RUNNER_TEMP/notes.md"
-          printf 'Code Factory %s. Install or upgrade with brew install --cask cloud-code-factory/tap/code-factory.\n\n' \
-            "${GITHUB_REF_NAME#v}" > "$notes"
-          args=(-f tag_name="$GITHUB_REF_NAME")
-          # The v* tag just below this one by version, not by history: a re-tag can share a commit with the one before.
-          # The first tag has none below it, and GitHub then covers the whole history.
-          prev=$(git tag --list 'v*' --sort=-v:refname | sed -n "/^${GITHUB_REF_NAME//./\\.}\$/{n;p;q;}")
-          if [ -n "$prev" ]; then args+=(-f previous_tag_name="$prev"); fi
-          if body=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body); then
-            printf '%s\n' "$body" >> "$notes"
-          else
-            echo "::warning::Couldn't generate the release notes; the release has the install line only."
-          fi
-          echo "NOTES=$notes" >> "$GITHUB_ENV"
+          packaging/release_notes.sh "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+          echo "NOTES=$RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
 
       - name: Release on the tap
         if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.publish == 'true'

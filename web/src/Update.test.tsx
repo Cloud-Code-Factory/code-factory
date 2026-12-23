@@ -14,7 +14,7 @@ function info(over: Partial<VersionInfo> = {}): VersionInfo {
   return {
     current: "v0.1.0",
     latest: "v0.2.0",
-    url: "https://github.com/Cloud-Code-Factory/homebrew-tap/releases/tag/v0.2.0",
+    url: "https://codefactory.cloud/docs/release-notes/#v0.2.0",
     newer: true,
     updatable: false,
     command: "brew upgrade --cask code-factory",
@@ -45,7 +45,7 @@ describe("the update banner", () => {
     expect(b).toHaveTextContent("Code Factory v0.2.0 is available (you have v0.1.0)");
     expect(within(b).getByRole("link", { name: "Release notes" })).toHaveAttribute(
       "href",
-      "https://github.com/Cloud-Code-Factory/homebrew-tap/releases/tag/v0.2.0",
+      "https://codefactory.cloud/docs/release-notes/#v0.2.0",
     );
     expect(within(b).getByText("brew upgrade --cask code-factory")).toBeInTheDocument();
     expect(within(b).queryByRole("button", { name: "Update" })).not.toBeInTheDocument();

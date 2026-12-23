@@ -44,8 +44,9 @@ issue that hasn't been triaged may wait until it is.
   `site/src/pages/index.astro`, and the docs pages in `site/src/content/docs/docs/`) describe what users see, so a pull request that changes what users see updates the
   matching page in the same pull request: Install (install and requirements), updating and uninstalling, remote
   access, the queue, jobs and sessions, merging, and accounts and usage, each to the page of that name, plus a fix the
-  FAQ describes, and Home when something it says stops being true. Internal refactors, tests, CI and developer tooling leave the site alone. When the console's look
-  changes, run `make site-shots` and commit the new screenshots.
+  FAQ describes, and Home when something it says stops being true. Internal refactors, tests, CI and developer tooling
+  leave the site alone. Don't add release notes: a maintainer has them drafted before each release. When the
+  console's look changes, run `make site-shots` and commit the new screenshots.
 - Domain words are in [`GLOSSARY.md`](GLOSSARY.md) and decisions in [`docs/adr/`](docs/adr/); follow them, or
   propose a change to them in the same pull request.
 

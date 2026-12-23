@@ -126,28 +126,30 @@ func TestCheckForUpdatesDevBuild(t *testing.T) {
 }
 
 // A copy not installed with brew's cask can't upgrade itself: the item shows the new version and the command, and
-// opens the release page.
+// opens the release notes, on the site or on GitHub.
 func TestCheckForUpdatesNotACask(t *testing.T) {
-	f := cask("v0.1.0")
-	f.info.Updatable = false
-	f.latest = "v0.2.0"
-	m := &updateMenu{u: f.updates()}
-	m.check()
-	wantView(t, "not a cask", m.view(), updateView{Check: checkItem,
-		Update: menuItem{Title: "v0.2.0 is out: " + update.UpgradeCommand, Shown: true, Enabled: true}})
-	var opened string
-	m.choose(func(url string) error { opened = url; return nil })
-	if opened != "https://github.com/acme/code-factory/releases/tag/v0.2.0" || f.upgrades != 0 {
-		t.Fatalf("opened %q, upgrades %d", opened, f.upgrades)
+	for _, address := range []string{update.ReleaseNotesPage + "#v0.2.0", "https://github.com/acme/code-factory/releases/tag/v0.2.0"} {
+		f := cask("v0.1.0")
+		f.info.Updatable, f.info.Latest, f.info.Newer, f.info.URL = false, "v0.2.0", true, address
+		m := &updateMenu{u: f.updates()}
+		wantView(t, address, m.view(), updateView{Check: checkItem,
+			Update: menuItem{Title: "v0.2.0 is out: " + update.UpgradeCommand, Shown: true, Enabled: true}})
+		var opened string
+		m.choose(func(url string) error { opened = url; return nil })
+		if opened != address || f.upgrades != 0 {
+			t.Fatalf("opened %q, upgrades %d", opened, f.upgrades)
+		}
 	}
 }
 
-// The release page's address comes from an answer: anything but an https address on GitHub is never opened, and the item
-// says the version and the command only.
-func TestOnlyAGitHubReleasePageOpens(t *testing.T) {
+// The release page's address comes from an answer: anything but the site's Release notes page or an https
+// address on GitHub is never opened, and the item says the version and the command only.
+func TestOnlyAReleasePageOpens(t *testing.T) {
 	for _, address := range []string{"", "http://github.com/acme/code-factory/releases", "https://github.com.evil.example/x",
 		"https://evil.example/github.com", "https://github.com@evil.example/x", "https://evil@github.com/x", "file:///etc/hosts",
-		"javascript:alert(1)", "https://notgithub.com/x", "//github.com/x"} {
+		"javascript:alert(1)", "https://notgithub.com/x", "//github.com/x",
+		"http://codefactory.cloud/docs/release-notes/#v0.2.0", "https://codefactory.cloud.evil.example/docs/release-notes/#v0.2.0",
+		"https://codefactory.cloud@evil.example/docs/release-notes/", "https://codefactory.cloud/elsewhere/"} {
 		f := cask("v0.1.0")
 		f.info.Updatable, f.info.Latest, f.info.Newer, f.info.URL = false, "v0.2.0", true, address
 		m := &updateMenu{u: f.updates()}

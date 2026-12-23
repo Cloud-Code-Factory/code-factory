@@ -6,9 +6,10 @@ description: How Code Factory tells you about a new release and updates with bre
 ## Updating
 
 Code Factory checks for a new release when it starts and once a day after, using your `gh` sign-in. When one is out,
-the console shows a banner at the top: "Code Factory vX.Y.Z is available (you have vA.B.C)", with a link to the release
-notes. A development build (version `dev`) never checks, and if the check can't reach GitHub (offline, or `gh` not
-signed in) Code Factory notes it once in its log and shows nothing.
+the console shows a banner at the top: "Code Factory vX.Y.Z is available (you have vA.B.C)", with a **Release notes**
+link that opens the new version's entry on the [Release notes](/docs/release-notes/) page. (For a pre-release, which
+that page leaves out, it opens the release on GitHub.) A development build (version `dev`) never checks, and if the
+check can't reach GitHub (offline, or `gh` not signed in) Code Factory notes it once in its log and shows nothing.
 
 ### Update from the console
 
@@ -50,7 +51,7 @@ updates…". Then:
 The daily check updates the menu too: when it finds a new release, **Update to vX.Y.Z** appears without you asking.
 
 A copy of the app not installed by brew's cask shows the new version and the command to run instead, and choosing it
-opens the release notes. A development build has **Check for updates… (dev build)**, disabled. If another Code
+opens the same release notes as the console's link. A development build has **Check for updates… (dev build)**, disabled. If another Code
 Factory is already running with the same folder, the menu asks that one to check and to update. If another program (or
 a Code Factory too old to prove it uses your folder) has the console's address, the menu says so instead and offers no
 console: quit that program, then open Code Factory again.

@@ -87,7 +87,7 @@ func (m *updateMenu) finish() {
 	}
 }
 
-// choose is a click on Update to …: a cask install upgrades (and restarts); any other opens the release page.
+// choose is a click on Update to …: a cask install upgrades (and restarts); any other opens the release notes.
 func (m *updateMenu) choose(open func(url string) error) {
 	if m.u == nil {
 		return
@@ -99,7 +99,7 @@ func (m *updateMenu) choose(open func(url string) error) {
 	if !info.Updatable {
 		if isReleasePage(info.URL) {
 			if err := open(info.URL); err != nil {
-				slog.Error("open the release page", "error", err.Error())
+				slog.Error("open the release notes", "error", err.Error())
 			}
 		}
 		return
@@ -114,11 +114,17 @@ func (m *updateMenu) choose(open func(url string) error) {
 	}
 }
 
-// isReleasePage is whether address is one the menu may open as a release's page: on GitHub, over https. It comes from
-// an answer, another program's perhaps, so nothing else is handed to the browser.
+// isReleasePage is whether address is one the menu may open as a release's notes: the site's Release notes page, or a
+// page on GitHub, over https. It comes from an answer, another program's perhaps, so nothing else is handed to the
+// browser.
 func isReleasePage(address string) bool {
 	u, err := url.Parse(address)
-	return err == nil && u.Scheme == "https" && u.Host == "github.com" && u.User == nil
+	if err != nil {
+		return false
+	}
+	page := *u
+	page.Fragment, page.RawFragment = "", ""
+	return page.String() == update.ReleaseNotesPage || u.Scheme == "https" && u.Host == "github.com" && u.User == nil
 }
 
 func busy(state string) bool { return state == update.Running || state == update.Restarting }
