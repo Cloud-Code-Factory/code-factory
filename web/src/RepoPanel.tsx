@@ -3,6 +3,7 @@ import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { IssueLink, IssueLinks } from "./IssueLink";
+import { statusWord } from "./NeedsYou";
 import { PendingButton } from "./Pending";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
 import { RepoSettings } from "./Repos";
@@ -540,7 +541,7 @@ function TriageSection({
 }
 
 // TriageRow is one issue of the triage queue: its link and title, then Start triage, or Open its terminal while its
-// triage terminal is open. Neither button on a device that may not open terminals.
+// triage terminal is open, with "needs you" beside it while that waits on you. Neither button on a device that may not open terminals.
 function TriageRow({
   repo,
   issue,
@@ -562,6 +563,7 @@ function TriageRow({
         </span>
         <span>{issue.title}</span>
       </div>
+      {issue.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
       {terminals &&
         (open ? (
           <button type="button" aria-label={`Open its terminal #${issue.number}`} onClick={() => onShowTerminal(open)}>

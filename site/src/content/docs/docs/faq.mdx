@@ -59,6 +59,11 @@ console, with why it's waiting, and the browser tab's icon gets a dot. Click **S
 forward and answer there. While it waits on a prompt, the job keeps its slot; a job waiting only for your **Merge** click doesn't (see
 [Jobs and sessions](/docs/concepts/jobs/#slots-how-many-run-at-once)).
 
+A triage terminal, or a **Claude** terminal you opened by hand, shows in **Needs you** the same way while a prompt or a
+question in a dialog waits on its screen. It isn't a job, so it holds no slot. One that asked you something in plain text
+and finished its turn isn't listed (see
+[When a Claude terminal needs you](/docs/concepts/jobs/#when-a-claude-terminal-needs-you)).
+
 ## macOS says Code Factory "was prevented from modifying apps on your Mac"
 
 This notification usually means that a program running in a session tried to change an installed app, not that Code

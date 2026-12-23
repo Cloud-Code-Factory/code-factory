@@ -440,7 +440,7 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 		refreshIcon()
 		iconMu.Unlock()
 		systray.SetTitle(title(len(w)))
-		status.SetTitle(header(len(w)))
+		status.SetTitle(header(w))
 		for i, text := range lines(w) {
 			if text == "" {
 				jobs[i].Hide()

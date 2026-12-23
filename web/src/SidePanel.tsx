@@ -8,7 +8,8 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 // still there when it shows again.
 //
 // The Terminals button carries a count of what's running (live jobs and open blank terminals, left out at zero) and
-// the needs-you dot while a job waits on you, so the panel can sit on Repos, or be hidden, without anyone missing it.
+// the needs-you dot while a job or a Claude terminal waits on you, so the panel can sit on Repos, or be hidden, without
+// anyone missing it.
 //
 // On a phone the bottom tabs are the only navigation: no rail, and the panel is the Repos view whatever this
 // browser kept, the Windows tab taking in what the Terminals view shows. The kept choice stays for a wide screen.
@@ -39,14 +40,14 @@ export function SidePanel({
   repos,
   terminals,
   running = 0,
-  needsYou = false,
+  needsYou = { jobs: false, terminals: false },
   hidden = false,
   phone = false,
 }: {
   repos: ReactNode; // the Repos view
   terminals: ReactNode; // the Terminals view
   running?: number; // live jobs plus open blank terminals, for the Terminals button's count
-  needsYou?: boolean; // a job waits on you: the Terminals button's dot
+  needsYou?: { jobs: boolean; terminals: boolean }; // whether any waits on you: the Terminals button's dot
   hidden?: boolean; // a phone's Windows tab shows instead: hidden, not dropped, so its forms keep what's typed
   phone?: boolean; // a narrow screen: no rail, only the Repos view
 }) {
@@ -62,7 +63,7 @@ export function SidePanel({
   const open = shown !== "hidden";
   // What the Terminals button's count and dot say, for a screen reader: its description, as its name stays Terminals.
   const describedBy = useId();
-  const badge = [running > 0 && `${running} running`, needsYou && "a job needs you"].filter(Boolean).join(", ");
+  const badge = [running > 0 && `${running} running`, needsYou.jobs && "a job needs you", needsYou.terminals && "a terminal needs you"].filter(Boolean).join(", ");
   const pick = (view: SideView) => setState((s) => (s === view ? "hidden" : view));
   return (
     <aside className="side" aria-label="Side panel" data-open={open} data-view={shown} hidden={hidden}>
@@ -82,7 +83,7 @@ export function SidePanel({
             >
               {icon}
               {view === "terminals" && running > 0 && <span className="rail-count">{running}</span>}
-              {view === "terminals" && needsYou && <span className="needs-dot rail-dot" role="img" aria-label="Needs you" title="Needs you" />}
+              {view === "terminals" && (needsYou.jobs || needsYou.terminals) && <span className="needs-dot rail-dot" role="img" aria-label="Needs you" title="Needs you" />}
             </button>
           ))}
           <span id={describedBy} hidden>

@@ -82,6 +82,9 @@ type Manager struct {
 	// triageMu guards triaging: an issue's triage terminal opens under its own lock there (triageLock), so an issue
 	// has at most one, and one opening on a slow worker holds up no other issue's.
 	triageMu sync.Mutex
+	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
+	endMu    sync.Mutex
+	ending   map[string]chan struct{}
 	triaging map[string]*issueLock
 
 	// settleMu guards settling, by startSettle's key: the hooks whose busy screen is being read again (settleStop),

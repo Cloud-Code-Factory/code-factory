@@ -1,6 +1,6 @@
 // The console's service worker (ADR 0008): it shows the push notifications code-factory sends to a device that
 // turned them on at the Internet level (internal/push), and a tap opens the console, or brings it forward, at the
-// notification's route: a job's window, or the console itself. Nothing is cached: the console needs this machine.
+// notification's route: a job's or terminal's window, or the console itself. Nothing is cached: the console needs this machine.
 // With the passkey session ended, the page sends the device through /login, which lands on the same route.
 
 self.addEventListener("install", () => self.skipWaiting());

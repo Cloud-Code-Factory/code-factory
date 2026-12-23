@@ -269,7 +269,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		st.UnknownWindows = s.unknownWindows(r.Context())
 		s.resourceUse(r.Context(), &st, all, terms)
 	}
-	st.NeedsYou = needsYou(st.Jobs)
+	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
 	st.DefaultModel = s.cfg.GlobalModel()
 	st.CanChooseFolder = s.canChooseFolder(r)
@@ -318,7 +318,7 @@ func triageView(repo string, issues []tracker.Issue, terms []state.Terminal) []T
 	for i, is := range issues {
 		out[i] = TriageIssue{Number: is.Number, Title: is.Title}
 		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == is.Number }); j >= 0 {
-			out[i].Terminal = terms[j].ID
+			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
 		}
 	}
 	return out
@@ -330,7 +330,7 @@ func openTriage(repo string, terms []state.Terminal) []TriageIssue {
 	out := []TriageIssue{}
 	for _, t := range terms {
 		if t.Repo == repo && t.Issue > 0 {
-			out = append(out, TriageIssue{Number: t.Issue, Terminal: t.ID})
+			out = append(out, TriageIssue{Number: t.Issue, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
 		}
 	}
 	slices.SortFunc(out, func(a, b TriageIssue) int { return a.Number - b.Number })

@@ -69,7 +69,7 @@ A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-aw
 _Avoid_: keepalive, wake lock
 
 **Blank terminal**:
-A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage terminal's. It opens on the machine the repo panel's Machine picker shows (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from the checkout's HEAD, or on a worker from the clone's default branch), removed when it ends with nothing unsaved and no commits of its own. Not a job: no claim, no slot, on any machine.
+A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage terminal's. It opens on the machine the repo panel's Machine picker shows (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from the checkout's HEAD, or on a worker from the clone's default branch), removed when it ends with nothing unsaved and no commits of its own. Not a job: no claim, no slot, on any machine. A Claude session's screen is still checked, never a shell's: while a permission prompt, a question, the folder-trust check or the first-run setup waits there, it is in Needs you, with one notification a wait.
 _Avoid_: scratch session, ad-hoc job
 
 **Live terminal**:
@@ -81,7 +81,7 @@ A repo's open issues that carry its triage label (`needs-triage` by default), wh
 _Avoid_: inbox, backlog
 
 **Triage terminal**:
-A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it.
+A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
 _Avoid_: triage session, triage job
 
 **Trusted author**:
@@ -231,7 +231,7 @@ What a passkey sign-in gives a device at the Internet level, for a fixed seven d
 _Avoid_: login, remote session
 
 **Push notifications**:
-The Mac's notifications (a job needs you, a job failed, a new device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
+The Mac's notifications (a job or a blank Claude terminal needs you, a job failed, a new device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
 _Avoid_: mobile notifications, alerts, phone push
 
 **Remote listener**:

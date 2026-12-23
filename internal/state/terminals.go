@@ -35,6 +35,11 @@ type Terminal struct {
 	// worker couldn't be. "unopened" is one whose window never opened, whose worktree is discarded then. Such a terminal
 	// is off the list; its record stays only until then.
 	KillOnReach string `json:"killOnReach,omitempty"`
+	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait (screen, trust or setup, as a
+	// job's), and WaitSince since when, as the screen check last read its screen; empty while it doesn't wait.
+	Waiting   string    `json:"waiting,omitempty"`
+	WaitKind  string    `json:"waitKind,omitempty"`
+	WaitSince time.Time `json:"waitSince,omitzero"`
 }
 
 // Terminals is every blank terminal, oldest first (a copy).

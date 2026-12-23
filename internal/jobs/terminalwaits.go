@@ -1,0 +1,114 @@
+package jobs
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+)
+
+// A blank or triage Claude terminal runs without the job hooks, so the screen check alone says when a prompt on its
+// screen waits on you: it is then in Needs you, with a notification, as a job is. It stays no job: it has no status,
+// OnChange isn't called, and nothing here answers it.
+
+// WatchTerminals runs the terminals' screen check every interval until ctx ends. It runs apart from the jobs'
+// (WatchScreens), so a terminal that is slow to read holds no job's screen up.
+func (m *Manager) WatchTerminals(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			m.CheckTerminals(ctx)
+		}
+	}
+}
+
+// CheckTerminals reads the screen of each open Claude terminal, never a shell's, and records what it waits on
+// (noteTerminal); one that has ended comes off the list (stillRunning). Each machine is read on its own, so a slow
+// worker doesn't hold up the others'. Only a worker with an open Claude terminal is reached, and never one known to be
+// unreachable: the spool pass tries it again (ReadSpools), and until it is back its terminals' waits stay as they were.
+func (m *Manager) CheckTerminals(ctx context.Context) {
+	on := map[string][]state.Terminal{}
+	for _, t := range m.Store.Terminals() {
+		if t.Kind == state.TermClaude && t.KillOnReach == "" {
+			on[t.Worker] = append(on[t.Worker], t)
+		}
+	}
+	var wg sync.WaitGroup
+	for alias, ts := range on {
+		if alias != "" {
+			if _, ok := m.Cfg.Worker(alias); !ok || !m.WorkerReachable(alias) {
+				continue
+			}
+		}
+		wg.Go(func() {
+			// Its windows first: once a tmux server is gone, a later one's pane can have a terminal's pane id.
+			ws, ok := m.terminalWindows(ctx, alias)
+			if !ok {
+				return
+			}
+			for _, t := range m.stillRunning(ctx, ts, ws) {
+				m.checkTerminal(ctx, t)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// checkTerminal reads t's screen, for at most termReadTimeout.
+func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
+	if now, ok := m.Store.Terminal(t.ID); !ok || now.KillOnReach != "" || !m.WorkerReachable(t.Worker) {
+		return // closed, or its worker dropped off, while those before it were read
+	}
+	rctx, cancel := context.WithTimeout(ctx, termReadTimeout)
+	defer cancel()
+	m.noteTerminal(ctx, t.ID, m.TmuxOfTerminal(t).PaneState(rctx, t.Pane))
+}
+
+// noteTerminal records on terminal id what its screen, read as seen, waits on, and notifies you when it starts
+// waiting. A wait lasts until its screen reads busy or idle, whatever other prompt takes the first one's place: it
+// keeps its start and is notified once, across a restart too, as it is saved. A screen that couldn't be read changes
+// nothing.
+func (m *Manager) noteTerminal(ctx context.Context, id, seen string) {
+	t, ok := m.Store.Terminal(id)
+	if !ok || seen == tmux.StateGone || seen == tmux.StateDead {
+		return
+	}
+	kind, why := screenWait(seen, t.Worktree, t.Worker)
+	if t.WaitKind == kind && t.Waiting == why {
+		return
+	}
+	started := false
+	_, err := m.Store.UpdateTerminal(id, func(x *state.Terminal) {
+		if x.KillOnReach != "" {
+			return // closed meanwhile
+		}
+		started = kind != "" && x.WaitKind == ""
+		x.WaitKind, x.Waiting = kind, why
+		switch {
+		case started:
+			x.WaitSince = time.Now().UTC()
+		case kind == "":
+			x.WaitSince = time.Time{}
+		}
+	})
+	if err != nil {
+		slog.Error("terminal screen check", "terminal", t.Name, "error", err)
+	}
+	if started {
+		m.notify(ctx, t.Name+" needs you", why, notify.Target{Terminal: id})
+	}
+}
+
+// WaitingTerminals is the open terminals waiting on you, as last read.
+func (m *Manager) WaitingTerminals() []state.Terminal {
+	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return t.WaitKind == "" || t.KillOnReach != "" })
+}
