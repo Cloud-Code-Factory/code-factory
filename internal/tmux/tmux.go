@@ -547,6 +547,9 @@ func (t *Tmux) KillWindow(ctx context.Context, window string) error {
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
+// SafeName is whether s has only the characters WindowName keeps.
+func SafeName(s string) bool { return s != "" && !unsafeName.MatchString(s) }
+
 // maxWindowName is the longest name WindowName gives.
 const maxWindowName = 40
 

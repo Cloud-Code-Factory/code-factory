@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
@@ -77,7 +78,8 @@ const Branches = "code-factory/"
 
 // Worktree makes a worktree for the window named name, after the machine's own preparation of the repo, on a new
 // branch code-factory/<name> from the machine's base: <checkout>/.claude/worktrees/<name>. When either is taken (an
-// earlier one's, kept), the name gets -2, -3 and so on. On a worker it is one round trip.
+// earlier one's, kept), the name gets -2, -3 and so on. On a worker it is one round trip, and an answer that is any
+// other worktree than that is an error.
 func (s *Start) Worktree(ctx context.Context, name string) (Worktree, error) {
 	script := s.prepare() + fmt.Sprintf(`base=$(%s)
 prefix=%s
@@ -98,10 +100,11 @@ printf '%%s\n%%s\n%%s\n' "$wt" "$name" "$base"
 		return Worktree{}, s.failed("the worktree", err)
 	}
 	f := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(f) != 3 || !path.IsAbs(f[0]) || f[2] == "" {
-		return Worktree{}, fmt.Errorf("the worktree%s: the machine said %q", s.m.a.on(), out)
+	if len(f) != 3 || !settledOn(name, f[1]) || !commitID.MatchString(f[2]) ||
+		path.Clean(f[0]) != path.Join(s.folder(), ".claude", "worktrees", f[1]) {
+		return Worktree{}, fmt.Errorf("the worktree%s isn't the one asked for (%s): the machine said %q", s.m.a.on(), name, out)
 	}
-	return Worktree{Path: f[0], Name: f[1], Branch: Branches + f[1], Base: f[2]}, nil
+	return Worktree{Path: path.Clean(f[0]), Name: f[1], Branch: Branches + f[1], Base: f[2]}, nil
 }
 
 // Checkout is the repo's checkout, prepared: the operator's folder on the Mac, and on a worker the clone, made on
@@ -112,10 +115,31 @@ func (s *Start) Checkout(ctx context.Context) (string, error) {
 		return "", s.failed("the checkout", err)
 	}
 	d := strings.TrimSpace(string(out))
-	if !path.IsAbs(d) {
-		return "", fmt.Errorf("the checkout%s: the machine said %q", s.m.a.on(), out)
+	if path.Clean(d) != s.folder() {
+		return "", fmt.Errorf("the checkout%s isn't the repo's: the machine said %q", s.m.a.on(), out)
 	}
-	return d, nil
+	return path.Clean(d), nil
+}
+
+// folder is the repo's checkout, absolute, as it is known here.
+func (s *Start) folder() string {
+	if path.IsAbs(s.repo.folder) {
+		return s.repo.folder
+	}
+	return path.Join(s.gated.home, s.repo.folder)
+}
+
+// commitID is a commit's full ID, SHA-1 or SHA-256.
+var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// nameSuffix is what Worktree adds to a name that is taken: -2 to -99.
+var nameSuffix = regexp.MustCompile(`^-([2-9]|[1-9][0-9])$`)
+
+// settledOn is whether got is a name Worktree gives when asked for name: it, or it with a nameSuffix, and safe as a
+// window's.
+func settledOn(name, got string) bool {
+	rest, ok := strings.CutPrefix(got, name)
+	return ok && tmux.SafeName(got) && (rest == "" || nameSuffix.MatchString(rest))
 }
 
 // prepare is the sh lines that set d to the repo's checkout and prepare it.

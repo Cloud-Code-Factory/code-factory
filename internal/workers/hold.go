@@ -52,8 +52,14 @@ const (
 // SpriteNote is the note on a Fly Sprite worker that can't hold itself awake while it has jobs.
 const SpriteNote = "This worker is a Fly Sprite that can't hold itself awake while it has jobs: while the Mac sleeps, a job there pauses once the Sprite's idle timeout runs out, and carries on when the Mac connects again. To keep jobs running, install fly on the Sprite and sign in to fly on the Mac (fly auth login), or start Code Factory with SPRITE_TOKEN set."
 
-// IsSprite says whether host, a worker's SSH host, is a Fly Sprite.
-func IsSprite(host string) bool { return strings.HasSuffix(strings.ToLower(host), "sprites.dev") }
+// spriteDomain is Fly's Sprites' domain.
+const spriteDomain = "sprites.dev"
+
+// IsSprite says whether host, a worker's SSH host, is a Fly Sprite: the Sprite domain, or a name under it.
+func IsSprite(host string) bool {
+	host = strings.ToLower(host)
+	return host == spriteDomain || strings.HasSuffix(host, "."+spriteDomain)
+}
 
 // SpriteOf is the Sprite's name and organization from user, its SSH user NAME--default--ORG; false for any other.
 func SpriteOf(user string) (name, org string, ok bool) {

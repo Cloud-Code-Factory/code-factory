@@ -140,6 +140,23 @@ c() {
 }
 `
 
+// mostOf is the most bytes parts ask for of the file a worker's answer names; false when none asks for it.
+func mostOf(parts []part, name string) (most int64, ok bool) {
+	for _, p := range parts {
+		if p.cmd == "" && p.glob() {
+			dir, pattern := path.Split(strings.TrimPrefix(p.path, "./"))
+			in, base := path.Split(name)
+			if match, err := path.Match(pattern, base); err != nil || !match || in != dir {
+				continue
+			}
+		} else if strings.TrimPrefix(p.path, "./") != name {
+			continue
+		}
+		most, ok = max(most, p.max), true
+	}
+	return most, ok
+}
+
 // read on a worker: one script, in one round trip, bounded by what the parts ask for.
 func (w worker) read(ctx context.Context, parts []part) ([]got, error) {
 	var b strings.Builder
@@ -168,7 +185,8 @@ func (w worker) read(ctx context.Context, parts []part) ([]got, error) {
 		return nil, err
 	}
 	var gots []got
-	rd := bufio.NewReader(bytes.NewReader(out))
+	left := bytes.NewReader(out)
+	rd := bufio.NewReader(left)
 	for {
 		line, err := rd.ReadString('\n')
 		if err == io.EOF && line == "" {
@@ -184,6 +202,10 @@ func (w worker) read(ctx context.Context, parts []part) ([]got, error) {
 			return nil, fmt.Errorf("reading files on %s: it said %q", w.alias, line)
 		}
 		g := got{path: strings.TrimPrefix(f[2], "./"), size: size}
+		// What it says is checked before it is believed: a length only it knows would have room made for it.
+		if most, ok := mostOf(parts, g.path); !ok || n > most || n > int64(rd.Buffered()+left.Len()) {
+			return nil, fmt.Errorf("reading files on %s: it said %q, more than was asked for or came", w.alias, line)
+		}
 		if n > 0 {
 			g.data = make([]byte, n)
 			if _, err := io.ReadFull(rd, g.data); err != nil {
