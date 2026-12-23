@@ -363,3 +363,30 @@ func TestStartOnAnUnreachableWorkerIsRefused(t *testing.T) {
 		t.Errorf("gh writes: %q", ghWrites(s))
 	}
 }
+
+// A job's start opens no connection but the worker's shared one: the one that reads its algorithms (ssh -v) is made by
+// the monitor's checks and by Test, never by the start's own check.
+func TestAStartOnAWorkerReadsNoAlgorithms(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{})
+	reads := func() int {
+		n := 0
+		for _, c := range sshLog(s) {
+			if strings.HasPrefix(c, "-v ") {
+				n++
+			}
+		}
+		return n
+	}
+	s.WaitFor("the first check to read them", func() bool { return reads() == 1 && workerStatus(t, s, "cf-test") == "ready" })
+	startOnWorker(t, s)
+	if n := reads(); n != 1 {
+		t.Errorf("%d reads after a start, want 1", n)
+	}
+	if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK {
+		t.Fatalf("Test: %d %s", code, b)
+	}
+	if n := reads(); n != 2 {
+		t.Errorf("%d reads after Test, want 2", n)
+	}
+}

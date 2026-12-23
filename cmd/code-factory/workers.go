@@ -98,7 +98,8 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				results[i] = monitor.Check(ctx, w.Alias)
+				// Not through the monitor: the list shows no warnings, so its connections' algorithms aren't read.
+				results[i] = monitor.SSH.Check(ctx, w.Alias, monitor.Accounts(), monitor.Tools()...)
 			}()
 		}
 		wg.Wait()
@@ -127,7 +128,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		if _, ok := cfg.Worker(alias); ok {
 			return fail(fmt.Errorf("there is already a worker %s", alias))
 		}
-		r := monitor.Check(ctx, alias)
+		r := monitor.Test(ctx, alias)
 		n := *sessions
 		if n < 0 {
 			n = r.SuggestedSessions()
@@ -141,7 +142,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		printNotes(stdout, r)
 		return 0
 	case "test":
-		r := monitor.Check(ctx, alias)
+		r := monitor.Test(ctx, alias)
 		fmt.Fprintf(stdout, "%s: %s\n", alias, readinessLine(alias, r))
 		printNotes(stdout, r)
 		if r.Status != workers.Ready {

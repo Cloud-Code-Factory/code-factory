@@ -23,7 +23,8 @@ import (
 
 // fakeSSH is an ssh that runs the command it is given on the Mac, as the worker would, with the worker's own
 // home and PATH (fake tools only), and logs every call's arguments. A worker is a folder under dir: unreachable in it
-// makes ssh fail as a refused connection does (exit 255), hostname is what ssh -G reports.
+// makes ssh fail as a refused connection does (exit 255), hostname is what ssh -G reports, and kex is what ssh -v prints
+// on a connection of its own; kex-exit is ssh's exit code for that one, and kex-wait makes it hang.
 type fakeSSH struct {
 	t   *testing.T
 	dir string
@@ -33,11 +34,13 @@ type fakeSSH struct {
 const fakeSSHScript = `#!/bin/sh
 dir=%q
 printf '%%s\n' "$*" | head -n 1 >> "$dir/calls"
-alias=""; G=""
+alias=""; G=""; V=""; own=""
+for a in "$@"; do [ "$a" = ControlPath=none ] && own=1; done
 while [ $# -gt 0 ]; do
   case "$1" in
     -o|-S|-F|-p|-l|-O) shift 2 ;;
     -G) G=1; shift ;;
+    -v) V=1; shift ;;
     -*) shift ;;
     *) if [ -z "$alias" ]; then alias="$1"; shift; else break; fi ;;
   esac
@@ -51,6 +54,11 @@ if [ -n "$G" ]; then
 fi
 if [ ! -d "$w" ] || [ -f "$w/unreachable" ]; then
   echo "ssh: connect to host $alias port 22: Connection refused" >&2; exit 255
+fi
+if [ -n "$V" ] && [ -n "$own" ]; then
+  [ -f "$w/kex-wait" ] && exec sleep 30
+  [ -f "$w/kex" ] && cat "$w/kex" >&2
+  [ -f "$w/kex-exit" ] && exit "$(cat "$w/kex-exit")"
 fi
 exec /usr/bin/env -i HOME="$w/home" PATH="$w/home/.local/bin" /bin/sh -c "$*"
 `

@@ -16,6 +16,8 @@ import (
 // WorkerChecker runs a worker's readiness check and keeps its last result (workers.Monitor).
 type WorkerChecker interface {
 	Check(ctx context.Context, alias string) workers.Readiness
+	// Test is Check when a worker is added or tested: it also always reads what its SSH connection negotiates.
+	Test(ctx context.Context, alias string) workers.Readiness
 	Last(alias string) (workers.Readiness, bool)
 	Forget(alias string)
 }
@@ -121,7 +123,7 @@ func (s *Server) checkWorker(ctx context.Context, alias string) WorkerCheck {
 	if s.Workers == nil {
 		return WorkerCheck{Readiness: workers.Readiness{Status: workers.Unreachable, Error: "no readiness check here"}}
 	}
-	rd := s.Workers.Check(ctx, alias)
+	rd := s.Workers.Test(ctx, alias)
 	if _, ok := s.cfg.Worker(alias); !ok {
 		s.Workers.Forget(alias) // a check before adding keeps nothing
 	}
