@@ -84,6 +84,9 @@ scripts.
      that is neither `fix:` nor `wait:`). Run it once more, and stuck if it repeats, with the reason
      it printed on stderr. Never merge past a failing repo gate check, and never change it to get
      through: only the default branch's version runs.
+   - Exit 5: #<n> isn't this branch's own pull request (it comes from a fork or another branch, or
+     no branch is checked out), so the gate judged nothing. Don't run it again, try another number
+     or check out another branch: the merge is stuck, with the message it printed on stderr.
 
    **Handling each `fix:` line** (each item once; the gate lists only what is still open):
    - `check <name> <link>`: read the failed run (`gh run view <run> --log-failed`), fix it on the
@@ -119,6 +122,9 @@ scripts.
    - Exit 1: GitHub refused (most often a push landed after the gate read it). Back to step 3; if
      it refuses twice, stuck with its reason.
    - Exit 2: merged, but the branch couldn't be deleted: say so in the report; the merge stands.
+   - Exit 5: #<n> isn't this branch's own pull request, as at the gate. Nothing was merged or
+     deleted: the merge is stuck, with the message it printed on stderr.
+
    Don't remove the worktree or touch the claim: the dispatcher does both.
 6. **Report** in a few lines: the pull request's URL, the checks, the Claude review's verdict
    (and, when `stale:` said so, that it was stale: a fresh one is the user's call, so don't ask

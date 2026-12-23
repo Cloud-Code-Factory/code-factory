@@ -13,6 +13,10 @@
 //   untrusted: <k> unresolved review threads left
 //                                          (untrusted authors' threads, never their text: report it, it doesn't block)
 //
+// It judges only the checked-out branch's own pull request, in the repo itself. Any other (a fork's,
+// another branch's, or any at all with no branch checked out) it refuses before reading anything
+// else, with the reason on stderr and no gate lines (own-pull-request.ts).
+//
 // The gate, the same under Ask and Auto: every check that ran on the head is green, no review
 // thread a trusted author (docs/agents/trust.md) or the Claude review opened is unresolved, no review requests changes, and
 // where the repo describes a Claude review (docs/agents/claude-review.md) a `changes-needed` summary
@@ -41,7 +45,7 @@
 //     or prints any other non-blank line.
 //
 // Exits 0 on pass (and on merged: nothing to do), 1 on fix, 4 on wait, 6 when the pull request is
-// closed, 3 when the gate couldn't be decided (GitHub couldn't be read, or the repo gate check
+// closed, 5 when it isn't this branch's pull request, 3 when the gate couldn't be decided (GitHub couldn't be read, or the repo gate check
 // failed), 64 on a bad argument.
 // REPO_GATE_CHECK_TIMEOUT_MS shortens the repo gate check's 2 minutes, for tests; it can't lengthen them.
 import { spawnSync } from "node:child_process";
@@ -51,6 +55,7 @@ import { join } from "node:path";
 
 import { COMMENT_JQ, commitsAfter, latestSummary, REVIEWER, type Comment, type Commit } from "./claude-review.ts";
 import { isTrusted } from "./issue-context.ts";
+import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
 import {
   COMMENT_RUN_WITHIN_MS,
   isRequest,
@@ -73,14 +78,13 @@ export interface Thread {
   line: number | null;
   comments: { nodes: { author: { login: string } | null; authorAssociation: string; body: string }[] };
 }
-export interface PullRequest {
+export interface PullRequest extends PullRequestHead {
   state: string;
   isDraft: boolean;
   mergeable: string;
   headRefOid: string;
   reviewDecision: string | null;
   url: string;
-  headRefName?: string;
   commits: Commit[];
 }
 
@@ -251,6 +255,9 @@ const EXIT = { pass: 0, merged: 0, fix: 1, wait: 4, closed: 6 } as const;
 /** Something the gate needs couldn't be read, so it can't be decided: exit 3. */
 class ReadError extends Error {}
 
+/** It isn't the checked-out branch's own pull request, so the gate doesn't judge it: exit 5. */
+class NotOwnError extends Error {}
+
 function gh(args: string[]): string {
   const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
   if (result.status !== 0) throw new ReadError(`gh ${args.slice(0, 2).join(" ")}: ${result.stderr.trim()}`);
@@ -356,7 +363,7 @@ function runRepoGateCheck(pr: string, head: string, cwd: string): RepoGateLine[]
 
 function view(pr: string): PullRequest {
   return json<PullRequest>(
-    gh(["pr", "view", pr, "--json", "state,isDraft,mergeable,headRefOid,reviewDecision,url,headRefName,commits"]),
+    gh(["pr", "view", pr, "--json", `state,isDraft,mergeable,headRefOid,reviewDecision,url,commits,${OWN_FIELDS}`]),
     "pr view",
   );
 }
@@ -396,6 +403,8 @@ function reviewThreads(pr: string): Thread[] {
 /** Reads the pull request at one head: the head first and last, so a push in between is seen. */
 export function read(pr: string): GateInput | "moved" {
   const first = view(pr);
+  const refusal = notOwn(pr, first);
+  if (refusal !== undefined) throw new NotOwnError(refusal);
   const head = first.headRefOid;
   const top = checkoutTop();
   // Before the other reads: it may take 2 minutes, and a thread, comment or failed check that comes meanwhile must
@@ -451,8 +460,8 @@ if (import.meta.main) {
     for (const line of result.lines) console.log(line);
     process.exit(EXIT[result.gate]);
   } catch (error) {
-    if (!(error instanceof ReadError)) throw error;
+    if (!(error instanceof ReadError || error instanceof NotOwnError)) throw error;
     process.stderr.write(`merge-gate: ${error.message}\n`);
-    process.exit(3);
+    process.exit(error instanceof NotOwnError ? NOT_OWN_EXIT : 3);
   }
 }
