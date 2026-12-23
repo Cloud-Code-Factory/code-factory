@@ -1,10 +1,10 @@
-import { type Dispatch, type ReactNode, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cascade, inView, maximized, place, reachable, type Rect, type Size, snapRect, tile } from "./geometry";
 import { type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
 import { byKey, byName, nameOf } from "./order";
-import { WindowFrame } from "./WindowFrame";
+import { type Reason, WindowFrame } from "./WindowFrame";
 import { WindowList, type Waiting } from "./WindowList";
 
 // The desktop: a window per item, each moved by its title bar, resized by its edges, snapped to a half or the whole
@@ -40,10 +40,20 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
   const now = Date.now();
   const wins = { ...l.wins };
   on.forEach((k, n) => {
-    if (rects[n]) wins[k] = { ...wins[k]!, ...rects[n], max: false, restore: undefined, side: undefined, used: now };
+    if (rects[n]) wins[k] = { ...wins[k]!, ...rects[n], max: false, restore: undefined, side: undefined, moved: undefined, used: now };
   });
   return { ...l, wins };
 }
+
+// A desk that changes size this soon after the browser window did changed because of it.
+const RESIZE_MS = 500;
+// The most a scrollbar takes: the page's comes and goes with Needs you, in a short window.
+const SCROLLBAR = 20;
+
+// placedByHand is whether any of items' windows was put where it is by hand since it was last tiled; a maximized one, which
+// follows the desk, only counts with withMax.
+const placedByHand = (l: Layout, items: DeskItem[], withMax = false) =>
+  items.some(({ key }) => l.wins[key]?.moved && (withMax || !l.wins[key].max));
 
 // Cascaded, the windows on show also stack in keys' order, each over the one before it: one left in front (raised, or
 // opened since) would cover the titles of those after it.
@@ -51,7 +61,7 @@ function cascaded(l: Layout, keys: string[], desk: Size): Layout {
   const next = arranged(l, keys, desk, cascade);
   const wins = { ...next.wins };
   let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
-  for (const k of keys) if (wins[k] && !wins[k].min) wins[k] = { ...wins[k], z: ++z };
+  for (const k of keys) if (wins[k] && !wins[k].min) wins[k] = { ...wins[k], z: ++z, moved: true };
   return { ...next, wins };
 }
 
@@ -86,6 +96,8 @@ export function Desktop({
   layout,
   setLayout,
   full,
+  front,
+  reason,
   onRaise,
   onFull,
   onExitFull,
@@ -112,6 +124,8 @@ export function Desktop({
   layout: Layout;
   setLayout: Dispatch<SetStateAction<Layout>>;
   full: string | null; // the window the address puts full window
+  front: string | null; // the window in front (layout.ts's frontWindow)
+  reason?: Reason | null; // why the window in front waits on you, while it hides the Needs you banner
   onRaise: (key: string, withKeyboard: boolean) => void;
   onFull: (key: string) => void;
   onExitFull: () => void;
@@ -187,7 +201,6 @@ export function Desktop({
   // In their keys' order, which nothing changes: an element moved in the page loses the keyboard.
   const rendered = byKey(items.filter((i) => i.key === full || (placed.includes(i) && !layout.wins[i.key]!.min)));
   const stacking = [...placed].sort((a, b) => layout.wins[a.key]!.z - layout.wins[b.key]!.z);
-  const front = [...stacking].reverse().find((i) => !layout.wins[i.key]!.min)?.key;
 
   // Tile and Cascade arrange the windows on show.
   const tileAll = () => setLayout((l) => arranged(l, orderedKeys, desk, tile));
@@ -196,13 +209,21 @@ export function Desktop({
     setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
 
   // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (Needs you coming or
-  // going). Not when the desktop first shows them (a visit or the screen wide again finds them where they were
-  // left), only on a change seen since.
+  // going, while none was placed by hand). Not when the desktop first shows them (a visit or the screen wide again
+  // finds them where they were left), only on a change seen since.
   // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
   // window opening as Needs you appears): Needs you coming or going shouldn't undo it.
   const onShowKeys = byKey(onShow).map((i) => i.key).join("\n"); // the set, whatever its order
   const lastSize = useRef<Size | null>(null);
   const lastKeys = useRef<string | null>(null);
+  const browserResizedAt = useRef(-Infinity);
+  useEffect(() => {
+    const resized = () => {
+      browserResizedAt.current = performance.now();
+    };
+    window.addEventListener("resize", resized);
+    return () => window.removeEventListener("resize", resized);
+  }, []);
   useLayoutEffect(() => {
     if (narrow || desk.w === 0) {
       // what changes while there's no desktop isn't a change seen: wide again, they stay put
@@ -216,7 +237,14 @@ export function Desktop({
     lastKeys.current = onShowKeys;
     if (wasSize === null || wasKeys === null || !layout.autoTile) return;
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
-    if (!resized && wasKeys === onShowKeys) return;
+    if (wasKeys === onShowKeys) {
+      if (!resized) return;
+      // Selecting a window can change the desk's height (Needs you comes and goes with the window in front), which
+      // mustn't undo an arrangement made by hand. The browser window resized, or the side panel, does.
+      const browserResized = performance.now() - browserResizedAt.current < RESIZE_MS;
+      const panelResized = Math.abs(wasSize.w - desk.w) > SCROLLBAR;
+      if (!browserResized && !panelResized && placedByHand(layout, onShow)) return;
+    }
     setLayout((l) => arranged(l, orderedKeys, desk, tile, resized));
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -255,8 +283,7 @@ export function Desktop({
       name: nameOf(i),
       label: i.label,
       min: !!layout.wins[i.key]?.min,
-      // In full window the full window is the current one.
-      front: full ? i.key === full : i.key === front,
+      front: i.key === front,
       open: true,
       attention: i.attention,
       flash: i.flash,
@@ -337,6 +364,7 @@ export function Desktop({
               full={full === it.key}
               front={it.key === front}
               attention={it.attention}
+              reason={reason?.key === it.key ? reason : undefined}
               flash={it.flash}
               desk={desk}
               others={onShow.filter((o) => o !== it).map((o) => shown(layout.wins[o.key]!))}
@@ -344,8 +372,9 @@ export function Desktop({
               onRaise={(withKeyboard) => onRaise(it.key, withKeyboard)}
               onGeometry={(g, s) =>
                 update(it.key, (x) => {
-                  const base = { ...x, used: Date.now(), min: false };
-                  if (s === "max") return { ...base, ...g, max: true, restore: undefined, side: undefined };
+                  const base = { ...x, used: Date.now(), min: false, moved: true };
+                  // Maximized isn't a place of its own: restored under Auto tile, it's tiled in with the others.
+                  if (s === "max") return { ...base, ...g, moved: x.moved, max: true, restore: undefined, side: undefined };
                   if (s) return { ...base, ...snapRect(s, desk), max: false, restore: { x: g.x, y: g.y, w: g.w, h: g.h }, side: s };
                   return { ...base, ...g, max: false, restore: undefined, side: undefined };
                 })
@@ -355,6 +384,10 @@ export function Desktop({
               // keyboard, not the button pressed; a narrow screen's never takes it, so no on-screen keyboard pops up.
               onToggleMax={() => {
                 update(it.key, (x) => ({ ...x, max: !x.max, used: Date.now() }));
+                // Restored under Auto tile, it goes back in among the others, which may have been tiled without it.
+                if (w?.max && layout.autoTile && !placedByHand(layout, onShow, true)) {
+                  setLayout((l) => arranged(l, orderedKeys, desk, tile, true));
+                }
                 withKeyboard(it.key);
               }}
               onMinimize={() => update(it.key, (x) => ({ ...x, min: true }))}

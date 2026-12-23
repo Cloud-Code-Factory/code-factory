@@ -47,7 +47,7 @@ there, or use **Send**. Trusting it covers the whole repository, so later jobs i
 
 An account that hasn't finished Claude Code's first-run setup on the machine a job runs on (the Mac, or a worker)
 opens the job's session on the welcome: a theme picker, then **Select login method**. Code Factory never answers these
-screens for you: the job shows in **Needs you**, with a note naming the machine. Click **Show window** and finish the
+screens for you: the job shows in **Needs you**, with a note naming the machine (in its window, under the title bar, while that is in front). Click **Show window** and finish the
 setup there (pick a theme, sign in); the job goes back to working once its session starts. The job doesn't fail while
 it waits, however long the setup takes. To skip this next time, finish the setup for that account on that machine
 before you start jobs there.
@@ -56,7 +56,8 @@ before you start jobs there.
 
 A job that needs an answer (a permission prompt, a question, a dialog) shows in **Needs you** at the top of the
 console, with why it's waiting, and the browser tab's icon gets a dot. Click **Show window** to bring the job's terminal
-forward and answer there. While it waits on a prompt, the job keeps its slot; a job waiting only for your **Merge** click doesn't (see
+forward and answer there. While the window in front is one that needs you, **Needs you** is hidden, and that window says
+why it waits in a line under its title bar. While it waits on a prompt, the job keeps its slot; a job waiting only for your **Merge** click doesn't (see
 [Jobs and sessions](/docs/concepts/jobs/#slots-how-many-run-at-once)).
 
 A triage terminal, or a **Claude** terminal you opened by hand, shows in **Needs you** the same way while a prompt or a
@@ -99,7 +100,7 @@ appear now and then.
 
 Before merging, a pull request must pass the merge gate: every check that ran is green, every review finding is fixed
 or answered, and the Claude review, where the repo has one, has posted. If it still fails after three rounds of fixes,
-the merge is stuck. The job shows as **merge stuck** in **Needs you**, with the reason, and keeps its session so you
+the merge is stuck. The job shows as **merge stuck** in **Needs you**, with the reason (or in its window, under the title bar, while that is in front), and keeps its session so you
 can look.
 
 To get it moving:

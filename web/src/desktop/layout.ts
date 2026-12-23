@@ -13,6 +13,8 @@ export interface Win extends Rect {
   restore?: Rect;
   /** The half it's snapped to (follows the desk as it resizes). */
   side?: "left" | "right";
+  /** Put where it is by hand (dragged, resized, snapped or cascaded) since it was last tiled. */
+  moved?: boolean;
   /** ms timestamp of its last move or raise, for forgetting the oldest. */
   used: number;
 }
@@ -98,6 +100,20 @@ export function saveLayout(l: Layout): void {
   } catch {
     // This visit's arrangement still holds.
   }
+}
+
+/**
+ * The key of the window in front, of keys (the windows open): the one full window, else the highest that has a place
+ * and isn't minimized. The one definition of "in front": the taskbar, the window frames and the Needs you banner use it.
+ */
+export function frontWindow(l: Layout, keys: Iterable<string>, full: string | null): string | null {
+  if (full !== null) return full;
+  let front: string | null = null;
+  for (const k of keys) {
+    const w = l.wins[k];
+    if (w && !w.min && (front === null || w.z >= l.wins[front]!.z)) front = k;
+  }
+  return front;
 }
 
 /** That window in front and shown. */

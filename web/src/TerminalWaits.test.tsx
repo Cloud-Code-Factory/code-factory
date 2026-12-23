@@ -35,7 +35,9 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("a Claude terminal waiting on you", () => {
   it("is in Needs you with the jobs, in the server's order, with its issue, why, note and Show window", async () => {
-    installFakeApi({ repos: [], jobs: [waitingJob], terminals: [triage, plain], needsYou: [waits(triage), jobWaits, waits(plain, { note })] });
+    // a window that doesn't wait, last by name, opens in front, so the banner shows
+    const inFront = job({ id: "j9", repo: "acme/zebra" });
+    installFakeApi({ repos: [], jobs: [waitingJob, inFront], terminals: [triage, plain], needsYou: [waits(triage), jobWaits, waits(plain, { note })] });
     open();
     const panel = await screen.findByRole("region", { name: "Needs you" });
     const rows = within(panel).getAllByRole("listitem");

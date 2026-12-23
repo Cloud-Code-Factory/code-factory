@@ -1,4 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import type { NeedsYou } from "../api";
 import { useKeyboardFit } from "../keyboardFit";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
@@ -40,6 +41,9 @@ function follow(move: (e: PointerEvent) => void, end: () => void) {
   window.addEventListener("pointercancel", up);
 }
 
+// Why the window of key waits on you, and what to know before answering, as Needs you says it.
+export type Reason = Pick<NeedsYou, "why" | "note"> & { key: string };
+
 export function WindowFrame(p: {
   label: string;
   heading: ReactNode; // the title bar's own content: name, badge, buttons
@@ -51,6 +55,7 @@ export function WindowFrame(p: {
   full: boolean;
   front: boolean; // in front of the others
   attention?: boolean; // waiting on you: a badge
+  reason?: Reason; // why, in a line under the title bar
   flash?: boolean; // just started waiting on you
   desk: Size;
   others: Rect[]; // the other windows showing, whose edges a moved window lines up with
@@ -171,7 +176,8 @@ export function WindowFrame(p: {
       },
       () => {
         delete node.dataset.drag;
-        if (r !== base) p.onGeometry(r, null);
+        // A press that only trembled resized nothing: the window stays snapped, and isn't one put by hand.
+        if (r.x !== base.x || r.y !== base.y || r.w !== base.w || r.h !== base.h) p.onGeometry(r, null);
       },
     );
   };
@@ -252,6 +258,12 @@ export function WindowFrame(p: {
           </button>
         )}
       </header>
+      {p.reason && (
+        <p className="win-reason" role="note" aria-label="Why it needs you">
+          {p.reason.why}
+          {p.reason.note && ` ${p.reason.note}`}
+        </p>
+      )}
       <div className="win-body">{p.children}</div>
       {onDesk &&
         !p.max &&

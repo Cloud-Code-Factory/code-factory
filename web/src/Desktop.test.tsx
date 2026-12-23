@@ -763,6 +763,81 @@ describe("the desktop, when the desk changes size", () => {
     }
   });
 
+  it("keeps a window where it was dragged when the desk changes size, Auto tile on, until the windows on show change", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
+    drag(titleBar(a), [100, 20], [200, 120]);
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 112, y: 112, w: 1176, h: 382 }));
+    deskResized(1200, 700); // Needs you coming, as another window is selected
+    expect(rectOf(a)).toEqual({ x: 112, y: 112, w: 1176, h: 382 });
+    fireEvent.click(within(await windowOf("widgets-spec-2")).getByRole("button", { name: "Minimize widgets-spec-2" }));
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 676 }));
+  });
+
+  it("tiles a window moved by hand again when the browser window itself changes size, Auto tile on", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
+    drag(titleBar(a), [100, 20], [200, 120]);
+    await waitFor(() => expect(rectOf(a).x).toBe(112));
+    deskResized(1185, 700); // Needs you coming, and with it the page's scrollbar
+    expect(rectOf(a).x).toBe(112);
+    fireEvent(window, new Event("resize"));
+    deskResized(1185, 600);
+    await waitFor(() => expect(rectOf(a).x).toBe(12));
+  });
+
+  it("tiles a window maximized by dragging it to the top back in when it's restored, Auto tile on", async () => {
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const b = await windowOf("widgets-spec-2");
+    await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
+    drag(titleBar(b), [600, 420], [600, 2]);
+    fireEvent.click(within(b).getByRole("button", { name: "Restore widgets-spec-2" }));
+    await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
+  });
+
+  it("tiles a restored window in with the others, tiled without it meanwhile, Auto tile on", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    const b = await windowOf("widgets-spec-2");
+    await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
+    fireEvent.click(within(b).getByRole("button", { name: "Maximize widgets-spec-2" }));
+    deskResized(1200, 780); // Needs you going
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 756 }));
+    fireEvent.click(within(b).getByRole("button", { name: "Restore widgets-spec-2" }));
+    await waitFor(() => expect(rectOf(a).h).toBeLessThan(400));
+    expect(rectOf(b).y).toBeGreaterThanOrEqual(rectOf(a).y + rectOf(a).h);
+  });
+
+  it("still tiles again when the desk changes size after a press on a window's edge that resized nothing", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
+    drag(a.querySelector<HTMLElement>('.win-rz[data-edge="s"]')!, [300, 394], [301, 394]);
+    deskResized(1200, 600);
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 582, h: 576 }));
+  });
+
   it("keeps a maximized window maximized when Auto tile tiles again, the windows on show changing too or not", async () => {
     const deskResized = fakeResizeObserver();
     keepAutoTile();

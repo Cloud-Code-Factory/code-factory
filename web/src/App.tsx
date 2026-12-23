@@ -44,7 +44,8 @@ import { NeedsYouPanel, statusWord, waitKey } from "./NeedsYou";
 import { MergeButton } from "./Merge";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
 import type { Waiting } from "./desktop/WindowList";
-import { loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
+import { frontWindow, loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
+import { useHeldWhilePressed } from "./pressHold";
 import { isNarrow, useNarrow } from "./desktop/narrow";
 import { type PhoneTab, PhoneTabs } from "./PhoneTabs";
 import { GearIcon } from "./GearIcon";
@@ -217,6 +218,14 @@ export function App() {
         ])
       : null;
   const fullOn = full && onDesk?.has(full) ? full : null;
+  // The Needs you banner is hidden while the window in front is one that needs you: that window says why itself. Both
+  // move what's under them as they come and go, so neither changes while the pointer is down.
+  const front = frontWindow(layout, onDesk ?? [], fullOn);
+  const frontWait = narrow ? undefined : needsYou?.find((n) => waitKey(n) === front);
+  const { banner, reason } = useHeldWhilePressed({
+    banner: frontWait ? [] : (needsYou ?? []),
+    reason: frontWait && front ? { key: front, why: frontWait.why, note: frontWait.note } : null,
+  });
   // A phone's window full screen covers the console's header, and the tab bar goes.
   const phoneFull = narrow && fullOn !== null;
   // On a phone Needs you folds into the Windows list: a job or terminal waiting on you whose window isn't on the desktop (its
@@ -593,7 +602,7 @@ export function App() {
           <>
             {!narrow && (
               <NeedsYouPanel
-                items={load.state.needsYou ?? []}
+                items={banner}
                 jobs={load.state.jobs}
                 terminals={terminals}
                 onOpen={showKey}
@@ -729,6 +738,8 @@ export function App() {
                 layout={layout}
                 setLayout={setLayout}
                 full={fullOn}
+                front={front}
+                reason={narrow ? null : reason}
                 onRaise={raise}
                 onFull={(key) => goFull(key, narrow)}
                 onExitFull={() => goDesktop()}

@@ -66,6 +66,12 @@ describe("the console's layout", () => {
     expect(rule('section[aria-labelledby="needs-you"] > ul')).toMatchObject({ "overflow-y": "auto", "min-height": "0" });
   });
 
+  it("caps a window's line on why it needs you, so a long reason leaves the terminal its room", () => {
+    const reason = rule(".win-reason");
+    expect(reason).toMatchObject({ "flex-shrink": "0", "overflow-y": "auto" });
+    expect(reason["max-height"]).toMatch(/3 \* 1\.4em/);
+  });
+
   it("puts the header, and the popovers its chips open, above the sticky Needs you panel", () => {
     const needsYou = rule('section[aria-labelledby="needs-you"]');
     expect(Number(rule("header.top")["z-index"])).toBeGreaterThan(Number(needsYou["z-index"]));
