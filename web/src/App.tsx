@@ -61,6 +61,7 @@ import {
   useSettingsTab,
 } from "./hash";
 import { Guide } from "./Guide";
+import { HeaderCovered } from "./popover";
 import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
 import { blankKey, blankWindow, FinishedJobs, TerminalDetails, TerminalsView } from "./Terminals";
@@ -216,7 +217,7 @@ export function App() {
         ])
       : null;
   const fullOn = full && onDesk?.has(full) ? full : null;
-  // A phone's window full screen hides the console's header and the tab bar.
+  // A phone's window full screen covers the console's header, and the tab bar goes.
   const phoneFull = narrow && fullOn !== null;
   // On a phone Needs you folds into the Windows list: a job or terminal waiting on you whose window isn't on the desktop (its
   // terminal ended while the job runs on) has its row there too, with what Needs you shows. A job that isn't live has
@@ -458,8 +459,10 @@ export function App() {
   return (
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
-      {!phoneFull && (
-        <header className="top">
+      {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
+          and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
+      <HeaderCovered.Provider value={phoneFull}>
+        <header className="top" inert={phoneFull}>
           <div className="title">
             <h1>Code Factory</h1>
             {load.kind === "ok" && load.state.version && (
@@ -512,7 +515,7 @@ export function App() {
             </div>
           )}
         </header>
-      )}
+      </HeaderCovered.Provider>
       {/* Without a token, when the load failed, or with no config loaded, the page's own message or setup shows instead. */}
       <CanChooseFolder.Provider
         value={load.kind === "ok" && load.state.canChooseFolder}
