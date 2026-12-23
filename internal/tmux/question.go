@@ -32,8 +32,30 @@ func (t *Tmux) PaneStateAsks(ctx context.Context, pane string) (state string, as
 }
 
 // toolCall is a tool call's line, such as "⏺ Bash(make test)" or "⏺ github - get_me (MCP)(…)", which starts as a
-// message does. A message can start so too ("parse() is unused. Remove it?"), but only a call ends with its bracket.
+// message does. A message can start so too ("parse() is unused. Remove it?"): isToolCall tells them apart.
 var toolCall = regexp.MustCompile(`^[\w:.-]+(?: - .+ \(MCP\))?\(`)
+
+// isToolCall says whether text, a whole block without its bullet, is a tool call: the bracket after the tool's name
+// closes at the very end, or never.
+func isToolCall(text string) bool {
+	name := toolCall.FindString(text)
+	if name == "" {
+		return false
+	}
+	depth := 1
+	for i, r := range text[len(name):] {
+		switch r {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		}
+		if depth == 0 {
+			return len(name)+i+1 == len(text)
+		}
+	}
+	return strings.HasSuffix(text, ")") // a bracket in its own text never closes: "Bash(grep '(why?')"
+}
 
 // messageStart is line without the bullet that starts Claude's messages (● off a Mac), and whether it had one.
 func messageStart(line string) (string, bool) {
@@ -89,6 +111,8 @@ func lastMessageAsks(screen string) Asks {
 		switch {
 		case strings.HasPrefix(block[0], "※"), // the recap Claude Code adds while you're away
 			message && strings.HasPrefix(text, "How is Claude doing this session?"): // its own survey
+		case strings.HasPrefix(block[0], "❯"), strings.HasPrefix(block[0], "!"):
+			return AsksNo // what you typed, which can read as a finished line ("❯ wait for 5m")
 		case !message && !strings.HasPrefix(block[0], " ") && finishedLine.MatchString(block[0]):
 			// agentsRunning reads only the bottom of the screen: a long answer in the input box pushes this line above it.
 			if stillRunning.MatchString(strings.Join(strings.Fields(strings.Join(block, " ")), " ")) {
@@ -96,17 +120,18 @@ func lastMessageAsks(screen string) Asks {
 			}
 			finished = true
 		case message:
-			if toolCall.MatchString(text) && strings.HasSuffix(block[len(block)-1], ")") {
+			whole := append([]string{text}, block[1:]...)
+			if isToolCall(strings.Join(whole, "\n")) {
 				return AsksNo
 			}
-			return blockAsks(append([]string{text}, block[1:]...), false)
+			return blockAsks(whole, false)
 		case block[0] == "" || strings.HasPrefix(block[0], " "):
 			if !finished {
 				return AsksUnseen // scrolled up, or a message with no finished line
 			}
 			return blockAsks(block, true)
 		default:
-			return AsksNo // what you typed, or a line of Claude Code's own
+			return AsksNo // a line of Claude Code's own
 		}
 		lines = lines[:start]
 	}
@@ -114,7 +139,7 @@ func lastMessageAsks(screen string) Asks {
 
 // blockAsks says whether block, which ends in text, ends its last paragraph in a question. A tool's output, under a ⎿,
 // isn't Claude's text. With the block's start cut off, the ⎿ may be too: its output is indented further than a
-// message's two spaces. A last paragraph cut off itself, with only such lines left, could be either: AsksUnseen.
+// message's two spaces. A list item's lines are too, so a last paragraph of only such lines could be either: AsksUnseen.
 func blockAsks(block []string, cut bool) Asks {
 	for _, l := range block {
 		if strings.HasPrefix(strings.TrimSpace(l), "⎿") {
@@ -127,10 +152,7 @@ func blockAsks(block []string, cut bool) Asks {
 	if !cut {
 		return AsksYes
 	}
-	for i := len(block) - 1; i >= 0; i-- {
-		if block[i] == "" {
-			return AsksNo
-		}
+	for i := len(block) - 1; i >= 0 && block[i] != ""; i-- {
 		if rest, ok := strings.CutPrefix(block[i], "  "); ok && !strings.HasPrefix(rest, " ") {
 			return AsksYes
 		}

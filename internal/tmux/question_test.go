@@ -33,15 +33,16 @@ func TestLastMessageAsks(t *testing.T) {
 		"a long message": {long + "\n  Shall I go on?" + finished + box, AsksYes},
 		"a narrow pane": {"  dry run.\n\n  Want me to push\n  it to a new\n  branch, and open\n  a pull request?\n\n" +
 			"✻ Cogitated for 1m\n  23s · done 9:06 PM\n\n" + under(30, "yes, make the fix\n  and open the PR"), AsksYes},
-		"after a list":             {"⏺ Two ways:\n\n  1. Now\n  2. Later\n\n  Which one?" + finished + box, AsksYes},
-		"the last list item":       {"  1. Rename it, or\n     leave it as it is?" + finished + box, AsksYes},
-		"a quote":                  {"⏺ It asks “Really?”" + finished + box, AsksYes},
-		"a straight quote":         {"⏺ It asks \"Really?\"" + finished + box, AsksYes},
-		"a bracket":                {"⏺ I left it (or should it go?)" + finished + box, AsksYes},
-		"Markdown marks":           {"⏺ **Shall I `merge it?`**" + finished + box, AsksYes},
-		"a permission's words":     {"⏺ Do you want to proceed?" + finished + box, AsksYes},
-		"your half-written answer": {"⏺ Which one?" + finished + under(79, "the first, but not\n  the second"), AsksYes},
-		"a call named first":       {"⏺ parse() is unused. Shall I\n  remove it?" + finished + box, AsksYes},
+		"after a list":                       {"⏺ Two ways:\n\n  1. Now\n  2. Later\n\n  Which one?" + finished + box, AsksYes},
+		"the last list item":                 {"  1. Rename it, or\n     leave it as it is?" + finished + box, AsksYes},
+		"a quote":                            {"⏺ It asks “Really?”" + finished + box, AsksYes},
+		"a straight quote":                   {"⏺ It asks \"Really?\"" + finished + box, AsksYes},
+		"a bracket":                          {"⏺ I left it (or should it go?)" + finished + box, AsksYes},
+		"Markdown marks":                     {"⏺ **Shall I `merge it?`**" + finished + box, AsksYes},
+		"a permission's words":               {"⏺ Do you want to proceed?" + finished + box, AsksYes},
+		"your half-written answer":           {"⏺ Which one?" + finished + under(79, "the first, but not\n  the second"), AsksYes},
+		"a call named first":                 {"⏺ parse() is unused. Shall I\n  remove it?" + finished + box, AsksYes},
+		"a call named first, a bracket last": {"⏺ parse() is unused. Shall I\n  remove it (and its test?)" + finished + box, AsksYes},
 		"a recap and a survey below": {"⏺ Which one?" + finished + "※ recap: Fixing the flag; next you pick a name.\n  (disable recaps in /config)\n\n" +
 			"● How is Claude doing this session? (optional)\n  1: Bad    2: Fine   3: Good   0: Dismiss\n\n" + box, AsksYes},
 
@@ -53,9 +54,11 @@ func TestLastMessageAsks(t *testing.T) {
 		"a fresh session":        {" ▐▛███▜▌   Claude Code v2.1.0\n▝▜█████▛▘  Opus\n  ▘▘ ▝▝    What next?\n\n" + under(79, "Try \"how does x work?\""), AsksNo},
 		"after /clear":           {"❯ /clear\n  ⎿  (no content)\n\n" + box, AsksNo},
 		"what you sent":          {"⏺ Done." + finished + "❯ why is\n  that?\n\n" + box, AsksNo},
+		"what you sent, timed":   {"⏺ Which one?" + finished + "❯ wait for 5m\n  ⎿  Interrupted by user\n\n" + box, AsksNo},
+		"a call with brackets":   {"⏺ Bash(echo $(date) why?)\n\n" + box, AsksNo},
+		"a call's open bracket":  {"⏺ Bash(grep '(why?')\n\n" + box, AsksNo},
 		"what is in the box":     {"⏺ Done." + finished + under(79, "why is that?"), AsksNo},
 		"a tool's output":        {"⏺ Bash(cat faq)\n  ⎿  Intro\n\n     Is it safe?" + finished + box, AsksNo},
-		"its start off screen":   {"     Intro\n\n     Is it safe?" + finished + box, AsksNo},
 		"its first line":         {"  Ran 1 shell command\n  ⎿  Is it safe?" + finished + box, AsksNo},
 		"a tool call":            {"⏺ Bash(grep why?)\n\n" + box, AsksNo},
 		"a command's output":     {"❯ /ask\n  ⎿  Is it safe?\n\n" + box, AsksNo},
@@ -68,7 +71,9 @@ func TestLastMessageAsks(t *testing.T) {
 		"nothing above it":    {box, AsksUnseen},
 		"only finished shown": {finished + box, AsksUnseen},
 		"a list item cut off": {"     leave it as it is?" + finished + box, AsksUnseen},
-		"scrolled up":         {long + "\n  Shall I go on?\n\n" + box, AsksUnseen},
+		// A tool's output, or a list item's second paragraph.
+		"an indented paragraph": {"     Intro\n\n     Is it safe?" + finished + box, AsksUnseen},
+		"scrolled up":           {long + "\n  Shall I go on?\n\n" + box, AsksUnseen},
 	} {
 		if got := lastMessageAsks(c.screen); got != c.want {
 			t.Errorf("%s: %v, want %v\n%s", name, got, c.want, c.screen)
