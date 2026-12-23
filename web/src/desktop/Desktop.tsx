@@ -45,6 +45,11 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
   return { ...l, wins };
 }
 
+// placedByHand is whether any of keys was put where it is by hand since it was last tiled; a maximized one, which
+// follows the desk, only counts with withMax.
+const placedByHand = (l: Layout, keys: string[], withMax = false) =>
+  keys.some((k) => l.wins[k]?.moved && (withMax || !l.wins[k].max));
+
 // Cascaded, the windows on show also stack in keys' order, each over the one before it: one left in front (raised, or
 // opened since) would cover the titles of those after it.
 function cascaded(l: Layout, keys: string[], desk: Size): Layout {
@@ -199,13 +204,14 @@ export function Desktop({
     setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
 
   // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (Needs you coming or
-  // going) while none was moved by hand. Not when the desktop first shows them (a visit or the screen wide again finds them where they were
-  // left), only on a change seen since.
+  // going, while none was placed by hand). Not when the desktop first shows them (a visit or the screen wide again
+  // finds them where they were left), only on a change seen since.
   // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
   // window opening as Needs you appears): Needs you coming or going shouldn't undo it.
   const onShowKeys = byKey(onShow).map((i) => i.key).join("\n"); // the set, whatever its order
   const lastSize = useRef<Size | null>(null);
   const lastKeys = useRef<string | null>(null);
+  const lastBrowser = useRef(0); // the browser window's height then
   useLayoutEffect(() => {
     if (narrow || desk.w === 0) {
       // what changes while there's no desktop isn't a change seen: wide again, they stay put
@@ -215,15 +221,18 @@ export function Desktop({
     }
     const wasSize = lastSize.current;
     const wasKeys = lastKeys.current;
+    const wasBrowser = lastBrowser.current;
     lastSize.current = desk;
+    lastBrowser.current = window.innerHeight;
     lastKeys.current = onShowKeys;
     if (wasSize === null || wasKeys === null || !layout.autoTile) return;
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
     if (wasKeys === onShowKeys) {
       if (!resized) return;
-      // Selecting a window can resize the desk (Needs you comes and goes with the window in front), which mustn't undo
-      // an arrangement made by hand: that stays until the set changes.
-      if (onShow.some((i) => layout.wins[i.key]!.moved && !layout.wins[i.key]!.max)) return;
+      // Selecting a window can change the desk's height (Needs you comes and goes with the window in front), which
+      // mustn't undo an arrangement made by hand. The browser window resized, or the side panel, does.
+      const byPage = wasSize.w === desk.w && wasBrowser === window.innerHeight;
+      if (byPage && placedByHand(layout, onShowKeys.split("\n"))) return;
     }
     setLayout((l) => arranged(l, orderedKeys, desk, tile, resized));
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
@@ -363,6 +372,10 @@ export function Desktop({
               // keyboard, not the button pressed; a narrow screen's never takes it, so no on-screen keyboard pops up.
               onToggleMax={() => {
                 update(it.key, (x) => ({ ...x, max: !x.max, used: Date.now() }));
+                // Restored under Auto tile, it goes back in among the others, which may have been tiled without it.
+                if (w?.max && layout.autoTile && !placedByHand(layout, onShowKeys.split("\n"), true)) {
+                  setLayout((l) => arranged(l, orderedKeys, desk, tile, true));
+                }
                 withKeyboard(it.key);
               }}
               onMinimize={() => update(it.key, (x) => ({ ...x, min: true }))}

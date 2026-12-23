@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
 import { statusWord } from "./NeedsYou";
+import { terminalSelection } from "./pressHold";
 import { openBlankSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
@@ -379,6 +380,7 @@ export function LiveTerminal({
     };
     const sendSize = ({ cols, rows }: { cols: number; rows: number }) => sendText({ type: "resize", cols, rows });
     const resized = term.onResize(sendSize);
+    const selecting = term.onSelectionChange(() => terminalSelection(term.hasSelection()));
     // Fitted again whenever its box changes size: its window resized, snapped or maximized, or the browser's.
     const refit = () => fitBox();
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refit);
@@ -433,6 +435,8 @@ export function LiveTerminal({
       setNotice(null);
       typed.dispose();
       resized.dispose();
+      selecting.dispose();
+      if (term.hasSelection()) terminalSelection(false);
       const last = socket;
       socket = null;
       last?.close();

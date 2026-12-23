@@ -179,7 +179,8 @@ export function WindowFrame(p: {
       },
       () => {
         delete node.dataset.drag;
-        if (r !== base) p.onGeometry(r, null);
+        // A press that only trembled resized nothing: the window stays snapped, and isn't one put by hand.
+        if (r.x !== base.x || r.y !== base.y || r.w !== base.w || r.h !== base.h) p.onGeometry(r, null);
       },
     );
   };

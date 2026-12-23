@@ -89,6 +89,19 @@ export class FakeTerm {
     this.onResizeFns.push(fn);
     return { dispose() {} };
   }
+  onSelectionFns: (() => void)[] = [];
+  selection = ""; // xterm's own selection: a test makes or clears it with select
+  hasSelection() {
+    return this.selection !== "";
+  }
+  onSelectionChange(fn: () => void) {
+    this.onSelectionFns.push(fn);
+    return { dispose() {} };
+  }
+  select(text: string) {
+    this.selection = text;
+    for (const fn of this.onSelectionFns) fn();
+  }
   focus() {
     this.focused++;
     this.helper?.focus();

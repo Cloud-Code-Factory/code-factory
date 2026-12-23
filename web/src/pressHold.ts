@@ -4,36 +4,59 @@ import { useEffect, useRef, useState } from "react";
 // it's a double tap), and a double-click's second press must land where the first did (macOS and Windows allow 500 ms).
 const AFTER_RELEASE_MS = 500;
 
+// What a terminal says when a selection of its own is made (true) or gone (false): see terminalSelection.
+const SELECTION = "terminal-selection";
+
+// terminalSelection says a terminal's own (xterm's) selection was made or is gone. xterm drops it when the terminal's
+// size changes, so what would resize terminals waits for it (useHeldWhilePressed).
+export const terminalSelection = (made: boolean) => window.dispatchEvent(new CustomEvent(SELECTION, { detail: made }));
+
 // useHeldWhilePressed is value, kept as it was from the moment a pointer goes down anywhere on the page until it's
-// released (its click, or double-click, included) or cancelled: for what moves the page as it changes, which mustn't move under a press,
-// a drag or a text selection.
+// released (its click, or double-click, included) or cancelled: for what moves the page as it changes, which mustn't
+// move under a press, a drag or a text selection. A press that selected text in a terminal keeps it until that
+// selection is gone or the next press, so there is time to copy it.
 export function useHeldWhilePressed<T>(value: T): T {
-  const pressed = useRef(false);
+  const held = useRef(false);
   const shown = useRef(value);
   const [, again] = useState(0);
   useEffect(() => {
     let timer: number | undefined;
+    let isDown = false;
+    let selected = false; // the latest press selected text in a terminal
     // Listened for on the window, capturing: before a window's own handler raises it, and whoever stops the event.
     const down = () => {
       window.clearTimeout(timer);
-      timer = undefined;
-      pressed.current = true;
+      isDown = true;
+      selected = false;
+      held.current = true;
     };
     const letGo = (after: number) => {
-      if (!pressed.current) return;
       window.clearTimeout(timer);
+      if (!held.current) return;
       timer = window.setTimeout(() => {
-        timer = undefined;
-        pressed.current = false;
+        held.current = false;
         again((n) => n + 1);
       }, after);
     };
-    const up = () => letGo(AFTER_RELEASE_MS);
-    const cancel = () => letGo(0);
-    // A release can go missing (a context menu, another app): the pointer then moves with no button down. Not one
-    // that came, whose wait is running.
+    const up = () => {
+      isDown = false;
+      if (!selected) letGo(AFTER_RELEASE_MS);
+    };
+    const cancel = () => {
+      isDown = false;
+      selected = false;
+      letGo(0);
+    };
+    // A release can go missing (a context menu, another app): the pointer then moves with no button down.
     const move = (e: PointerEvent) => {
-      if (pressed.current && timer === undefined && e.pointerType === "mouse" && e.buttons === 0) letGo(0);
+      if (isDown && e.pointerType === "mouse" && e.buttons === 0) cancel();
+    };
+    // xterm says so on the mouse's release, which comes after the pointer's.
+    const selection = (e: Event) => {
+      const was = selected;
+      selected = held.current && (e as CustomEvent<boolean>).detail;
+      if (selected) window.clearTimeout(timer);
+      else if (was && !isDown) letGo(0);
     };
     const on = { capture: true };
     window.addEventListener("pointerdown", down, on);
@@ -41,6 +64,7 @@ export function useHeldWhilePressed<T>(value: T): T {
     window.addEventListener("pointercancel", cancel, on);
     window.addEventListener("pointermove", move, on);
     window.addEventListener("blur", cancel);
+    window.addEventListener(SELECTION, selection);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointerdown", down, on);
@@ -48,8 +72,9 @@ export function useHeldWhilePressed<T>(value: T): T {
       window.removeEventListener("pointercancel", cancel, on);
       window.removeEventListener("pointermove", move, on);
       window.removeEventListener("blur", cancel);
+      window.removeEventListener(SELECTION, selection);
     };
   }, []);
-  if (!pressed.current) shown.current = value;
+  if (!held.current) shown.current = value;
   return shown.current;
 }

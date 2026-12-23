@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BlankTerminal, Job, NeedsYou } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
+import { resetTerminals, sizeTheDesk, terms } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
 import { job, repo, terminal } from "./test/builders";
 
@@ -217,6 +217,19 @@ describe("the Needs you banner while the pointer is down", () => {
     await waitFor(() => expect(banner()).not.toBeInTheDocument());
     expect(a.style.left).toBe("140px");
     expect(a.style.top).toBe("150px");
+  });
+
+  it("stays while text the press selected in a terminal is selected, so it can be copied", async () => {
+    const { a } = await behind();
+    const term = terms.find((t) => t.helper && a.contains(t.helper))!;
+    press(a);
+    release(a);
+    act(() => term.select("an error")); // as xterm does, on the mouse's release
+    await act(() => new Promise((r) => setTimeout(r, 600)));
+    expect(banner()).toBeInTheDocument();
+    expect(reason(a)).not.toBeInTheDocument(); // it would resize the terminal, which drops the selection
+    act(() => term.select(""));
+    await waitFor(() => expect(banner()).not.toBeInTheDocument());
   });
 
   it("stays as it is when the wait ends during a press, and follows once the press is cancelled", async () => {

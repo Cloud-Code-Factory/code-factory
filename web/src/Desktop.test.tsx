@@ -779,6 +779,55 @@ describe("the desktop, when the desk changes size", () => {
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 676 }));
   });
 
+  it("tiles a window moved by hand again when the browser window itself changes size, Auto tile on", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
+    drag(titleBar(a), [100, 20], [200, 120]);
+    const height = window.innerHeight;
+    try {
+      window.innerHeight = height - 200;
+      deskResized(1200, 600);
+      await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 582, h: 576 }));
+    } finally {
+      window.innerHeight = height;
+    }
+  });
+
+  it("tiles a restored window in with the others, tiled without it meanwhile, Auto tile on", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    const b = await windowOf("widgets-spec-2");
+    await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
+    fireEvent.click(within(b).getByRole("button", { name: "Maximize widgets-spec-2" }));
+    deskResized(1200, 780); // Needs you going
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 756 }));
+    fireEvent.click(within(b).getByRole("button", { name: "Restore widgets-spec-2" }));
+    await waitFor(() => expect(rectOf(a).h).toBeLessThan(400));
+    expect(rectOf(b).y).toBeGreaterThanOrEqual(rectOf(a).y + rectOf(a).h);
+  });
+
+  it("still tiles again when the desk changes size after a press on a window's edge that resized nothing", async () => {
+    const deskResized = fakeResizeObserver();
+    keepAutoTile();
+    installFakeApi({ repos: [], jobs: [one, two] });
+    openLink();
+    render(<App />);
+    const a = await windowOf("widgets-spec-1");
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
+    drag(a.querySelector<HTMLElement>('.win-rz[data-edge="s"]')!, [300, 394], [301, 394]);
+    deskResized(1200, 600);
+    await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 582, h: 576 }));
+  });
+
   it("keeps a maximized window maximized when Auto tile tiles again, the windows on show changing too or not", async () => {
     const deskResized = fakeResizeObserver();
     keepAutoTile();
