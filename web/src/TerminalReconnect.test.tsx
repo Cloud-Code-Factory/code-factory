@@ -152,6 +152,32 @@ describe("a terminal whose connection was lost", () => {
     expect(sockets).toHaveLength(2);
   });
 
+  it("gives a socket that opened but hasn't drawn yet the longer time too", async () => {
+    open();
+    draw("first");
+    close(1006);
+    await pass(2000);
+    await online(); // open, while the server still attaches
+    await pass(14_000);
+    expect(sockets).toHaveLength(2);
+    draw("back");
+    await pass(60_000);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("sends its size once open when it was resized while connecting", async () => {
+    open();
+    close(1006);
+    await pass(2000);
+    const s = last();
+    s.readyState = 0;
+    act(() => terms[0]!.resize(90, 20));
+    expect(frames(s)).toEqual([]);
+    s.readyState = 1;
+    act(() => s.onopen?.());
+    expect(frames(s)).toEqual([{ type: "resize", cols: 90, rows: 20 }]);
+  });
+
   it("reports a session that ended meanwhile as one that ends while connected", async () => {
     open();
     close(1006);

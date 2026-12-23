@@ -26,8 +26,9 @@ const ACCESS = 4003; // internal/term CloseAccess: this device's access ended (s
 // Connecting again waits longer each time: RETRY_FIRST doubled, up to RETRY_LAST, started over once the screen is back.
 const RETRY_FIRST = 2000;
 const RETRY_LAST = 30000;
-// How long a socket has to show it is alive once the page is back: with a frame (the answer to a ping), or, still
-// connecting, by opening, which on a worker can take several seconds.
+// How long a socket has to show it is alive once the page is back: with a frame (the answer to a ping), or, before its
+// first screen, by opening or with a frame. On a worker that can take several seconds: the server opens the socket
+// before it attaches, and answers no ping until it has.
 const ALIVE_MS = 5000;
 const CONNECTING_MS = 15000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
@@ -190,6 +191,7 @@ export function LiveTerminal({
     let away = false; // from a lost connection until the screen is back: what is typed meanwhile is dropped
     let retry: ReturnType<typeof setTimeout> | undefined;
     let alive: ReturnType<typeof setTimeout> | undefined;
+    let drawn = false; // whether the socket in use has sent its screen
     let wait = RETRY_FIRST;
     let attempt = 0; // the latest reconnect: one that was overtaken while it asked about access opens nothing
     const isOpen = (s: WebSocket | null) => s?.readyState === WebSocket.OPEN;
@@ -197,7 +199,13 @@ export function LiveTerminal({
     const connect = () => {
       const s = open();
       socket = s;
+      drawn = false;
       s.binaryType = "arraybuffer";
+      // Resized while it connected (a phone turned, its keyboard gone), which couldn't be sent then.
+      const { cols, rows } = term;
+      s.onopen = () => {
+        if (s === socket && (term.cols !== cols || term.rows !== rows)) sendSize(term);
+      };
       // A pane scrolled back before the socket dropped may still be in copy mode (a worker's sends no mode frame to
       // say so): scrolledBack is kept, so what is sent next still leaves it first.
       inModeRef.current = false;
@@ -217,6 +225,7 @@ export function LiveTerminal({
         } else {
           wait = RETRY_FIRST;
           away = false;
+          drawn = true;
           setClosed(null);
           term.write(new Uint8Array(e.data as ArrayBuffer));
         }
@@ -281,7 +290,7 @@ export function LiveTerminal({
           wait = RETRY_FIRST;
           reconnect();
         },
-        opened ? ALIVE_MS : CONNECTING_MS,
+        opened && drawn ? ALIVE_MS : CONNECTING_MS,
       );
     };
     connect();
