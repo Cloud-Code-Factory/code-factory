@@ -163,10 +163,10 @@ install-app: app
 
 # The release (ADR 0002): a universal Code Factory.app, signed with the Developer ID, notarized and stapled, zipped as
 # bin/release/code-factory-<version>.zip. The environment is checked before the page is built, so a missing variable
-# fails at once. The release workflow (.github/workflows/release.yml) runs this for a version tag on the default branch.
-# release-build and release-sign are its two phases, for separate machines: the first builds the unsigned app in
-# $RELEASE_DIR and needs no signing material; the second signs the app it finds there and needs no Go, Node or
-# dependencies. Give both the same VERSION: release-sign refuses an app of another one.
+# fails at once. release-build and release-sign are its two phases, for separate machines; the release workflow
+# (.github/workflows/release.yml) runs each in a job of its own. The first builds the unsigned app in $RELEASE_DIR and
+# needs no signing material; the second signs the app it finds there and needs no Go, Node or dependencies. Give both the
+# same VERSION: release-sign refuses an app of another one.
 # The recipes read the version from the environment, so their shell never runs a part of it.
 release release-build release-sign: export RELEASE_VERSION := $(or $(RELEASE_VERSION),$(VERSION))
 release:
