@@ -36,13 +36,49 @@ that has `docs/agents/claude-review.md` (`plugin/scripts/request-claude-review.t
   checks it, so a stranger's comment starts no run and spends nothing (`docs/agents/trust.md`).
 - **Limits:** Sonnet 5.6, `--max-turns 60` (30 for a reply), a 25-minute job timeout (15 for a
   reply), one review per pull request at a time. When the `Passes:` line shows a ✗ for a refused
-  tool, add that command to the `Review` job's `--allowedTools`.
+  tool, see [What the review may run](#what-the-review-may-run).
 - **The action is pinned to a commit** (`anthropics/claude-code-action@<sha> # v1.x.y`). To take a
   newer release, resolve its tag to a commit and update both `uses:` lines and their comments.
 
-The action restores `.claude/` and the root `CLAUDE.md` from the base branch before Claude starts,
-so the skill comes from `main`: a pull request that edits `pr-review-ci` is reviewed against
-`main`'s version.
+The action restores `.claude/` and the root `CLAUDE.md` before Claude starts, from the default branch
+on a comment's run, so the skill and its guard come from `main`: a pull request that edits
+`pr-review-ci` is reviewed with `main`'s version.
+
+## What the review may run
+
+A call has to pass two checks: the `Review` job's `--allowedTools`, and a guard
+([guard.mjs](../../.claude/skills/pr-review-ci/guard.mjs), its rules in
+[rules.mjs](../../.claude/skills/pr-review-ci/rules.mjs)) that runs before every tool call, a
+subagent's included. The guard allows only this:
+
+- **One comment command:** `gh pr comment N --body-file -` for the pull request under review, its body
+  in a heredoc with a quoted delimiter (`<<'EOF'`) and nothing after it. Inline comments go through the
+  action's own tool, which is tied to the same pull request.
+- **GitHub reads:** `gh pr view N` and `gh pr diff N` for that pull request, and `gh issue view M`.
+  None takes another repo, and a `--jq` can't read the environment.
+- **Git reads:** `git diff`, `log`, `show`, `blame`, `status`, `rev-parse`, `merge-base` and
+  `ls-files`, with the options listed in `rules.mjs`, each by its full name. None that writes a file
+  (`--output`), compares or reads files outside the checkout (`--no-index`, `--contents`) or starts a
+  program (`--ext-diff`, `--textconv`) is on the list.
+- **Shell reads:** `cat`, `head`, `tail`, `sed -n '<lines>p'`, `grep`, `ls`, `wc`, `sort`, `uniq`,
+  `cut`, `nl`, `tr` and `echo`, alone or after a `|`. A recursive `grep` needs `--exclude-dir=.git`.
+- **File reads:** Read, Glob, Grep and LS, on paths inside the checkout once links are followed.
+- **The rest of the skill:** the `code-review` skill, subagents in the same checkout, the task list
+  and `ReportFindings`.
+
+Paths outside the checkout are refused everywhere, and so is `.git`, whose config holds the job's
+token. So are variables, substitution, unquoted globs, background jobs and redirects to anything but
+`/dev/null`. The output of a long command is saved outside the checkout, so the review reads a long
+diff in parts.
+
+The pull request can't change any of it. The guard is in `.claude/`, which comes from `main` (below),
+and the hook that runs it is set in the workflow file, which a comment's run also takes from `main`. A
+guard that is missing, crashes or times out refuses the call (`onFailure: "block"`, which needs Claude
+Code 2.1.295 or later; the pinned action installs 2.1.345).
+
+**To allow something more**, add it to `rules.mjs` with a case in
+`plugin/tests/review-guard.test.mjs`, and to `--allowedTools` when it's a command Claude Code asks
+about. Both take effect once merged.
 
 ## How code-factory treats it
 

@@ -62,7 +62,11 @@ jobs:
           # Full history, so /code-review can diff the head against its merge base with main.
           fetch-depth: 0
 
-      # `default` permission mode: only what --allowedTools lists runs (reads are always allowed).
+      # `default` permission mode: only what --allowedTools lists runs, and reads. The settings add a hook that checks
+      # every tool call, a subagent's too, and refuses what a rule can't express: a comment that isn't the summary, a git
+      # read that writes a file, a read outside the checkout. It fails closed (onFailure, Claude Code 2.1.295 or later).
+      # Its script is beside the skill, in the .claude/ the action restores from the default branch, and these settings
+      # are in this file, which a comment's run takes from the default branch: the pull request can change neither.
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -74,11 +78,34 @@ jobs:
             (.claude/skills/pr-review-ci/SKILL.md) exactly, with N = the PR number above.
             The pull request's head is checked out in the working directory.
             Post only GitHub comments, as the skill says; never edit, commit or push.
+          settings: |
+            {
+              "hooks": {
+                "PreToolUse": [
+                  {
+                    "matcher": "*",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "node",
+                        "args": [
+                          "${{ github.workspace }}/.claude/skills/pr-review-ci/guard.mjs",
+                          "${{ github.workspace }}",
+                          "${{ env.PR }}"
+                        ],
+                        "timeout": 30,
+                        "onFailure": "block"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
           claude_args: >-
             --model claude-sonnet-5-6
             --max-turns 60
             --permission-mode default
-            --allowedTools "Read,Glob,Grep,LS,Skill,Agent,TodoWrite,ReportFindings,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr checks:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git status:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-files:*),Bash(git branch:*)"
+            --allowedTools "Read,Glob,Grep,LS,Skill,Agent,TodoWrite,ReportFindings,mcp__github_inline_comment__create_inline_comment,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment ${{ env.PR }}:*),Bash(gh issue view:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git status:*),Bash(git rev-parse:*),Bash(git merge-base:*),Bash(git ls-files:*)"
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash(git push:*),Bash(git commit:*),Bash(gh pr review:*),Bash(gh pr merge:*),mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files"
 
   # Any other `@claude` comment on a pull request, from a trusted person: read and reply only.
