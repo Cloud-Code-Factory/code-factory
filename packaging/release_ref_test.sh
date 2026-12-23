@@ -87,7 +87,7 @@ refused schedule branch trunk "$main"
 default=gone refused workflow_dispatch branch trunk "$main"
 default='' refused workflow_dispatch branch trunk "$main"
 
-# make release hands release.sh the version as it is: neither make nor the recipe's shell evaluates it.
+# make release, and each phase's own target, hands release.sh the version as it is: neither make nor the recipe's shell evaluates it.
 mk="$tmp/make"
 mkdir -p "$mk/packaging" "$mk/web" "$mk/bin"
 cp "$root/Makefile" "$mk/Makefile"
@@ -98,19 +98,25 @@ cat >"$mk/packaging/release.sh" <<'STUB'
 for a; do printf '<%s>' "$a"; done >>args
 STUB
 chmod +x "$mk/bin/npm" "$mk/packaging/release.sh"
-made() { # LABEL WANT
-	want="<--check><$2><$2>"
-	[ "$(cat "$mk/args")" = "$want" ] || bad "make release ($1) gave release.sh '$(cat "$mk/args")', want '$want'"
-	[ ! -e "$mk/ran" ] || { bad "make release ($1) ran part of the version $2"; rm -f "$mk/ran"; }
+made() { # LABEL VERSION [TARGET]
+	target=${3:-release}
+	case $target in
+	release) want="<--check><$2><build><$2><sign><$2>" ;;
+	*) want="<${target#release-}><$2>" ;;
+	esac
+	[ "$(cat "$mk/args")" = "$want" ] || bad "make $target ($1) gave release.sh '$(cat "$mk/args")', want '$want'"
+	[ ! -e "$mk/ran" ] || { bad "make $target ($1) ran part of the version $2"; rm -f "$mk/ran"; }
 }
 for v in v1.2.3 'v1-$(touch ran)' 'v1-$(shell touch ran)' 'v1-`touch ran`' 'v1";touch ran;"' "v1';touch ran;'" \
 	'v1-$$HOME-$HOME-${HOME}' 'v1;touch ran' 'v1#x' 'v1\x' 'a, b) c'; do
-	rm -f "$mk/args"
-	(cd "$mk" && PATH="$mk/bin:$PATH" VERSION=$v make release) >"$tmp/log" 2>&1 || { bad "make release failed:"; cat "$tmp/log"; }
-	made "from the environment" "$v"
-	rm -f "$mk/args"
-	(cd "$mk" && PATH="$mk/bin:$PATH" make release VERSION="$v") >"$tmp/log" 2>&1 || { bad "make release failed:"; cat "$tmp/log"; }
-	made "from the command line" "$v"
+	for target in release release-build release-sign; do
+		rm -f "$mk/args"
+		(cd "$mk" && PATH="$mk/bin:$PATH" VERSION=$v make "$target") >"$tmp/log" 2>&1 || { bad "make $target failed:"; cat "$tmp/log"; }
+		made "from the environment" "$v" "$target"
+		rm -f "$mk/args"
+		(cd "$mk" && PATH="$mk/bin:$PATH" make "$target" VERSION="$v") >"$tmp/log" 2>&1 || { bad "make $target failed:"; cat "$tmp/log"; }
+		made "from the command line" "$v" "$target"
+	done
 done
 # With no version it's git describe's, and a tag's name is data there too.
 git init -q "$mk"
