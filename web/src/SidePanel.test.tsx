@@ -13,6 +13,8 @@ const gadgets: RepoState = repoOf("acme/gadgets");
 const idle: RepoState = repoOf("acme/idle");
 
 const waiting = job({ id: "b", numbers: [4], status: "needs-you", waiting: "Claude needs your permission to use Bash" });
+// Its window opens in front of waiting's, so the Needs you banner shows.
+const inFront = job({ id: "z", numbers: [9] });
 const shell = terminal({ id: "t1", repo: "acme/gadgets" });
 
 function openLink() {
@@ -63,7 +65,7 @@ describe("the side panel's rail", () => {
   });
 
   it("switches views, hides the panel on the active button, and opens it again on either", async () => {
-    installFakeApi({ repos: [widgets], jobs: [waiting], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
+    installFakeApi({ repos: [widgets], jobs: [waiting, inFront], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
     openLink();
     render(<App />);
     const side = await screen.findByRole("complementary", { name: "Side panel" });
@@ -269,7 +271,7 @@ describe("the Terminals view", () => {
 
 describe("the side panel and Needs you", () => {
   it("pins Needs you above the side panel and the desktop", async () => {
-    installFakeApi({ repos: [], jobs: [waiting], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
+    installFakeApi({ repos: [], jobs: [waiting, inFront], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
     openLink();
     render(<App />);
     const needs = await screen.findByRole("region", { name: "Needs you" });

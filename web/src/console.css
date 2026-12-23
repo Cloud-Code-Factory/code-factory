@@ -1315,6 +1315,21 @@ body:has(.win-full) main {
   border-color: transparent;
   background: transparent;
 }
+/* Why the window in front waits on you, while it hides the Needs you banner: a line, and at most three of a long
+   reason, the rest scrolling in it, so the terminal keeps its room. */
+.win-reason {
+  flex-shrink: 0;
+  max-height: calc(3 * 1.4em + 2 * var(--s1));
+  margin: 0;
+  padding: var(--s1) var(--s3);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .win-body {
   display: flex;
   flex: 1;

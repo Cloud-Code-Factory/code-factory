@@ -4,7 +4,7 @@ import { type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
 import { byKey, byName, nameOf } from "./order";
-import { WindowFrame } from "./WindowFrame";
+import { type Reason, WindowFrame } from "./WindowFrame";
 import { WindowList, type Waiting } from "./WindowList";
 
 // The desktop: a window per item, each moved by its title bar, resized by its edges, snapped to a half or the whole
@@ -86,6 +86,8 @@ export function Desktop({
   layout,
   setLayout,
   full,
+  front,
+  reason,
   onRaise,
   onFull,
   onExitFull,
@@ -112,6 +114,8 @@ export function Desktop({
   layout: Layout;
   setLayout: Dispatch<SetStateAction<Layout>>;
   full: string | null; // the window the address puts full window
+  front: string | null; // the window in front (layout.ts's frontWindow)
+  reason?: Reason | null; // why the window in front waits on you, while it hides the Needs you banner
   onRaise: (key: string, withKeyboard: boolean) => void;
   onFull: (key: string) => void;
   onExitFull: () => void;
@@ -187,7 +191,6 @@ export function Desktop({
   // In their keys' order, which nothing changes: an element moved in the page loses the keyboard.
   const rendered = byKey(items.filter((i) => i.key === full || (placed.includes(i) && !layout.wins[i.key]!.min)));
   const stacking = [...placed].sort((a, b) => layout.wins[a.key]!.z - layout.wins[b.key]!.z);
-  const front = [...stacking].reverse().find((i) => !layout.wins[i.key]!.min)?.key;
 
   // Tile and Cascade arrange the windows on show.
   const tileAll = () => setLayout((l) => arranged(l, orderedKeys, desk, tile));
@@ -255,8 +258,7 @@ export function Desktop({
       name: nameOf(i),
       label: i.label,
       min: !!layout.wins[i.key]?.min,
-      // In full window the full window is the current one.
-      front: full ? i.key === full : i.key === front,
+      front: i.key === front,
       open: true,
       attention: i.attention,
       flash: i.flash,
@@ -337,6 +339,7 @@ export function Desktop({
               full={full === it.key}
               front={it.key === front}
               attention={it.attention}
+              reason={reason?.key === it.key ? reason : undefined}
               flash={it.flash}
               desk={desk}
               others={onShow.filter((o) => o !== it).map((o) => shown(layout.wins[o.key]!))}

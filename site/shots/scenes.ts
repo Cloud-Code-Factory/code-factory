@@ -23,6 +23,9 @@ const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
 const blue = (s: string) => `\x1b[34m${s}\x1b[0m`;
 const screen = (...lines: string[]) => lines.join("\r\n");
 
+// inFront brings a window to the front by its title: one that waits on nobody, so the Needs you banner shows.
+const inFront = (name: string) => (page: Page) => page.getByRole("article", { name }).locator(".win-name").click();
+
 // A busy console: a few queue items, two jobs working, one waiting on you. Shown on Home.
 const checkout = job("j1", "storefront", "issues", [212, 214], 18);
 const invoices = job("j2", "billing-api", "spec", [57], 41, { account: "work" });
@@ -96,6 +99,7 @@ const busy: Scene = {
       `╰──────────────────────────────────────────────╯`,
     ),
   },
+  then: inFront(checkout.name),
 };
 
 // The queue page: one repo's card, its filter, the queue's first 10 items (a spec and issue groups, one Auto waits on
@@ -267,6 +271,7 @@ scenes.push({
       `${blue("✻")} Squash-merging… ${dim("(12s)")}`,
     ),
   },
+  then: inFront(merging.name),
 });
 
 // Accounts and usage (the Accounts and usage page): two accounts, the work one over its usage cap, so Auto is paused

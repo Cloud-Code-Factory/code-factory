@@ -23,7 +23,8 @@ branch of that pull request only, and refuses any other.
 Each repo has a **Merge** setting, in its settings (the gear beside its name). The repo's card shows which one is on.
 
 - **Ask: wait for my Merge click** (the default). Once the pull request is open, the job shows as **awaiting merge**
-  in **Needs you**, with a **Merge** button. Nothing merges until you click it.
+  in **Needs you**, with a **Merge** button; its window's title bar has one too. While the window in front needs you,
+  **Needs you** is [hidden](/docs/concepts/jobs/#statuses) and that window says why. Nothing merges until you click it.
 - **Auto: merge once the gate passes.** Code Factory starts the merge step by itself as soon as the pull request is
   open. If a prompt on the session's screen is in the way, the job shows as **PR open** in **Needs you**: answer
   the prompt, or click **Merge** there.
@@ -141,12 +142,13 @@ A merge is stuck when the merge step can't get the pull request through the gate
 - the repo gate check failed twice in a row;
 - the pull request was closed, or GitHub refused the merge twice;
 - the pull request isn't the one from the branch checked out in the job's worktree (the session switched branches, say);
-- the merge step stopped without saying it merged or got stuck, its pull request still open. **Needs you** then says
-  so; the job's window shows where it stopped. A merge step that is waiting on the checks or the Claude review in the
+- the merge step stopped without saying it merged or got stuck, its pull request still open. **Needs you**, or its window while
+  that is in front, then says so; the job's window shows where it stopped. A merge step that is waiting on the checks or the Claude review in the
   background hasn't stopped: its window says "· 2 shells still running" (or agents), and the job stays **merging**
   until it's done.
 
-The job then shows as **merge stuck** in **Needs you**, with the reason in one line. It keeps its session, so you can
+The job then shows as **merge stuck** in **Needs you**, with the reason in one line (or under its window's title bar, while that window is in
+front). It keeps its session, so you can
 see what was tried. A stuck merge counts as a failed job, and it doesn't hold a slot. Two failed jobs in a row in a
 repo pause its Auto; click **Resume Auto** once you've dealt with them.
 
@@ -160,4 +162,4 @@ To get a stuck merge moving, pick one:
   request.
 
 A job can also show as **stalled**: Code Factory couldn't move it on for a reason that's no prompt on its screen
-(GitHub couldn't be read, say). **Needs you** says why. Typing anything into its session sets it working again.
+(GitHub couldn't be read, say). **Needs you** says why, or its window does while it's in front. Typing anything into its session sets it working again.

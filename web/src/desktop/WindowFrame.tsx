@@ -40,6 +40,13 @@ function follow(move: (e: PointerEvent) => void, end: () => void) {
   window.addEventListener("pointercancel", up);
 }
 
+// Why the window of key waits on you, and what to know before answering, as Needs you says it.
+export interface Reason {
+  key: string;
+  why: string;
+  note?: string;
+}
+
 export function WindowFrame(p: {
   label: string;
   heading: ReactNode; // the title bar's own content: name, badge, buttons
@@ -51,6 +58,7 @@ export function WindowFrame(p: {
   full: boolean;
   front: boolean; // in front of the others
   attention?: boolean; // waiting on you: a badge
+  reason?: Reason; // why, in a line under the title bar
   flash?: boolean; // just started waiting on you
   desk: Size;
   others: Rect[]; // the other windows showing, whose edges a moved window lines up with
@@ -252,6 +260,12 @@ export function WindowFrame(p: {
           </button>
         )}
       </header>
+      {p.reason && (
+        <p className="win-reason" role="note" aria-label="Why it needs you">
+          {p.reason.why}
+          {p.reason.note && ` ${p.reason.note}`}
+        </p>
+      )}
       <div className="win-body">{p.children}</div>
       {onDesk &&
         !p.max &&

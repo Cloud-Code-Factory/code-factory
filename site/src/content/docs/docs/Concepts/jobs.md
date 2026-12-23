@@ -248,6 +248,11 @@ also shows a macOS notification when a job starts waiting on you, and when one f
 A Claude terminal you opened by hand is listed there too while a prompt or a question on its screen waits (see
 [When a Claude terminal needs you](#when-a-claude-terminal-needs-you)); the list puts what has waited longest first.
 
+While the window in front on the desktop (or the one full window) is itself one that needs you, the whole **Needs you**
+list is hidden, even when others wait too, so the desktop has its room. That window then says why it waits in a line
+under its title bar. Bring another window to the front, or minimize that one, and the list is back; the others that wait
+keep their marks in the taskbar and the **Terminals** view meanwhile.
+
 ## Slots: how many run at once
 
 Each repo has a number of **sessions at once**, set in its settings (the gear by its name); 1 unless you change it.
@@ -372,8 +377,8 @@ windows aren't listed.
 
 A **Claude** terminal, a triage terminal too, shows in **Needs you** while its screen waits for your answer: a
 permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. It shows there too
-when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?". The entry says why,
-links a triage terminal's issue, and has **Show window**. Its window, its taskbar button and its row in the
+when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?". The entry says why
+(the window itself does while it's in front, [the list hidden](#statuses)), links a triage terminal's issue, and has **Show window**. Its window, its taskbar button and its row in the
 **Terminals** view are marked too, as is the issue's row in the **Triage** section, and you get one notification,
 such as "code-factory-triage-9 needs you". Clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
 Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself. A
