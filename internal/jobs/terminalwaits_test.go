@@ -79,7 +79,7 @@ func TestATerminalsWaitLastsUntilItsScreenReadsBusyOrIdle(t *testing.T) {
 	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-triage-9", Issue: 9, Worktree: "/w"})
 	s := watched(m)
 	read := func(seen string) state.Terminal {
-		m.noteTerminal(context.Background(), "t1", seen)
+		m.noteTerminal(context.Background(), "t1", seen, tmux.AsksNo)
 		got, _ := m.Store.Terminal("t1")
 		return got
 	}
@@ -107,6 +107,60 @@ func TestATerminalsWaitLastsUntilItsScreenReadsBusyOrIdle(t *testing.T) {
 	}
 	if len(s.changes) != 0 {
 		t.Errorf("the scheduler heard of a terminal: %+v", s.changes)
+	}
+}
+
+// A plain-text question is a wait of its own reason, and the same wait as a dialog that takes its place, or that it
+// follows. An idle screen that doesn't show the last message ends no such wait, and starts none.
+func TestATerminalsPlainQuestionIsAWait(t *testing.T) {
+	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-claude-1"})
+	s := watched(m)
+	read := func(seen string, asks tmux.Asks) state.Terminal {
+		m.noteTerminal(context.Background(), "t1", seen, asks)
+		got, _ := m.Store.Terminal("t1")
+		return got
+	}
+	if got := read(tmux.StateIdle, tmux.AsksUnseen); got.WaitKind != "" {
+		t.Errorf("unseen, with no wait: %+v", got)
+	}
+	first := read(tmux.StateIdle, tmux.AsksYes)
+	s.notified(t, "Code Factory: r-claude-1 needs you", true)
+	if first.WaitKind != waitScreen || first.Waiting != "a question in its last message" || first.WaitSince.IsZero() {
+		t.Fatalf("waiting: %+v", first)
+	}
+	for _, c := range []struct {
+		seen string
+		asks tmux.Asks
+		why  string
+	}{
+		{tmux.StateIdle, tmux.AsksUnseen, first.Waiting},
+		{tmux.StateGone, tmux.AsksNo, first.Waiting},
+		{tmux.StateInput, tmux.AsksNo, "a question on its screen"},
+		{tmux.StatePermission, tmux.AsksNo, "a prompt on its screen"},
+		{tmux.StateIdle, tmux.AsksYes, first.Waiting},
+	} {
+		if got := read(c.seen, c.asks); got.Waiting != c.why || !got.WaitSince.Equal(first.WaitSince) {
+			t.Errorf("then %s, %v: %+v", c.seen, c.asks, got)
+		}
+	}
+	for _, c := range []struct {
+		seen string
+		asks tmux.Asks
+	}{{tmux.StateBusy, tmux.AsksNo}, {tmux.StateIdle, tmux.AsksNo}} {
+		read(tmux.StateIdle, tmux.AsksYes)
+		if got := read(c.seen, c.asks); got.WaitKind != "" || !got.WaitSince.IsZero() {
+			t.Errorf("then %s, %v: %+v", c.seen, c.asks, got)
+		}
+	}
+	read(tmux.StateInput, tmux.AsksNo)
+	if got := read(tmux.StateIdle, tmux.AsksUnseen); got.WaitKind != "" {
+		t.Errorf("an answered dialog, then unseen: %+v", got)
+	}
+	time.Sleep(100 * time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.titles) != 3 {
+		t.Errorf("notifications for three waits: %q", s.titles)
 	}
 }
 

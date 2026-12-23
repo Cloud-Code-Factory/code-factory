@@ -74,7 +74,8 @@ func setupWaiting(worker string) string {
 	return "Claude Code's first-run setup: its account isn't set up on " + worker
 }
 
-// waitScreen is the wait kind of a permission prompt or a question the screen check saw.
+// waitScreen is the wait kind of a permission prompt or a question the screen check saw, a Claude terminal's plain-text
+// question (askedWaiting) included.
 const waitScreen = "screen"
 
 // screenWait is what a session whose screen reads seen waits on you for, a job's or a Claude terminal's, in worktree

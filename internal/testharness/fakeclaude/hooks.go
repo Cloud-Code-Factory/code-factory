@@ -19,6 +19,12 @@ const clearScreen = "\033[H\033[2J"
 // workingScreen is Claude Code at work: the screen check reads it as busy.
 const workingScreen = "✶ Working… (1s · esc to interrupt)\n"
 
+// inputBox is Claude Code's input box holding text, and the status line under it.
+func inputBox(text string) string {
+	rule := strings.Repeat("─", 40)
+	return rule + "\n❯ " + text + "\n" + rule + "\n  widgets  code-factory/term\n  ⏵⏵ auto mode on (shift+tab to cycle)\n"
+}
+
 // hooks fires the session's hooks as Claude Code does: each http hook in its --settings, with the headers it names
 // and only the variables it allows. Every post's outcome is appended to hooks.jsonl.
 type hooks struct {
@@ -66,6 +72,14 @@ func (h *hooks) cue(line string) bool {
 		h.transcript(msg)
 		h.fire("Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": msg, "background_tasks": []any{}})
 		return false
+	}
+	// `!plain <message>`: a finished turn as Claude Code draws it, with a suggested reply in its input box and a two-line
+	// status line, and no hook. `!plain-shells <message>`: the same with background shells still running.
+	for cue, running := range map[string]string{"!plain ": "", "!plain-shells ": " · 2 shells still running"} {
+		if msg, ok := strings.CutPrefix(strings.TrimSpace(line), cue); ok {
+			fmt.Print(clearScreen + "⏺ " + msg + "\n\n✻ Worked for 3s · done 11:15 AM" + running + "\n\n" + inputBox("yes, do that"))
+			return false
+		}
 	}
 	// `!stop-bare <message>`: the turn ends as with !stop, but its Stop hook carries no last assistant message, so it
 	// is read from the transcript the hook names. The screen shows only the finished line, so nothing but the
@@ -134,6 +148,8 @@ func (h *hooks) cue(line string) bool {
 		return false
 	}
 	switch strings.TrimSpace(line) {
+	case "!clear":
+		fmt.Print(clearScreen + "❯ /clear\n  ⎿  (no content)\n\n" + inputBox(""))
 	case "!ask", "!ask-quiet":
 		fmt.Print(clearScreen + "Bash command\n\n  make test\n\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n")
 		if line == "!ask" {

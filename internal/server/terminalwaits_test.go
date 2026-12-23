@@ -14,7 +14,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
-// A blank or triage Claude terminal with a prompt on its screen waits on you, as a job does: Needs you and one
+// A blank or triage Claude terminal with a prompt on its screen, or whose turn ended on a plain-text question, waits on you, as a job does: Needs you and one
 // notification, seen by the screen check alone, since these terminals run without the job hooks.
 
 type waitsState struct {
@@ -101,6 +101,7 @@ func TestAClaudeTerminalWithAPromptNeedsYou(t *testing.T) {
 			for i, w := range []struct{ cue, kind, why, note string }{
 				{"!ask-quiet", "screen", "a prompt on its screen", ""},
 				{"!question", "screen", "a question on its screen", ""},
+				{"!plain Want me to open a pull request?", "screen", "a question in its last message", ""},
 				{"!trust", "trust", "term-" + bt.ID[:4], "whole repository"},
 				{"!first-run", "setup", "first-run setup", c.where},
 			} {
@@ -120,10 +121,40 @@ func TestAClaudeTerminalWithAPromptNeedsYou(t *testing.T) {
 				typeInto(bt.Name, "1")
 				nothingWaits(t, s)
 			}
-			if n := len(s.Notifications()); n != 4 {
-				t.Errorf("%d notifications for 4 waits: %q", n, s.Notifications())
+			if n := len(s.Notifications()); n != 5 {
+				t.Errorf("%d notifications for 5 waits: %q", n, s.Notifications())
 			}
 		})
+	}
+}
+
+// A plain-text question waits until the screen no longer ends on it, across a restart with no second notification. A turn
+// that ended any other way, or with background shells still running, doesn't wait.
+func TestAPlainQuestionWaitsUntilItIsGone(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{})
+	bt := openBlank(t, s, "acme/widgets", "claude")
+	for _, line := range []string{"!plain Why did it fail? A limit, which I raised.", "!plain-shells Shall I merge it once CI passes?"} {
+		s.TypeInto(bt.Name, line)
+		_, msg, _ := strings.Cut(line, " ")
+		s.WaitFor("the turn to end", func() bool { return strings.Contains(s.Screen(bt.Name), "⏺ "+msg) })
+		time.Sleep(6 * testharness.ScreenCheck)
+		if n := waitsNow(t, s).NeedsYou; len(n) != 0 || len(s.Notifications()) != 0 {
+			t.Errorf("%s: needs you %+v, notifications %q", line, n, s.Notifications())
+		}
+	}
+	s.TypeInto(bt.Name, "!plain Want me to open a pull request?")
+	was := waitsFor(t, s, bt.ID)
+	s.WaitFor("its notification", func() bool { return len(s.Notifications()) == 1 })
+	s.Restart()
+	time.Sleep(6 * testharness.ScreenCheck)
+	if now := waitsFor(t, s, bt.ID); now != was {
+		t.Errorf("after the restart: %+v, was %+v", now, was)
+	}
+	s.TypeInto(bt.Name, "!clear")
+	nothingWaits(t, s)
+	if n := s.Notifications(); len(n) != 1 {
+		t.Errorf("notifications: %q", n)
 	}
 }
 
