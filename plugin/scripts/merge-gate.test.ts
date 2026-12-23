@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,19 +5,20 @@ import { fileURLToPath } from "node:url";
 
 import { expect, it } from "vitest";
 
+import { checkoutOf, detachedCheckout } from "./testdata/checkout.ts";
 import { runWithFakeGh, type Reply, type Scenario } from "./testdata/run-with-fake-gh.ts";
 
 const script = fileURLToPath(new URL("./merge-gate.ts", import.meta.url));
 const HEAD = "abc1234def5678";
+const BRANCH = "issue/10-merge";
 
-/** A checkout outside any git repo: no docs/agents/claude-review.md, so no Claude review. */
+/** A git checkout of the pull request's branch with no docs/agents/claude-review.md, so no Claude review. */
 function plainDir() {
-  return mkdtempSync(join(tmpdir(), "gate-plain-"));
+  return checkoutOf(BRANCH);
 }
 /** A git checkout whose docs describe a Claude review. */
 function reviewedRepo() {
-  const dir = mkdtempSync(join(tmpdir(), "gate-reviewed-"));
-  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const dir = checkoutOf(BRANCH);
   mkdirSync(join(dir, "docs", "agents"), { recursive: true });
   writeFileSync(join(dir, "docs", "agents", "claude-review.md"), "# Claude review\n");
   return dir;
@@ -30,6 +30,8 @@ interface Pr {
   mergeable?: string;
   headRefOid?: string;
   reviewDecision?: string;
+  isCrossRepository?: boolean;
+  headRefName?: string;
   commits?: { oid: string; committedDate: string }[];
 }
 const prView = (pr: Pr = {}): Reply => ({
@@ -40,6 +42,8 @@ const prView = (pr: Pr = {}): Reply => ({
     headRefOid: HEAD,
     reviewDecision: "",
     url: "https://github.test/o/r/pull/12",
+    isCrossRepository: false,
+    headRefName: BRANCH,
     commits: [{ oid: HEAD, committedDate: "2026-12-01T10:00:00Z" }],
     ...pr,
   }),
@@ -97,6 +101,31 @@ it("passes a clean pull request, naming the head it checked", () => {
   expect(ran.stdout.split("\n")[0]).toBe("gate: pass");
   expect(ran.stdout).toContain(`head: ${HEAD}`);
   expect(ran.status).toBe(0);
+});
+
+it.each(["OPEN", "MERGED", "CLOSED"])("refuses a fork's %s pull request, even with this branch's name, reading nothing more", (state) => {
+  const ran = gate(clean({ "pr view": [prView({ state, isCrossRepository: true })] }));
+  expect(ran.status).toBe(5);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toBe("merge-gate: #12 isn't this branch's pull request: it comes from a fork, not from issue/10-merge in this repo.\n");
+  expect(ran.calls.map((c) => c.slice(0, 2))).toEqual([["pr", "view"]]);
+});
+
+it.each(["OPEN", "MERGED"])("refuses another branch's %s pull request in the same repo, reading nothing more", (state) => {
+  const ran = gate(clean({ "pr view": [prView({ state, headRefName: "issue/11-other" })] }));
+  expect(ran.status).toBe(5);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toBe(
+    "merge-gate: #12 isn't this branch's pull request: it is from issue/11-other, and issue/10-merge is checked out.\n",
+  );
+  expect(ran.calls.map((c) => c.slice(0, 2))).toEqual([["pr", "view"]]);
+});
+
+it("refuses any pull request when no branch is checked out", () => {
+  const ran = gate(clean(), detachedCheckout(BRANCH));
+  expect(ran.status).toBe(5);
+  expect(ran.stdout).toBe("");
+  expect(ran.stderr).toMatch(/^merge-gate: #12 isn't this branch's pull request: no branch is checked out/);
 });
 
 it("asks to fix each failed or cancelled check, naming it with its link", () => {
@@ -588,7 +617,6 @@ it("gives the repo gate check the pull request number, the head and a working gh
 
 it("runs the default branch's repo gate check, not the checkout's changed or missing copy", () => {
   const changed = plainDir();
-  execFileSync("git", ["init", "-q"], { cwd: changed });
   mkdirSync(join(changed, ".code-factory"));
   writeFileSync(join(changed, ".code-factory", "merge-gate"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   for (const dir of [changed, plainDir()]) {

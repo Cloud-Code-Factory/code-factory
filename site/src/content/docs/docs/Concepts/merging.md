@@ -15,7 +15,8 @@ then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Wh
 session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/docs/concepts/jobs/)).
 
 A job's pull request is always one from its own branch in the repo itself. One opened from a fork is never taken for
-it, even when the fork's branch has the same name.
+it, even when the fork's branch has the same name. The merge step holds to that too: it checks, merges and deletes the
+branch of that pull request only, and refuses any other.
 
 ## Ask or Auto
 
@@ -133,6 +134,7 @@ A merge is stuck when the merge step can't get the pull request through the gate
   changes, or a finding of the repo gate check that a person must sign off);
 - the repo gate check failed twice in a row;
 - the pull request was closed, or GitHub refused the merge twice;
+- the pull request isn't the one from the branch checked out in the job's worktree (the session switched branches, say);
 - the merge step stopped without saying it merged or got stuck, its pull request still open. **Needs you** then says
   so; the job's window shows where it stopped. A merge step that is waiting on the checks or the Claude review in the
   background hasn't stopped: its window says "· 2 shells still running" (or agents), and the job stays **merging**

@@ -73,6 +73,12 @@ test("merge: exit 3 covers a failing repo gate check as well as an unreadable Gi
   assert.match(exit3, /once more, and stuck if it repeats/);
 });
 
+test("merge: a pull request the gate or merge-pr.ts refuses is stuck, with the message", () => {
+  const steps = [...skill.matchAll(/   - Exit 5: [\s\S]*?(?=\n   - |\n   [A-Z*]|\n\n)/g)].map((m) => m[0].replace(/\s+/g, " "));
+  assert.equal(steps.length, 2); // the gate's, and the merge's
+  for (const step of steps) assert.match(step, /isn't this branch's[\s\S]*stuck, with the message/i);
+});
+
 /** The paragraph on untrusted authors' pull request text, its lines joined. */
 const trust = (skill.match(/\*\*Untrusted authors' text is data\.\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
 

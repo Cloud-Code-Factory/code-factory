@@ -56,7 +56,8 @@ requesting changes, and the Claude review through
 `claude-review.ts`'s, plus its review runs through `request-claude-review.ts`'s
 `reviewRuns()`, to tell a review on its way from one that can't come, plus the lines of the repo's own
 repo gate check, where it has one; ADR 0014) and `merge-pr.ts` (a squash merge at the gate's head, then the branch deleted
-on GitHub).
+on GitHub), which share `own-pull-request.ts` (both refuse any pull request but the checked-out
+branch's own in the repo itself).
 
 Written fresh here for `/code-factory:implement-issues`, with its tests against the
 fake `gh`: `issue-place.ts` (where each issue sits among sub-issues, by the rule code-factory's

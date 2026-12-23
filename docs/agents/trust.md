@@ -54,6 +54,10 @@ run, pushed, posted or deleted.
   a "Changes needed" Claude review, and only a trusted author's `@claude review` counts as the request
   for one: `plugin/scripts/request-claude-review.ts` posts the session's own over anyone else's, and
   the gate never waits because of theirs.
+- **Whose pull request**: a session judges and merges only its own work. The merge gate and the merge
+  script (`plugin/scripts/merge-pr.ts`) refuse a fork's pull request, whatever its branch is called,
+  and one whose head isn't the checked-out branch, before reading or changing anything else. The
+  script deletes a branch only after that check. A refusal is a stuck merge.
 
 ## Not here
 
