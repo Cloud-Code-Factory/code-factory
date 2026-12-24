@@ -403,7 +403,7 @@ jobs, with **Open** and **Close**.
 **Start triage** in the card's Triage section opens a **triage terminal**: a blank Claude session whose first prompt
 is `/triage` and the issue's number, one per issue (see [The triage queue](/docs/concepts/queue/#the-triage-queue)).
 
-**Review** on a row of the card's **Open pull requests** opens a [review terminal](#review-terminals).
+**Review** or **Review & fix** on a row of the card's **Open pull requests** opens a [review terminal](#review-terminals).
 
 A **Claude** terminal (a triage or review terminal too) starts with Remote Control on, as a job's session does, so it shows up
 in Remote Control under its window name, and you can reach it from your phone: a Claude terminal's is such as
@@ -436,15 +436,20 @@ windows aren't listed.
 it finds there, in the terminal. It is told to change, push and post nothing, so you can use it on a teammate's pull
 request. Afterwards you can ask it for more, such as fixes to push.
 
+**Review & fix** opens the same terminal, but its session starts with `/code-review --fix`: it fixes what the review
+finds, runs the repo's checks, commits, and **pushes to the pull request's branch**, whoever opened the pull request, a
+teammate or a bot too. It never pushes by force, and posts no comments or reviews. When the checks can't pass it pushes nothing and
+says why in the terminal.
+
 It runs on the repo's account and model, on the machine the **Machine** menu shows, and holds no slot. Unlike other
 Claude terminals, it works on a branch that already exists: its worktree, `.claude/worktrees/term-<id>`, has the pull
 request's own branch checked out, as it is on GitHub at that moment.
 
-A pull request has one review terminal at a time, on any machine: while it is open the row has **Open its terminal**
+A pull request has one review terminal at a time, on any machine, whichever button opened it: while it is open the row has **Open its terminal**
 instead, and says **needs you** while it waits for your answer. It survives a restart of Code Factory. While a running
-job has the pull request, the row has the job's window instead, and **Review** is back once the job is over.
+job has the pull request, the row has the job's window instead, and both buttons are back once the job is over.
 
-Code Factory reads the pull request again when you click **Review**, and opens nothing, saying why, when:
+Code Factory reads the pull request again when you click either button, and opens nothing, saying why, when:
 
 - it was merged or closed, or its branch was deleted;
 - a running job has it;
@@ -452,7 +457,8 @@ Code Factory reads the pull request again when you click **Review**, and opens n
   Switch that one to another branch or remove it, or pick another machine;
 - that machine has a local branch of the same name with commits that aren't on GitHub.
 
-**Review** isn't offered for a pull request from a fork, whose branch Code Factory never checks out.
+**Review** isn't offered for a pull request from a fork, whose branch Code Factory never checks out. Nor is
+**Review & fix**: Code Factory never pushes to a fork.
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
 hold changes that aren't saved or commits that aren't pushed. Then both are kept until you remove them by hand. The
@@ -477,8 +483,8 @@ terminal stays as it was last seen until the worker is back.
 
 ### Blank terminals on a worker
 
-With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude**, **Start triage** and
-**Review** open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick another. Without workers there
+With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude**, **Start triage**,
+**Review** and **Review & fix** open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick another. Without workers there
 is no menu, and every terminal opens on this Mac. A terminal holds no slot, on this Mac or on a worker: a worker you
 picked stays picked when its sessions at once fill up, and still opens terminals.
 
@@ -499,7 +505,7 @@ picked stays picked when its sessions at once fill up, and still opens terminals
   does every worker for a repo whose **May run on workers** is off. A first clone that fails says the clone on the
   worker failed, with the end of what `gh` said.
 - **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
-  does **Review** for a pull request.
+  do **Review** and **Review & fix** for a pull request.
 
 The **Terminals** view and the taskbar name the worker a terminal runs on, and its row shows its share of that
 worker's machine. If the worker can't be reached, the terminal stays listed, marked **worker unreachable**, and its

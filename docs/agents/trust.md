@@ -18,9 +18,10 @@ pull request was merged before.
   Only people with triage access or above can set labels; an issue template may set
   only `needs-triage`. An issue's title or body is never enough to start a session.
 - **Triage terminals** start only from a click on Start triage in the console, never on their own.
-- **Review terminals** start only from a click on Review on an open pull request's row in the console, never on their
+- **Review terminals** start only from a click on Review or Review & fix on an open pull request's row in the console, never on their
   own. The server reads the pull request again on that click. It checks out only a branch in the repo itself, which
-  takes write access to push, never a fork's, and the session is told to change, push and post nothing. The pull
+  takes write access to push, never a fork's, and Review's session is told to change, push and post nothing.
+  Review & fix's also commits its fixes and pushes them to that branch, never by force; the server refuses it for a fork's. The pull
   request's title, author and branch name never reach its prompt.
 - **Workflows** that reach a secret run only on pushes to `main`, `v*` tags, `workflow_dispatch`,
   or a comment from a trusted author. No workflow runs on `pull_request_target` or `workflow_run`.

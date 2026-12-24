@@ -49,10 +49,12 @@ type NoTerminal struct{ ID string }
 func (e NoTerminal) Error() string { return "no blank terminal " + e.ID }
 
 // TerminalOpening is a blank terminal to open: its repo, its kind (state.TermShell or state.TermClaude) and the worker it
-// opens on ("" the Mac), with the issue of a triage terminal, or the pull request of a review terminal.
+// opens on ("" the Mac), with the issue of a triage terminal, or the pull request of a review terminal
+// and whether that one also fixes what it finds (Review & fix).
 type TerminalOpening struct {
 	Repo, Kind, Worker string
 	Issue, PullRequest int
+	Fix                bool
 }
 
 // OpenTerminal opens a blank terminal on the Mac (worker "") or on the worker with that alias, through its
@@ -85,8 +87,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	if issue < 0 || (issue > 0 && kind != state.TermClaude) {
 		return state.Terminal{}, BadTriage{Issue: issue, Kind: kind}
 	}
-	if o.PullRequest < 0 || (o.PullRequest > 0 && (kind != state.TermClaude || issue > 0)) {
-		return state.Terminal{}, BadReview{PullRequest: o.PullRequest, Issue: issue, Kind: kind}
+	if o.PullRequest < 0 || (o.PullRequest > 0 && (kind != state.TermClaude || issue > 0)) || (o.Fix && o.PullRequest == 0) {
+		return state.Terminal{}, BadReview{PullRequest: o.PullRequest, Issue: issue, Kind: kind, Fix: o.Fix}
 	}
 	if worker != "" {
 		if _, ok := m.Cfg.Worker(worker); !ok {
@@ -116,7 +118,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		if open, ok := m.ReviewTerminal(ctx, repo.Name, o.PullRequest); ok {
 			return open, nil
 		}
-		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest)
+		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest, o.Fix)
 		if err != nil {
 			return state.Terminal{}, err
 		}
@@ -134,7 +136,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
 	m.markOpening(t.Name, true)
 	defer m.markOpening(t.Name, false)
-	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t)})
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t, o.Fix)})
 	if err != nil {
 		m.discardTerminal(ctx, t)
 		if errors.Is(err, machine.ErrUnreachable) {
