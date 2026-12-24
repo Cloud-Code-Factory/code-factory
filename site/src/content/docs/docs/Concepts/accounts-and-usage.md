@@ -206,8 +206,8 @@ finish, such as `~11:17 PM`, with the date first when that isn't today. It cover
 repo with Auto off that has a typical job length, and shows the latest of their finish estimates. Click or tap it for
 the details, leaving out what doesn't apply:
 
-- The finish and the time left.
-- The Auto rate, in issues an hour: the Auto-on repos' rates added together, those of paused repos included. Repos
+- The time left.
+- The Auto rate, in issues/h: the Auto-on repos' rates added together, those of paused repos included. Repos
   with Auto off have no rate, so it isn't there when every repo's Auto is off.
 - How many repos with work left are paused. They aren't counted in the finish time.
 - How many repos have Auto off. Only their running jobs count; a repo that has never merged a job is left out.

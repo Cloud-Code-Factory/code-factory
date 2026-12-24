@@ -236,38 +236,25 @@ function EstimateChip({
           id={popoverId}
           className={`estimate-popover${narrow ? " compact" : ""}`}
         >
-          <p>
-            <strong>All repos</strong>
-          </p>
-          <p>
-            Should finish around {at}, in {timeLeft(finish, now)}
-          </p>
-          {rate !== undefined && <p>Auto rate: {rateFigure(rate)} issues an hour</p>}
+          <p>{timeLeft(finish, now)} left</p>
+          {rate !== undefined && <p>{rateFigure(rate)} issues/h</p>}
           {/* The rate, which may not be what is merging now, still counts a paused repo; only the finish leaves it out. */}
-          {paused > 0 && (
-            <p>
-              {paused === 1 ? "1 repo is" : `${paused} repos are`} paused: not
-              counted in the finish time
-            </p>
-          )}
+          {paused > 0 && <p>{repoCount(paused)} paused, not counted</p>}
           {autoOff > 0 && (
-            <p>
-              {autoOff === 1
-                ? "1 repo has Auto off: only its running jobs count"
-                : `${autoOff} repos have Auto off: only their running jobs count`}
-            </p>
+            <p>{repoCount(autoOff)} with Auto off, running jobs only</p>
           )}
           {notEstimated > 0 && (
-            <p>
-              {notEstimated === 1
-                ? "1 repo has no estimate yet"
-                : `${notEstimated} repos have no estimate yet`}
-            </p>
+            <p>{repoCount(notEstimated)} with no estimate yet</p>
           )}
         </div>
       )}
     </div>
   );
+}
+
+// repoCount is "1 repo" or "3 repos".
+function repoCount(n: number): string {
+  return n === 1 ? "1 repo" : `${n} repos`;
 }
 
 // andList joins names as a sentence does: "a", "a and b", "a, b and c".
