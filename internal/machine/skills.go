@@ -57,7 +57,8 @@ func (w worker) macSkills(acct config.Account) (*skillsCopy, error) {
 
 // readSkills reads what the plugin in dir needs to run: its manifest folder, its skills and its license. The rest of an
 // installed folder is left out: its node_modules is most of its size, and claude writes to its .in_use as sessions run.
-// A link is read as the file it names inside dir, and skipped when it names anything else.
+// A link is read as the file it names inside dir. One that names anything else, a folder inside dir too, is skipped, and
+// the log says so.
 func readSkills(dir string) (*skillsCopy, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -91,7 +92,8 @@ func readSkills(dir string) (*skillsCopy, error) {
 				return nil
 			}
 			info, err := fs.Stat(fsys, p)
-			if d.Type()&fs.ModeSymlink != 0 && err != nil {
+			if d.Type()&fs.ModeSymlink != 0 && (err != nil || !info.Mode().IsRegular()) {
+				slog.Warn("a link in the "+accounts.SkillsPlugin+" plugin names no file inside it: workers go without it", "plugin", dir, "link", p)
 				return nil
 			}
 			if err != nil {
