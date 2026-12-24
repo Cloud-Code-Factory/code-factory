@@ -81,8 +81,8 @@ it finds its running jobs and carries on with them.
 ### Workers update themselves
 
 You never update a [worker](/docs/workers/) by hand, and brew doesn't touch it. Each time a job starts or a blank terminal
-opens on a worker, Code Factory copies over its binary and plugin for the version this Mac runs, if the worker doesn't
-have them yet, so the first one after an update waits while that copy is made. A worker's jobs that were running
+opens on a worker, Code Factory copies over its binary and plugin for the version this Mac runs, and for a Claude session
+this Mac's `mattpocock-skills` plugin, if the worker doesn't have them yet, so the first one after an update waits while that copy is made. A worker's jobs that were running
 before the update carry on with the version they started on.
 
 ## Uninstalling

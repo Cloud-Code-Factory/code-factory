@@ -192,6 +192,11 @@ a question there, in a dialog or at the end of Claude's last message, waits for 
 triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
 triage terminal is open, by number only, with **Open its terminal**.
 
+`/triage` comes from the `mattpocock-skills` plugin, installed on this Mac in the repo's account (the Guide, under the
+header's `?`, shows which accounts have it). On a [worker](/docs/workers/), Code Factory brings that plugin along. If the
+account doesn't have it on this Mac, **Start triage** on a worker is refused and says to install it, unless the worker's
+own account has it.
+
 Auto never starts triage, and the triage queue isn't work left: it doesn't change a repo's finish estimate. On a
 remote device, **Start triage** and **Open its terminal** show only where the live terminal is allowed (see
 [Remote access](/docs/remote-access/)); the rows and links show either way.

@@ -59,6 +59,8 @@ func (r refusal) Unwrap() error { return r.kind }
 type gated struct {
 	ready workers.Readiness
 	home  string
+	// skills is the Mac's skills plugin for a Claude session on a worker, copied over at Open; nil none.
+	skills *skillsCopy
 }
 
 // Starts counts, by worker alias, the jobs' starts under way on each worker: an asleep Fly Sprite isn't asleep while
@@ -109,6 +111,8 @@ type What struct {
 	Account config.Account
 	// Model is the model a job's session or a Claude terminal starts with (config.ModelFor); a shell has none.
 	Model string
+	// Triage says a Claude terminal is a triage terminal, whose first prompt needs the skills plugin (skillsFor).
+	Triage bool
 }
 
 // Begin is the gate before a start, and returns the start. On the Mac a job's account goes through the sign-in
@@ -154,8 +158,8 @@ type Opening struct {
 	Plugin bool
 }
 
-// Opened is a window Open opened, with the plugin folder its session runs with ("" none) and, for a job's on a worker,
-// the spool its hooks append to.
+// Opened is a window Open opened, with the folder of code-factory's plugin its session runs with ("" none) and, for a
+// job's on a worker, the spool its hooks append to.
 type Opened struct {
 	Window    tmux.Window
 	PluginDir string
@@ -180,15 +184,14 @@ func (s *Start) Open(ctx context.Context, o Opening) (Opened, error) {
 
 // terminalArgv is a blank terminal's command line: the shell, or claude with Remote Control on under the window's
 // name, as a job's session has (sessions.Spec.Argv: --remote-control always gets the name, or it would take the next
-// argument as one), on model, with the plugin in the folder plugin ("" none), and "--" and its first prompt when it has
-// one.
-func terminalArgv(claude string, shell []string, kind Kind, name, model, plugin, prompt string) []string {
+// argument as one), on model, with the plugins in the folders plugins, and "--" and its first prompt when it has one.
+func terminalArgv(claude string, shell []string, kind Kind, name, model string, plugins []string, prompt string) []string {
 	if kind == Shell {
 		return slices.Clone(shell)
 	}
 	argv := []string{claude, "-n", name, "--remote-control", name, "--model", model}
-	if plugin != "" {
-		argv = append(argv, "--plugin-dir", plugin)
+	for _, p := range plugins {
+		argv = append(argv, "--plugin-dir", p)
 	}
 	if prompt != "" {
 		argv = append(argv, "--", prompt)
