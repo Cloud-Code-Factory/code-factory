@@ -24,8 +24,11 @@ type Terminal struct {
 	// Issue is the issue a triage terminal is for: its Claude Code session started with /triage <Issue>. 0: none.
 	Issue int `json:"issue,omitempty"`
 	// PullRequest is the pull request a review terminal is for: its Claude Code session started by reviewing it, in a
-	// worktree with the pull request's own branch checked out. 0: none.
+	// worktree with the pull request's own branch checked out, unless Fork. 0: none.
 	PullRequest int `json:"pullRequest,omitempty"`
+	// Fork: that pull request comes from a fork, as GitHub said when the terminal opened, so its branch isn't checked out:
+	// the worktree is on a branch of its own from the default branch, and the pull request can't be fixed or merged there.
+	Fork bool `json:"fork,omitempty"`
 	// Worktree, Branch and Base are a Claude terminal's own worktree, the branch checked out there, and the commit it
 	// started at. Empty for a shell, and for a terminal opened before Claude terminals had worktrees.
 	Worktree string `json:"worktree,omitempty"`

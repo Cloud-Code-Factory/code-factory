@@ -383,7 +383,11 @@ func openReviews(repo string, terms []state.Terminal) []OpenPullRequest {
 	out := []OpenPullRequest{}
 	for _, t := range terms {
 		if t.Repo == repo && t.PullRequest > 0 {
-			out = append(out, OpenPullRequest{PullRequest: tracker.PullRequest{Number: t.PullRequest, Branch: t.Branch}, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
+			pr := tracker.PullRequest{Number: t.PullRequest, Branch: t.Branch, Fork: t.Fork}
+			if t.Fork {
+				pr.Branch = "" // the terminal's own, not the pull request's
+			}
+			out = append(out, OpenPullRequest{PullRequest: pr, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
 		}
 	}
 	slices.SortFunc(out, func(a, b OpenPullRequest) int { return b.Number - a.Number })

@@ -584,9 +584,9 @@ export async function startTriage(
   return r.terminal;
 }
 
-// startReview is Review: the pull request's review terminal, a Claude Code session on its branch that starts by reviewing
-// it. As with startTriage, the server answers the one already open for it, on any machine; a new one opens on the worker
-// picked (left out: the Mac). A refusal (closed since, a fork's, its branch gone or checked out elsewhere) throws.
+// startReview is Review: the pull request's review terminal, a Claude Code session on its branch (a fork's only as a
+// diff, from the default branch) that starts by reviewing it. As with startTriage, the server answers the one already open for it, on any machine; a new one opens on the worker
+// picked (left out: the Mac). A refusal (closed since, its branch gone or checked out elsewhere) throws.
 export async function startReview(repo: string, pullRequest: number, worker?: string): Promise<BlankTerminal> {
   const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
     method: "POST",

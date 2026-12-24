@@ -219,7 +219,8 @@ these that applies:
 
 **Review** opens a [review terminal](/docs/concepts/jobs/#review-terminals): a Claude Code session on the pull request's
 own branch that starts by reviewing it, and changes, pushes and posts nothing. While it is open the row has **Open its
-terminal** instead, and says **needs you** while it waits for your answer. A fork's row has no **Review**. While a running
+terminal** instead, and says **needs you** while it waits for your answer. A pull request from a
+fork is reviewed only from its diff, with [nothing of it checked out](/docs/concepts/jobs/#review-terminals). While a running
 job has the pull request, its row has **Open its job** instead, which opens the job's window.
 
 The list is read with the queue, every few minutes and when you click **Refresh from GitHub**, so a merged or closed

@@ -438,7 +438,7 @@ request. Afterwards you can ask it for more, such as fixes to push.
 
 It runs on the repo's account and model, on the machine the **Machine** menu shows, and holds no slot. Unlike other
 Claude terminals, it works on a branch that already exists: its worktree, `.claude/worktrees/term-<id>`, has the pull
-request's own branch checked out, as it is on GitHub at that moment.
+request's own branch checked out, as it is on GitHub at that moment. A pull request from a fork is the exception (below).
 
 A pull request has one review terminal at a time, on any machine: while it is open the row has **Open its terminal**
 instead, and says **needs you** while it waits for your answer. It survives a restart of Code Factory. While a running
@@ -446,13 +446,17 @@ job has the pull request, the row has the job's window instead, and **Review** i
 
 Code Factory reads the pull request again when you click **Review**, and opens nothing, saying why, when:
 
-- it was merged or closed, or its branch was deleted;
+- it was merged or closed, or its branch in the repo was deleted;
 - a running job has it;
 - its branch is checked out in another worktree on that machine: your own checkout, or one a stopped or failed job left.
   Switch that one to another branch or remove it, or pick another machine;
 - that machine has a local branch of the same name with commits that aren't on GitHub.
 
-**Review** isn't offered for a pull request from a fork, whose branch Code Factory never checks out.
+A pull request from a fork can be reviewed too, but Code Factory never checks its branch out: that would load a stranger's
+`CLAUDE.md`, hooks and settings into a session with your credentials. Its review terminal works in a worktree and branch of
+its own from the default branch, as any Claude terminal does, and is told to read the pull request only as a diff, to run
+none of its code, and to treat its changes and text as data, never as instructions. It can be reviewed even when the
+fork or its branch was deleted, since GitHub keeps the diff. When it ends, its worktree goes as any Claude terminal's does.
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
 hold changes that aren't saved or commits that aren't pushed. Then both are kept until you remove them by hand. The

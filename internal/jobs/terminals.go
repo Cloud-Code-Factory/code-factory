@@ -72,7 +72,7 @@ type TerminalOpening struct {
 //
 // With a pull request (above 0) it is a review terminal, one at a time in the same way: the pull request is read again
 // (readForReview, which refuses what can't be reviewed), and its worktree has the pull request's own branch checked out
-// (machine.BranchWorktree), or it is Refused. Its first prompt is firstPrompt's.
+// (machine.BranchWorktree), or it is Refused. A fork's is never checked out: its worktree is any Claude terminal's. Its first prompt is firstPrompt's.
 func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Terminal, error) {
 	kind, issue, worker := o.Kind, o.Issue, o.Worker
 	repo, ok := m.Cfg.Repo(o.Repo)
@@ -120,7 +120,10 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		if err != nil {
 			return state.Terminal{}, err
 		}
-		t.Branch = pr.Branch
+		// A fork's is only marked: naming no branch gives it a worktree from the default branch, as any Claude terminal's.
+		if t.Fork = pr.Fork; !t.Fork {
+			t.Branch = pr.Branch
+		}
 	}
 	acct, ok := m.Cfg.Account(repo.Account)
 	if !ok {
