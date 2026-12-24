@@ -1,9 +1,11 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,4 +116,50 @@ func TestTheBasesNoticesReachTheConsole(t *testing.T) {
 	if len(st.NeedsYou) != 0 {
 		t.Errorf("needs you: %s", st.NeedsYou)
 	}
+}
+
+// A page that reloads or closes while origin is still being fetched doesn't fail the start it asked for: the job and
+// the Claude terminal open all the same.
+func TestAStartOutlivesItsPage(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder := widgets(t, testharness.Options{})
+	withOrigin(t, folder)
+	dir := t.TempDir()
+	reached, ssh := filepath.Join(dir, "reached"), filepath.Join(dir, "ssh")
+	if err := os.WriteFile(ssh, []byte("#!/bin/sh\n: > '"+reached+"'\nsleep 2\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	git(t, folder, "remote", "set-url", "origin", "ssh://git@example.invalid/acme/widgets.git")
+	git(t, folder, "config", "core.sshCommand", ssh)
+	leave := func(path, body string) {
+		t.Helper()
+		_ = os.Remove(reached)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := s.Request("POST", path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Origin", s.URL)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if res, err := http.DefaultClient.Do(r); err == nil {
+				_ = res.Body.Close()
+			}
+		}()
+		s.WaitFor("the fetch to start", func() bool { _, err := os.Stat(reached); return err == nil })
+		cancel()
+		<-done
+	}
+	var st struct {
+		Jobs []struct {
+			Status, Error string
+		} `json:"jobs"`
+		Terminals []struct{ ID string } `json:"terminals"`
+	}
+	leave("/api/start", `{"repo":"acme/widgets","number":3}`)
+	s.WaitFor("the job", func() bool { s.GetJSON("/api/state", &st); return len(st.Jobs) == 1 })
+	if st.Jobs[0].Status == "failed" {
+		t.Errorf("the job failed: %s", st.Jobs[0].Error)
+	}
+	leave("/api/terminal", `{"repo":"acme/widgets","kind":"claude"}`)
+	s.WaitFor("the Claude terminal", func() bool { s.GetJSON("/api/state", &st); return len(st.Terminals) == 1 })
 }

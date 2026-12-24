@@ -51,9 +51,14 @@ var fetches sync.Map
 //
 // It fetches only the default branch macBase reads, into its remote-tracking ref whatever the checkout's own refspecs
 // say (--refmap=): those may write local branches, and another branch's ref that can't be written would fail it. With
-// no default branch known, it fetches every branch, the same way.
+// no default branch known, the base is the checkout's HEAD whatever origin has, so there is nothing to fetch.
 func (m mac) fetch(ctx context.Context, repo repoPrep) error {
 	if exec.CommandContext(ctx, "git", "-C", repo.folder, "remote", "get-url", "origin").Run() != nil {
+		return nil
+	}
+	ref, _ := exec.CommandContext(ctx, "git", "-C", repo.folder, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").Output()
+	branch, ok := strings.CutPrefix(strings.TrimSpace(string(ref)), "refs/remotes/origin/")
+	if !ok {
 		return nil
 	}
 	limit := m.fetchLimit
@@ -71,15 +76,8 @@ func (m mac) fetch(ctx context.Context, repo repoPrep) error {
 		return fmt.Errorf("another fetch of it was still running: %w", ctx.Err())
 	}
 
-	args := []string{"-C", repo.folder, "fetch", "-q", "--no-tags", "--no-prune-tags", "--no-write-fetch-head",
-		"--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin"}
-	ref, _ := exec.CommandContext(ctx, "git", "-C", repo.folder, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").Output()
-	if branch, ok := strings.CutPrefix(strings.TrimSpace(string(ref)), "refs/remotes/origin/"); ok {
-		args = append(args, "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
-	} else {
-		args = append(args, "+refs/heads/*:refs/remotes/origin/*")
-	}
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", "-C", repo.folder, "fetch", "-q", "--no-tags", "--no-prune-tags", "--no-write-fetch-head",
+		"--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

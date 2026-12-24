@@ -415,7 +415,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	j, err := s.Jobs.StartItemOn(r.Context(), req.Repo, kind, numbers, req.Account, req.Worker)
+	// The start goes on if the page goes away: the fetch before its worktree may take a while, and a start cut short
+	// there would be a failed job.
+	j, err := s.Jobs.StartItemOn(context.WithoutCancel(r.Context()), req.Repo, kind, numbers, req.Account, req.Worker)
 	args := []any{"repo", req.Repo, "kind", kind, "numbers", fmt.Sprint(numbers), "account", s.startAccount(req.Repo, req.Account, j)}
 	if j.ID != "" {
 		args = append(args, "job", j.Name)

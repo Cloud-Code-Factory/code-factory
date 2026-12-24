@@ -220,11 +220,30 @@ func TestTheFetchIgnoresTheCheckoutsRefspecs(t *testing.T) {
 	if got := git(t, folder, "rev-parse", "main"); got != local {
 		t.Errorf("the local main moved to %s, was %s", got, local)
 	}
+}
+
+// With no default branch known the base is the checkout's HEAD whatever origin has, so nothing is fetched: the
+// remote-tracking refs stay as they are, and an origin that can't be reached gives no notice.
+func TestNoDefaultBranchKnownFetchesNothing(t *testing.T) {
+	r, src, merge := clonedMac(t)
+	folder := r.repo.Folder
+	git(t, folder, "config", "fetch.prune", "true")
+	git(t, folder, "update-ref", "refs/remotes/origin/pr/1", "HEAD")
 	git(t, folder, "remote", "set-head", "origin", "--delete")
 	merge()
-	madeFrom(t, r.machine, r, Claude)
-	if got := git(t, folder, "rev-parse", "main"); got != local {
-		t.Errorf("with no default branch known, the local main moved to %s, was %s", got, local)
+	git(t, src, "branch", "another")
+	head, refs := git(t, folder, "rev-parse", "HEAD"), git(t, folder, "for-each-ref", "refs/remotes")
+	if wt := madeFrom(t, r.machine, r, Claude); wt.Base != head || wt.Notice != "" {
+		t.Errorf("%+v, want base %s and no notice", wt, head)
+	}
+	if now := git(t, folder, "for-each-ref", "refs/remotes"); now != refs {
+		t.Errorf("the remote-tracking refs are now:\n%s\nwere:\n%s", now, refs)
+	}
+	if err := os.Rename(src, src+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if wt := madeFrom(t, r.machine, r, Claude); wt.Base != head || wt.Notice != "" {
+		t.Errorf("origin gone: %+v, want base %s and no notice", wt, head)
 	}
 }
 
