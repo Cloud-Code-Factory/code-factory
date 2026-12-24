@@ -541,6 +541,11 @@ export async function mergeJob(id: string): Promise<Job> {
   return r.job;
 }
 
+// mergeFromTerminal is the Merge click in a review terminal: it types /code-factory:merge into its session. A refusal throws.
+export async function mergeFromTerminal(id: string): Promise<void> {
+  await call("/api/merge", { method: "POST", body: JSON.stringify({ terminal: id }) });
+}
+
 // closeBuilt is Close on a job with nothing to build: it closes the issues its session says are already built, numbers
 // being those the button named, and ends the job. A refusal, GitHub's of any part included, throws.
 export async function closeBuilt(id: string, numbers: number[]): Promise<Job> {

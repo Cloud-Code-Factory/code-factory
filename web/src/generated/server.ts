@@ -474,6 +474,12 @@ export interface BlankTerminal {
    */
   pullRequest?: number /* int */;
   /**
+   * Merged is whether that pull request has merged, and CanMerge whether the Merge click applies now: it is open, from a
+   * branch in the repo itself, and the session is idle.
+   */
+  merged?: boolean;
+  canMerge?: boolean;
+  /**
    * Worker is the worker it runs on, by its alias; none for this machine. Unreachable is since when that worker
    * can't be reached: the terminal is kept, not dropped.
    */

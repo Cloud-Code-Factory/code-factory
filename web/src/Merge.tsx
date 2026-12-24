@@ -1,30 +1,36 @@
-import { type Job, mergeJob } from "./api";
+import { type BlankTerminal, type Job, mergeFromTerminal, mergeJob } from "./api";
 import { PendingButton } from "./Pending";
 import { PullRequestIcon } from "./PullRequestIcon";
 
-// MergeButton is the Merge click, the primary button wherever it shows: it types /code-factory:merge into the job's
-// session. Nothing for a job the server says can't be merged (canMerge: its pull request isn't waiting for the click).
-export function MergeButton({
-  job,
-  onProblem,
-  onChange,
-}: {
-  job: Job;
+interface Reports {
   onProblem: (msg: string | null) => void;
   onChange: () => Promise<void>;
-}) {
-  if (!job.canMerge) return null;
-  const merge = async () => {
+}
+
+// MergeButton is the Merge click, the primary button wherever it shows: it types /code-factory:merge into the job's
+// session. Nothing for a job the server says can't be merged (canMerge: its pull request isn't waiting for the click).
+export function MergeButton({ job, ...reports }: { job: Job } & Reports) {
+  return job.canMerge ? <MergeClick name={job.name} merge={() => mergeJob(job.id)} {...reports} /> : null;
+}
+
+// MergeTerminalButton is Merge in a review terminal's window, which types the same line into its session. Nothing while
+// the server says it can't be clicked (canMerge: its pull request is open, and its session idle).
+export function MergeTerminalButton({ terminal, ...reports }: { terminal: BlankTerminal } & Reports) {
+  return terminal.canMerge ? <MergeClick name={terminal.name} merge={() => mergeFromTerminal(terminal.id)} {...reports} /> : null;
+}
+
+function MergeClick({ name, merge, onProblem, onChange }: { name: string; merge: () => Promise<unknown> } & Reports) {
+  const click = async () => {
     onProblem(null);
     try {
-      await mergeJob(job.id);
+      await merge();
     } catch (err: unknown) {
       onProblem(err instanceof Error ? err.message : String(err));
     }
     await onChange();
   };
   return (
-    <PendingButton className="primary" aria-label={`Merge ${job.name}`} busyLabel="Merging…" onClick={merge}>
+    <PendingButton className="primary" aria-label={`Merge ${name}`} busyLabel="Merging…" onClick={click}>
       Merge
     </PendingButton>
   );

@@ -185,7 +185,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/auto") return auto(api, body as { repo: string; on: boolean });
       if (method === "POST" && url.pathname === "/api/pause") return pause(api, body as { on: boolean });
       if (method === "POST" && url.pathname === "/api/refresh") return refresh(api);
-      if (method === "POST" && url.pathname === "/api/merge") return merge(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/merge") return merge(api, body as { id: string; terminal?: string });
       if (method === "POST" && url.pathname === "/api/close-built") return closeBuilt(api, body as { id: string; numbers: number[] });
       if (method === "POST" && url.pathname === "/api/end-job") return endNothing(api, body as { id: string }, []);
       if (method === "POST" && url.pathname === "/api/repo") return editRepo(api, body as RepoEdit & { name: string });
@@ -416,9 +416,15 @@ function pause(api: FakeApi, req: { on: boolean }): Response {
   return json(200, { paused: req.on });
 }
 
-// merge: the job whose pull request waits for the click is merging, and out of Needs you.
-function merge(api: FakeApi, req: { id: string }): Response {
+// merge: the job whose pull request waits for the click is merging, and out of Needs you. A review terminal's session is
+// at work.
+function merge(api: FakeApi, req: { id: string; terminal?: string }): Response {
   if (api.mergeRefusal) return refused(api.mergeRefusal);
+  if (req.terminal) {
+    const terminals = api.state.terminals.map((t) => (t.id === req.terminal ? { ...t, canMerge: undefined } : t));
+    api.state = { ...api.state, terminals };
+    return json(200, { terminal: terminals.find((t) => t.id === req.terminal) });
+  }
   const job = api.state.jobs.find((j) => j.id === req.id);
   if (!job) return json(200, {});
   const merging: Job = {

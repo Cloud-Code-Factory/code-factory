@@ -22,16 +22,18 @@ func TestTerminalArgv(t *testing.T) {
 	name := "code-factory-claude-7079"
 	for _, c := range []struct {
 		kind   Kind
+		plugin string
 		prompt string
 		shell  []string
 		want   []string
 	}{
-		{Claude, "", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet"}},
-		{Claude, "/triage 9", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet", "--", "/triage 9"}},
-		{Shell, "", []string{"/bin/zsh"}, []string{"/bin/zsh"}},
-		{Shell, "", terminalShell, []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}},
+		{Claude, "", "", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet"}},
+		{Claude, "", "/triage 9", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet", "--", "/triage 9"}},
+		{Claude, "/p", "/code-review 9", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet", "--plugin-dir", "/p", "--", "/code-review 9"}},
+		{Shell, "", "", []string{"/bin/zsh"}, []string{"/bin/zsh"}},
+		{Shell, "", "", terminalShell, []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}},
 	} {
-		if got := terminalArgv("claude", c.shell, c.kind, name, "sonnet", c.prompt); !slices.Equal(got, c.want) {
+		if got := terminalArgv("claude", c.shell, c.kind, name, "sonnet", c.plugin, c.prompt); !slices.Equal(got, c.want) {
 			t.Errorf("kind %d (prompt %q): %q, want %q", c.kind, c.prompt, got, c.want)
 		}
 	}

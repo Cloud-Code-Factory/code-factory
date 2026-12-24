@@ -368,6 +368,10 @@ type BlankTerminal struct {
 	Issue int `json:"issue,omitempty"`
 	// PullRequest is the pull request a review terminal is for (its session started by reviewing it); 0: none.
 	PullRequest int `json:"pullRequest,omitempty"`
+	// Merged is whether that pull request has merged, and CanMerge whether the Merge click applies now: it is open, from a
+	// branch in the repo itself, and the session is idle.
+	Merged   bool `json:"merged,omitempty"`
+	CanMerge bool `json:"canMerge,omitempty"`
 	// Worker is the worker it runs on, by its alias; none for this machine. Unreachable is since when that worker
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`

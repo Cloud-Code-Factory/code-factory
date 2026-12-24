@@ -275,6 +275,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := terminalView(t)
+			v.CanMerge = s.Jobs.CanMergeTerminal(t)
 			if since, down := s.Jobs.TerminalUnreachable(t); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 			}
@@ -378,11 +379,11 @@ func pullsView(repo string, prs []tracker.PullRequest, all []state.Job, terms []
 }
 
 // openReviews is the open pull requests while repo's aren't read (being read, or their read failed): only those whose
-// review terminal is open, newest first, by the number each terminal keeps, as openTriage does for the triage queue.
+// review terminal is open, newest first, by the number each terminal keeps, as openTriage does for the triage queue; one known to have merged isn't open.
 func openReviews(repo string, terms []state.Terminal) []OpenPullRequest {
 	out := []OpenPullRequest{}
 	for _, t := range terms {
-		if t.Repo == repo && t.PullRequest > 0 {
+		if t.Repo == repo && t.PullRequest > 0 && !t.Merged {
 			pr := tracker.PullRequest{Number: t.PullRequest, Branch: t.Branch, Fork: t.Fork}
 			if t.Fork {
 				pr.Branch = "" // the terminal's own, not the pull request's

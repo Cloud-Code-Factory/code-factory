@@ -15,11 +15,13 @@ type PR struct {
 	// CrossRepository: its head is in another repository (a fork), not in the repo itself.
 	CrossRepository bool `json:"isCrossRepository,omitempty"`
 	// BranchGone: its branch was deleted since.
-	BranchGone bool   `json:"branchGone,omitempty"`
-	Title      string `json:"title,omitempty"`
-	Author     string `json:"author,omitempty"` // its login; none for a deleted account
-	Bot        bool   `json:"bot,omitempty"`    // the author is a bot
-	Draft      bool   `json:"draft,omitempty"`
+	BranchGone bool `json:"branchGone,omitempty"`
+	// Commits are the commits it has, oldest first, by ID.
+	Commits []string `json:"commits,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Author  string   `json:"author,omitempty"` // its login; none for a deleted account
+	Bot     bool     `json:"bot,omitempty"`    // the author is a bot
+	Draft   bool     `json:"draft,omitempty"`
 	// Checks is its head commit's checks rollup and Review its review decision, as GraphQL names them (SUCCESS,
 	// CHANGES_REQUESTED); empty is none.
 	Checks string `json:"checks,omitempty"`

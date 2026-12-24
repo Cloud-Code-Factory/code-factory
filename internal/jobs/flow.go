@@ -262,8 +262,9 @@ func (m *Manager) failTurn(ctx context.Context, j state.Job, why string) {
 
 // CheckPRs is the refresh's look at jobs whose pull request waits on you (for the Merge click, after Merge Auto
 // couldn't type the merge step, or on a stuck merge): one merged outside the session (on GitHub, by hand) finishes
-// its job as a merge from the session does.
+// its job as a merge from the session does. It looks at the open review terminals' pull requests too (checkReviews).
 func (m *Manager) CheckPRs(ctx context.Context) {
+	defer m.checkReviews(ctx)()
 	for _, j := range m.Store.Jobs() {
 		if !j.Status.CanMerge() {
 			continue
