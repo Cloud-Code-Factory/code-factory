@@ -26,6 +26,19 @@ type Terminal struct {
 	// PullRequest is the pull request a review terminal is for: its Claude Code session started by reviewing it, in a
 	// worktree with the pull request's own branch checked out. 0: none.
 	PullRequest int `json:"pullRequest,omitempty"`
+	// Mergeable and Merged are a review terminal's pull request as last read from GitHub: open, with the branch checked
+	// out here its own, in the repo itself; and merged, which is final.
+	Mergeable bool `json:"mergeable,omitempty"`
+	Merged    bool `json:"merged,omitempty"`
+	// MergeTyped is when Merge last typed into a review terminal's session; zero, never.
+	MergeTyped time.Time `json:"mergeTyped,omitzero"`
+	// Worked is whether a review terminal's session was seen at work, or done with a turn, since it opened or since
+	// MergeTyped: until then its screen can look idle before its turn has begun. Idle is whether, after that, it was last seen idle:
+	// no prompt on its screen, and no background agents or shells still running.
+	Worked bool `json:"worked,omitempty"`
+	Idle   bool `json:"idle,omitempty"`
+	// PluginDir is the plugin folder a review terminal's session runs with, kept while it is open.
+	PluginDir string `json:"pluginDir,omitempty"`
 	// Worktree, Branch and Base are a Claude terminal's own worktree, the branch checked out there, and the commit it
 	// started at. Empty for a shell, and for a terminal opened before Claude terminals had worktrees.
 	Worktree string `json:"worktree,omitempty"`

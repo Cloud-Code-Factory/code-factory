@@ -150,7 +150,7 @@ func TestReviewOpensATerminalOnThePullRequestsBranch(t *testing.T) {
 	}
 	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 2 })
 	run := s.ClaudeRuns()[1]
-	if want := []string{"-n", "widgets-review-20", "--remote-control", "widgets-review-20", "--model", "opus",
+	if want := []string{"-n", "widgets-review-20", "--remote-control", "widgets-review-20", "--model", "opus", "--plugin-dir", s.PluginDir,
 		"--append-system-prompt", sessions.BuiltInInstructions, "--", reviewPrompt}; !slices.Equal(run.Args, want) {
 		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
 	}

@@ -60,6 +60,14 @@ test("merge: it never reads an issue or a pull request's comments raw", () => {
   assert.doesNotMatch(skill, /gh pr view[^`]*(--comments|\b(comments|reviews|body|title)\b)/);
 });
 
+test("merge: it covers a review terminal as well as a job", () => {
+  const review = skill.match(/- A \*\*review terminal\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "";
+  assert.match(review, /no claim/);
+  assert.match(review, /dispatcher\s+cleans nothing up/);
+  assert.match(review, /may be watching/);
+  assert.match(skill, /In either, \*\*never ask a person anything/);
+});
+
 test("merge: three fix rounds, then stuck", () => {
   assert.match(skill, /three fix rounds/i);
 });

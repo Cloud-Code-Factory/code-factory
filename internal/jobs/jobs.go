@@ -83,6 +83,10 @@ type Manager struct {
 	// lock there (itemLock), so it has at most one, and one opening on a slow worker holds up no other's.
 	itemMu    sync.Mutex
 	itemLocks map[string]*itemLock
+	// pullMu guards pullReads: how many reads of its pull request a review terminal's idle session has under way
+	// (readReview), by terminal id.
+	pullMu    sync.Mutex
+	pullReads map[string]int
 	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}

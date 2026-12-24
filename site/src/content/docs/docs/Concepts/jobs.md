@@ -434,7 +434,8 @@ windows aren't listed.
 **Review** on an open pull request's row (see [Open pull requests](/docs/concepts/queue/#open-pull-requests)) opens a
 **review terminal**: a Claude terminal whose session starts with `/code-review` on that pull request and reports what
 it finds there, in the terminal. It is told to change, push and post nothing, so you can use it on a teammate's pull
-request. Afterwards you can ask it for more, such as fixes to push.
+request. Afterwards you can ask it for more, such as fixes to push, or click **Merge** at the top of its window (see
+[Merge from a review terminal](/docs/concepts/merging/#merge-from-a-review-terminal)).
 
 **Review & fix** opens the same terminal, but its session starts with `/code-review --fix`: it fixes what the review
 finds, runs the repo's checks, commits, and **pushes to the pull request's branch**, whoever opened the pull request, a
@@ -461,8 +462,8 @@ Code Factory reads the pull request again when you click either button, and open
 **Review & fix**: Code Factory never pushes to a fork.
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
-hold changes that aren't saved or commits that aren't pushed. Then both are kept until you remove them by hand. The
-branch on GitHub is never deleted.
+hold changes that aren't saved or commits that were never pushed. Then both are kept until you remove them by hand.
+Closing it never deletes the branch on GitHub; a merge does.
 
 ### When a Claude terminal needs you
 

@@ -204,3 +204,38 @@ func TestContractEndRemovesAPushedBranchsWorktree(t *testing.T) {
 		}
 	})
 }
+
+// Once the branch is gone from origin and its remote-tracking ref pruned, RemoveIfPushed says it keeps the worktree for
+// commits it can't tell are pushed, and removes it when the commits known to be pushed hold them all, not when they hold
+// only some, or aren't here.
+func TestContractEndGoesByTheCommitsKnownToBePushed(t *testing.T) {
+	contract(t, func(t *testing.T, r rig) {
+		ctx := context.Background()
+		src := withOrigin(t, r, "gears")
+		wt, err := begun(t, r).BranchWorktree(ctx, "term-ab12", "gears")
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := commit(t, wt.Path, "a fix")
+		last := commit(t, wt.Path, "another")
+		git(t, wt.Path, "push", "-q")
+		git(t, src, "branch", "-D", "gears")
+		git(t, wt.Path, "fetch", "-q", "--prune", "origin")
+		absent := strings.Repeat("ab", 20)
+		for _, c := range []struct {
+			pushed []string
+			gone   bool
+		}{{nil, false}, {[]string{absent}, false}, {[]string{first}, false}, {[]string{"HEAD", "--all", "$(touch pwned)"}, false}, {[]string{first, last, absent}, true}} {
+			got, err := r.machine.End(ctx, Ending{Worktree: wt.Path, Rule: RemoveIfPushed, Branch: wt.Branch, Base: wt.Base, Pushed: c.pushed})
+			if err != nil || got.Unpushed == c.gone {
+				t.Errorf("with %q pushed: %+v %v", c.pushed, got, err)
+			}
+			if _, err := os.Stat(wt.Path); os.IsNotExist(err) != c.gone {
+				t.Errorf("with %q pushed, the worktree: %v (%s)", c.pushed, err, got.Note)
+			}
+		}
+		if hasBranch(t, wt, "gears") {
+			t.Error("the local branch is still there")
+		}
+	})
+}
