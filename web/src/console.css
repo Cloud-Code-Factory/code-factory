@@ -2356,12 +2356,6 @@ fieldset.plain {
 .worker-note {
   font-size: 0.9em;
 }
-/* The repo panel's hint under Start on and Machine. */
-.placement-hint {
-  color: var(--muted);
-  font-size: 0.85em;
-  margin-top: 0;
-}
 .worker-jobs {
   font-size: 0.9em;
 }
@@ -2461,7 +2455,8 @@ fieldset.plain {
   gap: var(--s2);
   vertical-align: middle;
 }
-.paused-icon {
+.paused-icon,
+.help-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2469,30 +2464,60 @@ fieldset.plain {
   min-height: 1.9em;
   padding: 0 var(--s1);
   border-radius: 999px;
-  border: 1px solid var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
   font: inherit;
   line-height: 1;
   cursor: pointer;
 }
-.paused-popover {
+.paused-icon {
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.help-icon {
+  color: var(--muted);
+}
+.paused-popover,
+.help-popover {
   position: absolute;
-  top: calc(100% + var(--s1));
   left: 0;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
   width: max-content;
   max-width: min(32rem, 100%);
   padding: var(--s2) var(--s3);
   border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  overflow-wrap: anywhere;
+}
+.paused-popover {
+  top: calc(100% + var(--s1));
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
   background: var(--warn-bg);
   color: var(--warn-text);
   border: 1px solid var(--warn-border);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
-  overflow-wrap: anywhere;
+}
+/* The ? beside a repo's Machine menu, on the menu's line however long its options: the menu shrinks instead. Its popover
+   hangs under the icon (no top: where it would sit in the flow) from the panel's own left edge, and is never wider than
+   the panel, so it stays inside the side panel and a phone's screen. */
+.repo-body {
+  position: relative;
+}
+.repo-body > .machine-row {
+  flex-wrap: nowrap;
+  align-items: flex-end; /* level with the menu when it goes under its label, so the popover covers neither */
+}
+.help-icon-wrap {
+  flex: none;
+}
+.help-icon {
+  display: flex;
+}
+.help-popover {
+  margin-top: var(--s1);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 /* the suggestion to install the console as an app: a note in the update banner's colours, its ✕ at the top
    right; in the page's flow, above the windows, so it covers no window's controls */
