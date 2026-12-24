@@ -223,3 +223,32 @@ func TestTypePasteInCopyMode(t *testing.T) {
 	}
 	noBuffers(t, tm)
 }
+
+// A paste reaches every pane of a window whose panes are synchronized, as typed keys do, each with the markers only if
+// its own program asked for them; and only its own pane once they aren't.
+func TestTypePasteInSynchronizedPanes(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	tm, panes := privateTmux(t, [2]string{"work", recorder(first, true)})
+	ctx := context.Background()
+	if _, err := tm.Run(ctx, "split-window", "-d", "-t", panes["work"], recorder(second, false)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both panes recording", func() bool {
+		_, err := os.Stat(first)
+		_, err2 := os.Stat(second)
+		return err == nil && err2 == nil
+	})
+	time.Sleep(200 * time.Millisecond)
+	for _, on := range []string{"on", "off"} {
+		if _, err := tm.Run(ctx, "set-option", "-w", "-t", panes["work"], "synchronize-panes", on); err != nil {
+			t.Fatal(err)
+		}
+		if err := tm.Type(ctx, panes["work"], []byte(pasted(on)+"\r")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recorded(t, first, pasted("on")+"\r"+pasted("off")+"\r")
+	recorded(t, second, "on\r")
+	noBuffers(t, tm)
+}
