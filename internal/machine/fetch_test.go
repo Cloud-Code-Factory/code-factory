@@ -84,7 +84,7 @@ func TestTheMacsBase(t *testing.T) {
 		}},
 		"no default branch known": {change: func(t *testing.T, folder string, merge func() string) string {
 			git(t, folder, "remote", "set-head", "origin", "--delete")
-			git(t, folder, "config", "remote.origin.followRemoteHEAD", "never") // or a newer git's fetch sets it
+			git(t, folder, "config", "remote.origin.followRemoteHEAD", "never") // whatever the git
 			merge()
 			return git(t, folder, "rev-parse", "HEAD")
 		}},
@@ -199,6 +199,47 @@ func TestTheCheckoutIsLeftAlone(t *testing.T) {
 	}
 	if got := git(t, folder, "rev-parse", "origin/main"); got != tip {
 		t.Errorf("origin/main is %s, want %s", got, tip)
+	}
+}
+
+// A refspec of the checkout's own that writes local branches doesn't move them, nor stop the fetch.
+func TestTheFetchIgnoresTheCheckoutsRefspecs(t *testing.T) {
+	r, _, merge := clonedMac(t)
+	folder := r.repo.Folder
+	git(t, folder, "config", "--add", "remote.origin.fetch", "+refs/heads/main:refs/heads/main")
+	tip := merge()
+	if wt := madeFrom(t, r.machine, r, Claude); wt.Base != tip || wt.Notice != "" {
+		t.Errorf("on main: %+v, want base %s", wt, tip)
+	}
+	local := commit(t, folder, "unpushed")
+	git(t, folder, "checkout", "-q", "-b", "feature")
+	tip = merge()
+	if wt := madeFrom(t, r.machine, r, Claude); wt.Base != tip || wt.Notice != "" {
+		t.Errorf("on feature: %+v, want base %s", wt, tip)
+	}
+	if got := git(t, folder, "rev-parse", "main"); got != local {
+		t.Errorf("the local main moved to %s, was %s", got, local)
+	}
+	git(t, folder, "remote", "set-head", "origin", "--delete")
+	merge()
+	madeFrom(t, r.machine, r, Claude)
+	if got := git(t, folder, "rev-parse", "main"); got != local {
+		t.Errorf("with no default branch known, the local main moved to %s, was %s", got, local)
+	}
+}
+
+// Another branch of origin's whose remote-tracking ref can't be written (foo/bar, where a deleted foo's still is)
+// doesn't make the base look out of date.
+func TestAnotherBranchsConflictIsNoFailedFetch(t *testing.T) {
+	r, src, merge := clonedMac(t)
+	git(t, r.repo.Folder, "config", "fetch.prune", "false")
+	git(t, src, "branch", "foo")
+	git(t, r.repo.Folder, "fetch", "-q", "origin")
+	git(t, src, "branch", "-D", "foo")
+	git(t, src, "branch", "foo/bar")
+	tip := merge()
+	if wt := madeFrom(t, r.machine, r, Claude); wt.Base != tip || wt.Notice != "" {
+		t.Errorf("%+v, want base %s and no notice", wt, tip)
 	}
 }
 
