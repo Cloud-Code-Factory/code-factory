@@ -490,7 +490,7 @@ describe("the finish estimate over all repos", () => {
     );
     fireEvent.click(c);
     expect(popoverOf(c)).toHaveTextContent(
-      "Should finish around Dec 18, 9:05 AM, in 19h 35m",
+      "Done in 19h 35m",
     );
   });
 
@@ -504,12 +504,11 @@ describe("the finish estimate over all repos", () => {
         notEstimated: 2,
       }),
     ).toEqual([
-      "All repos",
-      "Should finish around 2:04 PM, in 34m",
-      "Auto rate: 7.7 issues an hour",
-      "2 repos are paused: not counted in the finish time",
-      "3 repos have Auto off: only their running jobs count",
-      "2 repos have no estimate yet",
+      "Done in 34m",
+      "7.7 issues/h",
+      "2 repos paused, not counted",
+      "3 repos with Auto off, running jobs only",
+      "2 repos with no estimate yet",
     ]);
   });
 
@@ -523,24 +522,22 @@ describe("the finish estimate over all repos", () => {
         notEstimated: 1,
       }),
     ).toEqual([
-      "All repos",
-      "Should finish around 4:30 PM, in 3h 0m",
-      "Auto rate: 6.0 issues an hour",
-      "1 repo is paused: not counted in the finish time",
-      "1 repo has Auto off: only its running jobs count",
-      "1 repo has no estimate yet",
+      "Done in 3h 0m",
+      "6.0 issues/h",
+      "1 repo paused, not counted",
+      "1 repo with Auto off, running jobs only",
+      "1 repo with no estimate yet",
     ]);
   });
 
   it("leaves out the lines that don't apply, and keeps two decimals of a small rate", async () => {
     expect(await lines({ ...none, finish: at(17, 16, 30) })).toEqual([
-      "All repos",
-      "Should finish around 4:30 PM, in 3h 0m",
+      "Done in 3h 0m",
     ]);
     cleanup();
     expect(
       await lines({ ...none, rate: 0.04, finish: at(17, 16, 30) }),
-    ).toContain("Auto rate: 0.04 issues an hour");
+    ).toContain("0.04 issues/h");
   });
 
   it("closes on a second click, on Escape with focus back on the chip, and on a click or tap outside", async () => {
@@ -600,15 +597,15 @@ describe("the finish estimate over all repos", () => {
     );
     const { rerender } = render(pause({ ...none, rate: 6, finish }));
     fireEvent.click(screen.getByRole("button", { name: chipName }));
-    expect(screen.getByText("Auto rate: 6.0 issues an hour")).toBeInTheDocument();
+    expect(screen.getByText("6.0 issues/h")).toBeInTheDocument();
     rerender(pause({ ...none, rate: 6, why: "queue-empty" }));
     expect(screen.queryByRole("button", { name: chipName })).toBeNull();
-    expect(screen.queryByText("Auto rate: 6.0 issues an hour")).toBeNull();
+    expect(screen.queryByText("6.0 issues/h")).toBeNull();
     rerender(pause({ ...none, rate: 6, finish }));
     expect(screen.getByRole("button", { name: chipName })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
-    expect(screen.queryByText("Auto rate: 6.0 issues an hour")).toBeNull();
+    expect(screen.queryByText("6.0 issues/h")).toBeNull();
   });
 });
