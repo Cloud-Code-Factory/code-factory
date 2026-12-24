@@ -43,8 +43,8 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 	local := remoteRequest(r) == nil
 	v := Workers{CanEdit: local, MachineSessionsAtOnce: s.cfg.MachineSessionsAtOnce(),
 		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(),
-		Mac:     MacView{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Jobs: s.jobsOn("")},
-		Workers: []WorkerView{}, Aliases: []string{}}
+		Mac:                       MacView{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Jobs: s.jobsOn("")},
+		Workers:                   []WorkerView{}, Aliases: []string{}}
 	for _, wk := range s.cfg.WorkerList() {
 		wv := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: s.jobsOn(wk.Alias),
 			Cloud: wk.Cloud != nil}
