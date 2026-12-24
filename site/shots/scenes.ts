@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State } from "../../web/src/api";
-import { account, ago, GB, issues, job, later, ORG, passkey, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
+import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
   name: string; // the PNG's name: src/assets/shots/<name>.png
@@ -601,7 +601,7 @@ scenes.push({
           readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt,
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
-        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", missing: ["tmux", "gh sign-in"], os: "linux", arch: "amd64", cpus: 4, checked: checkedAt } }),
+        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", problems: [problem("tool", { tools: ["tmux"] }), problem("github-sign-in")], os: "linux", arch: "amd64", cpus: 4, checked: checkedAt } }),
         worker({
           alias: "sprite", sessionsAtOnce: 4,
           readiness: { status: "asleep", lastStatus: "ready", os: "linux", arch: "amd64", cpus: 8, checked: checkedAt,
@@ -615,6 +615,40 @@ scenes.push({
     } satisfies RemoteAccess,
   },
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
+});
+
+// A worker that needs the operator (Workers, "Problems"): the box open, one account signed out and one whose first-run
+// setup isn't finished stopping its jobs, a third signed in to another organization than on the Mac as a warning, and the
+// default account, which is fine; the first-run setup's command shown.
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-problems",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt,
+            problems: [
+              problem("sign-in", { account: "work" }),
+              problem("first-run", { account: "ci" }),
+              problem("other-login", { blocks: false, account: "client", login: { organization: "Acme" }, macLogin: { organization: "Globex" } }),
+            ],
+            accounts: [
+              { name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" },
+              { name: "work", dir: "~/.claude-work", signedIn: false, signIn: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'" },
+              { name: "ci", dir: "~/.claude-ci", signedIn: true, setup: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-ci ~/.local/bin/claude'" },
+              { name: "client", dir: "~/.claude-client", signedIn: true, signIn: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-client ~/.local/bin/claude auth login'" },
+            ] },
+        }),
+      ],
+    }),
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("listitem").filter({ hasText: /^ci:|^ ci:/ }).getByRole("button", { name: "Show command" }).click();
+  },
 });
 
 // Cloud workers in the console's Workers settings (Workers, "Cloud workers"): this Mac signed in to Code Factory Cloud
@@ -752,7 +786,7 @@ scenes.push(
   { name: "settings-repos", viewport: { width: 1400, height: 1000 }, route: "/settings/repos", state: settingsState, api: scene("workers-settings").api },
 );
 const PHONE = { width: 390, height: 844 };
-for (const name of ["settings-accounts", "settings-repos", "workers-settings", "remote-settings"]) {
+for (const name of ["settings-accounts", "settings-repos", "workers-settings", "workers-problems", "remote-settings"]) {
   scenes.push({ ...scene(name), name: `${name}-phone`, viewport: PHONE });
 }
 

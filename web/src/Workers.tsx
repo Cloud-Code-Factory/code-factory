@@ -14,9 +14,9 @@ import { AddMachine } from "./AddMachine";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, workerExtras, workerState } from "./MachineRow";
 import { errorMessage, PendingButton } from "./Pending";
-import { ReadinessLine } from "./WorkerReadiness";
+import { WorkerReadiness } from "./WorkerReadiness";
+import { WORKERS_DOCS } from "./workersDocs";
 
-const DOCS = "https://codefactory.cloud/docs/workers/";
 const CLOUD_POLL_MS = 1000; // how often a cloud worker being made or checked is looked at again
 const CLOUD_REFRESH_MS = 30_000; // how often cloud workers' usage and availability are read again
 
@@ -125,7 +125,7 @@ export function WorkersSettings() {
         <p>
           {view.workers.length === 0 && "A worker is another machine that runs jobs' sessions for the Mac. "}
           {readOnly && "Only the Mac's console can add, change or remove workers. "}
-          <a href={DOCS} target="_blank" rel="noopener noreferrer">
+          <a href={WORKERS_DOCS} target="_blank" rel="noopener noreferrer">
             How workers work
           </a>
         </p>
@@ -215,8 +215,8 @@ function cloudStateText(w: Worker): string {
   return "";
 }
 
-// WorkerDetails is an open worker: what its last check found and its accounts, its jobs, its two numbers, then Check
-// again and, apart from it, Remove.
+// WorkerDetails is an open worker: what needs the operator, its accounts, its jobs, its two numbers, then Check again
+// and, apart from it, Remove.
 function WorkerDetails({
   worker,
   readOnly,
@@ -244,7 +244,7 @@ function WorkerDetails({
           {cloudStateText(worker)}
         </span>
       ) : (
-        <ReadinessLine r={worker.readiness} alias={alias} onSignedIn={reload} />
+        worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} />
       )}
       <Jobs names={worker.jobs} />
       <MachineNumbers

@@ -1,0 +1,181 @@
+import { type ReactNode, useId, useState } from "react";
+import type { Login, Problem, WorkerAccount } from "./api";
+import { CopyButton } from "./CopyButton";
+import { SignIn } from "./SignIn";
+import { WORKERS_DOCS } from "./workersDocs";
+
+// accountName is an account as a worker's details name it.
+export function accountName(name: string): string {
+  return name === "" ? "Default account" : name;
+}
+
+// loginText is a login, or the part of one that differs: " as <email>", with its organization in brackets, or " to
+// <organization>".
+function loginText({ email, organization }: Login): string {
+  if (!email) return ` to ${organization}`;
+  return organization ? ` as ${email} (${organization})` : ` as ${email}`;
+}
+
+const macLoginText = ({ email, organization }: Login) => (email && organization ? `${email} (${organization})` : email || organization);
+
+const and = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+
+const TOOL_NAMES: Record<string, string> = { claude: "Claude Code" };
+
+// problemText is a worker's problem as one short sentence, written from its kind and parts. A kind this page doesn't
+// know, from a newer server, is the server's own text.
+export function problemText(p: Problem): string {
+  const account = accountName(p.account ?? "");
+  const tools = (p.tools ?? []).map((t) => TOOL_NAMES[t] ?? t);
+  const are = tools.length > 1 ? "are" : "is";
+  switch (p.kind) {
+    case "check-failed":
+      return `The check couldn't run: ${p.error}`;
+    case "os":
+      return `Workers run macOS or Linux, and this is ${p.found}`;
+    case "cpu":
+      return `Workers have an amd64 or arm64 CPU, and this is ${p.found}`;
+    case "tool":
+      return `${and(tools)} ${tools.length > 1 ? "aren't" : "isn't"} installed`;
+    case "node":
+      if (p.broken) return `Node is installed but doesn't run: jobs need ${p.need} or later`;
+      return p.found ? `Node is ${p.found}: jobs need ${p.need} or later` : `Node isn't installed: jobs need ${p.need} or later`;
+    case "github-sign-in":
+      return "gh isn't signed in to GitHub";
+    case "keychain":
+      return "The login Keychain is locked, so Claude's sign-ins can't be read";
+    case "sign-in":
+      return `${account}: not signed in`;
+    case "first-run":
+      return `${account}: Claude's first-run setup isn't finished`;
+    case "other-login":
+      // A remote device isn't told either login.
+      if (!p.login || !p.macLogin) return `${account}: signed in to another login than on the Mac`;
+      return `${account}: signed in${loginText(p.login)}, the Mac uses ${macLoginText(p.macLogin)}`;
+    case "repo-tools":
+      return `${and(p.repos ?? [])} needs ${and(tools)}: none of its jobs run here until ${tools.length > 1 ? "they" : "it"} ${are} installed`;
+    case "encryption":
+      return `The SSH connection uses an outdated ${and(p.outdated ?? [])}`;
+  }
+  return (p as Problem).text;
+}
+
+// HELP is where the site says how to fix a kind that takes more than a sentence.
+const HELP: Partial<Record<Problem["kind"], string>> = {
+  keychain: "#keychain-locked-macos-workers",
+  encryption: "#outdated-encryption",
+};
+
+// problemKey keeps a problem's row, and a sign-in under way in it, while the server's answer changes: an account's
+// sign-in is the same row whether it is signed out or signed in to another login.
+function problemKey(p: Problem): string {
+  const kind = p.kind === "other-login" ? "sign-in" : p.kind;
+  return [kind, p.account, ...(p.repos ?? []), ...(p.tools ?? [])].join(" ");
+}
+
+// WorkerProblems is what needs the operator on a worker, each problem once with what fixes it: first those that stop its
+// jobs, under a line that says so, then the others, each marked Warning. onSignedIn reads the workers again once a
+// sign-in ends; without it (a machine checked before it is added) there is no Sign in.
+export function WorkerProblems({
+  alias,
+  problems,
+  accounts,
+  onSignedIn,
+}: {
+  alias: string;
+  problems: Problem[];
+  accounts: WorkerAccount[];
+  onSignedIn?: () => Promise<unknown>;
+}) {
+  const heading = useId();
+  const row = (p: Problem) => (
+    <li key={problemKey(p)}>
+      <span>
+        {!p.blocks && <span className="worker-warning">Warning</span>} {problemText(p)}
+      </span>
+      <Fix alias={alias} problem={p} account={accounts.find((a) => a.name === (p.account ?? ""))} onSignedIn={onSignedIn} />
+    </li>
+  );
+  const blocking = problems.filter((p) => p.blocks);
+  const warnings = problems.filter((p) => !p.blocks);
+  return (
+    <>
+      {blocking.length > 0 && (
+        <>
+          <p id={heading} className="worker-blocked">
+            Takes no jobs until {blocking.length > 1 ? "these are" : "this is"} fixed:
+          </p>
+          <ul aria-labelledby={heading} className="worker-problems">
+            {blocking.map(row)}
+          </ul>
+        </>
+      )}
+      {warnings.length > 0 && (
+        <ul aria-label={`Warnings on ${alias}`} className="worker-problems">
+          {warnings.map(row)}
+        </ul>
+      )}
+    </>
+  );
+}
+
+// Fix is what fixes a problem from here: an account's Sign in, and its command behind Show command, or where the site
+// says how. Nothing for a problem that is fixed on the worker.
+function Fix({
+  alias,
+  problem,
+  account,
+  onSignedIn,
+}: {
+  alias: string;
+  problem: Problem;
+  account?: WorkerAccount;
+  onSignedIn?: () => Promise<unknown>;
+}) {
+  switch (problem.kind) {
+    case "sign-in":
+    case "other-login":
+      if (!account) return null;
+      return (
+        <>
+          {onSignedIn && <SignIn configDir={account.dir} worker={alias} onSignedIn={async () => void (await onSignedIn())} />}
+          {account.signIn && <ShowCommand alias={alias} dir={account.dir} command={account.signIn} />}
+        </>
+      );
+    case "first-run":
+      return account?.setup ? (
+        <ShowCommand alias={alias} dir={account.dir} command={account.setup}>
+          Finish the setup there, then type <code>/exit</code>.
+        </ShowCommand>
+      ) : null;
+  }
+  const help = HELP[problem.kind];
+  return help ? (
+    <a href={WORKERS_DOCS + help} target="_blank" rel="noopener noreferrer">
+      How to fix it
+    </a>
+  ) : null;
+}
+
+// ShowCommand keeps an account's folder on the worker, and the command that does by hand what is beside it, out of sight
+// until asked for. children is what to do once it runs. The server sends a remote device no command.
+function ShowCommand({ alias, dir, command, children }: { alias: string; dir: string; command: string; children?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        Show command <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+      </button>
+      <div id={id} className="worker-by-hand" hidden={!open}>
+        <p>
+          For <code>{dir}</code> on {alias}, in a terminal on the Mac:
+        </p>
+        <p>
+          <code className="worker-command">{command}</code> <CopyButton text={command} />
+        </p>
+        {children && <p>{children}</p>}
+      </div>
+    </>
+  );
+}

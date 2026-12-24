@@ -45,13 +45,16 @@ export function loadText(jobs: number, sessionsAtOnce: number): string {
   return `${jobs} ${jobs === 1 ? "job" : "jobs"}, ${sessionsAtOnce > 0 ? `${sessionsAtOnce} at once` : "no cap"}`;
 }
 
-// workerExtras is what a worker's line adds under it: that it is a cloud worker with its usage this month, and how many
-// warnings are inside, as those don't change its state.
+// workerExtras is what a worker's line adds under it: that it is a cloud worker with its usage this month, how many
+// problems inside stop its jobs, and how many warnings are inside, which don't change its state.
 export function workerExtras(w: Worker): string {
-  const warnings = w.readiness?.warnings?.length ?? 0;
+  const problems = w.readiness?.problems ?? [];
+  const blocking = problems.filter((p) => p.blocks).length;
+  const warnings = problems.length - blocking;
   return [
     w.cloud ? "Cloud worker" : "",
     w.usageCents !== undefined ? `${dollars(w.usageCents)} this month` : "",
+    blocking > 0 ? (blocking === 1 ? "1 problem stops its jobs" : `${blocking} problems stop its jobs`) : "",
     warnings > 0 ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "",
   ]
     .filter(Boolean)

@@ -54,7 +54,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Readiness } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, Login, Problem, Readiness } from "./generated/workers";
 
 import type {
   Account,

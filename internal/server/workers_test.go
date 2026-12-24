@@ -336,7 +336,7 @@ func TestMachineSessionsAndBadWorkers(t *testing.T) {
 }
 
 // A remote device sees whether each account is signed in on a worker, and that a login differs, but never a login's
-// email or organization: the page shows those only on the Mac. A warning about anything else reaches it
+// email or organization, nor a command to run on the Mac: the page shows those only there. A warning about anything else reaches it
 // as it is.
 func TestRemoteConsoleSeesNoWorkerLogins(t *testing.T) {
 	testharness.Parallel(t)
@@ -345,23 +345,28 @@ func TestRemoteConsoleSeesNoWorkerLogins(t *testing.T) {
 		Status: workers.Ready, OS: "linux",
 		Accounts: []workers.AccountCheck{
 			{Name: "", Dir: "~/.claude", SignedIn: true, Login: "a@x.com"},
-			{Name: "work", Dir: "~/.claude-work", SignedIn: true, Login: "b@y.com (Y)", Differs: "c@z.com (Z)"},
+			{Name: "work", Dir: "~/.claude-work", SignedIn: true, Login: "b@y.com (Y)", Differs: "c@z.com (Z)",
+				SignIn: "ssh -t mini 'claude auth login'", Setup: "ssh -t mini claude"},
 		},
 		Warnings: []string{"the work account is signed in as b@y.com (Y) on mini but c@z.com (Z) on the Mac: its jobs there run, and count usage, as b@y.com (Y)",
 			"something else to know"},
+		Problems: []workers.Problem{{Kind: workers.ProblemOtherLogin, Text: "b@y.com (Y) but c@z.com (Z)", Account: "work",
+			Login: &workers.Login{Email: "b@y.com"}, MacLogin: &workers.Login{Email: "c@z.com"}}},
 	}}
 	local := rig.view(t, false).Workers[0].Readiness
-	if local.Accounts[1].Login != "b@y.com (Y)" || local.Accounts[1].Differs != "c@z.com (Z)" || len(local.Warnings) != 2 {
+	if local.Accounts[1].Login != "b@y.com (Y)" || local.Accounts[1].Differs != "c@z.com (Z)" || len(local.Warnings) != 2 ||
+		local.Accounts[1].SignIn == "" || local.Problems[0].Login.Email != "b@y.com" || local.Problems[0].MacLogin.Email != "c@z.com" {
 		t.Errorf("the Mac's view: %+v", local)
 	}
 	rd := rig.view(t, true).Workers[0].Readiness
 	body, _ := json.Marshal(rd)
-	for _, login := range []string{"a@x.com", "b@y.com", "c@z.com"} {
-		if strings.Contains(string(body), login) {
-			t.Errorf("a remote device saw %s: %s", login, body)
+	for _, secret := range []string{"a@x.com", "b@y.com", "c@z.com", "ssh -t"} {
+		if strings.Contains(string(body), secret) {
+			t.Errorf("a remote device saw %s: %s", secret, body)
 		}
 	}
 	if !rd.Accounts[0].SignedIn || rd.Accounts[1].Differs == "" || len(rd.Warnings) != 2 || !strings.Contains(rd.Warnings[0], "work account") ||
+		len(rd.Problems) != 1 || rd.Problems[0].Account != "work" ||
 		rd.Warnings[1] != "something else to know" {
 		t.Errorf("remote view lost what it may show: %s", body)
 	}

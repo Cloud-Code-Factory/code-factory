@@ -53,11 +53,11 @@ ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login' # 
 ```
 
 Then run `claude` once in a terminal for each account, finish its first-run setup (the theme, then the login method),
-and type `/exit`. `claude auth login` signs a folder in but leaves that setup undone, and until it is done every
-Claude Code session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check
-reads each signed-in account's `.claude.json` (`~/.claude.json` for the default account, `.claude.json` in a named
-account's folder) and reports **claude setup not finished** until it is done. Code Factory only reads that file: it
-never finishes the setup for you.
+and type `/exit`. `claude auth login` signs a folder in but leaves that setup undone, and until it is done every Claude
+Code session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check reads each
+signed-in account's `.claude.json` (`~/.claude.json` for the default account, `.claude.json` in a named account's
+folder) and reports that **Claude's first-run setup isn't finished** until it is done. Code Factory only reads that
+file: it never finishes the setup for you.
 
 ```sh
 ssh -t mini '~/.local/bin/claude'                                  # the default account
@@ -65,30 +65,31 @@ ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude' # the work ac
 ```
 
 Sign each folder in to the **same login** as on this Mac. A job's usage counts toward the login it runs as, so an
-account signed in as another login on the worker would spend that login's usage, not the one its
-[usage cap](/docs/concepts/accounts-and-usage/) watches. The readiness check compares each account's login on the worker
-(its email and organization, from `claude auth status --json`) with this Mac's, and shows a **warning** naming both
-when they differ. Until they match, Code Factory leaves that account's usage on the worker out of its usage figures,
-and Auto starts none of that account's jobs on the worker. The worker still takes jobs of repos on its other accounts,
-and **Start** by hand can still pick it.
+account signed in as another login on the worker would spend that login's usage, not the one its [usage
+cap](/docs/concepts/accounts-and-usage/) watches. The readiness check compares each account's login on the worker (its
+email and organization, from `claude auth status --json`) with this Mac's, and shows a **warning** when they differ,
+with only the part that does: **work: signed in to Acme, the Mac uses Globex** when the email is the same. Until they
+match, Code Factory leaves that account's usage on the worker out of its usage figures, and Auto starts none of that
+account's jobs on the worker. The worker still takes jobs of repos on its other accounts, and **Start** by hand can
+still pick it.
 
-Open a worker in **Settings › Workers** to see each account the repos use, as its last check found it: its folder on the
-worker, and whether it is signed in there and as which login. Below the table, each signed-out account has a line of
-its own with a **Sign in** button and the command that does the same by hand, with claude's path on the worker as the
-check found it. So does each account signed in there as another login than on this Mac, so you can sign it in again
-as the same login. A signed-in account whose first-run setup isn't finished has a line too, with the command that opens
-claude there.
+Open a worker in **Settings › Workers** to see each account the repos use, as its last check found it. An account that is
+fine takes one line, with the login it is signed in as. One that isn't is among the worker's
+[problems](#problems-and-warnings): signed out, or signed in as another login than on this Mac, it has a **Sign in**
+button, so you can sign it in as the same login. **Show command** beside it shows the account's folder on the worker and
+the command that does the same by hand, with claude's path on the worker as the check found it, and a **Copy** button. An
+account whose first-run setup isn't finished has the command that opens claude there behind its **Show command**.
 
-**Sign in** runs `claude auth login` on the worker, over its SSH connection, for that account's folder there (made if
-it is missing), the same way **Sign in** works for an account on this Mac: a link to the claude.ai sign-in page opens
-in a new tab, and once you have signed in there, claude.ai shows a code. Paste it in the **Code** box and click
-**Send code**. **Cancel sign-in** stops it, on the worker too. Once it is signed in, the worker is checked again at
-once, and it shows **Ready**, or what it still lacks: after a first sign-in, that is the account's first-run
-setup, which only a terminal can finish (above). If SSH can't reach the worker, the sign-in fails with what
-ssh said. A sign-in on a worker is separate from one on this Mac, and from one on another worker, even for the same
-folder. A worker whose Keychain is locked (below) shows no **Sign in**: unlock it first. A remote device shows
-**Sign in** only when the live terminal is allowed for other devices (see
-[remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise its line says to sign in on this Mac.
+**Sign in** runs `claude auth login` on the worker, over its SSH connection, for that account's folder there (made if it
+is missing), the same way **Sign in** works for an account on this Mac: a link to the claude.ai sign-in page opens in a
+new tab, and once you have signed in there, claude.ai shows a code. Paste it in the **Code** box and click **Send
+code**. **Cancel sign-in** stops it, on the worker too. Once it is signed in, the worker is checked again at once, and
+it shows **Ready**, or what it still lacks: after a first sign-in, that is the account's first-run setup, which only a
+terminal can finish (above). If SSH can't reach the worker, the sign-in fails with what ssh said. A sign-in on a worker
+is separate from one on this Mac, and from one on another worker, even for the same folder. A worker whose Keychain is
+locked (below) shows no **Sign in**: unlock it first. A remote device shows **Sign in** only when the live terminal is
+allowed for other devices (see [remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise
+the problem says to sign in on this Mac. It is never shown a login or a command.
 
 ## What a worker holds
 
@@ -237,8 +238,8 @@ can't change them.
 
 **Settings › Workers** lists this Mac first, as **The Mac**, then your workers, a line each: the machine's name, its
 state, its OS and CPU, and its jobs beside its sessions at once, such as **1 job, 5 at once**. A
-[cloud worker's](#cloud-workers) line adds its usage this month, and a line says when there are warnings inside. The
-state is one of:
+[cloud worker's](#cloud-workers) line adds its usage this month. A machine with [problems](#problems-and-warnings) says so
+on its line: **2 problems stop its jobs**, or **1 warning** for one that doesn't stop them. The state is one of:
 
 - **Ready**: it can take jobs.
 - **Needs you**: it takes no jobs until you do something. Open it to see what. It is
@@ -251,7 +252,7 @@ state is one of:
 ![The console's Workers settings: the Mac, a ready Mac mini open with its account, its job and its two numbers, a Linux box that needs you, and an asleep Fly Sprite](../../../assets/shots/workers-settings.png)
 
 Click a line to open the machine's details, and again to close them; one machine is open at a time. A worker's details
-show what its last check found, its accounts and its jobs, then:
+start with [what needs you](#problems-and-warnings), then show its accounts and its jobs, then:
 
 - **Sessions at once** and **Implementers at once**, with one **Save**, which shows once you change either. **Sessions
   at once** is how many jobs hold a slot on the machine, across every repo. **Implementers at once** is how many
@@ -264,6 +265,20 @@ show what its last check found, its accounts and its jobs, then:
 
 This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is
 the default. A repo's own sessions at once still caps its jobs across every machine.
+
+### Problems and warnings
+
+A worker's details start with what needs you, each problem once, in a short sentence, with the button that fixes it where
+there is one:
+
+- Under **Takes no jobs until this is fixed**: what keeps every job off the worker, such as **tmux isn't installed** or
+  **work: not signed in**. The worker's state is **Needs you**.
+- Marked **Warning**: what doesn't, such as an account signed in as another login than on this Mac, or a repo's tool that
+  isn't there. The worker stays **Ready** and takes other jobs.
+
+![A worker's details in the console: under Takes no jobs until these are fixed, the work account with Sign in and Show command, and the ci account's unfinished first-run setup with its command shown; then a warning that the client account is signed in to another organization than on the Mac, and the default account's one line](../../../assets/shots/workers-problems.png)
+
+[Readiness](#readiness) lists what is checked. After a fix made on the worker itself, click **Check again**.
 
 ### From the CLI
 
@@ -315,7 +330,7 @@ Then, in **Settings › Workers** on this Mac:
 3. Sign each account the repos use in on it, with the **Sign in** button in its details, as on any worker (see
    [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
    each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check
-   asks: run the command its line shows in a terminal on this Mac (it names Code Factory's own SSH config with `-F`,
+   asks: run the command behind its **Show command** in a terminal on this Mac (it names Code Factory's own SSH config with `-F`,
    since the cloud worker isn't in your `~/.ssh/config`), or, once the App is on the repo (step 4), pick the cloud
    worker in a repo card's **Machine** menu, open a **Shell** terminal there, and run `claude` (with
    `CLAUDE_CONFIG_DIR` set to a named account's folder). Then `/exit` once the setup is done.
@@ -589,17 +604,13 @@ Code Factory checks each worker when it is added, when you click **Check again**
 
 - **Ready**: SSH connects, and everything above is there.
 - **Not ready**: SSH connects, but something is missing. Its line shows **Needs you**, and its details name every
-  missing item: `tmux`, `git`, `gh`, `gh sign-in`, `node >=26.15.1` (no node, or with the version found when it is older, such as
-  `node >=26.15.1 (this is v20.11.1)`, or `(the node there doesn't run)` when it fails to start, as Node's arm64 build
-  does without `libatomic1`), `claude`, an account's claude sign-in (the console says it as, for example, **Default account not
-  signed in on mini**; its sign-in line below the accounts table has the command that signs it in, and
-  `code-factory workers list` and `test` print the account's folder on the worker and the command, such as
-  `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'`),
-  **claude setup not finished** for a signed-in account that has never run `claude` in a terminal (its line below the
-  accounts table, and `code-factory workers list` and `test`, have the command that opens it there, such as
-  `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude'`: finish the setup, then `/exit`), an OS or CPU
-  Code Factory doesn't run on, or **Keychain locked** (below). A worker missing an account's sign-in or setup takes no
-  jobs.
+  [problem](#problems-and-warnings): `tmux`, `git`, `gh` or Claude Code isn't installed; gh isn't signed in to GitHub; Node
+  isn't installed, is older than 26.15.1 (with the version found), or doesn't run, as Node's arm64 build doesn't without
+  `libatomic1`; an account isn't signed in, or its first-run setup isn't finished; an OS or CPU Code Factory doesn't run
+  on; or a **locked Keychain** (below). A worker missing an account's sign-in or setup takes no jobs.
+  `code-factory workers list` and `test` print the same items in words of their own, such as `gh sign-in` and
+  `node >=26.15.1 (this is v20.11.1)`, and an account's with its folder on the worker and the command that fixes it, such as
+  `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'`.
 - **Unreachable**: SSH didn't connect, or the alias needs a prompt. Its details show what ssh said. A worker that stops
   answering a job's commands shows it at once, and is checked again until it answers (see
   [When a worker can't be reached](#when-a-worker-cant-be-reached)).
@@ -609,7 +620,7 @@ Code Factory checks each worker when it is added, when you click **Check again**
 
 A ready worker can also show a **warning**: an account signed in there as another login than on this Mac. Auto then
 starts none of that account's jobs there, but the worker takes the jobs of other accounts (see
-[Accounts on a worker](#accounts-on-a-worker)). Or a repo's tool it lacks, such as **acme/api needs go on mini**: none
+[Accounts on a worker](#accounts-on-a-worker)). Or a repo's tool it lacks, such as **acme/api needs go**: none
 of that repo's jobs run there until you install it (see [Tools a repo needs](#tools-a-repo-needs)). Or an SSH
 connection that uses [outdated encryption](#outdated-encryption): the worker still takes every job.
 
@@ -622,8 +633,7 @@ connection of its own.
 Jobs, sign-ins and code reach a worker over its SSH connection, so Code Factory warns when that connection uses
 encryption that is no longer considered safe. The warning names what is outdated, such as:
 
-> The SSH connection to mini uses an outdated key exchange (diffie-hellman-group14-sha256). Update the SSH server on
-> mini, or check ~/.ssh/config for a KexAlgorithms setting that forces it.
+> The SSH connection uses an outdated key exchange (diffie-hellman-group14-sha256)
 
 | Part of the connection | Warned about | Setting in `~/.ssh/config` |
 | --- | --- | --- |
@@ -646,8 +656,8 @@ never woken for it. Behind a `ProxyJump`, only the worker's own connection count
 
 On macOS, Claude Code keeps its sign-in in the login Keychain, not in a file. Over SSH that Keychain is often locked,
 above all for a user with no one logged in at the screen, and claude then reads as signed out. Code Factory tells the
-two apart: when `security show-keychain-info` says the login Keychain is locked, the worker shows **Keychain locked**
-in place of a missing sign-in. To fix it, either:
+two apart: when `security show-keychain-info` says the login Keychain is locked, the worker shows **The login
+Keychain is locked** in place of a missing sign-in. To fix it, either:
 
 - keep your user logged in at the worker's screen (Fast User Switching keeps the session, and its Keychain, open), or
 - unlock the Keychain for SSH sessions, for instance by running `security unlock-keychain ~/Library/Keychains/login.keychain-db`

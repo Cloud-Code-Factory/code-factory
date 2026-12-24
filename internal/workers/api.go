@@ -16,6 +16,9 @@ type Readiness struct {
 	// Warnings are problems that don't keep the worker from taking jobs, such as an account signed in there as
 	// another login than here.
 	Warnings []string `json:"warnings,omitempty"`
+	// Problems is what needs the operator, each once, those that stop jobs first: each of Missing and Warnings, which the
+	// CLI prints, as a kind and its parts.
+	Problems []Problem `json:"problems,omitempty"`
 	// Accounts is each account the repos use, as found on the worker; none when claude isn't there.
 	Accounts []AccountCheck `json:"accounts,omitempty"`
 	OS       string         `json:"os,omitempty"`   // darwin or linux
@@ -34,6 +37,35 @@ type Readiness struct {
 	// sshConfig: the ssh config file a cloud worker's alias is in, which its sign-in and setup commands name
 	// with -F; "" for a self-run worker, whose alias is in ~/.ssh/config.
 	sshConfig string
+}
+
+// Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
+// sentence.
+type Problem struct {
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption'"`
+	// Blocks says the worker takes no jobs until it is fixed; without, it is a warning.
+	Blocks bool   `json:"blocks"`
+	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
+	// Account is the account a sign-in, first-run or other-login is about; "" the default account.
+	Account string `json:"account,omitempty"`
+	// Login and MacLogin are the account's logins on the worker and on the Mac, only the parts that differ: the Mac's
+	// console only.
+	Login    *Login `json:"login,omitempty"`
+	MacLogin *Login `json:"macLogin,omitempty"`
+	// Repos are the repos whose jobs don't run on the worker because of it, when it doesn't stop every job.
+	Repos    []string `json:"repos,omitempty"`
+	Tools    []string `json:"tools,omitempty"`    // the commands that aren't there
+	Need     string   `json:"need,omitempty"`     // the least version of node that will do
+	Found    string   `json:"found,omitempty"`    // what is there instead: an OS, a CPU or node's version
+	Broken   bool     `json:"broken,omitempty"`   // node is there and doesn't run
+	Outdated []string `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
+	Error    string   `json:"error,omitempty"`    // why the check failed
+}
+
+// Login is a claude.ai login, or the part of one that differs from another.
+type Login struct {
+	Email        string `json:"email,omitempty"`
+	Organization string `json:"organization,omitempty"`
 }
 
 // AccountCheck is what a worker's readiness check found for one account.

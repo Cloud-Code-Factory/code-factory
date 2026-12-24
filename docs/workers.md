@@ -59,7 +59,7 @@ docker exec -it -u cf -e CLAUDE_CONFIG_DIR=/home/cf/.claude-work code-factory-wo
 # or: ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude'
 ```
 
-A missing sign-in in Settings names the folder and gives this command, with claude's path as the check found it (an ssh command's PATH may lack `~/.local/bin`); Settings also lists each account with its folder on the worker, whether it is signed in there and as which login. A signed-out account there has a Sign in button: `login.Manager` runs `workers.LoginScript` over the worker's connection (`SSH.Cmd`, no tty), the link and code going through the console as for a local sign-in.
+A missing sign-in in Settings is one of the worker's problems (`workers.Problem`, a kind and its parts beside the text the CLI prints; the page writes the sentence, `web/src/WorkerProblems.tsx`). Its folder and this command, with claude's path as the check found it (an ssh command's PATH may lack `~/.local/bin`), are behind Show command; an account that is fine has a line with its login. A signed-out account's problem has a Sign in button: `login.Manager` runs `workers.LoginScript` over the worker's connection (`SSH.Cmd`, no tty), the link and code going through the console as for a local sign-in.
 
 Check it with `ssh cf-linux 'tmux -V && gh auth status && claude auth status'`.
 

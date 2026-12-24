@@ -2502,12 +2502,8 @@ dialog.modal .machine-numbers {
 .machine-controls > button.danger {
   margin-left: auto;
 }
-.worker-not-ready,
 .worker-unreachable {
   color: var(--warn-text);
-}
-.worker-note {
-  font-size: 0.9em;
 }
 /* The repo panel's hint under Start on and Machine. */
 .placement-hint {
@@ -2519,39 +2515,57 @@ dialog.modal .machine-numbers {
 .worker-unavailable {
   color: var(--warn-text);
 }
-.worker-warning {
+/* What needs the operator (WorkerProblems.tsx): a row each, its sentence, then what fixes it. Those that stop its jobs are
+   under a line that says so; the others are each marked Warning. */
+.worker-blocked {
   color: var(--warn-text);
+  font-weight: 600;
+}
+.worker-problems,
+.worker-accounts {
+  align-self: stretch;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 .worker-accounts {
   font-size: 0.9em;
-  border-collapse: collapse;
 }
-.worker-accounts th {
-  white-space: nowrap;
-}
-.worker-accounts th,
-.worker-accounts td {
-  text-align: left;
-  padding: var(--s1) var(--s2) var(--s1) 0;
-  vertical-align: top;
-}
-.worker-command {
-  user-select: all;
+.worker-accounts > li {
   overflow-wrap: anywhere;
 }
-/* A signed-out account's line under the table: its Sign in, then the command that does it by hand. */
-.worker-sign-in {
+.worker-problems > li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s1) var(--s2);
-  font-size: 0.9em;
+  padding: var(--s1) 0;
+  overflow-wrap: anywhere;
 }
-.worker-sign-in .sign-in p {
+.worker-problems > li + li {
+  border-top: 1px solid var(--border);
+}
+.worker-problems .sign-in p {
   margin: var(--s1) 0;
 }
+.worker-warning {
+  padding: 0 var(--s1);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  color: var(--warn-text);
+  font-size: 0.85em;
+}
 .worker-by-hand {
+  flex-basis: 100%;
   color: var(--muted);
+  font-size: 0.9em;
+}
+.worker-by-hand > p {
+  margin: var(--s1) 0;
+}
+.worker-command {
+  user-select: all;
+  overflow-wrap: anywhere;
 }
 .workers-settings .inline {
   display: inline-flex;

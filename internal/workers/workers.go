@@ -295,20 +295,6 @@ type Identity struct {
 	OrgName string `json:"orgName,omitempty"`
 }
 
-// Differs says whether a and b are different logins: a different email, or a different organization, where both say.
-func (a Identity) Differs(b Identity) bool {
-	if a.Email != "" && b.Email != "" && !strings.EqualFold(a.Email, b.Email) {
-		return true
-	}
-	switch {
-	case a.OrgID != "" && b.OrgID != "":
-		return a.OrgID != b.OrgID
-	case a.OrgName != "" && b.OrgName != "":
-		return a.OrgName != b.OrgName
-	}
-	return false
-}
-
 // String is the login as the console names it: its email, with its organization in brackets; "" when neither is
 // known.
 func (a Identity) String() string {
@@ -519,14 +505,16 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 			r.Status, r.Error = Unreachable, u.Msg
 			return r
 		}
-		r.Status, r.Missing = NotReady, []string{"a readiness check that runs (" + err.Error() + ")"}
+		r.Status = NotReady
+		r.add(Problem{Kind: ProblemCheckFailed, Blocks: true, Error: err.Error(), Text: "a readiness check that runs (" + err.Error() + ")"})
 		return r
 	}
 	r.noGhSignIn = s.cloud(alias)
 	if s.cloud(alias) {
 		r.sshConfig = s.Config
 	}
-	r.Missing = r.read(out, alias, accounts, needs)
+	r.read(out, alias, accounts, needs)
+	r.blockingFirst()
 	if r.Sprite {
 		lines := strings.Split(string(out), "\n")
 		if !s.canHold(ctx, alias, user, slices.Contains(lines, "has fly"), slices.Contains(lines, "sprite-token"),
@@ -607,9 +595,9 @@ func remotePath(dir string) string {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// read takes in the probe's output from the worker alias and returns what is missing, in a fixed order; it notes each
-// account's findings, and warns of a login other than the Mac's.
-func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []RepoTools) []string {
+// read takes in the probe's output from the worker alias: each account's findings, and each problem (add), what is
+// missing in a fixed order.
+func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []RepoTools) {
 	has := map[string]bool{}
 	var osName, arch, claudePath, home string
 	ghAuth, keychainLocked := false, false
@@ -664,14 +652,17 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			}
 		}
 	}
-	var missing []string
+	missing := func(p Problem) {
+		p.Blocks = true
+		r.add(p)
+	}
 	switch osName {
 	case "Darwin":
 		r.OS = "darwin"
 	case "Linux":
 		r.OS = "linux"
 	default:
-		missing = append(missing, fmt.Sprintf("macOS or Linux (this is %s)", orUnknown(osName)))
+		missing(Problem{Kind: ProblemOS, Found: orUnknown(osName), Text: fmt.Sprintf("macOS or Linux (this is %s)", orUnknown(osName))})
 	}
 	switch arch {
 	case "x86_64", "amd64":
@@ -679,47 +670,49 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	case "arm64", "aarch64":
 		r.Arch = "arm64"
 	default:
-		missing = append(missing, fmt.Sprintf("an amd64 or arm64 CPU (this is %s)", orUnknown(arch)))
+		missing(Problem{Kind: ProblemCPU, Found: orUnknown(arch), Text: fmt.Sprintf("an amd64 or arm64 CPU (this is %s)", orUnknown(arch))})
 	}
 	for _, t := range []string{"tmux", "git", "gh"} {
 		if !has[t] {
-			missing = append(missing, t)
+			missing(Problem{Kind: ProblemTool, Tools: []string{t}, Text: t})
 		}
 	}
 	if has["gh"] && !ghAuth && !r.noGhSignIn {
-		missing = append(missing, "gh sign-in")
+		missing(Problem{Kind: ProblemGitHubSignIn, Text: "gh sign-in"})
 	}
-	if need := nodeNeeded(nodeFound, nodeVersion); need != "" {
-		missing = append(missing, need)
+	if p, ok := nodeProblem(nodeFound, nodeVersion); ok {
+		missing(p)
 	}
 	r.readTools(alias, needs, hasTool)
 	if !has["claude"] {
-		return append(missing, "claude")
+		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
+		return
 	}
 	if !strings.HasPrefix(claudePath, "/") {
 		claudePath = "" // not a file (an alias, say): claude on PATH
 	} else if rest, ok := strings.CutPrefix(claudePath, strings.TrimSuffix(home, "/")+"/"); ok && home != "" {
 		claudePath = "~/" + rest
 	}
-	var signIns, setups []string
+	var signIns, setups []Problem
 	for i, a := range accounts {
 		in, id := signedIn(auths[i])
 		c := AccountCheck{Name: a.Name, Dir: a.ShownDir(), SignedIn: in}
 		if !in {
 			c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
-			signIns = append(signIns, missingSignIn(c, alias))
+			signIns = append(signIns, Problem{Kind: ProblemSignIn, Account: a.Name, Text: missingSignIn(c, alias)})
 		} else {
 			if !onboarded[i] {
 				// Signed in, but claude's first-run setup isn't finished: every interactive session there opens on
 				// the welcome screen, and a job's prompt never runs.
 				c.Setup = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, "")
-				setups = append(setups, missingSetup(c, alias))
+				setups = append(setups, Problem{Kind: ProblemFirstRun, Account: a.Name, Text: missingSetup(c, alias)})
 			}
 			c.Login = id.String()
-			if id.Differs(a.Local) {
+			if there, here := id.differing(a.Local); there != (Login{}) {
 				c.Differs = a.Local.String()
 				c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
-				r.Warnings = append(r.Warnings, differentLogin(a.Name, alias, c.Login, c.Differs))
+				r.add(Problem{Kind: ProblemOtherLogin, Account: a.Name, Login: &there, MacLogin: &here,
+					Text: differentLogin(a.Name, alias, c.Login, c.Differs)})
 			}
 		}
 		r.Accounts = append(r.Accounts, c)
@@ -730,21 +723,22 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 		for i := range r.Accounts {
 			r.Accounts[i].SignIn = ""
 		}
-		return append(append(missing, "Keychain locked"), setups...)
+		signIns = []Problem{{Kind: ProblemKeychain, Text: "Keychain locked"}}
 	}
-	return append(append(missing, signIns...), setups...)
+	for _, p := range append(signIns, setups...) {
+		missing(p)
+	}
 }
 
 // missingSignIn is the missing item for account c, signed out on the worker alias: it names the account and its folder
-// there, not the command that signs it in, which the console offers beside its Sign in. The console's
-// Not-ready line says it as "Default account not signed in on <alias>" (web/src/Workers.tsx accountItems, which
-// knows this form and missingSetup's).
+// there, not the command that signs it in, which MissingWithSignIn adds for the CLI. The console writes its own sentence
+// from the problem's parts (web/src/WorkerProblems.tsx).
 func missingSignIn(c AccountCheck, alias string) string {
 	return fmt.Sprintf("claude sign-in for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
 }
 
 // missingSetup is the missing item for account c, signed in on the worker alias with claude's first-run setup not
-// finished there: like missingSignIn, it leaves the command to the console's line for the account.
+// finished there, without the command, as missingSignIn.
 func missingSetup(c AccountCheck, alias string) string {
 	return fmt.Sprintf("claude setup not finished for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
 }
@@ -869,13 +863,20 @@ func readAliases(path, base string, seen map[string]bool, depth int) {
 }
 
 // WithoutLogins is the readiness as a remote device sees it: which accounts are signed in on the worker, and
-// that one is signed in to another login than here, but no login's email or organization, which the page shows only
-// on the Mac. The copy shares nothing with r, which the monitor keeps.
+// that one is signed in to another login than here, but no login's email or organization, and no command to run on the
+// Mac: the page shows those only there. The copy shares nothing with r, which the monitor keeps.
 func (r Readiness) WithoutLogins(alias string) Readiness {
 	out := r
 	out.Accounts = make([]AccountCheck, len(r.Accounts))
 	out.Warnings = slices.Clone(r.Warnings)
+	out.Problems = slices.Clone(r.Problems)
 	out.Tools = maps.Clone(r.Tools)
+	for i, p := range out.Problems {
+		if p.Kind == ProblemOtherLogin {
+			p.Login, p.MacLogin, p.Text = nil, nil, differentLogin(p.Account, alias, "", "")
+			out.Problems[i] = p
+		}
+	}
 	for i, c := range r.Accounts {
 		if c.Differs != "" {
 			// Only this account's different-login warning changes: any other warning stays as it is.
@@ -887,7 +888,7 @@ func (r Readiness) WithoutLogins(alias string) Readiness {
 			}
 			c.Differs = "another login"
 		}
-		c.Login = ""
+		c.Login, c.SignIn, c.Setup = "", "", ""
 		out.Accounts[i] = c
 	}
 	if len(r.Accounts) == 0 {
@@ -896,21 +897,24 @@ func (r Readiness) WithoutLogins(alias string) Readiness {
 	return out
 }
 
-// nodeNeeded is the missing item for the worker's node, found or not and the version it printed, or "" when it is at
+// nodeProblem is what is wrong with the worker's node, found or not and the version it printed; false when it is at
 // least the plugin's engines.node: the jobs' skills run the plugin's scripts with it.
-func nodeNeeded(found bool, version string) string {
+func nodeProblem(found bool, version string) (Problem, bool) {
 	min := plugin.NodeMinimum()
-	need := "node >=" + min
+	p := Problem{Kind: ProblemNode, Need: min, Text: "node >=" + min}
 	switch {
 	case !found:
-		return need
 	case plugin.ParseVersion(version) == nil:
 		// There, but it printed no version: Node's arm64 build without libatomic.so.1, say.
-		return need + " (the node there doesn't run)"
+		p.Broken = true
+		p.Text += " (the node there doesn't run)"
 	case !plugin.AtLeast(version, min):
-		return need + " (this is " + version + ")"
+		p.Found = version
+		p.Text += " (this is " + version + ")"
+	default:
+		return Problem{}, false
 	}
-	return ""
+	return p, true
 }
 
 // readTools notes which of needs' tools the worker has (hasTool) and warns, for each repo lacking one, that none of its
@@ -926,7 +930,7 @@ func (r *Readiness) readTools(alias string, needs []RepoTools, hasTool map[strin
 	}
 	for _, n := range needs {
 		if lacks := r.Lacks(n.Tools); len(lacks) > 0 {
-			r.Warnings = append(r.Warnings, LacksWarning(n.Repo, alias, lacks))
+			r.add(Problem{Kind: ProblemRepoTools, Repos: []string{n.Repo}, Tools: lacks, Text: LacksWarning(n.Repo, alias, lacks)})
 		}
 	}
 }
