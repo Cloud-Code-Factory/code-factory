@@ -19,7 +19,7 @@ they finish. It runs as a menu bar app, `Code Factory.app`, and as `code-factory
 brew install --cask cloud-code-factory/tap/code-factory
 ```
 
-This puts `Code Factory.app` in `/Applications` and links its binary onto your PATH as `code-factory`. Upgrade with `brew upgrade --cask code-factory`.
+This puts `Code Factory.app` in `/Applications` and links its binary onto your PATH as `code-factory`. Upgrade with `brew upgrade --cask cloud-code-factory/tap/code-factory`.
 
 ### Requirements
 
