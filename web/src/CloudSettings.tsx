@@ -9,6 +9,9 @@ import { SettingsTabLink } from "./SettingsTabLink";
 const POLL_MS = 1000; // how often a sign-in under way is checked on
 const REFRESH_MS = 30_000; // how often the account is read again while signed in
 
+// Code Factory Cloud's status page. Fixed here, not read from Code Factory Cloud, which may be what is down.
+const STATUS_PAGE = "https://status.codefactory.cloud";
+
 // Cloud is the Mac's Code Factory Cloud account as Settings keeps it (useCloud): its status, null until read, and why it
 // couldn't be.
 export interface Cloud {
@@ -52,7 +55,7 @@ export function useCloud(on: boolean, needed: boolean): Cloud {
 // CloudSettings is Settings' Cloud tab, on the Mac's console (a remote device can't link the Mac to an account, and
 // its API refuses these calls: it has RemoteCloudSettings): what is paid, Sign in with GitHub's device flow (its code shown and its page opened),
 // with the name a sign-in sends for this Mac, and once signed in what the account includes, a link to the account page,
-// and Sign out. Settings keeps the status (useCloud), so Remote access follows a sign-in or sign-out made here.
+// and Sign out; and in every state, last, a link to the status page. Settings keeps the status (useCloud), so Remote access follows a sign-in or sign-out made here.
 export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus } }: { cloud: Cloud }) {
   const [actProblem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -153,12 +156,13 @@ export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus
           )}
         </>
       )}
+      <StatusPageLink />
     </section>
   );
 }
 
 // RemoteCloudSettings is the Cloud tab on a remote device, there while the Mac holds a token: a link to the account page,
-// and where the rest is done. The server tells a remote device nothing else of the account. It doesn't say that the Mac
+// where the rest is done, and a link to the status page. The server tells a remote device nothing else of the account. It doesn't say that the Mac
 // is signed in: a token revoked on the account page stays until Code Factory Cloud next refuses it.
 export function RemoteCloudSettings({ accountPage }: { accountPage: string }) {
   return (
@@ -171,7 +175,22 @@ export function RemoteCloudSettings({ accountPage }: { accountPage: string }) {
         <span className="muted">to subscribe, change your plan or cancel.</span>
       </p>
       <p className="muted">To see what your account includes or sign out, open Settings on your Mac.</p>
+      <StatusPageLink />
     </section>
+  );
+}
+
+// StatusPageLink is the Cloud tab's last line: where to see whether Code Factory Cloud is down. Only a link: nothing asks
+// the status page for anything until it is clicked.
+function StatusPageLink() {
+  return (
+    <p>
+      Something not working? See{" "}
+      <a href={STATUS_PAGE} target="_blank" rel="noopener noreferrer">
+        Code Factory Cloud's status
+      </a>
+      .
+    </p>
   );
 }
 

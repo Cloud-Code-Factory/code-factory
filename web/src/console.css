@@ -2107,6 +2107,10 @@ input[role="switch"]:checked::before {
 .cloud-offers p {
   margin: var(--s1) 0 0;
 }
+/* the status page's line, set apart from Sign in or Sign out above it */
+.cloud-settings > .actions + p {
+  margin-top: var(--s4);
+}
 
 /* The Relay level's part of them: its status, the relay link and its QR code. */
 .relay-level .qr {

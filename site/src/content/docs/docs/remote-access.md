@@ -268,8 +268,11 @@ hostname) and [cloud workers](/docs/workers/#cloud-workers), and shows your GitH
 where you subscribe, change your plan or cancel, and **Sign out**. With cloud workers it also shows their usage this month
 against your spend cap, and where the Code Factory GitHub App is installed. The tab shows once Code Factory Cloud is open.
 
-On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account**: a remote device
-can't sign this Mac in or out.
+On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account** and the status
+page: a remote device can't sign this Mac in or out.
+
+If the relay or signing in doesn't work, the tab's last line links to **Code Factory Cloud's status**, at
+[status.codefactory.cloud](https://status.codefactory.cloud), which says whether the service is down.
 
 Signing in sends this Mac's name, the one in **System Settings › General › About** (or its hostname, when that can't be
 read), and your account keeps it, so you can tell your Macs apart. The tab says which name, above **Sign in** and

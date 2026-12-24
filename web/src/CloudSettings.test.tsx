@@ -140,6 +140,62 @@ describe("Code Factory Cloud settings", () => {
   });
 });
 
+// expectStatusLink checks that the tab's last line links to the status page, in a new tab.
+function expectStatusLink(section: HTMLElement) {
+  const link = within(section).getByRole("link", { name: "Code Factory Cloud's status" });
+  expect(link).toHaveAttribute("href", "https://status.codefactory.cloud");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(section.lastElementChild).toHaveTextContent("Something not working? See Code Factory Cloud's status.");
+  expect(section.lastElementChild).toContainElement(link);
+}
+
+describe("The link to Code Factory Cloud's status page", () => {
+  const accountPage = "https://cloud.example.net/account";
+
+  it("is there signed out, and during a sign-in", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    installFakeApi(noRepos);
+    const section = await openCloudSettings();
+    const signIn = await within(section).findByRole("button", { name: "Sign in" });
+    expectStatusLink(section);
+    fireEvent.click(signIn);
+    await within(section).findByText("WDJB-MJHT");
+    expectStatusLink(section);
+    open.mockRestore();
+  });
+
+  it("is there signed in", async () => {
+    installFakeApi(noRepos).cloud = { signedIn: true, account: alice, accountPage };
+    const section = await openCloudSettings();
+    await within(section).findByText("alice");
+    expectStatusLink(section);
+  });
+
+  it("is there when Code Factory Cloud didn't answer", async () => {
+    installFakeApi(noRepos).cloud = { signedIn: true, account: alice, accountPage, error: "connection refused" };
+    const section = await openCloudSettings();
+    expect(await within(section).findByRole("alert")).toHaveTextContent("Code Factory Cloud didn't answer: connection refused");
+    expectStatusLink(section);
+  });
+
+  it("is there while the status loads, and when it couldn't be read", async () => {
+    let fail = (_: Error) => {};
+    installFakeApi(noRepos).holdCloud = new Promise((_, reject) => (fail = reject));
+    const section = await openCloudSettings();
+    expect(section).toHaveTextContent("Loading…");
+    expectStatusLink(section);
+    fail(new Error("no answer"));
+    await within(section).findByRole("alert");
+    expectStatusLink(section);
+  });
+
+  it("is there on a remote device", async () => {
+    installFakeApi({ ...noRepos, remote: remoteOf({ level: "LAN", remote: true, terminal: false, cloudAccountPage: accountPage }) });
+    expectStatusLink(await openCloudSettings());
+  });
+});
+
 // What nothing may say while Code Factory Cloud has no address.
 const mentions = /relay|Code Factory Cloud|Paid/i;
 
