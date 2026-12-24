@@ -15,7 +15,7 @@ import {
   type FakeApi,
   installFakeApi,
 } from "./test/fakeApi";
-import { state, worker } from "./test/builders";
+import { state, worker, workers } from "./test/builders";
 import { refusals } from "./test/refusals";
 
 const noRepos = state({ accounts: [] });
@@ -44,9 +44,23 @@ async function openWorkers() {
   const section = await within(dialog).findByRole("region", {
     name: "Workers",
   });
-  await within(section).findByText(/Other machines that run/);
+  await within(section).findByRole("list", { name: "Machines" });
   return section;
 }
+
+const lineOf = (section: HTMLElement, name: string) => {
+  const row = within(section).getByRole("listitem", { name });
+  return within(row).getByRole("button", { name: new RegExp(`^${name}`) });
+};
+
+// openMachine opens a machine's details and returns its row.
+function openMachine(section: HTMLElement, name: string) {
+  fireEvent.click(lineOf(section, name));
+  return within(section).getByRole("listitem", { name });
+}
+
+const openAdd = (section: HTMLElement) =>
+  fireEvent.click(within(section).getByRole("button", { name: "Add a machine" }));
 
 const posts = (api: FakeApi, path: string) =>
   api.calls.filter((c) => c.method === "POST" && c.path === path);
@@ -63,7 +77,8 @@ describe("Workers settings", () => {
     api.workers.aliases = ["box", "mini"];
     api.readiness.mini = ready;
     const section = await openWorkers();
-    expect(within(section).getByText(/No workers yet/)).toBeInTheDocument();
+    openAdd(section);
+    expect(within(section).getByLabelText("SSH alias")).toHaveFocus();
     fireEvent.change(within(section).getByLabelText("SSH alias"), {
       target: { value: "mini" },
     });
@@ -75,9 +90,13 @@ describe("Workers settings", () => {
     fireEvent.click(
       within(section).getByRole("button", { name: "Add worker" }),
     );
-    const list = await within(section).findByRole("list", { name: "Workers" });
-    expect(within(list).getByText("mini")).toBeInTheDocument();
-    expect(within(list).getByText(/Ready/)).toBeInTheDocument();
+    const list = await within(section).findByRole("list", { name: "Machines" });
+    const mini = await within(list).findByRole("listitem", { name: "mini" });
+    // The machine just added is open, its line focused, and the form is closed.
+    await waitFor(() => expect(lineOf(section, "mini")).toHaveFocus());
+    expect(lineOf(section, "mini")).toHaveAttribute("aria-expanded", "true");
+    expect(within(mini).getByText("Added mini.")).toBeInTheDocument();
+    expect(within(section).queryByRole("form", { name: "Add worker" })).not.toBeInTheDocument();
     expect(posts(api, "/api/workers").at(-1)?.body).toEqual({
       alias: "mini",
       sessionsAtOnce: 5,
@@ -120,13 +139,16 @@ describe("Workers settings", () => {
       }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Workers" });
+    const list = await within(section).findByRole("list", { name: "Machines" });
+    openMachine(section, "box");
     expect(
       within(list).getByText("Not ready: missing tmux, gh sign-in"),
     ).toBeInTheDocument();
+    openMachine(section, "down");
     expect(
       within(list).getByText("Unreachable: ssh down: Connection refused"),
     ).toBeInTheDocument();
+    openMachine(section, "sprite");
     expect(within(list).getByText(/can't hold itself awake/)).toBeInTheDocument();
   });
 
@@ -184,7 +206,9 @@ describe("Workers settings", () => {
       }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Workers" });
+    const list = await within(section).findByRole("list", { name: "Machines" });
+    openMachine(section, "cf-sprite");
+    openMachine(section, "box");
     expect(
       within(list).getByText(
         "Not ready: Default account not signed in on cf-sprite",
@@ -225,7 +249,11 @@ describe("Workers settings", () => {
       }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Workers" });
+    const list = await within(section).findByRole("list", { name: "Machines" });
+    for (const name of ["sprite", "fresh", "half"]) openMachine(section, name);
+    expect(lineOf(section, "sprite")).toHaveTextContent("Asleep");
+    // Nothing checks it again by itself, so it waits on the operator.
+    expect(lineOf(section, "half")).toHaveTextContent("Needs you");
     expect(
       within(list).getByText(
         "Asleep: no jobs, so it isn't checked until one starts (last check: Ready: darwin/arm64, 10 CPUs)",
@@ -238,7 +266,7 @@ describe("Workers settings", () => {
     ).toBeInTheDocument();
     expect(
       within(list).getByText(
-        "Asleep: no jobs, so it isn't checked until one starts (last check: Not ready: missing gh sign-in). Press Test once that is fixed",
+        "Asleep: no jobs, so it isn't checked until one starts (last check: Not ready: missing gh sign-in). Press Check again once that is fixed",
       ),
     ).toBeInTheDocument();
     expect(within(list).queryByText(/^Unreachable/)).not.toBeInTheDocument();
@@ -291,9 +319,7 @@ describe("Workers settings", () => {
       }),
     ];
     const section = await openWorkers();
-    const row = within(
-      await within(section).findByRole("list", { name: "Workers" }),
-    ).getByRole("listitem", { name: "cf-linux" });
+    const row = openMachine(section, "cf-linux");
     expect(
       within(row).getByText(
         "Not ready: work account not signed in on cf-linux",
@@ -356,30 +382,98 @@ describe("Workers settings", () => {
     expect(row.textContent?.split(setup)).toHaveLength(2);
   });
 
-  it("puts a worker's controls on a row of their own, below everything else on its card", async () => {
+  it("lists the Mac first, then each worker, a line each: name, state, OS and CPU, and jobs against sessions at once", async () => {
     const api = installFakeApi(noRepos);
-    api.workers.workers = [
-      worker({ alias: "busy", sessionsAtOnce: 2, jobs: ["o-r-12"], readiness: ready }),
-    ];
-    const section = await openWorkers();
-    const row = within(
-      await within(section).findByRole("list", { name: "Workers" }),
-    ).getByRole("listitem", { name: "busy" });
-    const controls = within(row).getByRole("group", {
-      name: "Controls for busy",
+    api.workers = workers({
+      mac: { os: "darwin", arch: "arm64", cpus: 12, jobs: ["o-r-1", "o-r-2"] },
+      workers: [
+        worker({ alias: "mini", sessionsAtOnce: 5, jobs: ["o-r-12"], readiness: { ...ready, warnings: ["something to know"] } }),
+        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", missing: ["tmux"], os: "linux", arch: "amd64", cpus: 1, checked } }),
+        worker({ alias: "down", readiness: { status: "unreachable", checked } }),
+        worker({ alias: "new" }),
+      ],
     });
-    expect(
-      within(controls).getByLabelText("Sessions at once for busy"),
-    ).toBeInTheDocument();
-    expect(
-      within(controls)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Save", "Test", "Remove"]);
-    expect(row.lastElementChild).toBe(controls);
+    const section = await openWorkers();
+    const lines = within(section).getAllByRole("button", { expanded: false }).slice(1); // after Add a machine
+    expect(lines.map((l) => l.textContent)).toEqual([
+      "The Mac Ready macOS, arm64, 12 CPUs 2 jobs, no cap ▸",
+      "mini Ready macOS, arm64, 10 CPUs 1 job, 5 at once 1 warning▸",
+      "box Needs you Linux, amd64, 1 CPU 0 jobs, 2 at once ▸",
+      "down Unreachable  0 jobs, 1 at once ▸",
+      "new Not checked yet  0 jobs, 1 at once ▸",
+    ]);
+    // Nothing opens by itself, and the add form is closed.
+    expect(within(section).queryByRole("form")).not.toBeInTheDocument();
   });
 
-  it("tests, changes and removes a worker; removing one with jobs is refused, naming them", async () => {
+  it("opens one machine at a time from its line, which says whether it is open, and closes it again", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "mini", readiness: ready }), worker({ alias: "box", readiness: ready })];
+    const section = await openWorkers();
+    const open = () => within(section).queryAllByRole("button", { expanded: true }).map((b) => b.textContent?.split(" ")[0]);
+    const mini = lineOf(section, "mini");
+    fireEvent.click(mini);
+    expect(open()).toEqual(["mini"]);
+    expect(document.getElementById(mini.getAttribute("aria-controls") ?? "")).toBeVisible();
+    fireEvent.click(lineOf(section, "box"));
+    expect(open()).toEqual(["box"]);
+    fireEvent.click(lineOf(section, "The Mac"));
+    expect(open()).toEqual(["The"]);
+    openAdd(section);
+    expect(open()).toEqual(["Add"]);
+    openAdd(section);
+    expect(open()).toEqual([]);
+  });
+
+  it("keeps an unsaved number while another machine is open", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "mini", readiness: ready })];
+    const section = await openWorkers();
+    const mini = openMachine(section, "mini");
+    fireEvent.change(within(mini).getByLabelText("Sessions at once for mini"), { target: { value: "6" } });
+    openMachine(section, "The Mac");
+    openMachine(section, "mini");
+    expect(within(mini).getByLabelText("Sessions at once for mini")).toHaveValue(6);
+    expect(within(mini).getByRole("button", { name: "Save" })).toBeInTheDocument();
+  });
+
+  it("with no workers, says what a worker is in one sentence beside Add a machine", async () => {
+    const api = installFakeApi(noRepos);
+    const section = await openWorkers();
+    const sentence = "A worker is another machine that runs jobs' sessions for the Mac.";
+    expect(section).toHaveTextContent(sentence);
+    expect(within(section).getByRole("link", { name: "How workers work" })).toHaveAttribute("href", "https://codefactory.cloud/docs/workers/");
+    api.readiness.mini = ready;
+    openAdd(section);
+    fireEvent.change(within(section).getByLabelText("SSH alias"), { target: { value: "mini" } });
+    fireEvent.click(within(section).getByRole("button", { name: "Add worker" }));
+    await within(section).findByText("Added mini.");
+    expect(section).not.toHaveTextContent(sentence);
+  });
+
+  it("keeps the add form open, with what was typed, when adding is refused", async () => {
+    const api = installFakeApi(noRepos);
+    api.workerRefusal = refusals.workerImplementersOutOfRange;
+    const section = await openWorkers();
+    openAdd(section);
+    fireEvent.change(within(section).getByLabelText("SSH alias"), { target: { value: "mini" } });
+    fireEvent.click(within(section).getByRole("button", { name: "Add worker" }));
+    expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.workerImplementersOutOfRange.error);
+    expect(within(section).getByLabelText("SSH alias")).toHaveValue("mini");
+  });
+
+  it("puts Check again, then Remove apart from it, after everything else in a worker's details", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "busy", sessionsAtOnce: 2, jobs: ["o-r-12"], readiness: ready })];
+    const section = await openWorkers();
+    const row = openMachine(section, "busy");
+    const controls = within(row).getByRole("group", { name: "Controls for busy" });
+    expect(within(controls).getAllByRole("button").map((b) => b.textContent)).toEqual(["Check again", "Remove"]);
+    expect(controls.parentElement?.lastElementChild).toBe(controls);
+    expect(within(row).getByText("Jobs: o-r-12")).toBeInTheDocument();
+  });
+
+  it("checks and removes a worker; removing one with jobs is refused, naming them", async () => {
     const api = installFakeApi(noRepos);
     api.readiness.mini = ready;
     api.workers.workers = [
@@ -387,110 +481,119 @@ describe("Workers settings", () => {
       worker({ alias: "busy", sessionsAtOnce: 2, jobs: ["o-r-12"] }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Workers" });
-    const mini = within(list).getByRole("listitem", { name: "mini" });
-    expect(within(mini).getByText("Not checked yet")).toBeInTheDocument();
-    fireEvent.click(within(mini).getByRole("button", { name: "Test" }));
-    expect(await within(mini).findByText(/Ready/)).toBeInTheDocument();
-    fireEvent.change(within(mini).getByLabelText("Sessions at once for mini"), {
-      target: { value: "6" },
-    });
-    fireEvent.click(within(mini).getByRole("button", { name: "Save" }));
-    await within(section).findByText("Saved.");
-    expect(api.workers.workers[0]?.sessionsAtOnce).toBe(6);
+    const mini = openMachine(section, "mini");
+    expect(lineOf(section, "mini")).toHaveTextContent("Not checked yet");
+    fireEvent.click(within(mini).getByRole("button", { name: "Check again" }));
+    expect(await within(mini).findByText("Checked mini.")).toBeInTheDocument();
+    expect(lineOf(section, "mini")).toHaveTextContent("Ready");
 
-    const busy = within(list).getByRole("listitem", { name: "busy" });
-    expect(within(busy).getByText(/Jobs: o-r-12/)).toBeInTheDocument();
+    const busy = openMachine(section, "busy");
     api.workerRefusal = refusals.workerRemoveWithJobs;
     fireEvent.click(within(busy).getByRole("button", { name: "Remove" }));
-    expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.workerRemoveWithJobs.error);
+    expect(await within(busy).findByRole("alert")).toHaveTextContent(refusals.workerRemoveWithJobs.error);
     api.workerRefusal = undefined;
+    openMachine(section, "mini");
     fireEvent.click(within(mini).getByRole("button", { name: "Remove" }));
     await within(section).findByText("Removed mini.");
-    expect(
-      within(list).queryByRole("listitem", { name: "mini" }),
-    ).not.toBeInTheDocument();
+    expect(within(section).queryByRole("listitem", { name: "mini" })).not.toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Add a machine" })).toHaveFocus();
   });
 
-  it("sets the Mac's sessions at once, empty for no cap", async () => {
-    const api = installFakeApi(noRepos);
-    const section = await openWorkers();
-    const field = within(within(section).getByRole("group", { name: "The Mac" })).getByLabelText("The Mac's sessions at once");
-    expect(field).toHaveValue(null);
-    fireEvent.change(field, { target: { value: "3" } });
-    fireEvent.click(
-      within(section).getByRole("button", {
-        name: "Save the Mac's sessions at once",
-      }),
-    );
-    await within(section).findByText("Saved.");
-    expect(api.workers.machineSessionsAtOnce).toBe(3);
-  });
-
-  it("sets each worker's and the Mac's implementers at once, 5 until set, with a hint saying what it caps", async () => {
+  it("saves a worker's two numbers with one Save, shown only after a change", async () => {
     const api = installFakeApi(noRepos);
     api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 2 })];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Workers" });
-    const mini = within(list).getByRole("listitem", { name: "mini" });
-    expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveValue(5);
-    // Each field has its own hint under it.
-    expect(within(mini).getByText(/how many implementer subagents a job on the machine runs together/)).toBeInTheDocument();
-    expect(within(mini).getByText(/how many jobs' sessions the worker runs together/)).toBeInTheDocument();
-    expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveAttribute(
-      "aria-describedby",
-      within(mini).getByText(/how many implementer subagents/).id,
-    );
-    fireEvent.change(within(mini).getByLabelText("Implementers at once for mini"), { target: { value: "3" } });
+    const mini = openMachine(section, "mini");
+    const sessions = within(mini).getByLabelText("Sessions at once for mini");
+    const implementers = within(mini).getByLabelText("Implementers at once for mini");
+    expect(sessions).toHaveValue(2);
+    expect(implementers).toHaveValue(5);
+    const save = () => within(mini).queryByRole("button", { name: "Save" });
+    expect(save()).not.toBeInTheDocument();
+    fireEvent.change(sessions, { target: { value: "6" } });
+    expect(save()).toBeInTheDocument();
+    fireEvent.change(sessions, { target: { value: "2" } }); // back as it was
+    expect(save()).not.toBeInTheDocument();
+    fireEvent.change(sessions, { target: { value: "6" } });
+    fireEvent.change(implementers, { target: { value: "3" } });
+    fireEvent.click(save()!);
+    await within(mini).findByText("Saved.");
+    expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", sessionsAtOnce: 6, implementersAtOnce: 3 }]);
+    expect(save()).not.toBeInTheDocument();
+    expect(lineOf(section, "mini")).toHaveTextContent("6 at once");
+  });
+
+  it("saves the Mac's numbers the same way, sending only what changed, empty as no cap and as the default", async () => {
+    const api = installFakeApi(noRepos);
+    const section = await openWorkers();
+    const mac = openMachine(section, "The Mac");
+    const sessions = within(mac).getByLabelText("Sessions at once for the Mac");
+    const implementers = within(mac).getByLabelText("Implementers at once for the Mac");
+    expect(sessions).toHaveValue(null);
+    const save = async (field: HTMLElement, value: string, body: object) => {
+      fireEvent.change(field, { target: { value } });
+      fireEvent.click(within(mac).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(within(mac).queryByRole("button", { name: /^Sav/ })).not.toBeInTheDocument());
+      expect(posts(api, "/api/machine").at(-1)?.body).toEqual(body);
+    };
+    await save(sessions, "3", { sessionsAtOnce: 3 });
+    expect(lineOf(section, "The Mac")).toHaveTextContent("3 at once");
+    await save(implementers, "8", { implementersAtOnce: 8 });
+    await save(implementers, "", { implementersAtOnce: 0 });
+    expect(implementers).toHaveValue(5);
+    await save(sessions, "", { sessionsAtOnce: 0 });
+    expect(lineOf(section, "The Mac")).toHaveTextContent("no cap");
+    expect(within(mac).queryByRole("button", { name: /Check again|Remove/ })).not.toBeInTheDocument();
+  });
+
+  it("refuses an invalid number: out of range before it is sent, and the server's refusal in place, what was typed kept", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 2 })];
+    const section = await openWorkers();
+    const mini = openMachine(section, "mini");
+    const implementers = within(mini).getByLabelText("Implementers at once for mini");
+    fireEvent.change(implementers, { target: { value: "11" } });
     fireEvent.click(within(mini).getByRole("button", { name: "Save" }));
-    await within(section).findByText("Saved.");
-    expect(posts(api, "/api/worker").at(-1)?.body).toEqual({ alias: "mini", sessionsAtOnce: 2, implementersAtOnce: 3 });
-    expect(api.workers.workers[0]?.implementersAtOnce).toBe(3);
+    expect(implementers).toBeInvalid();
+    expect(posts(api, "/api/worker")).toEqual([]);
 
-    const field = within(section).getByLabelText("The Mac's implementers at once");
-    expect(field).toHaveValue(5);
-    fireEvent.change(field, { target: { value: "8" } });
-    fireEvent.click(within(section).getByRole("button", { name: "Save the Mac's implementers at once" }));
-    await waitFor(() => expect(api.workers.machineImplementersAtOnce).toBe(8));
-    expect(posts(api, "/api/machine").at(-1)?.body).toEqual({ implementersAtOnce: 8 });
+    api.workerRefusal = refusals.workerImplementersOutOfRange;
+    fireEvent.change(implementers, { target: { value: "9" } });
+    fireEvent.click(within(mini).getByRole("button", { name: "Save" }));
+    expect(await within(mini).findByRole("alert")).toHaveTextContent(refusals.workerImplementersOutOfRange.error);
+    expect(implementers).toHaveValue(9);
+    expect(within(mini).getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 
-  it("saves each of the Mac's fields on its own, never the other's unsaved edit, and empty as the default", async () => {
-    const api = installFakeApi(noRepos);
-    api.workers.machineSessionsAtOnce = 4;
+  it("explains each number in a tip its button opens and closes", async () => {
+    installFakeApi(noRepos);
     const section = await openWorkers();
-    const sessions = within(section).getByLabelText("The Mac's sessions at once");
-    const implementers = within(section).getByLabelText("The Mac's implementers at once");
-    await waitFor(() => expect(sessions).toHaveValue(4));
-    fireEvent.change(sessions, { target: { value: "" } });
-    fireEvent.change(implementers, { target: { value: "7" } });
-    fireEvent.click(within(section).getByRole("button", { name: "Save the Mac's implementers at once" }));
-    await waitFor(() => expect(api.workers.machineImplementersAtOnce).toBe(7));
-    expect(posts(api, "/api/machine").at(-1)?.body).toEqual({ implementersAtOnce: 7 });
-    expect(api.workers.machineSessionsAtOnce).toBe(4);
-
-    fireEvent.change(implementers, { target: { value: "" } });
-    fireEvent.click(within(section).getByRole("button", { name: "Save the Mac's implementers at once" }));
-    await waitFor(() => expect(posts(api, "/api/machine").at(-1)?.body).toEqual({ implementersAtOnce: 0 }));
-    await waitFor(() => expect(api.workers.machineImplementersAtOnce).toBe(5));
-
-    fireEvent.click(within(section).getByRole("button", { name: "Save the Mac's sessions at once" }));
-    await waitFor(() => expect(posts(api, "/api/machine").at(-1)?.body).toEqual({ sessionsAtOnce: 0 }));
-    await waitFor(() => expect(api.workers.machineSessionsAtOnce).toBe(0));
-    expect(api.workers.machineImplementersAtOnce).toBe(5);
+    const mac = openMachine(section, "The Mac");
+    const text = within(mac).getByText(/how many implementer subagents a job on the machine runs together/i);
+    expect(text).not.toBeVisible();
+    const tip = within(mac).getByRole("button", { name: "About implementers at once", expanded: false });
+    fireEvent.click(tip);
+    expect(text).toBeVisible();
+    expect(tip).toHaveAttribute("aria-expanded", "true");
+    expect(tip.nextElementSibling).toBe(text); // read next
+    fireEvent.click(tip);
+    expect(text).not.toBeVisible();
+    fireEvent.click(within(mac).getByRole("button", { name: "About sessions at once" }));
+    expect(within(mac).getByText(/how many jobs' sessions the Mac runs together/i)).toBeVisible();
   });
 
-  it("is read-only on a remote device", async () => {
+  it("shows a remote device the list and each machine's details, with nothing to change", async () => {
     const api = installFakeApi(noRepos);
-    api.workers = { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, aliases: [], workers: [worker({ alias: "mini", sessionsAtOnce: 2, implementersAtOnce: 4, readiness: ready })] };
+    api.workers = workers({ canEdit: false, workers: [worker({ alias: "mini", sessionsAtOnce: 2, implementersAtOnce: 4, readiness: ready })] });
     const section = await openWorkers();
-    await within(section).findByRole("list", { name: "Workers" });
-    expect(within(section).getByText(/2 sessions at once, 4 implementers at once/)).toBeInTheDocument();
     expect(within(section).getByText(/Only the Mac's console can add, change or remove workers/)).toBeInTheDocument();
-    expect(within(section).queryByRole("button")).not.toBeInTheDocument();
-    expect(
-      within(section).queryByLabelText("SSH alias"),
-    ).not.toBeInTheDocument();
+    const mini = openMachine(section, "mini");
+    expect(within(mini).getByText(/2 sessions at once, 4 implementers at once/)).toBeVisible();
+    const mac = openMachine(section, "The Mac");
+    expect(within(mac).getByText(/No cap on sessions at once, 5 implementers at once/)).toBeVisible();
+    // The lines are its only buttons.
+    expect(within(section).getAllByRole("button").map((b) => b.className)).toEqual(["machine-line", "machine-line"]);
+    expect(section.querySelector("input")).toBeNull();
   });
 
   describe("Sign in on a worker", () => {
@@ -526,9 +629,7 @@ describe("Workers settings", () => {
         }),
       ];
       const section = await openWorkers();
-      const row = within(
-        await within(section).findByRole("list", { name: "Workers" }),
-      ).getByRole("listitem", { name: "cf-linux" });
+      const row = openMachine(section, "cf-linux");
       expect(
         within(row).getAllByRole("button", { name: "Sign in" }),
       ).toHaveLength(1);
@@ -585,9 +686,7 @@ describe("Workers settings", () => {
         },
       };
       const section = await openWorkers();
-      const row = within(
-        await within(section).findByRole("list", { name: "Workers" }),
-      ).getByRole("listitem", { name: "cf-linux" });
+      const row = openMachine(section, "cf-linux");
       const work = workLine(row);
       fireEvent.click(within(work).getByRole("button", { name: "Sign in" }));
       await within(work).findByRole("link", { name: /sign-in page/ });
@@ -624,9 +723,7 @@ describe("Workers settings", () => {
       ];
       api.readiness["cf-linux"] = signedOut();
       const section = await openWorkers();
-      const row = within(
-        await within(section).findByRole("list", { name: "Workers" }),
-      ).getByRole("listitem", { name: "mac" });
+      const row = openMachine(section, "mac");
       expect(
         within(row).getByText("Not ready: missing Keychain locked"),
       ).toBeInTheDocument();
@@ -634,6 +731,7 @@ describe("Workers settings", () => {
         within(row).queryByRole("button", { name: "Sign in" }),
       ).not.toBeInTheDocument();
 
+      openAdd(section);
       fireEvent.change(within(section).getByLabelText("SSH alias"), {
         target: { value: "cf-linux" },
       });

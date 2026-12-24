@@ -1,4 +1,4 @@
-import type { Account, BlankTerminal, Job, Passkey, RemoteStatus, RepoState, State, Worker, WorkerMachine } from "../api";
+import type { Account, BlankTerminal, Job, Passkey, RemoteStatus, RepoState, State, Worker, WorkerMachine, Workers } from "../api";
 
 // Builders for the API types the console's tests build most. Each fills in what a test doesn't care about and takes
 // the fields it does as overrides, so a test names only what matters to it.
@@ -125,6 +125,20 @@ export function remote(more: Partial<RemoteStatus> = {}): RemoteStatus {
 // implementers, no jobs, and no readiness check finished yet.
 export function worker(more: Partial<Worker> = {}): Worker {
   return { alias: "gpu-box", sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], ...more };
+}
+
+// workers is Settings' Workers as the Mac's console has it: a Mac with no jobs, no cap and the default implementers, and no
+// workers.
+export function workers(more: Partial<Workers> = {}): Workers {
+  return {
+    canEdit: true,
+    machineSessionsAtOnce: 0,
+    machineImplementersAtOnce: 5,
+    mac: { os: "darwin", arch: "arm64", cpus: 12, jobs: [] },
+    workers: [],
+    aliases: [],
+    ...more,
+  };
 }
 
 // workerMachine is a worker's resource use as last sampled, for gpu-box unless named: none read yet.

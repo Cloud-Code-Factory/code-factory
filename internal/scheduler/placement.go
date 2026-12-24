@@ -106,8 +106,8 @@ func (s *Scheduler) readyWhy(alias string) string {
 	case r.Status == workers.Unreachable:
 		return unreachableWhy
 	case asleep:
-		// Nothing checks an asleep Sprite on a timer, which would keep it awake: Test checks it once it is fixed.
-		return "it isn't ready: it needs " + strings.Join(r.Missing, ", ") + " (it is asleep: press Test in Settings → Workers once that is fixed)"
+		// Nothing checks an asleep Sprite on a timer, which would keep it awake: Check again checks it once it is fixed.
+		return "it isn't ready: it needs " + strings.Join(r.Missing, ", ") + " (it is asleep: press Check again in Settings › Workers once that is fixed)"
 	default:
 		return "it isn't ready: it needs " + strings.Join(r.Missing, ", ")
 	}
@@ -145,7 +145,7 @@ func (s *Scheduler) lacks(alias string, tools []string) []string {
 // lacksWhy is why a worker without some of the commands a repo's jobs need takes none of its jobs: it names them.
 func lacksWhy(tools []string) string {
 	return "it lacks " + strings.Join(tools, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): install " +
-		map[bool]string{true: "it", false: "them"}[len(tools) == 1] + " there, then press Test in Settings › Workers"
+		map[bool]string{true: "it", false: "them"}[len(tools) == 1] + " there, then press Check again in Settings › Workers"
 }
 
 // fullWhy says the machine's own slots are all held, or is "".

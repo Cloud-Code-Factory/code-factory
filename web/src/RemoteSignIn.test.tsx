@@ -1,9 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Readiness, RemoteStatus } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { account, remote as remoteOf, worker } from "./test/builders";
+import { account, remote as remoteOf, worker, workers } from "./test/builders";
 
 // A remote device signs an account in only with the live terminal allowed (ADR 0009): without it, an account that
 // needs a sign-in, here or on a worker, shows no Sign in, and a line says where to do it.
@@ -36,13 +36,7 @@ const ELSEWHERE = /Sign in on the Mac, the computer that runs Code Factory, or a
 
 function openAt(route: string, remote: RemoteStatus) {
   const api = installFakeApi({ repos: [], accounts: [ended], remote });
-  api.workers = {
-    canEdit: false,
-    machineSessionsAtOnce: 0,
-    machineImplementersAtOnce: 5,
-    aliases: [],
-    workers: [worker({ alias: "cf-linux", readiness: signedOut })],
-  };
+  api.workers = workers({ canEdit: false, workers: [worker({ alias: "cf-linux", readiness: signedOut })] });
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&${route}`);
   render(<App />);
 }
@@ -54,6 +48,7 @@ async function accountItem(): Promise<HTMLElement> {
 
 async function workerLine(): Promise<HTMLElement> {
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  fireEvent.click(await within(dialog).findByRole("button", { name: /^cf-linux/ }));
   return within(dialog).findByRole("group", { name: "Sign in the work account on cf-linux" });
 }
 

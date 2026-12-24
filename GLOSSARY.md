@@ -65,7 +65,7 @@ The monthly limit on cloud worker charges, set on the Code Factory Cloud account
 _Avoid_: budget, quota, limit
 
 **Keep-awake hold**:
-A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-awake`), renewed by a loop on the Sprite and released once its last job window is gone, so its jobs keep running while the Mac sleeps. Without one, the worker's row has a note and its jobs pause once the Sprite's idle timeout runs out.
+A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-awake`), renewed by a loop on the Sprite and released once its last job window is gone, so its jobs keep running while the Mac sleeps. Without one, the worker's details have a note and its jobs pause once the Sprite's idle timeout runs out.
 _Avoid_: keepalive, wake lock
 
 **Blank terminal**:

@@ -920,12 +920,6 @@ dialog.modal[open] > .tab-panel {
 :where(dialog.modal section) > :where(* + form, * + ul, form + *, ul + *) {
   margin-top: var(--s4);
 }
-/* the same in Workers where that rule doesn't reach: a line of text after a card, as p's own margin wins over a
-   :where(), and the Mac's two cards, inside their group */
-.workers-settings > :is(form, ul) + p,
-.workers-settings > [role="group"] > form + form {
-  margin-top: var(--s4);
-}
 
 /* the usage cap is a row of its account, not a form in a box */
 form[aria-label^="Usage cap"] {
@@ -1941,8 +1935,29 @@ button.terminal-live {
   dialog.modal :is(.actions, .account-actions) > button.danger {
     margin: var(--s4) 0 0;
   }
-  .workers-settings .worker-controls > button.danger {
-    margin-left: 0;
+  /* a machine's line is two: its name and state, then its OS and CPU and its jobs */
+  dialog.modal .machine-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dialog.modal .machine-numbers > button {
+    grid-area: 4 / 1;
+    justify-self: start;
+  }
+  dialog.modal .machine-line {
+    grid-template-columns: minmax(0, 1fr) max-content 1em;
+  }
+  dialog.modal .machine-name {
+    grid-column: 1;
+  }
+  dialog.modal .machine-state {
+    grid-area: 1 / 2;
+  }
+  dialog.modal .machine-platform {
+    grid-area: 2 / 1;
+  }
+  dialog.modal .machine-load {
+    grid-area: 2 / 2 / auto / 4;
+    text-align: right;
   }
   /* an item takes the row; Start and Skip go below it */
   ol[aria-label="Queue"] {
@@ -2328,26 +2343,164 @@ fieldset.plain {
   white-space: pre-wrap;
   font-size: 0.85em;
 }
-/* Settings' Workers (Workers.tsx): one card per worker, in rows from top to bottom: its alias, readiness,
-   warnings and notes, accounts, sign-ins, jobs, then its controls on a row of their own. */
-.workers {
+/* Settings' Workers (Workers.tsx): one list of machines, a line each (MachineRow.tsx), the open one's details under its
+   line. */
+.machines-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.machines-top > p {
+  flex: 1 1 14em;
+  margin: 0;
+}
+.machines {
   list-style: none;
   padding: 0;
-  margin: var(--s2) 0;
+  margin: var(--s3) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--row);
 }
-.worker {
+/* the line and the panel have the room a modal's list item has around it */
+dialog.modal section > ul.machines > li.machine {
+  padding: 0;
+}
+dialog.modal section > ul.machines > li.machine > .machine-panel {
+  margin: 0;
+}
+.machine-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7em 11.5em 7.5em 1em;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+  white-space: normal;
+}
+.machine-line:hover .machine-name {
+  text-decoration: underline;
+}
+.machine-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.machine-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.machine-ok {
+  color: var(--done-text);
+}
+.machine-attention {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.machine-idle,
+.machine-platform,
+.machine-load,
+.machine-extras,
+.machine-chevron {
+  color: var(--muted);
+}
+.machine-platform,
+.machine-load,
+.machine-extras {
+  font-size: 0.9em;
+}
+.machine-extras {
+  grid-column: 1 / -1;
+}
+.machine-chevron {
+  grid-row: 1;
+  grid-column: -2;
+  text-align: right;
+}
+.machine-panel:not([hidden]) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--s2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--row);
-  padding: var(--s2) var(--s3);
-  margin: var(--s2) 0;
+  padding: var(--s1) var(--s3) var(--s3);
 }
-.worker-alias {
-  font-weight: 600;
+.machine-panel > form {
+  align-self: stretch;
+}
+.machine-panel > p {
+  margin: 0;
+}
+.machine-text {
+  font-size: 0.9em;
+}
+/* A machine's two numbers side by side, on a phone too: each its label and tip's button, its input, then its tip's text,
+   in rows the two share, so the inputs stay level when a label wraps. One Save, beside the inputs. */
+dialog.modal .machine-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 13em)) max-content;
+  gap: var(--s1) var(--s3);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.machine-number {
+  display: grid;
+  grid-row: 1 / span 3;
+  grid-template-rows: subgrid;
+  grid-template-columns: fit-content(100%) 2em;
+  align-items: center;
+  justify-content: start;
+  column-gap: var(--s1);
+}
+.machine-number > label {
+  font-size: 0.9em;
+  white-space: normal;
+}
+.machine-number > input,
+.machine-number > .tip-text {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.machine-number > input {
+  grid-row: 2;
+}
+.machine-number > .tip-text {
+  grid-row: 3;
+  align-self: start;
+}
+.machine-numbers > button {
+  grid-area: 2 / 3;
+}
+.tip-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2em;
+  min-height: 2em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+.tip-text {
+  color: var(--muted);
+  font-size: 0.85em;
+}
+/* Check again, and at the row's other end Remove, out of its way. */
+.machine-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--s2);
+  padding-top: var(--s2);
+}
+.machine-controls > button.danger {
+  margin-left: auto;
 }
 .worker-not-ready,
 .worker-unreachable {
@@ -2362,14 +2515,7 @@ fieldset.plain {
   font-size: 0.85em;
   margin-top: 0;
 }
-.worker-jobs {
-  font-size: 0.9em;
-}
-/* A cloud worker's usage this month, and why it takes no jobs. */
-.worker-usage {
-  font-size: 0.9em;
-  color: var(--muted);
-}
+/* Why a cloud worker takes no jobs. */
 .worker-unavailable {
   color: var(--warn-text);
 }
@@ -2407,32 +2553,11 @@ fieldset.plain {
 .worker-by-hand {
   color: var(--muted);
 }
-/* A worker's sessions at once, Save, Test and Remove, on a row of their own at the foot of its card. */
-.worker-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-  padding-top: var(--s1);
-}
-.worker-controls > button.danger {
-  margin-left: var(--s4);
-}
 .workers-settings .inline {
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--s2);
   align-items: center;
-}
-/* A worker's field with its own hint under it. */
-.worker-field {
-  display: inline-flex;
-  flex-direction: column;
-  gap: var(--s1);
-  max-width: 20em;
-}
-.worker-field > .field-hint {
-  flex-basis: auto;
 }
 .workers-settings input[type="number"] {
   width: 6.5em;
