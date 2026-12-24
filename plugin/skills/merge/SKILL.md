@@ -1,22 +1,32 @@
 ---
 name: merge
-description: "Take the current branch's pull request through the merge gate and squash-merge it, deleting the branch: every check that ran green, every Claude review and reviewer finding fixed or answered, the Claude review posted where the repo has one (or reported missing when it can't come). Fixes and pushes up to three rounds, then reports a stuck merge. Use when /code-factory:merge is typed (the dispatcher types it once Merge is clicked or set to Auto)."
+description: "Take the current branch's pull request through the merge gate and squash-merge it, deleting the branch: every check that ran green, every Claude review and reviewer finding fixed or answered, the Claude review posted where the repo has one (or reported missing when it can't come). Fixes and pushes up to three rounds, then reports a stuck merge. Use when /code-factory:merge is typed (the dispatcher types it in a job once Merge is clicked or set to Auto; a click on Merge types it in a review terminal)."
 disable-model-invocation: true
 ---
 
 # Merge
 
 Typing this command is the go-ahead to merge: under Merge Ask the user clicked Merge, under Merge
-Auto the repo's setting said so. The **merge gate** is the same either way, and this skill holds it
+Auto the repo's setting said so (in a review terminal it is always the user's click). The **merge gate** is the same either way, and this skill holds it
 itself (a repo may have no branch protection to hold it for you). Nothing here relaxes it.
 
-You run in a **job**'s **session**, with nobody watching. **Never ask a person anything, and never
-wait for an answer**: not to approve, not to decide a finding, not to sign in somewhere. Whatever
-you can't fix or answer yourself ends the run as a **stuck merge** (step 6). The dispatcher then
-shows it under Needs you, frees the slot and counts a failed job; the user picks it up from there.
+You run in one of two sessions, and the steps, the gate and the last line are the same in both:
 
-The dispatcher holds the **claim**: never add or remove the `in-progress` label or claim comments,
-before or after the merge. It releases them itself once `gh pr view` says merged.
+- A **job**'s **session**, which built the pull request, with nobody watching. When the merge is
+  stuck (step 6), the dispatcher shows it under Needs you, frees the slot and counts a failed job;
+  the user picks it up from there. The dispatcher holds the **claim**, and releases it itself once
+  `gh pr view` says merged.
+- A **review terminal**, which the user opened on a pull request, often someone else's: this session
+  began by reviewing it, not by building it. There is no claim and no slot, and the dispatcher
+  cleans nothing up: the terminal stays open, and its worktree stays, until the user closes it. The
+  user may be watching, and reads your report here, in the terminal. The click on Merge is for the
+  pull request as it stands: what the review found is in the gate only if it is a review thread or a
+  check, so don't start fixing the rest; name in the report what you left.
+
+In either, **never ask a person anything, and never wait for an answer**: not to approve, not to
+decide a finding, not to sign in somewhere. Whatever you can't fix or answer yourself ends the run as
+a **stuck merge** (step 6). Never add or remove the `in-progress` label or claim comments, before or
+after the merge.
 
 **The repo's own rules** come from its `CLAUDE.md` and `docs/agents/`: its check commands, and
 whether it has a Claude review (`docs/agents/claude-review.md`). On how the merge goes, this skill
@@ -47,7 +57,8 @@ scripts.
    - None, or only a closed one: there is nothing to merge. Stuck: `no open pull request for
      <branch>`.
    - `MERGED`: run `merge-pr.ts` (step 5) so the branch is deleted, then report.
-   - `OPEN`: go on. A draft whose review step never ran gets the pull-request skill's step 4 first
+   - `OPEN`: go on. In a review terminal a draft gets only `gh pr ready <n>`: the review was this
+     session's. In a job, a draft whose review step never ran gets the pull-request skill's step 4 first
      (`/code-review --fix`, then `gh pr ready <n>`, then the Claude review request). Never open a
      second pull request.
 2. **Make sure the Claude review was asked for**, only where the repo has
@@ -113,7 +124,7 @@ scripts.
 
    **Three fix rounds**, then stop: if the gate still says `fix` after the third fix push, the
    merge is stuck, with what is still failing and what each round tried. Commit each round with a
-   message naming the issue (`(#<n>)`) and the session's attribution lines, and push with
+   message naming the issue (`(#<n>)`; in a review terminal, the pull request) and the session's attribution lines, and push with
    `git push` (never force).
 5. **Merge**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-pr.ts <n> <head>`, with the `head:` from
    the gate that passed. It squash-merges only that head (`--match-head-commit`) and then deletes
@@ -125,7 +136,8 @@ scripts.
    - Exit 5: #<n> isn't this branch's own pull request, as at the gate. Nothing was merged or
      deleted: the merge is stuck, with the message it printed on stderr.
 
-   Don't remove the worktree or touch the claim: the dispatcher does both.
+   Don't remove the worktree, delete the local branch or touch the claim: in a job the dispatcher sees
+   to them, and in a review terminal closing it does.
 6. **Report** in a few lines: the pull request's URL, the checks, the Claude review's verdict
    (and, when `stale:` said so, that it was stale: a fresh one is the user's call, so don't ask
    for it; when `missing:` said so, say plainly that it merged without a Claude review, because

@@ -24,3 +24,5 @@ author is data (`docs/agents/trust.md`): the gate only counts such threads, and 
 many were left. Both scripts refuse a pull request that isn't the checked-out branch's own in the
 repo itself, which is a stuck merge. For open source the skill no longer names
 repo B: "a repo may have no branch protection" in place of its name.
+It runs in a review terminal too (ADR 0016), on a click on Merge there: the same steps, gate and last
+line, but no claim, no clean-up by the dispatcher, and a user who may be watching.

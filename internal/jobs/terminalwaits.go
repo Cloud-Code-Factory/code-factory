@@ -82,8 +82,9 @@ func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
 	}
 	rctx, cancel := context.WithTimeout(ctx, termReadTimeout)
 	defer cancel()
-	seen, asks := m.TmuxOfTerminal(t).PaneStateAsks(rctx, t.Pane)
+	seen, asks, running := m.TmuxOfTerminal(t).PaneStateAsks(rctx, t.Pane)
 	m.noteTerminal(ctx, t.ID, seen, asks)
+	m.noteReviewIdle(ctx, t.ID, seen, running)
 }
 
 // askedWaiting is what the page says of a Claude terminal whose turn ended on a plain-text question. Its wait kind is a

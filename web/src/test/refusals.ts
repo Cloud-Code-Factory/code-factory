@@ -21,6 +21,7 @@ import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
 import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
+import mergeReviewBusy from "./refusals/mergeReviewBusy.json";
 import refreshNoConfig from "./refusals/refreshNoConfig.json";
 import remoteCertWithoutKey from "./refusals/remoteCertWithoutKey.json";
 import remoteNotAHostname from "./refusals/remoteNotAHostname.json";
@@ -56,6 +57,7 @@ export const refusals = {
   endJobNotWaiting,
   imageTooLarge,
   mergeNotWaiting,
+  mergeReviewBusy,
   refreshNoConfig,
   remoteCertWithoutKey,
   remoteNotAHostname,

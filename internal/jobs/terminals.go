@@ -120,7 +120,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		if err != nil {
 			return state.Terminal{}, err
 		}
-		t.Branch = pr.Branch
+		t.Branch, t.Mergeable = pr.Branch, mergeable(pr, pr.Branch)
 	}
 	acct, ok := m.Cfg.Account(repo.Account)
 	if !ok {
@@ -134,7 +134,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
 	m.markOpening(t.Name, true)
 	defer m.markOpening(t.Name, false)
-	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t)})
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: t.PullRequest > 0})
 	if err != nil {
 		m.discardTerminal(ctx, t)
 		if errors.Is(err, machine.ErrUnreachable) {
@@ -142,6 +142,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		}
 		return state.Terminal{}, err
 	}
+	t.PluginDir = opened.PluginDir
 	return m.keepTerminal(ctx, t, opened.Window)
 }
 
@@ -332,6 +333,12 @@ func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window stri
 	// Its grant on a cloud worker is revoked whatever happens to its window; its folder goes with the window.
 	m.revokeGrant(ctx, t.Worker, t.ID)
 	ended, err := m.end(ctx, t.Worker, e)
+	if err == nil && ended.Unpushed {
+		// Its remote-tracking ref can be gone with its branch, deleted by the merge: GitHub still knows what was pushed.
+		if e.Pushed = m.pushedCommits(ctx, t); len(e.Pushed) > 0 {
+			ended, err = m.end(ctx, t.Worker, e)
+		}
+	}
 	if err == nil {
 		m.dropGrant(ctx, t.Worker, t.ID)
 	}

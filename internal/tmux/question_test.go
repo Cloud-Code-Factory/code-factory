@@ -96,10 +96,10 @@ func TestASessionOnAPlainQuestionStillTakesText(t *testing.T) {
 		b, _ := tm.Capture(ctx, panes["shells"], 0)
 		return strings.Contains(a, "  status") && strings.Contains(b, "  status")
 	})
-	if state, asks := tm.PaneStateAsks(ctx, panes["asks"]); state != StateIdle || asks != AsksYes {
+	if state, asks, running := tm.PaneStateAsks(ctx, panes["asks"]); state != StateIdle || asks != AsksYes || running {
 		t.Errorf("on a question: %s, %v", state, asks)
 	}
-	if state, asks := tm.PaneStateAsks(ctx, panes["shells"]); state != StateIdle || asks != AsksNo {
+	if state, asks, running := tm.PaneStateAsks(ctx, panes["shells"]); state != StateIdle || asks != AsksNo || !running {
 		t.Errorf("with shells running: %s, %v", state, asks)
 	}
 	if err := tm.TypeLine(ctx, panes["asks"], "go ahead"); err != nil {

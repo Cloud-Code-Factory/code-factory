@@ -22,13 +22,13 @@ const (
 )
 
 // PaneStateAsks is pane's state, and whether the session idle there ended its turn on a plain-text question. The state
-// stays idle, as such a session still takes typed text.
-func (t *Tmux) PaneStateAsks(ctx context.Context, pane string) (state string, asks Asks) {
-	state, _, screen := t.PaneStateAgents(ctx, pane)
+// stays idle, as such a session still takes typed text. running is whether its background agents or shells still run.
+func (t *Tmux) PaneStateAsks(ctx context.Context, pane string) (state string, asks Asks, running bool) {
+	state, running, screen := t.PaneStateAgents(ctx, pane)
 	if state != StateIdle {
-		return state, AsksNo
+		return state, AsksNo, running
 	}
-	return state, lastMessageAsks(screen)
+	return state, lastMessageAsks(screen), running
 }
 
 // toolCall is a tool call's line, such as "⏺ Bash(make test)" or "⏺ github - get_me (MCP)(…)", which starts as a

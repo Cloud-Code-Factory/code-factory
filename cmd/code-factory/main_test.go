@@ -93,8 +93,8 @@ func TestLivePluginDirs(t *testing.T) {
 		{Status: state.AwaitingMerge, PluginDir: "/s/plugin/v3"},
 		{Status: state.Working},
 	}
-	got := livePluginDirs(jobs)
-	if len(got) != 2 || got[0] != "/s/plugin/v1" || got[1] != "/s/plugin/v3" {
+	got := livePluginDirs(jobs, []state.Terminal{{PluginDir: "/s/plugin/v4"}, {}})
+	if want := []string{"/s/plugin/v1", "/s/plugin/v3", "/s/plugin/v4"}; !slices.Equal(got, want) {
 		t.Fatalf("livePluginDirs = %q", got)
 	}
 }

@@ -3,11 +3,15 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 )
 
@@ -97,4 +101,187 @@ func closeRule(t state.Terminal) machine.Rule {
 		return machine.RemoveIfPushed
 	}
 	return machine.RemoveIfUntouched
+}
+
+// Merge in a review terminal (ADR 0016): your click types MergeLine into its session, while its pull request is open and
+// the session idle. Nothing else types it there: a repo's Merge Auto is for jobs alone.
+
+// pullReadTimeout bounds a read of a review terminal's pull request that a click, a close or a refresh waits for.
+const pullReadTimeout = 20 * time.Second
+
+// mergeable is whether pr can be merged from a worktree with branch checked out: open, from that branch, in the repo
+// itself.
+func mergeable(pr tracker.PullNow, branch string) bool { return whyNotMergeable(pr, branch) == "" }
+
+// whyNotMergeable is why pr can't be merged from a worktree with branch checked out; "" when it can. A fork's branch
+// is a stranger's text, and isn't named.
+func whyNotMergeable(pr tracker.PullNow, branch string) string {
+	switch {
+	case pr.State != "OPEN":
+		return fmt.Sprintf("#%d is %s", pr.Number, strings.ToLower(pr.State))
+	case pr.Fork:
+		return fmt.Sprintf("#%d comes from a fork, which Code Factory never merges", pr.Number)
+	case pr.Branch != branch:
+		return fmt.Sprintf("#%d isn't from the branch %s, which is checked out here", pr.Number, branch)
+	case pr.BranchGone:
+		return fmt.Sprintf("#%d's branch %s isn't on GitHub any more", pr.Number, pr.Branch)
+	}
+	return ""
+}
+
+// readPull reads review terminal t's pull request from GitHub now, and records on t what it says of merging.
+func (m *Manager) readPull(ctx context.Context, t state.Terminal) (tracker.PullNow, error) {
+	ctx, cancel := context.WithTimeout(ctx, pullReadTimeout)
+	defer cancel()
+	pr, err := tracker.ReadPull(ctx, t.Repo, t.PullRequest)
+	if err != nil {
+		return pr, err
+	}
+	can, merged := mergeable(pr, t.Branch), pr.State == "MERGED"
+	now, ok := m.Store.Terminal(t.ID)
+	if !ok || now.Merged || now.Mergeable == can && now.Merged == merged {
+		return pr, nil // closed meanwhile, merged for good, or nothing new
+	}
+	if _, err := m.Store.UpdateTerminal(t.ID, func(x *state.Terminal) {
+		if !x.Merged { // an older read can come in after the one that saw it merged
+			x.Mergeable, x.Merged = can, merged
+		}
+	}); err != nil {
+		slog.Error("a review terminal's pull request", "terminal", t.Name, "error", err)
+	}
+	return pr, nil
+}
+
+// checkReviews reads the pull request of each open review terminal not yet merged, at once, and returns what waits for
+// the reads: one merged or closed since has left the list of open ones, so it is read by its number.
+func (m *Manager) checkReviews(ctx context.Context) (wait func()) {
+	var reads sync.WaitGroup
+	for _, t := range m.Store.Terminals() {
+		if t.PullRequest == 0 || t.Merged || t.KillOnReach != "" {
+			continue
+		}
+		reads.Go(func() {
+			if _, err := m.readPull(ctx, t); err != nil {
+				slog.Warn("reading a review terminal's pull request", "terminal", t.Name, "repo", t.Repo, "error", err)
+			}
+		})
+	}
+	return reads.Wait
+}
+
+// noteReviewIdle records on terminal id, when it is a review terminal, whether its session is idle (state.Terminal's
+// Worked and Idle), its screen read as seen, with background agents or shells running or not. Once it turns idle its
+// pull request is read, as its turn may have merged it.
+func (m *Manager) noteReviewIdle(ctx context.Context, id, seen string, running bool) {
+	t, ok := m.Store.Terminal(id)
+	if !ok || t.PullRequest == 0 || t.Merged || seen == tmux.StateGone || seen == tmux.StateDead {
+		return
+	}
+	apply := func(x *state.Terminal) {
+		if seen == tmux.StateBusy || running {
+			x.Worked = true
+		}
+		x.Idle = seen == tmux.StateIdle && !running && x.Worked
+	}
+	next := t
+	if apply(&next); next.Worked == t.Worked && next.Idle == t.Idle {
+		return
+	}
+	if next.Idle {
+		m.markPullRead(id, 1) // before it is idle, so Merge isn't offered on a pull request its turn merged
+		go func() {
+			defer m.markPullRead(id, -1)
+			if _, err := m.readPull(context.WithoutCancel(ctx), t); err != nil {
+				slog.Warn("reading a review terminal's pull request", "terminal", t.Name, "repo", t.Repo, "error", err)
+			}
+		}()
+	}
+	if _, err := m.Store.UpdateTerminal(id, apply); err != nil {
+		slog.Error("terminal screen check", "terminal", t.Name, "error", err)
+	}
+}
+
+func (m *Manager) markPullRead(id string, n int) {
+	m.pullMu.Lock()
+	defer m.pullMu.Unlock()
+	if m.pullReads == nil {
+		m.pullReads = map[string]int{}
+	}
+	if m.pullReads[id] += n; m.pullReads[id] == 0 {
+		delete(m.pullReads, id)
+	}
+}
+
+// CanMergeTerminal is whether t's window offers Merge now: a review terminal whose pull request was open when last read,
+// from the repo's own branch checked out there, and whose session is idle. The click checks it all again (MergeTerminal).
+func (m *Manager) CanMergeTerminal(t state.Terminal) bool {
+	if t.PullRequest == 0 || !t.Mergeable || t.Merged || !t.Idle {
+		return false
+	}
+	if _, down := m.TerminalUnreachable(t); down {
+		return false
+	}
+	m.pullMu.Lock()
+	defer m.pullMu.Unlock()
+	return m.pullReads[t.ID] == 0
+}
+
+// MergeTerminal is your Merge click in review terminal id: it types MergeLine into its session. It is Refused, with
+// nothing typed, for any other terminal, for a pull request that, read from GitHub again, can't be merged from there
+// (whyNotMergeable), and while the session is at work or shows a prompt.
+func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal, error) {
+	t, ok := m.Terminal(ctx, id)
+	if !ok {
+		return state.Terminal{}, NoTerminal{id}
+	}
+	refused := func(why string) (state.Terminal, error) {
+		return t, Refused{"nothing was typed into " + t.Name + ": " + why}
+	}
+	if t.PullRequest == 0 {
+		return refused("it isn't a review terminal")
+	}
+	// One click at a time: the second finds the first's line typed.
+	defer m.itemLock(t.Repo, t.PullRequest)()
+	if _, down := m.TerminalUnreachable(t); down {
+		return refused("its worker " + t.Worker + " can't be reached")
+	}
+	pr, err := m.readPull(ctx, t)
+	if err != nil {
+		return refused(fmt.Sprintf("couldn't read #%d: %v", t.PullRequest, err))
+	}
+	if why := whyNotMergeable(pr, t.Branch); why != "" {
+		return refused(why)
+	}
+	ctx, cancel := context.WithTimeout(ctx, pullReadTimeout)
+	defer cancel()
+	tm := m.TmuxOfTerminal(t)
+	seen, _, running := tm.PaneStateAsks(ctx, t.Pane)
+	if _, why := screenWait(seen, t.Worktree, t.Worker); why != "" {
+		return refused("its session waits for your answer: " + why)
+	}
+	if now, ok := m.Store.Terminal(id); !ok {
+		return state.Terminal{}, NoTerminal{id}
+	} else if seen == tmux.StateBusy || running || !now.Idle {
+		return refused("its session is at work")
+	}
+	if err := tm.TypeLine(ctx, t.Pane, MergeLine); err != nil {
+		return t, Refused{"couldn't type " + MergeLine + ": " + err.Error()}
+	}
+	_, err = m.Store.UpdateTerminal(id, func(x *state.Terminal) { x.Worked, x.Idle = false, false })
+	t, _ = m.Store.Terminal(id)
+	return t, err
+}
+
+// pushedCommits are the commits GitHub has of review terminal t's pull request, whatever became of its branch; none when
+// it can't be read, or isn't from t's own branch in the repo.
+func (m *Manager) pushedCommits(ctx context.Context, t state.Terminal) []string {
+	pr, err := m.readPull(ctx, t)
+	if err != nil {
+		slog.Warn("reading what a closed review terminal pushed", "terminal", t.Name, "repo", t.Repo, "error", err)
+		return nil
+	}
+	if pr.Fork || pr.Branch != t.Branch {
+		return nil
+	}
+	return pr.Commits
 }

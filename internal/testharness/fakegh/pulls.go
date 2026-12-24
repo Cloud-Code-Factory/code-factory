@@ -189,8 +189,13 @@ func onePull(w World, repo, number string) {
 		if !pr.BranchGone {
 			ref = map[string]string{"name": pr.Head}
 		}
+		commits := []any{}
+		for _, id := range pr.Commits[max(0, len(pr.Commits)-100):] {
+			commits = append(commits, map[string]any{"commit": map[string]string{"oid": id}})
+		}
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
-			"pullRequest": map[string]any{"state": prState(pr), "headRefName": pr.Head, "isCrossRepository": pr.CrossRepository, "headRef": ref}}}})
+			"pullRequest": map[string]any{"state": prState(pr), "headRefName": pr.Head, "isCrossRepository": pr.CrossRepository, "headRef": ref,
+				"commits": map[string]any{"nodes": commits}}}}})
 		return
 	}
 	fail("Could not resolve to a PullRequest with the number of " + number + ".")
