@@ -201,7 +201,7 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 	if err != nil {
 		return failed(err)
 	}
-	t.Worktree, t.Branch, t.Base = wt.Path, wt.Branch, wt.Base
+	t.Worktree, t.Branch, t.Base, t.Notice = wt.Path, wt.Branch, wt.Base, wt.Notice
 	return begun, wt.Path, nil
 }
 

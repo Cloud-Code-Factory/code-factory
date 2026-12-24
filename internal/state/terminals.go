@@ -28,6 +28,8 @@ type Terminal struct {
 	Worktree string `json:"worktree,omitempty"`
 	Branch   string `json:"branch,omitempty"`
 	Base     string `json:"base,omitempty"`
+	// Notice is what to know about Base (machine.Worktree's Notice): information only, it waits on nothing.
+	Notice string `json:"notice,omitempty"`
 	// Worker is the alias of the worker it runs on (its window is in code-factory's tmux session there, its worktree in
 	// the repo's clone there); "" is the Mac, as for every terminal saved before terminals could run on workers.
 	Worker string `json:"worker,omitempty"`

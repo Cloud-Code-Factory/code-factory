@@ -16,7 +16,8 @@ or you stop it. Starting one does four things, in order:
 1. A **sign-in check** on the Claude account the job runs on. If the account can't start Claude Code, the job fails
    here, before anything reaches GitHub.
 2. A **worktree**: a checkout of its own, in `.claude/worktrees/` inside the repo's folder, on a new branch named
-   `code-factory/` and the job's name. Jobs never work in your own checkout.
+   `code-factory/` and the job's name. Jobs never work in your own checkout. The branch starts from the newest code
+   ([Where a branch starts](#where-a-branch-starts)).
 3. The **claim** on its issues (see [The queue](/docs/concepts/queue/#starting-the-claim)).
 4. Its **session** starts.
 
@@ -24,6 +25,26 @@ Every job is listed in the side panel's **Terminals** view, under its repo's nam
 and, once it has one, its pull request, whose number follows a pull request icon so it reads apart from the issue
 numbers. A running job also shows its session's CPU and memory, such
 as `CPU 54% · 819 MB` (CPU in percent of one core, so a busy job can go past 100%).
+
+### Where a branch starts
+
+Before it makes a worktree on this Mac, for a job or a **Claude** terminal, Code Factory fetches `origin`. The new branch
+then starts from `origin`'s default branch, whatever branch your checkout is on. There are two exceptions:
+
+- Your checkout is on the default branch and has everything `origin`'s has: the branch starts from your checkout's
+  current commit, so commits you haven't pushed are included.
+- The repo has no `origin`, or your checkout doesn't know which branch is its default one: the branch starts from your
+  checkout's current commit. `git remote set-head origin --auto` tells it.
+
+Your checkout's own branch, files and uncommitted changes are left as they are. A notice with the job or terminal, in
+the **Terminals** view (on a phone, in **Windows**), tells you when:
+
+- `origin` couldn't be fetched (you are offline or signed out, or it took longer than 30 seconds): the branch starts from
+  what was last fetched, so it may be out of date;
+- your checkout's default branch has diverged from `origin`'s: the branch starts from `origin`'s, without your local
+  commits.
+
+Neither needs an answer from you.
 
 ## The side panel
 
@@ -362,7 +383,7 @@ it on. The one thing it watches for is a Claude terminal that needs your answer 
 A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there. A
 **Claude** terminal (a triage terminal too) works in a worktree and branch of its own, as a job does, so it never
 shares the checkout with another session: `.claude/worktrees/term-<id>` in the repo, on the branch
-`code-factory/term-<id>`, starting at the checkout's current commit. When it ends, by **Close** or because Claude
+`code-factory/term-<id>`, starting [where a job's does](#where-a-branch-starts). When it ends, by **Close** or because Claude
 exits, the worktree and branch are removed if nothing in it is unsaved, its own branch is still checked out, and the
 branch has no commits of its own. Otherwise both are kept, as a failed job's are, until you remove them by hand.
 

@@ -227,7 +227,7 @@ func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
 func jobView(j state.Job) Job {
 	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Account: j.Account, Worker: j.Worker,
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
-		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note,
+		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
 		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
 	if !j.Since.IsZero() {
 		v.Since = j.Since.Format("2006-01-02T15:04:05Z")
@@ -415,7 +415,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	j, err := s.Jobs.StartItemOn(r.Context(), req.Repo, kind, numbers, req.Account, req.Worker)
+	// The start goes on if the page goes away: the fetch before its worktree may take a while, and a start cut short
+	// there would be a failed job.
+	j, err := s.Jobs.StartItemOn(context.WithoutCancel(r.Context()), req.Repo, kind, numbers, req.Account, req.Worker)
 	args := []any{"repo", req.Repo, "kind", kind, "numbers", fmt.Sprint(numbers), "account", s.startAccount(req.Repo, req.Account, j)}
 	if j.ID != "" {
 		args = append(args, "job", j.Name)

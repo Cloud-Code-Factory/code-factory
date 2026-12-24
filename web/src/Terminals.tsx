@@ -1,6 +1,7 @@
 import { useContext } from "react";
 import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, type Window } from "./api";
 import type { DeskItem } from "./desktop/Desktop";
+import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine, TerminalMachine } from "./JobMachine";
 import { MergeButton, PullRequestLink } from "./Merge";
@@ -142,6 +143,7 @@ function RepoGroup({
               {j.live && <UseFigures use={j.resources} />}
               <PullRequestLink job={j} />
               {j.error && <span> {j.error}</span>}
+              <BaseNotice of={j} />
               {j.live && (
                 <button type="button" onClick={() => onShowJob(j)}>
                   Show window
@@ -163,7 +165,7 @@ function RepoGroup({
             <li key={t.id}>
               <span>{t.name}</span> <TerminalMachine terminal={t} />
               <span>{KIND[t.kind]}</span> <NeedsYouMark terminal={t} />
-              <UseFigures use={t.resources} />{" "}
+              <UseFigures use={t.resources} /> <BaseNotice of={t} />{" "}
               <button type="button" aria-label={`Open ${t.name}`} onClick={() => onShowTerminal(t)}>
                 Open
               </button>{" "}
@@ -183,12 +185,13 @@ function NeedsYouMark({ terminal }: { terminal: BlankTerminal }) {
 }
 
 // TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: a
-// triage terminal's issue link, and its use figures.
+// triage terminal's issue link, its use figures, and its base's notice.
 export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
   return (
     <>
       {t.issue && <IssueLinks repo={t.repo} numbers={[t.issue]} />}
       <UseFigures use={t.resources} />
+      <BaseNotice of={t} />
     </>
   );
 }
@@ -208,7 +211,7 @@ export function blankWindow(
     status: t.waitKind ? statusWord("needs-you") : KIND[t.kind],
     statusKey: t.waitKind ? "needs-you" : undefined,
     worker: t.worker,
-    details: (t.resources || t.issue) && <TerminalDetails terminal={t} />,
+    details: (t.resources || t.issue || t.notice) && <TerminalDetails terminal={t} />,
     heading: (
       <>
         <span className="win-name" title={`${t.name}: a blank ${KIND[t.kind]} in ${t.repo}${t.worker ? ` on ${t.worker}` : ""}`}>
@@ -272,6 +275,7 @@ export function FinishedJobs({
                 <IssueLinks repo={j.repo} numbers={j.numbers} />
                 <PullRequestLink job={j} />
                 {j.error && <span className="win-row-error"> {j.error}</span>}
+                <BaseNotice of={j} />
               </span>
             </span>
             <span className="win-row-status" data-status={j.status}>

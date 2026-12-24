@@ -1,0 +1,103 @@
+package machine
+
+// The Mac's base for a new worktree: the fetch before it, and which commit it starts from.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// defaultFetchLimit is how long the fetch before a worktree on the Mac may take, with its wait for another start's.
+const defaultFetchLimit = 30 * time.Second
+
+// macBase picks the commit a worktree on the Mac starts from, by what was last fetched: origin's default branch, unless
+// the checkout is on that branch and has all of origin's commits (level, or with unpushed ones on top), when it is the
+// checkout's HEAD. When that branch has diverged from origin's, its own commits are left out, and $left says so. With no
+// origin, or no default branch known for it here (refs/remotes/origin/HEAD), it is the checkout's HEAD.
+const macBase = `if git -C "$d" remote get-url origin >/dev/null 2>&1 &&
+	ref=$(git -C "$d" symbolic-ref -q refs/remotes/origin/HEAD) &&
+	origin=$(git -C "$d" rev-parse -q --verify "$ref^{commit}")
+then
+	base=$origin
+	if [ "$(git -C "$d" symbolic-ref -q HEAD)" = "refs/heads/${ref#refs/remotes/origin/}" ] &&
+		head=$(git -C "$d" rev-parse -q --verify 'HEAD^{commit}')
+	then
+		if git -C "$d" merge-base --is-ancestor "$origin" "$head"; then base=$head
+		elif ! git -C "$d" merge-base --is-ancestor "$head" "$origin"; then left=` + leftOutMark + `
+		fi
+	fi
+else
+	base=$(git -C "$d" rev-parse HEAD)
+fi
+`
+
+// fetches has a lock (a channel holding one) for each checkout being fetched, by folder: two fetches of one checkout
+// at once would fail on each other's ref locks.
+var fetches sync.Map
+
+// fetch fetches origin into the operator's checkout, changing nothing there but its remote-tracking refs: no tags, no
+// FETCH_HEAD, no submodules, no maintenance. It never asks for credentials: it runs in a session of its own, so
+// neither git nor ssh has a terminal to ask on, and no askpass program. It has a time limit, which sh on a Mac has no
+// command for, so it isn't part of the worktree's script. A repo with no origin has nothing to fetch.
+//
+// It fetches only the default branch macBase reads, into its remote-tracking ref whatever the checkout's own refspecs
+// say (--refmap=): those may write local branches, and another branch's ref that can't be written would fail it. With
+// no default branch known, the base is the checkout's HEAD whatever origin has, so there is nothing to fetch.
+func (m mac) fetch(ctx context.Context, repo repoPrep) error {
+	if exec.CommandContext(ctx, "git", "-C", repo.folder, "remote", "get-url", "origin").Run() != nil {
+		return nil
+	}
+	ref, _ := exec.CommandContext(ctx, "git", "-C", repo.folder, "symbolic-ref", "-q", "refs/remotes/origin/HEAD").Output()
+	branch, ok := strings.CutPrefix(strings.TrimSpace(string(ref)), "refs/remotes/origin/")
+	if !ok {
+		return nil
+	}
+	limit := m.fetchLimit
+	if limit == 0 {
+		limit = defaultFetchLimit
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	l, _ := fetches.LoadOrStore(repo.folder, make(chan struct{}, 1))
+	lock := l.(chan struct{})
+	select {
+	case lock <- struct{}{}:
+		defer func() { <-lock }()
+	case <-ctx.Done():
+		return fmt.Errorf("another fetch of it was still running: %w", ctx.Err())
+	}
+
+	cmd := exec.CommandContext(ctx, "git", "-C", repo.folder, "fetch", "-q", "--no-tags", "--no-prune-tags", "--no-write-fetch-head",
+		"--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// At the limit git is asked to stop, so it takes its lock files with it, and what is left of its process group
+	// (ssh, a credential helper) is killed after.
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+	cmd.WaitDelay = 2 * time.Second
+	err := cmd.Run()
+	if ctx.Err() != nil && cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	switch {
+	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success():
+		return nil // or only a background child (ssh's shared connection) kept its output open
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Errorf("git fetch hit its time limit: %w", ctx.Err())
+	}
+	return fmt.Errorf("git fetch: %w %s", err, urlUser.ReplaceAllString(strings.TrimSpace(stderr.String()), "://"))
+}
+
+// urlUser is the user and password in a URL, which git's messages may repeat and the log must not.
+var urlUser = regexp.MustCompile(`://[^/@\s]+@`)

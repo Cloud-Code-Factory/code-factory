@@ -6,7 +6,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
 import { showView } from "./test/views";
-import { repo, terminal } from "./test/builders";
+import { job, repo, terminal } from "./test/builders";
 
 const widgets = repo("acme/widgets", { folder: "/repos/widgets" });
 
@@ -90,6 +90,22 @@ describe("blank terminals", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(refusals.terminalFolderMissing.error);
     expect(await showView("Terminals")).toHaveTextContent("Nothing is running.");
+  });
+
+  it("shows a notice about the base with the job and the Claude terminal it concerns, and asks for nothing", async () => {
+    installFakeApi({
+      repos: [widgets],
+      jobs: [job({ id: "j3", notice: "Couldn't fetch origin." }), job({ id: "j4" })],
+      terminals: [terminal({ id: "t1", kind: "claude", notice: "Local commits were left out." })],
+    });
+    openLink();
+    render(<App />);
+    const view = await showView("Terminals");
+    const jobs = within(await within(view).findByRole("list", { name: "Jobs" })).getAllByRole("listitem");
+    expect(jobs[0]).toHaveTextContent("Couldn't fetch origin.");
+    expect(jobs[1]).not.toHaveTextContent("Couldn't fetch origin.");
+    expect(within(within(view).getByRole("list", { name: "Terminals" })).getByRole("listitem")).toHaveTextContent("Local commits were left out.");
+    expect(screen.queryByText("Needs you")).not.toBeInTheDocument();
   });
 });
 

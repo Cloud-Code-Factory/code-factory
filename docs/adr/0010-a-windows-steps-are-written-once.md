@@ -15,5 +15,6 @@ Since workers ([ADR 0007](0007-workers-over-plain-ssh.md)), each step of a windo
 - Where the two copies differed for no stated reason, a worker takes the Mac's behaviour. A blank terminal's branch is `code-factory/term-<id>` on both.
 - A step's behaviour is tested once, on the Mac, through the built binary. The worker tests keep only what a worker adds: the copies, the clone and fetch, the spool, and being unreachable.
 - A step batches its commands into one round trip on a worker. Its script has to be POSIX sh that runs the same on macOS and Linux.
-- Reading part of a file is the one thing the Mac does natively and not by script, so it doesn't start a shell to read its own transcripts. On a worker it stays a bounded read.
+- The fetch before a worktree on the Mac runs from Go, outside the worktree's script: it needs a time limit, and sh on a Mac has no command for one. A worker's fetch stays in the script's one round trip.
+- Reading part of a file is also done natively on the Mac and not by script, so it doesn't start a shell to read its own transcripts. On a worker it stays a bounded read.
 - The two refusals before a start stay different: on the Mac a refused sign-in is a failed job, and a worker that isn't ready refuses the start and leaves the item in the queue. The caller's rule is about the kind of refusal, not about which machine refused.

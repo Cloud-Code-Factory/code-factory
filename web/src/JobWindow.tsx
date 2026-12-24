@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Job, Window } from "./api";
 import type { DeskItem } from "./desktop/Desktop";
+import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine } from "./JobMachine";
 import { MergeButton, PullRequestLink } from "./Merge";
@@ -68,7 +69,7 @@ export function unownedWindow(w: Window, p: { focusTick: number; onFocused: () =
 }
 
 // JobDetails is what a phone's Windows row shows of a job beyond its name, repo, status and worker, as the
-// Terminals view's row does: its issue links, its use figures while live, its pull request and its error.
+// Terminals view's row does: its issue links, its use figures while live, its pull request, its error and its base's notice.
 export function JobDetails({ job }: { job: Job }): ReactNode {
   return (
     <>
@@ -76,6 +77,7 @@ export function JobDetails({ job }: { job: Job }): ReactNode {
       {job.live && <UseFigures use={job.resources} />}
       <PullRequestLink job={job} />
       {job.error && <span className="win-row-error"> {job.error}</span>}
+      <BaseNotice of={job} />
     </>
   );
 }

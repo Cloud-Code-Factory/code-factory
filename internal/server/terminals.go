@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -10,7 +11,7 @@ import (
 
 func terminalView(t state.Terminal) BlankTerminal {
 	v := BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
-		Issue: t.Issue, Worker: t.Worker, Waiting: t.Waiting, WaitKind: t.WaitKind}
+		Issue: t.Issue, Worker: t.Worker, Notice: t.Notice, Waiting: t.Waiting, WaitKind: t.WaitKind}
 	if !t.WaitSince.IsZero() {
 		v.WaitSince = t.WaitSince.Format("2006-01-02T15:04:05Z")
 	}
@@ -35,7 +36,8 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) || !s.needJobs(w) {
 		return
 	}
-	t, err := s.Jobs.OpenTerminal(r.Context(), req.Repo, req.Kind, req.Issue, req.Worker)
+	// It opens even if the page goes away meanwhile, as a job's start does (start).
+	t, err := s.Jobs.OpenTerminal(context.WithoutCancel(r.Context()), req.Repo, req.Kind, req.Issue, req.Worker)
 	var unknown jobs.UnknownRepo
 	var bad jobs.BadKind
 	var badTriage jobs.BadTriage

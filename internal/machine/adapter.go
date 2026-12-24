@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
@@ -31,6 +32,10 @@ type adapter interface {
 	own() string
 	// repo describes the repo on the machine.
 	repo(r config.Repo) repoPrep
+	// fetch fetches origin into the repo's checkout before a worktree is made there, on a machine whose repoPrep
+	// doesn't. An error is a fetch that failed or hit its time limit: the worktree is still made, from what was last
+	// fetched.
+	fetch(ctx context.Context, repo repoPrep) error
 	// name is the machine's name in a message, and on is " on <it>" for a worker, nothing for the Mac.
 	name() string
 	on() string
@@ -61,7 +66,8 @@ type Folders struct {
 }
 
 // repoPrep is a repo on a machine, as sh: where its checkout is (an expression), what to run before a worktree is
-// made there (lines, with $d the checkout), and which commit to branch from (a command, with $d the checkout).
+// made there (lines, with $d the checkout), and which commit to branch from (lines that set $base, with $d the
+// checkout, and $left to leftOutMark when the checkout's own commits were left out of it).
 //
 // folder is the checkout as this machine knows it, absolute or under the machine's home: what the machine says of the
 // checkout is held to it.
@@ -70,7 +76,8 @@ type repoPrep struct {
 	folder                  string
 }
 
-// mac is the Mac: sh runs here, the repo is the operator's checkout, and the base is its current commit.
+// mac is the Mac: sh runs here, the repo is the operator's checkout, and the base is origin's default branch, or the
+// checkout's HEAD when that is the default branch and has all of origin's (macBase).
 type mac struct {
 	dir  string
 	home string     // the home folder of the environment windows start from; "" this process's
@@ -78,6 +85,7 @@ type mac struct {
 	env  []string   // the environment windows start from
 	// claude is the claude binary, self this binary, plugin code-factory's plugin, and hookBase where hooks post.
 	claude, self, plugin, hookBase string
+	fetchLimit                     time.Duration // how long a fetch may take (tests set it); 0: defaultFetchLimit
 }
 
 func (mac) run(ctx context.Context, script string, stdin io.Reader) ([]byte, error) {
@@ -103,7 +111,7 @@ func (m mac) own() string {
 }
 
 func (mac) repo(r config.Repo) repoPrep {
-	return repoPrep{checkout: quote(filepath.Clean(r.Folder)), folder: filepath.Clean(r.Folder), base: `git -C "$d" rev-parse HEAD`}
+	return repoPrep{checkout: quote(filepath.Clean(r.Folder)), folder: filepath.Clean(r.Folder), base: macBase}
 }
 
 func (mac) name() string  { return "this Mac" }
@@ -192,9 +200,13 @@ else
 	gh repo clone %s "$d" -- -q >&2 || { echo %s >&2; exit 1; }
 fi
 `, quote(r.Name), quote(cloneFailedMark)),
-		base: `git -C "$d" rev-parse -q --verify refs/remotes/origin/HEAD || git -C "$d" rev-parse HEAD`,
+		base: `base=$(git -C "$d" rev-parse -q --verify refs/remotes/origin/HEAD || git -C "$d" rev-parse HEAD)
+`,
 	}
 }
+
+// fetch does nothing: the clone's preparation (repo) fetches, in the worktree's own round trip.
+func (worker) fetch(context.Context, repoPrep) error { return nil }
 
 func (w worker) name() string { return w.alias }
 func (w worker) on() string   { return " on " + w.alias }
