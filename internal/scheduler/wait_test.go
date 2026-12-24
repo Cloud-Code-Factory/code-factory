@@ -196,3 +196,35 @@ func TestAutoWaitsAfterEndJob(t *testing.T) {
 		t.Errorf("changed: started %v, want the spec", got)
 	}
 }
+
+// An issue whose claim came off while its job still waits with nothing to build (a Close or End job GitHub refused
+// halfway), or works again after that, isn't started a second time, on its own or in another group.
+func TestAutoLeavesAnIssueItsLiveJobStillHas(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.repos = w.repos[:1]
+	live := state.Job{ID: "j", Name: "widgets-issues-11", Repo: "acme/widgets", Kind: tracker.Issues, Numbers: []int{11, 12, 13},
+		Status: state.NothingToBuild, Claimed: true}
+	group := tracker.Item{Kind: tracker.Issues, Issues: []tracker.Issue{{Number: 11}, {Number: 12}}}
+	for _, change := range []func(){
+		func() {},
+		func() { live.Status, live.Released = state.Working, []int{11, 12} },
+	} {
+		change()
+		if err := w.store.Put(live); err != nil {
+			t.Fatal(err)
+		}
+		w.q = tracker.Queue{Items: []tracker.Item{group}, Started: time.Now()}
+		w.pass()
+		if got := w.startedNow(); len(got) != 0 {
+			t.Errorf("%s: started %v", live.Status, got)
+		}
+	}
+	live.Status = state.Stopped
+	if err := w.store.Put(live); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	if got := w.startedNow(); len(got) != 1 {
+		t.Errorf("once it ended: started %v, want the group", got)
+	}
+}

@@ -235,7 +235,7 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		if free <= 0 || ctx.Err() != nil || !s.canStart(repo.Name) {
 			return nil
 		}
-		if s.waitsForChange(repo.Name, it, q.Started) {
+		if s.stillHeld(repo.Name, it) || s.waitsForChange(repo.Name, it, q.Started) {
 			continue
 		}
 		ok, err := s.startOnAMachine(ctx, repo, it, refusedBy)
@@ -294,6 +294,16 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 		slog.Info("Auto start refused by its worker", "repo", repo.Name, "numbers", fmt.Sprint(it.Numbers()), "worker", m.Worker, "why", notReady.Msg)
 		refusedBy[m.Worker] = notReady.Msg
 	}
+}
+
+// stillHeld says whether a live job of repo still has one of the item's issues though its claim may be off in GitHub: one
+// with nothing to build, whose Close or End job is under way or was refused halfway, or one set working again after that.
+// Such an issue can be back in the queue, but isn't free until the job ends.
+func (s *Scheduler) stillHeld(repo string, it tracker.Item) bool {
+	return slices.ContainsFunc(s.Store.Jobs(), func(j state.Job) bool {
+		return j.Repo == repo && j.Status.Live() && (j.Status == state.NothingToBuild || len(j.Released) > 0) &&
+			slices.ContainsFunc(it.Numbers(), func(n int) bool { return slices.Contains(j.Numbers, n) })
+	})
 }
 
 // waitsLine is what the log says the first time Auto passes over an item for its job ending with no pull request.
