@@ -15,6 +15,7 @@ const statusWords: Record<string, string> = {
   merged: "merged",
   "merge-stuck": "merge stuck",
   stalled: "stalled",
+  "nothing-to-build": "nothing to build",
 };
 
 export function statusWord(status: string): string {
@@ -25,7 +26,7 @@ export function statusWord(status: string): string {
 export const waitKey = (n: NeedsYou): string => (n.terminal ? `term:${n.terminal}` : (n.job ?? ""));
 
 // NeedsYouPanel is every job and Claude terminal waiting on you, with why; Show window brings its window forward, and
-// actions adds a job's other buttons (Merge).
+// actions adds a job's other buttons (Merge, or Close and End job).
 export function NeedsYouPanel({
   items,
   jobs,

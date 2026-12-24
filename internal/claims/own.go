@@ -18,7 +18,7 @@ var (
 		`the tmux server(?: on \S+)? stopped \(pid \d+\), ending its session))\.$`)
 )
 
-// IsOwn says whether a comment's body is a claim or a release comment: the dispatcher's bookkeeping, which says
+// IsOwn says whether a comment's body is a claim, release or closing comment: the dispatcher's bookkeeping, which says
 // nothing new about the issue. One a person wrote that only starts like it, and goes on to say more, isn't.
 func IsOwn(body string) bool {
 	body = strings.TrimSpace(body)

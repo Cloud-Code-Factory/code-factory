@@ -42,7 +42,7 @@ func TestAutoSaysOnceThatItWaitsForAChange(t *testing.T) {
 	if got := w.startedNow(); len(got) != 0 {
 		t.Fatalf("started again with nothing changed: %v", got)
 	}
-	got := logs.Find("Auto waits for a change to an item whose job failed with no pull request")
+	got := logs.Find("Auto waits for a change to an item whose job ended with no pull request")
 	if len(got) != 1 {
 		t.Fatalf("%d lines, want 1: %v", len(got), got)
 	}
@@ -155,5 +155,85 @@ func TestAChangeWhileAutoIsOffStillCounts(t *testing.T) {
 	w.pass()
 	if got := w.startedNow(); len(got) != 1 {
 		t.Fatalf("changed while Auto was off, then on: started %v, want the group", got)
+	}
+}
+
+// A job ended from nothing to build holds its item as a failure with no pull request does, until the item changes; a job
+// stopped otherwise doesn't.
+func TestAutoWaitsAfterEndJob(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.repos = w.repos[:1]
+	spec := tracker.Item{Kind: tracker.Spec, Number: 13, Stamp: "a"}
+	ended := failSpec13(t, w, spec)
+	ended.Status, ended.Error, ended.NothingToBuild = state.Stopped, "", true
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	w.q = tracker.Queue{Items: []tracker.Item{spec}, Started: time.Now()}
+	w.pass()
+	w.pass()
+	if got := w.startedNow(); len(got) != 0 {
+		t.Fatalf("started again with nothing changed: %v", got)
+	}
+	if got := w.s.WaitsOn("acme/widgets", spec); got != ended.Name {
+		t.Errorf("WaitsOn: %q, want %q", got, ended.Name)
+	}
+	ended.Status, ended.Error = state.Failed, "its tmux server or session was gone when Code Factory restarted"
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.s.WaitsOn("acme/widgets", spec); got != ended.Name {
+		t.Errorf("its session went while it waited: WaitsOn %q, want %q", got, ended.Name)
+	}
+	ended.Status, ended.Error = state.Stopped, ""
+	ended.NothingToBuild = false
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.s.WaitsOn("acme/widgets", spec); got != "" {
+		t.Errorf("after a plain Stop: %q", got)
+	}
+	ended.NothingToBuild = true
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	spec.Stamp = "b"
+	w.q = tracker.Queue{Items: []tracker.Item{spec}, Started: time.Now()}
+	w.pass()
+	if got := w.startedNow(); len(got) != 1 {
+		t.Errorf("changed: started %v, want the spec", got)
+	}
+}
+
+// An issue whose claim came off while its job still waits with nothing to build (a Close or End job GitHub refused
+// halfway), or works again after that, isn't started a second time, on its own or in another group.
+func TestAutoLeavesAnIssueItsLiveJobStillHas(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.repos = w.repos[:1]
+	live := state.Job{ID: "j", Name: "widgets-issues-11", Repo: "acme/widgets", Kind: tracker.Issues, Numbers: []int{11, 12, 13},
+		Status: state.NothingToBuild, Claimed: true}
+	group := tracker.Item{Kind: tracker.Issues, Issues: []tracker.Issue{{Number: 11}, {Number: 12}}}
+	for _, change := range []func(){
+		func() {},
+		func() { live.Status = state.Working }, // the label came off, but its comment was refused: not in Released
+		func() { live.Released = []int{11, 12} },
+	} {
+		change()
+		if err := w.store.Put(live); err != nil {
+			t.Fatal(err)
+		}
+		w.q = tracker.Queue{Items: []tracker.Item{group}, Started: time.Now()}
+		w.pass()
+		if got := w.startedNow(); len(got) != 0 {
+			t.Errorf("%s: started %v", live.Status, got)
+		}
+	}
+	live.Status = state.Stopped
+	if err := w.store.Put(live); err != nil {
+		t.Fatal(err)
+	}
+	w.pass()
+	if got := w.startedNow(); len(got) != 1 {
+		t.Errorf("once it ended: started %v, want the group", got)
 	}
 }

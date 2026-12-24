@@ -74,6 +74,7 @@ func (m *Manager) killStopped(ctx context.Context, alias string) {
 // stopUnreachable is Stop for j, whose worker can't be reached: the job is stopped (Since now) and its claims released
 // now, and its window is noted to kill once the worker is back (killStopped), which leaves Since alone.
 func (m *Manager) stopUnreachable(ctx context.Context, j state.Job) (state.Job, error) {
+	j.NothingToBuild = j.Status == state.NothingToBuild
 	err := m.release(ctx, &j, "was stopped")
 	stopped, serr := m.markStopped(ctx, j, j.Window)
 	slog.Info("stopped while its worker can't be reached: its window goes once the worker is back", "job", j.Name, "worker", j.Worker)

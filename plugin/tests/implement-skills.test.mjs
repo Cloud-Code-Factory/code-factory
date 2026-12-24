@@ -168,3 +168,18 @@ test("implement-spec: a spec with no tickets is built itself only when it has th
   assert.match(text, /\*\*Nothing left to build\*\* \([^)]*no tickets and a spec without the ready label\): say so and stop/);
   assert.doesNotMatch(text, /picked it by its label/);
 });
+
+for (const name of ["implement-issues", "implement-spec", "pull-request"]) {
+  test(`${name}: with nothing to build it ends on the line the dispatcher reads`, () => {
+    const text = readFileSync(join(pluginDir, "skills", name, "SKILL.md"), "utf8");
+    // internal/jobs/nothing.go parses both forms.
+    assert.ok(text.includes("`NOTHING TO BUILD (#<a>, #<b>): <reason>`"));
+    assert.ok(text.includes("`NOTHING TO BUILD: <reason>`"));
+    assert.match(text.replace(/\s+/g, " "), /end your last message with/);
+  });
+}
+
+test("implement-spec: nothing left to build ends on the report line", () => {
+  const text = skillText("implement-spec").replace(/\s+/g, " ");
+  assert.match(text, /say so and stop, with no pull request, ending as "Nothing to build" below says/);
+});

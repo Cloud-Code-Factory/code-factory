@@ -39,6 +39,15 @@ as your one short message: it is the user's call. Never work around it: no downl
 installing node or any toolchain, no requesting the Claude review or waiting on checks by hand
 with `gh` instead of the scripts.
 
+**Nothing to build?** When the session found nothing to build (its issues are already built, or none
+can be built now), so that the branch has no commit of its own and the worktree is clean, there is
+no pull request to open. Skip every step below and end your last message with the report line again, on
+its own, last and as plain text: `NOTHING TO BUILD (#<a>, #<b>): <reason>` naming the job's issues
+that are already built, with where (the pull request or commit), or `NOTHING TO BUILD: <reason>`
+when there are none. The dispatcher reads that line; without it, a job that has no pull request
+after this step fails. Never write it over work that isn't on the default branch, or for an issue you
+tried and couldn't do.
+
 1. **Is there a pull request already?** `gh pr view --json number,url,isDraft,state` on the
    branch. If an open one exists, keep it and go to step 4 (or step 5 if it is already ready and
    step 4's review ran on it). Never open a second one. Done when you know its number, or that

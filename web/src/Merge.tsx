@@ -30,9 +30,10 @@ export function MergeButton({
   );
 }
 
-// PullRequestLink links a job's pull request, once it has one, behind a pull request icon, and says what happened to its worktree after the merge.
+// PullRequestLink links a job's pull request, once it has one, behind a pull request icon, and says what happened to
+// its worktree after the merge. A job with none shows its note alone (it ended with nothing to build, and why).
 export function PullRequestLink({ job }: { job: Job }) {
-  if (!job.pr) return null;
+  if (!job.pr) return job.note ? <span> {job.note}</span> : null;
   return (
     <>
       {" "}

@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "error": "job widgets-spec-3 isn't waiting with nothing to build: it's working"
+}

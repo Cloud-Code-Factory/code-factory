@@ -471,6 +471,9 @@ func (m *Manager) moved(ctx context.Context, id string, change func(*state.Job) 
 		if !change(j) || j.Status == before.Status && j.Waiting == before.Waiting {
 			return false
 		}
+		if before.Status == state.NothingToBuild && j.Status.Live() {
+			j.Error = "" // a Close or End job GitHub refused: the session works on instead
+		}
 		j.Since = time.Now().UTC()
 		return true
 	})
@@ -506,6 +509,9 @@ func (m *Manager) afterChange(ctx context.Context, before, after state.Job) {
 	if before.Status.Live() && after.Status.Finished() && after.Worker != "" {
 		// The job has ended: its grant, on a cloud worker, is revoked and its files there go.
 		go m.endGrant(context.WithoutCancel(ctx), after.Worker, after.ID)
+	}
+	if before.Status == state.NothingToBuild && after.Status.Live() && after.Unclaiming {
+		go m.reclaim(context.WithoutCancel(ctx), after.ID)
 	}
 	if m.OnChange != nil {
 		m.OnChange(before, after)
@@ -574,10 +580,11 @@ func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) error {
 }
 
 // fail is j as a failed job, for why: its window killed, its claims released (an error doing either is added to
-// its Error), its worktree and branch kept.
+// its Error), its worktree and branch kept. One that waited with nothing to build keeps that (NothingToBuild).
 func (m *Manager) fail(ctx context.Context, j state.Job, why string) state.Job {
 	_, err := m.endJob(ctx, &j, machine.Keep)
 	errs := []error{err}
+	j.NothingToBuild = j.Status == state.NothingToBuild // its session went while it waited: the report still stands
 	j.Status, j.Error, j.Waiting, j.WaitKind, j.Window, j.Pane = state.Failed, why, "", "", "", ""
 	errs = append(errs, m.release(ctx, &j, "failed: "+why))
 	if err := errors.Join(errs...); err != nil {
@@ -587,11 +594,11 @@ func (m *Manager) fail(ctx context.Context, j state.Job, why string) state.Job {
 }
 
 // failedAs applies to x, the job's record as it is now under the store's lock, what fail made of an earlier copy of
-// it (f): its status and why, its window, its claims, and whether it went with its tmux server. Nothing else is taken
-// from f, so what was saved on the job since that copy was read (a hook's last line, say) stays.
+// it (f): its status and why, its window, its claims, whether it went with its tmux server, and whether it had
+// nothing to build. Nothing else is taken from f, so what was saved on the job since that copy was read (a hook's last line, say) stays.
 func failedAs(x *state.Job, f state.Job) {
 	x.Status, x.Error, x.Waiting, x.WaitKind, x.Window, x.Pane = f.Status, f.Error, f.Waiting, f.WaitKind, f.Window, f.Pane
-	x.Claimed, x.ServerLost = f.Claimed, f.ServerLost
+	x.Claimed, x.ServerLost, x.NothingToBuild = f.Claimed, f.ServerLost, f.NothingToBuild
 	if f.KillOnReach != "" {
 		x.KillOnReach = f.KillOnReach
 	}

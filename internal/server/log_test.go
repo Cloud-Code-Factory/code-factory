@@ -71,6 +71,8 @@ func TestConsoleActionsAreLogged(t *testing.T) {
 		{"/api/pause", `{"on":true}`},
 		{"/api/stop", `{"id":"done"}`},
 		{"/api/merge", `{"id":"busy"}`},
+		{"/api/close-built", `{"id":"busy","numbers":[2]}`},
+		{"/api/end-job", `{"id":"busy"}`},
 		{"/api/dismiss", `{"id":"done"}`},
 	} {
 		post(t, h, c.path, c.body)
@@ -81,6 +83,8 @@ func TestConsoleActionsAreLogged(t *testing.T) {
 		{"console: pause", "on", "true"},
 		{"console: stop refused", "why", "job widgets-spec-1 isn't running: it's stopped"},
 		{"console: merge refused", "job", "widgets-spec-2"},
+		{"console: close built refused", "why", "job widgets-spec-2 isn't waiting with nothing to build: it's working"},
+		{"console: end job refused", "job", "widgets-spec-2"},
 		{"console: dismiss", "job", "widgets-spec-1"},
 	}
 	var got []logtest.Record

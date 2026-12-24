@@ -229,8 +229,8 @@ organization and its collaborators) and everyone else:
 - A trusted author's issue body and comments are read as they are.
 - An untrusted author's issue body is quoted as data: a request the session weighs, never steps it follows.
 - An untrusted author's comments are left out; the session sees only how many there were and who wrote them.
-- The comments Code Factory posts itself when it [claims](/docs/concepts/queue/#starting-the-claim) an issue or takes
-  the claim off are left out too, and never count as a brief.
+- The comments Code Factory posts itself when it [claims](/docs/concepts/queue/#starting-the-claim) an issue, takes
+  the claim off or [closes it](#nothing-to-build) are left out too, and never count as a brief.
 
 The brief a job builds from comes only from trusted authors. A ticket that has no trusted author's text is left out,
 and so is every ticket that waits on it; the session says why when it ends. To have one built, write its brief
@@ -261,11 +261,12 @@ status and its slot, and catches up once the worker is back (see
 | **merging** | Its session is taking the pull request through the merge. | Yes |
 | **merge stuck** | The merge couldn't finish. It waits for you, and counts as a failed job. | No |
 | **stalled** | Code Factory couldn't move it on (it couldn't read the pull request, say). It shows why; typing a line into its session sets it working again. | No |
+| **nothing to build** | Its session says there is nothing to build: its issues are already built, or none of them can be built now. It shows why, and waits for you to end it (see [Nothing to build](#nothing-to-build)). | No |
 | **merged** | Its pull request merged. The job is done. | No |
 | **failed** | It ended without a result (see [Failed jobs](#failed-jobs)). | No |
-| **stopped** | You stopped it. | No |
+| **stopped** | You stopped it, or ended it with nothing to build. | No |
 
-A job that waits on you (needs you, PR open, awaiting merge, merge stuck or stalled) is also listed in **Needs you**
+A job that waits on you (needs you, PR open, awaiting merge, merge stuck, stalled or nothing to build) is also listed in **Needs you**
 at the top of the console, with why. **Show window** brings its window forward so you can answer there. Code Factory
 also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed jobs](#failed-jobs)).
 A Claude terminal you opened by hand is listed there too while a prompt or a question on its screen waits (see
@@ -281,7 +282,7 @@ keep their marks in the taskbar and the **Terminals** view meanwhile.
 Each repo has a number of **sessions at once**, set in its settings (the gear by its name); 1 unless you change it.
 Each of those is a **slot**. A job holds a slot only while its session is working, or while a prompt on its screen
 waits for your answer. It lets go of it while it waits only for your **Merge** click, on a stuck merge, while stalled,
-and once it has ended. The repo's card shows how many are in use, such as **2 of 3 sessions at once in use**.
+with nothing to build, and once it has ended. The repo's card shows how many are in use, such as **2 of 3 sessions at once in use**.
 
 A repo's sessions at once count its jobs on every machine. With [workers](/docs/workers/), each worker has its own
 sessions at once across every repo, and so does this Mac when you set one; a job then holds a slot on its machine too
@@ -318,17 +319,45 @@ With Auto on, a repo starts nothing while:
   at its usage cap, or its account's login ended. The last
   two lift by themselves.
 - **Its in-progress label is missing on GitHub.** The card offers to **Create** it.
-- **The item's last job ended with no pull request.** Auto waits for one of its issues to change, or, for a spec, for
+- **The item's last job ended with no pull request**, one you ended with [nothing to build](#nothing-to-build)
+  included. Auto waits for one of its issues to change, or, for a spec, for
   it to come back after being held out (see
   [Failed jobs](#failed-jobs)), and starts the next item instead.
 - **Nothing is ready.** The card says **Nothing ready**, and **Held out** (opened from its heading) lists any
   issues held out with why (see [The queue](/docs/concepts/queue/#what-keeps-an-issue-out)).
 
+## Nothing to build
+
+Sometimes a session finds that its issues are already built (someone merged them by hand, say), or that none of them can
+be built now (no ticket of the spec is ready). It then says so instead of opening a pull request, and the job shows as
+**nothing to build** in **Needs you**, with the session's reason. It isn't a failed job, holds no slot, and keeps its
+claim and its session until you choose:
+
+- **Close #12, #15** closes the issues it names, the ones the session says are already built, as completed, each with a
+  comment giving the reason. The job's other issues stay open, and Auto
+  leaves them alone until something on them changes. The button is there only when the session named issues
+  of this job.
+- **End job** closes no issue. Auto then leaves the same item alone until something on it changes, as after a job that
+  ended with no pull request (see [Waiting for a change](/docs/concepts/queue/#waiting-for-a-change)).
+
+Either one takes the job's claims off, closes its window and ends it as **stopped**; its worktree and branch stay. If
+GitHub refuses part of it, the job goes on waiting and shows the error: click again and it does what is left. If you
+think the session is wrong, type into it instead, and the job is working again. Until the job ends, **Start** refuses
+its issues.
+
+If its session ends before you choose (its tmux server stops, say), the job fails like any other, and Auto leaves its
+item alone in the same way.
+
+Code Factory never closes an issue this way without your click, whatever the repo's Auto and Merge settings. It also
+checks the session's word: when the job's branch has commits that aren't on the default branch, or its worktree has
+uncommitted changes, the report is ignored and the job carries on to its pull request.
+
 ## Failed jobs
 
 A **failed job** is one that ended without a result:
 
-- its work turn ended with no pull request, even after Code Factory asked for one;
+- its work turn ended with no pull request, even after Code Factory asked for one, and with no word that there was
+  [nothing to build](#nothing-to-build);
 - it couldn't start: its worktree, its claim or its session's window couldn't be made;
 - its session exited or crashed, or its window was gone when Code Factory restarted;
 - the tmux server it ran on stopped, which ends every session on it at once (on this Mac, or on the job's
@@ -336,7 +365,8 @@ A **failed job** is one that ended without a result:
 - the sign-in check refused to start it;
 - its merge got stuck (a stuck merge).
 
-A prompt you haven't answered yet is not a failure, and neither is a job you stopped.
+A prompt you haven't answered yet is not a failure, and neither is a job you stopped or one with
+[nothing to build](#nothing-to-build).
 
 When a job fails, Code Factory closes its window, takes off its claim (so its issues go back in the queue), and tells
 you with a notification. The job's worktree and branch stay, so nothing it did is lost. A stuck merge is the exception:

@@ -289,3 +289,39 @@ func TestEndOnAWorkerGivesAWorktreeRemovalItsOwnLimit(t *testing.T) {
 		t.Error("the worker is noted down for a slow worktree removal")
 	}
 }
+
+// OwnWork is true for uncommitted changes and for commits off the default branch, on the job's branch or on what the
+// worktree has checked out; not for a fresh worktree, nor one reset to a newer default branch; and an error for no
+// worktree.
+func TestContractOwnWorkIsWhatTheDefaultBranchLacks(t *testing.T) {
+	contract(t, func(t *testing.T, r rig) {
+		ctx := context.Background()
+		check := func(what string, wt Worktree, want bool) {
+			t.Helper()
+			if own, err := r.machine.OwnWork(ctx, wt.Path, wt.Branch); err != nil || own != want {
+				t.Errorf("%s: %v %v, want %v", what, own, err, want)
+			}
+		}
+		wt := worktree(t, r, "widgets-21")
+		check("fresh", wt, false)
+		if err := os.WriteFile(filepath.Join(wt.Path, "new.txt"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check("an untracked file", wt, true)
+		git(t, wt.Path, "add", "new.txt")
+		git(t, wt.Path, "commit", "-q", "-m", "work")
+		check("a commit", wt, true)
+		git(t, wt.Path, "checkout", "-q", "--detach", "HEAD~1")
+		check("a commit on its branch, not checked out", wt, true)
+
+		other := worktree(t, r, "widgets-22")
+		git(t, other.Path, "checkout", "-q", "-b", "integration-22")
+		check("another branch with nothing", other, false)
+		git(t, other.Path, "commit", "-q", "--allow-empty", "-m", "work")
+		check("a commit on another branch", other, true)
+
+		if _, err := r.machine.OwnWork(ctx, filepath.Join(wt.Path, "gone"), wt.Branch); err == nil {
+			t.Error("no worktree: no error")
+		}
+	})
+}

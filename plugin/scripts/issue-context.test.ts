@@ -100,6 +100,7 @@ const JOB = "code-factory-spec-3";
 const claimComments = [
   `<!-- code-factory:claim -->\nCode Factory claimed this for job \`${JOB}\`.`,
   `<!-- code-factory:claim -->\r\nCode Factory released this: job \`${JOB}\` was stopped.`,
+  `<!-- code-factory:claim -->\nCode Factory closed this: job \`${JOB}\` found it already built. Merged in #9.`,
   ...["Code Factory", "code-factory"].flatMap((app) => [
     `${app} claimed this for job \`${JOB}\`, in the worktree \`/work/my repos/widgets/.claude/worktrees/${JOB}\`.`,
     ...[
@@ -117,7 +118,7 @@ const claimComments = [
   ]),
 ];
 
-it.each(claimComments)("leaves out the dispatcher's claim or release comment, which is no brief: %s", (body) => {
+it.each(claimComments)("leaves out the dispatcher's claim, release or closing comment, which is no brief: %s", (body) => {
   const claim = comment("maintainer", "OWNER", body);
   const out = render(issue({ author: "reporter", association: "NONE" }), [claim]);
   expect(out).toContain(NO_BRIEF);

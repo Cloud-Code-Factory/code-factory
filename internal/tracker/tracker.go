@@ -422,6 +422,30 @@ func (t *tracker) unavailable(is ghIssue) string {
 type apiIssue struct {
 	Number int    `json:"number"`
 	State  string `json:"state"`
+	// RepositoryURL is the API's address of the repo it is in: a sub-issue can be in another one.
+	RepositoryURL string `json:"repository_url"`
+}
+
+// OpenSubIssues are the numbers of issue number's open sub-issues that are in repo itself; elsewhere says
+// whether it has open ones in another repo.
+func OpenSubIssues(ctx context.Context, repo string, number int) (open []int, elsewhere bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	subs, err := apiList(ctx, fmt.Sprintf("repos/%s/issues/%d/sub_issues", repo, number))
+	if err != nil {
+		return nil, false, err
+	}
+	for _, is := range subs {
+		if is.State != "open" {
+			continue
+		}
+		if _, in, _ := strings.Cut(is.RepositoryURL, "/repos/"); strings.EqualFold(in, repo) {
+			open = append(open, is.Number)
+		} else {
+			elsewhere = true
+		}
+	}
+	return open, elsewhere, nil
 }
 
 // apiList is every issue a REST list call returns, page after page (gh api --paginate prints each page as its own

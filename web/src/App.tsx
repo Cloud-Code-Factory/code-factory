@@ -42,6 +42,7 @@ import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
 import { NeedsYouPanel, statusWord, waitKey } from "./NeedsYou";
 import { MergeButton } from "./Merge";
+import { NothingToBuildButtons } from "./NothingToBuild";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
 import type { Waiting } from "./desktop/WindowList";
 import { frontWindow, loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
@@ -608,11 +609,18 @@ export function App() {
                 terminals={terminals}
                 onOpen={showKey}
                 actions={(j) => (
-                  <MergeButton
-                    job={j}
-                    onProblem={setProblem}
-                    onChange={refresh}
-                  />
+                  <>
+                    <MergeButton
+                      job={j}
+                      onProblem={setProblem}
+                      onChange={refresh}
+                    />
+                    <NothingToBuildButtons
+                      job={j}
+                      onProblem={setProblem}
+                      onChange={refresh}
+                    />
+                  </>
                 )}
               />
             )}

@@ -106,7 +106,7 @@ type AppMissing struct {
 	InstallURL string `json:"installUrl,omitempty"`
 }
 
-// QueueItem is one item of a repo's queue, and the failed job Auto waits on before it starts the item again
+// QueueItem is one item of a repo's queue, and the job Auto waits on before it starts the item again
 // (scheduler.WaitsOn): its last job ended with no pull request, and none of its issues has changed since. Empty when
 // Auto doesn't wait on it.
 type QueueItem struct {
@@ -143,7 +143,8 @@ type Job struct {
 	Since     string `json:"since,omitempty"`    // when its status last changed
 	PR        int    `json:"pr,omitempty"`       // its pull request
 	PRURL     string `json:"prUrl,omitempty"`
-	Note      string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept
+	// Note is, after the merge, whether its worktree was removed or kept, and on a job ended with nothing to build, why.
+	Note string `json:"note,omitempty"`
 	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
 	// Information only: not in Needs you.
 	Notice string `json:"notice,omitempty"`
@@ -153,6 +154,10 @@ type Job struct {
 	Live       bool `json:"live"`
 	WaitsOnYou bool `json:"waitsOnYou"`
 	CanMerge   bool `json:"canMerge"`
+	// NothingToBuild: it waits for you because its session says there is nothing to build: End job applies in place of
+	// Stop and, when Built has issues, Close, which closes them.
+	NothingToBuild bool  `json:"nothingToBuild,omitempty"`
+	Built          []int `json:"built,omitempty"`
 	// Resources is its session's process tree's resource use; none without a live process (resources.go).
 	Resources *resources.Use `json:"resources,omitempty"`
 	// Unreachable is since when its worker can't be reached: the job is kept, and caught up with once the
@@ -314,7 +319,7 @@ type GuideRepo struct {
 }
 
 // NeedsYou is one entry of the Needs you list: a job or a Claude terminal waiting on you, and why: a prompt or a question
-// in its session, or, for a job, a pull request waiting for your Merge click or a stuck merge.
+// in its session, or, for a job, a pull request waiting for your Merge click, a stuck merge or nothing to build.
 type NeedsYou struct {
 	// One of the two: the job's id, or the blank terminal's.
 	Job      string `json:"job,omitempty"`

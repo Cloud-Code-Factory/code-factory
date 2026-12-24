@@ -7,6 +7,7 @@ func TestIsOwn(t *testing.T) {
 		Marker + "\nCode Factory claimed this for job `x`.":                                                                    true,
 		Marker + "\r\nCode Factory released this: job `x` was stopped.":                                                        true,
 		"Code Factory claimed this for job `x`, in the worktree `/w/my repos/x`.":                                              true,
+		Marker + "\nCode Factory closed this: job `x` found it already built. Merged in #7; nothing is left.":                  true,
 		"code-factory released this: job `x` was stopped.":                                                                     true,
 		"Code Factory released this: job `x` was merged: https://github.com/acme/widgets/pull/12.":                             true,
 		"Code Factory released this: job `x` failed: its turn ended with no pull request from a or b.\n":                       true,

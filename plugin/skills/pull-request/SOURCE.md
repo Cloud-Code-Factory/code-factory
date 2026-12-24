@@ -21,4 +21,6 @@ user's call stays theirs, and the job waits under Needs you for it; it never mer
 pull request is ready for the merge gate. The review thread listing selects only trusted authors'
 threads and the Claude review's (`docs/agents/trust.md`). The title is the session's own summary, never
 an issue's title: anyone can write one, and it would land in a quoted command. trip-eagle's preview and app-flows steps and
-repo B's `pull-request-review` checklist are left to each repo's own docs.
+repo B's `pull-request-review` checklist are left to each repo's own docs. When the session found nothing to
+build, it opens no pull request and repeats the implement skill's `NOTHING TO BUILD` line, which the
+dispatcher reads to let the job wait for the user instead of failing (#89).

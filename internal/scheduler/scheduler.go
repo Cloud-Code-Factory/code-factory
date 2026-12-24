@@ -235,7 +235,7 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		if free <= 0 || ctx.Err() != nil || !s.canStart(repo.Name) {
 			return nil
 		}
-		if s.waitsForChange(repo.Name, it, q.Started) {
+		if s.stillHeld(repo.Name, it) || s.waitsForChange(repo.Name, it, q.Started) {
 			continue
 		}
 		ok, err := s.startOnAMachine(ctx, repo, it, refusedBy)
@@ -296,26 +296,47 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 	}
 }
 
-// waitsLine is what the log says the first time Auto passes over an item for its job's failure with no pull request.
-const waitsLine = "Auto waits for a change to an item whose job failed with no pull request"
+// stillHeld says whether a live job of repo has one of the item's issues, whatever GitHub says of its claim: a Close or
+// End job under way or refused halfway takes the label off before the job ends (state.Job.Released misses an issue whose
+// label came off but whose comment was refused), and the session can be set working again after that. Such an issue can be
+// back in the queue, but isn't free until the job ends.
+func (s *Scheduler) stillHeld(repo string, it tracker.Item) bool {
+	_, held := s.Store.LiveJobOn(repo, it.Numbers())
+	return held
+}
 
-// lastFailed is the last job for exactly this item in repo when it failed with no pull request (its session couldn't
-// build it, so another would fail the same way), and false otherwise. A start by hand is a newer job, and lifts it.
-func (s *Scheduler) lastFailed(repo string, it tracker.Item) (state.Job, bool) {
+// waitsLine is what the log says the first time Auto passes over an item for its job ending with no pull request.
+const waitsLine = "Auto waits for a change to an item whose job ended with no pull request"
+
+// lastWithNoPR is the last job for exactly this item in repo when it ended with no pull request (its session couldn't
+// build it, so another would end the same way), and false otherwise. A start by hand is a newer job, and lifts it.
+func (s *Scheduler) lastWithNoPR(repo string, it tracker.Item) (state.Job, bool) {
 	var last state.Job
 	for _, j := range s.Store.Jobs() {
-		if j.Repo == repo && j.Kind == it.Kind && slices.Equal(j.Numbers, it.Numbers()) && !j.Started.Before(last.Started) {
+		if j.Repo == repo && j.Kind == it.Kind && isItemOf(j, it) && !j.Started.Before(last.Started) {
 			last = j
 		}
 	}
-	return last, last.ID != "" && failedWithNoPR(last)
+	return last, last.ID != "" && endedWithNoPR(last)
 }
 
-func failedWithNoPR(j state.Job) bool {
-	return j.Status == state.Failed && j.PR == 0 && strings.HasPrefix(j.Error, jobs.NoPullRequest)
+// isItemOf says whether it is the item j was for or, once its Close closed some of the group's issues, what is left of it.
+func isItemOf(j state.Job, it tracker.Item) bool {
+	if slices.Equal(j.Numbers, it.Numbers()) {
+		return true
+	}
+	left := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Closed, n) })
+	return j.NothingToBuild && slices.Equal(left, it.Numbers())
 }
 
-// waits is Auto's rule for an item whose last job failed with no pull request, given what failedStamps has for that
+// endedWithNoPR says whether a job ended with no pull request because its session couldn't build its item: it failed for
+// that, or it ended from nothing to build (by you, or as its session went).
+func endedWithNoPR(j state.Job) bool {
+	return j.Status == state.Failed && j.PR == 0 && strings.HasPrefix(j.Error, jobs.NoPullRequest) ||
+		(j.Status == state.Stopped || j.Status == state.Failed) && j.NothingToBuild
+}
+
+// waits is Auto's rule for an item whose last job ended with no pull request, given what failedStamps has for that
 // job: it waits until a pass took the item's stamp and that stamp has changed since. A job no pass took a stamp for
 // yet (none since a restart, or only reads from before it failed), or one whose item was out of that first read for no
 // reason of its own (outAfterFailing), waits; one held for blockers outside it (heldAfterFailing) doesn't.
@@ -323,11 +344,11 @@ func waits(stamp string, seen bool, it tracker.Item) bool {
 	return !seen || stamp == outAfterFailing || stamp == it.Stamp
 }
 
-// WaitsOn names the failed job Auto waits on before it starts this item of repo again, or is "" when Auto doesn't
+// WaitsOn names the job Auto waits on before it starts this item of repo again, or is "" when Auto doesn't
 // wait on it: the console marks the item with it. The same rule as Auto's pass (waits, which waitsForChange applies
 // too), but it takes no stamp and logs nothing, so asking changes nothing Auto decides.
 func (s *Scheduler) WaitsOn(repo string, it tracker.Item) string {
-	last, ok := s.lastFailed(repo, it)
+	last, ok := s.lastWithNoPR(repo, it)
 	if !ok {
 		return ""
 	}
@@ -341,12 +362,12 @@ func (s *Scheduler) WaitsOn(repo string, it tracker.Item) string {
 	return last.Name
 }
 
-// waitsForChange says whether Auto's pass leaves it alone because its last job failed with no pull request and none of
+// waitsForChange says whether Auto's pass leaves it alone because its last job ended with no pull request and none of
 // its issues has changed since: labels or sub-issues (tracker.Item.Stamp), a trusted author's comment (noteComments),
 // or it was held for blockers outside it at the first read after (noteHeld). The stamp to wait on is taken from a queue read that began after the
 // job failed (read), so after its claims came off. The first time it passes the item over for a job, it says so.
 func (s *Scheduler) waitsForChange(repo string, it tracker.Item, read time.Time) bool {
-	last, ok := s.lastFailed(repo, it)
+	last, ok := s.lastWithNoPR(repo, it)
 	if !ok {
 		return false
 	}
@@ -391,7 +412,7 @@ func (s *Scheduler) keepStamp(id, stamp string, comments map[int]int) {
 // counts as one, as the console's waiting for a change badge says. Then it looks at who commented (noteComments).
 func (s *Scheduler) noteStamps(ctx context.Context, repo string, q tracker.Queue) {
 	for _, it := range q.Items {
-		last, ok := s.lastFailed(repo, it)
+		last, ok := s.lastWithNoPR(repo, it)
 		if !ok {
 			continue
 		}
@@ -462,7 +483,7 @@ func (s *Scheduler) noteHeld(repo string, q tracker.Queue) {
 	s.stamps.Lock()
 	defer s.stamps.Unlock()
 	for _, j := range s.Store.Jobs() {
-		if j.Repo != repo || j.Kind != tracker.Spec || !failedWithNoPR(j) || q.Started.Before(j.Since) {
+		if j.Repo != repo || j.Kind != tracker.Spec || !endedWithNoPR(j) || q.Started.Before(j.Since) {
 			continue
 		}
 		if _, seen := s.failedStamps[j.ID]; seen {

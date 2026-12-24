@@ -31,6 +31,8 @@ export interface FakeApi {
   dismissRefusal?: Refusal;
   // What POST /api/merge answers instead of starting the merge.
   mergeRefusal?: Refusal;
+  // What POST /api/close-built answers instead of closing the issues already built.
+  closeBuiltRefusal?: Refusal;
   // What POST /api/terminal answers instead of opening a blank terminal.
   terminalRefusal?: Refusal;
   // What POST /api/default-model answers instead of saving it.
@@ -184,6 +186,8 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/pause") return pause(api, body as { on: boolean });
       if (method === "POST" && url.pathname === "/api/refresh") return refresh(api);
       if (method === "POST" && url.pathname === "/api/merge") return merge(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/close-built") return closeBuilt(api, body as { id: string; numbers: number[] });
+      if (method === "POST" && url.pathname === "/api/end-job") return endNothing(api, body as { id: string }, []);
       if (method === "POST" && url.pathname === "/api/repo") return editRepo(api, body as RepoEdit & { name: string });
       if (method === "POST" && url.pathname === "/api/default-model") {
         if (api.defaultModelRefusal) return refused(api.defaultModelRefusal);
@@ -432,6 +436,35 @@ function merge(api: FakeApi, req: { id: string }): Response {
     needsYou: api.state.needsYou.filter((n) => n.job !== job.id),
   };
   return json(200, { job: merging });
+}
+
+// closeBuilt and End job: the job with nothing to build is stopped, with a note, and out of Needs you.
+function closeBuilt(api: FakeApi, req: { id: string; numbers: number[] }): Response {
+  if (api.closeBuiltRefusal) return refused(api.closeBuiltRefusal);
+  return endNothing(api, req, req.numbers);
+}
+
+function endNothing(api: FakeApi, req: { id: string }, closed: number[]): Response {
+  const job = api.state.jobs.find((j) => j.id === req.id);
+  if (!job) return json(200, {});
+  const said = closed.length > 0 ? `closed ${closed.map((n) => `#${n}`).join(" ")}` : "nothing to build";
+  const ended: Job = {
+    ...job,
+    status: "stopped",
+    live: false,
+    waitsOnYou: false,
+    nothingToBuild: undefined,
+    built: undefined,
+    error: undefined,
+    waiting: undefined,
+    note: `${said}: ${job.waiting}`,
+  };
+  api.state = {
+    ...api.state,
+    jobs: api.state.jobs.map((j) => (j === job ? ended : j)),
+    needsYou: api.state.needsYou.filter((n) => n.job !== job.id),
+  };
+  return json(200, { job: ended });
 }
 
 // editRepo changes a repo's config.

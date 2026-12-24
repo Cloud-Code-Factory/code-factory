@@ -12,7 +12,8 @@ when the repo's **Merge** setting says it may. This page covers both, and what t
 
 When a job's session finishes its work, Code Factory has the same session open the pull request: as a draft first,
 then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Where the repo has a Claude review, the
-session asks for it once. A job whose work ends with no pull request is a failed job (see [Jobs and sessions](/docs/concepts/jobs/)).
+session asks for it once. A job whose work ends with no pull request is a failed job, unless its
+session says there is [nothing to build](/docs/concepts/jobs/#nothing-to-build): it then waits for you.
 
 A job's pull request is always one from its own branch in the repo itself. One opened from a fork is never taken for
 it, even when the fork's branch has the same name. The merge step holds to that too: it checks, merges and deletes the

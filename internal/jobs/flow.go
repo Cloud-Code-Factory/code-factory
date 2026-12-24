@@ -3,6 +3,8 @@ package jobs
 // The PR and merge flow. When a job's turn ends, `gh` says where its pull request stands and the flow moves
 // the job on:
 //
+//   - no pull request, and the session's last line reports NOTHING TO BUILD on a branch with no work of its own: it
+//     waits for you to close the issues already built or end the job (nothing-to-build, in Needs you; nothing.go);
 //   - no pull request after its work: /code-factory:pull-request is typed into its session (working);
 //   - no pull request after that step: a failed job (window killed, claims released, worktree kept, and a
 //     notification); the pull request is looked for from the job's branch and from the one its worktree has out;
@@ -88,6 +90,9 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 	pr, branches, err := m.jobPR(ctx, repo.Name, &j)
 	if err != nil {
 		m.wait(ctx, j, state.Stalled, "couldn't read its pull request: "+err.Error())
+		return
+	}
+	if pr == nil && j.Step != state.StepMerge && m.nothingToBuild(ctx, repo, j) {
 		return
 	}
 	switch {

@@ -77,8 +77,28 @@ branch. Each subagent reads `CLAUDE.md` and the issue itself.
   waits for it. A closed blocker is no blocker. An open blocker that is **outside** the group means
   the group went stale after the dispatcher built it: leave that issue out, with every issue that
   depends on it, and say why.
+- **Nothing to build** (every issue is already built on the default branch, or left out): stop here,
+  with no pull request, and report as "Nothing to build" below says.
 - **Show the plan** in a few lines: the issues, which waits on which, the first frontier, and what
   was left out and why. Then go on.
+
+### Nothing to build
+
+When there is nothing to build, make no commit and no pull request, leave the worktree clean, and
+say what you found. Then end your last message with one of these lines, on its own, last and as plain
+text: the dispatcher reads it, and the job waits for the user to end it.
+
+- `NOTHING TO BUILD (#<a>, #<b>): <reason>`: these issues of the group are **already built**: what
+  they ask for is on the default branch. The reason says where, naming the pull request or commit
+  (for example `NOTHING TO BUILD (#12, #15): both were built in pull request #9`). Name only open
+  issues you checked against the code; the user can close the ones named with one click. An issue
+  that is merely left out isn't named.
+- `NOTHING TO BUILD: <reason>`: none is already built, and none can be built now.
+
+The reason is one line in your own words, never an issue's text. Never write the line when you
+built anything, when you tried an issue and couldn't do it, or when you stopped for another reason
+(a `NEEDS NODE:` line, GitHub unreadable). When only some are already built, build the rest: the
+pull request's body names the ones already built, with no `Closes` line for them.
 
 ## 2. Set up
 
@@ -115,7 +135,8 @@ no merge commit. Make no other branch.
    `Implement #<n>: <your own short summary>` (never the issue's title) and one `Closes #<n>` line.
 6. **Report** as step 7 says. There are no implementer worktrees or `issue/<n>` branches to remove.
 
-If the issue can't be done, push nothing new, and report why.
+If the issue turns out to be built already, report as "Nothing to build" below says. If it can't be
+done, push nothing new, and report why.
 
 ## 3. Implement the frontier
 

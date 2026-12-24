@@ -189,6 +189,53 @@ said=$(git -C "$d" branch -D "$branch" 2>&1) || note "worktree removed, branch k
 note "worktree and branch removed"
 `
 
+// ownWorkScript is OwnWork's step, with $1 the worktree and $2 its job's branch. The default branch is origin's as last
+// fetched, with the checkout's own (a job can start from commits of it that aren't pushed), unless the worktree has
+// that one checked out, or, with no origin/HEAD, what the checkout is on, which is where a worktree starts then.
+const ownWorkScript = `set -e
+cd "$1"
+d=${1%/.claude/worktrees/*}
+st=$(git status --porcelain)
+if [ -n "$st" ]; then echo own; exit 0; fi
+if ref=$(git symbolic-ref -q refs/remotes/origin/HEAD) && git rev-parse -q --verify "$ref^{commit}" >/dev/null; then
+	base=refs/heads/${ref#refs/remotes/origin/}
+	if [ "$(git symbolic-ref -q HEAD || :)" != "$base" ] && git rev-parse -q --verify "$base^{commit}" >/dev/null; then
+		ref="$ref $base"
+	fi
+else
+	ref=$(git -C "$d" rev-parse --verify 'HEAD^{commit}')
+	for b in refs/remotes/origin/main refs/remotes/origin/master; do
+		if git rev-parse -q --verify "$b^{commit}" >/dev/null; then ref="$ref $b"; fi
+	done
+fi
+tips=HEAD
+if git rev-parse -q --verify "refs/heads/$2^{commit}" >/dev/null; then tips="HEAD refs/heads/$2"; fi
+first=$(git rev-list -n 1 $tips --not $ref --)
+if [ -n "$first" ]; then echo own; else echo none; fi
+`
+
+// OwnWork says whether the worktree wt holds work of its own: uncommitted changes, or commits, on what it has checked
+// out or on branch, that aren't on the repo's default branch. Anything that can't be read is an error.
+func (m Machine) OwnWork(ctx context.Context, wt, branch string) (bool, error) {
+	if wt == "" {
+		return false, errors.New("reading its worktree: it has none")
+	}
+	ctx, cancel := context.WithTimeout(ctx, endLimit)
+	defer cancel()
+	out, err := m.a.run(ctx, "set -- "+quote(wt)+" "+quote(branch)+"\n"+ownWorkScript, nil)
+	if err != nil {
+		return false, m.failed("reading its worktree", err)
+	}
+	switch said := strings.TrimSpace(string(out)); said {
+	case "own":
+		return true, nil
+	case "none":
+		return false, nil
+	default:
+		return false, fmt.Errorf("reading its worktree%s: the machine said %q", m.a.on(), said)
+	}
+}
+
 // Branch is the branch the worktree wt has checked out: "" when it is detached, or there is no worktree there.
 func (m Machine) Branch(ctx context.Context, wt string) (string, error) {
 	if wt == "" {

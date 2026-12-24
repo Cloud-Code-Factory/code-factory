@@ -6,6 +6,7 @@ import { IssueLinks } from "./IssueLink";
 import { JobMachine, TerminalMachine } from "./JobMachine";
 import { MergeButton, PullRequestLink } from "./Merge";
 import { statusWord } from "./NeedsYou";
+import { NothingToBuildButtons } from "./NothingToBuild";
 import { OpenInClaude } from "./OpenInClaude";
 import { PendingButton } from "./Pending";
 import { UseFigures } from "./Resources";
@@ -150,7 +151,9 @@ function RepoGroup({
                 </button>
               )}
               <MergeButton job={j} onProblem={onProblem} onChange={onChange} />
-              {j.live ? (
+              {j.nothingToBuild ? (
+                <NothingToBuildButtons job={j} onProblem={onProblem} onChange={onChange} />
+              ) : j.live ? (
                 <StopButton job={j} onProblem={onProblem} onChange={onChange} />
               ) : (
                 <DismissButton job={j} onProblem={onProblem} onChange={onChange} />

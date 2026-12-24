@@ -175,3 +175,23 @@ func endsInQuestion(line string) bool {
 	r, _ := utf8.DecodeLastRuneInString(line)
 	return strings.ContainsRune("?？؟", r)
 }
+
+// LastParagraph is the last paragraph of the message a finished turn left on screen, a row to a line: the rows just
+// above the last finished line. "" when there is no finished line, or a newer message is below it.
+func LastParagraph(screen string) string {
+	lines := strings.Split(screen, "\n")
+	end := len(lines) - 1
+	for ; end >= 0 && !finishedLine.MatchString(lines[end]); end-- {
+		if strings.HasPrefix(lines[end], "⏺") {
+			return ""
+		}
+	}
+	for end--; end >= 0 && strings.TrimSpace(lines[end]) == ""; end-- {
+	}
+	var rows []string
+	for ; end >= 0 && strings.TrimSpace(lines[end]) != ""; end-- {
+		row := strings.TrimSpace(strings.TrimPrefix(lines[end], "⏺"))
+		rows = append([]string{row}, rows...)
+	}
+	return strings.Join(rows, "\n")
+}

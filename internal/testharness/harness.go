@@ -44,6 +44,9 @@ type Issue struct {
 	SubIssues []int    `json:"subIssues,omitempty"`
 	// RefuseComments makes every gh issue comment on it fail.
 	RefuseComments bool `json:"refuseComments,omitempty"`
+	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit (Server.Refuse sets them).
+	RefuseClose bool `json:"refuseClose,omitempty"`
+	RefuseEdits bool `json:"refuseEdits,omitempty"`
 }
 
 // Comments is the bodies of the comments issue number in repo has now: those posted, less those deleted.
