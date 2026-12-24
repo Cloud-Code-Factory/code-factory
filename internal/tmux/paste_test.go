@@ -285,3 +285,23 @@ func TestTypePasteWithASynchronizedPaneZoomed(t *testing.T) {
 	recorded(t, second, "aa\rbb\r")
 	noBuffers(t, tm)
 }
+
+// A dead pane, such as the one of a job whose session exited, ignores a paste as it does typed keys.
+func TestTypePasteIntoADeadPane(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"keep", "cat"})
+	ctx := context.Background()
+	w, err := tm.NewWindow(ctx, "jobs", "dead", t.TempDir(), true, "", []string{"true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the pane to die", func() bool { return tm.PaneState(ctx, w.Pane) == StateDead })
+	for _, text := range []string{"hello", ""} {
+		if err := tm.Type(ctx, w.Pane, []byte(pasted(text)+"\r")); err != nil {
+			t.Errorf("pasting %q: %v", text, err)
+		}
+	}
+	noBuffers(t, tm)
+	if state := tm.PaneState(ctx, panes["keep"]); state == StateGone {
+		t.Error("the tmux server is gone")
+	}
+}
