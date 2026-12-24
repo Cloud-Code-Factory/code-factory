@@ -284,7 +284,7 @@ func TestAShellsCheckoutIsntFetched(t *testing.T) {
 func TestAFailedFetchHidesCredentials(t *testing.T) {
 	r, _, _ := clonedMac(t)
 	git(t, r.repo.Folder, "remote", "set-url", "origin", "nosuch://me:secret@example.invalid/x")
-	err := r.machine.a.fetch(context.Background(), r.machine.a.repo(r.repo))
+	err := r.machine.a.fetch(context.Background(), r.machine.a.repo(r.repo), "")
 	if err == nil || strings.Contains(err.Error(), "secret") {
 		t.Errorf("%v", err)
 	}

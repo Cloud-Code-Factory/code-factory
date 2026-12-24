@@ -32,10 +32,10 @@ type adapter interface {
 	own() string
 	// repo describes the repo on the machine.
 	repo(r config.Repo) repoPrep
-	// fetch fetches origin into the repo's checkout before a worktree is made there, on a machine whose repoPrep
-	// doesn't. An error is a fetch that failed or hit its time limit: the worktree is still made, from what was last
-	// fetched.
-	fetch(ctx context.Context, repo repoPrep) error
+	// fetch fetches origin's default branch, and branch ("" none), into the repo's checkout before a worktree is made
+	// there, on a machine whose repoPrep doesn't. An error is a fetch that failed or hit its time limit: without a
+	// branch the worktree is still made, from what was last fetched.
+	fetch(ctx context.Context, repo repoPrep, branch string) error
 	// name is the machine's name in a message, and on is " on <it>" for a worker, nothing for the Mac.
 	name() string
 	on() string
@@ -69,11 +69,14 @@ type Folders struct {
 // made there (lines, with $d the checkout), and which commit to branch from (lines that set $base, with $d the
 // checkout, and $left to leftOutMark when the checkout's own commits were left out of it).
 //
+// fetchBranch is what to run, with $d the checkout, to fetch origin's $branch into its remote-tracking ref, on a machine
+// whose fetch doesn't.
+//
 // folder is the checkout as this machine knows it, absolute or under the machine's home: what the machine says of the
 // checkout is held to it.
 type repoPrep struct {
-	checkout, prepare, base string
-	folder                  string
+	checkout, prepare, base, fetchBranch string
+	folder                               string
 }
 
 // mac is the Mac: sh runs here, the repo is the operator's checkout, and the base is origin's default branch, or the
@@ -202,11 +205,14 @@ fi
 `, quote(r.Name), quote(cloneFailedMark)),
 		base: `base=$(git -C "$d" rev-parse -q --verify refs/remotes/origin/HEAD || git -C "$d" rev-parse HEAD)
 `,
+		// Named, so a branch origin hasn't got any more fails: prepare's fetch keeps the ref it had.
+		fetchBranch: `git -C "$d" fetch -q --no-tags --refmap= origin "+refs/heads/$branch:refs/remotes/origin/$branch" >&2
+`,
 	}
 }
 
-// fetch does nothing: the clone's preparation (repo) fetches, in the worktree's own round trip.
-func (worker) fetch(context.Context, repoPrep) error { return nil }
+// fetch does nothing: the clone's preparation (repo) fetches, and its fetchBranch, in the worktree's own round trip.
+func (worker) fetch(context.Context, repoPrep, string) error { return nil }
 
 func (w worker) name() string { return w.alias }
 func (w worker) on() string   { return " on " + w.alias }
