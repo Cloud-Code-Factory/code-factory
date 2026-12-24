@@ -16,7 +16,7 @@ second. Hover over the icon to see when GitHub was last read, such as **Read fro
 **Not read from GitHub yet** before the first read ends. A repo whose queue couldn't be read shows the error in its
 card, as after any refresh.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others in the repo with Review](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others, the fork's too, with Review](../../../../assets/shots/queue.png)
 
 ## Queue items
 
