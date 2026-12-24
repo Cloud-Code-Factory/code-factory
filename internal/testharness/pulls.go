@@ -22,6 +22,11 @@ type PR struct {
 	// CHANGES_REQUESTED); empty is none.
 	Checks string `json:"checks,omitempty"`
 	Review string `json:"review,omitempty"`
+	// Assignees are the logins it is assigned to, and Reviewers and ReviewerTeams the logins and the teams its review is
+	// requested from.
+	Assignees     []string `json:"assignees,omitempty"`
+	Reviewers     []string `json:"reviewers,omitempty"`
+	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
 }
 
 // FailPRs makes every gh pr call about repo, and the query for its open pull requests, fail from now on, with msg ("" lets them work again).

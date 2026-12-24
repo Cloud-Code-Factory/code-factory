@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -93,13 +94,18 @@ func pickPR(repo string, pr PR, fields string) map[string]any {
 }
 
 // openPulls answers the query for a repo's open pull requests, newest first, 100 a page: without paginate only the
-// first page, with it every page, each its own JSON document one after the other, as gh prints them.
-func openPulls(w World, repo, query string, paginate bool) {
+// first page, with it every page, each its own JSON document one after the other, as gh prints them. after is the cursor to
+// start from ("" the first page). A page with an unreadable team in it (TeamsError) carries an error for each beside its
+// data: gh prints it, reads no further page and exits 1.
+func openPulls(w World, repo, query, after string, paginate bool) {
 	for _, part := range []string{"first: 100", "states: OPEN", "field: CREATED_AT, direction: DESC", "after: $endCursor",
 		"pageInfo { hasNextPage endCursor }"} {
 		if !strings.Contains(query, part) {
 			fail("fake gh wants " + part + " in the open pull requests query " + query)
 		}
+	}
+	if w.TeamsError != "" && strings.Contains(query, "on Team") {
+		fail("gh: " + w.TeamsError) // a sign-in without the scope is refused the whole query for a team's fields
 	}
 	if msg, ok := w.Failures[repo]; ok {
 		fail(msg)
@@ -116,10 +122,28 @@ func openPulls(w World, repo, query string, paginate bool) {
 		}
 		return is
 	}
-	for page := 0; ; page += 100 {
+	start, _ := strconv.Atoi(after)
+	for page := start; ; page += 100 {
 		end := min(page+100, len(prs))
 		nodes := []map[string]any{}
-		for _, pr := range prs[page:end] {
+		errs := []map[string]any{}
+		for i, pr := range prs[page:end] {
+			assignees, requests := []any{}, []any{}
+			for _, a := range pr.Assignees {
+				assignees = append(assignees, map[string]string{"login": a})
+			}
+			for _, r := range pr.Reviewers {
+				requests = append(requests, map[string]any{"requestedReviewer": map[string]string{"__typename": "User", "login": r}})
+			}
+			for range pr.ReviewerTeams {
+				var team any = map[string]string{"__typename": "Team"}
+				if w.TeamsError != "" {
+					team = nil
+					errs = append(errs, map[string]any{"type": "FORBIDDEN", "message": w.TeamsError, "path": []any{"repository",
+						"pullRequests", "nodes", i, "reviewRequests", "nodes", len(requests), "requestedReviewer"}})
+				}
+				requests = append(requests, map[string]any{"requestedReviewer": team})
+			}
 			kind := "User"
 			if pr.Bot {
 				kind = "Bot"
@@ -128,14 +152,46 @@ func openPulls(w World, repo, query string, paginate bool) {
 				"headRefName": pr.Head, "isCrossRepository": pr.CrossRepository,
 				"author":         orNull(pr.Author, map[string]string{"__typename": kind, "login": pr.Author}),
 				"reviewDecision": orNull(pr.Review, pr.Review),
+				"assignees":      map[string]any{"nodes": assignees},
+				"reviewRequests": map[string]any{"nodes": requests},
 				"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{
 					"statusCheckRollup": orNull(pr.Checks, map[string]string{"state": pr.Checks})}}}}})
 		}
 		more := end < len(prs)
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
-			"pullRequests": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": more, "endCursor": strconv.Itoa(end)}}}}})
+		answer := map[string]any{"data": map[string]any{"viewer": map[string]string{"login": w.Me}, "repository": map[string]any{
+			"pullRequests": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": more, "endCursor": strconv.Itoa(end)}}}}}
+		if len(errs) > 0 {
+			answer["errors"] = errs
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(answer)
+		if len(errs) > 0 {
+			fail("gh: " + w.TeamsError)
+		}
 		if !paginate || !more {
 			return
 		}
 	}
+}
+
+var reviewSearchTerms = regexp.MustCompile(`^repo:(\S+) is:pr is:open review-requested:@me$`)
+
+// reviewSearch answers the search for a repo's open pull requests whose review is requested from Me, by name or through
+// one of MyTeams, all on one page.
+func reviewSearch(w World, search string) {
+	m := reviewSearchTerms.FindStringSubmatch(search)
+	if m == nil {
+		fail("fake gh doesn't know the search " + search)
+	}
+	if w.TeamsError != "" {
+		fail("gh: " + w.TeamsError)
+	}
+	nodes := []map[string]any{}
+	for _, pr := range w.Pulls[m[1]] {
+		mine := slices.ContainsFunc(pr.ReviewerTeams, func(t string) bool { return slices.Contains(w.MyTeams, t) })
+		if prState(pr) == "OPEN" && (mine || slices.Contains(pr.Reviewers, w.Me)) {
+			nodes = append(nodes, map[string]any{"number": pr.Number})
+		}
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"search": map[string]any{
+		"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}}}})
 }

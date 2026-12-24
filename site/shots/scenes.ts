@@ -111,7 +111,7 @@ const busy: Scene = {
 // and Open pull requests opened: one a running job has, a draft, a fork's and a bot's.
 const queue: Scene = {
   name: "queue",
-  viewport: { width: 1100, height: 2110 },
+  viewport: { width: 1100, height: 2160 },
   state: state({
     repos: [
       repo("storefront", {
@@ -140,10 +140,10 @@ const queue: Scene = {
           { number: 246, title: "Support Apple Pay?" },
         ],
         pullRequests: [
-          { number: 248, title: "Gift cards at checkout", author: "alex", branch: "code-factory/storefront-issues-212", checks: "running", job: "j1" },
+          { number: 248, title: "Gift cards at checkout", author: "alex", branch: "code-factory/storefront-issues-212", checks: "running", mine: true, job: "j1" },
           { number: 245, title: "Bump the payments SDK to 9.2", author: "dependabot[bot]", branch: "dependabot/payments-9.2", checks: "passing", review: "approved" },
           { number: 242, title: "Fix the currency on Swiss receipts", author: "mika-k", branch: "swiss-receipts", fork: true, checks: "failing", review: "changes-requested" },
-          { number: 237, title: "Try a one-page checkout", author: "robin", branch: "one-page-checkout", draft: true },
+          { number: 237, title: "Try a one-page checkout", author: "robin", branch: "one-page-checkout", draft: true, mine: true },
         ],
       }),
     ],

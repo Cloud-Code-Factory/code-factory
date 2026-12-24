@@ -16,7 +16,7 @@ second. Hover over the icon to see when GitHub was last read, such as **Read fro
 **Not read from GitHub yet** before the first read ends. A repo whose queue couldn't be read shows the error in its
 card, as after any refresh.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -201,6 +201,14 @@ remote device, **Start triage** and **Open its terminal** show only where the li
 The card's **Open pull requests** section lists every pull request open on GitHub in the repo, newest first, whoever
 opened it: yours, your teammates', drafts, and those from forks, bots and Code Factory's own jobs. It starts closed, with
 its count in the heading, and isn't there when the repo has none.
+
+At the top of the open section, **All** and **Mine** switch between every open pull request and yours. **Mine** is each
+one that you opened (your jobs' pull requests are among them, since jobs act as you), that is assigned to you, or whose
+review is requested from you, by name or through a team you're in. You are the account `gh` is signed in as on the Mac.
+When that sign-in can't read your teams, a review requested only from a team isn't counted, and the rest still are.
+While **Mine** is on, the heading counts yours out of them all, such as **Open pull requests (2 of 14)**, and the
+panel's filter searches only yours. The switch starts on **All**, and each browser remembers your choice for each repo.
+It has nothing to do with the repo's **Only assigned to me** setting, which is about issues.
 
 Each row has the pull request's number, which links to it on GitHub, its title and its author, then a mark for each of
 these that applies:
