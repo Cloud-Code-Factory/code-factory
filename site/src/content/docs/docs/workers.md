@@ -471,7 +471,8 @@ not run on workers: no terminal opens on either. You can still pick any other, a
 waits until the machine picked can take the job. **Start** then starts the job on the machine picked. A start by hand
 isn't held to the repo's sessions at once, but it is held to the machine's.
 
-A hint under the menus says that **Start on** picks the account and **Machine** picks where the job runs, and where
+The **?** icon beside the **Machine** menu says, when you hover, focus or tap it, that **Start on** (shown with more
+than one account) picks the account and **Machine** picks where the job runs, and where
 **Shell**, **Claude**, **Start triage**, **Review** and **Review & fix** open: the job uses that account's own sign-in on that machine (see [Accounts on a worker](#accounts-on-a-worker)).
 
 A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing

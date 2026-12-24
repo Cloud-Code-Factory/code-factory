@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { GlobalEstimate, NoFinish, RepoState } from "./api";
 import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
 import { useChipPopover } from "./popover";
+import { PopoverIcon } from "./PopoverIcon";
 
 // AutoControls is a repo's Auto switch, its sessions at once and the slots its jobs hold, and why Auto is paused: an
 // amber icon whose popover gives each pause's reason. A pause for failed jobs is lifted by turning Auto on again,
@@ -64,77 +65,18 @@ export function AutoControls({
   );
 }
 
-// PausedIcon is the ⚠ that says Auto is paused, named with the reasons. Its popover gives each in full: it opens while
-// a mouse hovers it or the keyboard focuses it, and a tap (or click) toggles it; Escape or a tap outside closes it.
-// A tap focuses the button too, so focus from a pointer doesn't open it: the tap's click does.
-type OpenedBy = "hover" | "focus" | "click";
+// PausedIcon is the ⚠ that says Auto is paused, named with the reasons. Its popover gives each in full.
 function PausedIcon({ reasons }: { reasons: string[] }) {
-  const [opened, setOpened] = useState<OpenedBy | null>(null);
-  const pointing = useRef(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const id = useId();
-  const lines = reasons.map((r) => `Auto paused: ${r}`);
-
-  useEffect(() => {
-    if (opened === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpened(null);
-    };
-    const onDown = (e: Event) => {
-      if (wrap.current && !wrap.current.contains(e.target as Node))
-        setOpened(null);
-    };
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("mousedown", onDown);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("mousedown", onDown);
-    };
-  }, [opened]);
-
   return (
-    <span className="paused-icon-wrap" ref={wrap}>
-      <button
-        ref={button}
-        type="button"
-        className="paused-icon"
-        aria-label={`Auto paused: ${reasons.join("; ")}`}
-        aria-expanded={opened !== null}
-        aria-describedby={opened !== null ? `${id}-tip` : undefined}
-        onPointerEnter={(e) => {
-          if (e.pointerType !== "touch" && opened === null) setOpened("hover");
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType !== "touch" && opened === "hover") setOpened(null);
-        }}
-        onPointerDown={() => {
-          pointing.current = true;
-        }}
-        onFocus={() => {
-          if (!pointing.current && opened === null) setOpened("focus");
-        }}
-        onBlur={() => {
-          if (opened === "focus") setOpened(null);
-        }}
-        onClick={() => {
-          pointing.current = false;
-          setOpened((o) => (o === "click" ? null : "click"));
-        }}
-      >
-        <span aria-hidden="true">⚠</span>
-      </button>
-      {opened !== null && (
-        <span id={`${id}-tip`} role="tooltip" className="paused-popover">
-          {lines.map((l) => (
-            <span key={l}>{l}</span>
-          ))}
-        </span>
-      )}
-    </span>
+    <PopoverIcon
+      look="paused"
+      label={`Auto paused: ${reasons.join("; ")}`}
+      popover={reasons.map((r) => (
+        <span key={r}>Auto paused: {r}</span>
+      ))}
+    >
+      <span aria-hidden="true">⚠</span>
+    </PopoverIcon>
   );
 }
 
