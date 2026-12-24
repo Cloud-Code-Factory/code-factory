@@ -239,3 +239,15 @@ func TestContractEndGoesByTheCommitsKnownToBePushed(t *testing.T) {
 		}
 	})
 }
+
+// A default branch origin renamed since, which the checkout still names, doesn't keep a branch from being checked out.
+func TestABranchIsFetchedWithoutTheDefaultBranch(t *testing.T) {
+	r := macRig(t)
+	src := withOrigin(t, r, "gears")
+	git(t, src, "branch", "-m", "main", "trunk")
+	want := commitOn(t, src, "gears", "pushed since")
+	wt, err := begun(t, r).BranchWorktree(context.Background(), "term-ab12", "gears")
+	if err != nil || wt.Base != want {
+		t.Errorf("%+v %v, want it at %s", wt, err, want)
+	}
+}

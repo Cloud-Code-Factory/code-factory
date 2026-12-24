@@ -52,7 +52,7 @@ var fetches sync.Map
 // It fetches only the default branch macBase reads, into its remote-tracking ref whatever the checkout's own refspecs
 // say (--refmap=): those may write local branches, and another branch's ref that can't be written would fail it. With
 // no default branch known, the base is the checkout's HEAD whatever origin has, so there is nothing to fetch. A branch
-// asked for is fetched the same way beside it, and then no origin is an error.
+// asked for is fetched the same way beside it, or alone when the two together fail, and then no origin is an error.
 func (m mac) fetch(ctx context.Context, repo repoPrep, branch string) error {
 	if exec.CommandContext(ctx, "git", "-C", repo.folder, "remote", "get-url", "origin").Run() != nil {
 		if branch != "" {
@@ -86,7 +86,18 @@ func (m mac) fetch(ctx context.Context, repo repoPrep, branch string) error {
 		return fmt.Errorf("another fetch of it was still running: %w", ctx.Err())
 	}
 
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", repo.folder, "fetch", "-q", "--no-tags", "--no-prune-tags", "--no-write-fetch-head",
+	err := fetchRefs(ctx, repo.folder, refspecs)
+	if err != nil && branch != "" && len(refspecs) > 1 && ctx.Err() == nil {
+		// One ref origin hasn't got fails them all, and the default branch known here can be one it renamed since: the
+		// branch asked for doesn't need it.
+		err = fetchRefs(ctx, repo.folder, refspecs[1:])
+	}
+	return err
+}
+
+// fetchRefs is fetch's git fetch of refspecs into folder, until ctx's limit.
+func fetchRefs(ctx context.Context, folder string, refspecs []string) error {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", folder, "fetch", "-q", "--no-tags", "--no-prune-tags", "--no-write-fetch-head",
 		"--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin"}, refspecs...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
 	var stderr bytes.Buffer

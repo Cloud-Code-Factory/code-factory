@@ -597,7 +597,7 @@ func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool
 // Terminals is every blank terminal still running, on the Mac and on workers. One whose window is gone (it goes
 // when its shell or claude exits; a window with its id that isn't marked as its own is another's, see ownsWindow, and
 // is left alone), or whose pane is dead (a window opened before that; it is killed then), drops off the list, and its
-// worktree goes as on Close (endTerminal; on a worker, in the background, so a state read doesn't wait on ssh). When a machine's tmux can't be read, its terminals are listed as the state
+// worktree goes as on Close (endTerminal; on a worker, or for a review terminal, in the background, so a state read doesn't wait on ssh or GitHub). When a machine's tmux can't be read, its terminals are listed as the state
 // file has them: one on a worker that can't be reached is kept, and shown unreachable (TerminalUnreachable). One
 // closed while its worker couldn't be reached isn't listed.
 func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
@@ -669,10 +669,12 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 
 // dropEnded takes t, which has ended, off the state file: its window, dead, is killed while it is still its own, and
 // its worktree seen to. One that is being ended already (Close, another read) is left to that: on the Mac this waits
-// for it, so a terminal off the list has had its worktree seen to; on a worker it doesn't, as that is over ssh.
+// for it, so a terminal off the list has had its worktree seen to; on a worker it doesn't, as that is over ssh, nor for
+// a review terminal on its pull request's branch, as that may read GitHub (endTerminal).
 func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	var done func()
-	if t.Worker == "" {
+	wait := t.Worker == "" && closeRule(t) != machine.RemoveIfPushed
+	if wait {
 		done = m.awaitEnd(t.ID)
 	} else if done, _ = m.claimEnd(t.ID); done == nil {
 		return nil
@@ -684,7 +686,7 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	end := func() error {
 		return m.endTerminal(context.WithoutCancel(ctx), t, t.Window, closeRule(t))
 	}
-	if t.Worker == "" {
+	if wait {
 		err := end()
 		_, rerr := m.Store.RemoveTerminal(t.ID)
 		return errors.Join(err, rerr)
@@ -692,7 +694,7 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
 		return err
 	}
-	// Over ssh, and the state read doesn't wait on it.
+	// Over ssh, or GitHub's answer, and the state read doesn't wait on either.
 	go func() {
 		if err := end(); err != nil {
 			slog.Warn("blank terminals: ending an ended one", "terminal", t.Name, "worker", t.Worker, "error", err)
