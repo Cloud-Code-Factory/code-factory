@@ -107,7 +107,7 @@ const REVIEW: Record<NonNullable<OpenPullRequest["review"]>, string> = {
 // PullRequestRow is one open pull request: its link and title, who opened it and its marks (a draft, a fork's, its
 // checks, its review; none for what it hasn't got), then its buttons: Open its job while a running job has it, and
 // otherwise Review and Review & fix, or Open its terminal while its review terminal is open, with "needs you" beside it while that waits on
-// you. A fork's has neither review button, and a device that may not open terminals none of those three.
+// you. A fork's has no Review & fix, and a device that may not open terminals none of those three.
 function PullRequestRow({
   repo,
   pr,
@@ -151,7 +151,7 @@ function PullRequestRow({
           Open its terminal
         </button>
       )}
-      {terminals && !terminal && !job && !pr.fork && (
+      {terminals && !terminal && !job && (
         <span className="pr-review">
           <PendingButton
             aria-label={`Review #${pr.number}`}
@@ -161,14 +161,16 @@ function PullRequestRow({
           >
             Review
           </PendingButton>
-          <PendingButton
-            aria-label={`Review & fix #${pr.number}`}
-            busyLabel="Opening…"
-            title="Claude reviews it, fixes what it finds, and pushes the fixes to its branch"
-            onClick={() => onReview(repo, pr.number, true)}
-          >
-            Review &amp; fix
-          </PendingButton>
+          {!pr.fork && (
+            <PendingButton
+              aria-label={`Review & fix #${pr.number}`}
+              busyLabel="Opening…"
+              title="Claude reviews it, fixes what it finds, and pushes the fixes to its branch"
+              onClick={() => onReview(repo, pr.number, true)}
+            >
+              Review &amp; fix
+            </PendingButton>
+          )}
         </span>
       )}
     </li>

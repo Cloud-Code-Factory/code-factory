@@ -72,9 +72,19 @@ describe("Review on an open pull request", () => {
     );
   });
 
-  it("isn't on a fork's row, nor on one a running job has, which opens the job's window", async () => {
-    installFakeApi({ repos: [widgets([pr(52, { job: "j3" }), pr(51, { fork: true })])], jobs: [job({ id: "j3", pr: 52 })] });
-    const list = await openSection(2);
+  it("is on a fork's row too, and opens its review terminal", async () => {
+    const api = installFakeApi({ repos: [widgets([pr(51, { fork: true })])] });
+    const list = await openSection(1);
+    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual(["Review"]);
+    fireEvent.click(within(list).getByRole("button", { name: "Review #51" }));
+    expect(await screen.findByRole("article", { name: "widgets-review-51" })).toBeInTheDocument();
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "claude", pullRequest: 51 } });
+    expect(await within(list).findByRole("button", { name: "Open its terminal #51" })).toBeInTheDocument();
+  });
+
+  it("isn't on the row of one a running job has, which opens the job's window", async () => {
+    installFakeApi({ repos: [widgets([pr(52, { job: "j3" })])], jobs: [job({ id: "j3", pr: 52 })] });
+    const list = await openSection(1);
     expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open its job"]);
   });
 

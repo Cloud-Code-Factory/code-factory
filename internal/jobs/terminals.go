@@ -74,7 +74,7 @@ type TerminalOpening struct {
 //
 // With a pull request (above 0) it is a review terminal, one at a time in the same way: the pull request is read again
 // (readForReview, which refuses what can't be reviewed), and its worktree has the pull request's own branch checked out
-// (machine.BranchWorktree), or it is Refused. Its first prompt is firstPrompt's.
+// (machine.BranchWorktree), or it is Refused. A fork's is never checked out: its worktree is any Claude terminal's. Its first prompt is firstPrompt's.
 func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Terminal, error) {
 	kind, issue, worker := o.Kind, o.Issue, o.Worker
 	repo, ok := m.Cfg.Repo(o.Repo)
@@ -116,13 +116,19 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		// One at a time for the pull request, as for an issue's triage.
 		defer m.itemLock(repo.Name, o.PullRequest)()
 		if open, ok := m.ReviewTerminal(ctx, repo.Name, o.PullRequest); ok {
+			if o.Fix && open.Fork {
+				return state.Terminal{}, noForkFix(o.PullRequest)
+			}
 			return open, nil
 		}
 		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest, o.Fix)
 		if err != nil {
 			return state.Terminal{}, err
 		}
-		t.Branch, t.Mergeable = pr.Branch, mergeable(pr, pr.Branch)
+		// A fork's is only marked: naming no branch gives it a worktree from the default branch, as any Claude terminal's.
+		if t.Fork = pr.Fork; !t.Fork {
+			t.Branch, t.Mergeable = pr.Branch, mergeable(pr, pr.Branch)
+		}
 	}
 	acct, ok := m.Cfg.Account(repo.Account)
 	if !ok {
@@ -136,7 +142,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
 	m.markOpening(t.Name, true)
 	defer m.markOpening(t.Name, false)
-	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t, o.Fix), Plugin: t.PullRequest > 0})
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t, o.Fix), Plugin: t.PullRequest > 0 && !t.Fork}) // the plugin is for Merge, which a fork's never has
 	if err != nil {
 		m.discardTerminal(ctx, t)
 		if errors.Is(err, machine.ErrUnreachable) {

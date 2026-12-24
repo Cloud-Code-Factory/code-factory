@@ -341,3 +341,33 @@ func TestAReviewTerminalKeepsItsPlugin(t *testing.T) {
 		t.Errorf("the plugin its session runs with went: %v", err)
 	}
 }
+
+// A fork's review terminal never offers Merge, idle or not, and its click is refused with nothing typed, after a restart
+// too, and even were GitHub to say then that the pull request is from the branch checked out there.
+func TestAForksReviewTerminalNeverMerges(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, stranger)
+	rt := review(t, s, 22)
+	s.WaitFor("claude to start", func() bool { return strings.Contains(s.Screen(rt.Name), "fake claude: session") })
+	refused := func() {
+		t.Helper()
+		s.TypeInto(rt.Name, "!plain Nothing to fix.")
+		time.Sleep(4 * testharness.ScreenCheck)
+		if mergeViewOf(t, s, rt.ID).CanMerge {
+			t.Error("Merge is offered")
+		}
+		code, b := clickMerge(t, s, rt.ID)
+		if want := "nothing was typed into widgets-review-22: #22 comes from a fork, which Code Factory never merges"; code != http.StatusConflict || errorOf(t, b) != want {
+			t.Errorf("merge: %d %s, want %q", code, b, want)
+		}
+	}
+	refused()
+	s.Restart()
+	refused()
+	s.SetPRs("acme/widgets", testharness.PR{Number: 22, Head: "code-factory/term-" + rt.ID[:4]})
+	refreshNow(t, s)
+	refused()
+	if n := mergesTyped(s); n != 0 {
+		t.Errorf("the merge line was typed %d times", n)
+	}
+}

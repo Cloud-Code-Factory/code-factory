@@ -21,7 +21,7 @@ func terminalView(t state.Terminal) BlankTerminal {
 // openTerminal opens a blank terminal (a shell in a repo's checkout, a Claude in a worktree of its own): POST /api/terminal {repo, kind: shell|claude}. With issue
 // (kind claude), it is that issue's triage terminal, its first prompt /triage <issue>: Start triage, which answers
 // the one already open for the issue, if any, rather than open a second. With pullRequest (kind claude) it is that pull request's review terminal in the same way:
-// Review, whose session starts by reviewing it, on its own branch, or with fix Review & fix, which also pushes fixes there. 404 for a repo the config hasn't got, 400 for
+// Review, whose session starts by reviewing it, on its own branch (a fork's only as a diff, from the default branch), or with fix Review & fix, which also pushes fixes there (refused for a fork's). 404 for a repo the config hasn't got, 400 for
 // another kind, a shell for triage or a review, a negative number or an issue and a pull request together, or fix with no pull request, 409 when the repo's folder is missing or a Claude's worktree can't be
 // made, or on a worker when it isn't in the config, can't be reached, or (for a Claude) fails its readiness check for
 // the repo's account (nothing opens), and for a pull request that can't be reviewed (jobs.Manager's readForReview). With worker, it opens on that worker (jobs.Manager.OpenTerminal).

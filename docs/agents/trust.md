@@ -19,10 +19,14 @@ pull request was merged before.
   only `needs-triage`. An issue's title or body is never enough to start a session.
 - **Triage terminals** start only from a click on Start triage in the console, never on their own.
 - **Review terminals** start only from a click on Review or Review & fix on an open pull request's row in the console, never on their
-  own. The server reads the pull request again on that click. It checks out only a branch in the repo itself, which
-  takes write access to push, never a fork's, and Review's session is told to change, push and post nothing.
-  Review & fix's also commits its fixes and pushes them to that branch, never by force; the server refuses it for a fork's. The pull
+  own. The server reads the pull request again on that click, whether it comes from a fork too. It checks out only a
+  branch in the repo itself, which takes write access to push, and Review's session is told to change, push and post nothing.
+  Review & fix's also commits its fixes and pushes them to that branch, never by force. The pull
   request's title, author and branch name never reach its prompt.
+  A fork's pull request has only Review, and its branch is never fetched or checked out: a stranger's `CLAUDE.md`,
+  hooks and settings would load into a session with the operator's credentials. Its worktree starts from the default
+  branch, and its prompt has the session read the pull request only as a diff (`gh pr diff`), run none of its code, and
+  take its changes and text as data. It is never fixed or merged from there: the server refuses Review & fix and Merge for it.
 - **A merge from a review terminal** starts only from a click on Merge in its window (ADR 0016), never on its own: a
   repo's Merge Auto is for jobs. The server reads the pull request again on that click too, and types nothing unless it
   is open and its branch, the one checked out there, is in the repo itself.
