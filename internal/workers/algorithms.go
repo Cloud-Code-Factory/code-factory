@@ -73,17 +73,17 @@ func parseAlgorithms(out string) (algorithms, bool) {
 	return a, found
 }
 
-// warning says which of a are outdated on the connection to the worker alias, and how to fix it; "" when none is. A
+// problem says which of a are outdated on the connection to the worker alias, and how to fix it; false when none is. A
 // name it doesn't know isn't. It is more lenient than ssh, which warns of any key exchange that isn't post-quantum:
 // many servers still in support have none.
-func (a algorithms) warning(alias string) string {
+func (a algorithms) problem(alias string) (Problem, bool) {
 	var what, settings []string
 	if strings.HasPrefix(a.kex, "diffie-hellman-") {
-		what, settings = append(what, "an outdated key exchange ("+a.kex+")"), append(settings, "KexAlgorithms")
+		what, settings = append(what, "key exchange ("+a.kex+")"), append(settings, "KexAlgorithms")
 	}
 	switch strings.TrimSuffix(a.hostKey, "-cert-v01@openssh.com") {
 	case "ssh-dss", "ssh-rsa": // ssh-rsa signs with SHA-1; an RSA key's current signatures are rsa-sha2-*
-		what, settings = append(what, "an outdated host key algorithm ("+a.hostKey+")"), append(settings, "HostKeyAlgorithms")
+		what, settings = append(what, "host key algorithm ("+a.hostKey+")"), append(settings, "HostKeyAlgorithms")
 	}
 	var cbc []string
 	for _, c := range a.ciphers {
@@ -92,17 +92,22 @@ func (a algorithms) warning(alias string) string {
 		}
 	}
 	if len(cbc) > 0 {
-		what, settings = append(what, "an outdated cipher ("+strings.Join(cbc, ", ")+")"), append(settings, "Ciphers")
+		what, settings = append(what, "cipher ("+strings.Join(cbc, ", ")+")"), append(settings, "Ciphers")
 	}
 	if len(what) == 0 {
-		return ""
+		return Problem{}, false
 	}
 	them := "it"
 	if len(what) > 1 || len(cbc) > 1 {
 		them = "them"
 	}
-	return fmt.Sprintf("The SSH connection to %s uses %s. Update the SSH server on %s, or check ~/.ssh/config for a %s setting that forces %s.",
-		alias, list(what, "and"), alias, list(settings, "or"), them)
+	uses := make([]string, len(what))
+	for i, w := range what {
+		uses[i] = "an outdated " + w
+	}
+	return Problem{Kind: ProblemEncryption, Outdated: what,
+		Text: fmt.Sprintf("The SSH connection to %s uses %s. Update the SSH server on %s, or check ~/.ssh/config for a %s setting that forces %s.",
+			alias, list(uses, "and"), alias, list(settings, "or"), them)}, true
 }
 
 // list is items as a sentence lists them: "a", "a and b", "a, b and c", with word before the last.

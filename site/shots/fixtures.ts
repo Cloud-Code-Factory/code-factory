@@ -7,7 +7,7 @@ import type { Account, Job, NeedsYou, QueueItem, RepoState, State, TreeUse } fro
 import * as base from "../../web/src/test/builders.ts";
 
 // The builders a scene uses as they are: nothing in them is the scene's own.
-export { passkey, remote, terminal, worker, workerMachine, workers } from "../../web/src/test/builders.ts";
+export { passkey, problem, remote, terminal, worker, workerMachine, workers } from "../../web/src/test/builders.ts";
 
 // The clock every scene is shot at: the page's times ("12m ago", resets, finishes) are worked out from it.
 export const NOW = new Date("2026-03-10T14:30:00Z");

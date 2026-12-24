@@ -43,9 +43,10 @@ type Monitor struct {
 
 // algorithmsRead is the last read of what a worker's connection negotiates.
 type algorithmsRead struct {
-	tried   time.Time // when the last one started, whether or not it could be read
-	read    int       // the number (Monitor.reads) of the one warning is from: the clock may be set back between two
-	warning string    // what is outdated; "" when nothing is, or none could be read
+	tried    time.Time // when the last one started, whether or not it could be read
+	read     int       // the number (Monitor.reads) of the one problem is from: the clock may be set back between two
+	outdated bool      // whether problem is one; false when nothing is outdated, or none could be read
+	problem  Problem
 }
 
 // algorithmsEvery is how often Check reads a worker's algorithms again.
@@ -120,7 +121,8 @@ func (m *Monitor) readAlgorithms(ctx context.Context, alias string, fresh bool, 
 	e = m.algos[alias]
 	switch {
 	case ok && n > e.read: // not over a later one's, which ended first
-		e.read, e.warning = n, a.warning(alias)
+		e.read = n
+		e.problem, e.outdated = a.problem(alias)
 	case !ok && ctx.Err() != nil:
 		e.tried = time.Time{} // given up here (the page that asked went away), not failed: the next check reads it
 	}
@@ -129,8 +131,9 @@ func (m *Monitor) readAlgorithms(ctx context.Context, alias string, fresh bool, 
 
 // withAlgorithms is r with the warning of the worker's last algorithms read, unless it can't be reached. m.mu is held.
 func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
-	if w := m.algos[alias].warning; w != "" && r.Status != Unreachable {
-		r.Warnings = append(slices.Clone(r.Warnings), w)
+	if e := m.algos[alias]; e.outdated && r.Status != Unreachable {
+		r.Warnings, r.Problems = slices.Clone(r.Warnings), slices.Clone(r.Problems) // the monitor's own stay as they are
+		r.add(e.problem)
 	}
 	return r
 }
@@ -268,7 +271,7 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 	r, ok := m.last[alias]
 	m.mu.Unlock()
 	if since, msg, down := m.Reach.Down(alias); down && (!ok || r.Status != Unreachable) {
-		r.Status, r.Error, r.Missing, r.Warnings, r.Accounts, ok = Unreachable, msg, nil, nil, nil, true
+		r.Status, r.Error, r.Missing, r.Warnings, r.Problems, r.Accounts, ok = Unreachable, msg, nil, nil, nil, nil, true
 		if r.Checked.Before(since) {
 			r.Checked = since
 		}

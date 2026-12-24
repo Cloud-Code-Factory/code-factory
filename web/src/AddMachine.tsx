@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { type CloudWorkers, checkWorker, type Readiness } from "./api";
 import { Actions, Field } from "./Field";
 import { errorMessage } from "./Pending";
-import { ReadinessLine } from "./WorkerReadiness";
+import { WorkerReadiness } from "./WorkerReadiness";
 
 // AddMachine is what Add a machine opens: a worker by its SSH alias and, where the Code Factory Cloud account includes
 // them, a cloud worker by its name. Each add resolves true once it is added; refused, what was typed stays.
@@ -101,7 +101,7 @@ function AddWorker({
       </Field>
       {found && (
         <div className="worker-found">
-          <ReadinessLine r={found} alias={alias.trim()} />
+          <WorkerReadiness r={found} alias={alias.trim()} />
         </div>
       )}
       {problem && <p role="alert">{problem}</p>}

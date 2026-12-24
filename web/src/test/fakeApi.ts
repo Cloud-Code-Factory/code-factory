@@ -672,9 +672,10 @@ function signedIn(api: FakeApi, dir: string, worker = "") {
       workers: api.workers.workers.map((w) => {
         if (w.alias !== worker || !w.readiness) return w;
         const shown = dir === "" ? "~/.claude" : dir;
-        const missing = (w.readiness.missing ?? []).filter((m) => !m.includes(`(${shown} on ${worker}`));
+        const account = w.readiness.accounts?.find((a) => a.dir === shown)?.name;
+        const problems = (w.readiness.problems ?? []).filter((p) => !(["sign-in", "other-login"].includes(p.kind) && (p.account ?? "") === account));
         const accounts = (w.readiness.accounts ?? []).map((a) => (a.dir === shown ? { ...a, signedIn: true, signIn: undefined } : a));
-        return { ...w, readiness: { ...w.readiness, missing, accounts, status: missing.length === 0 ? "ready" : "not-ready" } };
+        return { ...w, readiness: { ...w.readiness, problems, accounts, status: problems.some((p) => p.blocks) ? "not-ready" : "ready" } };
       }),
     };
     return;

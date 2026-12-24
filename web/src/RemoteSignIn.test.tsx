@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Readiness, RemoteStatus } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { account, remote as remoteOf, worker, workers } from "./test/builders";
+import { account, problem, remote as remoteOf, worker, workers } from "./test/builders";
 
 // A remote device signs an account in only with the live terminal allowed (ADR 0009): without it, an account that
 // needs a sign-in, here or on a worker, shows no Sign in, and a line says where to do it.
@@ -16,13 +16,12 @@ const ended = account({
   signIn: "the work account isn't signed in: use Sign in beside it in the console, and Auto resumes by itself",
 });
 
-const signIn = "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login'";
 const signedOut: Readiness = {
   status: "not-ready",
-  missing: ["claude sign-in for the work account (~/.claude-work on cf-linux)"],
+  problems: [problem("sign-in", { account: "work" })],
   accounts: [
     { name: "", dir: "~/.claude", signedIn: true },
-    { name: "work", dir: "~/.claude-work", signedIn: false, signIn },
+    { name: "work", dir: "~/.claude-work", signedIn: false },
   ],
   os: "linux",
   arch: "arm64",
@@ -49,7 +48,7 @@ async function accountItem(): Promise<HTMLElement> {
 async function workerLine(): Promise<HTMLElement> {
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   fireEvent.click(await within(dialog).findByRole("button", { name: /^cf-linux/ }));
-  return within(dialog).findByRole("group", { name: "Sign in the work account on cf-linux" });
+  return (await within(dialog).findByText("work: not signed in")).closest("li")!;
 }
 
 describe("Sign in on a remote device", () => {
@@ -66,7 +65,7 @@ describe("Sign in on a remote device", () => {
     const line = await workerLine();
     expect(within(line).queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
     expect(within(line).getByText(ELSEWHERE)).toBeInTheDocument();
-    expect(within(line).getByText(signIn)).toBeInTheDocument();
+    expect(within(line).queryByRole("button", { name: "Show command" })).not.toBeInTheDocument();
   });
 
   it("with the live terminal allowed, offers Sign in here and on a worker as on the Mac", async () => {

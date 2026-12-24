@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "./App";
 import type { Readiness } from "./api";
 import { loginPoll } from "./SignIn";
@@ -15,7 +15,7 @@ import {
   type FakeApi,
   installFakeApi,
 } from "./test/fakeApi";
-import { state, worker, workers } from "./test/builders";
+import { problem, state, worker, workers } from "./test/builders";
 import { refusals } from "./test/refusals";
 
 const noRepos = state({ accounts: [] });
@@ -62,6 +62,9 @@ function openMachine(section: HTMLElement, name: string) {
 const openAdd = (section: HTMLElement) =>
   fireEvent.click(within(section).getByRole("button", { name: "Add a machine" }));
 
+// rows are a list's items, each as its text.
+const rows = (list: HTMLElement) => within(list).getAllByRole("listitem").map((li) => li.textContent?.trim());
+
 const posts = (api: FakeApi, path: string) =>
   api.calls.filter((c) => c.method === "POST" && c.path === path);
 
@@ -84,7 +87,7 @@ describe("Workers settings", () => {
     });
     fireEvent.click(within(section).getByRole("button", { name: "Check" }));
     expect(
-      await within(section).findByText(/Ready: darwin\/arm64, 10 CPUs/),
+      await within(section).findByText("Ready: macOS, arm64, 10 CPUs"),
     ).toBeInTheDocument();
     expect(within(section).getByLabelText("Sessions at once")).toHaveValue(5);
     fireEvent.click(
@@ -103,283 +106,182 @@ describe("Workers settings", () => {
     });
   });
 
-  it("shows Not ready with each missing item, Unreachable with what ssh said, and the Sprite note", async () => {
+  it("says each problem that stops a worker's jobs once, in a sentence, Unreachable with what ssh said, and the Sprite note", async () => {
     const api = installFakeApi(noRepos);
     api.workers.workers = [
       worker({
         alias: "box",
-        sessionsAtOnce: 2,
-        jobs: [],
         readiness: {
           status: "not-ready",
-          missing: ["tmux", "gh sign-in"],
+          problems: [
+            problem("tool", { tools: ["tmux"] }),
+            problem("github-sign-in"),
+            problem("node", { need: "26.15.1", found: "v20.11.1" }),
+            problem("tool", { tools: ["claude"] }),
+          ],
           checked,
         },
       }),
-      worker({
-        alias: "down",
-        sessionsAtOnce: 1,
-        jobs: [],
-        readiness: {
-          status: "unreachable",
-          error: "ssh down: Connection refused",
-          checked,
-        },
-      }),
+      worker({ alias: "down", readiness: { status: "unreachable", error: "ssh down: Connection refused", checked } }),
       worker({
         alias: "sprite",
-        sessionsAtOnce: 4,
-        jobs: [],
-        readiness: {
-          ...ready,
-          notes: [
-            "This worker is a Fly Sprite that can't hold itself awake while it has jobs: while the Mac sleeps, a job there pauses.",
-          ],
-        },
+        readiness: { ...ready, notes: ["This worker is a Fly Sprite that can't hold itself awake while it has jobs."] },
       }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Machines" });
-    openMachine(section, "box");
-    expect(
-      within(list).getByText("Not ready: missing tmux, gh sign-in"),
-    ).toBeInTheDocument();
-    openMachine(section, "down");
-    expect(
-      within(list).getByText("Unreachable: ssh down: Connection refused"),
-    ).toBeInTheDocument();
-    openMachine(section, "sprite");
-    expect(within(list).getByText(/can't hold itself awake/)).toBeInTheDocument();
+    const box = openMachine(section, "box");
+    expect(rows(within(box).getByRole("list", { name: "Takes no jobs until these are fixed:" }))).toEqual([
+      "tmux isn't installed",
+      "gh isn't signed in to GitHub",
+      "Node is v20.11.1: jobs need 26.15.1 or later",
+      "Claude Code isn't installed",
+    ]);
+    expect(lineOf(section, "box")).toHaveTextContent("Needs you");
+    expect(lineOf(section, "box")).toHaveTextContent("4 problems stop its jobs");
+    expect(openMachine(section, "down")).toHaveTextContent("Unreachable: ssh down: Connection refused");
+    expect(openMachine(section, "sprite")).toHaveTextContent("can't hold itself awake");
   });
 
-  it("says a signed-out account as the account not signed in on the worker, after the other missing items", async () => {
+  it("marks a problem that doesn't stop the worker's jobs as a warning, apart from those that do", async () => {
     const api = installFakeApi(noRepos);
+    const warnings = [
+      problem("repo-tools", { blocks: false, repos: ["acme/api"], tools: ["go", "make"] }),
+      problem("encryption", { blocks: false, outdated: ["key exchange (diffie-hellman-group14-sha256)", "cipher (aes128-cbc)"] }),
+    ];
     api.workers.workers = [
-      worker({
-        alias: "cf-sprite",
-        sessionsAtOnce: 2,
-        jobs: [],
-        readiness: {
-          status: "not-ready",
-          missing: [
-            "claude sign-in for the default account (~/.claude on cf-sprite)",
-          ],
-          accounts: [
-            {
-              name: "",
-              dir: "~/.claude",
-              signedIn: false,
-              signIn: "ssh -t cf-sprite '~/.local/bin/claude auth login'",
-            },
-          ],
-          checked,
-        },
-      }),
-      worker({
-        alias: "box",
-        sessionsAtOnce: 2,
-        jobs: [],
-        readiness: {
-          status: "not-ready",
-          missing: [
-            "gh sign-in",
-            "claude sign-in for the default account (~/.claude on box)",
-            "claude setup not finished for the work account (~/.claude-work on box)",
-          ],
-          accounts: [
-            {
-              name: "",
-              dir: "~/.claude",
-              signedIn: false,
-              signIn: "ssh -t box '~/.local/bin/claude auth login'",
-            },
-            {
-              name: "work",
-              dir: "~/.claude-work",
-              signedIn: true,
-              setup:
-                "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude'",
-            },
-          ],
-          checked,
-        },
-      }),
+      worker({ alias: "mini", readiness: { ...ready, problems: warnings } }),
+      worker({ alias: "box", readiness: { status: "not-ready", problems: [problem("tool", { tools: ["git"] }), warnings[0]!], checked } }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Machines" });
-    openMachine(section, "cf-sprite");
-    openMachine(section, "box");
-    expect(
-      within(list).getByText(
-        "Not ready: Default account not signed in on cf-sprite",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(list).getByText(
-        "Not ready: missing gh sign-in; Default account not signed in on box; work account's claude setup not finished on box",
-      ),
-    ).toBeInTheDocument();
+    expect(lineOf(section, "mini")).toHaveTextContent("Ready");
+    expect(lineOf(section, "mini")).toHaveTextContent("2 warnings");
+    expect(lineOf(section, "box")).toHaveTextContent("Needs you");
+    expect(lineOf(section, "box")).toHaveTextContent("1 problem stops its jobs · 1 warning");
+    const mini = openMachine(section, "mini");
+    expect(mini).not.toHaveTextContent("Takes no jobs");
+    const list = within(mini).getByRole("list", { name: "Warnings on mini" });
+    expect(rows(list)).toEqual([
+      "Warning acme/api needs go and make: none of its jobs run here until they are installed",
+      "Warning The SSH connection uses an outdated key exchange (diffie-hellman-group14-sha256) and cipher (aes128-cbc)How to fix it",
+    ]);
+    expect(within(list).getByRole("link", { name: "How to fix it" })).toHaveAttribute("href", "https://codefactory.cloud/docs/workers/#outdated-encryption");
+    const box = openMachine(section, "box");
+    expect(rows(within(box).getByRole("list", { name: "Takes no jobs until this is fixed:" }))).toEqual(["git isn't installed"]);
+    expect(rows(within(box).getByRole("list", { name: "Warnings on box" }))).toHaveLength(1);
   });
 
-  it("shows an asleep Fly Sprite as Asleep, with what its last check found, not Unreachable", async () => {
+  it("shows a kind of problem it doesn't know as the server's own text", async () => {
     const api = installFakeApi(noRepos);
     api.workers.workers = [
-      worker({
-        alias: "sprite",
-        sessionsAtOnce: 4,
-        jobs: [],
-        readiness: { ...ready, status: "asleep", lastStatus: "ready" },
-      }),
-      worker({
-        alias: "fresh",
-        sessionsAtOnce: 4,
-        jobs: [],
-        readiness: { status: "asleep", checked: "0001-01-01T00:00:00Z" },
-      }),
-      worker({
-        alias: "half",
-        sessionsAtOnce: 4,
-        jobs: [],
-        readiness: {
-          status: "asleep",
-          lastStatus: "not-ready",
-          missing: ["gh sign-in"],
-          checked: "0001-01-01T00:00:00Z",
-        },
-      }),
+      worker({ alias: "box", readiness: { status: "not-ready", problems: [problem("newer" as "tool", { text: "a flux capacitor" })], checked } }),
+    ];
+    expect(openMachine(await openWorkers(), "box")).toHaveTextContent("a flux capacitor");
+  });
+
+  it("shows an asleep Fly Sprite as Asleep, with what its last check found", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [
+      worker({ alias: "sprite", readiness: { ...ready, status: "asleep", lastStatus: "ready" } }),
+      worker({ alias: "half", readiness: { status: "asleep", lastStatus: "not-ready", problems: [problem("github-sign-in")], checked } }),
     ];
     const section = await openWorkers();
-    const list = await within(section).findByRole("list", { name: "Machines" });
-    for (const name of ["sprite", "fresh", "half"]) openMachine(section, name);
     expect(lineOf(section, "sprite")).toHaveTextContent("Asleep");
     // Nothing checks it again by itself, so it waits on the operator.
     expect(lineOf(section, "half")).toHaveTextContent("Needs you");
-    expect(
-      within(list).getByText(
-        "Asleep: no jobs, so it isn't checked until one starts (last check: Ready: darwin/arm64, 10 CPUs)",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(list).getByText(
-        "Asleep: no jobs, so it isn't checked until one starts",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(list).getByText(
-        "Asleep: no jobs, so it isn't checked until one starts (last check: Not ready: missing gh sign-in). Press Check again once that is fixed",
-      ),
-    ).toBeInTheDocument();
-    expect(within(list).queryByText(/^Unreachable/)).not.toBeInTheDocument();
+    const asleep = "Asleep: no jobs, so it isn't checked until one starts.";
+    expect(within(openMachine(section, "sprite")).getByText(asleep)).toBeInTheDocument();
+    const half = openMachine(section, "half");
+    expect(within(half).getByText(`${asleep} Press Check again once it is fixed.`)).toBeInTheDocument();
+    expect(half).toHaveTextContent("gh isn't signed in to GitHub");
   });
 
-  it("lists each account on the worker: its folder there, signed in and as which login, or how to sign it in", async () => {
-    const api = installFakeApi(noRepos);
-    const signIn =
-      "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login'";
-    const ciSignIn =
-      "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=/srv/claude claude auth login'";
-    api.workers.workers = [
-      worker({
-        alias: "cf-linux",
-        sessionsAtOnce: 2,
-        jobs: [],
-        readiness: {
-          status: "not-ready",
-          missing: [
-            "claude sign-in for the work account (~/.claude-work on cf-linux)",
-          ],
-          warnings: [
-            "the ci account is signed in as a@x.com on cf-linux but b@y.com on the Mac: its jobs there run, and count usage, as a@x.com",
-          ],
-          accounts: [
-            {
-              name: "",
-              dir: "~/.claude",
-              signedIn: true,
-              login: "me@y.com (Y)",
-            },
-            { name: "work", dir: "~/.claude-work", signedIn: false, signIn },
-            {
-              name: "ci",
-              dir: "/srv/claude",
-              signedIn: true,
-              login: "a@x.com",
-              differs: "b@y.com",
-              signIn: ciSignIn,
-            },
-            {
-              name: "new",
-              dir: "~/.claude-new",
-              signedIn: true,
-              setup: "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-new claude'",
-            },
-          ],
-          checked,
-        },
-      }),
-    ];
-    const section = await openWorkers();
-    const row = openMachine(section, "cf-linux");
-    expect(
-      within(row).getByText(
-        "Not ready: work account not signed in on cf-linux",
-      ),
-    ).toBeInTheDocument();
-    expect(within(row).getByRole("note")).toHaveTextContent(
-      "Warning: the ci account is signed in as a@x.com on cf-linux but b@y.com on the Mac",
-    );
-    const table = within(row).getByRole("table", {
-      name: "Accounts on cf-linux",
-    });
-    const rows = within(table).getAllByRole("row").slice(1);
-    // The Signed in cell is only its status: the sign-in is on a line of its own below the table.
-    expect(
-      rows.map((r) =>
-        within(r)
-          .getAllByRole("cell")
-          .map((c) => c.textContent),
-      ),
-    ).toEqual([
-      ["Default", "~/.claude", "Yes, as me@y.com (Y)"],
-      ["work", "~/.claude-work", "No"],
-      ["ci", "/srv/claude", "Yes, as a@x.com (here: b@y.com)"],
-      ["new", "~/.claude-new", "Yes"],
-    ]);
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((h) => h.textContent),
-    ).toEqual(["Account", "Folder", "Signed in"]);
-    expect(within(table).queryByRole("button")).not.toBeInTheDocument();
-    const signInLine = within(row).getByRole("group", {
-      name: "Sign in the work account on cf-linux",
-    });
-    expect(signInLine).toHaveTextContent(
-      `The work account isn't signed in on cf-linux: Sign in or in a terminal on the Mac: ${signIn}`,
-    );
-    // The command shows once on the card.
-    expect(row.textContent?.split(signIn)).toHaveLength(2);
-    // Signed in there as another login than here: its usage there isn't counted and Auto places none of its
-    // jobs there, and it has its Sign in too, to sign it in as here.
-    const ciLine = within(row).getByRole("group", {
-      name: "Sign in the ci account on cf-linux",
-    });
-    expect(ciLine).toHaveTextContent(
-      `The ci account is signed in on cf-linux as another login than on the Mac, so its usage there isn't counted and Auto starts none of its jobs there: Sign in or in a terminal on the Mac: ${ciSignIn}`,
-    );
-    expect(
-      within(row).getAllByRole("group", { name: /^Sign in/ }),
-    ).toHaveLength(2);
-    // Signed in with claude's first-run setup not finished there: a line of its own too, the command once.
+  describe("accounts on a worker", () => {
+    const signIn = "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login'";
     const setup = "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-new claude'";
-    expect(
-      within(row).getByRole("group", {
-        name: "Finish setup of the new account on cf-linux",
-      }),
-    ).toHaveTextContent(
-      `The new account's setup isn't finished on cf-linux: run ${setup}, finish it, then /exit`,
-    );
-    expect(row.textContent?.split(setup)).toHaveLength(2);
+
+    it("gives an account that is fine one short line, and one that isn't its problem once, with its button", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [
+        worker({
+          alias: "cf-linux",
+          readiness: {
+            status: "not-ready",
+            problems: [problem("sign-in", { account: "work" }), problem("first-run", { account: "new" })],
+            accounts: [
+              { name: "", dir: "~/.claude", signedIn: true, login: "me@y.com (Y)" },
+              { name: "work", dir: "~/.claude-work", signedIn: false, signIn },
+              { name: "new", dir: "~/.claude-new", signedIn: true, login: "new@y.com", setup },
+            ],
+            checked,
+          },
+        }),
+      ];
+      const row = openMachine(await openWorkers(), "cf-linux");
+      expect(rows(within(row).getByRole("list", { name: "Accounts on cf-linux" }))).toEqual(["Default account: signed in as me@y.com (Y)"]);
+      const [work, first] = within(within(row).getByRole("list", { name: /^Takes no jobs/ })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+      expect(work).toHaveTextContent("work: not signed in");
+      expect(within(work).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(first).toHaveTextContent("new: Claude's first-run setup isn't finished");
+      expect(within(first).queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+      expect(row.textContent?.match(/not signed in/g)).toHaveLength(1);
+      expect(row.textContent?.match(/first-run/g)).toHaveLength(1);
+    });
+
+    it("keeps an account's folder and command behind Show command, with a button that copies it", async () => {
+      const writeText = vi.fn(async () => {});
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      onTestFinished(() => void vi.unstubAllGlobals());
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [
+        worker({
+          alias: "cf-linux",
+          readiness: {
+            status: "not-ready",
+            problems: [problem("first-run", { account: "new" })],
+            accounts: [{ name: "new", dir: "~/.claude-new", signedIn: true, setup }],
+            checked,
+          },
+        }),
+      ];
+      const row = openMachine(await openWorkers(), "cf-linux");
+      const show = within(row).getByRole("button", { name: "Show command" });
+      expect(show).toHaveAttribute("aria-expanded", "false");
+      expect(within(row).getByText(setup)).not.toBeVisible();
+      expect(within(row).getByText("~/.claude-new")).not.toBeVisible();
+      fireEvent.click(show);
+      expect(show).toHaveAttribute("aria-expanded", "true");
+      expect(within(row).getByText(setup)).toBeVisible();
+      expect(within(row).getByText("~/.claude-new")).toBeVisible();
+      fireEvent.click(within(row).getByRole("button", { name: "Copy" }));
+      expect(await within(row).findByText("Copied")).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith(setup);
+      fireEvent.click(show);
+      expect(within(row).getByText(setup)).not.toBeVisible();
+    });
+
+    it.each([
+      ["the organization, the email being the same", { organization: "Acme" }, { organization: "Globex" }, "work: signed in to Acme, the Mac uses Globex"],
+      ["the email, the organization being the same", { email: "a@x.com" }, { email: "b@y.com" }, "work: signed in as a@x.com, the Mac uses b@y.com"],
+      ["both", { email: "a@x.com", organization: "Acme" }, { email: "b@y.com", organization: "Globex" }, "work: signed in as a@x.com (Acme), the Mac uses b@y.com (Globex)"],
+      ["neither, on a remote device", undefined, undefined, "work: signed in to another login than on the Mac"],
+    ])("says of another login only what differs: %s", async (_, login, macLogin, text) => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [
+        worker({
+          alias: "cf-linux",
+          readiness: {
+            ...ready,
+            problems: [problem("other-login", { blocks: false, account: "work", login, macLogin })],
+            accounts: [{ name: "work", dir: "~/.claude-work", signedIn: true, login: "a@x.com (Acme)", differs: "a@x.com (Globex)", signIn }],
+          },
+        }),
+      ];
+      const row = openMachine(await openWorkers(), "cf-linux");
+      const list = within(row).getByRole("list", { name: "Warnings on cf-linux" });
+      expect(within(list).getByText(text)).toBeInTheDocument();
+      expect(within(list).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(within(row).queryByRole("list", { name: "Accounts on cf-linux" })).not.toBeInTheDocument();
+    });
   });
 
   it("lists the Mac first, then each worker, a line each: name, state, OS and CPU, and jobs against sessions at once", async () => {
@@ -387,8 +289,8 @@ describe("Workers settings", () => {
     api.workers = workers({
       mac: { os: "darwin", arch: "arm64", cpus: 12, jobs: ["o-r-1", "o-r-2"] },
       workers: [
-        worker({ alias: "mini", sessionsAtOnce: 5, jobs: ["o-r-12"], readiness: { ...ready, warnings: ["something to know"] } }),
-        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", missing: ["tmux"], os: "linux", arch: "amd64", cpus: 1, checked } }),
+        worker({ alias: "mini", sessionsAtOnce: 5, jobs: ["o-r-12"], readiness: { ...ready, problems: [problem("encryption", { blocks: false, outdated: ["cipher (aes128-cbc)"] })] } }),
+        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", problems: [problem("tool", { tools: ["tmux"] })], os: "linux", arch: "amd64", cpus: 1, checked } }),
         worker({ alias: "down", readiness: { status: "unreachable", checked } }),
         worker({ alias: "new" }),
       ],
@@ -398,7 +300,7 @@ describe("Workers settings", () => {
     expect(lines.map((l) => l.textContent)).toEqual([
       "The Mac Ready macOS, arm64, 12 CPUs 2 jobs, no cap ▸",
       "mini Ready macOS, arm64, 10 CPUs 1 job, 5 at once 1 warning▸",
-      "box Needs you Linux, amd64, 1 CPU 0 jobs, 2 at once ▸",
+      "box Needs you Linux, amd64, 1 CPU 0 jobs, 2 at once 1 problem stops its jobs▸",
       "down Unreachable  0 jobs, 1 at once ▸",
       "new Not checked yet  0 jobs, 1 at once ▸",
     ]);
@@ -601,9 +503,7 @@ describe("Workers settings", () => {
       "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login'";
     const signedOut = (): Readiness => ({
       status: "not-ready",
-      missing: [
-        "claude sign-in for the work account (~/.claude-work on cf-linux)",
-      ],
+      problems: [problem("sign-in", { account: "work" })],
       accounts: [
         { name: "", dir: "~/.claude", signedIn: true },
         { name: "work", dir: "~/.claude-work", signedIn: false, signIn },
@@ -614,9 +514,7 @@ describe("Workers settings", () => {
       checked,
     });
     const workLine = (row: HTMLElement) =>
-      within(row).getByRole("group", {
-        name: "Sign in the work account on cf-linux",
-      });
+      within(row).getByText("work: not signed in").closest("li")!;
 
     it("signs a signed-out account in on the worker: Sign in only on its line, the link, a code, then Ready with no reload", async () => {
       const api = installFakeApi(noRepos);
@@ -652,8 +550,8 @@ describe("Workers settings", () => {
       fireEvent.click(within(work).getByRole("button", { name: "Send code" }));
       await waitFor(() =>
         expect(
-          within(row).getByText("Ready: linux/arm64, 4 CPUs"),
-        ).toBeInTheDocument(),
+          lineOf(section, "cf-linux"),
+        ).toHaveTextContent("Ready"),
       );
       expect(posts(api, "/api/login/code").at(-1)?.body).toEqual({
         worker: "cf-linux",
@@ -663,9 +561,10 @@ describe("Workers settings", () => {
       expect(
         within(row).queryByRole("button", { name: "Sign in" }),
       ).not.toBeInTheDocument();
-      expect(
-        within(row).getByRole("table", { name: "Accounts on cf-linux" }),
-      ).toHaveTextContent("work~/.claude-workYes");
+      expect(rows(within(row).getByRole("list", { name: "Accounts on cf-linux" }))).toEqual([
+        "Default account: signed in",
+        "work: signed in",
+      ]);
     });
 
     it("cancels a sign-in on the worker, and keeps it apart from the Mac's login for the same folder", async () => {
@@ -713,7 +612,7 @@ describe("Workers settings", () => {
           jobs: [],
           readiness: {
             status: "not-ready",
-            missing: ["Keychain locked"],
+            problems: [problem("keychain")],
             accounts: [
               { name: "work", dir: "~/.claude-work", signedIn: false },
             ],
@@ -725,7 +624,7 @@ describe("Workers settings", () => {
       const section = await openWorkers();
       const row = openMachine(section, "mac");
       expect(
-        within(row).getByText("Not ready: missing Keychain locked"),
+        within(row).getByText("The login Keychain is locked, so Claude's sign-ins can't be read"),
       ).toBeInTheDocument();
       expect(
         within(row).queryByRole("button", { name: "Sign in" }),
@@ -736,21 +635,11 @@ describe("Workers settings", () => {
         target: { value: "cf-linux" },
       });
       fireEvent.click(within(section).getByRole("button", { name: "Check" }));
-      await within(section).findByRole("table", {
-        name: "Accounts on cf-linux",
-      });
-      expect(
-        within(section).getByRole("group", {
-          name: "Sign in the work account on cf-linux",
-        }),
-      ).toHaveTextContent(
-        `The work account isn't signed in on cf-linux: in a terminal on the Mac: ${signIn}`,
-      );
+      expect(await within(section).findByText("work: not signed in")).toBeInTheDocument();
+      fireEvent.click(within(section).getByRole("button", { name: "Show command" }));
+      expect(within(section).getByText(signIn)).toBeVisible();
       expect(
         within(section).queryByRole("button", { name: "Sign in" }),
-      ).not.toBeInTheDocument();
-      expect(
-        within(row).queryByRole("group", { name: /^Sign in/ }),
       ).not.toBeInTheDocument();
     });
   });

@@ -21,6 +21,11 @@ export interface Readiness {
    */
   warnings?: string[];
   /**
+   * Problems is what needs the operator, each once, those that stop jobs first: each of Missing and Warnings, which the
+   * CLI prints, as a kind and its parts.
+   */
+  problems?: Problem[];
+  /**
    * Accounts is each account the repos use, as found on the worker; none when claude isn't there.
    */
   accounts?: AccountCheck[];
@@ -37,6 +42,45 @@ export interface Readiness {
    * it.
    */
   tools?: { [key: string]: boolean};
+}
+/**
+ * Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
+ * sentence.
+ */
+export interface Problem {
+  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption';
+  /**
+   * Blocks says the worker takes no jobs until it is fixed; without, it is a warning.
+   */
+  blocks: boolean;
+  text: string; // as the CLI prints it: the item of Missing or of Warnings
+  /**
+   * Account is the account a sign-in, first-run or other-login is about; "" the default account.
+   */
+  account?: string;
+  /**
+   * Login and MacLogin are the account's logins on the worker and on the Mac, only the parts that differ: the Mac's
+   * console only.
+   */
+  login?: Login;
+  macLogin?: Login;
+  /**
+   * Repos are the repos whose jobs don't run on the worker because of it, when it doesn't stop every job.
+   */
+  repos?: string[];
+  tools?: string[]; // the commands that aren't there
+  need?: string; // the least version of node that will do
+  found?: string; // what is there instead: an OS, a CPU or node's version
+  broken?: boolean; // node is there and doesn't run
+  outdated?: string[]; // what is outdated on the SSH connection: "key exchange (<its name>)"
+  error?: string; // why the check failed
+}
+/**
+ * Login is a claude.ai login, or the part of one that differs from another.
+ */
+export interface Login {
+  email?: string;
+  organization?: string;
 }
 /**
  * AccountCheck is what a worker's readiness check found for one account.
