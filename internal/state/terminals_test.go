@@ -47,3 +47,21 @@ func TestATerminalsWaitIsKeptInTheStateFile(t *testing.T) {
 		t.Errorf("an ended wait is still in the file: %s", b)
 	}
 }
+
+// What a review terminal was opened to do, and whether its branch was there before it, hold after a restart.
+func TestAReviewTerminalsFixAndBranchAreKept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutTerminal(Terminal{ID: "t1", PullRequest: 20, Fix: true, HadBranch: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Open(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := s.Terminal("t1"); !ok || !got.Fix || !got.HadBranch {
+		t.Errorf("after a restart: %+v %v", got, ok)
+	}
+}

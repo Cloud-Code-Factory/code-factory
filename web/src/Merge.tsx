@@ -13,13 +13,18 @@ export function MergeButton({ job, ...reports }: { job: Job } & Reports) {
   return job.canMerge ? <MergeClick name={job.name} merge={() => mergeJob(job.id)} {...reports} /> : null;
 }
 
-// MergeTerminalButton is Merge in a review terminal's window, which types the same line into its session. Nothing while
+// MergeTerminalButton is Merge in a review terminal's window, which types the same command into its session, with
+// the pull request's number. Its tooltip says what the click does to the branch, which here can be anyone's. Nothing while
 // the server says it can't be clicked (canMerge: its pull request is open, and its session idle).
 export function MergeTerminalButton({ terminal, ...reports }: { terminal: BlankTerminal } & Reports) {
-  return terminal.canMerge ? <MergeClick name={terminal.name} merge={() => mergeFromTerminal(terminal.id)} {...reports} /> : null;
+  if (!terminal.canMerge) return null;
+  const title = `Squash-merges #${terminal.pullRequest} once it passes the merge gate, then deletes its branch on GitHub, even a long-lived one such as develop`;
+  return <MergeClick name={terminal.name} title={title} merge={() => mergeFromTerminal(terminal.id)} {...reports} />;
 }
 
-function MergeClick({ name, merge, onProblem, onChange }: { name: string; merge: () => Promise<unknown> } & Reports) {
+type Click = { name: string; title?: string; merge: () => Promise<unknown> };
+
+function MergeClick({ name, title, merge, onProblem, onChange }: Click & Reports) {
   const click = async () => {
     onProblem(null);
     try {
@@ -30,7 +35,7 @@ function MergeClick({ name, merge, onProblem, onChange }: { name: string; merge:
     await onChange();
   };
   return (
-    <PendingButton className="primary" aria-label={`Merge ${name}`} busyLabel="Merging…" onClick={click}>
+    <PendingButton className="primary" aria-label={`Merge ${name}`} title={title} busyLabel="Merging…" onClick={click}>
       Merge
     </PendingButton>
   );

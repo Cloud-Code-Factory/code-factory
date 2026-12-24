@@ -68,6 +68,14 @@ test("merge: it covers a review terminal as well as a job", () => {
   assert.match(skill, /In either, \*\*never ask a person anything/);
 });
 
+test("merge: given a number, it takes exactly that pull request, or is stuck", () => {
+  const find = (skill.match(/\n1\. \*\*Find the pull request\.\*\*[\s\S]*?(?=\n2\. )/)?.[0] ?? "").replace(/\s+/g, " ");
+  assert.match(find, /`\/code-factory:merge 20`/);
+  assert.match(find, /`gh pr view <n> --json [^`]*headRefName[^`]*`/);
+  assert.match(find, /isn't this branch's own[^.]*stuck/);
+  assert.match(find, /With no number[^.]*`gh pr view --json number,state,url,isDraft,headRefOid`/);
+});
+
 test("merge: three fix rounds, then stuck", () => {
   assert.match(skill, /three fix rounds/i);
 });

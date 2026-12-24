@@ -211,6 +211,41 @@ func TestReviewAndFixPushesToThePullRequestsBranch(t *testing.T) {
 	}
 }
 
+// Review & fix, clicked on a page that doesn't show the open terminal yet, is refused while that one only reviews, saying
+// where to ask for fixes, after a restart too. One opened to fix answers both.
+func TestAFixIsRefusedWhileAReviewIsOpen(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, gears, testharness.PR{Number: 21, Head: "cogs"})
+	fix := func(n int) (int, []byte) {
+		return s.Post("/api/terminal", fmt.Sprintf(`{"repo":"acme/widgets","kind":"claude","pullRequest":%d,"fix":true}`, n))
+	}
+	rt := review(t, s, 20)
+	refused := func() {
+		t.Helper()
+		code, b := fix(20)
+		if want := "no review terminal opened: widgets-review-20 is open already on #20, to review it only: ask for the fixes there"; code != http.StatusConflict || errorOf(t, b) != want {
+			t.Errorf("fix: %d %s, want %q", code, b, want)
+		}
+	}
+	refused()
+	s.Restart()
+	refused()
+	if again := review(t, s, 20); again.ID != rt.ID {
+		t.Errorf("Review opened %s, want %s", again.ID, rt.ID)
+	}
+	if code, b := fix(21); code != http.StatusOK {
+		t.Fatalf("review & fix: %d %s", code, b)
+	}
+	s.Restart()
+	if code, b := fix(21); code != http.StatusOK {
+		t.Errorf("Review & fix of one that fixes: %d %s", code, b)
+	}
+	review(t, s, 21)
+	if ts := reviewsNow(t, s).Terminals; len(ts) != 2 {
+		t.Errorf("terminals %+v", ts)
+	}
+}
+
 // A fix asked for on a fork's pull request is refused for being a fix, with nothing opened.
 func TestAFixOfAForksPullRequestIsRefused(t *testing.T) {
 	testharness.Parallel(t)
@@ -433,6 +468,24 @@ func TestClosingAReviewTerminal(t *testing.T) {
 	}
 	if w := ghWrites(s); len(w) != 0 {
 		t.Errorf("gh writes: %q", w)
+	}
+}
+
+// A local branch that was there before the review stays when it closes, after a restart too, though its worktree goes.
+func TestClosingAReviewTerminalKeepsABranchThatWasThere(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, _ := reviewServer(t, testharness.Options{}, gears)
+	git(t, folder, "branch", "gears", "origin/gears")
+	rt := review(t, s, 20)
+	s.Restart()
+	if code, b := s.Post("/api/terminal/close", `{"id":"`+rt.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("close: %d %s", code, b)
+	}
+	if _, err := os.Stat(filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4])); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there: %v", err)
+	}
+	if _, ok := git(t, folder, "rev-parse", "-q", "--verify", "refs/heads/gears"); !ok {
+		t.Error("the local branch that was there before went")
 	}
 }
 

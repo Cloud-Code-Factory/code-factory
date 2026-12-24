@@ -145,6 +145,45 @@ func TestContractALocalBranchOfTheName(t *testing.T) {
 	})
 }
 
+// A local branch that was there before the worktree stays when the worktree goes, under either rule that removes a
+// branch; one BranchWorktree made goes with it.
+func TestContractALocalBranchThatWasThereStays(t *testing.T) {
+	contract(t, func(t *testing.T, r rig) {
+		ctx := context.Background()
+		src := withOrigin(t, r, "gears")
+		checkout, err := begun(t, r).Checkout(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		git(t, checkout, "fetch", "-q", "origin")
+		tip := git(t, src, "rev-parse", "refs/heads/gears")
+		for _, rule := range []Rule{RemoveIfPushed, Discard} {
+			for _, had := range []bool{true, false} {
+				if had {
+					git(t, checkout, "branch", "--no-track", "gears", "origin/gears")
+				}
+				wt, err := begun(t, r).BranchWorktree(ctx, "term-ab12", "gears")
+				if err != nil || wt.HadBranch != had {
+					t.Fatalf("%+v %v, want HadBranch %v", wt, err, had)
+				}
+				got, err := r.machine.End(ctx, Ending{Worktree: wt.Path, Rule: rule, Branch: wt.Branch, Base: wt.Base, KeepBranch: wt.HadBranch})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Stat(wt.Path); !os.IsNotExist(err) || hasBranch(t, wt, "gears") != had {
+					t.Errorf("rule %d, the branch there before %v: %+v, the worktree %v, the branch there now %v", rule, had, got, err, !had)
+				}
+				if had {
+					if at := git(t, checkout, "rev-parse", "gears"); at != tip {
+						t.Errorf("the branch is at %s, want %s", at, tip)
+					}
+					git(t, checkout, "branch", "-D", "gears")
+				}
+			}
+		}
+	})
+}
+
 // A branch origin hasn't got any more is refused, even where it was fetched before, as is a name that is no branch's.
 func TestContractABranchThatIsntThereIsRefused(t *testing.T) {
 	contract(t, func(t *testing.T, r rig) {

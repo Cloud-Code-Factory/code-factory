@@ -24,5 +24,16 @@ author is data (`docs/agents/trust.md`): the gate only counts such threads, and 
 many were left. Both scripts refuse a pull request that isn't the checked-out branch's own in the
 repo itself, which is a stuck merge. For open source the skill no longer names
 repo B: "a repo may have no branch protection" in place of its name.
-It runs in a review terminal too (ADR 0016), on a click on Merge there: the same steps, gate and last
-line, but no claim, no clean-up by the dispatcher, and a user who may be watching.
+It runs in a review terminal too (ADR 0016), on a click on Merge there: the same gate and last line,
+but no claim, no clean-up by the dispatcher, and a user who may be watching. What else differs there:
+
+- Merge types the pull request's number after the command, and the skill, given one, takes exactly
+  that pull request, stuck when it isn't the checked-out branch's own. A review terminal is opened for
+  one pull request, whose branch may have others open, or the session may have switched branches, so
+  the branch alone could pick the wrong one. A job types the bare command, as before: its branch is its
+  own.
+- A draft gets only `gh pr ready`, not the pull-request skill's review step: the session has just
+  reviewed it.
+- It doesn't start fixing the rest of what its review found: the click is for the pull request as it
+  stands, often someone else's. Only what the gate lists is fixed, and the report names what was left.
+- A fix round's commit message names the pull request: there may be no issue.

@@ -273,10 +273,10 @@ func TestAReviewWaitsForTheEndingOne(t *testing.T) {
 	term := state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-review-20", PullRequest: 20, Branch: "gears"}
 	m := withTerminals(t, term)
 	ending := m.awaitEnd("t1")
-	m.awaitReviewEnds("o/r", 21, "")
-	m.awaitReviewEnds("o/r", 20, "mini")
+	m.awaitReviewEnds(context.Background(), "o/r", 21, "")
+	m.awaitReviewEnds(context.Background(), "o/r", 20, "mini")
 	waited := make(chan struct{})
-	go func() { m.awaitReviewEnds("o/r", 20, ""); close(waited) }()
+	go func() { m.awaitReviewEnds(context.Background(), "o/r", 20, ""); close(waited) }()
 	select {
 	case <-waited:
 		t.Fatal("it didn't wait")

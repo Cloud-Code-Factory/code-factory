@@ -52,6 +52,9 @@ type Ending struct {
 	Rule     Rule
 	Branch   string
 	Base     string
+	// KeepBranch keeps the branch when a rule that removes it removes the worktree: it was there before the worktree
+	// (Worktree.HadBranch).
+	KeepBranch bool
 	// Pushed are commits known to be on GitHub, by ID: for RemoveIfPushed, each counts as origin's, with all it is made
 	// on, though no branch of origin's here has it (the branch was deleted there, and its remote-tracking ref pruned).
 	Pushed []string
@@ -96,7 +99,11 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	rule := [...]string{Keep: "keep", RemoveIfClean: "clean", RemoveIfUntouched: "untouched", RemoveIfPushed: "pushed", Discard: "discard"}[e.Rule]
-	args := []string{e.Window.ID, e.Window.Name, e.Window.Terminal, e.Worktree, rule, e.Branch, e.Base, strings.Join(slices.DeleteFunc(slices.Clone(e.Pushed), notCommitID), " ")}
+	keep := ""
+	if e.KeepBranch {
+		keep = "keep"
+	}
+	args := []string{e.Window.ID, e.Window.Name, e.Window.Terminal, e.Worktree, rule, e.Branch, e.Base, strings.Join(slices.DeleteFunc(slices.Clone(e.Pushed), notCommitID), " "), keep}
 	q := make([]string, len(args))
 	for i, a := range args {
 		q[i] = quote(a)
@@ -145,13 +152,16 @@ const unpushedMark = "unpushed"
 // notCommitID is whether s isn't a full commit ID.
 func notCommitID(s string) bool { return !commitID.MatchString(s) }
 
-// endScript is End's step, with $1 to $8 the window's id, name and terminal, the worktree, the rule, the branch, the
-// base and the commits known to be pushed, tm the machine's tmux, $session and $mark code-factory's tmux session and the terminal mark, and $images
+// NoteBranchKept is Ended's Note when the worktree went and its branch stayed for Ending.KeepBranch.
+const NoteBranchKept = "worktree removed, branch kept: it was there before"
+
+// endScript is End's step, with $1 to $9 the window's id, name and terminal, the worktree, the rule, the branch, the
+// base, the commits known to be pushed and whether the branch stays, tm the machine's tmux, $session and $mark code-factory's tmux session and the terminal mark, and $images
 // its owner's pasted images, which go unless the window couldn't be read or killed. It
 // prints "killed" when it killed the window, then "worktree" (worktreeMark) when it goes on to the worktree, then one
 // of: what it did with the worktree (note), or why the window
 // couldn't be read (unreadable) or killed (unkilled), after which the worktree is left alone.
-const endScript = `w=$1 wname=$2 term=$3 wt=$4 rule=$5 branch=$6 base=$7 pushed=$8
+const endScript = `w=$1 wname=$2 term=$3 wt=$4 rule=$5 branch=$6 base=$7 pushed=$8 keep=$9
 if [ -n "$w" ]; then
 	if ws=$(tm list-windows -t "=$session" -F "#{window_id} #{$mark} #{window_name}" 2>&1); then
 		own=
@@ -215,6 +225,7 @@ if [ "$rule" != discard ]; then
 fi
 said=$(git -C "$d" worktree remove $force "$wt" 2>&1) || note "worktree kept: git worktree remove: $said"
 [ "$rule" = clean ] && note "worktree removed"
+[ -z "$keep" ] || note "` + NoteBranchKept + `"
 said=$(git -C "$d" branch -D "$branch" 2>&1) || note "worktree removed, branch kept: git branch -D: $said"
 note "worktree and branch removed"
 `

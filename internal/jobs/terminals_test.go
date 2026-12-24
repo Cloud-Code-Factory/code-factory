@@ -257,3 +257,85 @@ func TestAnUnopenedTerminalsWorktreeGoesOnceItsWorkerIsBack(t *testing.T) {
 		t.Errorf("an unreachable worker's refusal: %T %v", err, err)
 	}
 }
+
+// A review terminal that ended just as its worker dropped off keeps its record, closed (KillOnReach), as its worktree
+// there still has the pull request's branch. Once the worker is back, the spool pass sees to it, or a new Review of
+// the pull request does, whichever is first, after a restart too.
+func TestAnEndedReviewTerminalIsEndedOnceItsWorkerIsBack(t *testing.T) {
+	for name, back := range map[string]func(m *Manager){
+		"the spool pass": func(m *Manager) { m.ReadSpools(context.Background()) },
+		"a new Review":   func(m *Manager) { m.awaitReviewEnds(context.Background(), "acme/widgets", 20, "cf-test") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin, home := testharness.FakeSSH(t)
+			clone := filepath.Join(home, "code-factory", "acme", "widgets")
+			if err := os.MkdirAll(filepath.Dir(clone), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			src := testharness.GitRepo(t)
+			wt := filepath.Join(clone, ".claude", "worktrees", "term-abcd")
+			for _, args := range [][]string{
+				{"-C", src, "branch", "gears"},
+				{"clone", "-q", src, clone},
+				{"-C", clone, "worktree", "add", "-q", "-b", "gears", wt, "origin/gears"},
+			} {
+				if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v: %s", args, err, out)
+				}
+			}
+			base, err := exec.Command("git", "-C", wt, "rev-parse", "HEAD").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			term := state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Name: "widgets-review-20", PullRequest: 20,
+				Window: "@1", Pane: "%1", Worker: "cf-test", Worktree: wt, Branch: "gears", Base: strings.TrimSpace(string(base))}
+			file := filepath.Join(t.TempDir(), "state.json")
+			// restarted is Code Factory as it starts on the state file, with every worker due a try.
+			restarted := func() *Manager {
+				store, err := state.Open(file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &Manager{Store: store, Cfg: &config.Config{Workers: []config.Worker{{Alias: "cf-test"}}}, Reach: &workers.Reach{},
+					WorkerSocket: "cf-none-" + filepath.Base(t.TempDir()) + fmt.Sprint(time.Now().UnixNano()),
+					Workers:      &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}}
+			}
+			m := restarted()
+			if err := m.Store.PutTerminal(term); err != nil {
+				t.Fatal(err)
+			}
+			down := filepath.Join(home, "..", "down")
+			if err := os.WriteFile(down, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.dropEnded(context.Background(), term); err != nil {
+				t.Fatal(err)
+			}
+			m.awaitEnd(term.ID)()
+			if got, ok := m.Store.Terminal(term.ID); !ok || got.KillOnReach != "@1" || got.Window != "" {
+				t.Fatalf("its record while the worker is away: %+v %v", got, ok)
+			}
+			if _, ok := m.ReviewTerminal(context.Background(), "acme/widgets", 20); ok {
+				t.Error("it is still the pull request's review terminal")
+			}
+			back(m)
+			if _, err := os.Stat(wt); err != nil {
+				t.Fatalf("the worktree went while the worker was away: %v", err)
+			}
+			if err := os.Remove(down); err != nil {
+				t.Fatal(err)
+			}
+			m = restarted()
+			back(m)
+			if _, err := os.Stat(wt); !os.IsNotExist(err) {
+				t.Errorf("the worktree is still there: %v", err)
+			}
+			if exec.Command("git", "-C", clone, "rev-parse", "--verify", "--quiet", "refs/heads/gears").Run() == nil {
+				t.Error("the local branch is still there")
+			}
+			if ts := m.Store.Terminals(); len(ts) != 0 {
+				t.Errorf("still on the state file: %+v", ts)
+			}
+		})
+	}
+}

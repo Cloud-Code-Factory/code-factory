@@ -447,7 +447,8 @@ Claude terminals, it works on a branch that already exists: its worktree, `.clau
 request's own branch checked out, as it is on GitHub at that moment. A pull request from a fork is the exception (below).
 
 A pull request has one review terminal at a time, on any machine, whichever button opened it: while it is open the row has **Open its terminal**
-instead, and says **needs you** while it waits for your answer. It survives a restart of Code Factory. While a running
+instead, and says **needs you** while it waits for your answer. **Review & fix** from a page that doesn't show that yet
+is refused while the open one only reviews: ask for the fixes in that terminal. It survives a restart of Code Factory. While a running
 job has the pull request, the row has the job's window instead, and both buttons are back once the job is over.
 
 Code Factory reads the pull request again when you click either button, and opens nothing, saying why, when:
@@ -467,6 +468,8 @@ fork or its branch was deleted, since GitHub keeps the diff. When it ends, its w
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
 hold changes that aren't saved or commits that were never pushed. Then both are kept until you remove them by hand.
+On a worker that can't be reached just then, they go once it is back. A local branch you already had before the review
+stays, with what the terminal brought it up to.
 Closing it never deletes the branch on GitHub; a merge does.
 
 ### When a Claude terminal needs you

@@ -50,12 +50,19 @@ func (m *Manager) ReviewTerminal(ctx context.Context, repo string, pr int) (stat
 }
 
 // awaitReviewEnds waits for the review terminals of repo's pull request that are ending on worker ("" the Mac): until
-// one has, its worktree there has the branch checked out, which a new one's needs.
-func (m *Manager) awaitReviewEnds(repo string, pr int, worker string) {
+// one has, its worktree there has the branch checked out, which a new one's needs. One closed while the worker couldn't
+// be reached (KillOnReach) is ended here, rather than at the next spool pass (closeOnReach), unless the worker still
+// can't be: opening the new one says so.
+func (m *Manager) awaitReviewEnds(ctx context.Context, repo string, pr int, worker string) {
 	for _, t := range m.Store.Terminals() {
-		if t.Repo == repo && t.PullRequest == pr && t.Worker == worker && t.KillOnReach == "" {
-			m.awaitEnd(t.ID)()
+		if t.Repo != repo || t.PullRequest != pr || t.Worker != worker {
+			continue
 		}
+		done := m.awaitEnd(t.ID)
+		if m.WorkerReachable(worker) || m.Reach.Due(worker) {
+			_ = m.endClosed(ctx, t.ID) // logged there; a worktree still in the way refuses the new one
+		}
+		done()
 	}
 }
 
@@ -100,14 +107,14 @@ func HasPull(j state.Job, n int, branch string, fork bool) bool {
 }
 
 // firstPrompt is what t's Claude Code session starts with: /triage on a triage terminal's issue, /code-review on a review
-// terminal's pull request, with fix (Review & fix) also fixing what it finds and pushing that to the pull request's
+// terminal's pull request, with its Fix (Review & fix) also fixing what it finds and pushing that to the pull request's
 // branch, and nothing for any other. It names the pull request by its number alone: its title, author
 // and branch are untrusted text.
-func firstPrompt(t state.Terminal, fix bool) string {
+func firstPrompt(t state.Terminal) string {
 	switch {
 	case t.Issue > 0:
 		return fmt.Sprintf("/triage %d", t.Issue)
-	case t.PullRequest > 0 && fix:
+	case t.PullRequest > 0 && t.Fix:
 		return fmt.Sprintf("/code-review --fix %d\n\n"+
 			"Then run this repo's checks and fix what your changes broke. Commit the fixes and push them to this branch, "+
 			"the pull request's own: never by force, and to no other branch. If origin has commits this branch hasn't, "+
@@ -137,7 +144,7 @@ func closeRule(t state.Terminal) machine.Rule {
 	return machine.RemoveIfUntouched
 }
 
-// Merge in a review terminal (ADR 0016): your click types MergeLine into its session, while its pull request is open and
+// Merge in a review terminal (ADR 0016): your click types reviewMergeLine into its session, while its pull request is open and
 // the session idle. Nothing else types it there: a repo's Merge Auto is for jobs alone.
 
 // pullReadTimeout bounds a read of a review terminal's pull request that a click, a close or a refresh waits for.
@@ -146,11 +153,22 @@ const pullReadTimeout = 20 * time.Second
 // typedSettle is how long after Merge typed its line the session's screen may still show the turn before it.
 const typedSettle = 5 * time.Second
 
+// reviewMergeLine is what Merge types in a review terminal of pull request n: MergeLine and the number, as the branch
+// checked out there can have another pull request open, or not be the one checked out any more.
+func reviewMergeLine(n int) string { return fmt.Sprintf("%s %d", MergeLine, n) }
+
+// unsafeInPath are the characters that a branch name can't have for the merge script (plugin/scripts/merge-pr.ts), which
+// puts it as it is in the path it deletes the branch by: "#" and "?" end the path, so another branch could be deleted,
+// "%" starts an escape, and gh api fills in "{branch}" and the like. git allows no "?" anyway, nor ":", which gh fills
+// in too.
+const unsafeInPath = "#%?{"
+
 // mergeable is whether pr can be merged from a worktree with branch checked out: open, from that branch, in the repo
 // itself.
 func mergeable(pr tracker.PullNow, branch string) bool { return whyNotMergeable(pr, branch) == "" }
 
-// whyNotMergeable is why pr can't be merged from a worktree with branch checked out; "" when it can. A fork's branch
+// whyNotMergeable is why pr can't be merged from a worktree with branch checked out; "" when it can. One whose branch
+// name the merge script can't delete safely can't (unsafeInPath). A fork's branch
 // is a stranger's text, and isn't named.
 func whyNotMergeable(pr tracker.PullNow, branch string) string {
 	switch {
@@ -162,6 +180,8 @@ func whyNotMergeable(pr tracker.PullNow, branch string) string {
 		return fmt.Sprintf("#%d isn't from the branch %s, which is checked out here", pr.Number, branch)
 	case pr.BranchGone:
 		return fmt.Sprintf("#%d's branch %s isn't on GitHub any more", pr.Number, pr.Branch)
+	case strings.ContainsAny(pr.Branch, unsafeInPath):
+		return fmt.Sprintf("#%d's branch %s has a character in its name (one of # %% ? {) that Code Factory can't safely delete a branch by: merge it on GitHub", pr.Number, pr.Branch)
 	}
 	return ""
 }
@@ -271,7 +291,7 @@ func (m *Manager) CanMergeTerminal(t state.Terminal) bool {
 	return m.pullReads[t.ID] == 0
 }
 
-// MergeTerminal is your Merge click in review terminal id: it types MergeLine into its session. It is Refused, with
+// MergeTerminal is your Merge click in review terminal id: it types reviewMergeLine into its session. It is Refused, with
 // nothing typed, for any other terminal, for a pull request that, read from GitHub again, can't be merged from there
 // (whyNotMergeable), and while the session is at work or shows a prompt.
 func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal, error) {
@@ -312,8 +332,9 @@ func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal,
 	} else if turn.State != tmux.StateIdle || turn.Running || !now.Idle {
 		return refused("its session is at work")
 	}
-	if err := tm.TypeLine(ctx, t.Pane, MergeLine); err != nil {
-		return t, Refused{"couldn't type " + MergeLine + ": " + err.Error()}
+	line := reviewMergeLine(t.PullRequest)
+	if err := tm.TypeLine(ctx, t.Pane, line); err != nil {
+		return t, Refused{"couldn't type " + line + ": " + err.Error()}
 	}
 	_, err = m.Store.UpdateTerminal(id, func(x *state.Terminal) { x.Worked, x.Idle, x.MergeTyped = false, false, time.Now().UTC() })
 	t, _ = m.Store.Terminal(id)

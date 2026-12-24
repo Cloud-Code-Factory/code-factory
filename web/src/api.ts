@@ -541,7 +541,8 @@ export async function mergeJob(id: string): Promise<Job> {
   return r.job;
 }
 
-// mergeFromTerminal is the Merge click in a review terminal: it types /code-factory:merge into its session. A refusal throws.
+// mergeFromTerminal is the Merge click in a review terminal: it types /code-factory:merge and the pull
+// request's number into its session. A refusal throws.
 export async function mergeFromTerminal(id: string): Promise<void> {
   await call("/api/merge", { method: "POST", body: JSON.stringify({ terminal: id }) });
 }

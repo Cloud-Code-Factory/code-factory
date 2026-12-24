@@ -25,7 +25,7 @@ func (e BranchAhead) Error() string {
 
 // BranchWorktree makes a worktree for the window named name with origin's branch checked out under its own name, fetched
 // first and tracking origin: <checkout>/.claude/worktrees/<name>, the name taking -2, -3 and so on when it is taken. Its
-// Base is origin's commit. A local branch of that name moves up to origin's when origin's has all of it. Refused, with
+// Base is origin's commit. A local branch of that name moves up to origin's when origin's has all of it (HadBranch). Refused, with
 // nothing made: a branch that can't be fetched (origin hasn't got it, say), one checked out in another worktree there
 // (BranchInUse), and a local one with commits of its own (BranchAhead). It is one round trip on a worker.
 //
@@ -51,14 +51,14 @@ func (s *Start) BranchWorktree(ctx context.Context, name, branch string) (Worktr
 		return Worktree{}, BranchAhead{Branch: branch}
 	}
 	f := strings.Split(said, "\n")
-	if len(f) != 3 || !s.asked(name, f) {
+	if len(f) != 4 || !s.asked(name, f) {
 		return Worktree{}, fmt.Errorf("the worktree%s isn't the one asked for (%s): the machine said %q", s.m.a.on(), name, out)
 	}
-	return Worktree{Path: path.Clean(f[0]), Name: f[1], Branch: branch, Base: f[2]}, nil
+	return Worktree{Path: path.Clean(f[0]), Name: f[1], Branch: branch, Base: f[2], HadBranch: f[3] == "had"}, nil
 }
 
 // branchScript is BranchWorktree's step once origin's $branch is fetched, with $1 the worktree's name and $d the
-// checkout. It prints the worktree's folder, name and commit, or why there is none: "in-use" and where, or "ahead". The
+// checkout. It prints the worktree's folder, name and commit, and "had" or "new" for the local branch, or why there is none: "in-use" and where, or "ahead". The
 // upstream is written as config, not with --track, which needs the checkout's own refspecs to cover the branch. git
 // leaves the worktree it made when the repo's post-checkout hook fails: it goes, or it would keep the branch in use, with
 // the local branch when there was none before.
@@ -87,7 +87,9 @@ git -C "$d" worktree add -q -B "$branch" "$wt" "$tip" >&2 || {
 	[ -n "$had" ] || git -C "$d" branch -q -D "$branch" >/dev/null 2>&1 || :
 	exit "$failed"
 }
-printf '%s\n%s\n%s\n' "$wt" "$name" "$tip"
+was=new
+[ -z "$had" ] || was=had
+printf '%s\n%s\n%s\n%s\n' "$wt" "$name" "$tip" "$was"
 `
 
 // validBranch is whether b is a branch name git makes (git check-ref-format --branch): with no leading "-", so never an

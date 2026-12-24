@@ -33,9 +33,9 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 	jobAnswer(w, j, err)
 }
 
-// mergeTerminal is the Merge click in review terminal id: it types /code-factory:merge into its session, and answers
-// {terminal}. 404 for one that isn't open; 409, with nothing typed, for a terminal that isn't a review terminal, a pull
-// request that isn't open from a branch in the repo itself, or a session that isn't idle.
+// mergeTerminal is the Merge click in review terminal id: it types /code-factory:merge and the pull request's number into its
+// session, and answers {terminal}. 404 for one that isn't open; 409, with nothing typed, for a terminal that isn't a review terminal, a pull
+// request that isn't open from a branch in the repo itself (or whose branch name the merge script can't delete), or a session that isn't idle.
 func (s *Server) mergeTerminal(w http.ResponseWriter, r *http.Request, id string) {
 	// The line is typed whole even if the page goes away meanwhile.
 	t, err := s.Jobs.MergeTerminal(context.WithoutCancel(r.Context()), id)

@@ -13,7 +13,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
-// Merge in a review terminal: the click types /code-factory:merge into its session, while its pull request is open and
+// Merge in a review terminal: the click types /code-factory:merge and the pull request's number into its session, while its pull request is open and
 // the session is idle.
 
 type mergeView struct {
@@ -56,10 +56,20 @@ func clickMerge(t *testing.T, s *testharness.Server, id string) (int, []byte) {
 	return s.Post("/api/merge", `{"terminal":"`+id+`"}`)
 }
 
-// mergesTyped is how many times the merge line was typed into the one review session (which has no session id).
-func mergesTyped(s *testharness.Server) int { return timesTyped(s, "none", "/code-factory:merge") }
+// mergesTyped is how many times a merge line, whatever follows the command, was typed into the review terminals (whose
+// sessions have no session id).
+func mergesTyped(s *testharness.Server) int {
+	n := 0
+	for _, l := range s.Typed("none") {
+		if strings.HasPrefix(l, "/code-factory:merge") {
+			n++
+		}
+	}
+	return n
+}
 
-// Merge is offered once the review is over, on a draft too, and its click types the merge line, once.
+// Merge is offered once the review is over, on a draft too, and its click types the merge line, once, with the pull
+// request's number: the branch can have another one open.
 func TestMergeInAReviewTerminalTypesTheMergeLine(t *testing.T) {
 	testharness.Parallel(t)
 	draft := gears
@@ -80,6 +90,9 @@ func TestMergeInAReviewTerminalTypesTheMergeLine(t *testing.T) {
 		t.Fatalf("merge: %d %s", code, b)
 	}
 	s.WaitFor("the merge line", func() bool { return mergesTyped(s) == 1 })
+	if typed := strings.Join(s.Typed("none"), " "); !strings.HasSuffix(typed, " /code-factory:merge 20") {
+		t.Errorf("typed %q, want the pull request's number after the command", typed)
+	}
 	if mergeViewOf(t, s, rt.ID).CanMerge {
 		t.Error("Merge is still offered after the click")
 	}
@@ -145,6 +158,34 @@ func TestMergeInAReviewTerminalIsRefused(t *testing.T) {
 				t.Errorf("the merge line was typed %d times", n)
 			}
 		})
+	}
+}
+
+// A pull request whose branch name the merge script can't put in the path it deletes the branch by (it could delete
+// another branch) has no Merge, and its click is refused, saying to merge it on GitHub.
+func TestABranchNameTheMergeScriptCantDeleteIsNotMerged(t *testing.T) {
+	testharness.Parallel(t)
+	heads := []string{"fix#12", "fix%2e", "fix-{branch}"}
+	var prs []testharness.PR
+	for i, head := range heads {
+		prs = append(prs, testharness.PR{Number: 30 + i, Head: head})
+	}
+	s, _, _ := reviewServer(t, testharness.Options{}, prs...)
+	for i, head := range heads {
+		rt := review(t, s, 30+i)
+		s.WaitFor("claude to start", func() bool { return strings.Contains(s.Screen(rt.Name), "fake claude: session") })
+		s.TypeInto(rt.Name, "!plain Nothing to fix.")
+		time.Sleep(4 * testharness.ScreenCheck)
+		if mergeViewOf(t, s, rt.ID).CanMerge {
+			t.Errorf("%s: Merge is offered", head)
+		}
+		code, b := clickMerge(t, s, rt.ID)
+		if msg := errorOf(t, b); code != http.StatusConflict || !strings.Contains(msg, "branch "+head+" has ") || !strings.HasSuffix(msg, "merge it on GitHub") {
+			t.Errorf("%s: %d %s", head, code, msg)
+		}
+	}
+	if n := mergesTyped(s); n != 0 {
+		t.Errorf("the merge line was typed %d times", n)
 	}
 }
 

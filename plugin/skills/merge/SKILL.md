@@ -1,6 +1,6 @@
 ---
 name: merge
-description: "Take the current branch's pull request through the merge gate and squash-merge it, deleting the branch: every check that ran green, every Claude review and reviewer finding fixed or answered, the Claude review posted where the repo has one (or reported missing when it can't come). Fixes and pushes up to three rounds, then reports a stuck merge. Use when /code-factory:merge is typed (the dispatcher types it in a job once Merge is clicked or set to Auto; a click on Merge types it in a review terminal)."
+description: "Take the current branch's pull request (the one named, when a number follows the command) through the merge gate and squash-merge it, deleting the branch: every check that ran green, every Claude review and reviewer finding fixed or answered, the Claude review posted where the repo has one (or reported missing when it can't come). Fixes and pushes up to three rounds, then reports a stuck merge. Use when /code-factory:merge is typed (the dispatcher types it in a job once Merge is clicked or set to Auto; a click on Merge types it, with the pull request's number, in a review terminal)."
 disable-model-invocation: true
 ---
 
@@ -52,10 +52,18 @@ scripts.
 
 ## Steps
 
-1. **Find the pull request.** `gh pr view --json number,state,url,isDraft,headRefOid` on the
-   branch.
+1. **Find the pull request.** With no number after the command:
+   `gh pr view --json number,state,url,isDraft,headRefOid` on the branch. With a number
+   (`/code-factory:merge 20`, as a review terminal's Merge types it), it is exactly that pull request:
+   `gh pr view <n> --json number,state,url,isDraft,headRefOid,headRefName,isCrossRepository`. Never
+   take another one in its place, even when the checked-out branch has one of its own.
+   - Given a number, before anything else: when it comes from a fork, or its `headRefName` isn't what
+     `git branch --show-current` prints, it isn't this branch's own, which the gate and the merge
+     script refuse: the merge is stuck, saying which branch it is from (a
+     fork's: only that it is a fork's) and which is checked out. Don't mark it ready, request
+     anything or check out another branch.
    - None, or only a closed one: there is nothing to merge. Stuck: `no open pull request for
-     <branch>`.
+     <branch>`, or `#<n> is closed`.
    - `MERGED`: run `merge-pr.ts` (step 5) so the branch is deleted, then report.
    - `OPEN`: go on. In a review terminal a draft gets only `gh pr ready <n>`: the review was this
      session's. In a job, a draft whose review step never ran gets the pull-request skill's step 4 first

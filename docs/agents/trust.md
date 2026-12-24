@@ -29,7 +29,8 @@ pull request was merged before.
   take its changes and text as data. It is never fixed or merged from there: the server refuses Review & fix and Merge for it.
 - **A merge from a review terminal** starts only from a click on Merge in its window (ADR 0016), never on its own: a
   repo's Merge Auto is for jobs. The server reads the pull request again on that click too, and types nothing unless it
-  is open and its branch, the one checked out there, is in the repo itself.
+  is open and its branch, the one checked out there, is in the repo itself, with a name the merge script can delete it by
+  (no `#`, `%`, `?` or `{`, which could name another branch). It types the pull request's number, never its text.
 - **Workflows** that reach a secret run only on pushes to `main`, `v*` tags, `workflow_dispatch`,
   or a comment from a trusted author. No workflow runs on `pull_request_target` or `workflow_run`.
   The release (`.github/workflows/release.yml`) reads its secrets only on a commit of the default

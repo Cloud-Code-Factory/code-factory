@@ -29,6 +29,8 @@ type Terminal struct {
 	// Fork: that pull request comes from a fork, as GitHub said when the terminal opened, so its branch isn't checked out:
 	// the worktree is on a branch of its own from the default branch, and the pull request can't be fixed or merged there.
 	Fork bool `json:"fork,omitempty"`
+	// Fix: it was opened by Review & fix, to push fixes to that pull request's branch too, not only to review it.
+	Fix bool `json:"fix,omitempty"`
 	// Mergeable and Merged are a review terminal's pull request as last read from GitHub: open, with the branch checked
 	// out here its own, in the repo itself; and merged, which is final.
 	Mergeable bool `json:"mergeable,omitempty"`
@@ -47,6 +49,8 @@ type Terminal struct {
 	Worktree string `json:"worktree,omitempty"`
 	Branch   string `json:"branch,omitempty"`
 	Base     string `json:"base,omitempty"`
+	// HadBranch: Branch was there in the checkout before a review terminal's worktree, so it stays when the worktree goes.
+	HadBranch bool `json:"hadBranch,omitempty"`
 	// Notice is what to know about Base (machine.Worktree's Notice): information only, it waits on nothing.
 	Notice string `json:"notice,omitempty"`
 	// Worker is the alias of the worker it runs on (its window is in code-factory's tmux session there, its worktree in

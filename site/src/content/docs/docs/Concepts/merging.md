@@ -67,15 +67,23 @@ a draft too, which is marked ready on the way.
 **Merge** runs the same merge step as a job's, in the terminal's session, through the same merge gate. So it can push
 **up to three rounds of fixes to the pull request's branch**, even when that is someone else's.
 
+**It then deletes that branch on GitHub, whichever it is.** For a pull request from a long-lived branch, such as one from
+`develop` into `main`, that means `develop` goes. Merge that one on GitHub instead. The **Merge** button's tooltip
+says this too.
+
 - **Only your click merges.** The repo's **Merge** setting is for jobs: under **Auto**, a review terminal still waits
   for you.
 - **A pull request from a fork is never merged this way,** nor is one that was closed, or whose branch was deleted. Code
   Factory reads the pull request again when you click, and says why when it refuses.
+- **A branch with `#`, `%`, `?` or `{` in its name has no Merge,** as Code Factory can't safely delete a branch by such a
+  name. Merge its pull request on GitHub.
+- **It merges only the pull request the terminal was opened for.** If the session has switched to another branch, the
+  merge is stuck, and says so.
 - **When it can't go through,** the session says why in the terminal, on a last line that starts with `MERGE STUCK:`.
   It isn't a failed job. Fix it there or on GitHub, and click **Merge** again.
 - **After the merge** the terminal stays open, marked **merged**, so you can read the report. Code Factory marks it once
   GitHub says the pull request is merged, wherever you merged it. **Close** then removes its worktree and
-  the local branch, unless they hold changes that aren't saved or commits that were never pushed.
+  the local branch (one you already had stays), unless they hold changes that aren't saved or commits that were never pushed.
 
 ## Comments from people outside the repo
 

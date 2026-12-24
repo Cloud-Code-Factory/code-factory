@@ -38,6 +38,7 @@ describe.each([
     const win = await openWindow(phone);
     const merge = within(win).getByRole("button", { name: "Merge widgets-review-52" });
     expect(merge).toHaveClass("primary");
+    expect(merge).toHaveAttribute("title", expect.stringMatching(/#52.*deletes its branch on GitHub.*long-lived/));
     fireEvent.click(merge);
     await waitFor(() => expect(within(win).queryByRole("button", { name: /^Merge/ })).not.toBeInTheDocument());
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/merge", token: FAKE_TOKEN, body: { terminal: "t7" } });

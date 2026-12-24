@@ -74,7 +74,8 @@ type TerminalOpening struct {
 //
 // With a pull request (above 0) it is a review terminal, one at a time in the same way: the pull request is read again
 // (readForReview, which refuses what can't be reviewed), and its worktree has the pull request's own branch checked out
-// (machine.BranchWorktree), or it is Refused. A fork's is never checked out: its worktree is any Claude terminal's. Its first prompt is firstPrompt's.
+// (machine.BranchWorktree), or it is Refused. A fix is Refused too while the open one only reviews: returning it would
+// pass for one that fixes. A fork's is never checked out: its worktree is any Claude terminal's. Its first prompt is firstPrompt's.
 func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Terminal, error) {
 	kind, issue, worker := o.Kind, o.Issue, o.Worker
 	repo, ok := m.Cfg.Repo(o.Repo)
@@ -110,7 +111,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		}
 	}
 	id := newID()
-	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Created: time.Now().UTC(), Issue: issue, PullRequest: o.PullRequest, Worker: worker}
+	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Created: time.Now().UTC(), Issue: issue, PullRequest: o.PullRequest, Fix: o.Fix, Worker: worker}
 	t.Name = terminalName(t)
 	if o.PullRequest > 0 {
 		// One at a time for the pull request, as for an issue's triage.
@@ -119,9 +120,12 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 			if o.Fix && open.Fork {
 				return state.Terminal{}, noForkFix(o.PullRequest)
 			}
+			if o.Fix && !open.Fix {
+				return state.Terminal{}, Refused{fmt.Sprintf("no review terminal opened: %s is open already on #%d, to review it only: ask for the fixes there", open.Name, o.PullRequest)}
+			}
 			return open, nil
 		}
-		m.awaitReviewEnds(repo.Name, o.PullRequest, worker)
+		m.awaitReviewEnds(ctx, repo.Name, o.PullRequest, worker)
 		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest, o.Fix)
 		if err != nil {
 			return state.Terminal{}, err
@@ -143,7 +147,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
 	m.markOpening(t.Name, true)
 	defer m.markOpening(t.Name, false)
-	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t, o.Fix), Plugin: t.PullRequest > 0 && !t.Fork}) // the plugin is for Merge, which a fork's never has
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: t.PullRequest > 0 && !t.Fork}) // the plugin is for Merge, which a fork's never has
 	if err != nil {
 		m.discardTerminal(ctx, t)
 		if errors.Is(err, machine.ErrUnreachable) {
@@ -250,7 +254,7 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 	if err != nil {
 		return failed(err)
 	}
-	t.Worktree, t.Branch, t.Base, t.Notice = wt.Path, wt.Branch, wt.Base, wt.Notice
+	t.Worktree, t.Branch, t.Base, t.Notice, t.HadBranch = wt.Path, wt.Branch, wt.Base, wt.Notice, wt.HadBranch
 	return begun, wt.Path, nil
 }
 
@@ -332,7 +336,7 @@ func (m *Manager) openingNow() map[string]int {
 // from before worktrees, has no worktree to touch. An error is the window not ended (a machine that can't be reached
 // is machine.ErrUnreachable), and then its worktree is left as it is.
 func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window string, rule machine.Rule) error {
-	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base, Images: t.ID}
+	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base, KeepBranch: t.HadBranch, Images: t.ID}
 	if window != "" {
 		e.Window = machine.Window{ID: window, Terminal: t.ID}
 		if !sharedName(t) {
@@ -354,7 +358,7 @@ func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window stri
 	if err != nil || t.Worktree == "" {
 		return err
 	}
-	if ended.Note == "worktree and branch removed" || ended.Note == "" {
+	if ended.Note == "worktree and branch removed" || ended.Note == machine.NoteBranchKept || ended.Note == "" {
 		slog.Info("blank terminal ended", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "note", ended.Note)
 		return nil
 	}
@@ -527,23 +531,39 @@ func (m *Manager) closeOnReach(ctx context.Context, alias string) {
 		}
 	}
 	for _, t := range closed {
-		window, rule := t.KillOnReach, closeRule(t)
-		if window == unopened {
-			window, rule = "", machine.Discard
+		done, _ := m.claimEnd(t.ID)
+		if done == nil {
+			continue // a new Review is seeing to it (awaitReviewEnds)
 		}
-		if err := m.endTerminal(context.WithoutCancel(ctx), t, window, rule); err != nil {
-			slog.Warn("ending a blank terminal closed while its worker was away", "terminal", t.Name, "worker", alias, "error", err)
-			if errors.Is(err, machine.ErrUnreachable) {
-				return
-			}
-			continue
+		err := m.endClosed(ctx, t.ID)
+		done()
+		if errors.Is(err, machine.ErrUnreachable) {
+			return
 		}
-		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
-			slog.Error("taking a closed blank terminal off", "terminal", t.Name, "error", err)
-			continue
-		}
-		slog.Info("closed blank terminal's window killed now its worker is back", "terminal", t.Name, "worker", alias)
 	}
+}
+
+// endClosed is closeOnReach for the terminal id, which the caller has claimed (claimEnd). Nothing for one that is off the
+// state file, or isn't closed. What went wrong is logged, and returned.
+func (m *Manager) endClosed(ctx context.Context, id string) error {
+	t, ok := m.Store.Terminal(id)
+	if !ok || t.KillOnReach == "" {
+		return nil
+	}
+	window, rule := t.KillOnReach, closeRule(t)
+	if window == unopened {
+		window, rule = "", machine.Discard
+	}
+	if err := m.endTerminal(context.WithoutCancel(ctx), t, window, rule); err != nil {
+		slog.Warn("ending a blank terminal closed while its worker was away", "terminal", t.Name, "worker", t.Worker, "error", err)
+		return err
+	}
+	if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
+		slog.Error("taking a closed blank terminal off", "terminal", t.Name, "error", err)
+		return err
+	}
+	slog.Info("closed blank terminal's window killed now its worker is back", "terminal", t.Name, "worker", t.Worker)
+	return nil
 }
 
 // DropClosedTerminals takes off the state file the blank terminals on worker alias closed while it couldn't be
@@ -673,7 +693,8 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 // for it, so a terminal off the list has had its worktree seen to; on a worker it doesn't, as that is over ssh, nor for
 // a review terminal on its pull request's branch, as that may read GitHub (endTerminal). That review terminal stays on
 // the state file, claimed (claimEnd), until its worktree has been seen to: a new Review of the branch waits for it
-// (awaitReviewEnds), and one code-factory stopped in the middle of is ended when it starts again.
+// (awaitReviewEnds), and one code-factory stopped in the middle of is ended when it starts again. When its worker can't be
+// reached to end it, it stays there as closed (closeLater), and is ended once the worker is back.
 func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	var done func()
 	onBranch := closeRule(t) == machine.RemoveIfPushed
@@ -693,6 +714,9 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	endThenRemove := func() error {
 		defer done()
 		err := end()
+		if errors.Is(err, machine.ErrUnreachable) {
+			return m.closeLater(ctx, t)
+		}
 		_, rerr := m.Store.RemoveTerminal(t.ID)
 		return errors.Join(err, rerr)
 	}
