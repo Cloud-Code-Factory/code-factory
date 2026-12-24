@@ -86,6 +86,31 @@ func TestSessionsStartFromOriginsDefaultBranch(t *testing.T) {
 	}
 }
 
+// With the checkout on its default branch and level with origin, or with unpushed commits on top, sessions start from
+// its own HEAD, with no notice.
+func TestSessionsStartFromACheckoutThatHasAllOfOrigins(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder := widgets(t, testharness.Options{})
+	withOrigin(t, folder)
+	for _, state := range []string{"level", "ahead"} {
+		if state == "ahead" {
+			git(t, folder, "commit", "-q", "--allow-empty", "-m", "unpushed")
+		}
+		head, _ := git(t, folder, "rev-parse", "HEAD")
+		bt := openBlank(t, s, "acme/widgets", "claude")
+		if got, _ := git(t, termWorktree(folder, bt), "rev-parse", "HEAD"); got != head {
+			t.Errorf("%s: it starts at %s, want the checkout's HEAD %s", state, got, head)
+		}
+	}
+	var st noticesState
+	s.GetJSON("/api/state", &st)
+	for _, bt := range st.Terminals {
+		if bt.Notice != "" {
+			t.Errorf("a notice: %q", bt.Notice)
+		}
+	}
+}
+
 // Both notices about the base reach the console with the job and the Claude terminal they concern, and put nothing in
 // Needs you.
 func TestTheBasesNoticesReachTheConsole(t *testing.T) {

@@ -85,7 +85,7 @@ type mac struct {
 	env  []string   // the environment windows start from
 	// claude is the claude binary, self this binary, plugin code-factory's plugin, and hookBase where hooks post.
 	claude, self, plugin, hookBase string
-	fetchLimit                     time.Duration // how long a fetch may take; 0: defaultFetchLimit
+	fetchLimit                     time.Duration // how long a fetch may take (tests set it); 0: defaultFetchLimit
 }
 
 func (mac) run(ctx context.Context, script string, stdin io.Reader) ([]byte, error) {

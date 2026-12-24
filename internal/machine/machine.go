@@ -17,7 +17,6 @@ import (
 	"path"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -44,15 +43,13 @@ type Machines struct {
 	// Tmux is the Mac's tmux server, and WorkerSocket the one (tmux -L) the windows are on on a worker.
 	Tmux         *tmux.Tmux
 	WorkerSocket string
-	// FetchLimit is how long the fetch before a worktree on the Mac may take (0: defaultFetchLimit).
-	FetchLimit time.Duration
 }
 
 // For is the machine a job or a blank terminal names by its worker's alias: no worker ("") is the Mac. There is always a machine to ask.
 func (ms Machines) For(alias string) Machine {
 	if alias == "" {
 		return Machine{a: mac{dir: ms.Dir, home: ms.Home, tm: ms.Tmux, env: ms.Env, claude: ms.Claude, self: ms.Self,
-			plugin: ms.PluginDir, hookBase: ms.HookBase, fetchLimit: ms.FetchLimit}}
+			plugin: ms.PluginDir, hookBase: ms.HookBase}}
 	}
 	return Machine{a: worker{ssh: ms.SSH, reach: ms.Reach, alias: alias, socket: ms.WorkerSocket, macHome: ms.Home,
 		plugin: ms.PluginDir, bin: ms.WorkerBin, starts: ms.Starts}}
