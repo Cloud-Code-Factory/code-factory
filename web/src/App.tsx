@@ -404,10 +404,10 @@ export function App() {
       await refresh();
       showKey(blankKey(t));
     });
-  // review is Review: the pull request's review terminal, in the same way.
-  const review = (repo: string, pullRequest: number, worker?: string) =>
+  // review is Review, or with fix Review & fix: the pull request's review terminal, in the same way.
+  const review = (repo: string, pullRequest: number, fix: boolean, worker?: string) =>
     run(async () => {
-      const t = await startReview(repo, pullRequest, worker);
+      const t = await startReview(repo, pullRequest, fix, worker);
       await refresh();
       showKey(blankKey(t));
     });

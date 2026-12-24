@@ -61,7 +61,7 @@ export function OpenPullRequestsSection({
   shown: OpenPullRequest[];
   open: boolean;
   onToggle: () => void;
-  onReview: (repo: string, pullRequest: number) => Promise<void>;
+  onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   filtering: boolean; // by the panel's filter
   mine: boolean; // only Mine
@@ -106,8 +106,8 @@ const REVIEW: Record<NonNullable<OpenPullRequest["review"]>, string> = {
 
 // PullRequestRow is one open pull request: its link and title, who opened it and its marks (a draft, a fork's, its
 // checks, its review; none for what it hasn't got), then its buttons: Open its job while a running job has it, and
-// otherwise Review, or Open its terminal while its review terminal is open, with "needs you" beside it while that waits on
-// you. A device that may not open terminals has neither of those two.
+// otherwise Review and Review & fix, or Open its terminal while its review terminal is open, with "needs you" beside it while that waits on
+// you. A fork's has no Review & fix, and a device that may not open terminals none of those three.
 function PullRequestRow({
   repo,
   pr,
@@ -117,7 +117,7 @@ function PullRequestRow({
 }: {
   repo: string;
   pr: OpenPullRequest;
-  onReview: (repo: string, pullRequest: number) => Promise<void>;
+  onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
 }) {
@@ -152,9 +152,26 @@ function PullRequestRow({
         </button>
       )}
       {terminals && !terminal && !job && (
-        <PendingButton aria-label={`Review #${pr.number}`} busyLabel="Opening…" onClick={() => onReview(repo, pr.number)}>
-          Review
-        </PendingButton>
+        <span className="pr-review">
+          <PendingButton
+            aria-label={`Review #${pr.number}`}
+            busyLabel="Opening…"
+            title="Claude reviews it and reports in a terminal. It changes and pushes nothing"
+            onClick={() => onReview(repo, pr.number, false)}
+          >
+            Review
+          </PendingButton>
+          {!pr.fork && (
+            <PendingButton
+              aria-label={`Review & fix #${pr.number}`}
+              busyLabel="Opening…"
+              title="Claude reviews it, fixes what it finds, and pushes the fixes to its branch"
+              onClick={() => onReview(repo, pr.number, true)}
+            >
+              Review &amp; fix
+            </PendingButton>
+          )}
+        </span>
       )}
     </li>
   );

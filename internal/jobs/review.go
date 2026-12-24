@@ -16,16 +16,19 @@ import (
 // review terminal (state.Terminal's Fork) works from the default branch, as any Claude terminal does, and reads a diff.
 
 // BadReview is a review terminal asked for wrongly: a negative pull request number, a shell (a review terminal is
-// claude), or an issue too (a triage terminal's).
+// claude), an issue too (a triage terminal's), or a fix with no pull request.
 type BadReview struct {
 	PullRequest, Issue int
 	Kind               string
+	Fix                bool
 }
 
 func (e BadReview) Error() string {
 	switch {
 	case e.PullRequest < 0:
 		return fmt.Sprintf("no pull request #%d: a review terminal's pull request is a positive number", e.PullRequest)
+	case e.PullRequest == 0 && e.Fix:
+		return "only a review terminal fixes what it finds: a fix needs a pull request"
 	case e.Issue != 0:
 		return "a terminal is for an issue or a pull request, not both"
 	}
@@ -44,9 +47,9 @@ func (m *Manager) ReviewTerminal(ctx context.Context, repo string, pr int) (stat
 
 // readForReview reads repo's pull request n from GitHub again, and refuses one a review terminal can't work on: one
 // that isn't open, has no branch to check out any more, or is a running job's. A fork's branch isn't checked out, so one
-// that is gone is no reason to refuse: GitHub still has the diff. The page's word is never taken for any of it, nor for
-// whether it is a fork's.
-func (m *Manager) readForReview(ctx context.Context, repo string, n int) (tracker.PullNow, error) {
+// that is gone is no reason to refuse: GitHub still has the diff. A fix pushes to the pull request's branch, so it is
+// refused for a fork's. The page's word is never taken for any of it, nor for whether it is a fork's.
+func (m *Manager) readForReview(ctx context.Context, repo string, n int, fix bool) (tracker.PullNow, error) {
 	refused := func(format string, args ...any) (tracker.PullNow, error) {
 		return tracker.PullNow{}, Refused{"no review terminal opened: " + fmt.Sprintf(format, args...)}
 	}
@@ -56,6 +59,9 @@ func (m *Manager) readForReview(ctx context.Context, repo string, n int) (tracke
 	}
 	if pr.State != "OPEN" {
 		return refused("#%d is %s", n, strings.ToLower(pr.State))
+	}
+	if fix && pr.Fork {
+		return tracker.PullNow{}, noForkFix(n)
 	}
 	if pr.BranchGone && !pr.Fork {
 		return refused("#%d's branch %s isn't on GitHub any more", n, pr.Branch)
@@ -68,6 +74,11 @@ func (m *Manager) readForReview(ctx context.Context, repo string, n int) (tracke
 	return pr, nil
 }
 
+// noForkFix refuses Review & fix for a fork's pull request n.
+func noForkFix(n int) error {
+	return Refused{fmt.Sprintf("no review terminal opened: #%d comes from a fork, whose branch Code Factory never pushes fixes to", n)}
+}
+
 // HasPull says whether j is running and the pull request n of its repo, from branch, is its own: the one its flow found,
 // or, before its turn ends, the one from its branch. A fork's branch of the same name isn't the job's.
 func HasPull(j state.Job, n int, branch string, fork bool) bool {
@@ -75,12 +86,20 @@ func HasPull(j state.Job, n int, branch string, fork bool) bool {
 }
 
 // firstPrompt is what t's Claude Code session starts with: /triage on a triage terminal's issue, /code-review on a review
-// terminal's pull request, and nothing for any other. It names the pull request by its number alone: its title, author
+// terminal's pull request, with fix (Review & fix) also fixing what it finds and pushing that to the pull request's
+// branch, and nothing for any other. It names the pull request by its number alone: its title, author
 // and branch are untrusted text.
-func firstPrompt(t state.Terminal) string {
+func firstPrompt(t state.Terminal, fix bool) string {
 	switch {
 	case t.Issue > 0:
 		return fmt.Sprintf("/triage %d", t.Issue)
+	case t.PullRequest > 0 && fix:
+		return fmt.Sprintf("/code-review --fix %d\n\n"+
+			"Then run this repo's checks and fix what your changes broke. Commit the fixes and push them to this branch, "+
+			"the pull request's own: never by force, and to no other branch. If origin has commits this branch hasn't, "+
+			"merge them in first. With nothing to fix, commit and push nothing. If the checks can't pass, push nothing "+
+			"and say why here. Post nothing: no comments or reviews on GitHub, unless I ask for them here. End by "+
+			"reporting here what you found, what you fixed and what you left.", t.PullRequest)
 	case t.PullRequest > 0:
 		fork := ""
 		if t.Fork {

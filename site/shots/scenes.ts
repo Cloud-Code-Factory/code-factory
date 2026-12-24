@@ -111,7 +111,7 @@ const busy: Scene = {
 // and Open pull requests opened: one a running job has, a draft, a fork's and a bot's.
 const queue: Scene = {
   name: "queue",
-  viewport: { width: 1100, height: 2160 },
+  viewport: { width: 1100, height: 2240 },
   state: state({
     repos: [
       repo("storefront", {

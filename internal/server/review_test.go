@@ -179,6 +179,50 @@ func TestReviewOpensATerminalOnThePullRequestsBranch(t *testing.T) {
 	}
 }
 
+const fixPrompt = "/code-review --fix 20\n\nThen run this repo's checks and fix what your changes broke. Commit the fixes and push them to this branch, the " +
+	"pull request's own: never by force, and to no other branch. If origin has commits this branch hasn't, merge them in first. " +
+	"With nothing to fix, commit and push nothing. If the checks can't pass, push nothing and say why here. " +
+	"Post nothing: no comments or reviews on GitHub, unless I ask for them here. End by reporting here what you found, what you fixed and what you left."
+
+// Review & fix opens the same terminal, on the pull request's branch, whose first prompt fixes what the review finds and
+// pushes it there. The pull request's one terminal is that one for both buttons.
+func TestReviewAndFixPushesToThePullRequestsBranch(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, _ := reviewServer(t, testharness.Options{}, gears)
+	code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":20,"fix":true}`)
+	var out struct{ Terminal reviewTerminal }
+	if err := json.Unmarshal(b, &out); err != nil || code != http.StatusOK {
+		t.Fatalf("review & fix: %d %s", code, b)
+	}
+	rt := out.Terminal
+	if rt.Name != "widgets-review-20" || rt.PullRequest != 20 {
+		t.Errorf("terminal %+v", rt)
+	}
+	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 1 })
+	if args := s.ClaudeRuns()[0].Args; args[len(args)-1] != fixPrompt {
+		t.Errorf("its first prompt %q, want %q", args[len(args)-1], fixPrompt)
+	}
+	if br, _ := git(t, filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4]), "branch", "--show-current"); br != "gears" {
+		t.Errorf("the worktree is on %q", br)
+	}
+	if again := review(t, s, 20); again.ID != rt.ID {
+		t.Errorf("Review opened %s beside it", again.ID)
+	}
+}
+
+// A fix asked for on a fork's pull request is refused for being a fix, with nothing opened.
+func TestAFixOfAForksPullRequestIsRefused(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, testharness.PR{Number: 22, Head: "main", CrossRepository: true})
+	code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":22,"fix":true}`)
+	if want := "no review terminal opened: #22 comes from a fork, whose branch Code Factory never pushes fixes to"; code != http.StatusConflict || errorOf(t, b) != want {
+		t.Errorf("%d %s, want %q", code, b, want)
+	}
+	if ts := reviewsNow(t, s).Terminals; len(ts) != 0 || len(s.ClaudeRuns()) != 0 {
+		t.Errorf("terminals %+v, runs %+v", ts, s.ClaudeRuns())
+	}
+}
+
 // Two clicks at once open one review terminal.
 func TestTwoReviewsAtOnceOpenOneTerminal(t *testing.T) {
 	testharness.Parallel(t)
@@ -257,6 +301,8 @@ func TestReviewIsRefused(t *testing.T) {
 		`"kind":"shell","pullRequest":20`:              "a shell terminal can't be a review terminal",
 		`"kind":"claude","pullRequest":-1`:             "no pull request #-1",
 		`"kind":"claude","pullRequest":20,"issue":3`:   "not both",
+		`"kind":"claude","fix":true`:                   "only a review terminal",
+		`"kind":"claude","issue":3,"fix":true`:         "only a review terminal",
 		`"kind":"claude","pullRequest":20,"fork":true`: "unknown field",
 	} {
 		if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets",`+body+`}`); code != http.StatusBadRequest || !strings.Contains(errorOf(t, b), why) {
@@ -503,4 +549,24 @@ func TestAForksPullRequestIsReadAgainOnTheClick(t *testing.T) {
 	if code != http.StatusConflict || !strings.Contains(errorOf(t, b), "#23 is closed") {
 		t.Errorf("a closed one: %d %s", code, b)
 	}
+}
+
+// A fork's open review terminal isn't an answer to Review & fix, which is refused, after a restart too; the terminal stays.
+func TestAFixIsRefusedWhileAForksReviewTerminalIsOpen(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, stranger)
+	rt := review(t, s, 22)
+	refused := func() {
+		t.Helper()
+		code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":22,"fix":true}`)
+		if want := "no review terminal opened: #22 comes from a fork, whose branch Code Factory never pushes fixes to"; code != http.StatusConflict || errorOf(t, b) != want {
+			t.Errorf("fix: %d %s, want %q", code, b, want)
+		}
+		if ts := reviewsNow(t, s).Terminals; len(ts) != 1 || ts[0].ID != rt.ID {
+			t.Errorf("terminals %+v, want only %s", ts, rt.ID)
+		}
+	}
+	refused()
+	s.Restart()
+	refused()
 }
