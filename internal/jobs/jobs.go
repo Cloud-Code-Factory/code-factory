@@ -79,15 +79,15 @@ type Manager struct {
 
 	openMu  sync.Mutex
 	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
-	// triageMu guards triaging: an issue's triage terminal opens under its own lock there (triageLock), so an issue
-	// has at most one, and one opening on a slow worker holds up no other issue's.
-	triageMu sync.Mutex
+	// itemMu guards itemLocks: an issue's triage terminal and a pull request's review terminal each open under its own
+	// lock there (itemLock), so it has at most one, and one opening on a slow worker holds up no other's.
+	itemMu    sync.Mutex
+	itemLocks map[string]*itemLock
 	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}
 	// termChecks are the machines (a worker's alias, "" for the Mac) whose terminals' screens are being read.
 	termChecks sync.Map
-	triaging   map[string]*issueLock
 
 	// settleMu guards settling, by startSettle's key: the hooks whose busy screen is being read again (settleStop),
 	// and the jobs the flow is typing a step into (typing).

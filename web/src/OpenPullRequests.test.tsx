@@ -74,7 +74,7 @@ describe("a repo's open pull requests", () => {
     installFakeApi({ repos: [widgets({ pullRequests: [{ ...prs[0]!, job: "j3" }, prs[3]!] })], jobs: [j] });
     show();
     const list = await openSection(2);
-    expect(within(list).getAllByRole("button")).toHaveLength(1);
+    expect(within(list).getAllByRole("button", { name: /^Open its job/ })).toHaveLength(1);
     const win = await screen.findByRole("article", { name: j.name });
     fireEvent.click(within(list).getByRole("button", { name: "Open its job #52" }));
     await waitFor(() => expect(win.querySelector("textarea")).toHaveFocus());

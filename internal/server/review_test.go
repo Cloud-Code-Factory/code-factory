@@ -1,0 +1,389 @@
+package server_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+)
+
+// Review terminals: Review on an open pull request's row opens a Claude terminal that starts by reviewing it, on the
+// pull request's own branch.
+
+type reviewRow struct {
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	Job      string `json:"job"`
+	Terminal string `json:"terminal"`
+	NeedsYou bool   `json:"needsYou"`
+}
+
+type reviewTerminal struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	Issue       int    `json:"issue"`
+	PullRequest int    `json:"pullRequest"`
+	Worker      string `json:"worker"`
+}
+
+type reviewState struct {
+	Repos []struct {
+		PullRequests      []reviewRow `json:"pullRequests"`
+		PullRequestsError string      `json:"pullRequestsError"`
+		SlotsHeld         int         `json:"slotsHeld"`
+	} `json:"repos"`
+	Terminals []reviewTerminal `json:"terminals"`
+}
+
+func reviewsNow(t *testing.T, s *testharness.Server) reviewState {
+	t.Helper()
+	var st reviewState
+	s.GetJSON("/api/state", &st)
+	if len(st.Repos) != 1 {
+		t.Fatalf("repos %+v", st.Repos)
+	}
+	return st
+}
+
+// row is pull request n's row in the list.
+func (st reviewState) row(n int) reviewRow {
+	prs := st.Repos[0].PullRequests
+	if i := slices.IndexFunc(prs, func(r reviewRow) bool { return r.Number == n }); i >= 0 {
+		return prs[i]
+	}
+	return reviewRow{}
+}
+
+// branchedClone is a checkout whose origin has these branches, each one commit past main, and the origin.
+func branchedClone(t *testing.T, branches ...string) (folder, origin string) {
+	t.Helper()
+	origin, folder = testharness.GitRepo(t), testharness.GitRepo(t)
+	addBranches(t, origin, branches...)
+	for _, args := range [][]string{{"remote", "add", "origin", origin}, {"fetch", "-q", "origin"}, {"reset", "-q", "--hard", "origin/main"},
+		{"remote", "set-head", "origin", "main"}} {
+		git(t, folder, args...)
+	}
+	return folder, origin
+}
+
+func addBranches(t *testing.T, repo string, branches ...string) {
+	t.Helper()
+	for _, b := range branches {
+		git(t, repo, "checkout", "-q", "-b", b, "main")
+		git(t, repo, "commit", "-q", "--allow-empty", "-m", "on "+b)
+	}
+	git(t, repo, "checkout", "-q", "main")
+}
+
+// gears is an open pull request from the branch gears, which branchedClone's origin is given.
+var gears = testharness.PR{Number: 20, Head: "gears", Title: "Add gears; $(touch pwned)", Author: "sam"}
+
+// reviewServer is acme/widgets on a checkout whose origin has the branches of prs, listing them, with the origin.
+func reviewServer(t *testing.T, o testharness.Options, prs ...testharness.PR) (s *testharness.Server, folder, origin string) {
+	t.Helper()
+	var branches []string
+	for _, pr := range prs {
+		if !pr.CrossRepository && !pr.BranchGone {
+			branches = append(branches, pr.Head)
+		}
+	}
+	folder, origin = branchedClone(t, branches...)
+	repo := testharness.Repo{Name: "acme/widgets"}
+	if len(o.Repos) == 1 {
+		repo = o.Repos[0]
+	}
+	repo.Folder = folder
+	o.Repos, o.Refresh = []testharness.Repo{repo}, time.Hour
+	o.Pulls = map[string][]testharness.PR{"acme/widgets": prs}
+	o.Issues = map[string][]testharness.Issue{"acme/widgets": withTickets(testharness.Issue{Number: 3, Title: "Spec: gears", Labels: []string{"ready-for-agent"}})}
+	return testharness.Start(t, o), folder, origin
+}
+
+func review(t *testing.T, s *testharness.Server, n int) reviewTerminal {
+	t.Helper()
+	code, b := s.Post("/api/terminal", fmt.Sprintf(`{"repo":"acme/widgets","kind":"claude","pullRequest":%d}`, n))
+	var out struct {
+		Terminal reviewTerminal `json:"terminal"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil || code != http.StatusOK {
+		t.Fatalf("review #%d: %d %s", n, code, b)
+	}
+	return out.Terminal
+}
+
+const reviewPrompt = "/code-review 20\n\nReport what you find here, in this session, and nowhere else. Change nothing, push nothing and post nothing: " +
+	"no edits, no commits, and no comments or reviews on GitHub, unless I ask for them here."
+
+// Review opens a Claude terminal named for the pull request, on the repo's account and model, holding no slot even in a
+// repo at its limit, on the pull request's branch as origin has it now. Its first prompt reviews it and says to change,
+// push and post nothing. While it is open the row names it, and a second Review returns it.
+func TestReviewOpensATerminalOnThePullRequestsBranch(t *testing.T) {
+	testharness.Parallel(t)
+	work := t.TempDir()
+	s, folder, origin := reviewServer(t, testharness.Options{
+		Accounts: []testharness.Account{{Name: "work", ConfigDir: work}},
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Account: "work", SessionsAtOnce: 1}},
+	}, gears)
+	if code, _, msg := start(t, s, `{"repo":"acme/widgets","number":3}`); code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, msg)
+	}
+	s.WaitFor("the job's session", func() bool { return len(s.ClaudeRuns()) == 1 })
+	git(t, origin, "checkout", "-q", "gears")
+	git(t, origin, "commit", "-q", "--allow-empty", "-m", "pushed since the list was read")
+	tip, _ := git(t, origin, "rev-parse", "HEAD")
+	git(t, origin, "checkout", "-q", "main")
+
+	rt := review(t, s, 20)
+	if rt.Kind != "claude" || rt.PullRequest != 20 || rt.Issue != 0 || rt.Name != "widgets-review-20" {
+		t.Fatalf("terminal %+v", rt)
+	}
+	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 2 })
+	run := s.ClaudeRuns()[1]
+	if want := []string{"-n", "widgets-review-20", "--remote-control", "widgets-review-20", "--model", "opus",
+		"--append-system-prompt", sessions.BuiltInInstructions, "--", reviewPrompt}; !slices.Equal(run.Args, want) {
+		t.Errorf("claude's arguments: %q, want %q", run.Args, want)
+	}
+	if run.Env["CLAUDE_CONFIG_DIR"] != work {
+		t.Errorf("CLAUDE_CONFIG_DIR = %q", run.Env["CLAUDE_CONFIG_DIR"])
+	}
+	wt := filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4])
+	if d, _ := filepath.EvalSymlinks(run.Dir); d != wt {
+		t.Errorf("claude ran in %s, want %s", run.Dir, wt)
+	}
+	for arg, want := range map[string]string{"HEAD": "gears", "@{upstream}": "origin/gears"} {
+		if got, _ := git(t, wt, "rev-parse", "--abbrev-ref", arg); got != want {
+			t.Errorf("the worktree's %s is %q, want %s", arg, got, want)
+		}
+	}
+	if head, _ := git(t, wt, "rev-parse", "HEAD"); head != tip {
+		t.Errorf("the worktree is at %s, want origin's newest %s", head, tip)
+	}
+	st := reviewsNow(t, s)
+	if st.Repos[0].SlotsHeld != 1 || len(st.Terminals) != 1 || st.Terminals[0].PullRequest != 20 || st.row(20).Terminal != rt.ID {
+		t.Errorf("state %+v, want the job's one slot, and #20 with its terminal %s", st, rt.ID)
+	}
+	if again := review(t, s, 20); again.ID != rt.ID {
+		t.Errorf("a second Review opened %s", again.ID)
+	}
+}
+
+// Two clicks at once open one review terminal.
+func TestTwoReviewsAtOnceOpenOneTerminal(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, gears)
+	var ids [2]string
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			_, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":20}`)
+			var out struct{ Terminal reviewTerminal }
+			_ = json.Unmarshal(b, &out)
+			ids[i] = out.Terminal.ID
+		})
+	}
+	wg.Wait()
+	if ts := reviewsNow(t, s).Terminals; ids[0] == "" || ids[0] != ids[1] || len(ts) != 1 {
+		t.Errorf("two clicks answered %q, terminals %+v", ids, ts)
+	}
+}
+
+// On a worker, Review works in the clone there, on the same branch, and the pull request's one terminal is that one
+// whichever machine a second click names.
+func TestReviewOnAWorker(t *testing.T) {
+	testharness.Parallel(t)
+	s, src := onWorker(t, testharness.Options{Pulls: map[string][]testharness.PR{"acme/widgets": {gears}}})
+	addBranches(t, src, "gears")
+	rt := openOn(t, s, `{"repo":"acme/widgets","kind":"claude","pullRequest":20,"worker":"cf-test"}`)
+	if rt.Worker != "cf-test" || rt.Name != "widgets-review-20" {
+		t.Fatalf("terminal %+v", rt)
+	}
+	s.WaitFor("claude to start on the worker", func() bool { return len(s.ClaudeRuns()) == 1 })
+	if args := s.ClaudeRuns()[0].Args; args[len(args)-1] != reviewPrompt {
+		t.Errorf("its first prompt %q", args[len(args)-1])
+	}
+	wt := filepath.Join(workerClone(s), ".claude", "worktrees", "term-"+rt.ID[:4])
+	if br, _ := git(t, wt, "rev-parse", "--abbrev-ref", "HEAD"); br != "gears" {
+		t.Errorf("the worktree is on %q", br)
+	}
+	if again := review(t, s, 20); again.ID != rt.ID {
+		t.Errorf("Review on the Mac opened %s beside the worker's", again.ID)
+	}
+	if code, b := s.Post("/api/terminal/close", `{"id":"`+rt.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("close: %d %s", code, b)
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there: %v", err)
+	}
+	if _, ok := git(t, src, "rev-parse", "--verify", "refs/heads/gears"); !ok {
+		t.Error("origin's branch went")
+	}
+}
+
+// The server reads the pull request again on the click, and refuses one that can't be reviewed, saying why, with
+// nothing opened.
+func TestReviewIsRefused(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, _ := reviewServer(t, testharness.Options{},
+		testharness.PR{Number: 20, Head: "gears"}, testharness.PR{Number: 21, Head: "cogs"}, testharness.PR{Number: 22, Head: "main", CrossRepository: true},
+		testharness.PR{Number: 23, Head: "gone"}, testharness.PR{Number: 24, Head: "mine"}, testharness.PR{Number: 25, Head: "-x", BranchGone: false, CrossRepository: true})
+	git(t, folder, "checkout", "-q", "mine")
+	// All were open when the list was read.
+	s.SetPRs("acme/widgets", testharness.PR{Number: 20, Head: "gears", State: "CLOSED"}, testharness.PR{Number: 21, Head: "cogs", State: "MERGED"},
+		testharness.PR{Number: 22, Head: "main", CrossRepository: true}, testharness.PR{Number: 23, Head: "gone", BranchGone: true},
+		testharness.PR{Number: 24, Head: "mine"}, testharness.PR{Number: 25, Head: "--upload-pack=touch${IFS}pwned"})
+	for n, why := range map[int]string{20: "#20 is closed", 21: "#21 is merged", 22: "#22 comes from a fork", 23: "branch gone isn't on GitHub any more",
+		24: "the branch mine is checked out in another worktree there, " + folder, 25: "isn't a branch name", 99: "couldn't read #99"} {
+		code, b := s.Post("/api/terminal", fmt.Sprintf(`{"repo":"acme/widgets","kind":"claude","pullRequest":%d}`, n))
+		if msg := errorOf(t, b); code != http.StatusConflict || !strings.Contains(msg, why) || !strings.HasPrefix(msg, "no review terminal opened: ") {
+			t.Errorf("#%d: %d %s, want %q", n, code, msg, why)
+		}
+		if n == 20 {
+			refusals.Check(t, "reviewClosed", code, b)
+		}
+	}
+	for body, why := range map[string]string{
+		`"kind":"shell","pullRequest":20`:              "a shell terminal can't be a review terminal",
+		`"kind":"claude","pullRequest":-1`:             "no pull request #-1",
+		`"kind":"claude","pullRequest":20,"issue":3`:   "not both",
+		`"kind":"claude","pullRequest":20,"fork":true`: "unknown field",
+	} {
+		if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets",`+body+`}`); code != http.StatusBadRequest || !strings.Contains(errorOf(t, b), why) {
+			t.Errorf("%s: %d %s", body, code, b)
+		}
+	}
+	if ts := reviewsNow(t, s).Terminals; len(ts) != 0 || len(s.ClaudeRuns()) != 0 {
+		t.Errorf("terminals %+v, runs %+v", ts, s.ClaudeRuns())
+	}
+	if out, _ := git(t, folder, "worktree", "list"); strings.Contains(out, "\n") {
+		t.Errorf("worktrees made: %s", out)
+	}
+}
+
+func errorOf(t *testing.T, b []byte) string {
+	t.Helper()
+	var out struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatalf("%s: %v", b, err)
+	}
+	return out.Error
+}
+
+// A running job's pull request is refused, naming the job. Once the job is over it can be reviewed, unless the job's
+// kept worktree still has the branch out on that machine.
+func TestReviewOfAJobsPullRequest(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, _ := reviewServer(t, testharness.Options{})
+	code, j, msg := start(t, s, `{"repo":"acme/widgets","number":3}`)
+	if code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, msg)
+	}
+	s.WaitFor("the session", func() bool { return strings.Contains(s.Screen(j.Name), "fake claude: session") })
+	branch := branchOf(s, j.ID)
+	git(t, folder, "push", "-q", "origin", branch)
+	s.SetPRs("acme/widgets", testharness.PR{Number: 50, Head: branch})
+	ask := func(want string) {
+		t.Helper()
+		code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":50}`)
+		if code != http.StatusConflict || !strings.Contains(errorOf(t, b), want) {
+			t.Errorf("review: %d %s, want %q", code, b, want)
+		}
+	}
+	ask("the job " + j.Name + " is working on #50")
+	if code, b := s.Post("/api/stop", `{"id":"`+j.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("stop: %d %s", code, b)
+	}
+	wt := filepath.Join(folder, ".claude", "worktrees", j.Name)
+	ask("checked out in another worktree there, " + wt)
+	git(t, folder, "worktree", "remove", "--force", wt)
+	rt := review(t, s, 50)
+	if br, _ := git(t, filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4]), "branch", "--show-current"); br != branch {
+		t.Errorf("the review is on %q, want %s", br, branch)
+	}
+}
+
+// Its row says when it waits on you, and it is in Needs you.
+func TestTheRowSaysItsReviewTerminalNeedsYou(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, gears)
+	rt := review(t, s, 20)
+	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 1 })
+	s.TypeInto(rt.Name, "!question")
+	if n := waitsFor(t, s, rt.ID); n.Name != "widgets-review-20" {
+		t.Errorf("needs you %+v", n)
+	}
+	if r := reviewsNow(t, s).row(20); r.Terminal != rt.ID || !r.NeedsYou {
+		t.Errorf("its row %+v", r)
+	}
+}
+
+// A review terminal survives a restart, and its row still offers it when the list can't be read, alone.
+func TestAReviewTerminalOutlivesARestartAndAFailedRead(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{}, gears, testharness.PR{Number: 21, Head: "cogs"})
+	rt := review(t, s, 20)
+	s.FailPRs("acme/widgets", "HTTP 502: Bad Gateway")
+	s.Restart()
+	s.WaitFor("the read to fail", func() bool { return reviewsNow(t, s).Repos[0].PullRequestsError != "" })
+	st := reviewsNow(t, s)
+	if prs := st.Repos[0].PullRequests; len(prs) != 1 || prs[0].Number != 20 || prs[0].Terminal != rt.ID {
+		t.Errorf("open pull requests %+v, want only #20 with its terminal %s", prs, rt.ID)
+	}
+	if again := review(t, s, 20); again.ID != rt.ID {
+		t.Errorf("after the restart, Review opened %s, want %s", again.ID, rt.ID)
+	}
+	s.FailPRs("acme/widgets", "")
+	refreshNow(t, s)
+	if st := reviewsNow(t, s); len(st.Repos[0].PullRequests) != 2 || st.row(20).Terminal != rt.ID {
+		t.Errorf("read again: %+v", st.Repos[0])
+	}
+}
+
+// Closing it removes its worktree and local branch, never GitHub's, and keeps both while they hold unpushed work, which
+// a Review of it then names.
+func TestClosingAReviewTerminal(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, origin := reviewServer(t, testharness.Options{}, gears)
+	closed := func(rt reviewTerminal) (wt string) {
+		t.Helper()
+		if code, b := s.Post("/api/terminal/close", `{"id":"`+rt.ID+`"}`); code != http.StatusOK {
+			t.Fatalf("close: %d %s", code, b)
+		}
+		return filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4])
+	}
+	wt := closed(review(t, s, 20))
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there: %v", err)
+	}
+	if _, ok := git(t, folder, "rev-parse", "-q", "--verify", "refs/heads/gears"); ok {
+		t.Error("the local branch is still there")
+	}
+	if _, ok := git(t, origin, "rev-parse", "-q", "--verify", "refs/heads/gears"); !ok {
+		t.Error("origin's branch went")
+	}
+
+	rt := review(t, s, 20)
+	git(t, filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4]), "commit", "-q", "--allow-empty", "-m", "not pushed")
+	wt = closed(rt)
+	if br, _ := git(t, wt, "branch", "--show-current"); br != "gears" {
+		t.Errorf("the worktree with unpushed work: on %q", br)
+	}
+	if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":20}`); code != http.StatusConflict || !strings.Contains(errorOf(t, b), wt) {
+		t.Errorf("Review again: %d %s, want it to name %s", code, b, wt)
+	}
+	if w := ghWrites(s); len(w) != 0 {
+		t.Errorf("gh writes: %q", w)
+	}
+}

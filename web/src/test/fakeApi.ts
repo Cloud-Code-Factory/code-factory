@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type Workers } from "../api";
-import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf } from "./builders";
+import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf } from "./builders";
 import type { Refusal } from "./refusals";
 
 // A fake of code-factory's HTTP API, installed as the page's fetch. It answers as the Go server does: 401 without
@@ -196,7 +196,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       }
       if (method === "POST" && url.pathname === "/api/repos") return addRepo(api, body as RepoAdd);
       if (method === "POST" && url.pathname === "/api/choose-folder") return chooseFolder(api);
-      if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; worker?: string });
+      if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string });
       if (method === "GET" && url.pathname === "/api/remote-control") {
         const job = url.searchParams.get("job");
         const key = job ? `job:${job}` : `terminal:${url.searchParams.get("terminal") ?? ""}`;
@@ -564,27 +564,27 @@ async function chooseFolder(api: FakeApi): Promise<Response> {
 }
 
 // openTerminal opens a blank terminal as the server does: listed in the state's terminals, apart from the jobs. With
-// an issue it is that issue's triage terminal: the one open already, if any, and its triage row names it.
-function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["kind"]; issue?: number; worker?: string }): Response {
+// an issue it is that issue's triage terminal: the one open already, if any, and its triage row names it;
+// with a pull request, that pull request's review terminal in the same way.
+function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string }): Response {
   if (api.terminalRefusal) return refused(api.terminalRefusal);
   const terminals = api.state.terminals;
-  const open = req.issue ? terminals.find((t) => t.repo === req.repo && t.issue === req.issue) : undefined;
+  const open = terminals.find((t) => t.repo === req.repo && ((req.issue && t.issue === req.issue) || (req.pullRequest && t.pullRequest === req.pullRequest)));
   if (open) return json(200, { terminal: open });
   const id = `t${terminals.length + 100}`;
-  const terminal: BlankTerminal = { id, repo: req.repo, kind: req.kind, name: `${req.repo.split("/")[1]}-${req.issue ? `triage-${req.issue}` : `${req.kind}-${id}`}`, created: "2026-12-17T12:00:00Z" };
-  if (req.issue) terminal.issue = req.issue;
-  if (req.worker) terminal.worker = req.worker;
+  const terminal = terminalOf({ id, repo: req.repo, kind: req.kind, ...(req.issue && { issue: req.issue }), ...(req.pullRequest && { pullRequest: req.pullRequest }), ...(req.worker && { worker: req.worker }) });
   api.state = { ...api.state, terminals: [...terminals, terminal] };
-  setTriageTerminal(api, req.repo, req.issue, id);
+  setRowTerminal(api, terminal, id);
   return json(200, { terminal });
 }
 
-// setTriageTerminal names a triage terminal on its issue's row (id undefined: none open), as the server's state does.
-function setTriageTerminal(api: FakeApi, repo: string, issue: number | undefined, id: string | undefined) {
-  if (!issue) return;
+// setRowTerminal names a triage or review terminal on its issue's or pull request's row (id undefined: none open), as the
+// server's state does.
+function setRowTerminal(api: FakeApi, t: BlankTerminal, id: string | undefined) {
+  const named = <R extends { number: number; terminal?: string }>(rows: R[], n?: number) => rows.map((r) => (r.number === n ? { ...r, terminal: id } : r));
   api.state = {
     ...api.state,
-    repos: api.state.repos.map((r) => (r.name === repo ? { ...r, triage: r.triage.map((is) => (is.number === issue ? { ...is, terminal: id } : is)) } : r)),
+    repos: api.state.repos.map((r) => (r.name === t.repo ? { ...r, triage: named(r.triage, t.issue), pullRequests: named(r.pullRequests, t.pullRequest) } : r)),
   };
 }
 
@@ -592,7 +592,7 @@ function setTriageTerminal(api: FakeApi, repo: string, issue: number | undefined
 function closeTerminal(api: FakeApi, req: { id: string }): Response {
   const terminals = api.state.terminals;
   const t = terminals.find((t) => t.id === req.id);
-  if (t) setTriageTerminal(api, t.repo, t.issue, undefined);
+  if (t) setRowTerminal(api, t, undefined);
   api.state = { ...api.state, terminals: terminals.filter((t) => t.id !== req.id) };
   return json(200, { closed: req.id });
 }

@@ -575,7 +575,7 @@ Passkeys and their sessions are kept in `~/.config/code-factory/passkeys.json`, 
 ## Push notifications
 
 A phone or tablet that signs in at the Internet level, or the Relay level, can get **push notifications**: the same notifications this
-Mac shows, on the device too. They're for when a job or a Claude terminal you opened (a triage terminal, say) **needs
+Mac shows, on the device too. They're for when a job or a Claude terminal you opened (a triage or review terminal, say) **needs
 you**, when a job **fails**, and when **a new device signs in**. Tapping one opens the console at the job's or terminal's
 window (or at the console itself, for a sign-in). If the device's passkey
 session has ended, it signs in at `/login` first and then lands there.

@@ -1,10 +1,10 @@
 import { useContext } from "react";
-import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, type Window } from "./api";
+import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, type Window } from "./api";
 import type { DeskItem } from "./desktop/Desktop";
 import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine, TerminalMachine } from "./JobMachine";
-import { MergeButton, PullRequestLink } from "./Merge";
+import { MergeButton, PullRequestAnchor, PullRequestLink } from "./Merge";
 import { statusWord } from "./NeedsYou";
 import { NothingToBuildButtons } from "./NothingToBuild";
 import { OpenInClaude } from "./OpenInClaude";
@@ -14,7 +14,8 @@ import { ClearFinishedButton, DismissButton, StopButton, UnknownWindows } from "
 import { JobTerminal, TerminalAllowed } from "./Terminal";
 
 // Blank terminals: a shell (in a repo's checkout) or a Claude Code session (in a worktree of its own) opened by hand, in a tmux window of their own:
-// the session has no prompt, but a triage terminal's (Start triage) starts with /triage <n>. Not jobs: no claim, no slot. Each is on the desktop while it runs, and its Close kills its window.
+// the session has no prompt, but a triage terminal's (Start triage) starts with /triage <n>, and a review terminal's
+// (Review) by reviewing its pull request. Not jobs: no claim, no slot. Each is on the desktop while it runs, and its Close kills its window.
 // The side panel's Terminals view lists them with the jobs, by repo.
 
 // The key of a blank terminal on the desktop and in the layout.
@@ -23,7 +24,8 @@ export const blankKey = (t: BlankTerminal) => `term:${t.id}`;
 const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "Claude" };
 
 // OpenTerminal is a repo panel's Open terminal control: a shell in the repo's checkout, or Claude with no prompt in a worktree of its own (a
-// triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead).
+// triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
+// terminal from an open pull request's Review).
 // Not on a device that may not open the live terminal.
 export function OpenTerminal({ repo, onOpen }: { repo: string; onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void> }) {
   if (!useContext(TerminalAllowed)) return null;
@@ -188,11 +190,12 @@ function NeedsYouMark({ terminal }: { terminal: BlankTerminal }) {
 }
 
 // TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: a
-// triage terminal's issue link, its use figures, and its base's notice.
+// triage terminal's issue link, a review terminal's pull request link, its use figures, and its base's notice.
 export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
   return (
     <>
       {t.issue && <IssueLinks repo={t.repo} numbers={[t.issue]} />}
+      {t.pullRequest && <PullRequestAnchor href={pullUrl(t.repo, t.pullRequest)} number={t.pullRequest} />}
       <UseFigures use={t.resources} />
       <BaseNotice of={t} />
     </>
@@ -214,7 +217,7 @@ export function blankWindow(
     status: t.waitKind ? statusWord("needs-you") : KIND[t.kind],
     statusKey: t.waitKind ? "needs-you" : undefined,
     worker: t.worker,
-    details: (t.resources || t.issue || t.notice) && <TerminalDetails terminal={t} />,
+    details: (t.resources || t.issue || t.pullRequest || t.notice) && <TerminalDetails terminal={t} />,
     heading: (
       <>
         <span className="win-name" title={`${t.name}: a blank ${KIND[t.kind]} in ${t.repo}${t.worker ? ` on ${t.worker}` : ""}`}>

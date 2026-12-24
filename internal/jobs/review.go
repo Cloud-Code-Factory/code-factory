@@ -1,0 +1,100 @@
+package jobs
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+)
+
+// Review terminals: a blank Claude terminal for one open pull request (state.Terminal's PullRequest), opened by
+// OpenTerminal, with the pull request's own branch checked out in its worktree.
+
+// BadReview is a review terminal asked for wrongly: a negative pull request number, a shell (a review terminal is
+// claude), or an issue too (a triage terminal's).
+type BadReview struct {
+	PullRequest, Issue int
+	Kind               string
+}
+
+func (e BadReview) Error() string {
+	switch {
+	case e.PullRequest < 0:
+		return fmt.Sprintf("no pull request #%d: a review terminal's pull request is a positive number", e.PullRequest)
+	case e.Issue != 0:
+		return "a terminal is for an issue or a pull request, not both"
+	}
+	return fmt.Sprintf("a %s terminal can't be a review terminal: a review runs in a %s terminal", e.Kind, state.TermClaude)
+}
+
+// ReviewTerminal is the review terminal running for repo's pull request, if one is.
+func (m *Manager) ReviewTerminal(ctx context.Context, repo string, pr int) (state.Terminal, bool) {
+	ts := m.Terminals(ctx)
+	i := slices.IndexFunc(ts, func(t state.Terminal) bool { return t.Repo == repo && t.PullRequest == pr })
+	if i < 0 {
+		return state.Terminal{}, false
+	}
+	return ts[i], true
+}
+
+// readForReview reads repo's pull request n from GitHub again, and refuses one a review terminal can't work on: one
+// that isn't open, comes from a fork, has no branch any more, or is a running job's. The page's word is never taken for
+// any of it.
+func (m *Manager) readForReview(ctx context.Context, repo string, n int) (tracker.PullNow, error) {
+	refused := func(format string, args ...any) (tracker.PullNow, error) {
+		return tracker.PullNow{}, Refused{"no review terminal opened: " + fmt.Sprintf(format, args...)}
+	}
+	pr, err := tracker.ReadPull(ctx, repo, n)
+	if err != nil {
+		return refused("couldn't read #%d: %v", n, err)
+	}
+	if pr.State != "OPEN" {
+		return refused("#%d is %s", n, strings.ToLower(pr.State))
+	}
+	if pr.Fork {
+		return refused("#%d comes from a fork, whose branch Code Factory never checks out", n)
+	}
+	if pr.BranchGone {
+		return refused("#%d's branch %s isn't on GitHub any more", n, pr.Branch)
+	}
+	for _, j := range m.Store.Jobs() {
+		if j.Repo == repo && HasPull(j, pr.Number, pr.Branch, pr.Fork) {
+			return refused("the job %s is working on #%d", j.Name, n)
+		}
+	}
+	return pr, nil
+}
+
+// HasPull says whether j is running and the pull request n of its repo, from branch, is its own: the one its flow found,
+// or, before its turn ends, the one from its branch. A fork's branch of the same name isn't the job's.
+func HasPull(j state.Job, n int, branch string, fork bool) bool {
+	return j.Status.Live() && !fork && (j.PR == n || j.Branch != "" && j.Branch == branch)
+}
+
+// firstPrompt is what t's Claude Code session starts with: /triage on a triage terminal's issue, /code-review on a review
+// terminal's pull request, and nothing for any other. It names the pull request by its number alone: its title, author
+// and branch are untrusted text.
+func firstPrompt(t state.Terminal) string {
+	switch {
+	case t.Issue > 0:
+		return fmt.Sprintf("/triage %d", t.Issue)
+	case t.PullRequest > 0:
+		return fmt.Sprintf("/code-review %d\n\n"+
+			"Report what you find here, in this session, and nowhere else. Change nothing, push nothing and post nothing: "+
+			"no edits, no commits, and no comments or reviews on GitHub, unless I ask for them here.", t.PullRequest)
+	}
+	return ""
+}
+
+// closeRule is what becomes of t's worktree when it ends. A review terminal's branch isn't its own, so what counts is
+// whether origin has all of it.
+func closeRule(t state.Terminal) machine.Rule {
+	if t.PullRequest > 0 {
+		return machine.RemoveIfPushed
+	}
+	return machine.RemoveIfUntouched
+}

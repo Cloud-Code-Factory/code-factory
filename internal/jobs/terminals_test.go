@@ -19,14 +19,14 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Triage terminals open one at a time for an issue, while another issue's opens alongside: triageMu isn't held across
+// Triage and review terminals open one at a time for an issue or pull request, while another's opens alongside: itemMu isn't held across
 // an opening.
-func TestTriageLockIsPerIssue(t *testing.T) {
+func TestItemLockIsPerItem(t *testing.T) {
 	m := &Manager{}
-	unlock := m.triageLock("acme/widgets", 9)
+	unlock := m.itemLock("acme/widgets", 9)
 	other := make(chan struct{})
 	go func() {
-		m.triageLock("acme/widgets", 10)()
+		m.itemLock("acme/widgets", 10)()
 		close(other)
 	}()
 	select {
@@ -36,7 +36,7 @@ func TestTriageLockIsPerIssue(t *testing.T) {
 	}
 	same := make(chan struct{})
 	go func() {
-		m.triageLock("acme/widgets", 9)()
+		m.itemLock("acme/widgets", 9)()
 		close(same)
 	}()
 	select {
@@ -50,32 +50,34 @@ func TestTriageLockIsPerIssue(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the second triage for issue 9 still waits once the first is done")
 	}
-	m.triageMu.Lock()
-	defer m.triageMu.Unlock()
-	if len(m.triaging) != 0 {
-		t.Errorf("locks kept: %v", m.triaging)
+	m.itemMu.Lock()
+	defer m.itemMu.Unlock()
+	if len(m.itemLocks) != 0 {
+		t.Errorf("locks kept: %v", m.itemLocks)
 	}
 }
 
-// A blank terminal is named for its repo, kind and id; a triage terminal for its repo and issue, whole however long the
-// repo's name is.
+// A blank terminal is named for its repo, kind and id; a triage terminal for its repo and issue, and a
+// review terminal for its repo and pull request, whole however long the repo's name is.
 func TestTerminalName(t *testing.T) {
 	long := "acme/" + strings.Repeat("widget-", 8) + "store"
 	for _, c := range []struct {
 		repo, kind string
-		issue      int
+		issue, pr  int
 		want       string
 	}{
-		{"acme/widgets", state.TermClaude, 0, "widgets-claude-abcd"},
-		{"acme/widgets", state.TermShell, 0, "widgets-shell-abcd"},
-		{"acme/widgets", state.TermClaude, 9, "widgets-triage-9"},
-		{"acme/wid.gets", state.TermClaude, 9, "wid-gets-triage-9"},
-		{long, state.TermClaude, 9, "widget-widget-widget-widget-wid-triage-9"},
-		{long, state.TermClaude, 12345, "widget-widget-widget-widget-triage-12345"},
+		{"acme/widgets", state.TermClaude, 0, 0, "widgets-claude-abcd"},
+		{"acme/widgets", state.TermShell, 0, 0, "widgets-shell-abcd"},
+		{"acme/widgets", state.TermClaude, 9, 0, "widgets-triage-9"},
+		{"acme/wid.gets", state.TermClaude, 9, 0, "wid-gets-triage-9"},
+		{long, state.TermClaude, 9, 0, "widget-widget-widget-widget-wid-triage-9"},
+		{long, state.TermClaude, 12345, 0, "widget-widget-widget-widget-triage-12345"},
+		{"acme/widgets", state.TermClaude, 0, 20, "widgets-review-20"},
+		{long, state.TermClaude, 0, 12345, "widget-widget-widget-widget-review-12345"},
 	} {
-		got := terminalName(c.repo, c.kind, "abcd1234", c.issue)
+		got := terminalName(state.Terminal{ID: "abcd1234", Repo: c.repo, Kind: c.kind, Issue: c.issue, PullRequest: c.pr})
 		if got != c.want || len(got) > 40 {
-			t.Errorf("terminalName(%q, %q, #%d) = %q, want %q", c.repo, c.kind, c.issue, got, c.want)
+			t.Errorf("terminalName(%q, %q, issue %d, pull request %d) = %q, want %q", c.repo, c.kind, c.issue, c.pr, got, c.want)
 		}
 	}
 }

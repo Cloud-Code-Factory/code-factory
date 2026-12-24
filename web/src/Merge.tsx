@@ -30,6 +30,15 @@ export function MergeButton({
   );
 }
 
+// PullRequestAnchor links a pull request by its number, behind a pull request icon.
+export function PullRequestAnchor({ href, number }: { href: string; number: number }) {
+  return (
+    <a className="pr-link" href={href} target="_blank" rel="noreferrer" aria-label={`Pull request #${number}`}>
+      <PullRequestIcon />#{number}
+    </a>
+  );
+}
+
 // PullRequestLink links a job's pull request, once it has one, behind a pull request icon, and says what happened to
 // its worktree after the merge. A job with none shows its note alone (it ended with nothing to build, and why).
 export function PullRequestLink({ job }: { job: Job }) {
@@ -38,9 +47,7 @@ export function PullRequestLink({ job }: { job: Job }) {
     <>
       {" "}
       {job.prUrl ? (
-        <a className="pr-link" href={job.prUrl} target="_blank" rel="noreferrer" aria-label={`Pull request #${job.pr}`}>
-          <PullRequestIcon />#{job.pr}
-        </a>
+        <PullRequestAnchor href={job.prUrl} number={job.pr} />
       ) : (
         <span className="pr-link">
           <PullRequestIcon />
