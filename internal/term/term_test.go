@@ -341,6 +341,40 @@ func TestTerminalTypesIntoItsOwnPane(t *testing.T) {
 	}
 }
 
+// A paste, and several lines from the compose box with the Enter right behind them, reach a program that didn't ask for
+// bracketed paste as plain text, and one that did as one paste.
+func TestTerminalPaste(t *testing.T) {
+	dir := t.TempDir()
+	record := func(name, ask string) string {
+		return fmt.Sprintf("stty raw -echo; %s exec cat > '%s'", ask, filepath.Join(dir, name))
+	}
+	tm, panes := privateTmux(t, [2]string{"plain", record("plain", "")},
+		[2]string{"asked", record("asked", `printf '\033[?2004h';`)})
+	base := serve(t, tm, panes)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	const frames = "\x1b[200~hello\x1b[201~|x|\x1b[200~one\rtwo é\x1b[201~\r"
+	for name, want := range map[string]string{
+		"plain": "helloxone\rtwo é\r",
+		"asked": strings.ReplaceAll(frames, "|", ""),
+	} {
+		file := filepath.Join(dir, name)
+		waitFor(t, name+" recording", func() bool { _, err := os.Stat(file); return err == nil })
+		c := dial(ctx, t, base, name)
+		var seen strings.Builder
+		readMatch(ctx, t, c, &seen, regexp.MustCompile(`\x1b\[\?2004h`)) // tmux asks the page for it either way
+		for _, f := range strings.Split(frames, "|") {
+			write(ctx, t, c, websocket.MessageBinary, f)
+		}
+		var got []byte
+		waitFor(t, name+"'s keys", func() bool { got, _ = os.ReadFile(file); return len(got) >= len(want) })
+		time.Sleep(100 * time.Millisecond) // anything more would have arrived by now
+		if got, _ = os.ReadFile(file); string(got) != want {
+			t.Errorf("%s got %q, want %q", name, got, want)
+		}
+	}
+}
+
 // The page hears when copy mode turns on in the terminal's pane, and then off: the first mode frame is on.
 func TestTerminalSaysCopyMode(t *testing.T) {
 	tm, panes := privateTmux(t, [2]string{"work", "seq 1 100; exec cat"})

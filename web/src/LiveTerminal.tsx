@@ -135,7 +135,7 @@ export function LiveTerminal({
       leaveCopyMode.current();
       return sendRef.current(d);
     },
-    modes: () => termRef.current?.modes ?? { applicationCursorKeysMode: false, bracketedPasteMode: false },
+    modes: () => termRef.current?.modes ?? { applicationCursorKeysMode: false },
   }));
 
   useEffect(() => {

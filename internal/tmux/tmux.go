@@ -101,6 +101,11 @@ func (t *Tmux) Command(ctx context.Context, a ...string) *exec.Cmd {
 // subcommand, carries tmux's own message, and wraps the underlying error (and, past the time limit,
 // context.DeadlineExceeded).
 func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
+	return t.runInput(ctx, nil, a...)
+}
+
+// runInput is Run with input on tmux's stdin.
+func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (string, error) {
 	limit := localLimit
 	if t.Over != nil {
 		limit = remoteLimit
@@ -113,6 +118,9 @@ func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
 	cmd := t.Command(ctx, a...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = time.Second
 	}
@@ -270,11 +278,24 @@ var keyNames = map[string]string{
 	"\x1bOP": "F1", "\x1bOQ": "F2", "\x1bOR": "F3", "\x1bOS": "F4",
 }
 
-// Type sends a browser terminal's keystrokes into pane, in order.
+// Type sends a frame of a browser terminal's keystrokes into pane, in order. A bracketed paste in it is pasted by tmux,
+// so its markers reach only a program that asked for them.
 func (t *Tmux) Type(ctx context.Context, pane string, data []byte) error {
 	if err := checkPane(pane); err != nil {
 		return err
 	}
+	before, text, after, ok := cutPaste(data)
+	if err := t.typeKeys(ctx, pane, before); err != nil || !ok {
+		return err
+	}
+	if err := t.paste(ctx, pane, text); err != nil {
+		return err
+	}
+	return t.typeKeys(ctx, pane, after)
+}
+
+// typeKeys sends keystrokes into pane, in order, markers of a paste included.
+func (t *Tmux) typeKeys(ctx context.Context, pane string, data []byte) error {
 	var batch []string
 	size := 0
 	flush := func() error {

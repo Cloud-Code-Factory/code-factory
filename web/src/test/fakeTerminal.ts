@@ -40,7 +40,7 @@ export class FakeTerm {
   onDataFn?: (d: string) => void; // xterm's typed-input handler: a test types by calling it
   onResizeFns: ((s: Size) => void)[] = [];
   // the modes the app has asked for, as xterm reports them (a test sets them as the app would)
-  modes = { applicationCursorKeysMode: false, bracketedPasteMode: false };
+  modes = { applicationCursorKeysMode: false };
   // the OSC handlers addons registered (the clipboard addon's 52): a test sends an app's OSC sequence with osc
   oscHandlers = new Map<number, (data: string) => boolean | Promise<boolean>>();
   parser = {

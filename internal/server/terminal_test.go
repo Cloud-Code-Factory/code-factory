@@ -55,7 +55,12 @@ func TestTerminalReachesTheJobsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	readUntil("got: hello-session")
-	if got := s.Typed(j.SessionID); !slices.Equal(got, []string{"hello-session"}) {
+	// A paste, which the page always marks as one: the session never asked for the markers, so it gets the text alone.
+	if err := c.Write(ctx, websocket.MessageBinary, []byte("\x1b[200~pasted-text\x1b[201~\r")); err != nil {
+		t.Fatal(err)
+	}
+	readUntil("got: pasted-text")
+	if got := s.Typed(j.SessionID); !slices.Equal(got, []string{"hello-session", "pasted-text"}) {
 		t.Errorf("typed into the session: %q", got)
 	}
 
