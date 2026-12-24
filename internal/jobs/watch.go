@@ -510,6 +510,9 @@ func (m *Manager) afterChange(ctx context.Context, before, after state.Job) {
 		// The job has ended: its grant, on a cloud worker, is revoked and its files there go.
 		go m.endGrant(context.WithoutCancel(ctx), after.Worker, after.ID)
 	}
+	if before.Status == state.NothingToBuild && after.Status.Live() && after.Unclaiming {
+		go m.reclaim(context.WithoutCancel(ctx), after.ID)
+	}
 	if m.OnChange != nil {
 		m.OnChange(before, after)
 	}
@@ -591,8 +594,8 @@ func (m *Manager) fail(ctx context.Context, j state.Job, why string) state.Job {
 }
 
 // failedAs applies to x, the job's record as it is now under the store's lock, what fail made of an earlier copy of
-// it (f): its status and why, its window, its claims, whether it went with its tmux server, and whether it had nothing to build. Nothing else is taken
-// from f, so what was saved on the job since that copy was read (a hook's last line, say) stays.
+// it (f): its status and why, its window, its claims, whether it went with its tmux server, and whether it had
+// nothing to build. Nothing else is taken from f, so what was saved on the job since that copy was read (a hook's last line, say) stays.
 func failedAs(x *state.Job, f state.Job) {
 	x.Status, x.Error, x.Waiting, x.WaitKind, x.Window, x.Pane = f.Status, f.Error, f.Waiting, f.WaitKind, f.Window, f.Pane
 	x.Claimed, x.ServerLost, x.NothingToBuild = f.Claimed, f.ServerLost, f.NothingToBuild

@@ -334,14 +334,16 @@ be built now (no ticket of the spec is ready). It then says so instead of openin
 claim and its session until you choose:
 
 - **Close #12, #15** closes the issues it names, the ones the session says are already built, as completed, each with a
-  comment giving the reason. The job's other issues stay open. The button is there only when the session named issues
+  comment giving the reason. The job's other issues stay open, and Auto
+  leaves them alone until something on them changes. The button is there only when the session named issues
   of this job.
 - **End job** closes no issue. Auto then leaves the same item alone until something on it changes, as after a job that
   ended with no pull request (see [Waiting for a change](/docs/concepts/queue/#waiting-for-a-change)).
 
 Either one takes the job's claims off, closes its window and ends it as **stopped**; its worktree and branch stay. If
 GitHub refuses part of it, the job goes on waiting and shows the error: click again and it does what is left. If you
-think the session is wrong, type into it instead, and the job is working again.
+think the session is wrong, type into it instead, and the job is working again. Until the job ends, **Start** refuses
+its issues.
 
 If its session ends before you choose (its tmux server stops, say), the job fails like any other, and Auto leaves its
 item alone in the same way.

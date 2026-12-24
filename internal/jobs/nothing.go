@@ -20,6 +20,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 )
 
@@ -47,7 +48,7 @@ func parseReport(line string) (report, bool) {
 	return r, true
 }
 
-// reported is the report j's turn ended on: its last message's last line or, when no message came, the last one on its
+// reported is the report j's turn ended on: its last message's last line or, when no message came, the one on its
 // screen. An error is a screen that couldn't be read because its worker can't be reached.
 func (m *Manager) reported(ctx context.Context, j state.Job) (report, bool, error) {
 	if j.LastLine != "" {
@@ -64,10 +65,12 @@ func (m *Manager) reported(ctx context.Context, j state.Job) (report, bool, erro
 		}
 		return report{}, false, nil
 	}
-	lines := strings.Split(screen, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if r, ok := parseReport(lines[i]); ok {
-			return r, true, nil
+	// Only the message the turn ended on counts, not a report further up from an earlier turn; its reason can be wrapped.
+	rows := strings.Split(tmux.LastParagraph(screen), "\n")
+	for i := range rows {
+		if strings.HasPrefix(rows[i], "NOTHING TO BUILD") {
+			r, ok := parseReport(strings.Join(rows[i:], " "))
+			return r, ok, nil
 		}
 	}
 	return report{}, false, nil
@@ -107,13 +110,17 @@ func (m *Manager) nothingToBuild(ctx context.Context, repo config.Repo, j state.
 	return true
 }
 
-// closable are the issues of reported that are the job's to close: its own or, for a spec, the spec's open sub-issues.
+// closable are the issues of reported that are the job's to close: its own or, for a spec, the spec's open sub-issues,
+// and the spec itself only with every open sub-issue reported too.
 func closable(ctx context.Context, repo string, j state.Job, reported []int) ([]int, error) {
 	own := slices.Clone(j.Numbers)
-	if j.Kind == tracker.Spec && slices.ContainsFunc(reported, func(n int) bool { return !slices.Contains(own, n) }) {
-		subs, err := tracker.OpenSubIssues(ctx, repo, j.Numbers[0])
+	if j.Kind == tracker.Spec && len(reported) > 0 {
+		subs, elsewhere, err := tracker.OpenSubIssues(ctx, repo, j.Numbers[0])
 		if err != nil {
 			return nil, err
+		}
+		if elsewhere || slices.ContainsFunc(subs, func(n int) bool { return !slices.Contains(reported, n) }) {
+			own = nil // the spec isn't done
 		}
 		own = append(own, subs...)
 	}
@@ -195,6 +202,7 @@ func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (sta
 		return m.keepsWaiting(j, errors.Join(errs...))
 	}
 	if j.Claimed {
+		note(func(x *state.Job) { x.Closed, x.Unclaiming = built, true })
 		left := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Released, n) })
 		if err := claims.ReleaseEach(ctx, repo, left, j.Name, "ended with nothing to build", func(n int) {
 			note(func(x *state.Job) { x.Released = append(slices.Clone(x.Released), n) })
@@ -219,6 +227,36 @@ func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (sta
 		j.Note = "closed " + refs(built) + ": " + j.Waiting
 	}
 	return m.markStopped(ctx, j, j.KillOnReach)
+}
+
+// reclaim puts job id's claims back once its session works again after a Close or End job that had begun to take them
+// off, on the issues that Close didn't close. When GitHub refuses, the job works on and its error says so.
+func (m *Manager) reclaim(ctx context.Context, id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, ok := m.Store.Job(id)
+	if !ok || !j.Unclaiming || !j.Status.Live() || j.Status == state.NothingToBuild {
+		return
+	}
+	repo, ok := m.repoOf(j)
+	if !ok {
+		return
+	}
+	open := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Closed, n) })
+	err := claims.Claim(ctx, repo, open, j.Name)
+	if err != nil {
+		slog.Warn("claiming a job's issues again", "job", j.Name, "repo", j.Repo, "error", err)
+	}
+	if _, _, uerr := m.Store.Update(id, func(x *state.Job) bool {
+		x.Unclaiming, x.Claimed, x.Released = false, true, slices.Clone(j.Closed)
+		if err != nil {
+			x.Error = "couldn't claim its issues again: " + err.Error()
+		}
+		return true
+	}); uerr != nil {
+		slog.Warn("saving a job's claims", "job", j.Name, "error", uerr)
+	}
+	m.refreshAfterChange(ctx, repo)
 }
 
 // keepsWaiting records why a Close or End job didn't finish on j, which goes on waiting.

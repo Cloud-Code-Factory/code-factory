@@ -301,10 +301,8 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 // label came off but whose comment was refused), and the session can be set working again after that. Such an issue can be
 // back in the queue, but isn't free until the job ends.
 func (s *Scheduler) stillHeld(repo string, it tracker.Item) bool {
-	return slices.ContainsFunc(s.Store.Jobs(), func(j state.Job) bool {
-		return j.Repo == repo && j.Status.Live() &&
-			slices.ContainsFunc(it.Numbers(), func(n int) bool { return slices.Contains(j.Numbers, n) })
-	})
+	_, held := s.Store.LiveJobOn(repo, it.Numbers())
+	return held
 }
 
 // waitsLine is what the log says the first time Auto passes over an item for its job ending with no pull request.
@@ -315,11 +313,20 @@ const waitsLine = "Auto waits for a change to an item whose job ended with no pu
 func (s *Scheduler) lastWithNoPR(repo string, it tracker.Item) (state.Job, bool) {
 	var last state.Job
 	for _, j := range s.Store.Jobs() {
-		if j.Repo == repo && j.Kind == it.Kind && slices.Equal(j.Numbers, it.Numbers()) && !j.Started.Before(last.Started) {
+		if j.Repo == repo && j.Kind == it.Kind && isItemOf(j, it) && !j.Started.Before(last.Started) {
 			last = j
 		}
 	}
 	return last, last.ID != "" && endedWithNoPR(last)
+}
+
+// isItemOf says whether it is the item j was for or, once its Close closed some of the group's issues, what is left of it.
+func isItemOf(j state.Job, it tracker.Item) bool {
+	if slices.Equal(j.Numbers, it.Numbers()) {
+		return true
+	}
+	left := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Closed, n) })
+	return j.NothingToBuild && slices.Equal(left, it.Numbers())
 }
 
 // endedWithNoPR says whether a job ended with no pull request because its session couldn't build its item: it failed for

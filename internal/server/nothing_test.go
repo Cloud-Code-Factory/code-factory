@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -73,6 +74,13 @@ func reports(s *testharness.Server, j job, line string) nothingJob {
 	s.WaitFor("nothing to build", func() bool { got, _ := nothingNow(s, j.ID); return got.Status == "nothing-to-build" })
 	got, _ := nothingNow(s, j.ID)
 	return got
+}
+
+// reportsAgain sets j's session working and has it report anew.
+func reportsAgain(s *testharness.Server, j job, line string) nothingJob {
+	s.TypeInto(j.Name, "look again")
+	s.WaitFor("working", func() bool { got, _ := nothingNow(s, j.ID); return got.Status == "working" })
+	return reports(s, j, line)
 }
 
 // closeComments is the body of each closing comment on the issue.
@@ -230,6 +238,9 @@ func TestAReportAfterThePullRequestStep(t *testing.T) {
 	if !slices.Equal(got.Built, []int{1003}) {
 		t.Errorf("built: %v, want the spec's own sub-issue", got.Built)
 	}
+	if got := reportsAgain(s, j, "NOTHING TO BUILD (#3): merged in #9"); len(got.Built) != 0 {
+		t.Errorf("built: %v, want no spec with an open ticket", got.Built)
+	}
 	s.TypeInto(j.Name, "look again")
 	s.WaitFor("working again", func() bool { got, _ := nothingNow(s, j.ID); return got.Status == "working" && !got.NothingToBuild })
 }
@@ -269,12 +280,82 @@ func TestNothingToBuildOnAWorker(t *testing.T) {
 	s, _ := onWorker(t, testharness.Options{})
 	j := startOnWorker(t, s)
 	s.WaitFor("the session", func() bool { got, _ := nothingNow(s, j.ID); return got.Status == "working" })
-	s.TypeIntoWorker(j.Name, "!stop NOTHING TO BUILD (#3): merged in #9")
+	s.TypeIntoWorker(j.Name, "!stop NOTHING TO BUILD (#3, #1003): merged in #9")
 	s.WaitFor("nothing to build", func() bool { got, _ := nothingNow(s, j.ID); return got.Status == "nothing-to-build" })
-	if code, b := s.Post("/api/close-built", `{"id":"`+j.ID+`","numbers":[3]}`); code != 200 {
+	if code, b := s.Post("/api/close-built", `{"id":"`+j.ID+`","numbers":[3,1003]}`); code != 200 {
 		t.Fatalf("close: %d %s", code, b)
 	}
 	if got, _ := nothingNow(s, j.ID); got.Status != "stopped" || s.IssueState("acme/widgets", 3) != "CLOSED" {
 		t.Errorf("job %+v, #3 %s", got, s.IssueState("acme/widgets", 3))
+	}
+}
+
+// An End job GitHub refused halfway puts issues back in the queue while their job still waits: neither Auto nor Start by
+// hand runs a second job on them. Set working again, the job claims them again.
+func TestARefusedEndJobKeepsItsIssues(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedGroup(t, testharness.Options{})
+	reports(s, j, "NOTHING TO BUILD (#11): merged in #9")
+	s.Refuse("acme/widgets", 13, false, true)
+	if code, b := s.Post("/api/end-job", `{"id":"`+j.ID+`"}`); code != 502 {
+		t.Fatalf("end job: %d %s, want 502", code, b)
+	}
+	setAuto(t, s, true)
+	s.WaitFor("#11 and #12 back in the queue", func() bool {
+		var st jobsState
+		s.StateNow(&st)
+		return len(st.Repos[0].Queue) == 1
+	})
+	time.Sleep(5 * testharness.Refresh)
+	if _, st := nothingNow(s, j.ID); len(st.Jobs) != 1 {
+		t.Errorf("Auto started another job: %+v", st.Jobs)
+	}
+	setAuto(t, s, false)
+	if code, _, msg := start(t, s, `{"repo":"acme/widgets","kind":"issues","numbers":[11,12]}`); code != 409 || !strings.Contains(msg, j.Name+" still has") {
+		t.Errorf("start by hand: %d %q", code, msg)
+	}
+	s.Refuse("acme/widgets", 13, false, false)
+	s.TypeInto(j.Name, "look again")
+	s.WaitFor("claimed again", func() bool {
+		var n int
+		for _, w := range ghWrites(s) {
+			if w[1] == "edit" && w[2] == "11" && flagValue(w, "--add-label") == "in-progress" {
+				n++
+			}
+		}
+		return n == 2
+	})
+}
+
+// A job whose session goes while it waits with nothing to build fails, and Auto leaves its item alone.
+func TestASessionLostWithNothingToBuildHoldsTheItem(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedJob(t)
+	reports(s, j, "NOTHING TO BUILD: no ticket is ready")
+	setAuto(t, s, true)
+	s.TypeInto(j.Name, "!exit")
+	s.WaitFor("failed", func() bool { return jobByID(s, j.ID).Status == "failed" })
+	s.WaitFor("#3 back, marked", func() bool { return spec3Waits(s) == j.Name })
+	time.Sleep(5 * testharness.Refresh)
+	if _, st := nothingNow(s, j.ID); len(st.Jobs) != 1 {
+		t.Errorf("Auto started it again: %+v", st.Jobs)
+	}
+}
+
+// After a Close of some of a group's issues, Auto leaves the rest alone too: the session said they can't be built.
+func TestAutoLeavesTheRestOfAGroupAfterClose(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedGroup(t, testharness.Options{})
+	reports(s, j, "NOTHING TO BUILD (#11): merged in #9 @someone")
+	if code, b := s.Post("/api/close-built", `{"id":"`+j.ID+`","numbers":[11]}`); code != 200 {
+		t.Fatalf("close: %d %s", code, b)
+	}
+	if c := closeComments(s, 11); len(c) != 1 || strings.Contains(c[0], "@someone") {
+		t.Errorf("closing comment: %q, want one that mentions nobody", c)
+	}
+	setAuto(t, s, true)
+	time.Sleep(5 * testharness.Refresh)
+	if _, st := nothingNow(s, j.ID); len(st.Jobs) != 1 {
+		t.Errorf("Auto started the rest: %+v", st.Jobs)
 	}
 }

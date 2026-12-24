@@ -426,22 +426,26 @@ type apiIssue struct {
 	RepositoryURL string `json:"repository_url"`
 }
 
-// OpenSubIssues are the numbers of issue number's open sub-issues that are in repo itself.
-func OpenSubIssues(ctx context.Context, repo string, number int) ([]int, error) {
+// OpenSubIssues are the numbers of issue number's open sub-issues that are in repo itself; elsewhere says
+// whether it has open ones in another repo.
+func OpenSubIssues(ctx context.Context, repo string, number int) (open []int, elsewhere bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	subs, err := apiList(ctx, fmt.Sprintf("repos/%s/issues/%d/sub_issues", repo, number))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var open []int
 	for _, is := range subs {
-		_, in, _ := strings.Cut(is.RepositoryURL, "/repos/")
-		if is.State == "open" && strings.EqualFold(in, repo) {
+		if is.State != "open" {
+			continue
+		}
+		if _, in, _ := strings.Cut(is.RepositoryURL, "/repos/"); strings.EqualFold(in, repo) {
 			open = append(open, is.Number)
+		} else {
+			elsewhere = true
 		}
 	}
-	return open, nil
+	return open, elsewhere, nil
 }
 
 // apiList is every issue a REST list call returns, page after page (gh api --paginate prints each page as its own

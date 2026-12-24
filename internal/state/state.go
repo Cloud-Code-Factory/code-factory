@@ -155,8 +155,12 @@ type Job struct {
 	Commented []int `json:"commented,omitempty"`
 	// Released are the issues whose claim is already off while Claimed still says others' are on.
 	Released []int `json:"released,omitempty"`
-	// NothingToBuild: it ended (Stopped, or Failed as its session went) while in nothing to build, so Auto leaves its item alone until it changes,
-	// as after a job that failed with no pull request.
+	// Closed are the issues its Close closed. Unclaiming: a Close or End job has begun to take its claims off, so they are
+	// put back if its session works again instead.
+	Closed     []int `json:"closed,omitempty"`
+	Unclaiming bool  `json:"unclaiming,omitempty"`
+	// NothingToBuild: it ended (Stopped, or Failed as its session went) while in nothing to build, so Auto leaves its
+	// item alone until it changes, as after a job that failed with no pull request.
 	NothingToBuild bool `json:"nothingToBuild,omitempty"`
 	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice): information only, it
 	// waits on nothing.
@@ -352,4 +356,14 @@ func (s *Store) save() error {
 		return err
 	}
 	return os.Rename(tmp.Name(), s.path)
+}
+
+// LiveJobOn is a live job of repo that has one of numbers, whatever GitHub says of its claim on it.
+func (s *Store) LiveJobOn(repo string, numbers []int) (Job, bool) {
+	for _, j := range s.Jobs() {
+		if j.Repo == repo && j.Status.Live() && slices.ContainsFunc(numbers, func(n int) bool { return slices.Contains(j.Numbers, n) }) {
+			return j, true
+		}
+	}
+	return Job{}, false
 }

@@ -225,6 +225,10 @@ func (m *Manager) StartItemOn(ctx context.Context, repoName, kind string, number
 		}
 		return state.Job{}, Refused{fmt.Sprintf("%s isn't in %s's queue: it isn't %s, or it's claimed or skipped", refs(numbers), repoName, what)}
 	}
+	// A Close or End job refused halfway puts issues back in the queue while their job still lives.
+	if held, ok := m.Store.LiveJobOn(repoName, numbers); ok {
+		return state.Job{}, Refused{fmt.Sprintf("job %s still has %s: end it first", held.Name, refs(numbers))}
+	}
 	// The placed machine's implementers at once: how many implementer subagents the session runs together.
 	implementers := m.Cfg.ImplementersOn(worker)
 	label, prompt := fmt.Sprintf("%s-spec-%d", shortName(repo.Name), numbers[0]), specPrompt(numbers[0], repo.Labels.Ready, implementers)

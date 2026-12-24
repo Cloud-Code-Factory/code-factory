@@ -95,6 +95,9 @@ func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why str
 	return errors.Join(errs...)
 }
 
+// noMentions is a session's words with no @name GitHub would notify: a zero-width space follows each @.
+func noMentions(s string) string { return strings.ReplaceAll(s, "@", "@\u200b") }
+
 // CloseBuilt closes an issue job found already built, as completed, after a comment that gives its reason. An issue
 // closed already is left as it is. commented says an earlier try posted the comment; posted is called once this one has.
 func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string, commented bool, posted func()) error {
@@ -113,7 +116,7 @@ func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string,
 		return nil
 	}
 	if !commented {
-		body := fmt.Sprintf("%s\nCode Factory closed this: job `%s` found it already built. %s", Marker, job, why)
+		body := fmt.Sprintf("%s\nCode Factory closed this: job `%s` found it already built. %s", Marker, job, noMentions(why))
 		if err := gh(ctx, "issue", "comment", n, "--repo", r.Name, "--body", body); err != nil {
 			return err
 		}
