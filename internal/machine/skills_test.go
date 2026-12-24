@@ -24,6 +24,9 @@ func TestReadSkillsFollowsNoLinkOutOfThePlugin(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(dir, "LICENSE")); err != nil {
+		t.Fatal(err)
+	}
 	c, err := readSkills(dir)
 	if err != nil {
 		t.Fatal(err)

@@ -73,8 +73,14 @@ func readSkills(dir string) (*skillsCopy, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, l := range licenses {
+		// WalkDir gives a link it starts at no entry to skip it by, only the error.
+		if _, err := fs.Stat(fsys, l); err == nil {
+			tops = append(tops, l)
+		}
+	}
 	c, h := &skillsCopy{}, sha256.New()
-	for _, top := range append(tops, licenses...) {
+	for _, top := range tops {
 		err := fs.WalkDir(fsys, top, func(p string, d fs.DirEntry, err error) error {
 			switch {
 			case err != nil:
