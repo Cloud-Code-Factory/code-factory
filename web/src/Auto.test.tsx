@@ -490,7 +490,7 @@ describe("the finish estimate over all repos", () => {
     );
     fireEvent.click(c);
     expect(popoverOf(c)).toHaveTextContent(
-      "Done in 19h 35m",
+      "19h 35m left",
     );
   });
 
@@ -504,7 +504,7 @@ describe("the finish estimate over all repos", () => {
         notEstimated: 2,
       }),
     ).toEqual([
-      "Done in 34m",
+      "34m left",
       "7.7 issues/h",
       "2 repos paused, not counted",
       "3 repos with Auto off, running jobs only",
@@ -522,7 +522,7 @@ describe("the finish estimate over all repos", () => {
         notEstimated: 1,
       }),
     ).toEqual([
-      "Done in 3h 0m",
+      "3h 0m left",
       "6.0 issues/h",
       "1 repo paused, not counted",
       "1 repo with Auto off, running jobs only",
@@ -532,12 +532,19 @@ describe("the finish estimate over all repos", () => {
 
   it("leaves out the lines that don't apply, and keeps two decimals of a small rate", async () => {
     expect(await lines({ ...none, finish: at(17, 16, 30) })).toEqual([
-      "Done in 3h 0m",
+      "3h 0m left",
     ]);
     cleanup();
     expect(
       await lines({ ...none, rate: 0.04, finish: at(17, 16, 30) }),
     ).toContain("0.04 issues/h");
+  });
+
+  it("doesn't call the work done when the finish has come but a job still runs", async () => {
+    expect(await lines({ ...none, autoOff: 1, finish: now.toISOString() })).toEqual([
+      "0m left",
+      "1 repo with Auto off, running jobs only",
+    ]);
   });
 
   it("closes on a second click, on Escape with focus back on the chip, and on a click or tap outside", async () => {

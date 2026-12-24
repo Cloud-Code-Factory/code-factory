@@ -236,7 +236,7 @@ function EstimateChip({
           id={popoverId}
           className={`estimate-popover${narrow ? " compact" : ""}`}
         >
-          <p>Done in {timeLeft(finish, now)}</p>
+          <p>{timeLeft(finish, now)} left</p>
           {rate !== undefined && <p>{rateFigure(rate)} issues/h</p>}
           {/* The rate, which may not be what is merging now, still counts a paused repo; only the finish leaves it out. */}
           {paused > 0 && <p>{repoCount(paused)} paused, not counted</p>}
