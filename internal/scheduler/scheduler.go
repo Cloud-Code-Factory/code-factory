@@ -203,6 +203,9 @@ func (s *Scheduler) pass(ctx context.Context) {
 			slog.Warn("Auto: account check", "repo", repo.Name, "error", err)
 		}
 		q, err := s.refreshQueue(ctx, repo)
+		if q.PullsErr != nil { // the queue is read all the same, and Auto carries on
+			slog.Warn("reading the open pull requests", "repo", repo.Name, "error", q.PullsErr)
+		}
 		if err != nil {
 			failed++
 			slog.Warn("reading the queue", "repo", repo.Name, "error", err)

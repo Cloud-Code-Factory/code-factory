@@ -674,6 +674,7 @@ export function App() {
                             onOpenTerminal={openBlank}
                             onTriage={triage}
                             onShowTerminal={(id) => showKey(`term:${id}`)}
+                            onShowJob={showKey}
                             onProblem={setProblem}
                             onRemove={remove}
                           />

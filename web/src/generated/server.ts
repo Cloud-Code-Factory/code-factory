@@ -121,6 +121,13 @@ export interface RepoState extends RepoConfig {
    */
   triage: TriageIssue[];
   /**
+   * PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
+   * why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. Not work left, and Auto
+   * never starts any of it.
+   */
+  pullRequests: OpenPullRequest[];
+  pullRequestsError?: string;
+  /**
    * Auto, its sessions at once, the slots its jobs hold now, and why Auto is paused (auto.go).
    */
   auto: boolean;
@@ -165,6 +172,12 @@ export interface TriageIssue {
   title: string;
   terminal?: string;
   needsYou?: boolean;
+}
+/**
+ * OpenPullRequest is one of a repo's open pull requests, and the id of the running job that has it, if any.
+ */
+export interface OpenPullRequest extends tracker.PullRequest {
+  job?: string;
 }
 /**
  * Job is a job as the page sees it: the state file's, without its hook token or tmux ids.

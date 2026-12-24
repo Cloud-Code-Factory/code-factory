@@ -91,3 +91,51 @@ func pickPR(repo string, pr PR, fields string) map[string]any {
 	}
 	return m
 }
+
+// openPulls answers the query for a repo's open pull requests, newest first, 100 a page: without paginate only the
+// first page, with it every page, each its own JSON document one after the other, as gh prints them.
+func openPulls(w World, repo, query string, paginate bool) {
+	for _, part := range []string{"first: 100", "states: OPEN", "field: CREATED_AT, direction: DESC", "after: $endCursor",
+		"pageInfo { hasNextPage endCursor }"} {
+		if !strings.Contains(query, part) {
+			fail("fake gh wants " + part + " in the open pull requests query " + query)
+		}
+	}
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	if msg, ok := w.PRFailures[repo]; ok {
+		fail(msg)
+	}
+	prs := slices.DeleteFunc(slices.Clone(w.Pulls[repo]), func(pr PR) bool { return prState(pr) != "OPEN" })
+	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
+	// orNull is v, or null when it is empty, as GraphQL answers for none.
+	orNull := func(v string, is any) any {
+		if v == "" {
+			return nil
+		}
+		return is
+	}
+	for page := 0; ; page += 100 {
+		end := min(page+100, len(prs))
+		nodes := []map[string]any{}
+		for _, pr := range prs[page:end] {
+			kind := "User"
+			if pr.Bot {
+				kind = "Bot"
+			}
+			nodes = append(nodes, map[string]any{"number": pr.Number, "title": pr.Title, "isDraft": pr.Draft,
+				"headRefName": pr.Head, "isCrossRepository": pr.CrossRepository,
+				"author":         orNull(pr.Author, map[string]string{"__typename": kind, "login": pr.Author}),
+				"reviewDecision": orNull(pr.Review, pr.Review),
+				"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{
+					"statusCheckRollup": orNull(pr.Checks, map[string]string{"state": pr.Checks})}}}}})
+		}
+		more := end < len(prs)
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+			"pullRequests": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": more, "endCursor": strconv.Itoa(end)}}}}})
+		if !paginate || !more {
+			return
+		}
+	}
+}

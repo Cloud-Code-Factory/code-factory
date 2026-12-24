@@ -32,7 +32,7 @@ export function job(more: Partial<Job> = {}): Job {
 }
 
 // repo is a repo with an empty queue, on the default account, its checkout under /code, with the default labels and
-// settings, Auto off, Merge on Ask, and nothing held, skipped, missing, in triage or placed.
+// settings, Auto off, Merge on Ask, and nothing held, skipped, missing, in triage, open as a pull request or placed.
 export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
   return {
     name,
@@ -53,6 +53,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     queueReading: false,
     missingLabels: [],
     triage: [],
+    pullRequests: [],
     auto: false,
     slotsHeld: 0,
     pauses: [],

@@ -22,6 +22,7 @@ export type {
   Passkeys,
   Pause,
   PendingElsewhere,
+  OpenPullRequest,
   PushDevice,
   PushStatus,
   PushSubscription as PushSubscriptionInfo,
@@ -110,6 +111,11 @@ export function numbers(it: Item): number[] {
 // issueUrl is an issue's (or spec's) page on GitHub: repos are always on github.com.
 export function issueUrl(repo: string, n: number): string {
   return `https://github.com/${repo}/issues/${n}`;
+}
+
+// pullUrl is a pull request's page on GitHub.
+export function pullUrl(repo: string, n: number): string {
+  return `https://github.com/${repo}/pull/${n}`;
 }
 
 // itemRequest names a queue item to the server, as /api/start, /api/skip and /api/unskip take it.
