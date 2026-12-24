@@ -1,0 +1,80 @@
+package tmux
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"regexp"
+	"strings"
+)
+
+// What a terminal puts around a paste for a program that asked for bracketed paste. The page's terminal always does:
+// tmux's attach client asks for it, whatever the program in the pane wants.
+var (
+	pasteStart = []byte("\x1b[200~")
+	pasteEnd   = []byte("\x1b[201~")
+)
+
+// cutPaste splits a frame of keystrokes around the paste in it: what was typed before it, the pasted text and what was
+// typed after. The page sends at most one paste a frame, so the paste runs to the frame's last end marker, and markers
+// before that are part of the text: they are taken out, so none ends the paste early in the program.
+func cutPaste(data []byte) (before, text, after []byte, ok bool) {
+	before, rest, ok := bytes.Cut(data, pasteStart)
+	end := bytes.LastIndex(rest, pasteEnd)
+	if !ok || end < 0 {
+		return data, nil, nil, false
+	}
+	return before, withoutMarkers(rest[:end]), rest[end+len(pasteEnd):], true
+}
+
+// withoutMarkers is text with no paste marker left in it, nor one made by taking another out.
+func withoutMarkers(text []byte) []byte {
+	out := make([]byte, 0, len(text))
+	for _, b := range text {
+		out = append(out, b)
+		if b == '~' && (bytes.HasSuffix(out, pasteStart) || bytes.HasSuffix(out, pasteEnd)) {
+			out = out[:len(out)-len(pasteStart)] // the two are as long
+		}
+	}
+	return out
+}
+
+// noSanitizeFlag is a tmux that doesn't know paste-buffer -S refusing it.
+var noSanitizeFlag = regexp.MustCompile(`unknown flag -S|usage: paste-buffer`)
+
+// paste has tmux paste text into pane, which puts the markers around it only if the program there asked for them.
+//
+// text may be a secret: it goes to tmux on stdin, into a buffer with a name of its own (which tmux never takes for the
+// user's latest one, or puts on the clipboard) that is gone afterwards, also when pasting fails.
+func (t *Tmux) paste(ctx context.Context, pane string, text []byte) error {
+	if len(text) == 0 { // tmux has no empty buffers; a tmux that can't tell what the program asked for sends nothing
+		_, err := t.Run(ctx, "if-shell", "-F", "-t", pane, "#{bracket_paste_flag}",
+			"send-keys -t "+pane+" -H 1b 5b 32 30 30 7e 1b 5b 32 30 31 7e") // pasteStart and pasteEnd
+		return err
+	}
+	id := make([]byte, 8)
+	_, _ = rand.Read(id) // never fails
+	buffer := "code-factory-" + hex.EncodeToString(id)
+
+	const inMode = "in a mode"
+	// Pasting goes past copy mode to the program, so whether the pane is in one is asked in the same call. -r keeps line
+	// breaks as they are, and so does -S everything else, in the versions of tmux that would escape it.
+	command := func(flags string) []string {
+		return []string{"if-shell", "-F", "-t", pane, "#{pane_in_mode}",
+			"delete-buffer -b " + buffer + " ; display-message -p '" + inMode + "'",
+			"paste-buffer -d -p -r " + flags + "-b " + buffer + " -t " + pane}
+	}
+	out, err := t.runInput(ctx, text, append([]string{"load-buffer", "-b", buffer, "-", ";"}, command("-S ")...)...)
+	if err != nil && noSanitizeFlag.MatchString(err.Error()) {
+		out, err = t.Run(ctx, command("")...)
+	}
+	if err != nil {
+		_, _ = t.Run(context.WithoutCancel(ctx), "delete-buffer", "-b", buffer)
+		return err
+	}
+	if strings.TrimSpace(out) == inMode { // tmux reads the keys as its own commands
+		return t.typeKeys(ctx, pane, bytes.Join([][]byte{pasteStart, text, pasteEnd}, nil))
+	}
+	return nil
+}

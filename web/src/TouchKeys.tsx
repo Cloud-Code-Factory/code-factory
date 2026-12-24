@@ -11,7 +11,7 @@ import { IMAGE_TYPES } from "./terminalImages";
 // says whether it could (not while the connection is down); modes is what the app in it has asked xterm for.
 export type TerminalInput = {
   send(data: string): boolean;
-  modes(): { applicationCursorKeysMode: boolean; bracketedPasteMode: boolean };
+  modes(): { applicationCursorKeysMode: boolean };
 };
 
 const COARSE = "(pointer: coarse)";
@@ -60,11 +60,11 @@ export function keyBytes(bytes: string, appCursor: boolean): string {
 }
 
 // composedBytes is what Send sends: the text, its line breaks as Enter (as xterm pastes them), wrapped in a bracketed
-// paste when it has more than one line and the app asked for that, then Enter.
-export function composedBytes(text: string, bracketedPaste: boolean): string {
+// paste when it has more than one line, then Enter. The server takes the markers off for an app that didn't ask for
+// them: the page can't tell, as xterm's own bracketedPasteMode is what tmux asked for, not the app.
+export function composedBytes(text: string): string {
   if (!/\r|\n/.test(text)) return `${text}\r`;
-  const lines = text.replace(/\r?\n/g, "\r");
-  return (bracketedPaste ? `\x1b[200~${lines}\x1b[201~` : lines) + "\r";
+  return `\x1b[200~${text.replace(/\r?\n/g, "\r")}\x1b[201~\r`;
 }
 
 // A tap's mousedown would take focus to the button and close the on-screen keyboard (or take it from xterm): it is
@@ -99,7 +99,7 @@ export function TouchKeys({ input, onImages }: { input: TerminalInput; onImages?
   };
   const submit = () => {
     // Kept while the connection is down or an image is on its way, so what was typed isn't lost: Send again after it.
-    if (input.send(composedBytes(text, input.modes().bracketedPasteMode))) setText("");
+    if (input.send(composedBytes(text))) setText("");
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;

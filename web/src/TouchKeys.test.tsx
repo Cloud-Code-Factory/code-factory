@@ -80,7 +80,6 @@ describe("the terminal on a touch screen", () => {
   });
 
   it("sends the two lines made with the new-line key as a bracketed paste, then Enter", () => {
-    terms[0]!.modes.bracketedPasteMode = true;
     const box = compose() as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "ab" } });
     box.focus();
@@ -139,17 +138,10 @@ describe("the terminal on a touch screen", () => {
     expect(compose()).toHaveValue("");
   });
 
-  it("sends text with newlines as a bracketed paste when the app asked for it", () => {
-    terms[0]!.modes.bracketedPasteMode = true;
+  it("sends text with newlines as a bracketed paste, then Enter", () => {
     fireEvent.change(compose(), { target: { value: "one\ntwo" } });
     fireEvent.click(send());
     expect(sent()).toEqual(["\x1b[200~one\rtwo\x1b[201~\r"]);
-  });
-
-  it("sends text with newlines as lines when the app didn't ask for bracketed paste", () => {
-    fireEvent.change(compose(), { target: { value: "one\ntwo" } });
-    fireEvent.click(send());
-    expect(sent()).toEqual(["one\rtwo\r"]);
   });
 
   it("turns autocorrect, autocapitalize and spellcheck off in xterm's own input", () => {
