@@ -66,32 +66,81 @@ describe("Start by hand's machine", () => {
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3, worker: "mini" } });
   });
 
-  it("says Start on picks the account and Machine where the job runs, on that machine's sign-in", async () => {
-    installFakeApi({
-      repos: [repo],
-      accounts: [
-        accountOf(),
-        accountOf({ name: "work", configDir: "/Users/me/.claude-work" }),
-      ],
-    });
-    openLink();
-    render(<App />);
-    const p = await panel();
-    within(p).getByRole("combobox", { name: "Start on" });
-    expect(within(p).getByText(/Start on picks the account; Machine picks where the job runs/)).toHaveTextContent(
-      "The job uses the account's own sign-in on that machine",
-    );
-  });
-
   it("offers no choice without workers", async () => {
     const api = installFakeApi({ repos: [{ ...repo, mayRunOnWorkers: false, machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
     openLink();
     render(<App />);
     const p = await panel();
     expect(within(p).queryByRole("combobox", { name: "Machine" })).toBeNull();
+    expect(within(p).queryByRole("button", { name: "About Machine" })).toBeNull();
+    expect(within(p).queryByText(/Machine picks where the job runs/)).toBeNull();
     fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
     expect((await jobRows())[0]).toHaveTextContent("widgets-spec-3");
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3 } });
+  });
+});
+
+describe("the Machine menu's ? icon", () => {
+  const one =
+    "Machine picks where the job runs, and where Shell, Claude, Start triage and Review open. " +
+    "The job uses the account's own sign-in on that machine: its config folder there, signed in on its own.";
+
+  async function icon(accounts = [accountOf()]) {
+    installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    return within(await panel()).getByRole("button", { name: "About Machine" });
+  }
+  const closed = () => {
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Machine picks where the job runs/)).not.toBeInTheDocument();
+  };
+
+  it("sits beside the menu and keeps the hint out of sight until it is opened", async () => {
+    const i = await icon();
+    const machine = within(await panel()).getByRole("combobox", { name: "Machine" });
+    expect(machine.closest("p")).toContainElement(i);
+    expect(i).toHaveAttribute("aria-expanded", "false");
+    closed();
+  });
+
+  it("opens on hover, tied to the button, and closes when the pointer leaves", async () => {
+    const i = await icon();
+    fireEvent.pointerEnter(i);
+    expect(screen.getByRole("tooltip").textContent).toBe(one);
+    expect(i).toHaveAccessibleDescription(one);
+    expect(i).toHaveAttribute("aria-expanded", "true");
+    fireEvent.pointerLeave(i);
+    closed();
+  });
+
+  it("says what Start on picks too with several accounts", async () => {
+    fireEvent.click(await icon([accountOf(), accountOf({ name: "work", configDir: "/Users/me/.claude-work" })]));
+    expect(screen.getByRole("tooltip").textContent).toBe(`Start on picks the account; ${one}`);
+  });
+
+  it("opens on keyboard focus, and blur or Escape closes it", async () => {
+    const i = await icon();
+    fireEvent.focus(i);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.blur(i);
+    closed();
+    fireEvent.focus(i);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    closed();
+  });
+
+  it("toggles on a tap, and a press outside closes it", async () => {
+    const i = await icon();
+    fireEvent.click(i);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.click(i);
+    closed();
+    fireEvent.click(i);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    closed();
   });
 });
 
