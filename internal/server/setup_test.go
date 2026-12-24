@@ -77,6 +77,8 @@ func TestRoutesThatNeedAConfigRefuseWithoutOne(t *testing.T) {
 		"/api/unskip":         `{"repo":"acme/widgets","kind":"spec","number":3}`,
 		"/api/labels":         `{"repo":"acme/widgets","name":"spec"}`,
 		"/api/merge":          `{"id":"nope"}`,
+		"/api/close-built":    `{"id":"nope","numbers":[3]}`,
+		"/api/end-job":        `{"id":"nope"}`,
 		"/api/accounts":       `{"name":"work","configDir":"/tmp/work"}`,
 		"/api/account":        `{"name":"work","configDir":"/tmp/work"}`,
 		"/api/account/remove": `{"name":"work"}`,

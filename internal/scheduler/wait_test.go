@@ -42,7 +42,7 @@ func TestAutoSaysOnceThatItWaitsForAChange(t *testing.T) {
 	if got := w.startedNow(); len(got) != 0 {
 		t.Fatalf("started again with nothing changed: %v", got)
 	}
-	got := logs.Find("Auto waits for a change to an item whose job failed with no pull request")
+	got := logs.Find("Auto waits for a change to an item whose job ended with no pull request")
 	if len(got) != 1 {
 		t.Fatalf("%d lines, want 1: %v", len(got), got)
 	}
@@ -155,5 +155,44 @@ func TestAChangeWhileAutoIsOffStillCounts(t *testing.T) {
 	w.pass()
 	if got := w.startedNow(); len(got) != 1 {
 		t.Fatalf("changed while Auto was off, then on: started %v, want the group", got)
+	}
+}
+
+// A job ended from nothing to build holds its item as a failure with no pull request does, until the item changes; a job
+// stopped otherwise doesn't.
+func TestAutoWaitsAfterEndJob(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.repos = w.repos[:1]
+	spec := tracker.Item{Kind: tracker.Spec, Number: 13, Stamp: "a"}
+	ended := failSpec13(t, w, spec)
+	ended.Status, ended.Error, ended.NothingToBuild = state.Stopped, "", true
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	w.q = tracker.Queue{Items: []tracker.Item{spec}, Started: time.Now()}
+	w.pass()
+	w.pass()
+	if got := w.startedNow(); len(got) != 0 {
+		t.Fatalf("started again with nothing changed: %v", got)
+	}
+	if got := w.s.WaitsOn("acme/widgets", spec); got != ended.Name {
+		t.Errorf("WaitsOn: %q, want %q", got, ended.Name)
+	}
+	ended.NothingToBuild = false
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.s.WaitsOn("acme/widgets", spec); got != "" {
+		t.Errorf("after a plain Stop: %q", got)
+	}
+	ended.NothingToBuild = true
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	spec.Stamp = "b"
+	w.q = tracker.Queue{Items: []tracker.Item{spec}, Started: time.Now()}
+	w.pass()
+	if got := w.startedNow(); len(got) != 1 {
+		t.Errorf("changed: started %v, want the spec", got)
 	}
 }

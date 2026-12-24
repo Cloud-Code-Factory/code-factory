@@ -13,10 +13,12 @@ import accountRemoveInUse from "./refusals/accountRemoveInUse.json";
 import accountRenameInUse from "./refusals/accountRenameInUse.json";
 import accountUsageCap from "./refusals/accountUsageCap.json";
 import addRepoNotACheckout from "./refusals/addRepoNotACheckout.json";
+import closeBuiltChanged from "./refusals/closeBuiltChanged.json";
 import cloudWorkerLimit from "./refusals/cloudWorkerLimit.json";
 import defaultModelUnknown from "./refusals/defaultModelUnknown.json";
 import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
+import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
 import refreshNoConfig from "./refusals/refreshNoConfig.json";
@@ -45,10 +47,12 @@ export const refusals = {
   accountRenameInUse,
   accountUsageCap,
   addRepoNotACheckout,
+  closeBuiltChanged,
   cloudWorkerLimit,
   defaultModelUnknown,
   dismissNotFinished,
   editRepoAnotherCheckout,
+  endJobNotWaiting,
   imageTooLarge,
   mergeNotWaiting,
   refreshNoConfig,

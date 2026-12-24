@@ -41,8 +41,12 @@ func needsYou(all []Job, terms []BlankTerminal) []NeedsYou {
 	out := []NeedsYou{}
 	for _, j := range all {
 		if j.WaitsOnYou {
+			note := waitNote(j.WaitKind, j.Worker, false)
+			if j.NothingToBuild {
+				note = j.Error // why its Close or End job didn't finish
+			}
 			out = append(out, NeedsYou{Job: j.ID, Name: j.Name, Repo: j.Repo, Why: j.Waiting, Since: j.Since, WaitKind: j.WaitKind,
-				Note: waitNote(j.WaitKind, j.Worker, false)})
+				Note: note})
 		}
 	}
 	for _, t := range terms {

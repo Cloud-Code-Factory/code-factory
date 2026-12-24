@@ -31,8 +31,11 @@ type Issue struct {
 	BlockedBy []int    `json:"blockedBy,omitempty"` // native dependencies, served by gh api .../dependencies/blocked_by
 	SubIssues []int    `json:"subIssues,omitempty"` // served by gh api .../sub_issues
 	// RefuseComments makes every gh issue comment on it fail.
-	RefuseComments bool      `json:"refuseComments,omitempty"`
-	Comments       []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
+	RefuseComments bool `json:"refuseComments,omitempty"`
+	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit.
+	RefuseClose bool      `json:"refuseClose,omitempty"`
+	RefuseEdits bool      `json:"refuseEdits,omitempty"`
+	Comments    []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
 
 	pr bool // an open pull request, listed among the issues by the REST issues list
 }
@@ -103,6 +106,10 @@ func main() {
 		issueEdit(dir, w, args[2], args[3:])
 	case len(args) >= 3 && args[0] == "issue" && args[1] == "comment":
 		issueComment(dir, w, args[2], args[3:])
+	case len(args) >= 3 && args[0] == "issue" && args[1] == "view":
+		issueView(w, args[2], args[3:])
+	case len(args) >= 3 && args[0] == "issue" && args[1] == "close":
+		issueClose(dir, w, args[2], args[3:])
 	case len(args) >= 3 && args[0] == "label" && args[1] == "create":
 		labelCreate(dir, w, args[2], args[3:])
 	case len(args) >= 2 && args[0] == "pr" && args[1] == "list":
@@ -205,6 +212,9 @@ func issueEdit(dir string, w World, number string, args []string) {
 		fail(fmt.Sprintf("GraphQL: Could not resolve to an issue or pull request with the number of %d.", n))
 	}
 	is := &w.Issues[repo][i]
+	if is.RefuseEdits {
+		fail("GraphQL: You can't edit this issue right now.")
+	}
 	for _, v := range f["--add-label"] {
 		for _, l := range strings.Split(v, ",") {
 			if !slices.Contains(is.Labels, l) {
@@ -219,6 +229,43 @@ func issueEdit(dir string, w World, number string, args []string) {
 	}
 	save(dir, w)
 	fmt.Printf("https://github.com/%s/issues/%d\n", repo, n)
+}
+
+// findIssue is the index of repo's issue number; the call fails when the repo's do, or there is none.
+func findIssue(w World, repo, number string) int {
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	i := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return strconv.Itoa(is.Number) == number })
+	if i < 0 {
+		fail("GraphQL: Could not resolve to an issue or pull request with the number of " + number + ".")
+	}
+	return i
+}
+
+// issueView answers gh issue view N --repo R --json state.
+func issueView(w World, number string, args []string) {
+	f := flags(args, "--repo", "--json")
+	repo := one(f, "--repo")
+	if fields := one(f, "--json"); fields != "state" {
+		fail("fake gh doesn't serve the issue fields " + fields)
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"state": state(w.Issues[repo][findIssue(w, repo, number)])})
+}
+
+// issueClose answers gh issue close N --repo R --reason completed: the issue is closed from then on.
+func issueClose(dir string, w World, number string, args []string) {
+	f := flags(args, "--repo", "--reason")
+	repo := one(f, "--repo")
+	if one(f, "--reason") != "completed" {
+		fail("fake gh closes an issue only as completed")
+	}
+	is := &w.Issues[repo][findIssue(w, repo, number)]
+	if is.RefuseClose {
+		fail("GraphQL: You can't close this issue right now.")
+	}
+	is.State = "CLOSED"
+	save(dir, w)
 }
 
 // save writes the world back, whole: the next call sees the change.
@@ -377,7 +424,7 @@ func api(w World, args []string) {
 		if j := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return is.Number == r }); j >= 0 {
 			st, title = strings.ToLower(state(w.Issues[repo][j])), w.Issues[repo][j].Title
 		}
-		out = append(out, map[string]any{"number": r, "title": title, "state": st})
+		out = append(out, map[string]any{"number": r, "title": title, "state": st, "repository_url": "https://api.github.com/repos/" + repo})
 	}
 	pages(out, perPage, paginate)
 }

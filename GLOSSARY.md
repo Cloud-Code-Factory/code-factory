@@ -89,14 +89,14 @@ The repo's owner, a member of its organization, or a collaborator: GitHub's `aut
 _Avoid_: maintainer, insider
 
 **Claim**:
-The `in-progress` label and claim comment that mark a queue item as taken by a job. The dispatcher puts it on just before the session starts, and takes it off when the job is stopped or merged.
+The `in-progress` label and claim comment that mark a queue item as taken by a job. The dispatcher puts it on just before the session starts, and takes it off when the job is stopped, merged or failed, or ended with nothing to build.
 _Avoid_: lock, reservation
 
 **Skip**:
 Your hold on a queue item so that it isn't started. It lasts until you take it off, and GitHub never sees it.
 
 **Slot**:
-One of a repo's "sessions at once", which caps its jobs across every machine; a worker, and the Mac if you set it, also has a "sessions at once" of its own across all repos. A job holds a slot only while its session is working or waiting on a prompt you have to answer, not while it waits only for a Merge click.
+One of a repo's "sessions at once", which caps its jobs across every machine; a worker, and the Mac if you set it, also has a "sessions at once" of its own across all repos. A job holds a slot only while its session is working or waiting on a prompt you have to answer, not while it waits only for a Merge click or with nothing to build.
 _Avoid_: concurrency, capacity
 
 **Default model**:
@@ -116,7 +116,11 @@ Auto starting nothing new on a machine (this one or a worker), in every repo, wh
 _Avoid_: memory hold, throttle
 
 **Failed job**:
-A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and a stopped job is not one either.
+A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and neither is a stopped job or one with nothing to build.
+
+**Nothing to build**:
+What a job's session reports when its issues are already built, or none of them can be built now. Taken only when the job's branch and worktree hold no work of their own. The job then waits for you, with no slot, until you click **Close**, which closes the issues reported as already built, or **End job**, which closes none. It is not a failed job.
+_Avoid_: no-op job, empty job
 
 **Merge gate**:
 What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. It judges only the checked-out branch's own pull request in the repo itself, and refuses any other. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing. Only review threads a trusted author or the Claude review opened count; anyone else's are only counted in the merge report. Only a trusted author's comment answers a Claude review that asks for changes. A repo can add to it with a repo gate check.

@@ -535,6 +535,19 @@ export async function mergeJob(id: string): Promise<Job> {
   return r.job;
 }
 
+// closeBuilt is Close on a job with nothing to build: it closes the issues its session says are already built, numbers
+// being those the button named, and ends the job. A refusal, GitHub's of any part included, throws.
+export async function closeBuilt(id: string, numbers: number[]): Promise<Job> {
+  const r = await call<{ job: Job }>("/api/close-built", { method: "POST", body: JSON.stringify({ id, numbers }) });
+  return r.job;
+}
+
+// endJob is End job on a job with nothing to build: it releases its claims and ends it, closing no issue.
+export async function endJob(id: string): Promise<Job> {
+  const r = await call<{ job: Job }>("/api/end-job", { method: "POST", body: JSON.stringify({ id }) });
+  return r.job;
+}
+
 // openTerminal opens a blank terminal: a shell in a repo's checkout, a Claude in a worktree of its own, on the worker
 // picked (left out: the Mac). A refusal (the repo's folder missing, no worktree could be made, the worker
 // unreachable or, for a Claude, not ready) throws.

@@ -35,6 +35,10 @@ const (
 	// Stalled: the flow couldn't move the job on for a reason that is no prompt on its screen (its pull request
 	// couldn't be read, say); Waiting says why. A line typed into its session sets it working again.
 	Stalled Status = "stalled"
+	// NothingToBuild: its session reported that there is nothing to build (Waiting is its reason), and its branch has no
+	// work of its own: it waits for you to close the issues already built (Built) or end the job. A line typed into its
+	// session sets it working again.
+	NothingToBuild Status = "nothing-to-build"
 )
 
 // props is what a status means.
@@ -48,20 +52,21 @@ type props struct {
 
 // statuses is the one table of status properties. The slot rule: a job holds a slot while its session works
 // (working, merging, and turn-ended while it moves on) or while a prompt on its screen waits on you (needs-you,
-// pr-open); not while its pull request waits for your Merge click, on a stuck merge, on a stalled flow, nor once it
-// has ended.
+// pr-open); not while its pull request waits for your Merge click, on a stuck merge, on a stalled flow, with nothing to
+// build, nor once it has ended.
 var statuses = map[Status]props{
-	Working:       {live: true, holdsSlot: true},
-	NeedsYou:      {live: true, waitsOnYou: true, holdsSlot: true},
-	TurnEnded:     {live: true, holdsSlot: true},
-	PROpen:        {live: true, waitsOnYou: true, holdsSlot: true, canMerge: true},
-	AwaitingMerge: {live: true, waitsOnYou: true, canMerge: true},
-	Merging:       {live: true, holdsSlot: true},
-	MergeStuck:    {live: true, waitsOnYou: true, failed: true, canMerge: true},
-	Stalled:       {live: true, waitsOnYou: true},
-	Merged:        {},
-	Stopped:       {},
-	Failed:        {failed: true},
+	Working:        {live: true, holdsSlot: true},
+	NeedsYou:       {live: true, waitsOnYou: true, holdsSlot: true},
+	TurnEnded:      {live: true, holdsSlot: true},
+	PROpen:         {live: true, waitsOnYou: true, holdsSlot: true, canMerge: true},
+	AwaitingMerge:  {live: true, waitsOnYou: true, canMerge: true},
+	Merging:        {live: true, holdsSlot: true},
+	MergeStuck:     {live: true, waitsOnYou: true, failed: true, canMerge: true},
+	Stalled:        {live: true, waitsOnYou: true},
+	NothingToBuild: {live: true, waitsOnYou: true},
+	Merged:         {},
+	Stopped:        {},
+	Failed:         {failed: true},
 }
 
 // Live says whether a job in this status has a running session.
@@ -143,7 +148,16 @@ type Job struct {
 	Background bool `json:"background,omitempty"`
 	// Hooked: a hook has come from its session, so the session has started (lostStop).
 	Hooked bool   `json:"hooked,omitempty"`
-	Note   string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept
+	Note   string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept; ended with nothing to build: why
+	// Built are the issues a job in nothing to build says are already built, those of its own only: what Close closes.
+	// Commented are those the closing comment is already on, so a Close tried again posts no second one.
+	Built     []int `json:"built,omitempty"`
+	Commented []int `json:"commented,omitempty"`
+	// Released are the issues whose claim is already off while Claimed still says others' are on.
+	Released []int `json:"released,omitempty"`
+	// NothingToBuild: it was ended (Stopped) while in nothing to build, so Auto leaves its item alone until it changes,
+	// as after a job that failed with no pull request.
+	NothingToBuild bool `json:"nothingToBuild,omitempty"`
 	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice): information only, it
 	// waits on nothing.
 	Notice string `json:"notice,omitempty"`

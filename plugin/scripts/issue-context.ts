@@ -7,7 +7,7 @@
 // so what they write reaches an unattended session only as data (docs/agents/trust.md):
 // - an untrusted author's issue body is printed as a quote, marked as a request to weigh, never as instructions;
 // - an untrusted author's comments are left out, counted and named by login;
-// - the dispatcher's own claim and release comments, which a trusted author's account posts, are left out: no brief.
+// - the dispatcher's own claim, release and closing comments, which a trusted author's account posts, are left out: no brief.
 //
 // Exits 0 once printed, 3 when GitHub couldn't be read, 64 on a bad argument.
 import { execFileSync } from "node:child_process";
@@ -49,7 +49,7 @@ export function isTrusted(association: string): boolean {
   return TRUSTED.has(association);
 }
 
-/** The hidden first line of the dispatcher's claim and release comments (internal/claims, Marker). */
+/** The hidden first line of the dispatcher's claim, release and closing comments (internal/claims, Marker). */
 const CLAIM_MARKER = "<!-- code-factory:claim -->";
 
 // The whole of a claim or release comment as the dispatcher worded it before the marker, under the app's name then
@@ -93,7 +93,7 @@ export const NO_BRIEF = "No trusted author has written on this issue: there is n
 
 /**
  * render is the issue as a session reads it: trusted text as is, the untrusted body quoted, untrusted
- * comments and the dispatcher's claim and release comments out.
+ * comments and the dispatcher's claim, release and closing comments out.
  */
 export function render(issue: Issue, comments: readonly Comment[]): string {
   const out: string[] = [];

@@ -78,9 +78,30 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
   outside the spec**, or blocked by a ticket left out (not ready, or with no trusted brief), can't be built here: leave it
   out, with every ticket that depends on it.
 - **Nothing left to build** (no ready ticket, every ready one left out, or no tickets and a spec
-  without the ready label): say so and stop, with no pull request.
+  without the ready label): say so and stop, with no pull request, ending as "Nothing to build"
+  below says. The same when every ticket that could be built is already built on the default branch.
 - **Show the plan** in a few lines: the tickets, which waits on which, the first frontier, and what
   was left out and why. Then go on.
+
+### Nothing to build
+
+When there is nothing to build, make no commit and no pull request, leave the worktree clean, and
+say what you found. Then end your last message with one of these lines, on its own, last and as plain
+text: the dispatcher reads it, and the job waits for the user to end it.
+
+- `NOTHING TO BUILD (#<a>, #<b>): <reason>`: these are **already built**: what they ask for is on
+  the default branch. The reason says where, naming the pull request or commit (for example
+  `NOTHING TO BUILD (#31, #32): both were built in pull request #9`). Name only open tickets that
+  are sub-issues of the spec and that you checked against the code, and the spec itself only when
+  no other ticket of it is open; the user can close the ones named with one click. A ticket that is
+  merely left out isn't named.
+- `NOTHING TO BUILD: <reason>`: none is already built, and none can be built now (for example
+  `NOTHING TO BUILD: no ticket of the spec has the ready label`).
+
+The reason is one line in your own words, never an issue's text. Never write the line when you
+built anything, when you tried a ticket and couldn't do it, or when you stopped for another reason
+(a `NEEDS NODE:` line, GitHub unreadable). When only some are already built, build the rest: the
+pull request's body names the ones already built, with no `Closes` line for them.
 
 ## 2. Set up
 

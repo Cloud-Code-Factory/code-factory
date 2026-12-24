@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
@@ -43,20 +44,25 @@ func (m *Manager) Stop(ctx context.Context, id string) (state.Job, error) {
 	} else if err != nil {
 		return j, err
 	}
+	j.NothingToBuild = j.Status == state.NothingToBuild
 	err := m.release(ctx, &j, "was stopped")
 	stopped, serr := m.markStopped(ctx, j, "")
 	return stopped, errors.Join(err, serr)
 }
 
 // markStopped records running job seen stopped, through move, on the record as it is now: its window gone (or, with
-// killOnReach, noted to kill once its worker is back), its claims as seen has them after their release. A job no
-// longer running in seen's window (something else ended it meanwhile) is left as it is, and Refused.
+// killOnReach, noted to kill once its worker is back), its claims as seen has them after their release. One ended with
+// nothing to build (seen.NothingToBuild) keeps that, and seen's note. A job no longer running in seen's window
+// (something else ended it meanwhile) is left as it is, and Refused.
 func (m *Manager) markStopped(ctx context.Context, seen state.Job, killOnReach string) (state.Job, error) {
 	j, ok, err := m.moved(ctx, seen.ID, func(x *state.Job) bool {
 		if !Running(*x) || x.Window != seen.Window {
 			return false
 		}
 		x.Status, x.Window, x.Pane, x.Claimed = state.Stopped, "", "", seen.Claimed
+		if seen.NothingToBuild {
+			x.NothingToBuild, x.Note, x.Error, x.Waiting, x.WaitKind = true, seen.Note, "", "", ""
+		}
 		if killOnReach != "" {
 			x.KillOnReach = killOnReach
 		}
@@ -77,7 +83,8 @@ func (m *Manager) release(ctx context.Context, j *state.Job, why string) error {
 	if !ok {
 		return fmt.Errorf("can't release %s's claims: no repo %s in the config", j.Name, j.Repo)
 	}
-	err := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, why)
+	left := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Released, n) })
+	err := claims.Release(context.WithoutCancel(ctx), repo, left, j.Name, why)
 	m.refreshAfterChange(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("releasing its claims: %w", err)

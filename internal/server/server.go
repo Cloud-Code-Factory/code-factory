@@ -155,6 +155,8 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/auto", anyDevice, s.configured(s.auto))
 	s.handle("POST /api/pause", anyDevice, s.configured(s.pause))
 	s.handle("POST /api/merge", anyDevice, s.configured(s.merge))
+	s.handle("POST /api/close-built", anyDevice, s.configured(s.closeBuilt))
+	s.handle("POST /api/end-job", anyDevice, s.configured(s.endJob))
 	s.handle("POST /api/send", terminalOnly, s.send)
 	s.handle("POST /api/repo", macForFolder, s.configured(s.editRepo))
 	s.handle("POST /api/default-model", anyDevice, s.configured(s.setDefaultModel))
@@ -229,6 +231,9 @@ func jobView(j state.Job) Job {
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
 		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
 		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
+	if j.Status == state.NothingToBuild {
+		v.NothingToBuild, v.Built = true, j.Built
+	}
 	if !j.Since.IsZero() {
 		v.Since = j.Since.Format("2006-01-02T15:04:05Z")
 	}

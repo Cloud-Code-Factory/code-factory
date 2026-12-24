@@ -1002,7 +1002,8 @@ button.danger {
 /* waiting on you */
 [data-status="needs-you"],
 [data-status="turn-ended"],
-[data-status="awaiting-merge"] {
+[data-status="awaiting-merge"],
+[data-status="nothing-to-build"] {
   background: var(--warn-bg);
   color: var(--warn-text);
   box-shadow: inset 0 0 0 1px var(--warn-border);

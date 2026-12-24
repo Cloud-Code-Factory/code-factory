@@ -471,6 +471,9 @@ func (m *Manager) moved(ctx context.Context, id string, change func(*state.Job) 
 		if !change(j) || j.Status == before.Status && j.Waiting == before.Waiting {
 			return false
 		}
+		if before.Status == state.NothingToBuild && j.Status.Live() {
+			j.Error = "" // a Close or End job GitHub refused: the session works on instead
+		}
 		j.Since = time.Now().UTC()
 		return true
 	})

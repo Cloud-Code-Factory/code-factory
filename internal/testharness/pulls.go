@@ -133,3 +133,41 @@ func (s *Server) Pulls(repo string) []PR {
 	}
 	return w.Pulls[repo]
 }
+
+// Refuse sets whether the fake gh refuses to close one of repo's issues, and to edit it, from now on; its comments stay.
+func (s *Server) Refuse(repo string, number int, closing, edits bool) {
+	s.t.Helper()
+	s.editWorld("issues", func(raw json.RawMessage) any {
+		var issues map[string][]map[string]any
+		if err := json.Unmarshal(raw, &issues); err != nil {
+			s.t.Fatal(err)
+		}
+		for _, is := range issues[repo] {
+			if is["number"] == float64(number) {
+				is["refuseClose"], is["refuseEdits"] = closing, edits
+			}
+		}
+		return issues
+	})
+}
+
+// IssueState is the state the fake gh has for one of repo's issues now: OPEN or CLOSED.
+func (s *Server) IssueState(repo string, number int) string {
+	s.t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.ghDir, "issues.json"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var w struct {
+		Issues map[string][]Issue `json:"issues"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		s.t.Fatal(err)
+	}
+	for _, is := range w.Issues[repo] {
+		if is.Number == number && is.State != "" {
+			return is.State
+		}
+	}
+	return "OPEN"
+}

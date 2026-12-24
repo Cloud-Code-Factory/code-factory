@@ -5,6 +5,7 @@ package claims
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -15,7 +16,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
-// Marker is the hidden first line of every claim and release comment. The issue reader
+// Marker is the hidden first line of every claim, release and closing comment. The issue reader
 // (plugin/scripts/issue-context.ts, CLAIM_MARKER) leaves a comment that starts with it out of what a session reads, so
 // it's never taken for a brief: change it in both, and keep the reader knowing the old one.
 const Marker = "<!-- code-factory:claim -->"
@@ -63,13 +64,62 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 // failure; the first error comes back.
 func Release(ctx context.Context, r config.Repo, numbers []int, job, why string) error {
 	err := unlabel(ctx, r, numbers)
-	body := fmt.Sprintf("%s\nCode Factory released this: job `%s` %s.", Marker, job, why)
+	body := releaseBody(job, why)
 	for _, n := range numbers {
 		if e := gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body); e != nil && err == nil {
 			err = e
 		}
 	}
 	return err
+}
+
+func releaseBody(job, why string) string {
+	return fmt.Sprintf("%s\nCode Factory released this: job `%s` %s.", Marker, job, why)
+}
+
+// ReleaseEach is Release that can be tried again: an issue's comment is posted only once its label is off, and done is
+// called with each issue whose claim is wholly off, so the caller leaves it out next time. It goes on past a failure.
+func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why string, done func(number int)) error {
+	var errs []error
+	for _, n := range numbers {
+		err := unlabel(ctx, r, []int{n})
+		if err == nil {
+			err = gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", releaseBody(job, why))
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		done(n)
+	}
+	return errors.Join(errs...)
+}
+
+// CloseBuilt closes an issue job found already built, as completed, after a comment that gives its reason. An issue
+// closed already is left as it is. commented says an earlier try posted the comment; posted is called once this one has.
+func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string, commented bool, posted func()) error {
+	n := strconv.Itoa(number)
+	out, err := ghOut(ctx, "issue", "view", n, "--repo", r.Name, "--json", "state")
+	if err != nil {
+		return err
+	}
+	var is struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal([]byte(out), &is); err != nil {
+		return fmt.Errorf("gh issue view: %w", err)
+	}
+	if is.State == "CLOSED" {
+		return nil
+	}
+	if !commented {
+		body := fmt.Sprintf("%s\nCode Factory closed this: job `%s` found it already built. %s", Marker, job, why)
+		if err := gh(ctx, "issue", "comment", n, "--repo", r.Name, "--body", body); err != nil {
+			return err
+		}
+		posted()
+	}
+	return gh(ctx, "issue", "close", n, "--repo", r.Name, "--reason", "completed")
 }
 
 func unlabel(ctx context.Context, r config.Repo, numbers []int) error {

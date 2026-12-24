@@ -131,8 +131,8 @@ memory pressure is critical, Auto starts nothing new on it (a
 Just before a job's session starts, Code Factory **claims** its queue item: it puts the in-progress label on each of
 its issues and comments on each one with the job's name. The claim keeps any other job,
 in any repo or on any Mac, from starting the same work, and tells anyone looking at the issue that a job has it. The
-claim comes off, with a comment saying why, when the job is merged, stopped or fails. A stuck merge keeps it, since
-its session waits for you.
+claim comes off, with a comment saying why, when the job is merged, stopped or fails, or when you end one with
+[nothing to build](/docs/concepts/jobs/#nothing-to-build). A stuck merge keeps it, since its session waits for you.
 
 ### Waiting for a change
 
@@ -140,17 +140,20 @@ When a job's turn ends with no pull request, the job fails, and its session most
 then won't start that item again until something on it changes: a label (other than the in-progress label) or a
 sub-issue on any of its issues, or a new comment there from a
 [trusted author](/docs/concepts/jobs/#what-a-session-reads-from-an-issue). A comment from anyone else doesn't count, and
-nor do the ones Code Factory posts when it claims or releases an issue. Until then the item stays in the queue
-with a **waiting for a change** badge. Hover over the badge (or tap it) to see why: it names the job that failed, such as `storefront-issues-229`.
+nor do the ones Code Factory posts when it claims, releases or closes an issue. Until then the item stays in the queue
+with a **waiting for a change** badge. Hover over the badge (or tap it) to see why: it names that job, such as `storefront-issues-229`.
+
+The same goes for an item whose job you ended with [nothing to build](/docs/concepts/jobs/#nothing-to-build), such as
+with **End job**: it isn't a failed job, but another session would most likely find the same.
 
 Two things lift the wait:
 
-- **Start** by hand: the item runs now, and its new job takes the failed one's place.
+- **Start** by hand: the item runs now, and its new job takes the last one's place.
 - **A change to the issue**: add a comment saying what to do differently (as a trusted author), or change a label, and
   Auto tries it again at its next pass.
 
 A collapsed repo's header counts these items apart from the ready ones, such as **2 ready** and
-**1 waiting for a change**, and the log says once, for each failed job, that Auto waits on its item. After a restart,
+**1 waiting for a change**, and the log says once, for each such job, that Auto waits on its item. After a restart,
 Auto keeps waiting: it looks for a change from the first time it reads the item again.
 
 ## Steering the queue

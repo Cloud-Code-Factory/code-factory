@@ -7,12 +7,13 @@ import { JobMachine } from "./JobMachine";
 import { MergeButton, PullRequestLink } from "./Merge";
 import { OpenInClaude } from "./OpenInClaude";
 import { statusWord } from "./NeedsYou";
+import { NothingToBuildButtons } from "./NothingToBuild";
 import { UseFigures } from "./Resources";
 import { StopButton } from "./Stop";
 import { JobTerminal } from "./Terminal";
 
 // A job's window on the desktop: its title bar shows the job's name, a status badge, Merge when the job waits for
-// your click, Open in Claude and Stop; it holds the job's terminal. Written fresh after the console's SessionWindow (SOURCE.md).
+// your click, Open in Claude and Stop (Close and End job when there is nothing to build); it holds the job's terminal. Written fresh after the console's SessionWindow (SOURCE.md).
 export function jobWindow(
   job: Job,
   p: {
@@ -40,7 +41,11 @@ export function jobWindow(
         <span data-status={job.status}>{statusWord(job.status)}</span>
         <MergeButton job={job} onProblem={p.onProblem} onChange={p.onChange} />
         {job.live && <OpenInClaude name={job.name} of={{ job: job.id }} />}
-        <StopButton job={job} onProblem={p.onProblem} onChange={p.onChange} />
+        {job.nothingToBuild ? (
+          <NothingToBuildButtons job={job} onProblem={p.onProblem} onChange={p.onChange} />
+        ) : (
+          <StopButton job={job} onProblem={p.onProblem} onChange={p.onChange} />
+        )}
       </>
     ),
     content: <JobTerminal jobId={job.id} claude name={job.name} outcome={job} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
