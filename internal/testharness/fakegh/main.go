@@ -84,6 +84,7 @@ type PR struct {
 	URL    string `json:"url"`
 	// CrossRepository: its head is in another repository (a fork).
 	CrossRepository bool   `json:"isCrossRepository"`
+	BranchGone      bool   `json:"branchGone,omitempty"` // its branch was deleted since
 	Title           string `json:"title,omitempty"`
 	Author          string `json:"author,omitempty"` // its login; none for a deleted account
 	Bot             bool   `json:"bot,omitempty"`    // the author is a bot
@@ -530,7 +531,8 @@ func issuesREST(w World, m []string, paginate bool) {
 }
 
 // graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), those whose review is
-// requested from Me (reviewSearch), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
+// requested from Me (reviewSearch), one
+// pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
 func graphql(w World, args []string) {
 	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F")
 	vars := map[string]string{}
@@ -555,6 +557,10 @@ func graphql(w World, args []string) {
 	}
 	if strings.Contains(query, "search(") {
 		reviewSearch(w, raw["search"])
+		return
+	}
+	if strings.Contains(query, "pullRequest(number: $number)") {
+		onePull(w, vars["owner"]+"/"+vars["name"], vars["number"])
 		return
 	}
 	if !strings.Contains(query, "subIssuesSummary") || !strings.Contains(query, "parent") {

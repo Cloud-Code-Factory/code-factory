@@ -87,8 +87,9 @@ type RepoState struct {
 	// terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
 	Triage []TriageIssue `json:"triage"`
 	// PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
-	// why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. Not work left, and Auto
-	// never starts any of it.
+	// why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. While they aren't
+	// read (being read, or that error), only those with an open review terminal, by number and branch. Not work left, and
+	// Auto never starts any of it.
 	PullRequests      []OpenPullRequest `json:"pullRequests"`
 	PullRequestsError string            `json:"pullRequestsError,omitempty"`
 	// Auto, its sessions at once, the slots its jobs hold now, and why Auto is paused (auto.go).
@@ -128,10 +129,13 @@ type TriageIssue struct {
 	NeedsYou bool   `json:"needsYou,omitempty"`
 }
 
-// OpenPullRequest is one of a repo's open pull requests, and the id of the running job that has it, if any.
+// OpenPullRequest is one of a repo's open pull requests, the id of the running job that has it, if any, and the id of its
+// review terminal while one is open, with whether that terminal waits on you.
 type OpenPullRequest struct {
 	tracker.PullRequest `tstype:",extends"`
 	Job                 string `json:"job,omitempty"`
+	Terminal            string `json:"terminal,omitempty"`
+	NeedsYou            bool   `json:"needsYou,omitempty"`
 }
 
 // Job is a job as the page sees it: the state file's, without its hook token or tmux ids.
@@ -362,6 +366,8 @@ type BlankTerminal struct {
 	Created string `json:"created"`
 	// Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
 	Issue int `json:"issue,omitempty"`
+	// PullRequest is the pull request a review terminal is for (its session started by reviewing it); 0: none.
+	PullRequest int `json:"pullRequest,omitempty"`
 	// Worker is the worker it runs on, by its alias; none for this machine. Unreachable is since when that worker
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`

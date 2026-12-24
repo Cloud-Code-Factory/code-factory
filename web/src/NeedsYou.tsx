@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import type { BlankTerminal, Job, NeedsYou } from "./api";
+import { type BlankTerminal, type Job, type NeedsYou, pullUrl } from "./api";
 import { IssueLinks } from "./IssueLink";
+import { PullRequestAnchor } from "./Merge";
 
 // What the page calls each job status.
 const statusWords: Record<string, string> = {
@@ -58,6 +59,11 @@ export function NeedsYouPanel({
                   <span>
                     <IssueLinks repo={n.repo} numbers={numbers} />
                   </span>{" "}
+                </>
+              )}
+              {t?.pullRequest && (
+                <>
+                  <PullRequestAnchor href={pullUrl(n.repo, t.pullRequest)} number={t.pullRequest} />{" "}
                 </>
               )}
               <span>{n.repo}</span> <span>{n.why}</span>

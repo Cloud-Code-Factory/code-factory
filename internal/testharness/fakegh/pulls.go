@@ -173,6 +173,29 @@ func openPulls(w World, repo, query, after string, paginate bool) {
 	}
 }
 
+// onePull answers the query for one pull request, open or not: its state, its branch and whether that is still there.
+func onePull(w World, repo, number string) {
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	if msg, ok := w.PRFailures[repo]; ok {
+		fail(msg)
+	}
+	for _, pr := range w.Pulls[repo] {
+		if strconv.Itoa(pr.Number) != number {
+			continue
+		}
+		var ref any
+		if !pr.BranchGone {
+			ref = map[string]string{"name": pr.Head}
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+			"pullRequest": map[string]any{"state": prState(pr), "headRefName": pr.Head, "isCrossRepository": pr.CrossRepository, "headRef": ref}}}})
+		return
+	}
+	fail("Could not resolve to a PullRequest with the number of " + number + ".")
+}
+
 var reviewSearchTerms = regexp.MustCompile(`^repo:(\S+) is:pr is:open review-requested:@me$`)
 
 // reviewSearch answers the search for a repo's open pull requests whose review is requested from Me, by name or through

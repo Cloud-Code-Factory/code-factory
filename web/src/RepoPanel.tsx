@@ -4,7 +4,7 @@ import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./NeedsYou";
-import { OpenPullRequestsSection, useMine } from "./OpenPullRequests";
+import { OpenPullRequestsSection, underMine, useMine } from "./OpenPullRequests";
 import { PendingButton } from "./Pending";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
 import { RepoSettings } from "./Repos";
@@ -22,7 +22,7 @@ type StartAct = (repo: string, it: QueueItem, worker?: string) => Promise<void>;
 // Start by hand both start jobs on it; jobs already running keep theirs. With workers, its Machine picks where Start by
 // hand starts a job: Auto's pick until you pick another, each machine that can't take it now marked with why, and a hint
 // that Start on picks the account and Machine where it runs. Its Open terminal control opens a blank terminal in its
-// checkout, and Start triage a triage terminal, on the machine the picker shows: only an unreachable worker, or
+// checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows: only an unreachable worker, or
 // a worker of a repo that may not run on workers, is disabled, so one kept from jobs (at its sessions at once, say) still opens terminals, and Start waits for a machine
 // that can take the job. The side panel's Terminals view lists the open ones.
 //
@@ -43,6 +43,7 @@ export function RepoPanel({
   onCreateLabel = async () => {},
   onOpenTerminal = async () => {},
   onTriage = async () => {},
+  onReview = async () => {},
   onShowTerminal = () => {},
   onShowJob = () => {},
   onProblem = () => {},
@@ -59,11 +60,12 @@ export function RepoPanel({
   onAuto: (repo: string, on: boolean) => Promise<void>;
   onSave?: (repo: string, edit: RepoEdit) => Promise<void>;
   onCreateLabel?: (repo: string, name: string) => Promise<void>;
-  // Shell and Claude, and Start triage (the issue's triage terminal), on the machine the Machine picker shows (worker
+  // Shell and Claude, Start triage (the issue's triage terminal) and Review (the pull request's review terminal), on the machine the Machine picker shows (worker
   // "" this machine; left out when there is no picker).
   onOpenTerminal?: (repo: string, kind: BlankTerminal["kind"], worker?: string) => Promise<void>;
   onTriage?: (repo: string, issue: number, worker?: string) => Promise<void>;
-  onShowTerminal?: (id: string) => void; // Open its terminal: an open triage terminal, in front
+  onReview?: (repo: string, pullRequest: number, worker?: string) => Promise<void>;
+  onShowTerminal?: (id: string) => void; // Open its terminal: an open triage or review terminal, in front
   onShowJob?: (id: string) => void; // Open its job: the window of the running job that has an open pull request, in front
   onProblem?: (msg: string | null) => void;
   onRemove?: (repo: string) => Promise<void>; // with it, its Settings modal has Remove repo
@@ -125,8 +127,8 @@ export function RepoPanel({
             <MachineSelect machines={machines} mayRunOnWorkers={repo.mayRunOnWorkers} value={worker} onChange={setPicked} />
             <p className="placement-hint">
               {switches
-                ? "Start on picks the account; Machine picks where the job runs, and where Shell, Claude and Start triage open. "
-                : "Machine picks where the job runs, and where Shell, Claude and Start triage open. "}
+                ? "Start on picks the account; Machine picks where the job runs, and where Shell, Claude, Start triage and Review open. "
+                : "Machine picks where the job runs, and where Shell, Claude, Start triage and Review open. "}
               The job uses the account's own sign-in on that machine: its config folder there, signed in on its own.
             </p>
           </>
@@ -148,6 +150,7 @@ export function RepoPanel({
           onSkip={onSkip}
           onUnskip={onUnskip}
           onTriage={triage}
+          onReview={(name, pullRequest) => onReview(name, pullRequest, worker)}
           onShowTerminal={onShowTerminal}
           onShowJob={onShowJob}
         />
@@ -167,7 +170,7 @@ function byHandWhy(m: Machine | undefined, mayRunOnWorkers?: boolean): string | 
   return undefined;
 }
 
-// MachineSelect is where Start by hand starts a job, and Shell, Claude and Start triage open: this machine first, then
+// MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
 // the workers. One that can't take a job now says why; only an unreachable worker, or any worker of a repo that may
 // not run on workers, is disabled, as no terminal opens there either.
 function MachineSelect({
@@ -334,6 +337,7 @@ function Sections({
   onSkip,
   onUnskip,
   onTriage,
+  onReview,
   onShowTerminal,
   onShowJob,
 }: {
@@ -345,6 +349,7 @@ function Sections({
   onSkip: Act;
   onUnskip: Act;
   onTriage: (repo: string, issue: number) => Promise<void>;
+  onReview: (repo: string, pullRequest: number) => Promise<void>;
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
 }) {
@@ -355,7 +360,7 @@ function Sections({
   const triage = repo.triage;
   const pulls = repo.pullRequests;
   const [mine, setMine] = useMine(repo.name);
-  const listed = mine ? pulls.filter((pr) => pr.mine) : pulls; // what the All / Mine switch leaves
+  const listed = mine ? pulls.filter(underMine) : pulls; // what the All / Mine switch leaves
   const [pullsOpen, setPullsOpen] = useShown(repo.name, "pulls");
   const [triageOpen, setTriageOpen] = useShown(repo.name, "triage");
   const [queueOpen, setQueueOpen] = useShown(repo.name, "queue");
@@ -491,6 +496,8 @@ function Sections({
         open={pullsOpen}
         onToggle={() => setPullsOpen(!pullsOpen)}
         filtering={m !== null}
+        onReview={onReview}
+        onShowTerminal={onShowTerminal}
         mine={mine}
         onMine={setMine}
         onShowJob={onShowJob}

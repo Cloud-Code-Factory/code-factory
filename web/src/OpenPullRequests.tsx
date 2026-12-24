@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { type OpenPullRequest, pullUrl } from "./api";
+import { statusWord } from "./NeedsYou";
+import { PendingButton } from "./Pending";
 import { SectionHeading } from "./QueueSections";
+import { TerminalAllowed } from "./Terminal";
 
 // The repos whose list shows only Mine, kept in this browser under one versioned key, as the repos toggled by hand are
 // (RepoPanel); a repo left out shows All. A browser that keeps nothing switches for the visit only.
@@ -29,6 +32,10 @@ export function useMine(repo: string): [boolean, (v: boolean) => void] {
   return [mine, set];
 }
 
+// underMine is whether Mine lists pr: it is yours, or it is listed only for its open review terminal while the list isn't
+// read (it has no title then), so that whose it is isn't known and its terminal must stay in reach.
+export const underMine = (pr: OpenPullRequest): boolean => pr.mine === true || !pr.title;
+
 // OpenPullRequestsSection is a repo's open pull requests under their collapsible heading, with the All / Mine switch,
 // shown (those the switch and the filter leave) of prs, and why they couldn't be read, if they couldn't; nothing when
 // there are none.
@@ -41,6 +48,8 @@ export function OpenPullRequestsSection({
   open,
   onToggle,
   filtering,
+  onReview,
+  onShowTerminal,
   mine,
   onMine,
   onShowJob,
@@ -52,6 +61,8 @@ export function OpenPullRequestsSection({
   shown: OpenPullRequest[];
   open: boolean;
   onToggle: () => void;
+  onReview: (repo: string, pullRequest: number) => Promise<void>;
+  onShowTerminal: (id: string) => void;
   filtering: boolean; // by the panel's filter
   mine: boolean; // only Mine
   onMine: (mine: boolean) => void;
@@ -76,11 +87,11 @@ export function OpenPullRequestsSection({
       {prs.length > 0 &&
         open &&
         (shown.length === 0 ? (
-          <p id={`${id}-pulls`}>{mine && !prs.some((pr) => pr.mine) ? "None of these are yours." : "No match."}</p>
+          <p id={`${id}-pulls`}>{mine && !prs.some(underMine) ? "None of these are yours." : "No match."}</p>
         ) : (
           <ul aria-label="Open pull requests" id={`${id}-pulls`} className="section-scroll">
             {shown.map((pr) => (
-              <PullRequestRow key={pr.number} repo={repo} pr={pr} onShowJob={onShowJob} />
+              <PullRequestRow key={pr.number} repo={repo} pr={pr} onReview={onReview} onShowTerminal={onShowTerminal} onShowJob={onShowJob} />
             ))}
           </ul>
         ))}
@@ -94,9 +105,24 @@ const REVIEW: Record<NonNullable<OpenPullRequest["review"]>, string> = {
 };
 
 // PullRequestRow is one open pull request: its link and title, who opened it and its marks (a draft, a fork's, its
-// checks, its review; none for what it hasn't got), then its buttons: Open its job while a running job has it.
-function PullRequestRow({ repo, pr, onShowJob }: { repo: string; pr: OpenPullRequest; onShowJob: (id: string) => void }) {
-  const job = pr.job;
+// checks, its review; none for what it hasn't got), then its buttons: Open its job while a running job has it, and
+// otherwise Review, or Open its terminal while its review terminal is open, with "needs you" beside it while that waits on
+// you. A fork's has no Review, and a device that may not open terminals neither of those two.
+function PullRequestRow({
+  repo,
+  pr,
+  onReview,
+  onShowTerminal,
+  onShowJob,
+}: {
+  repo: string;
+  pr: OpenPullRequest;
+  onReview: (repo: string, pullRequest: number) => Promise<void>;
+  onShowTerminal: (id: string) => void;
+  onShowJob: (id: string) => void;
+}) {
+  const terminals = useContext(TerminalAllowed);
+  const { job, terminal } = pr;
   return (
     <li>
       <div>
@@ -107,7 +133,7 @@ function PullRequestRow({ repo, pr, onShowJob }: { repo: string; pr: OpenPullReq
         </span>
         <span>{pr.title}</span>
         <p className="pr-facts">
-          <span>{pr.author}</span>
+          {pr.author && <span>{pr.author}</span>}
           {pr.draft && <Mark is="draft">draft</Mark>}
           {pr.fork && <Mark is="fork">fork</Mark>}
           {pr.checks && <Mark is={pr.checks}>checks {pr.checks}</Mark>}
@@ -118,6 +144,17 @@ function PullRequestRow({ repo, pr, onShowJob }: { repo: string; pr: OpenPullReq
         <button type="button" aria-label={`Open its job #${pr.number}`} onClick={() => onShowJob(job)}>
           Open its job
         </button>
+      )}
+      {pr.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
+      {terminals && terminal && (
+        <button type="button" aria-label={`Open its terminal #${pr.number}`} onClick={() => onShowTerminal(terminal)}>
+          Open its terminal
+        </button>
+      )}
+      {terminals && !terminal && !job && !pr.fork && (
+        <PendingButton aria-label={`Review #${pr.number}`} busyLabel="Opening…" onClick={() => onReview(repo, pr.number)}>
+          Review
+        </PendingButton>
       )}
     </li>
   );

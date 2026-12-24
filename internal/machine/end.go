@@ -34,13 +34,17 @@ const (
 	// RemoveIfUntouched removes the worktree and its branch when nothing in it is unsaved, it still has its own branch
 	// checked out, and that branch has no commits since its base (a closed blank Claude terminal).
 	RemoveIfUntouched
+	// RemoveIfPushed removes the worktree and its branch when nothing in it is unsaved, it still has its own branch
+	// checked out, and origin has every commit of it, as last fetched or pushed there (a closed review terminal). Origin's
+	// own branch stays.
+	RemoveIfPushed
 	// Discard removes the worktree and its branch whatever is in them (a blank terminal whose window never opened).
 	Discard
 )
 
 // Ending is a window to end and what to do with its worktree. The worktree is one Start.Worktree made:
-// <checkout>/.claude/worktrees/<name>. Branch and Base are its own branch and the commit it started at, for
-// RemoveIfUntouched and Discard.
+// <checkout>/.claude/worktrees/<name>, or Start.BranchWorktree. Branch and Base are its own branch and the commit it
+// started at, for every rule that removes the branch.
 type Ending struct {
 	Window   Window
 	Worktree string // "" none
@@ -84,7 +88,7 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	rule := [...]string{Keep: "keep", RemoveIfClean: "clean", RemoveIfUntouched: "untouched", Discard: "discard"}[e.Rule]
+	rule := [...]string{Keep: "keep", RemoveIfClean: "clean", RemoveIfUntouched: "untouched", RemoveIfPushed: "pushed", Discard: "discard"}[e.Rule]
 	args := []string{e.Window.ID, e.Window.Name, e.Window.Terminal, e.Worktree, rule, e.Branch, e.Base}
 	q := make([]string, len(args))
 	for i, a := range args {
@@ -171,11 +175,16 @@ echo worktree
 d=${wt%/.claude/worktrees/*}
 force=
 case $rule in
-untouched)
+untouched | pushed)
 	cur=$(git -C "$wt" branch --show-current 2>/dev/null) || cur=
 	[ "$cur" = "$branch" ] || note "worktree kept: it has \"$cur\" checked out, not $branch"
-	tip=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || note "worktree kept: git rev-parse failed: exit status $?"
-	[ "$tip" = "$base" ] || note "worktree kept: $branch has commits of its own"
+	if [ "$rule" = pushed ]; then
+		own=$(git -C "$wt" rev-list -n 1 HEAD --not "$base" --remotes=origin -- 2>/dev/null) || note "worktree kept: git rev-list failed: exit status $?"
+		[ -z "$own" ] || note "worktree kept: $branch has commits that aren't pushed"
+	else
+		tip=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || note "worktree kept: git rev-parse failed: exit status $?"
+		[ "$tip" = "$base" ] || note "worktree kept: $branch has commits of its own"
+	fi
 	;;
 discard) force=--force ;;
 esac

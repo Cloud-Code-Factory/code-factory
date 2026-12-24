@@ -8,11 +8,11 @@ import (
 // Blank terminal kinds.
 const (
 	TermShell  = "shell"  // the user's login shell
-	TermClaude = "claude" // the claude binary with no prompt (a triage terminal's aside), on the repo's account
+	TermClaude = "claude" // the claude binary with no prompt (a triage or review terminal's aside), on the repo's account
 )
 
 // Terminal is a blank terminal: a shell or a Claude Code session opened by hand in a repo's checkout, in a tmux window
-// of its own, with no prompt but a triage terminal's. Not a job: no claim, no slot.
+// of its own, with no prompt but a triage or review terminal's. Not a job: no claim, no slot.
 type Terminal struct {
 	ID      string    `json:"id"`
 	Repo    string    `json:"repo"`
@@ -23,8 +23,11 @@ type Terminal struct {
 	Created time.Time `json:"created"`
 	// Issue is the issue a triage terminal is for: its Claude Code session started with /triage <Issue>. 0: none.
 	Issue int `json:"issue,omitempty"`
-	// Worktree, Branch and Base are a Claude terminal's own worktree, its branch, and the commit the branch started
-	// at. Empty for a shell, and for a terminal opened before Claude terminals had worktrees.
+	// PullRequest is the pull request a review terminal is for: its Claude Code session started by reviewing it, in a
+	// worktree with the pull request's own branch checked out. 0: none.
+	PullRequest int `json:"pullRequest,omitempty"`
+	// Worktree, Branch and Base are a Claude terminal's own worktree, the branch checked out there, and the commit it
+	// started at. Empty for a shell, and for a terminal opened before Claude terminals had worktrees.
 	Worktree string `json:"worktree,omitempty"`
 	Branch   string `json:"branch,omitempty"`
 	Base     string `json:"base,omitempty"`

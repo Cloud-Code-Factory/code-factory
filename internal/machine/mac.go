@@ -42,7 +42,7 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	acct := s.what.Account
 	env := sessions.CleanEnv(m.env, acct.ConfigDir)
 	if s.what.Kind != Job {
-		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, o.Issue)
+		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, o.Prompt)
 		w, err := sessions.Open(ctx, tm, m.self, launch, "term-"+o.Terminal, o.Name, false, o.Terminal,
 			sessions.Launch{Dir: o.Dir, Argv: argv, Env: env, Claude: s.what.Kind != Shell})
 		return Opened{Window: w}, err

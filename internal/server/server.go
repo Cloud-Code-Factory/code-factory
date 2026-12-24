@@ -314,9 +314,14 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				rs.Triage = triageView(repo.Name, q.Triage, terms)
 			}
 			// On their own: a queue that couldn't be read still has them (tracker.Read).
-			rs.PullRequests = append(rs.PullRequests, pullsView(repo.Name, q.Pulls, all)...)
-			if q.PullsErr != nil {
+			switch {
+			case q.PullsErr != nil:
 				rs.PullRequestsError = q.PullsErr.Error()
+				rs.PullRequests = openReviews(repo.Name, terms)
+			case !read:
+				rs.PullRequests = openReviews(repo.Name, terms)
+			default:
+				rs.PullRequests = pullsView(repo.Name, q.Pulls, all, terms)
 			}
 			qErr := err
 			if !read {
@@ -356,22 +361,33 @@ func openTriage(repo string, terms []state.Terminal) []TriageIssue {
 	return out
 }
 
-// pullsView is a repo's open pull requests as the page shows them, each with the running job that has it, if any.
-func pullsView(repo string, prs []tracker.PullRequest, jobs []state.Job) []OpenPullRequest {
+// pullsView is a repo's open pull requests as the page shows them, each with the running job that has it and its
+// open review terminal, if any.
+func pullsView(repo string, prs []tracker.PullRequest, all []state.Job, terms []state.Terminal) []OpenPullRequest {
 	out := make([]OpenPullRequest, len(prs))
 	for i, pr := range prs {
 		out[i] = OpenPullRequest{PullRequest: pr}
-		if j := slices.IndexFunc(jobs, func(j state.Job) bool { return j.Repo == repo && jobHas(j, pr) }); j >= 0 {
-			out[i].Job = jobs[j].ID
+		if j := slices.IndexFunc(all, func(j state.Job) bool { return j.Repo == repo && jobs.HasPull(j, pr.Number, pr.Branch, pr.Fork) }); j >= 0 {
+			out[i].Job = all[j].ID
+		}
+		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.PullRequest == pr.Number }); j >= 0 {
+			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
 		}
 	}
 	return out
 }
 
-// jobHas says whether j is running and pr is its pull request: the one its flow found, or, before its turn ends, the
-// one from its branch. A fork's branch of the same name isn't the job's.
-func jobHas(j state.Job, pr tracker.PullRequest) bool {
-	return j.Status.Live() && !pr.Fork && (j.PR == pr.Number || j.Branch != "" && j.Branch == pr.Branch)
+// openReviews is the open pull requests while repo's aren't read (being read, or their read failed): only those whose
+// review terminal is open, newest first, by the number each terminal keeps, as openTriage does for the triage queue.
+func openReviews(repo string, terms []state.Terminal) []OpenPullRequest {
+	out := []OpenPullRequest{}
+	for _, t := range terms {
+		if t.Repo == repo && t.PullRequest > 0 {
+			out = append(out, OpenPullRequest{PullRequest: tracker.PullRequest{Number: t.PullRequest, Branch: t.Branch}, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
+		}
+	}
+	slices.SortFunc(out, func(a, b OpenPullRequest) int { return b.Number - a.Number })
+	return out
 }
 
 // queue is repo's queue as last read (the refresh reads it from GitHub); a server without jobs reads it each time.

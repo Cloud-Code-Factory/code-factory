@@ -3,7 +3,7 @@
 // differs: how it is reached, its folders, its repo (the operator's checkout, or a clone, and how each is fetched), and whether it
 // can be reached. Callers ask a machine for a step and never ask which machine it is.
 //
-// The steps move here one per change. So far: the worktree (Start.Worktree), the repo's checkout a shell works in
+// The steps move here one per change. So far: the worktree (Start.Worktree, or on a branch of origin's Start.BranchWorktree), the repo's checkout a shell works in
 // (Start.Checkout), the end of a window (End), the branch a worktree has checked out (Branch), a session's
 // transcript (Transcript), what a machine's spools have gained with its usage files and its tmux server (Collect),
 // the gate before a start (Begin), and the opening of its window through the launcher (Start.Open).
@@ -94,32 +94,23 @@ const Branches = "code-factory/"
 // other worktree than that is an error. A fetch that fails on the Mac is only a notice, which is logged.
 func (s *Start) Worktree(ctx context.Context, name string) (Worktree, error) {
 	var notices []string
-	if err := s.m.a.fetch(ctx, s.repo); err != nil {
+	if err := s.m.a.fetch(ctx, s.repo, ""); err != nil {
 		slog.Warn("couldn't fetch origin before making a worktree", "repo", s.what.Repo.Name, "name", name, "error", err)
 		notices = append(notices, StaleBase)
 	}
 	script := s.prepare() + fmt.Sprintf(`left=
 %sprefix=%s
-n=1
-while :; do
-	name=$1
-	[ "$n" -gt 1 ] && name="$name-$n"
-	wt="$d/.claude/worktrees/$name"
-	if [ ! -e "$wt" ] && ! git -C "$d" rev-parse -q --verify "refs/heads/$prefix$name" >/dev/null; then break; fi
-	n=$((n+1))
-	if [ "$n" -ge 100 ]; then echo "no free worktree name for $1" >&2; exit 1; fi
-done
-git -C "$d" worktree add -q -b "$prefix$name" "$wt" "$base" >&2
+taken() { [ -e "$wt" ] || git -C "$d" rev-parse -q --verify "refs/heads/$prefix$name" >/dev/null; }
+%sgit -C "$d" worktree add -q -b "$prefix$name" "$wt" "$base" >&2
 printf '%%s\n%%s\n%%s\n%%s\n' "$wt" "$name" "$base" "$left"
-`, s.repo.base, quote(Branches))
+`, s.repo.base, quote(Branches), freeName)
 	out, err := s.m.a.run(ctx, "set -- "+quote(name)+"\n"+script, nil)
 	if err != nil {
 		return Worktree{}, s.failed("the worktree", err)
 	}
 	f := strings.Split(strings.TrimSpace(string(out)), "\n")
 	left := len(f) == 4 && f[3] == leftOutMark
-	if (len(f) != 3 && !left) || !settledOn(name, f[1]) || !commitID.MatchString(f[2]) ||
-		path.Clean(f[0]) != path.Join(s.folder(), ".claude", "worktrees", f[1]) {
+	if (len(f) != 3 && !left) || !s.asked(name, f) {
 		return Worktree{}, fmt.Errorf("the worktree%s isn't the one asked for (%s): the machine said %q", s.m.a.on(), name, out)
 	}
 	if left {
@@ -130,6 +121,24 @@ printf '%%s\n%%s\n%%s\n%%s\n' "$wt" "$name" "$base" "$left"
 		slog.Info("a notice about a worktree's base", "repo", s.what.Repo.Name, "name", wt.Name, "base", wt.Base, "notice", wt.Notice)
 	}
 	return wt, nil
+}
+
+// freeName is the sh lines that settle on a worktree's name for $1, setting $name and its folder $wt: the first of it,
+// it-2, it-3 and so on that taken, a function of the script's, doesn't turn down.
+const freeName = `n=1
+while :; do
+	name=$1
+	[ "$n" -gt 1 ] && name="$name-$n"
+	wt="$d/.claude/worktrees/$name"
+	taken || break
+	n=$((n+1))
+	if [ "$n" -ge 100 ]; then echo "no free worktree name for $1" >&2; exit 1; fi
+done
+`
+
+// asked is whether f, the folder, name and commit a script says it made a worktree with, are ones asked for as name.
+func (s *Start) asked(name string, f []string) bool {
+	return settledOn(name, f[1]) && commitID.MatchString(f[2]) && path.Clean(f[0]) == path.Join(s.folder(), ".claude", "worktrees", f[1])
 }
 
 // Checkout is the repo's checkout, prepared: the operator's folder on the Mac, and on a worker the clone, made on

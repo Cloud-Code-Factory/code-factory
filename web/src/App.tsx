@@ -28,6 +28,7 @@ import {
   updateNow,
   openTerminal,
   startJob,
+  startReview,
   startTriage,
   type State,
   unskipItem,
@@ -403,6 +404,13 @@ export function App() {
       await refresh();
       showKey(blankKey(t));
     });
+  // review is Review: the pull request's review terminal, in the same way.
+  const review = (repo: string, pullRequest: number, worker?: string) =>
+    run(async () => {
+      const t = await startReview(repo, pullRequest, worker);
+      await refresh();
+      showKey(blankKey(t));
+    });
   // add, save, remove and the account calls throw a refusal to the form that sent it, which shows it.
   const add = async (req: RepoAdd) => {
     await addRepo(req);
@@ -673,6 +681,7 @@ export function App() {
                             onCreateLabel={label}
                             onOpenTerminal={openBlank}
                             onTriage={triage}
+                            onReview={review}
                             onShowTerminal={(id) => showKey(`term:${id}`)}
                             onShowJob={showKey}
                             onProblem={setProblem}

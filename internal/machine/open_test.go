@@ -16,23 +16,23 @@ import (
 )
 
 // A Claude terminal, blank or triage, starts with Remote Control on under its window name, as a job's session does
-// (sessions.Spec.Argv), on the model it is given; the flags come before "--", so a triage terminal's first prompt is still /triage <n>. A shell
+// (sessions.Spec.Argv), on the model it is given; the flags come before "--", so a triage terminal's first prompt is still its prompt. A shell
 // is just the machine's shell: on a worker its login shell there.
 func TestTerminalArgv(t *testing.T) {
 	name := "code-factory-claude-7079"
 	for _, c := range []struct {
-		kind  Kind
-		issue int
-		shell []string
-		want  []string
+		kind   Kind
+		prompt string
+		shell  []string
+		want   []string
 	}{
-		{Claude, 0, nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet"}},
-		{Claude, 9, nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet", "--", "/triage 9"}},
-		{Shell, 0, []string{"/bin/zsh"}, []string{"/bin/zsh"}},
-		{Shell, 0, terminalShell, []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}},
+		{Claude, "", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet"}},
+		{Claude, "/triage 9", nil, []string{"claude", "-n", name, "--remote-control", name, "--model", "sonnet", "--", "/triage 9"}},
+		{Shell, "", []string{"/bin/zsh"}, []string{"/bin/zsh"}},
+		{Shell, "", terminalShell, []string{"/bin/sh", "-c", `exec "${SHELL:-/bin/sh}" -l`}},
 	} {
-		if got := terminalArgv("claude", c.shell, c.kind, name, "sonnet", c.issue); !slices.Equal(got, c.want) {
-			t.Errorf("kind %d (issue %d): %q, want %q", c.kind, c.issue, got, c.want)
+		if got := terminalArgv("claude", c.shell, c.kind, name, "sonnet", c.prompt); !slices.Equal(got, c.want) {
+			t.Errorf("kind %d (prompt %q): %q, want %q", c.kind, c.prompt, got, c.want)
 		}
 	}
 }
