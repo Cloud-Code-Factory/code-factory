@@ -17,7 +17,7 @@ while we fix it, and credit you in the advisory if you'd like.
 
 ## Supported versions
 
-Only the latest release gets security fixes. Upgrade with `brew upgrade --cask code-factory`.
+Only the latest release gets security fixes. Upgrade with `brew upgrade --cask cloud-code-factory/tap/code-factory`.
 
 ## Scope
 

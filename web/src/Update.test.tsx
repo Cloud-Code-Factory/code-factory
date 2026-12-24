@@ -17,7 +17,7 @@ function info(over: Partial<VersionInfo> = {}): VersionInfo {
     url: "https://codefactory.cloud/docs/release-notes/#v0.2.0",
     newer: true,
     updatable: false,
-    command: "brew upgrade --cask code-factory",
+    command: "brew upgrade --cask cloud-code-factory/tap/code-factory",
     upgrade: { state: "idle" },
     ...over,
   };
@@ -47,7 +47,7 @@ describe("the update banner", () => {
       "href",
       "https://codefactory.cloud/docs/release-notes/#v0.2.0",
     );
-    expect(within(b).getByText("brew upgrade --cask code-factory")).toBeInTheDocument();
+    expect(within(b).getByText("brew upgrade --cask cloud-code-factory/tap/code-factory")).toBeInTheDocument();
     expect(within(b).queryByRole("button", { name: "Update" })).not.toBeInTheDocument();
   });
 
