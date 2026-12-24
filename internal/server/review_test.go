@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -432,6 +433,36 @@ func TestClosingAReviewTerminal(t *testing.T) {
 	}
 	if w := ghWrites(s); len(w) != 0 {
 		t.Errorf("gh writes: %q", w)
+	}
+}
+
+// One whose Claude exits holds the branch until its worktree is gone: a Review right after waits for that, and one whose
+// window went while Code Factory was down has its worktree seen to once it is back.
+func TestReviewAgainAfterAReviewTerminalEnds(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, _ := reviewServer(t, testharness.Options{}, gears)
+	kill := func(rt reviewTerminal) {
+		t.Helper()
+		if _, err := s.Tmux.Run(context.Background(), "kill-window", "-t", "=code-factory:"+rt.Name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rt := review(t, s, 20)
+	for range 3 {
+		kill(rt)
+		again := review(t, s, 20)
+		if again.ID == rt.ID {
+			t.Fatal("Review answered the terminal that ended")
+		}
+		rt = again
+	}
+	s.Kill()
+	kill(rt)
+	s.Restart()
+	wt := filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4])
+	s.WaitFor("its worktree to go", func() bool { _, err := os.Stat(wt); return os.IsNotExist(err) })
+	if again := review(t, s, 20); again.ID == rt.ID {
+		t.Error("after the restart, Review answered the terminal that ended")
 	}
 }
 

@@ -121,6 +121,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 			}
 			return open, nil
 		}
+		m.awaitReviewEnds(repo.Name, o.PullRequest, worker)
 		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest, o.Fix)
 		if err != nil {
 			return state.Terminal{}, err
@@ -670,33 +671,46 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 // dropEnded takes t, which has ended, off the state file: its window, dead, is killed while it is still its own, and
 // its worktree seen to. One that is being ended already (Close, another read) is left to that: on the Mac this waits
 // for it, so a terminal off the list has had its worktree seen to; on a worker it doesn't, as that is over ssh, nor for
-// a review terminal on its pull request's branch, as that may read GitHub (endTerminal).
+// a review terminal on its pull request's branch, as that may read GitHub (endTerminal). That review terminal stays on
+// the state file, claimed (claimEnd), until its worktree has been seen to: a new Review of the branch waits for it
+// (awaitReviewEnds), and one code-factory stopped in the middle of is ended when it starts again.
 func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	var done func()
-	wait := t.Worker == "" && closeRule(t) != machine.RemoveIfPushed
+	onBranch := closeRule(t) == machine.RemoveIfPushed
+	wait := t.Worker == "" && !onBranch
 	if wait {
 		done = m.awaitEnd(t.ID)
 	} else if done, _ = m.claimEnd(t.ID); done == nil {
 		return nil
 	}
-	defer done()
 	if now, ok := m.Store.Terminal(t.ID); !ok || now.KillOnReach != "" {
+		done()
 		return nil // ended, or closed, since its machine's windows were read
 	}
 	end := func() error {
 		return m.endTerminal(context.WithoutCancel(ctx), t, t.Window, closeRule(t))
 	}
-	if wait {
+	endThenRemove := func() error {
+		defer done()
 		err := end()
 		_, rerr := m.Store.RemoveTerminal(t.ID)
 		return errors.Join(err, rerr)
 	}
-	if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
-		return err
+	if wait {
+		return endThenRemove()
+	}
+	background := endThenRemove
+	if !onBranch {
+		_, err := m.Store.RemoveTerminal(t.ID)
+		done()
+		if err != nil {
+			return err
+		}
+		background = end
 	}
 	// Over ssh, or GitHub's answer, and the state read doesn't wait on either.
 	go func() {
-		if err := end(); err != nil {
+		if err := background(); err != nil {
 			slog.Warn("blank terminals: ending an ended one", "terminal", t.Name, "worker", t.Worker, "error", err)
 		}
 	}()

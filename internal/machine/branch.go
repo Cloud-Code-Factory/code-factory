@@ -59,7 +59,9 @@ func (s *Start) BranchWorktree(ctx context.Context, name, branch string) (Worktr
 
 // branchScript is BranchWorktree's step once origin's $branch is fetched, with $1 the worktree's name and $d the
 // checkout. It prints the worktree's folder, name and commit, or why there is none: "in-use" and where, or "ahead". The
-// upstream is written as config, not with --track, which needs the checkout's own refspecs to cover the branch.
+// upstream is written as config, not with --track, which needs the checkout's own refspecs to cover the branch. git
+// leaves the worktree it made when the repo's post-checkout hook fails: it goes, or it would keep the branch in use, with
+// the local branch when there was none before.
 const branchScript = `tip=$(git -C "$d" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}")
 list=$(git -C "$d" worktree list --porcelain)
 at= used=
@@ -78,7 +80,13 @@ then echo ahead; exit 0; fi
 taken() { [ -e "$wt" ]; }
 ` + freeName + `git -C "$d" config "branch.$branch.remote" origin
 git -C "$d" config "branch.$branch.merge" "refs/heads/$branch"
-git -C "$d" worktree add -q -B "$branch" "$wt" "$tip" >&2
+had=$(git -C "$d" rev-parse -q --verify "refs/heads/$branch") || had=
+git -C "$d" worktree add -q -B "$branch" "$wt" "$tip" >&2 || {
+	failed=$?
+	git -C "$d" worktree remove --force "$wt" >/dev/null 2>&1 || :
+	[ -n "$had" ] || git -C "$d" branch -q -D "$branch" >/dev/null 2>&1 || :
+	exit "$failed"
+}
 printf '%s\n%s\n%s\n' "$wt" "$name" "$tip"
 `
 

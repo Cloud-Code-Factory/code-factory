@@ -49,6 +49,16 @@ func (m *Manager) ReviewTerminal(ctx context.Context, repo string, pr int) (stat
 	return ts[i], true
 }
 
+// awaitReviewEnds waits for the review terminals of repo's pull request that are ending on worker ("" the Mac): until
+// one has, its worktree there has the branch checked out, which a new one's needs.
+func (m *Manager) awaitReviewEnds(repo string, pr int, worker string) {
+	for _, t := range m.Store.Terminals() {
+		if t.Repo == repo && t.PullRequest == pr && t.Worker == worker && t.KillOnReach == "" {
+			m.awaitEnd(t.ID)()
+		}
+	}
+}
+
 // readForReview reads repo's pull request n from GitHub again, and refuses one a review terminal can't work on: one
 // that isn't open, has no branch to check out any more, or is a running job's. A fork's branch isn't checked out, so one
 // that is gone is no reason to refuse: GitHub still has the diff. A fix pushes to the pull request's branch, so it is

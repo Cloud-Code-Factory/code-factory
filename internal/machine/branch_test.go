@@ -251,3 +251,34 @@ func TestABranchIsFetchedWithoutTheDefaultBranch(t *testing.T) {
 		t.Errorf("%+v %v, want it at %s", wt, err, want)
 	}
 }
+
+// A post-checkout hook that fails leaves no worktree behind, which would keep the branch from the next one.
+func TestContractAFailedCheckoutLeavesTheBranchFree(t *testing.T) {
+	contract(t, func(t *testing.T, r rig) {
+		ctx := context.Background()
+		withOrigin(t, r, "gears")
+		checkout, err := begun(t, r).Checkout(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hook := filepath.Join(checkout, ".git", "hooks", "post-checkout")
+		if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hook, []byte("#!/bin/sh\necho no git-lfs here >&2\nexit 2\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := begun(t, r).BranchWorktree(ctx, "term-ab12", "gears"); err == nil || !strings.Contains(err.Error(), "no git-lfs here") {
+			t.Errorf("%v, want what the hook said", err)
+		}
+		if got := git(t, checkout, "branch", "--list", "gears"); got != "" {
+			t.Errorf("the local branch is left: %q", got)
+		}
+		if err := os.Remove(hook); err != nil {
+			t.Fatal(err)
+		}
+		if wt, err := begun(t, r).BranchWorktree(ctx, "term-ab12", "gears"); err != nil || wt.Name != "term-ab12" {
+			t.Errorf("again: %+v %v", wt, err)
+		}
+	})
+}
