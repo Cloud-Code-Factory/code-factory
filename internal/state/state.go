@@ -155,7 +155,7 @@ type Job struct {
 	Commented []int `json:"commented,omitempty"`
 	// Released are the issues whose claim is already off while Claimed still says others' are on.
 	Released []int `json:"released,omitempty"`
-	// NothingToBuild: it was ended (Stopped) while in nothing to build, so Auto leaves its item alone until it changes,
+	// NothingToBuild: it ended (Stopped, or Failed as its session went) while in nothing to build, so Auto leaves its item alone until it changes,
 	// as after a job that failed with no pull request.
 	NothingToBuild bool `json:"nothingToBuild,omitempty"`
 	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice): information only, it

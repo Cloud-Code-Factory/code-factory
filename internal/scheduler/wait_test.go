@@ -178,6 +178,14 @@ func TestAutoWaitsAfterEndJob(t *testing.T) {
 	if got := w.s.WaitsOn("acme/widgets", spec); got != ended.Name {
 		t.Errorf("WaitsOn: %q, want %q", got, ended.Name)
 	}
+	ended.Status, ended.Error = state.Failed, "its tmux server or session was gone when Code Factory restarted"
+	if err := w.store.Put(ended); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.s.WaitsOn("acme/widgets", spec); got != ended.Name {
+		t.Errorf("its session went while it waited: WaitsOn %q, want %q", got, ended.Name)
+	}
+	ended.Status, ended.Error = state.Stopped, ""
 	ended.NothingToBuild = false
 	if err := w.store.Put(ended); err != nil {
 		t.Fatal(err)
@@ -207,7 +215,8 @@ func TestAutoLeavesAnIssueItsLiveJobStillHas(t *testing.T) {
 	group := tracker.Item{Kind: tracker.Issues, Issues: []tracker.Issue{{Number: 11}, {Number: 12}}}
 	for _, change := range []func(){
 		func() {},
-		func() { live.Status, live.Released = state.Working, []int{11, 12} },
+		func() { live.Status = state.Working }, // the label came off, but its comment was refused: not in Released
+		func() { live.Released = []int{11, 12} },
 	} {
 		change()
 		if err := w.store.Put(live); err != nil {

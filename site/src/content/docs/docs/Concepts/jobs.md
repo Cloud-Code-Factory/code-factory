@@ -343,6 +343,9 @@ Either one takes the job's claims off, closes its window and ends it as **stoppe
 GitHub refuses part of it, the job goes on waiting and shows the error: click again and it does what is left. If you
 think the session is wrong, type into it instead, and the job is working again.
 
+If its session ends before you choose (its tmux server stops, say), the job fails like any other, and Auto leaves its
+item alone in the same way.
+
 Code Factory never closes an issue this way without your click, whatever the repo's Auto and Merge settings. It also
 checks the session's word: when the job's branch has commits that aren't on the default branch, or its worktree has
 uncommitted changes, the report is ignored and the job carries on to its pull request.

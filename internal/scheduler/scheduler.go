@@ -296,12 +296,13 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 	}
 }
 
-// stillHeld says whether a live job of repo still has one of the item's issues though its claim may be off in GitHub: one
-// with nothing to build, whose Close or End job is under way or was refused halfway, or one set working again after that.
-// Such an issue can be back in the queue, but isn't free until the job ends.
+// stillHeld says whether a live job of repo has one of the item's issues, whatever GitHub says of its claim: a Close or
+// End job under way or refused halfway takes the label off before the job ends (state.Job.Released misses an issue whose
+// label came off but whose comment was refused), and the session can be set working again after that. Such an issue can be
+// back in the queue, but isn't free until the job ends.
 func (s *Scheduler) stillHeld(repo string, it tracker.Item) bool {
 	return slices.ContainsFunc(s.Store.Jobs(), func(j state.Job) bool {
-		return j.Repo == repo && j.Status.Live() && (j.Status == state.NothingToBuild || len(j.Released) > 0) &&
+		return j.Repo == repo && j.Status.Live() &&
 			slices.ContainsFunc(it.Numbers(), func(n int) bool { return slices.Contains(j.Numbers, n) })
 	})
 }
@@ -322,10 +323,10 @@ func (s *Scheduler) lastWithNoPR(repo string, it tracker.Item) (state.Job, bool)
 }
 
 // endedWithNoPR says whether a job ended with no pull request because its session couldn't build its item: it failed for
-// that, or you ended it from nothing to build.
+// that, or it ended from nothing to build (by you, or as its session went).
 func endedWithNoPR(j state.Job) bool {
 	return j.Status == state.Failed && j.PR == 0 && strings.HasPrefix(j.Error, jobs.NoPullRequest) ||
-		j.Status == state.Stopped && j.NothingToBuild
+		(j.Status == state.Stopped || j.Status == state.Failed) && j.NothingToBuild
 }
 
 // waits is Auto's rule for an item whose last job ended with no pull request, given what failedStamps has for that
