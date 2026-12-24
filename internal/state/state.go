@@ -144,6 +144,9 @@ type Job struct {
 	// Hooked: a hook has come from its session, so the session has started (lostStop).
 	Hooked bool   `json:"hooked,omitempty"`
 	Note   string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept
+	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice): information only, it
+	// waits on nothing.
+	Notice string `json:"notice,omitempty"`
 	// ServerLost: it failed because the tmux server its window was on went, taking every job there with it. Nothing
 	// the job did, so it doesn't count towards the failed-jobs pause.
 	ServerLost bool `json:"serverLost,omitempty"`

@@ -275,7 +275,7 @@ func (m *Manager) StartItemOn(ctx context.Context, repoName, kind string, number
 	if err != nil {
 		return m.failBeforeClaim(worker, err, fail)
 	}
-	j.Worktree, j.Branch, j.Name = wt.Path, wt.Branch, wt.Name
+	j.Worktree, j.Branch, j.Name, j.Notice = wt.Path, wt.Branch, wt.Name, wt.Notice
 	err = claims.Claim(ctx, repo, j.Numbers, j.Name)
 	m.refreshAfterChange(ctx, repo)
 	if err != nil {

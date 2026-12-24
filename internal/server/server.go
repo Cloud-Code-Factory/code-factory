@@ -227,7 +227,7 @@ func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
 func jobView(j state.Job) Job {
 	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Account: j.Account, Worker: j.Worker,
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
-		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note,
+		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
 		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
 	if !j.Since.IsZero() {
 		v.Since = j.Since.Format("2006-01-02T15:04:05Z")

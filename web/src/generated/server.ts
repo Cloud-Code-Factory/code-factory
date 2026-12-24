@@ -190,6 +190,11 @@ export interface Job {
   prUrl?: string;
   note?: string; // after the merge: whether its worktree was removed or kept
   /**
+   * Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
+   * Information only: not in Needs you.
+   */
+  notice?: string;
+  /**
    * What its status means (state.Status), so the page needn't know the statuses: a failed job (failed, or a stuck
    * merge); a running session (its terminal and Stop); in Needs you; the Merge click applies.
    */
@@ -444,6 +449,11 @@ export interface BlankTerminal {
    */
   worker?: string;
   unreachable?: string;
+  /**
+   * Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
+   * left out). Information only: not in Needs you.
+   */
+  notice?: string;
   /**
    * Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait and WaitSince since when; none
    * while it doesn't wait.

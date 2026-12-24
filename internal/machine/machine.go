@@ -1,6 +1,6 @@
 // Package machine is Machine (ADR 0010): the steps of a window's life on a machine, the Mac or a worker, each written
 // once as a POSIX sh script that runs on either through one inner seam (adapter). A machine supplies only what truly
-// differs: how it is reached, its folders, its repo (the operator's checkout, or a clone it fetches), and whether it
+// differs: how it is reached, its folders, its repo (the operator's checkout, or a clone, and how each is fetched), and whether it
 // can be reached. Callers ask a machine for a step and never ask which machine it is.
 //
 // The steps move here one per change. So far: the worktree (Start.Worktree), the repo's checkout a shell works in
@@ -13,9 +13,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -42,13 +44,15 @@ type Machines struct {
 	// Tmux is the Mac's tmux server, and WorkerSocket the one (tmux -L) the windows are on on a worker.
 	Tmux         *tmux.Tmux
 	WorkerSocket string
+	// FetchLimit is how long the fetch before a worktree on the Mac may take (0: defaultFetchLimit).
+	FetchLimit time.Duration
 }
 
 // For is the machine a job or a blank terminal names by its worker's alias: no worker ("") is the Mac. There is always a machine to ask.
 func (ms Machines) For(alias string) Machine {
 	if alias == "" {
 		return Machine{a: mac{dir: ms.Dir, home: ms.Home, tm: ms.Tmux, env: ms.Env, claude: ms.Claude, self: ms.Self,
-			plugin: ms.PluginDir, hookBase: ms.HookBase}}
+			plugin: ms.PluginDir, hookBase: ms.HookBase, fetchLimit: ms.FetchLimit}}
 	}
 	return Machine{a: worker{ssh: ms.SSH, reach: ms.Reach, alias: alias, socket: ms.WorkerSocket, macHome: ms.Home,
 		plugin: ms.PluginDir, bin: ms.WorkerBin, starts: ms.Starts}}
@@ -69,20 +73,36 @@ type Start struct {
 }
 
 // Worktree is a window's worktree: its path, its branch, the name it settled on, and the commit its branch started at.
+// Notice is what to know about that commit (StaleBase, LeftOut, or both); "" when there is nothing.
 type Worktree struct {
 	Path, Branch, Name, Base string
+	Notice                   string
 }
+
+// The notices about a worktree's base.
+const (
+	StaleBase = "Couldn't fetch origin, so this started from what was last fetched: its base may be out of date."
+	LeftOut   = "The checkout's default branch has diverged from origin's, so this started from origin's: the checkout's local commits were left out."
+)
+
+// leftOutMark is the line Worktree's script prints last when the checkout's local commits were left out of the base.
+const leftOutMark = "left-out"
 
 // Branches is the prefix of every branch code-factory makes for a window.
 const Branches = "code-factory/"
 
-// Worktree makes a worktree for the window named name, after the machine's own preparation of the repo, on a new
+// Worktree makes a worktree for the window named name, after a fetch and the machine's own preparation of the repo, on a new
 // branch code-factory/<name> from the machine's base: <checkout>/.claude/worktrees/<name>. When either is taken (an
 // earlier one's, kept), the name gets -2, -3 and so on. On a worker it is one round trip, and an answer that is any
-// other worktree than that is an error.
+// other worktree than that is an error. A fetch that fails on the Mac is only a notice, which is logged.
 func (s *Start) Worktree(ctx context.Context, name string) (Worktree, error) {
-	script := s.prepare() + fmt.Sprintf(`base=$(%s)
-prefix=%s
+	var notices []string
+	if err := s.m.a.fetch(ctx, s.repo); err != nil {
+		slog.Warn("couldn't fetch origin before making a worktree", "repo", s.what.Repo.Name, "name", name, "error", err)
+		notices = append(notices, StaleBase)
+	}
+	script := s.prepare() + fmt.Sprintf(`left=
+%sprefix=%s
 n=1
 while :; do
 	name=$1
@@ -93,22 +113,30 @@ while :; do
 	if [ "$n" -ge 100 ]; then echo "no free worktree name for $1" >&2; exit 1; fi
 done
 git -C "$d" worktree add -q -b "$prefix$name" "$wt" "$base" >&2
-printf '%%s\n%%s\n%%s\n' "$wt" "$name" "$base"
+printf '%%s\n%%s\n%%s\n%%s\n' "$wt" "$name" "$base" "$left"
 `, s.repo.base, quote(Branches))
 	out, err := s.m.a.run(ctx, "set -- "+quote(name)+"\n"+script, nil)
 	if err != nil {
 		return Worktree{}, s.failed("the worktree", err)
 	}
 	f := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(f) != 3 || !settledOn(name, f[1]) || !commitID.MatchString(f[2]) ||
+	left := len(f) == 4 && f[3] == leftOutMark
+	if (len(f) != 3 && !left) || !settledOn(name, f[1]) || !commitID.MatchString(f[2]) ||
 		path.Clean(f[0]) != path.Join(s.folder(), ".claude", "worktrees", f[1]) {
 		return Worktree{}, fmt.Errorf("the worktree%s isn't the one asked for (%s): the machine said %q", s.m.a.on(), name, out)
 	}
-	return Worktree{Path: path.Clean(f[0]), Name: f[1], Branch: Branches + f[1], Base: f[2]}, nil
+	if left {
+		notices = append(notices, LeftOut)
+	}
+	wt := Worktree{Path: path.Clean(f[0]), Name: f[1], Branch: Branches + f[1], Base: f[2], Notice: strings.Join(notices, " ")}
+	if wt.Notice != "" {
+		slog.Info("a notice about a worktree's base", "repo", s.what.Repo.Name, "name", wt.Name, "base", wt.Base, "notice", wt.Notice)
+	}
+	return wt, nil
 }
 
 // Checkout is the repo's checkout, prepared: the operator's folder on the Mac, and on a worker the clone, made on
-// first use and fetched otherwise. Its working tree and checked-out branch are left as they are.
+// first use and fetched otherwise (the Mac's isn't fetched). Its working tree and checked-out branch are left as they are.
 func (s *Start) Checkout(ctx context.Context) (string, error) {
 	out, err := s.m.a.run(ctx, s.prepare()+`printf '%s\n' "$d"`+"\n", nil)
 	if err != nil {

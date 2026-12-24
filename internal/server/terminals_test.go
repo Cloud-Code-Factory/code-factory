@@ -495,7 +495,7 @@ func git(t *testing.T, dir string, args ...string) (string, bool) {
 }
 
 // A blank Claude opens in a worktree of its own, <repo>/.claude/worktrees/term-<id4>, on the branch
-// code-factory/term-<id4>, which starts at the checkout's HEAD. Two in one repo get different ones.
+// code-factory/term-<id4>, which starts at the checkout's HEAD in a repo with no origin. Two in one repo get different ones.
 func TestBlankClaudeOpensInAWorktreeOfItsOwn(t *testing.T) {
 	testharness.Parallel(t)
 	s, folder := widgets(t, testharness.Options{})

@@ -144,6 +144,9 @@ type Job struct {
 	PR        int    `json:"pr,omitempty"`       // its pull request
 	PRURL     string `json:"prUrl,omitempty"`
 	Note      string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept
+	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
+	// Information only: not in Needs you.
+	Notice string `json:"notice,omitempty"`
 	// What its status means (state.Status), so the page needn't know the statuses: a failed job (failed, or a stuck
 	// merge); a running session (its terminal and Stop); in Needs you; the Merge click applies.
 	Failed     bool `json:"failed"`
@@ -347,6 +350,9 @@ type BlankTerminal struct {
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
+	// Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
+	// left out). Information only: not in Needs you.
+	Notice string `json:"notice,omitempty"`
 	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait and WaitSince since when; none
 	// while it doesn't wait.
 	Waiting   string `json:"waiting,omitempty"`

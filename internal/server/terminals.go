@@ -10,7 +10,7 @@ import (
 
 func terminalView(t state.Terminal) BlankTerminal {
 	v := BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
-		Issue: t.Issue, Worker: t.Worker, Waiting: t.Waiting, WaitKind: t.WaitKind}
+		Issue: t.Issue, Worker: t.Worker, Notice: t.Notice, Waiting: t.Waiting, WaitKind: t.WaitKind}
 	if !t.WaitSince.IsZero() {
 		v.WaitSince = t.WaitSince.Format("2006-01-02T15:04:05Z")
 	}

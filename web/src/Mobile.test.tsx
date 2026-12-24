@@ -565,6 +565,23 @@ describe("the console on a phone: bottom tabs only", () => {
     await waitFor(() => expect(win).toHaveAttribute("data-full", "true"));
   });
 
+  it("shows a notice about the base in a job's row, live or finished, and in a Claude terminal's", async () => {
+    screenWidth(390);
+    installFakeApi({
+      repos: [],
+      jobs: [job({ id: "j3", notice: "live notice" }), job({ id: "j4", status: "stopped", notice: "finished notice" })],
+      terminals: [terminal({ id: "t1", kind: "claude", notice: "terminal notice" })],
+    });
+    openLink();
+    render(<App />);
+    await toWindows();
+    await list();
+    const rows = screen.getByRole("list", { name: "Windows" });
+    expect(rows).toHaveTextContent("live notice");
+    expect(rows).toHaveTextContent("terminal notice");
+    expect(screen.getByRole("region", { name: "Finished" })).toHaveTextContent("finished notice");
+  });
+
   it("lists jobs that aren't live in a Finished section, with Merge where it applies and Dismiss", async () => {
     screenWidth(390);
     const failed = job({ id: "j3", status: "failed", error: "tests failed", pr: 30, prUrl: "https://github.com/acme/widgets/pull/30", canMerge: true });
