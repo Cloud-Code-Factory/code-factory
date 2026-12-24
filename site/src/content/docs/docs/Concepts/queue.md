@@ -16,7 +16,7 @@ second. Hover over the icon to see when GitHub was last read, such as **Read fro
 **Not read from GitHub yet** before the first read ends. A repo whose queue couldn't be read shows the error in its
 card, as after any refresh.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others in the repo with Review](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others in the repo with Review and Review & fix](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -218,8 +218,9 @@ these that applies:
 - **approved** or **changes requested**. With no such review yet, there is no mark.
 
 **Review** opens a [review terminal](/docs/concepts/jobs/#review-terminals): a Claude Code session on the pull request's
-own branch that starts by reviewing it, and changes, pushes and posts nothing. While it is open the row has **Open its
-terminal** instead, and says **needs you** while it waits for your answer. A fork's row has no **Review**. While a running
+own branch that starts by reviewing it, and changes, pushes and posts nothing. **Review & fix** opens the same
+terminal, but its session also fixes what it finds and pushes the fixes to the pull request's branch, whoever opened it. While it is open the row has **Open its
+terminal** instead of both, and says **needs you** while it waits for your answer. A fork's row has neither button. While a running
 job has the pull request, its row has **Open its job** instead, which opens the job's window.
 
 The list is read with the queue, every few minutes and when you click **Refresh from GitHub**, so a merged or closed
@@ -228,7 +229,7 @@ that section says so, and the queue, triage and Auto carry on; when the queue ca
 show. While the list can't be read, it still has each pull request whose review terminal is open, by number only,
 under **Mine** too.
 
-On a remote device, **Review** and **Open its terminal** show only where the live terminal is allowed (see
+On a remote device, **Review**, **Review & fix** and **Open its terminal** show only where the live terminal is allowed (see
 [Remote access](/docs/remote-access/)).
 
 The list changes nothing on GitHub, and Auto never starts anything from it. Open pull requests aren't work left: they don't change a repo's

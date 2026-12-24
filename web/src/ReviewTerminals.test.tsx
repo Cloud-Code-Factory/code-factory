@@ -41,6 +41,24 @@ describe("Review on an open pull request", () => {
     expect(within(list).getByRole("button", { name: "Review #51" })).toBeInTheDocument();
   });
 
+  it("fixes too with Review & fix, in the pull request's one terminal", async () => {
+    const api = installFakeApi({ repos: [widgets([pr(52), pr(51)])] });
+    const list = await openSection(2);
+    fireEvent.click(within(list).getByRole("button", { name: "Review & fix #52" }));
+    expect(await screen.findByRole("article", { name: "widgets-review-52" })).toBeInTheDocument();
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "claude", pullRequest: 52, fix: true } });
+    const row = within(within(list).getAllByRole("listitem")[0]!);
+    await waitFor(() => expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Open its terminal"]));
+  });
+
+  it("says on each button whether it pushes to the branch", async () => {
+    installFakeApi({ repos: [widgets([pr(52)])] });
+    const list = await openSection(1);
+    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual(["Review", "Review & fix"]);
+    expect(within(list).getByRole("button", { name: "Review #52" })).toHaveAccessibleDescription(/pushes nothing/);
+    expect(within(list).getByRole("button", { name: "Review & fix #52" })).toHaveAccessibleDescription(/pushes the fixes to its branch/);
+  });
+
   it("opens on the machine the picker shows", async () => {
     const machines = [
       { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
