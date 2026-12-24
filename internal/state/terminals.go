@@ -30,8 +30,10 @@ type Terminal struct {
 	// out here its own, in the repo itself; and merged, which is final.
 	Mergeable bool `json:"mergeable,omitempty"`
 	Merged    bool `json:"merged,omitempty"`
-	// Worked is whether a review terminal's session was seen at work since it opened, or since Merge last typed into it:
-	// until then its screen can look idle before its turn has begun. Idle is whether, after that, it was last seen idle:
+	// MergeTyped is when Merge last typed into a review terminal's session; zero, never.
+	MergeTyped time.Time `json:"mergeTyped,omitzero"`
+	// Worked is whether a review terminal's session was seen at work, or done with a turn, since it opened or since
+	// MergeTyped: until then its screen can look idle before its turn has begun. Idle is whether, after that, it was last seen idle:
 	// no prompt on its screen, and no background agents or shells still running.
 	Worked bool `json:"worked,omitempty"`
 	Idle   bool `json:"idle,omitempty"`

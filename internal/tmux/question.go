@@ -3,6 +3,7 @@ package tmux
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -21,14 +22,41 @@ const (
 	AsksUnseen
 )
 
-// PaneStateAsks is pane's state, and whether the session idle there ended its turn on a plain-text question. The state
-// stays idle, as such a session still takes typed text. running is whether its background agents or shells still run.
-func (t *Tmux) PaneStateAsks(ctx context.Context, pane string) (state string, asks Asks, running bool) {
+// Turn is what a session's screen shows of its turn.
+type Turn struct {
+	State string // as PaneState's
+	// Asks is whether the session, idle, ended its turn on a plain-text question. The state stays idle, as such a session
+	// still takes typed text.
+	Asks Asks
+	// Running is whether background agents or shells still run after its last turn.
+	Running bool
+	// Ended is whether the session, idle, shows a turn that ended, with nothing typed since.
+	Ended bool
+}
+
+// PaneTurn reads pane's screen for its session's turn.
+func (t *Tmux) PaneTurn(ctx context.Context, pane string) Turn {
 	state, running, screen := t.PaneStateAgents(ctx, pane)
 	if state != StateIdle {
-		return state, AsksNo, running
+		return Turn{State: state, Running: running}
 	}
-	return state, lastMessageAsks(screen), running
+	return Turn{State: state, Asks: lastMessageAsks(screen), Running: running, Ended: turnEnded(screen)}
+}
+
+// turnEnded reads an idle screen for the finished line of a turn that ended, above the input box, with neither a line
+// you typed nor a message of Claude's under it: either starts another turn.
+func turnEnded(screen string) bool {
+	lines, _ := aboveInput(screen)
+	for _, l := range slices.Backward(lines) {
+		text, message := messageStart(l)
+		switch {
+		case strings.HasPrefix(l, "❯"), strings.HasPrefix(l, "!"), message && !strings.HasPrefix(text, "How is Claude doing"):
+			return false
+		case !message && !strings.HasPrefix(l, " ") && finishedLine.MatchString(l):
+			return true
+		}
+	}
+	return false
 }
 
 // toolCall is a tool call's line, such as "⏺ Bash(make test)" or "⏺ github - get_me (MCP)(…)", which starts as a

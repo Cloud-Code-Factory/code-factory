@@ -84,6 +84,26 @@ func TestLastMessageAsks(t *testing.T) {
 	}
 }
 
+// An idle screen shows a turn that ended by its finished line, until something is typed under it or Claude writes again.
+func TestATurnThatEndedShowsItsFinishedLine(t *testing.T) {
+	const done = "✻ Worked for 3s · done 11:15 AM\n\n"
+	box := strings.Repeat("─", 40) + "\n❯ \n" + strings.Repeat("─", 40) + "\n  status"
+	for screen, want := range map[string]bool{
+		"⏺ Done.\n\n" + done + box:                                     true,
+		"⏺ Done.\n\n" + done + "※ recap: Fixed it.\n\n" + box:          true,
+		"⏺ Done.\n\n" + done + "❯ /code-factory:merge\n\n" + box:       false,
+		"⏺ Done.\n\n" + done + "⏺ Reading the pull request.\n\n" + box: false,
+		"❯ wait for 5m\n\n" + box:                                      false,
+		"  Worked for 3s\n\n" + box:                                    false,
+		"Welcome\n\n" + box:                                            false,
+		done:                                                           false,
+	} {
+		if got := turnEnded(screen); got != want {
+			t.Errorf("%v, want %v:\n%s", got, want, screen)
+		}
+	}
+}
+
 // A session on a plain-text question reads idle, so it still takes typed text; background shells mean it isn't waiting.
 func TestASessionOnAPlainQuestionStillTakesText(t *testing.T) {
 	draw := func(clause string) string {
@@ -96,11 +116,11 @@ func TestASessionOnAPlainQuestionStillTakesText(t *testing.T) {
 		b, _ := tm.Capture(ctx, panes["shells"], 0)
 		return strings.Contains(a, "  status") && strings.Contains(b, "  status")
 	})
-	if state, asks, running := tm.PaneStateAsks(ctx, panes["asks"]); state != StateIdle || asks != AsksYes || running {
-		t.Errorf("on a question: %s, %v", state, asks)
+	if got := tm.PaneTurn(ctx, panes["asks"]); got != (Turn{State: StateIdle, Asks: AsksYes, Ended: true}) {
+		t.Errorf("on a question: %+v", got)
 	}
-	if state, asks, running := tm.PaneStateAsks(ctx, panes["shells"]); state != StateIdle || asks != AsksNo || !running {
-		t.Errorf("with shells running: %s, %v", state, asks)
+	if got := tm.PaneTurn(ctx, panes["shells"]); got != (Turn{State: StateIdle, Asks: AsksNo, Running: true, Ended: true}) {
+		t.Errorf("with shells running: %+v", got)
 	}
 	if err := tm.TypeLine(ctx, panes["asks"], "go ahead"); err != nil {
 		t.Fatal(err)

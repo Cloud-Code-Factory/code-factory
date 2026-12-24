@@ -109,6 +109,9 @@ func closeRule(t state.Terminal) machine.Rule {
 // pullReadTimeout bounds a read of a review terminal's pull request that a click, a close or a refresh waits for.
 const pullReadTimeout = 20 * time.Second
 
+// typedSettle is how long after Merge typed its line the session's screen may still show the turn before it.
+const typedSettle = 5 * time.Second
+
 // mergeable is whether pr can be merged from a worktree with branch checked out: open, from that branch, in the repo
 // itself.
 func mergeable(pr tracker.PullNow, branch string) bool { return whyNotMergeable(pr, branch) == "" }
@@ -170,15 +173,18 @@ func (m *Manager) checkReviews(ctx context.Context) (wait func()) {
 }
 
 // noteReviewIdle records on terminal id, when it is a review terminal, whether its session is idle (state.Terminal's
-// Worked and Idle), its screen read as seen, with background agents or shells running or not. Once it turns idle its
+// Worked and Idle), going by turn, as its screen was just read. A turn can begin and end between two reads (or while
+// code-factory was down), so one that shows it ended counts as work too, but not in the moment after Merge typed, when
+// the screen can still be the turn's before. Once it turns idle its
 // pull request is read, as its turn may have merged it.
-func (m *Manager) noteReviewIdle(ctx context.Context, id, seen string, running bool) {
+func (m *Manager) noteReviewIdle(ctx context.Context, id string, turn tmux.Turn) {
+	seen, running := turn.State, turn.Running
 	t, ok := m.Store.Terminal(id)
 	if !ok || t.PullRequest == 0 || t.Merged || seen == tmux.StateGone || seen == tmux.StateDead {
 		return
 	}
 	apply := func(x *state.Terminal) {
-		if seen == tmux.StateBusy || running {
+		if seen == tmux.StateBusy || running || turn.Ended && time.Since(x.MergeTyped) > typedSettle {
 			x.Worked = true
 		}
 		x.Idle = seen == tmux.StateIdle && !running && x.Worked
@@ -255,19 +261,19 @@ func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal,
 	ctx, cancel := context.WithTimeout(ctx, pullReadTimeout)
 	defer cancel()
 	tm := m.TmuxOfTerminal(t)
-	seen, _, running := tm.PaneStateAsks(ctx, t.Pane)
-	if _, why := screenWait(seen, t.Worktree, t.Worker); why != "" {
+	turn := tm.PaneTurn(ctx, t.Pane)
+	if _, why := screenWait(turn.State, t.Worktree, t.Worker); why != "" {
 		return refused("its session waits for your answer: " + why)
 	}
 	if now, ok := m.Store.Terminal(id); !ok {
 		return state.Terminal{}, NoTerminal{id}
-	} else if seen == tmux.StateBusy || running || !now.Idle {
+	} else if turn.State != tmux.StateIdle || turn.Running || !now.Idle {
 		return refused("its session is at work")
 	}
 	if err := tm.TypeLine(ctx, t.Pane, MergeLine); err != nil {
 		return t, Refused{"couldn't type " + MergeLine + ": " + err.Error()}
 	}
-	_, err = m.Store.UpdateTerminal(id, func(x *state.Terminal) { x.Worked, x.Idle = false, false })
+	_, err = m.Store.UpdateTerminal(id, func(x *state.Terminal) { x.Worked, x.Idle, x.MergeTyped = false, false, time.Now().UTC() })
 	t, _ = m.Store.Terminal(id)
 	return t, err
 }
