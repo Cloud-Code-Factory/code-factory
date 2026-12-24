@@ -19,16 +19,19 @@ import (
 // OpenTerminal, with the pull request's own branch checked out in its worktree.
 
 // BadReview is a review terminal asked for wrongly: a negative pull request number, a shell (a review terminal is
-// claude), or an issue too (a triage terminal's).
+// claude), an issue too (a triage terminal's), or a fix with no pull request.
 type BadReview struct {
 	PullRequest, Issue int
 	Kind               string
+	Fix                bool
 }
 
 func (e BadReview) Error() string {
 	switch {
 	case e.PullRequest < 0:
 		return fmt.Sprintf("no pull request #%d: a review terminal's pull request is a positive number", e.PullRequest)
+	case e.PullRequest == 0 && e.Fix:
+		return "only a review terminal fixes what it finds: a fix needs a pull request"
 	case e.Issue != 0:
 		return "a terminal is for an issue or a pull request, not both"
 	}
@@ -46,9 +49,9 @@ func (m *Manager) ReviewTerminal(ctx context.Context, repo string, pr int) (stat
 }
 
 // readForReview reads repo's pull request n from GitHub again, and refuses one a review terminal can't work on: one
-// that isn't open, comes from a fork, has no branch any more, or is a running job's. The page's word is never taken for
-// any of it.
-func (m *Manager) readForReview(ctx context.Context, repo string, n int) (tracker.PullNow, error) {
+// that isn't open, comes from a fork, has no branch any more, or is a running job's. A fix pushes to the pull request's
+// branch, so it is refused for a fork's by a check of its own. The page's word is never taken for any of it.
+func (m *Manager) readForReview(ctx context.Context, repo string, n int, fix bool) (tracker.PullNow, error) {
 	refused := func(format string, args ...any) (tracker.PullNow, error) {
 		return tracker.PullNow{}, Refused{"no review terminal opened: " + fmt.Sprintf(format, args...)}
 	}
@@ -58,6 +61,9 @@ func (m *Manager) readForReview(ctx context.Context, repo string, n int) (tracke
 	}
 	if pr.State != "OPEN" {
 		return refused("#%d is %s", n, strings.ToLower(pr.State))
+	}
+	if fix && pr.Fork {
+		return refused("#%d comes from a fork, whose branch Code Factory never pushes fixes to", n)
 	}
 	if pr.Fork {
 		return refused("#%d comes from a fork, whose branch Code Factory never checks out", n)
@@ -80,12 +86,20 @@ func HasPull(j state.Job, n int, branch string, fork bool) bool {
 }
 
 // firstPrompt is what t's Claude Code session starts with: /triage on a triage terminal's issue, /code-review on a review
-// terminal's pull request, and nothing for any other. It names the pull request by its number alone: its title, author
+// terminal's pull request, with fix (Review & fix) also fixing what it finds and pushing that to the pull request's
+// branch, and nothing for any other. It names the pull request by its number alone: its title, author
 // and branch are untrusted text.
-func firstPrompt(t state.Terminal) string {
+func firstPrompt(t state.Terminal, fix bool) string {
 	switch {
 	case t.Issue > 0:
 		return fmt.Sprintf("/triage %d", t.Issue)
+	case t.PullRequest > 0 && fix:
+		return fmt.Sprintf("/code-review --fix %d\n\n"+
+			"Then run this repo's checks and fix what your changes broke. Commit the fixes and push them to this branch, "+
+			"the pull request's own: never by force, and to no other branch. If origin has commits this branch hasn't, "+
+			"merge them in first. With nothing to fix, commit and push nothing. If the checks can't pass, push nothing "+
+			"and say why here. Post nothing: no comments or reviews on GitHub, unless I ask for them here. End by "+
+			"reporting here what you found, what you fixed and what you left.", t.PullRequest)
 	case t.PullRequest > 0:
 		return fmt.Sprintf("/code-review %d\n\n"+
 			"Report what you find here, in this session, and nowhere else. Change nothing, push nothing and post nothing: "+

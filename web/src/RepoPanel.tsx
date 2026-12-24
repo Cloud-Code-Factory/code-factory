@@ -64,7 +64,7 @@ export function RepoPanel({
   // "" this machine; left out when there is no picker).
   onOpenTerminal?: (repo: string, kind: BlankTerminal["kind"], worker?: string) => Promise<void>;
   onTriage?: (repo: string, issue: number, worker?: string) => Promise<void>;
-  onReview?: (repo: string, pullRequest: number, worker?: string) => Promise<void>;
+  onReview?: (repo: string, pullRequest: number, fix: boolean, worker?: string) => Promise<void>;
   onShowTerminal?: (id: string) => void; // Open its terminal: an open triage or review terminal, in front
   onShowJob?: (id: string) => void; // Open its job: the window of the running job that has an open pull request, in front
   onProblem?: (msg: string | null) => void;
@@ -150,7 +150,7 @@ export function RepoPanel({
           onSkip={onSkip}
           onUnskip={onUnskip}
           onTriage={triage}
-          onReview={(name, pullRequest) => onReview(name, pullRequest, worker)}
+          onReview={(name, pullRequest, fix) => onReview(name, pullRequest, fix, worker)}
           onShowTerminal={onShowTerminal}
           onShowJob={onShowJob}
         />
@@ -349,7 +349,7 @@ function Sections({
   onSkip: Act;
   onUnskip: Act;
   onTriage: (repo: string, issue: number) => Promise<void>;
-  onReview: (repo: string, pullRequest: number) => Promise<void>;
+  onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
 }) {
