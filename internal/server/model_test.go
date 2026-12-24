@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -51,6 +52,7 @@ func TestSessionsStartOnTheReposModel(t *testing.T) {
 		} else {
 			s, _ = onWorker(t, testharness.Options{})
 			on = `,"worker":"` + worker + `"`
+			installSkills(t, filepath.Join(s.Home, ".claude"), "triage")
 		}
 		if code, _, msg := start(t, s, `{"repo":"acme/widgets","number":3`+on+`}`); code != http.StatusOK {
 			t.Fatalf("%q: start: %d %s", worker, code, msg)

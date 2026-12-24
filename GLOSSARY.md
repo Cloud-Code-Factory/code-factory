@@ -81,7 +81,7 @@ A repo's open issues that carry its triage label (`needs-triage` by default), wh
 _Avoid_: inbox, backlog
 
 **Triage terminal**:
-A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
+A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
 _Avoid_: triage session, triage job
 
 **Open pull requests**:

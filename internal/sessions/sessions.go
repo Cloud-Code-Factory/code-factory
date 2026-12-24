@@ -196,11 +196,11 @@ type Spec struct {
 	ClaudeName string
 	Dir        string // its worktree
 	SessionID  string
-	Prompt     string // the skill line, its first prompt
-	Claude     string // the claude binary
-	PluginDir  string // code-factory's plugin
-	Model      string // the model it starts with (config.ModelFor): claude's alias, opus or sonnet
-	Settings   string // Settings' JSON
+	Prompt     string   // the skill line, its first prompt
+	Claude     string   // the claude binary
+	PluginDirs []string // code-factory's plugin, and on a worker the Mac's skills plugin
+	Model      string   // the model it starts with (config.ModelFor): claude's alias, opus or sonnet
+	Settings   string   // Settings' JSON
 	Env        []string
 	// HomeInstructions: the launcher adds ~/.claude/CLAUDE.md and ~/.claude/rules/*.md to the session's system prompt
 	// (Launch.HomeInstructions). Argv itself is the same either way.
@@ -223,8 +223,12 @@ func (s Spec) Argv() []string {
 	if s.ClaudeName != "" {
 		name = s.ClaudeName
 	}
-	return []string{s.Claude, "--session-id", s.SessionID, "-n", name, "--remote-control", name,
-		"--model", s.Model, "--permission-mode", "auto", "--plugin-dir", s.PluginDir, "--settings", s.Settings, "--", s.Prompt}
+	argv := []string{s.Claude, "--session-id", s.SessionID, "-n", name, "--remote-control", name,
+		"--model", s.Model, "--permission-mode", "auto"}
+	for _, p := range s.PluginDirs {
+		argv = append(argv, "--plugin-dir", p)
+	}
+	return append(argv, "--settings", s.Settings, "--", s.Prompt)
 }
 
 // Launch is what the window's launcher (code-factory launch <file>) runs: the command line, its folder and its

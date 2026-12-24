@@ -253,6 +253,7 @@ func TestAWorkerAtItsCapStillOpensATerminal(t *testing.T) {
 func TestATriageTerminalOnAWorkerIsTheIssuesOnlyOne(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{})
+	installSkills(t, filepath.Join(s.Home, ".claude"), "triage")
 	a := openOn(t, s, `{"repo":"acme/widgets","kind":"claude","issue":9,"worker":"cf-test"}`)
 	s.WaitFor("claude to start on the worker", func() bool { return len(s.ClaudeRuns()) == 1 })
 	args := s.ClaudeRuns()[0].Args

@@ -507,6 +507,13 @@ ready, or can't be reached, fails the job's start and says what is missing. Then
   job, with the end of what `gh` and `git` said as its reason.
 - **Code Factory's own files.** Its binary, built for the worker's OS and CPU at this Mac's version, and its plugin go
   to `~/.code-factory` on the worker, each copied once per version. Nothing is installed elsewhere.
+- **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage or review terminal) also gets
+  the `mattpocock-skills` plugin installed on this Mac in the session's account. Its skills are copied to
+  `~/.code-factory` on the worker, once per version, and loaded for that session only: nothing is installed in the
+  worker's own accounts, and a worker account that has the plugin already uses this Mac's copy in these sessions. After you
+  update the plugin on this Mac, the next session that opens on a worker has the update. If this Mac's account doesn't
+  have the plugin, sessions open without it, but **Start triage** on a worker needs it (see
+  [The triage queue](/docs/concepts/queue/#the-triage-queue)). Other plugins and skills you have on this Mac aren't copied.
 - **The session.** It runs in a window of a `code-factory` tmux session on the worker (`tmux -L code-factory`), on
   the job's account: its config folder there, and the worker's own environment without the variables that would bill
   an API key or another provider. In the Claude app (Remote Control) the session shows as `<job> @ <alias>`, such as

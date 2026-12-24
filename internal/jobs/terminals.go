@@ -215,7 +215,7 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 		return fmt.Errorf("no shell opened: %w", err)
 	}
 	begun, err := m.machineFor(t.Worker).Begin(ctx, machine.What{Kind: machine.KindOf(t.Kind), Repo: repo, Account: acct,
-		Model: m.Cfg.ModelFor(repo)})
+		Model: m.Cfg.ModelFor(repo), Triage: t.Issue > 0})
 	if err != nil {
 		return nil, "", refused(err)
 	}

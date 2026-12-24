@@ -11,7 +11,7 @@ import (
 // "--", which ends the flags ahead of the prompt.
 func TestArgvStartsInAutoPermissionMode(t *testing.T) {
 	s := Spec{Name: "acme-3", SessionID: "id", Prompt: "/code-factory:implement-issues 3", Claude: "claude",
-		PluginDir: "/plugin", Settings: "{}"}
+		PluginDirs: []string{"/plugin"}, Settings: "{}"}
 	a := s.Argv()
 	end := slices.Index(a, "--")
 	if end < 0 || a[len(a)-1] != s.Prompt || end != len(a)-2 {

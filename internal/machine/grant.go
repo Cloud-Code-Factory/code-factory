@@ -32,10 +32,11 @@ func (s *Start) UseGrant(ctx context.Context, job string, g Grant) error {
 	if !ok {
 		return errGrantOnMac
 	}
-	bin, _, _, err := w.copyOver(ctx, path.Join(s.gated.home, ".code-factory"), s.gated.ready, "")
+	there, err := w.copyOver(ctx, path.Join(s.gated.home, ".code-factory"), s.gated.ready, nil, "")
 	if err != nil {
 		return err
 	}
+	bin := there.bin
 	b, err := grant.File{Address: g.Address, Grant: g.Secret, Repo: s.what.Repo.Name}.Marshal()
 	if err != nil {
 		return err
