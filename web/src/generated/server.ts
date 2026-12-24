@@ -673,6 +673,7 @@ export interface Workers {
   canEdit: boolean; // this machine's console
   machineSessionsAtOnce: number /* int */; // 0: no cap
   machineImplementersAtOnce: number /* int */;
+  mac: MacView;
   workers: WorkerView[];
   aliases: string[]; // the Hosts in ~/.ssh/config, offered to add (this machine only)
   /**
@@ -680,6 +681,16 @@ export interface Workers {
    * while it is signed in. Add cloud worker is offered with it.
    */
   cloud?: CloudWorkers;
+}
+/**
+ * MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
+ * them, and its live jobs.
+ */
+export interface MacView {
+  os: string;
+  arch: string;
+  cpus: number /* int */;
+  jobs: string[];
 }
 /**
  * CloudWorkers is whether the Code Factory Cloud account includes cloud workers, and how many it may have at once;

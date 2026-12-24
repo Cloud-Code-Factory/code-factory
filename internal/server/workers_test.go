@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -143,7 +144,13 @@ type workersView struct {
 	MachineSessionsAtOnce     int      `json:"machineSessionsAtOnce"`
 	MachineImplementersAtOnce int      `json:"machineImplementersAtOnce"`
 	Aliases                   []string `json:"aliases"`
-	Workers                   []struct {
+	Mac                       struct {
+		OS   string   `json:"os"`
+		Arch string   `json:"arch"`
+		CPUs int      `json:"cpus"`
+		Jobs []string `json:"jobs"`
+	} `json:"mac"`
+	Workers []struct {
 		Alias              string             `json:"alias"`
 		SessionsAtOnce     int                `json:"sessionsAtOnce"`
 		ImplementersAtOnce int                `json:"implementersAtOnce"`
@@ -282,6 +289,12 @@ func TestRemoveWorkerWithJobsIsRefused(t *testing.T) {
 	if v := rig.view(t, false); strings.Join(v.Workers[0].Jobs, ",") != "o-r-12" {
 		t.Errorf("busy's jobs: %+v", v.Workers[0].Jobs)
 	}
+	// The Mac's line has its own live job, with its OS and CPU, on a remote device too.
+	for _, remote := range []bool{false, true} {
+		if m := rig.view(t, remote).Mac; strings.Join(m.Jobs, ",") != "o-r-14" || m.OS != runtime.GOOS || m.Arch != runtime.GOARCH || m.CPUs < 1 {
+			t.Errorf("the Mac (remote %v): %+v", remote, m)
+		}
+	}
 	resp := rig.do("POST", "/api/worker/remove", `{"alias": "busy"}`)
 	var e struct {
 		Error string `json:"error"`
@@ -386,7 +399,7 @@ func TestImplementersAtOnce(t *testing.T) {
 	if v := rig.view(t, false); v.MachineImplementersAtOnce != 8 || v.MachineSessionsAtOnce != 2 {
 		t.Errorf("the Mac after: %+v", v)
 	}
-	// Settings saves each of the Mac's fields on its own: sessions at once left out keeps it.
+	// Settings sends only the number that was changed: sessions at once left out keeps it.
 	if resp := rig.do("POST", "/api/machine", `{"implementersAtOnce": 6}`); resp.StatusCode != http.StatusOK {
 		t.Errorf("the Mac's implementers alone: %d", resp.StatusCode)
 	}
@@ -405,6 +418,9 @@ func TestImplementersAtOnce(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&msg)
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(msg.Error, "implementers at once") || !strings.Contains(msg.Error, "1 to 10") {
 			t.Errorf("%s %s: %d %q", path, body, resp.StatusCode, msg.Error)
+		}
+		if path == "/api/worker" {
+			refusals.Check(t, "workerImplementersOutOfRange", resp.StatusCode, errorBody(t, msg.Error))
 		}
 	}
 	if cfg, _ := config.Load(rig.path); cfg.ImplementersOn("mini") != 3 || cfg.ImplementersOn("") != 6 {

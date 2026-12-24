@@ -160,7 +160,7 @@ func TestAnAsleepSpriteTakesJobsAndIsntRead(t *testing.T) {
 		t.Errorf("started %v; want one on sprite and new, none on half", w.started)
 	}
 	for _, m := range w.s.Machines(w.cfg.RepoList()[0]) {
-		if m.Worker == "half" && !(strings.Contains(m.Why, "gh sign-in") && strings.Contains(m.Why, "press Test")) {
+		if m.Worker == "half" && !(strings.Contains(m.Why, "gh sign-in") && strings.Contains(m.Why, "press Check again")) {
 			t.Errorf("half: why %q", m.Why)
 		}
 	}

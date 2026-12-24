@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type Workers } from "../api";
-import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf } from "./builders";
+import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
 // A fake of code-factory's HTTP API, installed as the page's fetch. It answers as the Go server does: 401 without
@@ -153,7 +153,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       internet: false,
       relay: { state: "" },
     },
-    workers: { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] },
+    workers: workersOf(),
     readiness: {},
     cloud: { signedIn: false, accountPage: "https://cloud.example.net/account" },
     state: stateOf(state),

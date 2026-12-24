@@ -34,6 +34,7 @@ import startBeingStarted from "./refusals/startBeingStarted.json";
 import startSignedOut from "./refusals/startSignedOut.json";
 import stopNotRunning from "./refusals/stopNotRunning.json";
 import terminalFolderMissing from "./refusals/terminalFolderMissing.json";
+import workerImplementersOutOfRange from "./refusals/workerImplementersOutOfRange.json";
 import workerRemoveWithJobs from "./refusals/workerRemoveWithJobs.json";
 
 // Refusal is what the server answers a refused call: its status and its sentence, {error}.
@@ -70,5 +71,6 @@ export const refusals = {
   startSignedOut,
   stopNotRunning,
   terminalFolderMissing,
+  workerImplementersOutOfRange,
   workerRemoveWithJobs,
 } satisfies Record<string, Refusal>;

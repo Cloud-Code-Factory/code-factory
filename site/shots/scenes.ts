@@ -2,8 +2,8 @@
 // the page is. make site-shots shoots every scene into src/assets/shots/<name>.png. To add a screenshot, add fixture
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
-import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State, Workers } from "../../web/src/api";
-import { account, ago, GB, issues, job, later, ORG, passkey, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine } from "./fixtures.ts";
+import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State } from "../../web/src/api";
+import { account, ago, GB, issues, job, later, ORG, passkey, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
   name: string; // the PNG's name: src/assets/shots/<name>.png
@@ -448,7 +448,7 @@ scenes.push({
     remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true, cloudAvailable: false }),
   }),
   api: {
-    "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers({ canEdit: false }),
     "/api/push": { publicKey: "BPublicVapidKey", on: false } satisfies PushStatus,
     "/api/remote-access": {
       settings: internetSettings,
@@ -477,7 +477,7 @@ scenes.push({
     remote: remote({ level: "LAN", cloudAvailable: false }),
   }),
   api: {
-    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers(),
     "/api/remote-access": {
       settings: proposedFrom,
       ownCert: false,
@@ -559,7 +559,7 @@ scenes.push({
     remote: remote({ level: "LAN and Relay" }),
   }),
   api: {
-    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers(),
     "/api/remote-access": {
       settings: relaySettings,
       ownCert: false,
@@ -580,8 +580,9 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Show QR code" }).click(),
 });
 
-// The console's Workers settings (Workers, "Add a worker"): a ready Mac mini running a job, a Linux box missing tmux
-// and gh's sign-in, and a Sprite with its keep-awake note. The mini lists its account: its folder there, signed in.
+// The console's Workers settings (Workers, "The list of machines"): the Mac, a ready Mac mini running a job, a Linux box
+// missing tmux and gh's sign-in, and an asleep Sprite. The mini is open: its account, its job, its two numbers and its
+// buttons.
 const checkedAt = ago(3);
 scenes.push({
   name: "workers-settings",
@@ -592,10 +593,7 @@ scenes.push({
     accounts: [account("", 38, 52)],
   }),
   api: {
-    "/api/workers": {
-      canEdit: true,
-      machineSessionsAtOnce: 0,
-      machineImplementersAtOnce: 5,
+    "/api/workers": workers({
       aliases: ["box", "mini", "sprite"],
       workers: [
         worker({
@@ -610,30 +608,28 @@ scenes.push({
             notes: ["This worker is a Fly Sprite that can't hold itself awake while it has jobs: while the Mac sleeps, a job there pauses once the Sprite's idle timeout runs out, and carries on when the Mac connects again. To keep jobs running, install fly on the Sprite and sign in to fly on the Mac (fly auth login), or start Code Factory with SPRITE_TOKEN set."] },
         }),
       ],
-    } satisfies Workers,
+    }),
     "/api/remote-access": {
       settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
       ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
     } satisfies RemoteAccess,
   },
+  then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
 });
 
 // Cloud workers in the console's Workers settings (Workers, "Cloud workers"): this Mac signed in to Code Factory Cloud
 // with an account that includes up to 3, one cloud worker ready, running a job, with its usage this month, one being
-// made, and Add cloud worker below.
+// made, and Add a machine open, with Add cloud worker in it.
 scenes.push({
   name: "workers-cloud",
-  viewport: { width: 1400, height: 2000 },
+  viewport: { width: 1400, height: 1000 },
   route: "/settings/workers",
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
   }),
   api: {
-    "/api/workers": {
-      canEdit: true,
-      machineSessionsAtOnce: 0,
-      machineImplementersAtOnce: 5,
+    "/api/workers": workers({
       aliases: ["mini"],
       cloud: { included: true, limit: 3 },
       workers: [
@@ -644,13 +640,13 @@ scenes.push({
         }),
         worker({ alias: "anvil", cloud: true, sessionsAtOnce: 4, state: "creating" }),
       ],
-    } satisfies Workers,
+    }),
     "/api/remote-access": {
       settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
       ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
     } satisfies RemoteAccess,
   },
-  then: (page) => page.getByRole("button", { name: "Add cloud worker" }).scrollIntoViewIfNeeded(),
+  then: (page) => page.getByRole("button", { name: "Add a machine" }).click(),
 });
 
 // The console's Cloud settings (Workers, "Usage and the spend cap"): an account that
@@ -665,7 +661,7 @@ scenes.push({
     accounts: [account("", 38, 52)],
   }),
   api: {
-    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers(),
     "/api/remote-access": {
       settings: { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
       ownCert: false, canEdit: true, pending: null, passkeys: 1, approvedPasskeys: 1, internet: false, relay: { state: "" },
@@ -777,6 +773,6 @@ scenes.push({
   }),
   api: {
     ...scene("workers-settings").api,
-    "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers({ canEdit: false }),
   },
 });
