@@ -244,11 +244,44 @@ func TestTypePasteInSynchronizedPanes(t *testing.T) {
 		if _, err := tm.Run(ctx, "set-option", "-w", "-t", panes["work"], "synchronize-panes", on); err != nil {
 			t.Fatal(err)
 		}
-		if err := tm.Type(ctx, panes["work"], []byte(pasted(on)+"\r")); err != nil {
+		for _, text := range []string{on, ""} {
+			if err := tm.Type(ctx, panes["work"], []byte(pasted(text)+"\r")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	recorded(t, first, pasted("on")+"\r"+pasted("")+"\r"+pasted("off")+"\r"+pasted("")+"\r")
+	recorded(t, second, "on\r\r")
+	noBuffers(t, tm)
+}
+
+// With a synchronized pane zoomed, tmux gives the keys typed into a hidden one to the zoomed one too, and those typed
+// into the zoomed one to it alone: a paste goes the same way.
+func TestTypePasteWithASynchronizedPaneZoomed(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "first"), filepath.Join(dir, "second")
+	tm, panes := privateTmux(t, [2]string{"work", recorder(first, false)})
+	ctx := context.Background()
+	out, err := tm.Run(ctx, "split-window", "-P", "-F", "#{pane_id}", "-t", panes["work"], recorder(second, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zoomed := strings.TrimSpace(out)
+	waitFor(t, "both panes recording", func() bool {
+		_, err := os.Stat(first)
+		_, err2 := os.Stat(second)
+		return err == nil && err2 == nil
+	})
+	time.Sleep(200 * time.Millisecond)
+	if _, err := tm.Run(ctx, "set-option", "-w", "-t", zoomed, "synchronize-panes", "on", ";", "resize-pane", "-Z", "-t", zoomed); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][2]string{{panes["work"], "a"}, {zoomed, "b"}} {
+		if err := tm.Type(ctx, c[0], []byte(c[1]+pasted(c[1])+"\r")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	recorded(t, first, pasted("on")+"\r"+pasted("off")+"\r")
-	recorded(t, second, "on\r")
+	recorded(t, first, "aa\r")
+	recorded(t, second, "aa\rbb\r")
 	noBuffers(t, tm)
 }
