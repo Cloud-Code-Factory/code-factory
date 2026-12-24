@@ -4,7 +4,7 @@ import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./NeedsYou";
-import { OpenPullRequestsSection } from "./OpenPullRequests";
+import { OpenPullRequestsSection, underMine, useMine } from "./OpenPullRequests";
 import { PendingButton } from "./Pending";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
 import { RepoSettings } from "./Repos";
@@ -359,6 +359,8 @@ function Sections({
   const skipped = unread ? [] : repo.skipped;
   const triage = repo.triage;
   const pulls = repo.pullRequests;
+  const [mine, setMine] = useMine(repo.name);
+  const listed = mine ? pulls.filter(underMine) : pulls; // what the All / Mine switch leaves
   const [pullsOpen, setPullsOpen] = useShown(repo.name, "pulls");
   const [triageOpen, setTriageOpen] = useShown(repo.name, "triage");
   const [queueOpen, setQueueOpen] = useShown(repo.name, "queue");
@@ -382,13 +384,13 @@ function Sections({
     if (!heldOpen && held.some((is) => next(is.number, is.title))) setHeldOpen(true);
     if (!skippedOpen && skipped.some((it) => itemMatches(it, next))) setSkippedOpen(true);
     if (!triageOpen && triage.some((is) => next(is.number, is.title))) setTriageOpen(true);
-    if (!pullsOpen && pulls.some((pr) => next(pr.number, pr.title))) setPullsOpen(true);
+    if (!pullsOpen && listed.some((pr) => next(pr.number, pr.title))) setPullsOpen(true);
   };
   const queue = m ? items.filter((it) => itemMatches(it, m)) : items;
   const heldShown = m ? held.filter((is) => m(is.number, is.title)) : held;
   const skippedShown = m ? skipped.filter((it) => itemMatches(it, m)) : skipped;
   const triageShown = m ? triage.filter((is) => m(is.number, is.title)) : triage;
-  const pullsShown = m ? pulls.filter((pr) => m(pr.number, pr.title)) : pulls;
+  const pullsShown = m ? listed.filter((pr) => m(pr.number, pr.title)) : listed;
   const rows = !m && !all ? queue.slice(0, HEAD) : queue;
   return (
     <>
@@ -496,6 +498,8 @@ function Sections({
         filtering={m !== null}
         onReview={onReview}
         onShowTerminal={onShowTerminal}
+        mine={mine}
+        onMine={setMine}
         onShowJob={onShowJob}
       />
     </>

@@ -111,6 +111,10 @@ type Options struct {
 	GhFailures map[string]string
 	// Me is the login `gh api user` answers.
 	Me string
+	// MyTeams are the teams Me is in, and TeamsError, when set, why the sign-in can't read teams: a review requested from
+	// one is then unreadable, and so is which pull requests wait on Me's teams.
+	MyTeams    []string
+	TeamsError string
 	// GraphQLErrors makes the sub-issue query about a repo (not the one for its open pull requests) answer with this error in its errors
 	// field.
 	GraphQLErrors map[string]string
@@ -405,7 +409,7 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 			t.Fatal(err)
 		}
 	}
-	writeJSON(t, filepath.Join(ghDir, "issues.json"), map[string]any{"issues": o.Issues, "failures": o.GhFailures, "me": o.Me, "labels": o.Labels,
+	writeJSON(t, filepath.Join(ghDir, "issues.json"), map[string]any{"issues": o.Issues, "failures": o.GhFailures, "me": o.Me, "myTeams": o.MyTeams, "teamsError": o.TeamsError, "labels": o.Labels,
 		"graphqlErrors": o.GraphQLErrors, "pulls": o.Pulls, "delayMs": o.GhDelay.Milliseconds(), "clones": o.Clones,
 		"workerSignedOut": o.WorkerGhSignedOut})
 	for name, body := range map[string]string{"auth.json": o.Auth, "worker-auth.json": o.WorkerAuth} {

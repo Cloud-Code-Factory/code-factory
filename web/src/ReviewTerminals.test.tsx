@@ -103,6 +103,25 @@ describe("an open review terminal", () => {
     expect(api.calls.filter((c) => c.path === "/api/terminal")).toHaveLength(0);
   });
 
+  it("keeps its row under Mine while the list can't be read, when whose it is isn't known", async () => {
+    installFakeApi({
+      repos: [widgets([{ number: 52, title: "", author: "", branch: "b52", terminal: "t7" }], { pullRequestsError: "HTTP 502: Bad Gateway" })],
+      terminals: [reviewTerm],
+    });
+    const list = await openSection(1);
+    fireEvent.click(screen.getByRole("button", { name: "Mine" }));
+    expect(within(list).getByRole("button", { name: "Open its terminal #52" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open pull requests (1 of 1)" })).toBeInTheDocument();
+    expect(screen.queryByText("None of these are yours.")).not.toBeInTheDocument();
+  });
+
+  it("doesn't put a teammate's pull request under Mine once the list is read", async () => {
+    installFakeApi({ repos: [widgets([pr(52, { terminal: "t7" }), pr(51, { mine: true })])], terminals: [reviewTerm] });
+    const list = await openSection(2);
+    fireEvent.click(screen.getByRole("button", { name: "Mine" }));
+    expect(within(list).getAllByRole("link").map((a) => a.textContent)).toEqual(["#51"]);
+  });
+
   it("links its pull request in Needs you while it waits", async () => {
     // a window that doesn't wait, last by name, opens in front, so the banner shows
     installFakeApi({

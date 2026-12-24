@@ -48,6 +48,9 @@ type PullRequest struct {
 	Checks string `json:"checks,omitempty" tstype:"'passing' | 'failing' | 'running'"`
 	// Review is where its review stands; none before an approval or a request for changes decides it.
 	Review string `json:"review,omitempty" tstype:"'approved' | 'changes-requested'"`
+	// Mine: the login gh is signed in as on the Mac opened it, is assigned to it, or is asked to review it, by name or
+	// through a team.
+	Mine bool `json:"mine,omitempty"`
 }
 
 // MissingLabel is one of the label names a repo is configured with that the repo hasn't got on GitHub. Role is the

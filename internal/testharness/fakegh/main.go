@@ -58,6 +58,10 @@ type World struct {
 	// PRFailures makes every gh pr call about a repo, and the query for its open pull requests, fail with this message.
 	PRFailures map[string]string `json:"prFailures"`
 	Me         string            `json:"me"`
+	// MyTeams are the teams Me is in. TeamsError makes teams unreadable to the sign-in: a team's review request answers
+	// null with this error beside it, and the search for the pull requests Me's teams are asked to review fails with it.
+	MyTeams    []string `json:"myTeams"`
+	TeamsError string   `json:"teamsError"`
 	// Labels are each repo's labels; a repo with no entry has every label (and gh label create says it exists).
 	Labels map[string][]string `json:"labels"`
 	// GraphQLErrors makes the sub-issue query about a repo answer with this error in its errors field (and no data),
@@ -89,6 +93,11 @@ type PR struct {
 	// CHANGES_REQUESTED); empty is none.
 	Checks string `json:"checks,omitempty"`
 	Review string `json:"review,omitempty"`
+	// Assignees are the logins it is assigned to, and Reviewers and ReviewerTeams the logins and the teams its review is
+	// requested from.
+	Assignees     []string `json:"assignees,omitempty"`
+	Reviewers     []string `json:"reviewers,omitempty"`
+	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
 }
 
 func main() {
@@ -521,8 +530,9 @@ func issuesREST(w World, m []string, paginate bool) {
 	pages(out, perPage, paginate)
 }
 
-// graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), one pull request (onePull), and its open
-// issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
+// graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), those whose review is
+// requested from Me (reviewSearch), one
+// pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
 func graphql(w World, args []string) {
 	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F")
 	vars := map[string]string{}
@@ -536,8 +546,17 @@ func graphql(w World, args []string) {
 			query = v
 		}
 	}
+	raw := map[string]string{}
+	for _, kv := range f["-f"] {
+		k, v, _ := strings.Cut(kv, "=")
+		raw[k] = v
+	}
 	if strings.Contains(query, "pullRequests(") {
-		openPulls(w, vars["owner"]+"/"+vars["name"], query, slices.Contains(args, "--paginate"))
+		openPulls(w, vars["owner"]+"/"+vars["name"], query, raw["endCursor"], slices.Contains(args, "--paginate"))
+		return
+	}
+	if strings.Contains(query, "search(") {
+		reviewSearch(w, raw["search"])
 		return
 	}
 	if strings.Contains(query, "pullRequest(number: $number)") {

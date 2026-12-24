@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { OpenPullRequest, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { forgetSections } from "./QueueSections";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
 import { job, remote as remoteOf, repo, state } from "./test/builders";
@@ -137,5 +138,87 @@ describe("a repo's open pull requests", () => {
     expect(list).toHaveTextContent(/#52\s*Add gears.*checks passing/);
     fireEvent.click(within(list).getByRole("button", { name: "Open its job #52" }));
     expect(await screen.findByRole("article", { name: j.name })).toBeInTheDocument();
+  });
+});
+
+// Mine is the server's to decide (its mine flag): the page only filters by it.
+describe("the All / Mine switch", () => {
+  const some = [pr(52, { title: "Add gears", mine: true }), pr(51, { title: "Fix a typo" }), pr(50, { title: "Oil the gears" })];
+  const button = (p: HTMLElement, name: "All" | "Mine") => within(within(p).getByRole("group", { name: "Which pull requests" })).getByRole("button", { name });
+  const numbers = (p: HTMLElement) => within(within(p).getByRole("list", { name: "Open pull requests" })).getAllByRole("link").map((a) => a.textContent);
+
+  it("starts on All, and Mine leaves only yours, counted out of them all", async () => {
+    installFakeApi({ repos: [widgets({ pullRequests: some })] });
+    show();
+    const p = await panel();
+    expect(within(p).queryByRole("group", { name: "Which pull requests" })).not.toBeInTheDocument();
+    await openSection(3);
+    expect(button(p, "All")).toHaveAttribute("aria-pressed", "true");
+    expect(button(p, "Mine")).toHaveAttribute("aria-pressed", "false");
+    expect(numbers(p)).toEqual(["#52", "#51", "#50"]);
+    fireEvent.click(button(p, "Mine"));
+    expect(button(p, "Mine")).toHaveAttribute("aria-pressed", "true");
+    expect(button(p, "All")).toHaveAttribute("aria-pressed", "false");
+    expect(numbers(p)).toEqual(["#52"]);
+    expect(within(p).getByRole("button", { name: "Open pull requests (1 of 3)" })).toBeInTheDocument();
+    fireEvent.click(button(p, "All"));
+    expect(numbers(p)).toEqual(["#52", "#51", "#50"]);
+  });
+
+  it("is remembered per repo across page loads", async () => {
+    const repos = [widgets({ pullRequests: some }), repo("acme/cogs", { pullRequests: some })];
+    installFakeApi({ repos });
+    const first = show();
+    await openSection(3);
+    fireEvent.click(button(await panel(), "Mine"));
+    first.unmount();
+    forgetSections(); // as a page load does
+    show();
+    const p = await panel();
+    fireEvent.click(within(p).getByRole("button", { name: "Open pull requests (1 of 3)" }));
+    expect(button(p, "Mine")).toHaveAttribute("aria-pressed", "true");
+    expect(numbers(p)).toEqual(["#52"]);
+    expect(within(screen.getByRole("region", { name: "acme/cogs" })).getByRole("button", { name: "Open pull requests (3)", hidden: true })).toBeInTheDocument();
+  });
+
+  it("stays when none are yours, with a line saying so", async () => {
+    installFakeApi({ repos: [widgets({ pullRequests: some.slice(1) })] });
+    show();
+    const p = await panel();
+    await openSection(2);
+    fireEvent.click(button(p, "Mine"));
+    expect(within(p).getByText("None of these are yours.")).toBeInTheDocument();
+    expect(within(p).getByRole("button", { name: "Open pull requests (0 of 2)" })).toBeInTheDocument();
+    fireEvent.click(button(p, "All"));
+    expect(numbers(p)).toEqual(["#51", "#50"]);
+  });
+
+  it("works together with the panel's filter", async () => {
+    const more = Array.from({ length: 10 }, (_, i) => pr(60 + i, { mine: true }));
+    installFakeApi({ repos: [widgets({ pullRequests: [...more, ...some] })] });
+    show();
+    const p = await panel();
+    await openSection(13);
+    fireEvent.change(within(p).getByRole("searchbox"), { target: { value: "gears" } });
+    expect(numbers(p)).toEqual(["#52", "#50"]);
+    fireEvent.click(button(p, "Mine"));
+    expect(numbers(p)).toEqual(["#52"]);
+    expect(within(p).getByRole("button", { name: "Open pull requests (1 of 13)" })).toBeInTheDocument();
+    fireEvent.change(within(p).getByRole("searchbox"), { target: { value: "typo" } });
+    expect(within(p).getByRole("button", { name: "Open pull requests (0 of 13)" })).toBeInTheDocument();
+    expect(within(p).queryByText("None of these are yours.")).not.toBeInTheDocument();
+    fireEvent.change(within(p).getByRole("searchbox"), { target: { value: "" } });
+    expect(numbers(p)).toHaveLength(11);
+  });
+
+  it("is apart from the repo's Only assigned to me", async () => {
+    const api = installFakeApi({ repos: [widgets({ pullRequests: some, onlyAssignedToMe: true })] });
+    show();
+    const p = await panel();
+    await openSection(3);
+    expect(button(p, "All")).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(button(p, "Mine"));
+    expect(numbers(p)).toEqual(["#52"]);
+    expect(api.state.repos[0]!.onlyAssignedToMe).toBe(true);
   });
 });

@@ -37,7 +37,7 @@ func ReadPull(ctx context.Context, repo string, n int) (PullNow, error) {
 		} `json:"repository"`
 	}
 	pr, found := PullNow{Number: n}, false
-	if err := graphqlPages(out, func(d data) {
+	if err := graphqlPages(out, "", func(d data, _ bool) {
 		if p := d.Repository.PullRequest; p != nil {
 			found = true
 			pr.State, pr.Branch, pr.Fork, pr.BranchGone = p.State, p.HeadRefName, p.IsCrossRepository, p.HeadRef == nil

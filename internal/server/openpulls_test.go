@@ -19,6 +19,7 @@ type openPull struct {
 	Fork   bool   `json:"fork"`
 	Checks string `json:"checks"`
 	Review string `json:"review"`
+	Mine   bool   `json:"mine"`
 	Job    string `json:"job"`
 }
 
@@ -210,5 +211,79 @@ func TestAnOpenPullRequestNamesTheRunningJobThatHasIt(t *testing.T) {
 	}
 	if got := jobs(); len(got) != 3 || got[50] != "" {
 		t.Errorf("the pull requests' jobs once it stopped %v, want none", got)
+	}
+}
+
+// mineNumbers are the open pull requests marked Mine.
+func mineNumbers(prs []openPull) []int {
+	return pullNumbers(slices.DeleteFunc(slices.Clone(prs), func(pr openPull) bool { return !pr.Mine }))
+}
+
+// teamReads is how many times gh was asked which pull requests wait on a review from the operator's teams.
+func teamReads(s *testharness.Server) int {
+	n := 0
+	for _, c := range s.Calls() {
+		if slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, "review-requested:@me") }) {
+			n++
+		}
+	}
+	return n
+}
+
+// Mine is a pull request the Mac's gh login opened, is assigned to, or is asked to review by name. With no team asked
+// to review any, teams aren't read.
+func TestMineIsOpenedByAssignedToOrWaitingOnYou(t *testing.T) {
+	testharness.Parallel(t)
+	s := pullsServer(t, testharness.Options{Me: "alex", MyTeams: []string{"gears"}},
+		testharness.PR{Number: 20, Head: "a", Author: "alex"},
+		testharness.PR{Number: 21, Head: "b", Author: "sam", Assignees: []string{"robin", "alex"}},
+		testharness.PR{Number: 22, Head: "c", Author: "sam", Reviewers: []string{"robin", "alex"}},
+		testharness.PR{Number: 23, Head: "d", Author: "sam", Assignees: []string{"robin"}, Reviewers: []string{"sam"}},
+		testharness.PR{Number: 24, Head: "e"},
+	)
+	r := pullsNow(t, s)
+	if got := mineNumbers(r.PullRequests); len(r.PullRequests) != 5 || !slices.Equal(got, []int{22, 21, 20}) {
+		t.Errorf("Mine %v of %+v, want [22 21 20] of five", got, r.PullRequests)
+	}
+	if n := teamReads(s); n != 0 {
+		t.Errorf("teams were read %d times, want none", n)
+	}
+}
+
+// Mine is also one whose review is requested from a team the operator is in.
+func TestMineIncludesReviewsAskedOfYourTeams(t *testing.T) {
+	testharness.Parallel(t)
+	s := pullsServer(t, testharness.Options{Me: "alex", MyTeams: []string{"gears"}},
+		testharness.PR{Number: 20, Head: "a", Author: "sam", ReviewerTeams: []string{"cogs", "gears"}},
+		testharness.PR{Number: 21, Head: "b", Author: "sam", ReviewerTeams: []string{"cogs"}},
+		testharness.PR{Number: 22, Head: "c", Author: "sam"},
+	)
+	if got := mineNumbers(pullsNow(t, s).PullRequests); !slices.Equal(got, []int{20}) {
+		t.Errorf("Mine %v, want [20]", got)
+	}
+	if teamReads(s) == 0 {
+		t.Error("teams were never read")
+	}
+}
+
+// A sign-in that can't read teams still lists every open pull request, past the page a team's request is on too, with
+// no error, and Mine goes by the rest.
+func TestUnreadableTeamsLeaveMineToTheRest(t *testing.T) {
+	testharness.Parallel(t)
+	prs := []testharness.PR{{Number: 20, Head: "a", Author: "alex"}}
+	for n := 101; n <= 350; n++ {
+		prs = append(prs, testharness.PR{Number: n, Head: "b", Author: "sam"})
+	}
+	prs[250].ReviewerTeams = []string{"gears"}                                       // #350
+	prs[249].Reviewers = []string{"alex"}                                            // #349
+	prs[248].Reviewers, prs[248].ReviewerTeams = []string{"alex"}, []string{"gears"} // #348
+	prs[100].ReviewerTeams = []string{"gears"}                                       // #200, on the next page
+	s := pullsServer(t, testharness.Options{Me: "alex", MyTeams: []string{"gears"}, TeamsError: "Resource not accessible by personal access token"}, prs...)
+	r := pullsNow(t, s)
+	if r.PullRequestsError != "" || len(r.PullRequests) != 251 {
+		t.Errorf("%d open pull requests, error %q: want 251 and none", len(r.PullRequests), r.PullRequestsError)
+	}
+	if got := mineNumbers(r.PullRequests); !slices.Equal(got, []int{349, 348, 20}) {
+		t.Errorf("Mine %v, want [349 348 20]", got)
 	}
 }
