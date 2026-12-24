@@ -710,6 +710,27 @@ ul[aria-label="Open pull requests"] {
 ul[aria-label="Held out"] > li {
   color: var(--muted);
 }
+/* the open pull requests' All / Mine switch: two joined buttons, the one in force filled in */
+.repo-body > .pr-switch {
+  flex-basis: 100%;
+  gap: 0;
+}
+.pr-switch > button {
+  font-size: 12px;
+}
+.pr-switch > button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.pr-switch > button:last-child {
+  margin-left: -1px;
+  border-radius: 0 6px 6px 0;
+}
+.pr-switch > button[aria-pressed="true"] {
+  position: relative; /* its border over its neighbour's */
+  border-color: var(--accent);
+  background: var(--off-bg);
+  font-weight: 600;
+}
 /* an open pull request's author, then its marks, under its title */
 .pr-facts {
   display: flex;
