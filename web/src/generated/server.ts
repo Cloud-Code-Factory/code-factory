@@ -121,6 +121,14 @@ export interface RepoState extends RepoConfig {
    */
   triage: TriageIssue[];
   /**
+   * PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
+   * why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. While they aren't
+   * read (being read, or that error), only those with an open review terminal, by number and branch. Not work left, and
+   * Auto never starts any of it.
+   */
+  pullRequests: OpenPullRequest[];
+  pullRequestsError?: string;
+  /**
    * Auto, its sessions at once, the slots its jobs hold now, and why Auto is paused (auto.go).
    */
   auto: boolean;
@@ -163,6 +171,15 @@ export interface QueueItem extends tracker.Item {
 export interface TriageIssue {
   number: number /* int */;
   title: string;
+  terminal?: string;
+  needsYou?: boolean;
+}
+/**
+ * OpenPullRequest is one of a repo's open pull requests, the id of the running job that has it, if any, and the id of its
+ * review terminal while one is open, with whether that terminal waits on you.
+ */
+export interface OpenPullRequest extends tracker.PullRequest {
+  job?: string;
   terminal?: string;
   needsYou?: boolean;
 }
@@ -452,6 +469,16 @@ export interface BlankTerminal {
    * Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
    */
   issue?: number /* int */;
+  /**
+   * PullRequest is the pull request a review terminal is for (its session started by reviewing it); 0: none.
+   */
+  pullRequest?: number /* int */;
+  /**
+   * Merged is whether that pull request has merged, and CanMerge whether the Merge click applies now: it is open, from a
+   * branch in the repo itself, and the session is idle.
+   */
+  merged?: boolean;
+  canMerge?: boolean;
   /**
    * Worker is the worker it runs on, by its alias; none for this machine. Unreachable is since when that worker
    * can't be reached: the terminal is kept, not dropped.

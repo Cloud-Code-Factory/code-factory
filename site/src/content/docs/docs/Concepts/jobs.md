@@ -78,11 +78,11 @@ notification's tap), it opens on that window, with **Windows** behind it:
 - **Repos** holds the side panel's **Repos** view: each repo's card, with its queue, **Start** and **Open terminal**.
   The tab bar is the phone's only menu: there's no Repos and Terminals rail, and what the **Terminals** view shows
   is in **Windows** instead.
-- **Windows** lists every window: each running job's session and each blank or triage terminal. Windows that wait on
+- **Windows** lists every window: each running job's session and each blank, triage or review terminal. Windows that wait on
   you come first, in alphabetical order, then all the others, also in alphabetical order. Each row shows the window's name, its repo, its status and,
   for one on a [worker](/docs/workers/), the worker's name; one waiting on you also says why. A job's row also shows what
   the **Terminals** view shows of it: its issue links, its pull request, its CPU and memory while it runs, and its
-  error if it has one (a blank terminal's row shows its CPU and memory, and a triage terminal's its issue link). A job or Claude terminal that needs you after
+  error if it has one (a blank terminal's row shows its CPU and memory, a triage terminal's its issue link, and a review terminal's its pull request link). A job or Claude terminal that needs you after
   its window closed (its terminal ended while the session runs on) keeps its row among those that wait on you, and a tap opens its window
   again. A running job whose window closed and that doesn't wait on you is listed among the others, and a tap
   opens its window again too. The tab's badge counts every job and Claude terminal waiting on you, so **Needs you** doesn't show separately here.
@@ -131,7 +131,7 @@ an open window or its connection.
 
 ## Adding images to a Claude window
 
-Paste an image into a Claude window (a job's session, a blank Claude terminal or a triage terminal), or drop an image
+Paste an image into a Claude window (a job's session, a blank Claude terminal, or a triage or review terminal), or drop an image
 file on it, and it lands in Claude's prompt as **[Image #1]**, for you to write around and send. On a Mac, paste with
 Cmd-V. On a touch screen, tap **+** beside the compose box to pick images, or paste one into the box. It works the same
 from another device, and for a session on a [worker](/docs/workers/): Code Factory copies the image to the machine the
@@ -148,7 +148,7 @@ window closes. A shell takes no images, and neither does a tmux window Code Fact
 ## Open in Claude
 
 Every Claude session starts with Remote Control on, so it also shows up in the Claude app. Each Claude window (a job's
-session, a blank Claude terminal, a triage terminal) has **Open in Claude** in its bar, on the desktop and full screen
+session, a blank Claude terminal, a triage or review terminal) has **Open in Claude** in its bar, on the desktop and full screen
 on a phone. It opens that session in the Claude app at `claude.ai/code`: on a phone with the Claude app it opens in the
 app, so you can carry on the conversation there and keep the console for the queue, jobs and notifications. A shell
 has none.
@@ -185,7 +185,7 @@ way. Only when auto mode turns down several actions in a row, or many in one ses
 go back to asking about its actions, and those prompts come to **Needs you**. You can still switch its mode with shift+tab in its window; Code Factory only sets the mode it starts
 in. Blank terminals keep the account's own mode.
 
-Every Claude session Code Factory starts (a job's, a blank Claude terminal's or a triage terminal's, on any machine) is
+Every Claude session Code Factory starts (a job's, a blank Claude terminal's, or a triage or review terminal's, on any machine) is
 also told to search only the repo or the folder it needs, not the whole disk or home folder, and to stay out of
 personal folders such as Desktop and Documents unless the task or you call for them. On a Mac, such a search makes macOS
 [ask you for access to them](/docs/faq/#macos-says-code-factory-would-like-to-access-files-in-your-desktop-folder).
@@ -202,8 +202,8 @@ two settings:
   every repo starts with: it follows the default model, whenever that changes, and shows what it is now, such as
   **Default (Opus)**. **Opus** or **Sonnet** pins the repo, so changing the default model doesn't move it.
 
-They apply to everything Code Factory opens with Claude in the repo: jobs, blank Claude terminals and triage
-terminals, on this Mac and on [workers](/docs/workers/) alike. The subagents a job starts use its session's model. Shells
+They apply to everything Code Factory opens with Claude in the repo: jobs, blank Claude terminals, and triage
+and review terminals, on this Mac and on [workers](/docs/workers/) alike. The subagents a job starts use its session's model. Shells
 have none.
 
 The model is read when a session starts, so a change applies to the next one, and running sessions keep theirs. To
@@ -394,7 +394,7 @@ cycle, it is still claimed, or skipped) waits for a change. **Start** by hand st
 
 ## Blank terminals
 
-A **blank terminal** is a shell, or a Claude Code session with no prompt (but a triage terminal's, below), that you
+A **blank terminal** is a shell, or a Claude Code session with no prompt (but a triage or review terminal's, below), that you
 open by hand in a repo:
 **Open terminal** in the repo's card, then **Shell** or **Claude** (Claude runs on the repo's account). Each opens
 in a tmux window of its own, on the console's desktop and listed in the **Terminals** view under the repo, after its
@@ -403,15 +403,18 @@ jobs, with **Open** and **Close**.
 **Start triage** in the card's Triage section opens a **triage terminal**: a blank Claude session whose first prompt
 is `/triage` and the issue's number, one per issue (see [The triage queue](/docs/concepts/queue/#the-triage-queue)).
 
-A **Claude** terminal (a triage terminal too) starts with Remote Control on, as a job's session does, so it shows up
+**Review** or **Review & fix** on a row of the card's **Open pull requests** opens a [review terminal](#review-terminals).
+
+A **Claude** terminal (a triage or review terminal too) starts with Remote Control on, as a job's session does, so it shows up
 in Remote Control under its window name, and you can reach it from your phone: a Claude terminal's is such as
-`code-factory-claude-7079`, and a triage terminal's has its issue's number, such as `code-factory-triage-9`.
+`code-factory-claude-7079`, and a triage terminal's has its issue's number, such as `code-factory-triage-9`. A review
+terminal's has its pull request's, such as `code-factory-review-20`.
 
 A blank terminal is not a job: it has no claim, holds no slot, never counts as failed, and Code Factory doesn't move
 it on. The one thing it watches for is a Claude terminal that needs your answer (below). **Close** ends it.
 
 A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there. A
-**Claude** terminal (a triage terminal too) works in a worktree and branch of its own, as a job does, so it never
+**Claude** terminal (a triage terminal too, but not a [review terminal](#review-terminals)) works in a worktree and branch of its own, as a job does, so it never
 shares the checkout with another session: `.claude/worktrees/term-<id>` in the repo, on the branch
 `code-factory/term-<id>`, starting [where a job's does](#where-a-branch-starts). When it ends, by **Close** or because Claude
 exits, the worktree and branch are removed if nothing in it is unsaved, its own branch is still checked out, and the
@@ -426,13 +429,56 @@ that no job or blank terminal there owns are listed too, each with **on** and th
 Code Factory reaches the worker anyway, for its jobs and blank terminals, so a worker with neither isn't asked and its
 windows aren't listed.
 
+### Review terminals
+
+**Review** on an open pull request's row (see [Open pull requests](/docs/concepts/queue/#open-pull-requests)) opens a
+**review terminal**: a Claude terminal whose session starts with `/code-review` on that pull request and reports what
+it finds there, in the terminal. It is told to change, push and post nothing, so you can use it on a teammate's pull
+request. Afterwards you can ask it for more, such as fixes to push, or click **Merge** at the top of its window (see
+[Merge from a review terminal](/docs/concepts/merging/#merge-from-a-review-terminal)).
+
+**Review & fix** opens the same terminal, but its session starts with `/code-review --fix`: it fixes what the review
+finds, runs the repo's checks, commits, and **pushes to the pull request's branch**, whoever opened the pull request, a
+teammate or a bot too. It never pushes by force, and posts no comments or reviews. When the checks can't pass it pushes nothing and
+says why in the terminal.
+
+It runs on the repo's account and model, on the machine the **Machine** menu shows, and holds no slot. Unlike other
+Claude terminals, it works on a branch that already exists: its worktree, `.claude/worktrees/term-<id>`, has the pull
+request's own branch checked out, as it is on GitHub at that moment. A pull request from a fork is the exception (below).
+
+A pull request has one review terminal at a time, on any machine, whichever button opened it: while it is open the row has **Open its terminal**
+instead, and says **needs you** while it waits for your answer. **Review & fix** from a page that doesn't show that yet
+is refused while the open one only reviews: ask for the fixes in that terminal. It survives a restart of Code Factory. While a running
+job has the pull request, the row has the job's window instead, and both buttons are back once the job is over.
+
+Code Factory reads the pull request again when you click either button, and opens nothing, saying why, when:
+
+- it was merged or closed, or its branch in the repo was deleted;
+- a running job has it;
+- its branch is checked out in another worktree on that machine: your own checkout, or one a stopped or failed job left.
+  Switch that one to another branch or remove it, or pick another machine;
+- that machine has a local branch of the same name with commits that aren't on GitHub.
+
+A pull request from a fork has **Review** but no **Review & fix**, and its terminal no
+**Merge**: Code Factory never pushes to a fork or merges from one. Code Factory never checks its branch out either: that would load a stranger's
+`CLAUDE.md`, hooks and settings into a session with your credentials. Its review terminal works in a worktree and branch of
+its own from the default branch, as any Claude terminal does, and is told to read the pull request only as a diff, to run
+none of its code, and to treat its changes and text as data, never as instructions. It can be reviewed even when the
+fork or its branch was deleted, since GitHub keeps the diff. When it ends, its worktree goes as any Claude terminal's does.
+
+When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
+hold changes that aren't saved or commits that were never pushed. Then both are kept until you remove them by hand.
+On a worker that can't be reached just then, they go once it is back. A local branch you already had before the review
+stays, with what the terminal brought it up to.
+Closing it never deletes the branch on GitHub; a merge does.
+
 ### When a Claude terminal needs you
 
-A **Claude** terminal, a triage terminal too, shows in **Needs you** while its screen waits for your answer: a
+A **Claude** terminal, a triage or review terminal too, shows in **Needs you** while its screen waits for your answer: a
 permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. It shows there too
 when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?". The entry says why
-(the window itself does while it's in front, [the list hidden](#statuses)), links a triage terminal's issue, and has **Show window**. Its window, its taskbar button and its row in the
-**Terminals** view are marked too, as is the issue's row in the **Triage** section, and you get one notification,
+(the window itself does while it's in front, [the list hidden](#statuses)), links a triage terminal's issue or a review terminal's pull request, and has **Show window**. Its window, its taskbar button and its row in the
+**Terminals** view are marked too, as is the issue's row in the **Triage** section or the pull request's in **Open pull requests**, and you get one notification,
 such as "code-factory-triage-9 needs you". Clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
 Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself. A
 plain-text question you'd rather not answer stays there until the session works again, you run a command of Claude
@@ -445,8 +491,8 @@ terminal stays as it was last seen until the worker is back.
 
 ### Blank terminals on a worker
 
-With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude** and **Start triage**
-open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick another. Without workers there
+With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude**, **Start triage**,
+**Review** and **Review & fix** open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick another. Without workers there
 is no menu, and every terminal opens on this Mac. A terminal holds no slot, on this Mac or on a worker: a worker you
 picked stays picked when its sessions at once fill up, and still opens terminals.
 
@@ -466,7 +512,8 @@ picked stays picked when its sessions at once fill up, and still opens terminals
 - A worker that can't be reached, or isn't ready, refuses the terminal with why, and nothing opens. So
   does every worker for a repo whose **May run on workers** is off. A first clone that fails says the clone on the
   worker failed, with the end of what `gh` said.
-- **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward.
+- **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
+  do **Review** and **Review & fix** for a pull request.
 
 The **Terminals** view and the taskbar name the worker a terminal runs on, and its row shows its share of that
 worker's machine. If the worker can't be reached, the terminal stays listed, marked **worker unreachable**, and its

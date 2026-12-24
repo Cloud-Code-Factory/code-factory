@@ -132,7 +132,10 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		l.Argv, l.HomeInstructions = spec.Argv(), acct.LoadHomeClaudeMdOnWorkers
 		id, keepDead, terminal = o.SessionID, true, ""
 	} else {
-		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, s.what.Model, o.Issue)
+		if o.Plugin {
+			got.PluginDir = plugin
+		}
+		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, s.what.Model, got.PluginDir, o.Prompt)
 	}
 	b, err := json.Marshal(l)
 	if err != nil {

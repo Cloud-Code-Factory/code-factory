@@ -343,7 +343,7 @@ in your account, and signing back in brings them back; they are deleted only by 
 ### The Code Factory GitHub App
 
 Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
-cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude** and **Start triage**
+cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage** and **Review**
 terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is refused,
 saying so. Once
 your account includes cloud workers, **Settings › Cloud** says where it is installed, with a link to install it
@@ -472,7 +472,7 @@ waits until the machine picked can take the job. **Start** then starts the job o
 isn't held to the repo's sessions at once, but it is held to the machine's.
 
 A hint under the menus says that **Start on** picks the account and **Machine** picks where the job runs, and where
-**Shell**, **Claude** and **Start triage** open: the job uses that account's own sign-in on that machine (see [Accounts on a worker](#accounts-on-a-worker)).
+**Shell**, **Claude**, **Start triage**, **Review** and **Review & fix** open: the job uses that account's own sign-in on that machine (see [Accounts on a worker](#accounts-on-a-worker)).
 
 A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing
 is claimed, and the item stays in the queue. Auto then places the item on another machine, and tries that worker
@@ -480,7 +480,7 @@ again at its next pass.
 
 ![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
 
-Blank terminals and triage terminals open on the machine the **Machine** menu shows too, and hold no slot there (see
+Blank, triage and review terminals open on the machine the **Machine** menu shows too, and hold no slot there (see
 [Blank terminals on a worker](/docs/concepts/jobs/#blank-terminals-on-a-worker)).
 
 ## Jobs on a worker

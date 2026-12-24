@@ -126,7 +126,7 @@ describe("blank terminals on a worker", () => {
     openLink();
     render(<App />);
     const panel = await screen.findByRole("region", { name: "acme/widgets" });
-    expect(within(panel).getByText(/where Shell, Claude and Start triage open/)).toBeInTheDocument();
+    expect(within(panel).getByText(/where Shell, Claude, Start triage and Review open/)).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "shell", worker: "mini" } }),

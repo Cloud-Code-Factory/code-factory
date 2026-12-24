@@ -35,6 +35,24 @@ type Held struct {
 	WaitsOutside bool `json:"-"`
 }
 
+// PullRequest is one of a repo's open pull requests, whoever opened it. Its title, author and branch are untrusted text.
+type PullRequest struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	Author string `json:"author"` // its login, a bot's with [bot] after it; "ghost" for a deleted account, as on GitHub
+	Branch string `json:"branch"` // its head branch, in the fork when Fork
+	Draft  bool   `json:"draft,omitempty"`
+	// Fork: its branch is in another repository, not in the repo itself.
+	Fork bool `json:"fork,omitempty"`
+	// Checks is where its head commit's checks stand, together; none without checks.
+	Checks string `json:"checks,omitempty" tstype:"'passing' | 'failing' | 'running'"`
+	// Review is where its review stands; none before an approval or a request for changes decides it.
+	Review string `json:"review,omitempty" tstype:"'approved' | 'changes-requested'"`
+	// Mine: the login gh is signed in as on the Mac opened it, is assigned to it, or is asked to review it, by name or
+	// through a team.
+	Mine bool `json:"mine,omitempty"`
+}
+
 // MissingLabel is one of the label names a repo is configured with that the repo hasn't got on GitHub. Role is the
 // config's name for it: ready, inProgress (the claim label) or triage.
 type MissingLabel struct {

@@ -370,12 +370,18 @@ func pluginDir(flagValue, stateDir, version string) (string, error) {
 	return p, nil
 }
 
-// livePluginDirs are the plugin folders that jobs not yet finished recorded: their sessions still run with them.
-func livePluginDirs(jobs []state.Job) []string {
+// livePluginDirs are the plugin folders that jobs not yet finished and open terminals recorded: their sessions still run
+// with them.
+func livePluginDirs(jobs []state.Job, terminals []state.Terminal) []string {
 	var out []string
 	for _, j := range jobs {
 		if !j.Status.Finished() && j.PluginDir != "" {
 			out = append(out, j.PluginDir)
+		}
+	}
+	for _, t := range terminals {
+		if t.PluginDir != "" {
+			out = append(out, t.PluginDir)
 		}
 	}
 	return out
@@ -449,8 +455,8 @@ func start(o options) (*started, error) {
 		return nil, err
 	}
 	if o.plugin == "" {
-		// Older versions' plugin folders go, but not one a live job's session still runs with.
-		if err := plugin.Clean(o.dir, pluginPath, livePluginDirs(store.Jobs())); err != nil {
+		// Older versions' plugin folders go, but not one a live job's or open terminal's session still runs with.
+		if err := plugin.Clean(o.dir, pluginPath, livePluginDirs(store.Jobs(), store.Terminals())); err != nil {
 			slog.Error("deleting old plugin folders", "error", err.Error())
 		}
 	}

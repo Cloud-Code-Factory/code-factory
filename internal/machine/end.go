@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,19 +35,29 @@ const (
 	// RemoveIfUntouched removes the worktree and its branch when nothing in it is unsaved, it still has its own branch
 	// checked out, and that branch has no commits since its base (a closed blank Claude terminal).
 	RemoveIfUntouched
+	// RemoveIfPushed removes the worktree and its branch when nothing in it is unsaved, it still has its own branch
+	// checked out, and origin has every commit of it, as last fetched or pushed there or as Ending.Pushed says (a closed
+	// review terminal). Origin's own branch stays.
+	RemoveIfPushed
 	// Discard removes the worktree and its branch whatever is in them (a blank terminal whose window never opened).
 	Discard
 )
 
 // Ending is a window to end and what to do with its worktree. The worktree is one Start.Worktree made:
-// <checkout>/.claude/worktrees/<name>. Branch and Base are its own branch and the commit it started at, for
-// RemoveIfUntouched and Discard.
+// <checkout>/.claude/worktrees/<name>, or Start.BranchWorktree. Branch and Base are its own branch and the commit it
+// started at, for every rule that removes the branch.
 type Ending struct {
 	Window   Window
 	Worktree string // "" none
 	Rule     Rule
 	Branch   string
 	Base     string
+	// KeepBranch keeps the branch when a rule that removes it removes the worktree: it was there before the worktree
+	// (Worktree.HadBranch).
+	KeepBranch bool
+	// Pushed are commits known to be on GitHub, by ID: for RemoveIfPushed, each counts as origin's, with all it is made
+	// on, though no branch of origin's here has it (the branch was deleted there, and its remote-tracking ref pruned).
+	Pushed []string
 	// Images is whose pasted images go once the window has (SaveImage's owner); "" none.
 	Images string
 }
@@ -56,6 +67,9 @@ type Ending struct {
 type Ended struct {
 	Killed bool
 	Note   string
+	// Unpushed: RemoveIfPushed kept the worktree for commits not known to be on origin. Ending it again with
+	// Ending.Pushed removes it when they are.
+	Unpushed bool
 }
 
 // endLimit bounds End: on a worker, a connection that dropped without a word answers nothing (ErrUnreachable), and
@@ -84,8 +98,12 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	rule := [...]string{Keep: "keep", RemoveIfClean: "clean", RemoveIfUntouched: "untouched", Discard: "discard"}[e.Rule]
-	args := []string{e.Window.ID, e.Window.Name, e.Window.Terminal, e.Worktree, rule, e.Branch, e.Base}
+	rule := [...]string{Keep: "keep", RemoveIfClean: "clean", RemoveIfUntouched: "untouched", RemoveIfPushed: "pushed", Discard: "discard"}[e.Rule]
+	keep := ""
+	if e.KeepBranch {
+		keep = "keep"
+	}
+	args := []string{e.Window.ID, e.Window.Name, e.Window.Terminal, e.Worktree, rule, e.Branch, e.Base, strings.Join(slices.DeleteFunc(slices.Clone(e.Pushed), notCommitID), " "), keep}
 	q := make([]string, len(args))
 	for i, a := range args {
 		q[i] = quote(a)
@@ -107,6 +125,7 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 		got.Killed, rest = true, after
 	}
 	rest, removing := strings.CutPrefix(rest, worktreeMark+"\n")
+	rest, got.Unpushed = strings.CutPrefix(rest, unpushedMark+"\n")
 	if err != nil {
 		if removing && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			m.a.answered()
@@ -127,13 +146,22 @@ func (m Machine) End(ctx context.Context, e Ending) (Ended, error) {
 	return got, nil
 }
 
-// endScript is End's step, with $1 to $7 the window's id, name and terminal, the worktree, the rule, the branch and
-// the base, tm the machine's tmux, $session and $mark code-factory's tmux session and the terminal mark, and $images
+// unpushedMark is the line End's step prints before its note when it is Ended.Unpushed.
+const unpushedMark = "unpushed"
+
+// notCommitID is whether s isn't a full commit ID.
+func notCommitID(s string) bool { return !commitID.MatchString(s) }
+
+// NoteBranchKept is Ended's Note when the worktree went and its branch stayed for Ending.KeepBranch.
+const NoteBranchKept = "worktree removed, branch kept: it was there before"
+
+// endScript is End's step, with $1 to $9 the window's id, name and terminal, the worktree, the rule, the branch, the
+// base, the commits known to be pushed and whether the branch stays, tm the machine's tmux, $session and $mark code-factory's tmux session and the terminal mark, and $images
 // its owner's pasted images, which go unless the window couldn't be read or killed. It
 // prints "killed" when it killed the window, then "worktree" (worktreeMark) when it goes on to the worktree, then one
 // of: what it did with the worktree (note), or why the window
 // couldn't be read (unreadable) or killed (unkilled), after which the worktree is left alone.
-const endScript = `w=$1 wname=$2 term=$3 wt=$4 rule=$5 branch=$6 base=$7
+const endScript = `w=$1 wname=$2 term=$3 wt=$4 rule=$5 branch=$6 base=$7 pushed=$8 keep=$9
 if [ -n "$w" ]; then
 	if ws=$(tm list-windows -t "=$session" -F "#{window_id} #{$mark} #{window_name}" 2>&1); then
 		own=
@@ -171,11 +199,23 @@ echo worktree
 d=${wt%/.claude/worktrees/*}
 force=
 case $rule in
-untouched)
+untouched | pushed)
 	cur=$(git -C "$wt" branch --show-current 2>/dev/null) || cur=
 	[ "$cur" = "$branch" ] || note "worktree kept: it has \"$cur\" checked out, not $branch"
-	tip=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || note "worktree kept: git rev-parse failed: exit status $?"
-	[ "$tip" = "$base" ] || note "worktree kept: $branch has commits of its own"
+	if [ "$rule" = pushed ]; then
+		on=
+		for c in $pushed; do # those not here say nothing of what is
+			if git -C "$wt" cat-file -e "$c^{commit}" 2>/dev/null; then on="$on $c"; fi
+		done
+		own=$(git -C "$wt" rev-list -n 1 HEAD --not "$base" $on --remotes=origin -- 2>/dev/null) || note "worktree kept: git rev-list failed: exit status $?"
+		if [ -n "$own" ]; then
+			echo unpushed
+			note "worktree kept: $branch has commits that aren't pushed"
+		fi
+	else
+		tip=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || note "worktree kept: git rev-parse failed: exit status $?"
+		[ "$tip" = "$base" ] || note "worktree kept: $branch has commits of its own"
+	fi
 	;;
 discard) force=--force ;;
 esac
@@ -185,6 +225,7 @@ if [ "$rule" != discard ]; then
 fi
 said=$(git -C "$d" worktree remove $force "$wt" 2>&1) || note "worktree kept: git worktree remove: $said"
 [ "$rule" = clean ] && note "worktree removed"
+[ -z "$keep" ] || note "` + NoteBranchKept + `"
 said=$(git -C "$d" branch -D "$branch" 2>&1) || note "worktree removed, branch kept: git branch -D: $said"
 note "worktree and branch removed"
 `

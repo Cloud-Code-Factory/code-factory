@@ -11,7 +11,7 @@ import (
 
 func terminalView(t state.Terminal) BlankTerminal {
 	v := BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
-		Issue: t.Issue, Worker: t.Worker, Notice: t.Notice, Waiting: t.Waiting, WaitKind: t.WaitKind}
+		Issue: t.Issue, PullRequest: t.PullRequest, Merged: t.Merged, Worker: t.Worker, Notice: t.Notice, Waiting: t.Waiting, WaitKind: t.WaitKind}
 	if !t.WaitSince.IsZero() {
 		v.WaitSince = t.WaitSince.Format("2006-01-02T15:04:05Z")
 	}
@@ -20,15 +20,20 @@ func terminalView(t state.Terminal) BlankTerminal {
 
 // openTerminal opens a blank terminal (a shell in a repo's checkout, a Claude in a worktree of its own): POST /api/terminal {repo, kind: shell|claude}. With issue
 // (kind claude), it is that issue's triage terminal, its first prompt /triage <issue>: Start triage, which answers
-// the one already open for the issue, if any, rather than open a second. 404 for a repo the config hasn't got, 400 for
-// another kind, a shell for triage or a negative issue, 409 when the repo's folder is missing or a Claude's worktree can't be
+// the one already open for the issue, if any, rather than open a second. With pullRequest (kind claude) it is that pull request's review terminal in the same way:
+// Review, whose session starts by reviewing it, on its own branch (a fork's only as a diff, from the default branch), or with fix Review & fix, which also pushes fixes there (refused for a fork's). 404 for a repo the config hasn't got, 400 for
+// another kind, a shell for triage or a review, a negative number or an issue and a pull request together, or fix with no pull request, 409 when the repo's folder is missing or a Claude's worktree can't be
 // made, or on a worker when it isn't in the config, can't be reached, or (for a Claude) fails its readiness check for
-// the repo's account (nothing opens). With worker, it opens on that worker (jobs.Manager.OpenTerminal).
+// the repo's account (nothing opens), and for a pull request that can't be reviewed (jobs.Manager's readForReview). With worker, it opens on that worker (jobs.Manager.OpenTerminal).
 func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Repo  string `json:"repo"`
 		Kind  string `json:"kind"`
 		Issue int    `json:"issue,omitempty"`
+		// PullRequest opens this pull request's review terminal.
+		PullRequest int `json:"pullRequest,omitempty"`
+		// Fix has that review fix what it finds and push it to the pull request's branch: Review & fix.
+		Fix bool `json:"fix,omitempty"`
 		// Worker opens it on the worker with this alias: the repo panel's Machine picker, as shown; left out, on this
 		// machine.
 		Worker string `json:"worker,omitempty"`
@@ -37,17 +42,19 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// It opens even if the page goes away meanwhile, as a job's start does (start).
-	t, err := s.Jobs.OpenTerminal(context.WithoutCancel(r.Context()), req.Repo, req.Kind, req.Issue, req.Worker)
+	t, err := s.Jobs.OpenTerminal(context.WithoutCancel(r.Context()), jobs.TerminalOpening{Repo: req.Repo, Kind: req.Kind,
+		Issue: req.Issue, PullRequest: req.PullRequest, Fix: req.Fix, Worker: req.Worker})
 	var unknown jobs.UnknownRepo
 	var bad jobs.BadKind
 	var badTriage jobs.BadTriage
+	var badReview jobs.BadReview
 	var refused jobs.Refused
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"terminal": terminalView(t)})
 	case errors.As(err, &unknown):
 		httpError(w, http.StatusNotFound, err.Error())
-	case errors.As(err, &bad), errors.As(err, &badTriage):
+	case errors.As(err, &bad), errors.As(err, &badTriage), errors.As(err, &badReview):
 		httpError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &refused):
 		httpError(w, http.StatusConflict, refused.Msg)

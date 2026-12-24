@@ -18,6 +18,19 @@ pull request was merged before.
   Only people with triage access or above can set labels; an issue template may set
   only `needs-triage`. An issue's title or body is never enough to start a session.
 - **Triage terminals** start only from a click on Start triage in the console, never on their own.
+- **Review terminals** start only from a click on Review or Review & fix on an open pull request's row in the console, never on their
+  own. The server reads the pull request again on that click, whether it comes from a fork too. It checks out only a
+  branch in the repo itself, which takes write access to push, and Review's session is told to change, push and post nothing.
+  Review & fix's also commits its fixes and pushes them to that branch, never by force. The pull
+  request's title, author and branch name never reach its prompt.
+  A fork's pull request has only Review, and its branch is never fetched or checked out: a stranger's `CLAUDE.md`,
+  hooks and settings would load into a session with the operator's credentials. Its worktree starts from the default
+  branch, and its prompt has the session read the pull request only as a diff (`gh pr diff`), run none of its code, and
+  take its changes and text as data. It is never fixed or merged from there: the server refuses Review & fix and Merge for it.
+- **A merge from a review terminal** starts only from a click on Merge in its window (ADR 0016), never on its own: a
+  repo's Merge Auto is for jobs. The server reads the pull request again on that click too, and types nothing unless it
+  is open and its branch, the one checked out there, is in the repo itself, with a name the merge script can delete it by
+  (no `#`, `%`, `?` or `{`, which could name another branch). It types the pull request's number, never its text.
 - **Workflows** that reach a secret run only on pushes to `main`, `v*` tags, `workflow_dispatch`,
   or a comment from a trusted author. No workflow runs on `pull_request_target` or `workflow_run`.
   The release (`.github/workflows/release.yml`) reads its secrets only on a commit of the default
@@ -69,7 +82,8 @@ run, pushed, posted or deleted.
   a "Changes needed" Claude review, and only a trusted author's `@claude review`, with or without a commit,
   counts as the request for one: `plugin/scripts/request-claude-review.ts` posts the session's own over anyone else's, and
   the gate never waits because of theirs.
-- **Whose pull request**: a session judges and merges only its own work. The merge gate and the merge
+- **Whose pull request**: a session judges and merges only its own work, or, on your click on Merge, the pull request
+  its review terminal was opened for, and in both cases only one whose branch is in the repo itself. The merge gate and the merge
   script (`plugin/scripts/merge-pr.ts`) refuse a fork's pull request, whatever its branch is called,
   and one whose head isn't the checked-out branch, before reading or changing anything else. The
   script deletes a branch only after that check. A refusal is a stuck merge.

@@ -24,7 +24,7 @@ type Kind int
 const (
 	// Shell is a blank terminal's shell, in the repo's checkout.
 	Shell Kind = iota
-	// Claude is a blank terminal's claude (a triage terminal's too), in a worktree of its own.
+	// Claude is a blank terminal's claude (a triage or review terminal's too), in a worktree of its own.
 	Claude
 	// Job is a job's session.
 	Job
@@ -143,16 +143,19 @@ func (s *Start) Done() { s.done() }
 type Opening struct {
 	Name string // the window's name (tmux.WindowName)
 	Dir  string
-	// A job's session: the job's id, its session's id, its first prompt and its hook token.
-	JobID, SessionID, Prompt, HookToken string
-	// A blank terminal: its id, which marks its window as its own (tmux.TerminalOption), and for a triage terminal
-	// its issue.
+	// Prompt is its first prompt: a job's session's, or a triage or review terminal's; "" none.
+	Prompt string
+	// A job's session: the job's id, its session's id and its hook token.
+	JobID, SessionID, HookToken string
+	// A blank terminal: its id, which marks its window as its own (tmux.TerminalOption).
 	Terminal string
-	Issue    int
+	// Plugin has a blank terminal's claude load code-factory's plugin, as a job's session does: a review terminal's, as
+	// Merge types one of its commands.
+	Plugin bool
 }
 
-// Opened is a window Open opened, and for a job's session the plugin folder it runs with and, on a worker, the spool
-// its hooks append to.
+// Opened is a window Open opened, with the plugin folder its session runs with ("" none) and, for a job's on a worker,
+// the spool its hooks append to.
 type Opened struct {
 	Window    tmux.Window
 	PluginDir string
@@ -177,14 +180,18 @@ func (s *Start) Open(ctx context.Context, o Opening) (Opened, error) {
 
 // terminalArgv is a blank terminal's command line: the shell, or claude with Remote Control on under the window's
 // name, as a job's session has (sessions.Spec.Argv: --remote-control always gets the name, or it would take the next
-// argument as one), on model, and for a triage terminal "--" and its first prompt, /triage <issue>.
-func terminalArgv(claude string, shell []string, kind Kind, name, model string, issue int) []string {
+// argument as one), on model, with the plugin in the folder plugin ("" none), and "--" and its first prompt when it has
+// one.
+func terminalArgv(claude string, shell []string, kind Kind, name, model, plugin, prompt string) []string {
 	if kind == Shell {
 		return slices.Clone(shell)
 	}
 	argv := []string{claude, "-n", name, "--remote-control", name, "--model", model}
-	if issue > 0 {
-		argv = append(argv, "--", fmt.Sprintf("/triage %d", issue))
+	if plugin != "" {
+		argv = append(argv, "--plugin-dir", plugin)
+	}
+	if prompt != "" {
+		argv = append(argv, "--", prompt)
 	}
 	return argv
 }

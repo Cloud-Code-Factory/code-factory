@@ -22,6 +22,7 @@ export type {
   Passkeys,
   Pause,
   PendingElsewhere,
+  OpenPullRequest,
   PushDevice,
   PushStatus,
   PushSubscription as PushSubscriptionInfo,
@@ -110,6 +111,11 @@ export function numbers(it: Item): number[] {
 // issueUrl is an issue's (or spec's) page on GitHub: repos are always on github.com.
 export function issueUrl(repo: string, n: number): string {
   return `https://github.com/${repo}/issues/${n}`;
+}
+
+// pullUrl is a pull request's page on GitHub.
+export function pullUrl(repo: string, n: number): string {
+  return `https://github.com/${repo}/pull/${n}`;
 }
 
 // itemRequest names a queue item to the server, as /api/start, /api/skip and /api/unskip take it.
@@ -535,6 +541,12 @@ export async function mergeJob(id: string): Promise<Job> {
   return r.job;
 }
 
+// mergeFromTerminal is the Merge click in a review terminal: it types /code-factory:merge and the pull
+// request's number into its session. A refusal throws.
+export async function mergeFromTerminal(id: string): Promise<void> {
+  await call("/api/merge", { method: "POST", body: JSON.stringify({ terminal: id }) });
+}
+
 // closeBuilt is Close on a job with nothing to build: it closes the issues its session says are already built, numbers
 // being those the button named, and ends the job. A refusal, GitHub's of any part included, throws.
 export async function closeBuilt(id: string, numbers: number[]): Promise<Job> {
@@ -574,6 +586,18 @@ export async function startTriage(
   const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
     method: "POST",
     body: JSON.stringify({ repo, kind: "claude", issue, worker }),
+  });
+  return r.terminal;
+}
+
+// startReview is Review: the pull request's review terminal, a Claude Code session on its branch (a fork's only as a
+// diff, from the default branch) that starts by reviewing
+// it, or with fix Review & fix: it also fixes what it finds and pushes that to the branch. As with startTriage, the server answers the one already open for it, on any machine; a new one opens on the worker
+// picked (left out: the Mac). A refusal (closed since, a fix of a fork's, its branch gone or checked out elsewhere) throws.
+export async function startReview(repo: string, pullRequest: number, fix: boolean, worker?: string): Promise<BlankTerminal> {
+  const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
+    method: "POST",
+    body: JSON.stringify({ repo, kind: "claude", pullRequest, fix: fix || undefined, worker }),
   });
   return r.terminal;
 }

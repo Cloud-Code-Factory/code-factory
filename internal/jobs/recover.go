@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
@@ -74,6 +75,14 @@ func (m *Manager) Recover(ctx context.Context) error {
 		}
 		r := readOf(t.Worker)
 		if !r.ok || slices.ContainsFunc(r.ws, func(w tmux.Window) bool { return ownsWindow(t, w) }) {
+			continue
+		}
+		if closeRule(t) == machine.RemoveIfPushed {
+			// Its worktree has the pull request's branch checked out, which would keep a new Review from it: it is
+			// ended as when its window goes, in the background. Its window is always marked, so none is taken for it.
+			if err := m.dropEnded(ctx, t); err != nil {
+				errs = append(errs, err)
+			}
 			continue
 		}
 		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {

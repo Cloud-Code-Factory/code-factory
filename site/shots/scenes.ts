@@ -107,10 +107,11 @@ const busy: Scene = {
 
 // The queue page: one repo's card, its filter, the queue's first 10 items (a spec and issue groups, one Auto waits on
 // for a change) with Show all,
-// Held out opened to show why, Skipped collapsed under its count, and Triage opened, each issue with Start triage.
+// Held out opened to show why, Skipped collapsed under its count, Triage opened, each issue with Start triage,
+// and Open pull requests opened: one a running job has, a draft, a fork's and a bot's.
 const queue: Scene = {
   name: "queue",
-  viewport: { width: 1100, height: 1650 },
+  viewport: { width: 1100, height: 2240 },
   state: state({
     repos: [
       repo("storefront", {
@@ -138,6 +139,12 @@ const queue: Scene = {
           { number: 244, title: "Checkout button does nothing on Safari 17" },
           { number: 246, title: "Support Apple Pay?" },
         ],
+        pullRequests: [
+          { number: 248, title: "Gift cards at checkout", author: "alex", branch: "code-factory/storefront-issues-212", checks: "running", mine: true, job: "j1" },
+          { number: 245, title: "Bump the payments SDK to 9.2", author: "dependabot[bot]", branch: "dependabot/payments-9.2", checks: "passing", review: "approved" },
+          { number: 242, title: "Fix the currency on Swiss receipts", author: "mika-k", branch: "swiss-receipts", fork: true, checks: "failing", review: "changes-requested" },
+          { number: 237, title: "Try a one-page checkout", author: "robin", branch: "one-page-checkout", draft: true, mine: true },
+        ],
       }),
     ],
     accounts: [account("", 38, 52)],
@@ -145,6 +152,7 @@ const queue: Scene = {
   then: async (page) => {
     await page.getByRole("button", { name: "Held out (2)" }).click();
     await page.getByRole("button", { name: "Triage (2)" }).click();
+    await page.getByRole("button", { name: "Open pull requests (4)" }).click();
   },
 };
 

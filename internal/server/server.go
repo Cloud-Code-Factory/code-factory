@@ -275,6 +275,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := terminalView(t)
+			v.CanMerge = s.Jobs.CanMergeTerminal(t)
 			if since, down := s.Jobs.TerminalUnreachable(t); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 			}
@@ -296,7 +297,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	for i, repo := range repos {
 		wg.Go(func() {
 			rs := RepoState{RepoConfig: repoConfigView(repo), Queue: []QueueItem{}, Held: []tracker.Held{}, Skipped: s.skipped(repo.Name),
-				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}}
+				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}, PullRequests: []OpenPullRequest{}}
 			s.autoView(&rs, repo, all)
 			s.appView(&rs, repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
@@ -312,6 +313,16 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				rs.Held = append(rs.Held, q.Held...)
 				rs.MissingLabels = append(rs.MissingLabels, q.MissingLabels...)
 				rs.Triage = triageView(repo.Name, q.Triage, terms)
+			}
+			// On their own: a queue that couldn't be read still has them (tracker.Read).
+			switch {
+			case q.PullsErr != nil:
+				rs.PullRequestsError = q.PullsErr.Error()
+				rs.PullRequests = openReviews(repo.Name, terms)
+			case !read:
+				rs.PullRequests = openReviews(repo.Name, terms)
+			default:
+				rs.PullRequests = pullsView(repo.Name, q.Pulls, all, terms)
 			}
 			qErr := err
 			if !read {
@@ -348,6 +359,39 @@ func openTriage(repo string, terms []state.Terminal) []TriageIssue {
 		}
 	}
 	slices.SortFunc(out, func(a, b TriageIssue) int { return a.Number - b.Number })
+	return out
+}
+
+// pullsView is a repo's open pull requests as the page shows them, each with the running job that has it and its
+// open review terminal, if any.
+func pullsView(repo string, prs []tracker.PullRequest, all []state.Job, terms []state.Terminal) []OpenPullRequest {
+	out := make([]OpenPullRequest, len(prs))
+	for i, pr := range prs {
+		out[i] = OpenPullRequest{PullRequest: pr}
+		if j := slices.IndexFunc(all, func(j state.Job) bool { return j.Repo == repo && jobs.HasPull(j, pr.Number, pr.Branch, pr.Fork) }); j >= 0 {
+			out[i].Job = all[j].ID
+		}
+		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.PullRequest == pr.Number }); j >= 0 {
+			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
+		}
+	}
+	return out
+}
+
+// openReviews is the open pull requests while repo's aren't read (being read, or their read failed): only those whose
+// review terminal is open, newest first, by the number each terminal keeps, as openTriage does for the triage queue; one known to have merged isn't open.
+func openReviews(repo string, terms []state.Terminal) []OpenPullRequest {
+	out := []OpenPullRequest{}
+	for _, t := range terms {
+		if t.Repo == repo && t.PullRequest > 0 && !t.Merged {
+			pr := tracker.PullRequest{Number: t.PullRequest, Branch: t.Branch, Fork: t.Fork}
+			if t.Fork {
+				pr.Branch = "" // the terminal's own, not the pull request's
+			}
+			out = append(out, OpenPullRequest{PullRequest: pr, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
+		}
+	}
+	slices.SortFunc(out, func(a, b OpenPullRequest) int { return b.Number - a.Number })
 	return out
 }
 

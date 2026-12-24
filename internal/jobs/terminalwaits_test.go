@@ -266,3 +266,22 @@ func TestAnEndedTerminalIsEndedOnce(t *testing.T) {
 		t.Error("the check took off a terminal another is ending")
 	}
 }
+
+// A new Review of a pull request waits for its review terminal that is ending on the same machine, whose worktree still
+// has the branch; one on another machine, or another pull request's, holds nothing up.
+func TestAReviewWaitsForTheEndingOne(t *testing.T) {
+	term := state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-review-20", PullRequest: 20, Branch: "gears"}
+	m := withTerminals(t, term)
+	ending := m.awaitEnd("t1")
+	m.awaitReviewEnds(context.Background(), "o/r", 21, "")
+	m.awaitReviewEnds(context.Background(), "o/r", 20, "mini")
+	waited := make(chan struct{})
+	go func() { m.awaitReviewEnds(context.Background(), "o/r", 20, ""); close(waited) }()
+	select {
+	case <-waited:
+		t.Fatal("it didn't wait")
+	case <-time.After(100 * time.Millisecond):
+	}
+	ending()
+	<-waited
+}

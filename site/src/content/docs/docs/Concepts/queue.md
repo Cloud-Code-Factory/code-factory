@@ -1,6 +1,6 @@
 ---
 title: The queue
-description: Where Code Factory's work comes from (specs and issue groups), how a queue item is claimed, how to steer it with labels and Skip, and the triage queue.
+description: Where Code Factory's work comes from (specs and issue groups), how a queue item is claimed, how to steer it with labels and Skip, the triage queue, and the list of open pull requests.
 ---
 
 Code Factory finds its work in your GitHub issues. Each repo you add has a **queue**: the work in it that's ready to
@@ -9,14 +9,14 @@ start, shown in the repo's card in the console's side panel (its **Repos** view)
 at once, its card saying **Reading issues from GitHub…** until its queue has been read for the first time.
 
 To read GitHub now, rather than wait for the next refresh, click the refresh icon at the top of the **Repos** view
-(**Refresh from GitHub**). It runs a whole refresh: every repo's queue and triage queue are read again, pull requests
+(**Refresh from GitHub**). It runs a whole refresh: every repo's queue, triage queue and open pull requests are read again, pull requests
 merged on GitHub are noticed, and Auto fills any free slots. The icon spins until that's done, and the cards then show
 what it read. If a refresh is already under way, the click waits for it and the one after it rather than starting a
 second. Hover over the icon to see when GitHub was last read, such as **Read from GitHub 2 min ago**, or
 **Not read from GitHub yet** before the first read ends. A repo whose queue couldn't be read shows the error in its
 card, as after any refresh.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; and Triage opened, each issue with Start triage](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -85,8 +85,8 @@ every one of them could be picked too. When one couldn't, the issue is **held ou
 
 ## A big queue
 
-A repo's card splits into sections: **Queue**, **Held out**, **Skipped** and **Triage** (see
-[The triage queue](#the-triage-queue)). Each heading shows how many items it has, such as **Queue (240)**, and a click
+A repo's card splits into sections: **Queue**, **Held out**, **Skipped**, **Triage** (see
+[The triage queue](#the-triage-queue)) and **Open pull requests** (see [Open pull requests](#open-pull-requests)). Each heading shows how many items it has, such as **Queue (240)**, and a click
 on it opens or closes the section. The queue starts open, and the others start closed. The console keeps each section
 open or closed until you reload the page.
 
@@ -94,8 +94,8 @@ open or closed until you reload the page.
   **Show all 240** opens the whole queue, and **Show fewer** goes back to the first 10.
 - **Scrolling.** A section taller than about half the window scrolls inside itself, so the sections under it stay in
   reach.
-- **The filter.** With more than 10 items across the sections, the panel has a **Filter** box. Type an issue
-  or spec number (`#123` or `123`) or part of a title, in any case. Every section then shows only what matches,
+- **The filter.** With more than 10 items across the sections, the panel has a **Filter** box. Type an issue,
+  spec or pull request number (`#123` or `123`) or part of a title, in any case. Every section then shows only what matches,
   and an issue group matches when any of its issues does. Each heading counts the matches out of its total, such as
   **Queue (3 of 240)**, and the queue shows every match, not only the first 10. Empty the box to go back.
 
@@ -195,3 +195,42 @@ triage terminal is open, by number only, with **Open its terminal**.
 Auto never starts triage, and the triage queue isn't work left: it doesn't change a repo's finish estimate. On a
 remote device, **Start triage** and **Open its terminal** show only where the live terminal is allowed (see
 [Remote access](/docs/remote-access/)); the rows and links show either way.
+
+## Open pull requests
+
+The card's **Open pull requests** section lists every pull request open on GitHub in the repo, newest first, whoever
+opened it: yours, your teammates', drafts, and those from forks, bots and Code Factory's own jobs. It starts closed, with
+its count in the heading, and isn't there when the repo has none.
+
+At the top of the open section, **All** and **Mine** switch between every open pull request and yours. **Mine** is each
+one that you opened (your jobs' pull requests are among them, since jobs act as you), that is assigned to you, or whose
+review is requested from you, by name or through a team you're in. You are the account `gh` is signed in as on the Mac.
+When that sign-in can't read your teams, a review requested only from a team isn't counted, and the rest still are.
+While **Mine** is on, the heading counts yours out of them all, such as **Open pull requests (2 of 14)**, and the
+panel's filter searches only yours. The switch starts on **All**, and each browser remembers your choice for each repo.
+It has nothing to do with the repo's **Only assigned to me** setting, which is about issues.
+
+Each row has the pull request's number, which links to it on GitHub, its title and its author, then a mark for each of
+these that applies:
+
+- **draft**, or **fork** when its branch is in someone's fork rather than in the repo;
+- **checks passing**, **checks failing** or **checks running**. With no checks, there is no mark;
+- **approved** or **changes requested**. With no such review yet, there is no mark.
+
+**Review** opens a [review terminal](/docs/concepts/jobs/#review-terminals): a Claude Code session on the pull request's
+own branch that starts by reviewing it, and changes, pushes and posts nothing. **Review & fix** opens the same
+terminal, but its session also fixes what it finds and pushes the fixes to the pull request's branch, whoever opened it. While it is open the row has **Open its
+terminal** instead of both, and says **needs you** while it waits for your answer. A fork's row has only **Review**, which reads its diff with [nothing of it checked out](/docs/concepts/jobs/#review-terminals). While a running
+job has the pull request, its row has **Open its job** instead, which opens the job's window.
+
+The list is read with the queue, every few minutes and when you click **Refresh from GitHub**, so a merged or closed
+pull request leaves it at the next read. The two don't depend on each other: when the pull requests can't be read, only
+that section says so, and the queue, triage and Auto carry on; when the queue can't be read, the pull requests still
+show. While the list can't be read, it still has each pull request whose review terminal is open, by number only,
+under **Mine** too.
+
+On a remote device, **Review**, **Review & fix** and **Open its terminal** show only where the live terminal is allowed (see
+[Remote access](/docs/remote-access/)).
+
+The list changes nothing on GitHub, and Auto never starts anything from it. Open pull requests aren't work left: they don't change a repo's
+finish estimate.

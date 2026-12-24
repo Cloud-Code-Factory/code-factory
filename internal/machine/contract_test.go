@@ -38,6 +38,7 @@ type rig struct {
 	tmux    *tmux.Tmux // the machine's tmux server, reached from here
 	trips   func() int // how many round trips the machine has taken so far; nil: none are counted (the Mac)
 	home    string     // the machine's home folder, as this test reaches it
+	origin  string     // the repo its clone is of; "" on the Mac, whose checkout has no origin
 	tools   string     // a folder on the worker's PATH, before its own tools; "" on the Mac
 	// claude is the fake claude's folder (FAKE_CLAUDE_DIR), where its runs are recorded, and hooks the Mac's hook
 	// listener's posts (each "<path> <Authorization>"); nil on a worker.
@@ -164,7 +165,7 @@ esac
 	down := filepath.Join(home, "..", "down")
 	sock := tmuxSocket(t)
 	self := testharness.Binary(t)
-	return rig{name: "worker", reach: reach, home: home, tools: tools, claude: claudeDir, breakWindows: breaker(broken),
+	return rig{name: "worker", reach: reach, home: home, origin: src, tools: tools, claude: claudeDir, breakWindows: breaker(broken),
 		machine: Machines{SSH: ssh, Reach: reach, WorkerSocket: sock, PluginDir: t.TempDir(), Home: t.TempDir(),
 			WorkerBin: func(string, string) (string, error) { return self, nil }}.For("cf-test"),
 		tmux: &tmux.Tmux{Bin: "tmux", Socket: sock},

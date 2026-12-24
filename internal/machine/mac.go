@@ -42,10 +42,14 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	acct := s.what.Account
 	env := sessions.CleanEnv(m.env, acct.ConfigDir)
 	if s.what.Kind != Job {
-		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, o.Issue)
+		plugin := ""
+		if o.Plugin {
+			plugin = m.plugin
+		}
+		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, plugin, o.Prompt)
 		w, err := sessions.Open(ctx, tm, m.self, launch, "term-"+o.Terminal, o.Name, false, o.Terminal,
 			sessions.Launch{Dir: o.Dir, Argv: argv, Env: env, Claude: s.what.Kind != Shell})
-		return Opened{Window: w}, err
+		return Opened{Window: w, PluginDir: plugin}, err
 	}
 	statusLine := quote(m.self) + " statusline " + quote(accounts.UsageFile(m.dir, acct.Name))
 	if own := accounts.OwnStatusLine(acct.ConfigDir, m.home); own != "" {

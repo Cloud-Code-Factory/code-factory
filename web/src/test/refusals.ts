@@ -21,11 +21,13 @@ import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
 import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
+import mergeReviewBusy from "./refusals/mergeReviewBusy.json";
 import refreshNoConfig from "./refusals/refreshNoConfig.json";
 import remoteCertWithoutKey from "./refusals/remoteCertWithoutKey.json";
 import remoteNotAHostname from "./refusals/remoteNotAHostname.json";
 import remoteRelayNoRelay from "./refusals/remoteRelayNoRelay.json";
 import remoteRelaySignedOut from "./refusals/remoteRelaySignedOut.json";
+import reviewClosed from "./refusals/reviewClosed.json";
 import setupAccountTwice from "./refusals/setupAccountTwice.json";
 import setupNotACheckout from "./refusals/setupNotACheckout.json";
 import startBeingStarted from "./refusals/startBeingStarted.json";
@@ -55,11 +57,13 @@ export const refusals = {
   endJobNotWaiting,
   imageTooLarge,
   mergeNotWaiting,
+  mergeReviewBusy,
   refreshNoConfig,
   remoteCertWithoutKey,
   remoteNotAHostname,
   remoteRelayNoRelay,
   remoteRelaySignedOut,
+  reviewClosed,
   setupAccountTwice,
   setupNotACheckout,
   startBeingStarted,

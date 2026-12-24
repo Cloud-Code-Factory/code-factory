@@ -14,9 +14,26 @@ type PR struct {
 	URL    string `json:"url,omitempty"`
 	// CrossRepository: its head is in another repository (a fork), not in the repo itself.
 	CrossRepository bool `json:"isCrossRepository,omitempty"`
+	// BranchGone: its branch was deleted since.
+	BranchGone bool `json:"branchGone,omitempty"`
+	// Commits are the commits it has, oldest first, by ID.
+	Commits []string `json:"commits,omitempty"`
+	Title   string   `json:"title,omitempty"`
+	Author  string   `json:"author,omitempty"` // its login; none for a deleted account
+	Bot     bool     `json:"bot,omitempty"`    // the author is a bot
+	Draft   bool     `json:"draft,omitempty"`
+	// Checks is its head commit's checks rollup and Review its review decision, as GraphQL names them (SUCCESS,
+	// CHANGES_REQUESTED); empty is none.
+	Checks string `json:"checks,omitempty"`
+	Review string `json:"review,omitempty"`
+	// Assignees are the logins it is assigned to, and Reviewers and ReviewerTeams the logins and the teams its review is
+	// requested from.
+	Assignees     []string `json:"assignees,omitempty"`
+	Reviewers     []string `json:"reviewers,omitempty"`
+	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
 }
 
-// FailPRs makes every gh pr call about repo fail from now on, with msg ("" lets them work again).
+// FailPRs makes every gh pr call about repo, and the query for its open pull requests, fail from now on, with msg ("" lets them work again).
 func (s *Server) FailPRs(repo, msg string) {
 	s.t.Helper()
 	s.editWorld("prFailures", func(raw json.RawMessage) any {

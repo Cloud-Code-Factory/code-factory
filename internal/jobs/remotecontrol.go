@@ -26,7 +26,7 @@ func (m *Manager) JobRemoteControl(ctx context.Context, id string) (string, bool
 }
 
 // TerminalRemoteControl is blank terminal id's Remote Control link, found by its window's name, as JobRemoteControl is
-// for a job; a triage terminal's name can be another's too, so its session must also work in its worktree. False when
+// for a job; a triage or review terminal's name can be another's too, so its session must also work in its worktree. False when
 // there is no such terminal running, or it is a shell (no Claude, no link).
 func (m *Manager) TerminalRemoteControl(ctx context.Context, id string) (string, bool) {
 	t, ok := m.Store.Terminal(id)

@@ -28,6 +28,33 @@ export interface Held {
   reason: string;
 }
 /**
+ * PullRequest is one of a repo's open pull requests, whoever opened it. Its title, author and branch are untrusted text.
+ */
+export interface PullRequest {
+  number: number /* int */;
+  title: string;
+  author: string; // its login, a bot's with [bot] after it; "ghost" for a deleted account, as on GitHub
+  branch: string; // its head branch, in the fork when Fork
+  draft?: boolean;
+  /**
+   * Fork: its branch is in another repository, not in the repo itself.
+   */
+  fork?: boolean;
+  /**
+   * Checks is where its head commit's checks stand, together; none without checks.
+   */
+  checks?: 'passing' | 'failing' | 'running';
+  /**
+   * Review is where its review stands; none before an approval or a request for changes decides it.
+   */
+  review?: 'approved' | 'changes-requested';
+  /**
+   * Mine: the login gh is signed in as on the Mac opened it, is assigned to it, or is asked to review it, by name or
+   * through a team.
+   */
+  mine?: boolean;
+}
+/**
  * MissingLabel is one of the label names a repo is configured with that the repo hasn't got on GitHub. Role is the
  * config's name for it: ready, inProgress (the claim label) or triage.
  */
