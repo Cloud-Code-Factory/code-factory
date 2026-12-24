@@ -73,13 +73,14 @@ export interface DeskItem {
   attention?: boolean; // waiting on you: a badge on the window and its taskbar button
   flash?: boolean; // just started waiting on you
   closable?: boolean; // a window that isn't a job's (an unowned tmux window) comes off the desktop by its X
-  // A phone's Windows list row: the window's own name (label may add its worker), its repo, its status in words
-  // (statusKey, a job's status, colours it) and the worker it runs on.
+  // A phone's Windows list row: the window's own name (label, the window's accessible name, may add its worker), its
+  // repo, its status in words (statusKey, a job's status, colours it) and the worker it runs on.
   name?: string;
   repo?: string;
   status?: string;
   statusKey?: string;
   worker?: string;
+  taskWorker?: string; // an unowned tmux window's worker: on its taskbar button, but not in the Windows list
   why?: string; // waiting on you: why, as Needs you says it, and what to know before answering
   note?: string;
   details?: ReactNode; // what else the row shows: a job's issue links, pull request, use figures and error
@@ -89,6 +90,7 @@ export interface DeskItem {
 export interface Closed {
   key: string;
   label: string;
+  worker?: string; // the worker it's on, for its button; a phone's Windows list leaves it out
 }
 
 export function Desktop({
@@ -277,20 +279,20 @@ export function Desktop({
       onRaise(key, true);
     }
   };
-  const buttons: (TaskItem & { name: string })[] = [
+  const buttons: TaskItem[] = [
     ...items.map((i) => ({
       key: i.key,
       name: nameOf(i),
-      label: i.label,
+      worker: i.worker ?? i.taskWorker,
       min: !!layout.wins[i.key]?.min,
       front: i.key === front,
       open: true,
       attention: i.attention,
       flash: i.flash,
     })),
-    ...closed.map((c) => ({ key: c.key, name: c.label, label: c.label, min: false, front: false, open: false })),
+    ...closed.map((c) => ({ key: c.key, name: c.label, worker: c.worker, min: false, front: false, open: false })),
   ];
-  const tasks = byName(buttons, nameOf);
+  const tasks = byName(buttons, (b) => b.name);
 
   const empty = items.length === 0 && <p className="desk-empty">No job is running.</p>;
 

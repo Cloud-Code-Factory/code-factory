@@ -643,10 +643,62 @@ describe("the taskbar", () => {
     });
     openLink();
     render(<App />);
-    fireEvent.click(await within(await screen.findByRole("toolbar", { name: "Windows" })).findByRole("button", { name: "by-hand-there, not open" }));
+    fireEvent.click(await within(await screen.findByRole("toolbar", { name: "Windows" })).findByRole("button", { name: "by-hand-there on cf-box, not open" }));
     await windowOf("by-hand-there");
     expect(sockets.filter((x) => x.window === "@7").map((x) => x.worker)).toEqual(["cf-box"]);
     expect(within(taskbar()).getByRole("button", { name: "by-hand, not open" })).toBeInTheDocument();
+  });
+
+  // button is a window's taskbar button, by its whole accessible name; its tag, the worker shown after the name.
+  const button = (name: string) => within(taskbar()).findByRole("button", { name });
+  const tag = (el: HTMLElement) => el.querySelector(".task-worker");
+
+  it("tags a job's button with its worker, open, minimized and in full window, and no job on the Mac", async () => {
+    installFakeApi({ repos: [], jobs: [job({ id: "j1", worker: "cf-linux" }), two] });
+    openLink();
+    render(<App />);
+    const win = await windowOf("widgets-spec-1");
+    const open = await button("widgets-spec-1 on cf-linux");
+    expect(open.querySelector(".task-label")).toHaveTextContent(/^widgets-spec-1$/);
+    expect(tag(open)).toHaveTextContent(/^cf-linux$/);
+    expect(open).toHaveAttribute("title", "widgets-spec-1 on cf-linux: show or minimize");
+    const mac = await button("widgets-spec-2");
+    expect(tag(mac)).toBeNull();
+    expect(mac).toHaveAttribute("title", "widgets-spec-2: show or minimize");
+
+    fireEvent.click(within(win).getByRole("button", { name: "Minimize widgets-spec-1" }));
+    const minimized = await button("widgets-spec-1 on cf-linux, minimized");
+    expect(tag(minimized)).toHaveTextContent("cf-linux");
+
+    fireEvent.click(within(await windowOf("widgets-spec-2")).getByRole("button", { name: "widgets-spec-2 full window" }));
+    fireEvent.click(minimized);
+    await waitFor(async () => expect(await windowOf("widgets-spec-1")).toHaveAttribute("data-full", "true"));
+    expect(tag(await button("widgets-spec-1 on cf-linux"))).toHaveTextContent("cf-linux");
+  });
+
+  it("says a job on a worker needs you after its name and worker", async () => {
+    installFakeApi({
+      repos: [],
+      jobs: [job({ id: "j1", worker: "cf-linux", status: "needs-you", waitsOnYou: true })],
+      needsYou: [{ job: "j1", name: "widgets-spec-1", repo: "acme/widgets", why: "asks a question" }],
+    });
+    openLink();
+    render(<App />);
+    await windowOf("widgets-spec-1");
+    expect(tag(await button("widgets-spec-1 on cf-linux, needs you"))).toHaveTextContent("cf-linux");
+  });
+
+  it("tags an unowned tmux window's button with its worker, not open and open", async () => {
+    installFakeApi({ repos: [], jobs: [], unknownWindows: [{ id: "@7", name: "by-hand", dead: false, worker: "cf-box" }] });
+    openLink();
+    render(<App />);
+    await screen.findByRole("toolbar", { name: "Windows" });
+    const closed = await button("by-hand on cf-box, not open");
+    expect(tag(closed)).toHaveTextContent(/^cf-box$/);
+    expect(closed).toHaveAttribute("title", "by-hand on cf-box: open (a tmux window Code Factory doesn't own)");
+    fireEvent.click(closed);
+    await windowOf("by-hand");
+    expect(tag(await button("by-hand on cf-box"))).toHaveTextContent(/^cf-box$/);
   });
 
   it("keeps an opened tmux window open while tmux can't be read, and closes it once it's really gone", async () => {

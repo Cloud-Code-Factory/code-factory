@@ -1700,6 +1700,21 @@ body:has(.win-full) main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The worker a window runs on, after its name: the name is cut short before it, and a very long alias is cut at a
+   width that leaves the name some of the button. */
+.task-worker {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-width: 110px;
+  padding: 0 var(--s1);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--off-bg);
+  color: var(--off-text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .task[data-min] {
   opacity: 0.65;
 }
