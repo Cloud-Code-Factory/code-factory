@@ -16,10 +16,11 @@ check can't reach GitHub (offline, or `gh` not signed in) Code Factory notes it 
 When Code Factory was installed with brew's cask, the banner has an **Update** button. It runs
 
 ```sh
-brew update && brew upgrade --cask code-factory
+brew update && brew upgrade --cask cloud-code-factory/tap/code-factory
 ```
 
-for you and shows what brew says. `brew update` comes first so brew sees the new release even when it pulled the tap
+for you and shows what brew says. The cask's full name matters: Homebrew loads software from a tap that isn't its own
+only once you trust it, and naming Code Factory in full trusts it, and nothing else in the tap. `brew update` comes first so brew sees the new release even when it pulled the tap
 only a little earlier; if it fails, the upgrade still runs. If brew finds nothing to upgrade, the banner says the tap
 isn't at the new release yet: try again in a few minutes. If brew fails, the banner shows its output, Code Factory keeps running the version
 you have, and **Try again** runs it again. If it works, Code Factory restarts on the new version, on the same address,
@@ -42,7 +43,7 @@ The menu bar menu has **Check for updates…**, which checks right away. While i
 updates…". Then:
 
 - If you're on the latest release, the menu says "Code Factory vX.Y.Z is up to date".
-- If a new release is out, **Update to vX.Y.Z** appears. It runs `brew update && brew upgrade --cask code-factory`, as the
+- If a new release is out, **Update to vX.Y.Z** appears. It runs `brew update && brew upgrade --cask cloud-code-factory/tap/code-factory`, as the
   console's **Update** button does, and the menu shows "Updating to vX.Y.Z…". Once brew is done, Code Factory quits
   and opens again from `/Applications` on the new version. If brew fails, the menu shows brew's error, Code Factory
   keeps running the version you have, and **Update to vX.Y.Z** tries again.
@@ -61,7 +62,7 @@ console: quit that program, then open Code Factory again.
 Run the same command in a terminal:
 
 ```sh
-brew update && brew upgrade --cask code-factory
+brew update && brew upgrade --cask cloud-code-factory/tap/code-factory
 ```
 
 (A plain `brew upgrade` updates it too, along with everything else brew installed.)

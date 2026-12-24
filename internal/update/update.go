@@ -30,7 +30,11 @@ const ReleaseNotesPage = "https://codefactory.cloud/docs/release-notes/"
 
 // UpgradeCommand is what upgrades a cask install, shown to anyone who can't use the Update button. brew update comes
 // first: brew upgrade doesn't always pull the tap, and on a stale tap it finds nothing to upgrade.
-const UpgradeCommand = "brew update && brew upgrade --cask code-factory"
+const UpgradeCommand = "brew update && brew upgrade --cask " + cask
+
+// cask is code-factory's cask by its full name. Since Homebrew 6, brew refuses a cask of a tap that isn't trusted, and
+// upgrading by the full name trusts that cask alone; by the short name, a copy installed before then can't upgrade.
+const cask = "cloud-code-factory/tap/code-factory"
 
 // Daily is how often a running code-factory checks.
 const Daily = 24 * time.Hour
@@ -337,7 +341,7 @@ func (u *Updater) upgrade() {
 	if uerr != nil {
 		slog.Warn("brew update failed: upgrading anyway", "error", uerr.Error(), "output", strings.TrimSpace(string(pulled)))
 	}
-	out, err := run(ctx, "brew", "upgrade", "--cask", "code-factory")
+	out, err := run(ctx, "brew", "upgrade", "--cask", cask)
 	if uerr != nil {
 		out = append([]byte("brew update failed:\n"+strings.TrimSpace(string(pulled))+"\n\n"), out...)
 	}

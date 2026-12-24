@@ -102,7 +102,7 @@ describe("Updating and uninstalling", () => {
 
   it("gives the upgrade command and where the state lives", () => {
     const text = page("docs/updating/index.html").body.textContent;
-    expect(text).toContain("brew upgrade --cask code-factory");
+    expect(text).toContain("brew upgrade --cask cloud-code-factory/tap/code-factory");
     expect(text).toContain("~/.config/code-factory");
   });
 

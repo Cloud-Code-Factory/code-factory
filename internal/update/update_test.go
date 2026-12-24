@@ -317,7 +317,7 @@ func TestABrewFailureKeepsRunning(t *testing.T) {
 	if got := strings.Join(brew.runs[0], " "); got != "brew update" {
 		t.Errorf("ran %q first", got)
 	}
-	if got := strings.Join(brew.runs[1], " "); got != "brew upgrade --cask code-factory" {
+	if got := strings.Join(brew.runs[1], " "); got != "brew upgrade --cask cloud-code-factory/tap/code-factory" {
 		t.Errorf("ran %q", got)
 	}
 	if err := u.Start(); err != nil {

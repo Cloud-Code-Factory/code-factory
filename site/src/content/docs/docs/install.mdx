@@ -48,6 +48,18 @@ This puts **Code Factory.app** in `/Applications` and adds a `code-factory` comm
 carries Code Factory's builds for Linux, for [workers](/docs/workers/) that run Linux, so it is about 10 MB bigger than a Mac
 build alone.
 
+### If brew says the tap is untrusted
+
+Homebrew loads software from a tap that isn't its own only once you trust it. The install command above names Code Factory
+in full, which trusts it for you. If brew still says "Refusing to load cask" from an "untrusted tap", such as when you
+update a copy you installed before Homebrew had this check, trust Code Factory, then run the command again:
+
+```sh
+brew trust --cask cloud-code-factory/tap/code-factory
+```
+
+This trusts Code Factory alone, not everything in the tap.
+
 ## First launch
 
 1. Open **Code Factory** from `/Applications` (or from Spotlight or Launchpad). It runs in the menu bar: there's no

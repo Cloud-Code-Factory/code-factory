@@ -53,8 +53,10 @@ describe("Home", () => {
     ]);
   });
 
-  it("never says open source, and mentions no cloud, relay or latest version", () => {
-    expect(text(home.body)).not.toMatch(/open.source|code factory cloud|relay|waitlist|latest release/i);
+  it("never says open source, and mentions no cloud, relay or latest version, but for the footer's status link", () => {
+    const body = home.body.cloneNode(true) as HTMLElement;
+    body.querySelector("footer .status-line")!.remove();
+    expect(text(body)).not.toMatch(/open.source|code factory cloud|relay|waitlist|latest release/i);
   });
 
   it("has a title, a description and a canonical link", () => {

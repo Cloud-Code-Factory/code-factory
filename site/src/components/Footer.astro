@@ -1,6 +1,6 @@
 ---
 // Starlight's footer, wrapped: its own contents (edit link, last updated, prev/next, any credits) as they are,
-// then the maker and licence lines (Credits.astro), in the footer's typography and colors. Starlight's Footer takes no
+// then the maker, licence and status lines (Credits.astro), in the footer's typography and colors. Starlight's Footer takes no
 // slot, and a <footer> can't hold another, so the lines go just after it.
 import Default from "@astrojs/starlight/components/Footer.astro";
 import Credits from "./Credits.astro";
@@ -13,13 +13,15 @@ import Credits from "./Credits.astro";
 
 <style>
   .site-footer > :global(.made-by),
-  .site-footer > :global(.licence-line) {
+  .site-footer > :global(.licence-line),
+  .site-footer > :global(.status-line) {
     margin: 1.5rem auto 0;
     text-align: center;
     font-size: var(--sl-text-xs);
     color: var(--sl-color-gray-3);
   }
-  .site-footer > :global(.licence-line) {
+  .site-footer > :global(.licence-line),
+  .site-footer > :global(.status-line) {
     margin-top: 0.25rem;
   }
   .site-footer > :global(p) :global(a) {
