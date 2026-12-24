@@ -622,8 +622,8 @@ section[aria-labelledby^="repo-"][data-open="false"] > .repo-head {
   color: var(--muted);
 }
 
-/* An open section (the queue, Held out, Skipped, Triage) no taller than about half the window: past that it scrolls inside
-   itself, so the sections under it stay in reach. */
+/* An open section (the queue, Held out, Skipped, Triage, Open pull requests) no taller than about half the window: past
+   that it scrolls inside itself, so the sections under it stay in reach. */
 .repo-body > .section-scroll {
   max-height: 50vh;
   overflow-y: auto;
@@ -657,20 +657,20 @@ ol[aria-label="Queue"] > li {
 }
 /* an item: a spec's number before its title; a group's label above its titles */
 ol[aria-label="Queue"] > li > div,
-ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div {
   flex: 1;
 }
 ol[aria-label="Queue"] > li > div > span:first-child,
-ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > span:first-child {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child {
   font-family: var(--mono);
   color: var(--muted);
 }
 ol[aria-label="Queue"] > li > div > span:first-child + span,
-ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > span:first-child + span {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child + span {
   margin-left: var(--s2);
 }
 /* an item Auto waits on for a change: a small badge after its number, like a stopped job's; its title says why */
@@ -688,19 +688,20 @@ ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > span:first-chi
   cursor: help;
 }
 ol[aria-label="Queue"] > li > div > ul > li,
-ul:is([aria-label="Skipped"], [aria-label="Triage"]) > li > div > ul > li {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > ul > li {
   padding: 1px 0;
 }
-/* Held out, Skipped and Triage: a card per issue, like the queue's */
+/* Held out, Skipped, Triage and Open pull requests: a card per row, like the queue's */
 ul[aria-label="Held out"],
 ul[aria-label="Skipped"],
-ul[aria-label="Triage"] {
+ul[aria-label="Triage"],
+ul[aria-label="Open pull requests"] {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
 }
-.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"]) > li,
-.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"]) > li:first-child {
+.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li,
+.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li:first-child {
   padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -708,6 +709,36 @@ ul[aria-label="Triage"] {
 }
 ul[aria-label="Held out"] > li {
   color: var(--muted);
+}
+/* an open pull request's author, then its marks, under its title */
+.pr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  margin: var(--s1) 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pr-mark {
+  padding: 1px var(--s2);
+  border-radius: 999px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--off-bg);
+  color: var(--off-text);
+}
+.pr-mark[data-mark="running"] {
+  background: var(--busy-bg);
+  color: var(--busy-text);
+}
+.pr-mark:is([data-mark="passing"], [data-mark="approved"]) {
+  background: var(--done-bg);
+  color: var(--done-text);
+}
+.pr-mark:is([data-mark="failing"], [data-mark="changes-requested"]) {
+  background: var(--bad-bg);
+  color: var(--bad-text);
 }
 
 /* a repo's Settings form */

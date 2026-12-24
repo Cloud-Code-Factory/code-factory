@@ -13,6 +13,7 @@ type_mappings:
   tracker.Held: tracker.Held
   tracker.Item: tracker.Item
   tracker.MissingLabel: tracker.MissingLabel
+  tracker.PullRequest: tracker.PullRequest
   update.Upgrade: update.Upgrade
   workers.Readiness: workers.Readiness
 packages:

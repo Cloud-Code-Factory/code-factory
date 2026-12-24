@@ -111,7 +111,7 @@ type Options struct {
 	GhFailures map[string]string
 	// Me is the login `gh api user` answers.
 	Me string
-	// GraphQLErrors makes the GraphQL query about a repo (the sub-issue tree) answer with this error in its errors
+	// GraphQLErrors makes the sub-issue query about a repo (not the one for its open pull requests) answer with this error in its errors
 	// field.
 	GraphQLErrors map[string]string
 	// Labels are the labels a repo has on GitHub, by repo name; a repo left out has every label.

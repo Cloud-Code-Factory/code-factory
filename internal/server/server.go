@@ -296,7 +296,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	for i, repo := range repos {
 		wg.Go(func() {
 			rs := RepoState{RepoConfig: repoConfigView(repo), Queue: []QueueItem{}, Held: []tracker.Held{}, Skipped: s.skipped(repo.Name),
-				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}}
+				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}, PullRequests: []OpenPullRequest{}}
 			s.autoView(&rs, repo, all)
 			s.appView(&rs, repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
@@ -312,6 +312,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				rs.Held = append(rs.Held, q.Held...)
 				rs.MissingLabels = append(rs.MissingLabels, q.MissingLabels...)
 				rs.Triage = triageView(repo.Name, q.Triage, terms)
+			}
+			// On their own: a queue that couldn't be read still has them (tracker.Read).
+			rs.PullRequests = append(rs.PullRequests, pullsView(repo.Name, q.Pulls, all)...)
+			if q.PullsErr != nil {
+				rs.PullRequestsError = q.PullsErr.Error()
 			}
 			qErr := err
 			if !read {
@@ -349,6 +354,24 @@ func openTriage(repo string, terms []state.Terminal) []TriageIssue {
 	}
 	slices.SortFunc(out, func(a, b TriageIssue) int { return a.Number - b.Number })
 	return out
+}
+
+// pullsView is a repo's open pull requests as the page shows them, each with the running job that has it, if any.
+func pullsView(repo string, prs []tracker.PullRequest, jobs []state.Job) []OpenPullRequest {
+	out := make([]OpenPullRequest, len(prs))
+	for i, pr := range prs {
+		out[i] = OpenPullRequest{PullRequest: pr}
+		if j := slices.IndexFunc(jobs, func(j state.Job) bool { return j.Repo == repo && jobHas(j, pr) }); j >= 0 {
+			out[i].Job = jobs[j].ID
+		}
+	}
+	return out
+}
+
+// jobHas says whether j is running and pr is its pull request: the one its flow found, or, before its turn ends, the
+// one from its branch. A fork's branch of the same name isn't the job's.
+func jobHas(j state.Job, pr tracker.PullRequest) bool {
+	return j.Status.Live() && !pr.Fork && (j.PR == pr.Number || j.Branch != "" && j.Branch == pr.Branch)
 }
 
 // queue is repo's queue as last read (the refresh reads it from GitHub); a server without jobs reads it each time.

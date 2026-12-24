@@ -42,6 +42,11 @@ type Queue struct {
 	// Triage is its triage queue: every open issue with its triage label, oldest first, whatever other labels it has.
 	// None of it is work left, and Auto never starts any of it.
 	Triage []Issue
+	// Pulls are its open pull requests, newest first, read on the same pass. None of it is work left, and Auto never
+	// starts any of it. PullsErr is why they couldn't be read (Pulls is empty then): it says nothing of the rest of the
+	// queue, and a queue that couldn't be read still has its Pulls.
+	Pulls    []PullRequest
+	PullsErr error
 	// Started is when the read began: what it says of GitHub is no older than that.
 	Started time.Time
 }
@@ -73,13 +78,29 @@ type ghUser struct {
 
 func (is ghIssue) has(label string) bool { return slices.Contains(is.Labels, ghLabel{label}) }
 
-// Read is the repo's queue. skipped are the numbers the operator skipped (specs and issues alike): they stay out.
+// Read is the repo's queue, with its open pull requests, read side by side: one failing doesn't fail the other, so the
+// queue answered with an error still has its Pulls and PullsErr. skipped is as for readQueue.
+func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
+	var (
+		pulls    []PullRequest
+		pullsErr error
+		wg       sync.WaitGroup
+	)
+	wg.Go(func() { pulls, pullsErr = openPulls(ctx, r.Name) })
+	q, err := readQueue(ctx, r, skipped)
+	wg.Wait()
+	q.Pulls, q.PullsErr = pulls, pullsErr
+	return q, err
+}
+
+// readQueue is the repo's queue, but its open pull requests. skipped are the numbers the operator skipped (specs and
+// issues alike): they stay out.
 //
 // Its gh calls run side by side where they don't depend on each other (the per-issue ones in readSlots): the signed-in
 // user, the issue list, the sub-issue tree and the label checks first, then one blocked_by call per issue that could
 // go in a group and per ready ticket of a spec that could be picked. The queue is the same as one read call by call
 // would make. The tree (places.go) says which issues are specs: without it the read fails.
-func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
+func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 	started := time.Now()
 	var (
 		me                         string
@@ -294,46 +315,30 @@ func subIssueTree(ctx context.Context, repo string) (map[int]treeNode, error) {
 // (GraphQL answers for a renamed repo under its new name), and by name, against repo, only where an id is missing.
 func parseSubIssueTree(out []byte, repo string) (map[int]treeNode, error) {
 	tree := map[int]treeNode{}
-	d := json.NewDecoder(bytes.NewReader(out))
-	for d.More() {
-		var page struct {
-			Data struct {
-				Repository struct {
-					ID     string `json:"id"`
-					Issues struct {
-						Nodes []struct {
-							Number  int `json:"number"`
-							Summary struct {
-								Total     int `json:"total"`
-								Completed int `json:"completed"`
-							} `json:"subIssuesSummary"`
-							Parent *struct {
-								Number     int `json:"number"`
-								Repository struct {
-									ID            string `json:"id"`
-									NameWithOwner string `json:"nameWithOwner"`
-								} `json:"repository"`
-							} `json:"parent"`
-						} `json:"nodes"`
-					} `json:"issues"`
-				} `json:"repository"`
-			} `json:"data"`
-			Errors []struct {
-				Message string `json:"message"`
-			} `json:"errors"`
-		}
-		if err := d.Decode(&page); err != nil {
-			return nil, fmt.Errorf("gh api graphql: %w", err)
-		}
-		if len(page.Errors) > 0 {
-			msgs := make([]string, len(page.Errors))
-			for i, e := range page.Errors {
-				msgs[i] = e.Message
-			}
-			return nil, fmt.Errorf("gh api graphql: %s", strings.Join(msgs, "; "))
-		}
-		here := page.Data.Repository.ID
-		for _, n := range page.Data.Repository.Issues.Nodes {
+	type data struct {
+		Repository struct {
+			ID     string `json:"id"`
+			Issues struct {
+				Nodes []struct {
+					Number  int `json:"number"`
+					Summary struct {
+						Total     int `json:"total"`
+						Completed int `json:"completed"`
+					} `json:"subIssuesSummary"`
+					Parent *struct {
+						Number     int `json:"number"`
+						Repository struct {
+							ID            string `json:"id"`
+							NameWithOwner string `json:"nameWithOwner"`
+						} `json:"repository"`
+					} `json:"parent"`
+				} `json:"nodes"`
+			} `json:"issues"`
+		} `json:"repository"`
+	}
+	err := graphqlPages(out, func(d data) {
+		here := d.Repository.ID
+		for _, n := range d.Repository.Issues.Nodes {
 			tn := treeNode{openSubIssues: n.Summary.Total - n.Summary.Completed}
 			if p := n.Parent; p != nil {
 				pr := p.Repository
@@ -347,8 +352,37 @@ func parseSubIssueTree(out []byte, repo string) (map[int]treeNode, error) {
 			}
 			tree[n.Number] = tn
 		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return tree, nil
+}
+
+// graphqlPages hands each the data of every page in out, as gh api graphql --paginate prints them; an error in any
+// page's errors field (a 200 answer can carry one, with or without data) is an error.
+func graphqlPages[T any](out []byte, each func(data T)) error {
+	d := json.NewDecoder(bytes.NewReader(out))
+	for d.More() {
+		var page struct {
+			Data   T `json:"data"`
+			Errors []struct {
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
+		if err := d.Decode(&page); err != nil {
+			return fmt.Errorf("gh api graphql: %w", err)
+		}
+		if len(page.Errors) > 0 {
+			msgs := make([]string, len(page.Errors))
+			for i, e := range page.Errors {
+				msgs[i] = e.Message
+			}
+			return fmt.Errorf("gh api graphql: %s", strings.Join(msgs, "; "))
+		}
+		each(page.Data)
+	}
+	return nil
 }
 
 const subIssueQuery = `query($owner: String!, $name: String!, $endCursor: String) {

@@ -86,6 +86,11 @@ type RepoState struct {
 	// terminal's id, if any. While its queue isn't read (being read, or Error), only the issues with an open triage
 	// terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
 	Triage []TriageIssue `json:"triage"`
+	// PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
+	// why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. Not work left, and Auto
+	// never starts any of it.
+	PullRequests      []OpenPullRequest `json:"pullRequests"`
+	PullRequestsError string            `json:"pullRequestsError,omitempty"`
 	// Auto, its sessions at once, the slots its jobs hold now, and why Auto is paused (auto.go).
 	Auto      bool    `json:"auto"`
 	SlotsHeld int     `json:"slotsHeld"`
@@ -121,6 +126,12 @@ type TriageIssue struct {
 	Title    string `json:"title"`
 	Terminal string `json:"terminal,omitempty"`
 	NeedsYou bool   `json:"needsYou,omitempty"`
+}
+
+// OpenPullRequest is one of a repo's open pull requests, and the id of the running job that has it, if any.
+type OpenPullRequest struct {
+	tracker.PullRequest `tstype:",extends"`
+	Job                 string `json:"job,omitempty"`
 }
 
 // Job is a job as the page sees it: the state file's, without its hook token or tmux ids.

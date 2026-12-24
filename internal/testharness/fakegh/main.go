@@ -55,12 +55,12 @@ type World struct {
 	Issues   map[string][]Issue `json:"issues"`
 	Failures map[string]string  `json:"failures"`
 	Pulls    map[string][]PR    `json:"pulls"`
-	// PRFailures makes every gh pr call about a repo fail, with this message.
+	// PRFailures makes every gh pr call about a repo, and the query for its open pull requests, fail with this message.
 	PRFailures map[string]string `json:"prFailures"`
 	Me         string            `json:"me"`
 	// Labels are each repo's labels; a repo with no entry has every label (and gh label create says it exists).
 	Labels map[string][]string `json:"labels"`
-	// GraphQLErrors makes the GraphQL query about a repo answer with this error in its errors field (and no data),
+	// GraphQLErrors makes the sub-issue query about a repo answer with this error in its errors field (and no data),
 	// as GitHub does for a field the token or the GitHub version doesn't offer; gh prints the answer, says the
 	// error on stderr and exits 1, as the real one does.
 	GraphQLErrors map[string]string `json:"graphqlErrors"`
@@ -79,7 +79,15 @@ type PR struct {
 	State  string `json:"state"` // OPEN, MERGED or CLOSED
 	URL    string `json:"url"`
 	// CrossRepository: its head is in another repository (a fork).
-	CrossRepository bool `json:"isCrossRepository"`
+	CrossRepository bool   `json:"isCrossRepository"`
+	Title           string `json:"title,omitempty"`
+	Author          string `json:"author,omitempty"` // its login; none for a deleted account
+	Bot             bool   `json:"bot,omitempty"`    // the author is a bot
+	Draft           bool   `json:"draft,omitempty"`
+	// Checks is its head commit's checks rollup and Review its review decision, as GraphQL names them (SUCCESS,
+	// CHANGES_REQUESTED); empty is none.
+	Checks string `json:"checks,omitempty"`
+	Review string `json:"review,omitempty"`
 }
 
 func main() {
@@ -512,8 +520,8 @@ func issuesREST(w World, m []string, paginate bool) {
 	pages(out, perPage, paginate)
 }
 
-// graphql answers the one GraphQL query code-factory makes: a repo's open issues, each with its sub-issue summary
-// (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
+// graphql answers the two GraphQL queries code-factory makes: a repo's open pull requests (openPulls), and its open
+// issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
 func graphql(w World, args []string) {
 	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F")
 	vars := map[string]string{}
@@ -526,6 +534,10 @@ func graphql(w World, args []string) {
 		if k, v, _ := strings.Cut(kv, "="); k == "query" {
 			query = v
 		}
+	}
+	if strings.Contains(query, "pullRequests(") {
+		openPulls(w, vars["owner"]+"/"+vars["name"], query, slices.Contains(args, "--paginate"))
+		return
 	}
 	if !strings.Contains(query, "subIssuesSummary") || !strings.Contains(query, "parent") {
 		fail("fake gh doesn't know the GraphQL query " + query)

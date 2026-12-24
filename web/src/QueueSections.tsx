@@ -2,17 +2,18 @@ import { useState } from "react";
 import { numbers, type QueueItem } from "./api";
 
 // The queue shows its first HEAD items (what Auto would start next) until Show all; past FILTER_FROM items in all,
-// across the queue, held out, skipped and triage, the panel offers a filter.
+// across the queue, held out, skipped, triage and open pull requests, the panel offers a filter.
 export const HEAD = 10;
 export const FILTER_FROM = 10;
 
-type Section = "queue" | "held" | "skipped" | "triage";
+type Section = "queue" | "held" | "skipped" | "triage" | "pulls";
 
 // Which of a repo's sections are open, and whether its whole queue shows, for the life of the page: a re-render, a
-// poll or the panel mounted again keeps them. The queue starts open, Held out, Skipped and Triage closed.
+// poll or the panel mounted again keeps them. The queue starts open, Held out, Skipped, Triage and Open pull
+// requests closed.
 const remembered = new Map<string, Partial<Record<Section | "all", boolean>>>();
 
-const DEFAULTS: Record<Section | "all", boolean> = { queue: true, held: false, skipped: false, triage: false, all: false };
+const DEFAULTS: Record<Section | "all", boolean> = { queue: true, held: false, skipped: false, triage: false, pulls: false, all: false };
 
 // useShown is one of a repo's remembered switches, with its setter.
 export function useShown(repo: string, what: Section | "all"): [boolean, (v: boolean) => void] {
