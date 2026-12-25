@@ -9,7 +9,8 @@ import (
 // on macOS, never as root. A command that needs root runs with sudo -n, which fails rather than ask for a password. When
 // it would ask, and with no package manager known here, the packages are the operator's to install.
 
-// system is how packages can be installed on a worker, as a check that found one missing read it (systemProbe).
+// system is how packages can be installed on a worker: whether its user is root, as every check reads, and the rest as one
+// that found a package missing does (systemProbe).
 type system struct {
 	manager string // apt, dnf or brew; "" none of them
 	// runs says its commands can be run with nobody there to answer: sudo asks for no password, or Homebrew's folder is
@@ -20,8 +21,7 @@ type system struct {
 
 // systemProbe prints how packages can be installed on the worker, one fact a line, for readSystem. It is its own script,
 // run only when a package is missing: a sudo that is refused is logged on the worker, and may be mailed to its owner.
-const systemProbe = `[ "$(id -u 2>/dev/null)" = 0 ] && echo root
-if [ "$(uname -s)" = Darwin ]; then
+const systemProbe = `if [ "$(uname -s)" = Darwin ]; then
 	if b=$(command -v brew); then echo "manager brew"; [ -w "${b%/*}" ] && echo runs; fi
 else
 	if command -v apt-get >/dev/null 2>&1; then echo "manager apt"; elif command -v dnf >/dev/null 2>&1; then echo "manager dnf"; fi
@@ -30,13 +30,11 @@ fi
 exit 0
 `
 
-// readSystem is what systemProbe printed on a worker of this OS.
-func readSystem(goos string, out []byte) system {
-	var s system
+// readSystem is what systemProbe printed on a worker of this OS, whose user is root or not.
+func readSystem(goos string, root bool, out []byte) system {
+	s := system{root: root}
 	for line := range strings.Lines(string(out)) {
 		switch strings.TrimSpace(line) {
-		case "root":
-			s.root = true
 		case "runs":
 			s.runs = true
 		case "manager apt", "manager dnf", "manager brew":

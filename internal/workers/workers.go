@@ -626,7 +626,7 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 	}
 	if more != "" {
 		if out, err := s.Run(ctx, alias, more+"exit 0\n"); err == nil {
-			r.system = readSystem(r.OS, out)
+			r.system = readSystem(r.OS, r.system.root, out)
 			r.docker.read(out)
 		}
 	}
@@ -665,7 +665,8 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 	if slices.Contains(tools, "docker") {
 		b.WriteString(dockerCheck())
 	}
-	b.WriteString(`echo "home $HOME"
+	b.WriteString(`[ "$(id -u 2>/dev/null)" = 0 ] && echo root
+echo "home $HOME"
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
@@ -776,6 +777,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			arch = strings.TrimSpace(val)
 		case "cpus":
 			r.CPUs, _ = strconv.Atoi(strings.TrimSpace(val))
+		case "root":
+			r.system.root = true
 		case "has":
 			has[val] = true
 		case "node":

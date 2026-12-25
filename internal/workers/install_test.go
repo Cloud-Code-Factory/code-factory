@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
+	"github.com/Cloud-Code-Factory/code-factory/plugin"
 )
 
 func planOf(goos, arch string, problems ...workers.Problem) *workers.InstallPlan {
@@ -211,6 +212,15 @@ func TestInstallPlanFollowsTheMachine(t *testing.T) {
 	f.tool("box", "id", "echo 0")
 	if p := plan(); !p.Root || len(p.Runs()) != 9 || p.Runs()[0].Command != "apt-get update" {
 		t.Errorf("as root: %+v", p)
+	}
+	// Known too when no package is missing, and the package manager isn't asked about.
+	f.tool("box", "curl", "exit 0")
+	if p := plan(); !p.Root || len(p.Runs()) != 7 {
+		t.Errorf("Node and Claude Code as root: %+v", p)
+	}
+	f.tool("box", "node", "echo v"+plugin.NodeMinimum())
+	if p := plan(); !p.Root || len(p.Runs()) != 2 {
+		t.Errorf("Claude Code as root: %+v", p)
 	}
 	b, _ := os.ReadFile(filepath.Join(f.dir, "box", "home", "sudo"))
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {

@@ -46,7 +46,7 @@ type Readiness struct {
 	// build for it needs. musl: it is a Linux without glibc, such as Alpine, which nodejs.org's builds don't run on.
 	// noBash: it is one of those and has no bash, which Claude Code's installer runs in.
 	noCurl, noLibatomic, musl, noBash bool
-	// system is how packages can be installed on it; read only when one is missing.
+	// system is how packages can be installed on it; but for root, read only when one is missing.
 	system system
 	// goNeed is the Go its repos need; nil when none lists go.
 	goNeed *InstallGo
