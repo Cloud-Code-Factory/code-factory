@@ -124,6 +124,9 @@ type Job struct {
 	// Worker is the alias of the worker its session runs on (ADR 0007); empty: this machine. Its worktree, plugin
 	// folder, window and pane are the worker's then.
 	Worker string `json:"worker,omitempty"`
+	// Implementers is its machine's implementers at once as it started, which its session was told; 0 in a job recorded
+	// before jobs kept it.
+	Implementers int `json:"implementers,omitempty"`
 	// Spool is the file on its worker its hooks append to, and SpoolRead how many bytes of it this machine has
 	// handled (ADR 0007).
 	Spool     string    `json:"spool,omitempty"`
@@ -190,6 +193,8 @@ type File struct {
 	Auto  []Auto `json:"auto,omitempty"` // each repo's Auto switch and its pauses (auto.go)
 	// Terminals are the blank terminals open now (terminals.go): not jobs.
 	Terminals []Terminal `json:"terminals,omitempty"`
+	// WorkerMemory is what is kept of each worker's memory while jobs ran there (workermemory.go).
+	WorkerMemory []WorkerMemory `json:"workerMemory,omitempty"`
 	// Paused is the global Pause: nothing starts by itself while it is on.
 	Paused bool `json:"paused,omitempty"`
 	// GuideSeen: the getting-started guide was seen, so the page no longer opens on it (guide.go).

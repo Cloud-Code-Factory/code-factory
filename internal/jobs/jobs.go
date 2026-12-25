@@ -304,7 +304,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	j := state.Job{
 		ID: newID(), Repo: repo.Name, Kind: kind, Numbers: slices.Clone(numbers), Account: acct.Name,
 		Name: tmux.WindowName(label), Worker: worker,
-		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: time.Now().UTC(),
+		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: time.Now().UTC(), Implementers: implementers,
 		RepoConfig: &repo, Title: q.Title(kind, numbers),
 	}
 	fail := func(err error) (state.Job, error) {

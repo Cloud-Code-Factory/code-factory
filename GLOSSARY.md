@@ -132,7 +132,7 @@ The model, Opus or Sonnet, that the sessions of every repo with no model of its 
 _Avoid_: global model, preferred model
 
 **Implementers at once**:
-Per machine (this one and each worker), how many implementer subagents a job on that machine runs together, 1 to 10. 5 unless set; a worker added with neither number given gets both this and its sessions at once suggested from its memory and CPUs, once.
+Per machine (this one and each worker), how many implementer subagents a job on that machine runs together, 1 to 10. 5 unless set; a worker added with neither number given gets both this and its sessions at once suggested from its memory and CPUs, once. After 3 jobs at its current numbers, a worker's details may suggest one more or one fewer, from the most memory in use while they ran; only the operator changes it.
 _Avoid_: batch size, parallelism
 
 **Usage cap**:

@@ -118,6 +118,15 @@ type Numbers struct {
 	Implementers int `json:"implementers"`
 }
 
+// JobSuggestion is a change of a worker's implementers at once that the jobs run there suggest (AfterJobs).
+type JobSuggestion struct {
+	Implementers int `json:"implementers"` // one more than it has, or one fewer
+	// Peak is the most of its memory in use while jobs ran there at its numbers, in percent; 0 when it couldn't be read.
+	Peak int `json:"peak"`
+	// MemoryPaused says it was memory-paused while they ran.
+	MemoryPaused bool `json:"memoryPaused,omitempty"`
+}
+
 // InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
 // shows them, and has them run by the plan's ID.
 type InstallPlan struct {

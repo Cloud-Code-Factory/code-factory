@@ -93,7 +93,8 @@ A session gets about 3 implementers before the worker gets another session. The 
 | 16 CPUs, 64 GB | 5 | 3 |
 
 It is a starting point: how much a build takes differs by repo. Code Factory sets the numbers once, when it first reads the
-machine, and never changes them afterwards. Workers you already have keep theirs, and so does this Mac.
+machine, and never changes them afterwards by itself. Workers you already have keep theirs, and so does this Mac. Once jobs
+have run there, the worker's details may [suggest a change](#a-suggestion-after-real-jobs).
 
 When a worker stops being ready later, its details name the step that needs you, with a button that opens the checklist
 there. **Open the setup checklist** opens it at any other time.
@@ -493,6 +494,23 @@ shows its [checklist](#the-setup-checklist). Any other worker's details start wi
 
 This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is
 the default; its **Implementers at once** is 5 unless you change it. A repo's own sessions at once still caps its jobs across every machine.
+
+### A suggestion after real jobs
+
+Once 3 jobs have run on a worker at its current numbers and ended, its details may suggest a change, such as *Memory peaked at 55%:
+try 3 implementers*:
+
+- **One more** implementer at once, when the most memory in use while jobs ran there stayed under 60% of the worker's.
+- **One fewer**, when it went over 90%, or when the worker was [memory-paused](#memory-pause-on-each-machine) while jobs
+  ran.
+
+**Use 3 implementers** saves the number, and **Dismiss** hides the suggestion until you change either of the worker's
+numbers. Nothing changes until you click, and it never suggests fewer than 1 or more than 10. Only this Mac's console shows it.
+
+Code Factory reads the memory in the same pass that checks each worker's memory pressure, so it opens no connection of its own
+and never wakes an asleep Fly Sprite. Changing either number, in the console or with the CLI, starts the count again:
+a job that started before the change doesn't count, nor does the memory in use while it works. What it has counted
+survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion.
 
 ### Problems and warnings
 

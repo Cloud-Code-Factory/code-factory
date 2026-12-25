@@ -5,11 +5,14 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/logtest"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -26,7 +29,10 @@ func (w *placeWorld) withPressure(p map[string]string) {
 		return "", errors.New("can't read it")
 	}
 	w.s.Pressure = func() (string, error) { return read("") }
-	w.s.WorkerPressure = func(_ context.Context, alias string) (string, error) { return read(alias) }
+	w.s.WorkerPressure = func(_ context.Context, alias string) (resources.Reading, error) {
+		p, err := read(alias)
+		return resources.Reading{Pressure: p}, err
+	}
 }
 
 func (w *placeWorld) memoryPass() {
@@ -118,7 +124,7 @@ func TestAWorkersUnknownPressureIsNoPause(t *testing.T) {
 	var asked []string
 	w.withPressure(map[string]string{"": resources.PressureNormal})
 	read := w.s.WorkerPressure
-	w.s.WorkerPressure = func(ctx context.Context, alias string) (string, error) {
+	w.s.WorkerPressure = func(ctx context.Context, alias string) (resources.Reading, error) {
 		asked = append(asked, alias)
 		return read(ctx, alias)
 	}
@@ -148,9 +154,9 @@ func TestAnAsleepSpriteTakesJobsAndIsntRead(t *testing.T) {
 	w.ready["half"] = workers.Readiness{Status: workers.Asleep, LastStatus: workers.NotReady, Missing: []string{"gh sign-in"}}
 	var read []string
 	w.withPressure(map[string]string{"": resources.PressureNormal})
-	w.s.WorkerPressure = func(_ context.Context, alias string) (string, error) {
+	w.s.WorkerPressure = func(_ context.Context, alias string) (resources.Reading, error) {
 		read = append(read, alias)
-		return resources.PressureNormal, nil
+		return resources.Reading{Pressure: resources.PressureNormal}, nil
 	}
 	w.memoryPass()
 	if len(read) != 0 {
@@ -163,5 +169,92 @@ func TestAnAsleepSpriteTakesJobsAndIsntRead(t *testing.T) {
 		if m.Worker == "half" && !(strings.Contains(m.Why, "gh sign-in") && strings.Contains(m.Why, "press Check again")) {
 			t.Errorf("half: why %q", m.Why)
 		}
+	}
+}
+
+// The pass's own reading of a worker's memory is what the suggestion after real jobs comes from: one read a pass, none of
+// an asleep Sprite, and nothing kept for a cloud worker, for the Mac or once the worker is removed.
+func TestThePassKeepsAWorkersMemoryWhileJobsRunThere(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 1, true)}, []config.Worker{{Alias: "mini", SessionsAtOnce: 2, ImplementersAtOnce: 2},
+		{Alias: "forge", SessionsAtOnce: 2, Cloud: &config.CloudWorker{ID: "w", Host: "h", User: "u"}}}, 0)
+	w.withPressure(map[string]string{"": resources.PressureNormal})
+	reads := map[string]int{}
+	used, pressure := int64(9), resources.PressureNormal
+	var mu sync.Mutex // the workers are read at once
+	during := func() {}
+	w.s.WorkerPressure = func(_ context.Context, alias string) (resources.Reading, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		reads[alias]++
+		during()
+		return resources.Reading{Pressure: pressure, MemoryUsed: used, MemoryTotal: 20}, nil
+	}
+	pass := func() { w.s.checkAllMemory(context.Background()) }
+	run := func(id string) {
+		t.Helper()
+		for _, on := range []string{"mini", "forge"} {
+			j := state.Job{ID: id + on, Name: id, Worker: on, Status: state.Working, Started: time.Now().UTC()}
+			if err := w.store.Put(j); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { j.Status = state.Merged; _ = w.store.Put(j) }()
+		}
+		pass()
+	}
+	suggested := func() *workers.JobSuggestion {
+		mini, _ := w.cfg.Worker("mini")
+		return workers.AfterJobs(w.store, mini)
+	}
+	pass()
+	run("a")
+	used = 11
+	run("b")
+	used = 8
+	run("c")
+	if got := suggested(); got == nil || *got != (workers.JobSuggestion{Implementers: 3, Peak: 55}) {
+		t.Errorf("suggested %+v, want 3 implementers after a 55%% peak", got)
+	}
+	if reads["mini"] != 4 {
+		t.Errorf("%d reads of mini in 4 passes", reads["mini"])
+	}
+	if _, ok := w.store.WorkerMemory("forge"); ok {
+		t.Error("a cloud worker's memory use is kept")
+	}
+	pressure = resources.PressureCritical
+	run("d")
+	if got := suggested(); got == nil || got.Implementers != 1 || !got.MemoryPaused {
+		t.Errorf("suggested %+v once memory-paused, want 1", got)
+	}
+	w.ready["mini"] = workers.Readiness{Status: workers.Asleep, LastStatus: workers.Ready}
+	pass()
+	if reads["mini"] != 5 {
+		t.Error("an asleep Sprite was read")
+	}
+	w.ready["mini"] = workers.Readiness{Status: workers.Ready}
+
+	// Removed while it is read, and another machine added under its alias: that one has nothing of it.
+	during = func() {
+		if err := w.cfg.RemoveWorker("mini", nil); err != nil {
+			return
+		}
+		_ = w.store.DropWorkerMemory(func(alias string) bool { return alias == "mini" })
+		_ = w.cfg.AddWorker(config.Worker{Alias: "mini", SessionsAtOnce: 2, ImplementersAtOnce: 2})
+	}
+	w.cfg.Workers = w.cfg.Workers[:1]
+	pass()
+	if m, ok := w.store.WorkerMemory("mini"); ok {
+		t.Errorf("kept of the one removed: %+v", m)
+	}
+	during = func() {}
+	pass()
+	if _, ok := w.store.WorkerMemory("mini"); !ok {
+		t.Fatal("nothing kept of the new one")
+	}
+	if err := w.cfg.RemoveWorker("mini", nil); err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	if _, ok := w.store.WorkerMemory("mini"); ok {
+		t.Error("kept once the worker was removed")
 	}
 }
