@@ -42,8 +42,11 @@ type Readiness struct {
 	found *findings
 	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
 	localNetwork bool
-	// noCurl: it has no curl, which an install downloads with.
-	noCurl bool
+	// noCurl: it has no curl, which an install downloads with. noLibatomic: it is an arm64 Linux without the library Node's
+	// build for it needs.
+	noCurl, noLibatomic bool
+	// system is how packages can be installed on it; read only when one is missing.
+	system system
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
 	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
@@ -100,17 +103,19 @@ type InstallPlan struct {
 	// ID names the plan by what is in it; "" when every command is left to the operator.
 	ID       string           `json:"id,omitempty"`
 	Commands []InstallCommand `json:"commands"`
-	// NeedsCurl says Node and Claude Code are left out until curl, which downloads them, is there.
+	// Root says the worker's user is root, so every command runs as root, with no sudo.
+	Root bool `json:"root,omitempty"`
+	// NeedsCurl says Node and Claude Code are left out until the operator has installed curl, which downloads them.
 	NeedsCurl bool `json:"needsCurl,omitempty"`
 }
 
 // InstallCommand is one command of an install plan.
 type InstallCommand struct {
 	Tools []string `json:"tools"` // what it is for
-	// Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know: it is left to the
-	// operator.
+	// Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know, and for packages on a
+	// machine whose package manager it doesn't: they are left to the operator.
 	Command string `json:"command,omitempty"`
-	Sudo    bool   `json:"sudo,omitempty"` // it runs as root
+	Sudo    bool   `json:"sudo,omitempty"` // it, or part of it, runs as root through sudo
 	// ByOperator says Code Factory doesn't run it: the operator does, on the worker.
 	ByOperator bool `json:"byOperator,omitempty"`
 	// Guide is the publisher's own install guide, for a machine the command doesn't suit.

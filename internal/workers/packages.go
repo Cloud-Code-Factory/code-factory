@@ -1,0 +1,189 @@
+package workers
+
+import (
+	"slices"
+	"strings"
+)
+
+// The part of an install plan that goes through the worker's package manager: apt or dnf on Linux, as root, and Homebrew
+// on macOS, never as root. A command that needs root runs with sudo -n, which fails rather than ask for a password. When
+// it would ask, and with no package manager known here, the packages are the operator's to install.
+
+// system is how packages can be installed on a worker, as a check that found one missing read it (systemProbe).
+type system struct {
+	manager string // apt, dnf or brew; "" none of them
+	// runs says its commands can be run with nobody there to answer: sudo asks for no password, or Homebrew's folder is
+	// the user's own.
+	runs bool
+	root bool // the user is root itself: no sudo
+}
+
+// systemProbe prints how packages can be installed on the worker, one fact a line, for readSystem. It is its own script,
+// run only when a package is missing: a sudo that is refused is logged on the worker, and may be mailed to its owner.
+const systemProbe = `[ "$(id -u 2>/dev/null)" = 0 ] && echo root
+if [ "$(uname -s)" = Darwin ]; then
+	if b=$(command -v brew); then echo "manager brew"; [ -w "${b%/*}" ] && echo runs; fi
+else
+	if command -v apt-get >/dev/null 2>&1; then echo "manager apt"; elif command -v dnf >/dev/null 2>&1; then echo "manager dnf"; fi
+	sudo -n true </dev/null >/dev/null 2>&1 && echo runs
+fi
+exit 0
+`
+
+// readSystem is what systemProbe printed on a worker of this OS.
+func readSystem(goos string, out []byte) system {
+	var s system
+	for line := range strings.Lines(string(out)) {
+		switch strings.TrimSpace(line) {
+		case "root":
+			s.root = true
+		case "runs":
+			s.runs = true
+		case "manager apt", "manager dnf", "manager brew":
+			s.manager = strings.TrimPrefix(strings.TrimSpace(line), "manager ")
+		}
+	}
+	// Root needs no sudo, but Homebrew refuses to run as root.
+	s.runs = s.manager != "" && (s.runs && !s.root || s.root && goos != "darwin")
+	return s
+}
+
+// packageManager is how one package manager is told to do things.
+type packageManager struct {
+	root     bool              // it runs as root
+	refresh  string            // reads anew which packages there are; "" it does so itself
+	install  string            // installs the packages named after it, asking nothing
+	byHand   string            // the same, for the operator
+	packages map[string]string // what it calls a package, where that isn't the name used here
+	has      string            // succeeds when its repositories have the package named after it; needs no root
+	// repository are the commands that add r, from its file in the install's folder; as is what runs one as root.
+	repository func(r repository, as string) string
+}
+
+var packageManagers = map[string]packageManager{
+	"apt": {root: true, refresh: "apt-get update", install: "env DEBIAN_FRONTEND=noninteractive apt-get install -y", byHand: "apt-get install -y",
+		packages: map[string]string{"libatomic": "libatomic1"},
+		has:      "apt-cache show %s >/dev/null 2>&1",
+		repository: func(r repository, as string) string {
+			key := "/etc/apt/keyrings/" + fileOf(r.aptKey)
+			return as + "install -D -m 644 " + fileOf(r.aptKey) + " " + key +
+				` && echo "deb [arch=$(dpkg --print-architecture) signed-by=` + key + "] " + r.apt + `" | ` + as + "tee /etc/apt/sources.list.d/" + r.name + ".list" +
+				" && " + as + "apt-get update"
+		}},
+	"dnf": {root: true, install: "dnf install -y", byHand: "dnf install -y",
+		has: "dnf -yq repoquery %s 2>/dev/null | grep -q .",
+		repository: func(r repository, as string) string {
+			return as + "install -m 644 " + fileOf(r.dnf) + " /etc/yum.repos.d/" + fileOf(r.dnf)
+		}},
+	"brew": {install: "brew install", byHand: "brew install"},
+}
+
+// repository is a publisher's own package repository, for apt and for dnf.
+type repository struct {
+	name   string // of its file in apt's sources
+	aptKey string // the URL of the key its packages are signed with
+	apt    string // its address, suite and component, as apt's sources have them
+	dnf    string // the URL of its .repo file, which names its key
+	guide  string // the publisher's own install guide
+}
+
+// ghRepository is GitHub CLI's, with the file names its own guide gives. packageRepositories are the packages not every
+// distro has, each with the repository added for one that doesn't.
+var (
+	ghRepository = repository{name: "github-cli", aptKey: "https://cli.github.com/packages/githubcli-archive-keyring.gpg",
+		apt: "https://cli.github.com/packages stable main", dnf: "https://cli.github.com/packages/rpm/gh-cli.repo",
+		guide: "https://github.com/cli/cli/blob/trunk/docs/install_linux.md"}
+	packageRepositories = map[string]repository{"gh": ghRepository}
+)
+
+func fileOf(url string) string { return url[strings.LastIndexByte(url, '/')+1:] }
+
+// addsRepository says whether installing one of names may first download a repository's key or file.
+func (s system) addsRepository(names []string) bool {
+	return packageManagers[s.manager].repository != nil && slices.ContainsFunc(names, func(n string) bool { _, ok := packageRepositories[n]; return ok })
+}
+
+// installPackages are the commands that install these on a worker with this OS, those with a repository of their own
+// last. The operator's are one command for what the distro has, and one for each of the others.
+func (s system) installPackages(goos string, names []string) []InstallCommand {
+	m, known := packageManagers[s.manager]
+	if !known {
+		c := InstallCommand{Tools: names, ByOperator: true}
+		if goos == "darwin" {
+			c.Command, c.Guide = "brew install "+strings.Join(names, " "), "https://brew.sh"
+		}
+		return []InstallCommand{c}
+	}
+	var plain, own []string
+	for _, n := range names {
+		if _, ok := packageRepositories[n]; ok && m.repository != nil {
+			own = append(own, n)
+		} else {
+			plain = append(plain, n)
+		}
+	}
+	var out []InstallCommand
+	refresh := m.refresh != ""
+	add := func(names []string, r *repository) {
+		out = append(out, s.packages(m, names, r, refresh)...)
+		refresh = false
+	}
+	if len(plain) > 0 {
+		add(plain, nil)
+	}
+	for _, n := range own {
+		r := packageRepositories[n]
+		add([]string{n}, &r)
+	}
+	return out
+}
+
+// packages are the commands that install names, from the repository r when it is given and the distro's own have no
+// package of the first one's name. Whether they have is only known once their lists are read, so the plan has the commands
+// for both: r's key or file is downloaded only if it is needed, and what adds r does nothing without that file.
+func (s system) packages(m packageManager, names []string, r *repository, refresh bool) []InstallCommand {
+	as, install := "sudo -n ", m.install
+	if !s.runs {
+		as, install = "sudo ", m.byHand
+	}
+	if !m.root || s.root {
+		as = ""
+	}
+	called := make([]string, len(names))
+	for i, n := range names {
+		if called[i] = m.packages[n]; called[i] == "" {
+			called[i] = n
+		}
+	}
+	var out []InstallCommand
+	add := func(root bool, command string) {
+		out = append(out, InstallCommand{Tools: names, Command: command, Sudo: root && as != ""})
+	}
+	if refresh {
+		add(m.root, as+m.refresh)
+	}
+	if r != nil {
+		url := r.aptKey
+		if s.manager == "dnf" {
+			url = r.dnf
+		}
+		add(false, strings.Replace(m.has, "%s", called[0], 1)+" || "+download+"O "+url)
+		add(m.root, "[ ! -f "+fileOf(url)+" ] || { "+m.repository(*r, as)+"; }")
+	}
+	add(m.root, as+install+" "+strings.Join(called, " "))
+	if s.runs {
+		return out
+	}
+	// The operator's, as one command to copy.
+	parts := make([]string, len(out))
+	for i, c := range out {
+		if parts[i] = c.Command; strings.Contains(c.Command, " || ") {
+			parts[i] = "{ " + c.Command + "; }"
+		}
+	}
+	c := InstallCommand{Tools: names, Command: strings.Join(parts, " && "), Sudo: as != "", ByOperator: true}
+	if r != nil {
+		c.Command, c.Guide = `(cd "$(mktemp -d)" && `+c.Command+")", r.guide
+	}
+	return []InstallCommand{c}
+}

@@ -57,7 +57,7 @@ The steps that get a worker added in the console ready for jobs, shown as a chec
 _Avoid_: wizard, onboarding, provisioning
 
 **Install plan**:
-The ordered commands that install what a worker's last readiness check found missing, made by code-factory for its OS and CPU and shown in the Tools step. **Install** shows them, and a second click runs them on the worker, by the plan's ID: it is refused when the machine changed since. Node and Claude Code go under `~/.local`, without root; a command may be marked as using sudo, or as left to the operator, who then runs it on the worker. Only the Mac's console sees or runs one (ADR 0019).
+The ordered commands that install what a worker's last readiness check found missing, made by code-factory for its OS, CPU and package manager and shown in the Tools step. **Install** shows them, and a second click runs them on the worker, by the plan's ID: it is refused when the machine changed since. Node and Claude Code go under `~/.local`, without root; tmux, git, gh, curl and the library Node needs come from apt or dnf with sudo, or from Homebrew without it. A command that uses sudo is marked, and one is left to the operator, who then runs it on the worker, when sudo would ask for a password or the package manager is another. Only the Mac's console sees or runs one (ADR 0019).
 _Avoid_: install script, provisioning, bootstrap
 
 **Where jobs run**:

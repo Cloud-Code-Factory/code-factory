@@ -56,7 +56,8 @@ type Manager struct {
 
 type run struct {
 	st      workers.Install
-	out     [][]byte      // each command's output, as it came
+	out     [][]byte // each command's output, as it came
+	runs    []workers.InstallCommand
 	why     string        // why it was told to end; "" while it wasn't
 	stop    chan struct{} // closed to end it
 	stopped chan struct{} // closed once none of its commands runs
@@ -110,7 +111,7 @@ func (m *Manager) Start(worker, planID string) (workers.Install, error) {
 	for _, c := range runs {
 		r.st.Runs = append(r.st.Runs, workers.InstallRun{Command: c.Command, State: workers.RunWaiting})
 	}
-	r.out = make([][]byte, len(runs))
+	r.runs, r.out = runs, make([][]byte, len(runs))
 	r.st.Phase = workers.InstallRunning
 	go m.run(worker, r)
 	return r.shown(), nil
@@ -131,9 +132,8 @@ func (m *Manager) run(worker string, r *run) {
 	for i := 0; failed == "" && i < len(r.out); i++ {
 		m.mu.Lock()
 		r.st.Runs[i].State = workers.RunRunning
-		command := r.st.Runs[i].Command
 		m.mu.Unlock()
-		failed = m.exec(worker, r, i, workers.InstallScript(command))
+		failed = m.exec(worker, r, i, workers.InstallScript(r.runs[i]))
 		m.mu.Lock()
 		r.st.Runs[i].State = workers.RunDone
 		if failed != "" {

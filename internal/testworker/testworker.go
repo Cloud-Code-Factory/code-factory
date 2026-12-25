@@ -89,13 +89,21 @@ func Start(t testing.TB, dockerArgs ...string) Worker {
 	return start(t, &stub, Image, dockerArgs)
 }
 
-// StartBare is Start for a machine nobody has readied: it has sshd and curl, and no tmux, git, gh, Node or claude. The
-// sites those are downloaded from are a stand-in on the machine itself (internal/testharness/fakedownloads), for the
-// real names: nothing is fetched from the network.
-func StartBare(t testing.TB) Worker {
+// StartBare is Start for a machine nobody has readied: it has sshd, apt, curl and sudo, and no tmux, git, gh, Node or
+// claude. Its sudo asks for a password, unless a dockerArg is Passwordless. The sites those tools are downloaded from, and
+// the distro's packages, which have no gh, are stand-ins on the machine itself (internal/testharness/fakedownloads,
+// packaging/worker/bare-packages.sh), for the real names: nothing is fetched from the network.
+func StartBare(t testing.TB, dockerArgs ...string) Worker {
 	t.Helper()
-	return start(t, &bare, BareImage, []string{"--add-host", "nodejs.org:127.0.0.1", "--add-host", "claude.ai:127.0.0.1"})
+	args := dockerArgs
+	for _, host := range []string{"nodejs.org", "claude.ai", "cli.github.com"} {
+		args = append(args, "--add-host", host+":127.0.0.1")
+	}
+	return start(t, &bare, BareImage, args)
 }
+
+// Passwordless gives a bare worker (StartBare) a sudo that asks for no password.
+const Passwordless = "--env=SUDO=nopasswd"
 
 func start(t testing.TB, b *building, image string, dockerArgs []string) Worker {
 	t.Helper()

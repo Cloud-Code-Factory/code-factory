@@ -1,9 +1,10 @@
 // Command fakedownloads stands in for the sites a worker's tools are downloaded from, on the bare test worker itself
-// (packaging/worker): nodejs.org and claude.ai, over HTTPS with a certificate authority of its own that it adds to the
+// (packaging/worker): nodejs.org, claude.ai and gh's package repository at cli.github.com, over HTTPS with a certificate authority of its own that it adds to the
 // machine's. Its Node is a script that prints a version, and its claude the test harness's fake.
 //
 // A test changes what it does with files in /run/fakedownloads: tamper gives a Node build other than the one the
-// checksums are of; hang sends the first half of one and then nothing; no-claude answers claude.ai with an error.
+// checksums are of; hang sends the first half of one and then nothing; hang-gh never answers for gh's package lists; no-claude answers
+// claude.ai with an error.
 package main
 
 import (
@@ -33,6 +34,8 @@ const (
 	modes = "/run/fakedownloads"
 	ready = "/run/fakedownloads.ready"
 	trust = "/etc/ssl/certs/ca-certificates.crt"
+	// ghRepository is what cli.github.com serves (packaging/worker/bare-packages.sh).
+	ghRepository = "/usr/local/lib/code-factory-stub/packages/cli.github.com"
 	// installClaude is claude.ai/install.sh: like the real one it puts claude in ~/.local/bin, asking for no root.
 	installClaude = `#!/bin/bash
 set -e
@@ -51,7 +54,7 @@ func mode(name string) bool {
 
 func main() {
 	must(os.MkdirAll(modes, 0o755))
-	cert, ca := certificate("nodejs.org", "claude.ai")
+	cert, ca := certificate("nodejs.org", "claude.ai", "cli.github.com")
 	f, err := os.OpenFile(trust, os.O_APPEND|os.O_WRONLY, 0o644)
 	must(err)
 	_, err = f.Write(ca)
@@ -71,6 +74,12 @@ func serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Host == "claude.ai" && r.URL.Path == "/install.sh" && !mode("no-claude"):
 		_, _ = w.Write([]byte(installClaude))
+	case r.Host == "cli.github.com":
+		if mode("hang-gh") && strings.HasPrefix(r.URL.Path, "/packages/dists/") {
+			<-r.Context().Done()
+			return
+		}
+		http.FileServer(http.Dir(ghRepository)).ServeHTTP(w, r)
 	case r.Host == "nodejs.org" && file == "SHASUMS256.txt":
 		for _, build := range []string{"darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"} {
 			name := "node-" + version + "-" + build

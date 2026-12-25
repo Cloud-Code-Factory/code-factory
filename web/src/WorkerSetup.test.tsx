@@ -23,7 +23,7 @@ const noTmux: Partial<SetupStep> = {
   problems: [tmux],
   plan: {
     commands: [
-      { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", sudo: true, byOperator: true, guide: "https://github.com/cli/cli#installation" },
+      { tools: ["tmux", "gh"], command: "sudo apt-get install -y tmux gh", sudo: true, byOperator: true, guide: "https://github.com/cli/cli#installation" },
       { tools: ["go"], byOperator: true },
     ],
   },
@@ -77,9 +77,10 @@ describe("A worker's setup checklist", () => {
     const tools = step(list, "Tools");
     expect(within(tools).getByRole("list", { name: "Tools problems on box" })).toHaveTextContent("tmux isn't installed");
     const hand = within(within(tools).getByRole("list", { name: "Install by hand" })).getAllByRole("listitem");
-    expect(hand[0]).toHaveTextContent("sudo apt install tmux gh");
+    expect(hand[0]).toHaveTextContent("sudo apt-get install -y tmux gh");
     expect(within(hand[0]!).getByRole("button", { name: "Copy" })).toBeVisible();
     expect(within(hand[0]!).getByRole("link", { name: "Install guide" })).toBeVisible();
+    expect(tools).toHaveTextContent("sudo needs you there, so its commands are yours to run.");
     expect(hand[1]).toHaveTextContent("Install it where a command run over SSH finds it");
     expect(within(tools).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument(); // nothing it installs itself
     expect(row).toHaveTextContent("It takes no jobs until its setup is finished.");
@@ -241,7 +242,7 @@ describe("Installing a worker's tools", () => {
     fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
     const shown = tools(row).getByRole("list", { name: "Commands to run" });
     expect(within(shown).getAllByRole("listitem").map((li) => li.textContent?.trim())).toEqual([download, claude]);
-    expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("sudo apt install tmux gh");
+    expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("sudo apt-get install -y tmux gh");
     expect(posts(api, "/api/worker/install")).toEqual([]);
 
     fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
@@ -256,6 +257,23 @@ describe("Installing a worker's tools", () => {
     api.installs.box = { ...api.installs.box, phase: "done" };
     expect(await tools(row).findByText("Everything its jobs need is installed.")).toBeInTheDocument();
     expect(tools(row).queryByRole("list", { name: "Install" })).not.toBeInTheDocument();
+  });
+
+  it("marks the commands that use sudo before anything runs, and says when every one runs as root", async () => {
+    const packages = "sudo -n apt-get install -y tmux";
+    const plan = { id: "p1", commands: [{ tools: ["tmux"], command: packages, sudo: true }, { tools: ["claude"], command: claude }] };
+    fake(box({ setup: steps({ tools: { ...noTmux, plan } }) }));
+    let row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    const shown = within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem");
+    expect(shown.map((li) => within(li).queryByText("sudo") !== null)).toEqual([true, false]);
+    expect(step(row, "Tools")).toHaveTextContent("Those marked sudo run as root.");
+    expect(tools(row).queryByRole("list", { name: "Install by hand" })).not.toBeInTheDocument();
+    cleanup();
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: { ...plan, root: true, commands: [{ tools: ["claude"], command: claude }] } } }) }));
+    row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    expect(step(row, "Tools")).toHaveTextContent("You sign in there as root, so all of them run as root.");
   });
 
   it("says which command failed, with its output, and then plans only what is still missing", async () => {
@@ -308,7 +326,7 @@ describe("Installing a worker's tools", () => {
     fake(box({ setup: steps({ tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
     expect(tools(await openBox()).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();
     cleanup();
-    fake(box({ setup: steps({ tools: { ...noTmux, plan: { needsCurl: true, commands: [{ tools: ["curl"], command: "sudo apt install curl", byOperator: true }] } } }) }));
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: { needsCurl: true, commands: [{ tools: ["curl"], command: "sudo apt-get install -y curl", byOperator: true }] } } }) }));
     const row = await openBox();
     expect(step(row, "Tools")).toHaveTextContent("downloaded with curl, which isn't there");
     expect(tools(row).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();

@@ -243,7 +243,10 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
       {!readOnly && <InstallTools worker={worker.alias} plan={step.plan} reload={reload} />}
       {byHand.length > 0 && (
         <>
-          <p>Install by hand, in a terminal on {worker.alias} itself, then press Check again:</p>
+          <p>
+            {byHand.some((h) => h.sudo) && "sudo needs you there, so its commands are yours to run. "}
+            Install by hand, in a terminal on {worker.alias} itself, then press Check again:
+          </p>
           <ul aria-label="Install by hand" className="setup-by-hand">
             {byHand.map((h) => (
               <li key={h.tools.join(" ")}>
@@ -263,9 +266,6 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
               </li>
             ))}
           </ul>
-          {byHand.some((h) => h.command?.startsWith("sudo apt ")) && (
-            <p className="field-hint">apt is Debian's and Ubuntu's: on another distro, use its own package manager.</p>
-          )}
         </>
       )}
     </>

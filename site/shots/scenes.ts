@@ -747,7 +747,7 @@ scenes.push({
 });
 
 // A new worker's setup checklist (Workers, "Add a worker"): connected and its repos chosen, with Tools open on what the
-// machine lacks and how to install it by hand, and GitHub and the accounts waiting for it.
+// machine lacks and the commands Install would run, those that use sudo marked, and GitHub and the accounts waiting for it.
 scenes.push({
   name: "workers-setup",
   viewport: { width: 1400, height: 1000 },
@@ -768,11 +768,12 @@ scenes.push({
             { step: "repos", state: "done" },
             {
               step: "tools", state: "needs-you", blocks: true,
-              problems: [problem("tool", { tools: ["tmux"] }), problem("tool", { tools: ["gh"] }), problem("tool", { tools: ["claude"] })],
+              problems: [problem("tool", { tools: ["tmux"] }), problem("tool", { tools: ["git"] }), problem("tool", { tools: ["claude"] })],
               plan: {
                 id: "plan",
                 commands: [
-                  { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", sudo: true, byOperator: true, guide: "https://github.com/cli/cli#installation" },
+                  { tools: ["tmux", "git"], command: "sudo -n apt-get update", sudo: true },
+                  { tools: ["tmux", "git"], command: "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y tmux git", sudo: true },
                   { tools: ["claude"], command: "curl --proto '=https' -f#Lo claude-install.sh https://claude.ai/install.sh" },
                   { tools: ["claude"], command: "bash claude-install.sh" },
                 ],
