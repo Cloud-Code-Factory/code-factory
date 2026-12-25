@@ -140,6 +140,11 @@ export interface RepoState extends RepoConfig {
    */
   machines: scheduler.Machine[];
   /**
+   * WaitingForWorker is what its card says while it runs on workers only and its jobs wait for one, with why for each
+   * worker, or that nothing can start with no workers (scheduler.WaitingForWorker). Empty otherwise.
+   */
+  waitingForWorker?: string;
+  /**
    * Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
    * job length over its running jobs.
    */
@@ -252,9 +257,9 @@ export interface RepoConfig {
   skipLabels: string[];
   merge: 'ask' | 'auto';
   /**
-   * MayRunOnWorkers: its jobs may run on workers, and Auto puts them there first (ADR 0007).
+   * WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
    */
-  mayRunOnWorkers: boolean;
+  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
   /**
    * WorkerTools are the commands a worker needs for its jobs; none is [].
    */
@@ -315,7 +320,7 @@ export interface RepoEdit {
   labels?: config.Labels; // an empty name is its default
   skipLabels?: string[];
   merge?: 'ask' | 'auto';
-  mayRunOnWorkers?: boolean;
+  whereJobsRun?: 'mac' | 'workers-first' | 'workers-only';
   /**
    * WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
    */

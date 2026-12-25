@@ -99,6 +99,9 @@ type RepoState struct {
 	// Machines are the machines its jobs could start on, the Mac first, each with why it can't take one now and
 	// Auto's pick marked: Start by hand offers them (scheduler.Machines).
 	Machines []scheduler.Machine `json:"machines"`
+	// WaitingForWorker is what its card says while it runs on workers only and its jobs wait for one, with why for each
+	// worker, or that nothing can start with no workers (scheduler.WaitingForWorker). Empty otherwise.
+	WaitingForWorker string `json:"waitingForWorker,omitempty"`
 	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
 	// job length over its running jobs.
 	Estimate *RepoEstimate `json:"estimate,omitempty"`
@@ -191,8 +194,8 @@ type RepoConfig struct {
 	Labels           config.Labels `json:"labels"`
 	SkipLabels       []string      `json:"skipLabels"`
 	Merge            string        `json:"merge" tstype:"'ask' | 'auto'"`
-	// MayRunOnWorkers: its jobs may run on workers, and Auto puts them there first (ADR 0007).
-	MayRunOnWorkers bool `json:"mayRunOnWorkers"`
+	// WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
+	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
 	// WorkerTools are the commands a worker needs for its jobs; none is [].
 	WorkerTools []string `json:"workerTools"`
 	// Model is the model its sessions start with; "" follows State.DefaultModel.
@@ -242,7 +245,7 @@ type RepoEdit struct {
 	Labels           *config.Labels `json:"labels,omitempty"` // an empty name is its default
 	SkipLabels       *[]string      `json:"skipLabels,omitempty"`
 	Merge            *string        `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
-	MayRunOnWorkers  *bool          `json:"mayRunOnWorkers,omitempty"`
+	WhereJobsRun     *string        `json:"whereJobsRun,omitempty" tstype:"'mac' | 'workers-first' | 'workers-only'"`
 	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
 	WorkerTools *[]string `json:"workerTools,omitempty"`
 	Model       *string   `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model

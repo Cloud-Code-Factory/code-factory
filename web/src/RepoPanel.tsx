@@ -21,8 +21,8 @@ type StartAct = (repo: string, it: QueueItem, worker?: string) => Promise<void>;
 // section (see Sections). With more than one account, its Start
 // on shows the repo's account, and picking another saves it as the repo's (as its settings' Account does), so Auto and
 // Start by hand both start jobs on it; jobs already running keep theirs. With workers, its Machine picks where Start by
-// hand starts a job: Auto's pick until you pick another, each machine that can't take it now marked with why, and a ?
-// icon whose popover says that Start on picks the account and Machine where it runs. Its Open terminal control opens a blank terminal in its
+// hand starts a job: Auto's pick until you pick another (a worker, when Auto has none for a repo on workers only), each machine that can't take it now marked with why, and a ?
+// icon whose popover says that Start on picks the account and Machine where it runs, and that Auto follows Where jobs run. Its Open terminal control opens a blank terminal in its
 // checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows: only an unreachable worker, or
 // a worker of a repo that may not run on workers, is disabled, so one kept from jobs (at its sessions at once, say) still opens terminals, and Start waits for a machine
 // that can take the job. The side panel's Terminals view lists the open ones.
@@ -77,14 +77,23 @@ export function RepoPanel({
   const [chosen, setChosen] = useState(() => loadOpen(repo.name));
   const machines = repo.machines;
   const [picked, setPicked] = useState<string | null>(null); // the Machine picked by hand; null follows Auto's pick
+  const onWorkers = repo.whereJobsRun !== "mac";
+  const workersOnly = repo.whereJobsRun === "workers-only";
   // A pick of a machine no longer listed (a worker taken out of the config), or of a worker once the repo may not run
   // on workers, falls back to Auto's pick.
-  const kept = picked !== null && machines.some((m) => m.worker === picked) && (picked === "" || repo.mayRunOnWorkers) ? picked : null;
-  const worker = machines.length > 1 ? (kept ?? machines.find((m) => m.pick)?.worker ?? "") : undefined;
+  const kept = picked !== null && machines.some((m) => m.worker === picked) && (picked === "" || onWorkers) ? picked : null;
+  // A repo on workers only shows the menu with no workers too: the Mac then takes a job only once it is picked.
+  const menu = machines.length > 1 || (workersOnly && machines.length > 0);
+  const worker = menu ? (kept ?? machines.find((m) => m.pick)?.worker ?? (workersOnly ? aWorker(machines) : "")) : undefined;
   // Why the machine picked can't take a job started by hand now: Start waits for another pick. That is the
   // server's rule for a start by hand (scheduler.CanTake), not Auto's: only its slots all held, a worker unreachable,
   // or a worker of a repo that may not run on workers. A memory pause or a failed readiness check doesn't stop it.
-  const startWhy = worker === undefined ? undefined : byHandWhy(machines.find((m) => m.worker === worker), repo.mayRunOnWorkers);
+  const startWhy =
+    worker !== undefined
+      ? byHandWhy(machines.find((m) => m.worker === worker), onWorkers)
+      : menu
+        ? "there are no workers: pick the Mac under Machine to start it there"
+        : undefined;
   const open = chosen ?? defaultOpen;
   // Terminals open where the Machine picker shows, as Start by hand does.
   const triage = (name: string, issue: number) => onTriage(name, issue, worker);
@@ -123,10 +132,15 @@ export function RepoPanel({
             />
           </p>
         )}
-        {worker !== undefined && (
-          <MachineSelect machines={machines} mayRunOnWorkers={repo.mayRunOnWorkers} value={worker} switches={switches} onChange={setPicked} />
+        {menu && (
+          <MachineSelect machines={machines} mayRunOnWorkers={onWorkers} value={worker} switches={switches} onChange={setPicked} />
         )}
         <AutoControls repo={repo} onAuto={onAuto} />
+        {repo.waitingForWorker && (
+          <p role="status" className="worker-wait">
+            {repo.waitingForWorker}
+          </p>
+        )}
         <p>
           <span>Merge: {repo.merge === "auto" ? "Auto" : "Ask"}</span>
         </p>
@@ -152,21 +166,32 @@ export function RepoPanel({
   );
 }
 
+// aWorker is the worker the Machine menu shows for a repo on workers only while Auto has no pick: the first that can take
+// a start by hand, else the first a terminal can open on, else the first; undefined with no workers.
+function aWorker(machines: Machine[]): string | undefined {
+  const ws = machines.filter((m) => m.worker !== "");
+  return (ws.find((m) => !byHandWhy(m, true)) ?? ws.find((m) => !m.unreachable) ?? ws[0])?.worker;
+}
+
 // byHandWhy is why Start by hand can't start a job on m now (scheduler.CanTake), or undefined when it can: its slots
 // all held, an unreachable worker, or a worker of a repo that may not run on workers.
-function byHandWhy(m: Machine | undefined, mayRunOnWorkers?: boolean): string | undefined {
+function byHandWhy(m: Machine | undefined, mayRunOnWorkers: boolean): string | undefined {
   if (!m) return undefined;
   // m.why is Auto's reason, which can name a readiness check or a memory pause ahead of full slots: name the one that
   // stops a start by hand.
   if (m.unreachable || (m.worker !== "" && !mayRunOnWorkers)) return m.why;
-  if (m.sessionsAtOnce > 0 && m.slotsHeld >= m.sessionsAtOnce) return `its ${m.sessionsAtOnce} sessions at once are in use`;
+  if (m.sessionsAtOnce > 0 && m.slotsHeld >= m.sessionsAtOnce) return m.sessionsAtOnce === 1 ? "its 1 session at once is in use" : `its ${m.sessionsAtOnce} sessions at once are in use`;
   return undefined;
 }
 
+// NO_WORKER is the Machine menu's value while it has none: no alias is a "?".
+const NO_WORKER = "?";
+
 // MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
 // the workers. One that can't take a job now says why; only an unreachable worker, or any worker of a repo that may
-// not run on workers, is disabled, as no terminal opens there either. Its ? icon says what it picks and whose sign-in the
-// job uses, and with switches (a Start on beside it) what Start on picks.
+// not run on workers, is disabled, as no terminal opens there either. With no value (a repo on workers only, and no workers)
+// it shows No worker until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
+// sign-in the job uses, and with switches (a Start on beside it) what Start on picks.
 function MachineSelect({
   machines,
   mayRunOnWorkers,
@@ -175,8 +200,8 @@ function MachineSelect({
   onChange,
 }: {
   machines: Machine[];
-  mayRunOnWorkers?: boolean;
-  value: string;
+  mayRunOnWorkers: boolean;
+  value: string | undefined;
   switches: boolean;
   onChange: (worker: string) => void;
 }) {
@@ -184,7 +209,12 @@ function MachineSelect({
     <p className="machine-row">
       <label>
         Machine{" "}
-        <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <select value={value ?? NO_WORKER} onChange={(e) => onChange(e.target.value)}>
+          {value === undefined && (
+            <option value={NO_WORKER} disabled>
+              No worker
+            </option>
+          )}
           {machines.map((m) => {
             const name = m.worker === "" ? "The Mac" : m.worker;
             return (
@@ -200,9 +230,9 @@ function MachineSelect({
         label="About Machine"
         popover={
           <>
-            {switches
-              ? "Start on picks the account; Machine picks where the job runs, and where Shell, Claude, Start triage and Review open. "
-              : "Machine picks where the job runs, and where Shell, Claude, Start triage and Review open. "}
+            {switches && "Start on picks the account. "}
+            Machine is for Start by hand and terminals: it picks where a job you start runs, and where Shell, Claude, Start triage and Review open.
+            Auto doesn't follow it: it follows Where jobs run, in the repo's settings.{" "}
             The job uses the account's own sign-in on that machine: its config folder there, signed in on its own.
           </>
         }

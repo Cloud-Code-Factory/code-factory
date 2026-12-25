@@ -15,6 +15,7 @@ type Machine struct {
 	// repo that may not run on workers does (jobs.OpenTerminal). A worker Why keeps from jobs for any other reason can
 	// still open one.
 	Unreachable bool `json:"unreachable,omitempty"`
-	// Pick is the machine Auto would start the repo's next job on: Start by hand's default.
+	// Pick is the machine Auto would start the repo's next job on: Start by hand's default. None when no machine can take
+	// it: a repo on workers only never has it on this machine.
 	Pick bool `json:"pick,omitempty"`
 }

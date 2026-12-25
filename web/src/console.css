@@ -433,6 +433,15 @@ main > p {
   color: var(--warn-text);
 }
 
+/* a repo's jobs waiting for a worker */
+.worker-wait {
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  overflow-wrap: anywhere;
+}
+
 /* every block of the page is a panel */
 main > section,
 .side-body > section {

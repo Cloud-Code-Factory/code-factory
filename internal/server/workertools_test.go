@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -12,7 +13,7 @@ import (
 // at for them, a tool it lacks keeps the repo's jobs off it, and its machine says which.
 func TestARepoToolTheWorkerLacksKeepsItsJobsOff(t *testing.T) {
 	testharness.Parallel(t)
-	s := placed(t, 2, testharness.Repo{MayRunOnWorkers: true})
+	s := placed(t, 2, testharness.Repo{WhereJobsRun: config.WorkersFirst})
 	workerChecked(t, s)
 	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","workerTools":["go; rm -rf ~"]}`); code != http.StatusBadRequest {
 		t.Fatalf("a tool that isn't a command's name: %d %s", code, b)

@@ -160,7 +160,7 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 
 - **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Start on**
   picks the account it runs on. With [workers](/docs/workers/), **Machine** picks the machine it runs on: Auto's pick
-  until you pick another (see [Start by hand](/docs/workers/#start-by-hand)).
+  until you pick another. Auto doesn't follow it (see [Start by hand](/docs/workers/#start-by-hand)).
 - **Skip** a queue item to hold it: it leaves the queue, and neither you nor Auto can start it, until you click
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
@@ -171,9 +171,10 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
   [Jobs and sessions](/docs/concepts/jobs/).
 - **Issues per group**, in the repo's settings, sets how many of the oldest ready issues an issue group starts from,
   1 to 10 (5 by default); a group holds at most twice that with their blockers. A change reads the queue again.
-- **May run on workers**, in the repo's settings, lets its jobs run on [workers](/docs/workers/). Off by default: its
-  jobs then always run on this Mac. On, Auto puts each job on a ready worker with a free slot first, and on this Mac
-  only when no worker can take it (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+- **Where jobs run**, in the repo's settings once you have [workers](/docs/workers/), says where Auto starts its jobs.
+  **The Mac only** is the default. **Workers first, then the Mac** puts each job on a ready worker with a free slot, and
+  on this Mac only when no worker can take it. **Workers only** never uses this Mac: a job no worker can take waits in the
+  queue, and the repo's card says why (see [Which jobs run on a worker](/docs/workers/#which-jobs-run-on-a-worker)).
 
 ## The triage queue
 

@@ -44,7 +44,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
     skipLabels: [],
     merge: "ask",
-    mayRunOnWorkers: false,
+    whereJobsRun: "mac",
     workerTools: [],
     model: "",
     queue: [],

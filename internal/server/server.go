@@ -314,6 +314,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				rs.MissingLabels = append(rs.MissingLabels, q.MissingLabels...)
 				rs.Triage = triageView(repo.Name, q.Triage, terms)
 			}
+			if s.Sched != nil {
+				rs.WaitingForWorker = s.Sched.WaitingForWorker(repo, rs.Machines, q)
+			}
 			// On their own: a queue that couldn't be read still has them (tracker.Read).
 			switch {
 			case q.PullsErr != nil:
@@ -450,7 +453,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		// Account picks the account for this job alone ("" is the default account); left out, the repo's.
 		Account *string `json:"account,omitempty"`
 		// Worker runs the job's session on the worker with this alias (ADR 0007); left out, on the Mac. The
-		// repo must be allowed on workers, and the machine must have a free slot of its own.
+		// repo must be allowed on workers (Where jobs run), and the machine must have a free slot of its own.
 		Worker string `json:"worker,omitempty"`
 	}
 	if !decode(w, r, &req) || !s.needJobs(w) {
