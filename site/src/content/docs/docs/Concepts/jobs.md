@@ -69,6 +69,10 @@ The taskbar lists the desktop's windows in alphabetical order, ignoring case, an
 opens, closes, is minimized or comes back, and when the browser window changes size. A window you moved or resized by hand
 stays there while only **Needs you** comes or goes.
 
+With [workers](/docs/workers/), the taskbar button of a job, a blank terminal or a tmux window Code Factory doesn't own
+has the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for
+both in full. A window on this Mac has no tag.
+
 ## On a phone
 
 On a screen 900 pixels wide or narrower (a phone, or a tablet held upright), the console has no desktop. A tab bar
@@ -301,6 +305,8 @@ With Auto on, a repo starts nothing while:
 - **Every slot is in use.** The next item starts as soon as one frees.
 - **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
   ready with a free slot (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+- **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
+  says why for each (see [When jobs wait for a worker](/docs/workers/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to
@@ -323,6 +329,9 @@ With Auto on, a repo starts nothing while:
   included. Auto waits for one of its issues to change, or, for a spec, for
   it to come back after being held out (see
   [Failed jobs](#failed-jobs)), and starts the next item instead.
+- **A spec's tickets were just created.** Auto waits until 5 minutes after the newest one (see
+  [Waiting for its tickets to settle](/docs/concepts/queue/#waiting-for-its-tickets-to-settle)), and starts the next item
+  instead.
 - **Nothing is ready.** The card says **Nothing ready**, and **Held out** (opened from its heading) lists any
   issues held out with why (see [The queue](/docs/concepts/queue/#what-keeps-an-issue-out)).
 
@@ -510,12 +519,12 @@ picked stays picked when its sessions at once fill up, and still opens terminals
   worker for it as for a job, once per version: the first terminal on a worker after an update waits while that copy
   is made, and jobs and terminals reuse it after that.
 - A worker that can't be reached, or isn't ready, refuses the terminal with why, and nothing opens. So
-  does every worker for a repo whose **May run on workers** is off. A first clone that fails says the clone on the
+  does every worker for a repo whose **Where jobs run** is **The Mac only**. A first clone that fails says the clone on the
   worker failed, with the end of what `gh` said.
 - **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
   do **Review** and **Review & fix** for a pull request.
 
-The **Terminals** view and the taskbar name the worker a terminal runs on, and its row shows its share of that
+The **Terminals** view and [the taskbar](#the-desktops-windows) name the worker a terminal runs on, as they do a job's, and its row shows its share of that
 worker's machine. If the worker can't be reached, the terminal stays listed, marked **worker unreachable**, and its
 window connects again once the worker is back. **Close** on it takes it off the list at once; its window on the
 worker is closed, and its worktree seen to, once the worker is back.

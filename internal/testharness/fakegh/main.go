@@ -30,6 +30,8 @@ type Issue struct {
 	Body      string   `json:"body,omitempty"`
 	BlockedBy []int    `json:"blockedBy,omitempty"` // native dependencies, served by gh api .../dependencies/blocked_by
 	SubIssues []int    `json:"subIssues,omitempty"` // served by gh api .../sub_issues
+	// Created is when it was created; zero is long ago.
+	Created time.Time `json:"created,omitzero"`
 	// RefuseComments makes every gh issue comment on it fail.
 	RefuseComments bool `json:"refuseComments,omitempty"`
 	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit.
@@ -506,6 +508,14 @@ func pages(out []map[string]any, perPage int, paginate bool) {
 
 var issuesPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues\?state=open&per_page=(\d+)$`)
 
+// createdAt is when the issue was created, in whole seconds as the REST API gives it.
+func createdAt(is Issue) time.Time {
+	if is.Created.IsZero() {
+		return time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	return is.Created.UTC().Truncate(time.Second)
+}
+
 // issuesREST answers gh api repos/R/issues?state=open&per_page=N: the repo's open issues, newest first, as the REST
 // API lists them (labels and assignees as objects), with its open pull requests among them, each marked with a
 // pull_request field, as GitHub does. per_page is at most 100.
@@ -541,7 +551,7 @@ func issuesREST(w World, m []string, paginate bool) {
 			body = is.Body
 		}
 		item := map[string]any{"number": is.Number, "title": is.Title, "state": "open", "labels": labels,
-			"assignees": assignees, "body": body, "comments": len(is.Comments)}
+			"assignees": assignees, "body": body, "comments": len(is.Comments), "created_at": createdAt(is)}
 		if is.pr {
 			item["pull_request"] = map[string]string{"url": fmt.Sprintf("https://api.github.com/repos/%s/pulls/%d", repo, is.Number)}
 		}

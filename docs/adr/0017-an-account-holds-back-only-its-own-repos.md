@@ -1,6 +1,6 @@
 # On a worker, an account that isn't ready holds back only its own repos
 
-A worker's readiness check used to ask for every account of every repo, so one signed-out account kept every job off the worker, even when none of its repos may run there. Now a worker needs only the accounts of the repos that may run on workers (**May run on workers**), and what is missing splits in two:
+A worker's readiness check used to ask for every account of every repo, so one signed-out account kept every job off the worker, even when none of its repos may run there. Now a worker needs only the accounts of the repos that may run on workers (**Where jobs run**), and what is missing splits in two:
 
 - **The machine's own:** a tool every job needs, the GitHub sign-in, the OS or CPU, a locked Keychain. The worker is Not ready and takes no jobs, as before.
 - **An account's:** it is signed out, or its first-run setup isn't finished. It holds back only its own repos' jobs, and the problem names them. The worker is Ready and takes the others.
@@ -18,7 +18,7 @@ It applies to cloud workers too ([ADR 0013](0013-cloud-workers-are-ordinary-work
 ## Considered options
 
 - **Keep the whole worker back:** simple, but an account that no job there uses then stops every job.
-- **A list of repos or accounts per worker:** more exact, but one more thing to set for each machine, when **May run on workers** already says which repos matter.
+- **A list of repos or accounts per worker:** more exact, but one more thing to set for each machine, when **Where jobs run** already says which repos matter.
 - **Never Not ready for an account:** a worker with no usable account would show Ready and take nothing.
 - **Hold back an account no check has looked at:** an asleep Sprite would then never take its repos' jobs, as only a start wakes it.
 

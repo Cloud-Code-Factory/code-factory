@@ -115,7 +115,7 @@ that account's config folder **on the worker**: the same folder under the worker
 account at `~/.claude-work` on this Mac is `~/.claude-work` on the worker, and the default account is `~/.claude`. A
 folder outside your home is the same full path there.
 
-A worker needs only the accounts of the repos whose **May run on workers** is on. An account that is signed out there, or
+A worker needs only the accounts of the repos that [may run on workers](#which-jobs-run-on-a-worker). An account that is signed out there, or
 whose first-run setup isn't finished, holds back only its own repos' jobs: the worker takes the others, and the account's
 [problem](#problems-and-warnings) names the repos it holds back. With no usable account among those it needs, the worker is
 [Not ready](#readiness). With no repo allowed on workers it needs no account, and its details say that no repo may run
@@ -412,7 +412,7 @@ console doesn't show either. This section describes how cloud workers work once 
 A **cloud worker** is a worker that Code Factory Cloud runs for you: a Fly Sprite in Code Factory Cloud's own Fly
 organization, ready for jobs. There is no machine to set up, no Fly account, no SSH key to approve, no
 `~/.ssh/config` entry and no gh sign-in on it. Once it is added, it is a worker like any other: it takes jobs of the
-repos whose **May run on workers** is on, has its own sessions at once and implementers at once, shows as `@ <name>`
+repos whose **Where jobs run** allows workers, has its own sessions at once and implementers at once, shows as `@ <name>`
 in job titles, and opens terminals. Everything else on this page applies to it, except where this section says
 otherwise.
 
@@ -472,7 +472,7 @@ open, and again before each job starts on a cloud worker.
 Once the spend cap is reached, no new job starts on a cloud worker, by Auto or by **Start**, and each cloud
 worker shows **Needs you**, with **Takes no jobs** and the reason in its details; jobs already running there finish. Cloud workers take no jobs either
 while this Mac is signed out of Code Factory Cloud or the account doesn't include them, and their details say which.
-Jobs go to your other workers and this Mac meanwhile, which none of this affects. Signing out leaves the cloud workers
+Jobs go to your other workers and, unless their repo is on **Workers only**, this Mac meanwhile, which none of this affects. Signing out leaves the cloud workers
 in your account, and signing back in brings them back; they are deleted only by **Remove** or by closing the account.
 
 ### The Code Factory GitHub App
@@ -498,9 +498,9 @@ GitHub without Code Factory, uninstall the App, or remove a repo from it, in you
 A terminal on a cloud worker gets GitHub access of its own the same way, when it opens: its clone or worktree, and gh
 and git in it, use it, and it ends when the terminal is closed.
 
-A repo whose **May run on workers** is on, but without the App, keeps its jobs off cloud workers: they still run on
-your own workers and on this Mac. Its settings say so beside **May run on workers**, with an **Install the Code
-Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
+A repo whose **Where jobs run** allows workers, but without the App, keeps its jobs off cloud workers: they still run on
+your own workers and, unless it is set to **Workers only**, on this Mac. Its settings say so beside **Where jobs run**,
+with an **Install the Code Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
 
 ### Cloud workers and your own machines
 
@@ -535,9 +535,16 @@ keep-awake note; after a refused hold, the next job's start gets a new token fro
 
 ## Which jobs run on a worker
 
-A repo's jobs run on workers only when its **May run on workers** setting is on, in the repo's settings (the gear by
-its name). It is off for every repo until you turn it on, and a repo with it off always runs on this Mac. The setting
-shows once you have a worker.
+**Where jobs run**, in a repo's settings (the gear by its name), says where Auto starts the repo's jobs:
+
+- **The Mac only**, the default: its jobs always run on this Mac.
+- **Workers first, then the Mac**: Auto puts each job on a worker that can take it, and on this Mac when none can.
+- **Workers only**: Auto starts its jobs on workers and never on this Mac. When no worker can take one, it
+  [waits in the queue](#when-jobs-wait-for-a-worker).
+
+The setting shows once you have a worker. If you remove the last one, a repo set to use workers keeps its choice and
+still shows the setting. It replaces the **May run on workers** box: a repo that had the box on is set to **Workers
+first, then the Mac**, and one that had it off to **The Mac only**, so its jobs run where they did.
 
 ### Tools a repo needs
 
@@ -550,7 +557,7 @@ the tool there, and the repo's **Machine** menu says which tool that worker lack
 jobs. Install the tool on the worker, then click **Check again**. Leave the list empty, the default, when the jobs need
 nothing else: it then asks for nothing more. Code Factory never installs anything on a worker.
 
-![A repo's settings with workers: May run on workers on, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../../assets/shots/repo-settings.png)
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../../assets/shots/repo-settings.png)
 
 ### Slots on each machine
 
@@ -566,12 +573,22 @@ A job holds a slot on its repo and a slot on its machine, for as long as the
 
 ### Where Auto puts a job
 
-For a repo that may run on workers, Auto fills the workers first. It puts each job on a worker that is **ready**
+For a repo whose [Where jobs run](#which-jobs-run-on-a-worker) allows workers, Auto fills the workers first. It puts each job on a worker that is **ready**
 (its last readiness check passed) and has a free slot of its own, choosing the one with the most free slots, and by
-alias when two have as many. It uses this Mac only when no worker can take the job: every worker is full, not ready,
-unreachable, not checked yet, memory-paused, lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the
-repo's [account](#accounts-on-a-worker) isn't ready. When no machine can take a job, Auto starts nothing more in that repo
+alias when two have as many. With **Workers first, then the Mac**, it uses this Mac only when no worker can take the job:
+every worker is full, not ready, unreachable, not checked yet, memory-paused, lacks one of the repo's
+[tools](#tools-a-repo-needs), or its sign-in for the repo's [account](#accounts-on-a-worker) isn't ready. With **Workers
+only**, it never uses this Mac. When no machine can take a job, Auto starts nothing more in that repo
 until a slot frees, and the log says why for each machine.
+
+### When jobs wait for a worker
+
+While a **Workers only** repo has jobs to start and no worker can take one, its card says so, with why for each worker,
+such as `Waiting for a worker: box's 1 session at once is in use; mini is unreachable`. The jobs stay in the queue, and
+Auto starts them by itself once a worker can take them. Other repos carry on meanwhile.
+
+With no workers at all, the card says that nothing can start: add a worker, or change **Where jobs run**. The repo doesn't
+go back to this Mac by itself. You can still start a job on this Mac by hand (see [Start by hand](#start-by-hand)).
 
 ### Memory pause on each machine
 
@@ -600,19 +617,24 @@ A worker whose pressure can't be read isn't paused, and the log says so once.
 ### Start by hand
 
 With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac** and each worker. It starts on
-the machine Auto would pick, until you pick another. A machine that can't take a job now says why: its sessions at
+the machine Auto would pick, until you pick another. The menu is only for **Start** by hand and terminals: Auto doesn't
+follow it, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo it shows a worker even
+when Auto can use none, or **No worker: terminals open on the Mac** when there are none; pick **The Mac** to start a job there all the same. A machine that can't take a job now says why: its sessions at
 once are in use, it is unreachable or not ready, the repo's account isn't ready there, the GitHub sign-in there can't push to
-the repo, or the repo may not run on workers (it names the repo's **May run on
-workers** setting, off by default). An unreachable worker is greyed out, and so is every worker of a repo that may
+the repo, or the repo may not run on workers (it names the repo's **Where
+jobs run** setting, **The Mac only** by default). An unreachable worker is greyed out, and so is every worker of a repo that may
 not run on workers: no terminal opens on either. You can still pick any other, as terminals open there, but **Start**
 waits until the machine picked can take the job. **Start** then starts the job on the machine picked. A start by hand
 isn't held to the repo's sessions at once, but it is held to the machine's.
 
-A hint under the menus says that **Start on** picks the account and **Machine** picks where the job runs, and where
-**Shell**, **Claude**, **Start triage**, **Review** and **Review & fix** open: the job uses that account's own sign-in on that machine (see [Accounts on a worker](#accounts-on-a-worker)).
+The **?** icon beside the **Machine** menu says, when you hover, focus or tap it, that **Start on** (shown with more
+than one account) picks the account and **Machine** picks where a job you start runs, and where
+**Shell**, **Claude**, **Start triage**, **Review** and **Review & fix** open, and that Auto follows **Where jobs run**
+instead. The job uses that account's own sign-in on that machine (see [Accounts on a worker](#accounts-on-a-worker)).
 
 A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing
-is claimed, and the item stays in the queue. Auto then places the item on another machine, and tries that worker
+is claimed, and the item stays in the queue. Auto then places the item on another machine that the repo's **Where jobs
+run** allows, and tries that worker
 again at its next pass.
 
 ![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
@@ -644,6 +666,13 @@ account. Then, over the worker's SSH connection:
   job, with the end of what `gh` and `git` said as its reason.
 - **Code Factory's own files.** Its binary, built for the worker's OS and CPU at this Mac's version, and its plugin go
   to `~/.code-factory` on the worker, each copied once per version. Nothing is installed elsewhere.
+- **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage or review terminal) also gets
+  the `mattpocock-skills` plugin installed on this Mac in the session's account. Its skills are copied to
+  `~/.code-factory` on the worker, once per version, and loaded for that session only: nothing is installed in the
+  worker's own accounts, and a worker account that has the plugin already uses this Mac's copy in these sessions. After you
+  update the plugin on this Mac, the next session that opens on a worker has the update. If this Mac's account doesn't
+  have the plugin, sessions open without it, but **Start triage** on a worker needs it (see
+  [The triage queue](/docs/concepts/queue/#the-triage-queue)). Other plugins and skills you have on this Mac aren't copied.
 - **The session.** It runs in a window of a `code-factory` tmux session on the worker (`tmux -L code-factory`), on
   the job's account: its config folder there, and the worker's own environment without the variables that would bill
   an API key or another provider. In the Claude app (Remote Control) the session shows as `<job> @ <alias>`, such as

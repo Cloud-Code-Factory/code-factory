@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -143,7 +144,7 @@ func TestStopAJobOnAnUnreachableWorker(t *testing.T) {
 func TestALostStopOnAWorkerTakesItsLastLineFromTheTranscriptThere(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", MayRunOnWorkers: true}},
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst}},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
 		Pulls: map[string][]testharness.PR{"acme/widgets": {
 			{Number: 12, Head: "code-factory/widgets-spec-3", State: "OPEN", URL: "https://github.com/acme/widgets/pull/12"}}},
@@ -171,7 +172,7 @@ func TestALostStopOnAWorkerTakesItsLastLineFromTheTranscriptThere(t *testing.T) 
 // the worker.
 func TestAStopWithNoMessageOnAWorkerTakesItsLastLineFromTheTranscriptThere(t *testing.T) {
 	s, _ := onWorker(t, testharness.Options{
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", MayRunOnWorkers: true}},
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst}},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
 		Pulls: map[string][]testharness.PR{"acme/widgets": {
 			{Number: 12, Head: "code-factory/widgets-spec-3", State: "OPEN", URL: "https://github.com/acme/widgets/pull/12"}}},
@@ -201,7 +202,7 @@ func TestAStopWithNoMessageOnAWorkerTakesItsLastLineFromTheTranscriptThere(t *te
 func TestAWorkerSessionBeforeItsFirstTurnIsntAnEndedTurn(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", MayRunOnWorkers: true}},
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst}},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
 	})
 	j := startOnWorker(t, s)

@@ -22,7 +22,7 @@ func needed() []workers.Account {
 }
 
 func on(repo, account string, tools ...string) config.Repo {
-	return config.Repo{Name: repo, Account: account, MayRunOnWorkers: true, WorkerTools: tools}
+	return config.Repo{Name: repo, Account: account, WhereJobsRun: config.WorkersFirst, WorkerTools: tools}
 }
 
 // With one account usable and another signed out or not set up, the worker is ready: the other is a problem that names

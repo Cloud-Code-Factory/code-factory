@@ -14,7 +14,7 @@ func TestParseSubIssueTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tree[1] != (treeNode{openSubIssues: 1}) || tree[2] != (treeNode{parent: 1}) {
+	if tree[1] != (treeNode{subIssues: 2, openSubIssues: 1}) || tree[2] != (treeNode{parent: 1}) {
 		t.Errorf("tree %+v", tree)
 	}
 	for name, out := range map[string]string{

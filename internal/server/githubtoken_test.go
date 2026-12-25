@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -107,8 +108,8 @@ func TestARepoTheWorkersGitHubCantPushTo(t *testing.T) {
 	testharness.Parallel(t)
 	s := testharness.Start(t, testharness.Options{
 		Repos: []testharness.Repo{
-			{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
-			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
+			{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
 			{Name: "acme/private", Folder: testharness.GitRepo(t)},
 		},
 		Issues:     map[string][]testharness.Issue{"acme/widgets": specs(3), "acme/gadgets": specs(7)},

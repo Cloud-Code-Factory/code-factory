@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -20,7 +21,7 @@ func otherLoginOnWorker(t *testing.T, workerAuth string) *testharness.Server {
 	t.Helper()
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Auth: authHere, WorkerAuth: workerAuth,
 		Workers: []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true}}})
+		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}})
 }
 
 type workerAccountsView struct {

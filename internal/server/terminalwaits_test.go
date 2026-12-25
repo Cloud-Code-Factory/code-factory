@@ -92,6 +92,7 @@ func TestAClaudeTerminalWithAPromptNeedsYou(t *testing.T) {
 			typeInto := func(name, line string) { s.TypeInto(name, line) }
 			if strings.Contains(c.extra, "worker") {
 				s, _ = onWorker(t, testharness.Options{})
+				installSkills(t, filepath.Join(s.Home, ".claude"), "triage")
 				typeInto = func(name, line string) { s.TypeIntoWorker(name, line) }
 			} else {
 				s, _ = widgets(t, testharness.Options{})

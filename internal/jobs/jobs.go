@@ -173,6 +173,59 @@ func (m *Manager) StartItemAs(ctx context.Context, repoName, kind string, number
 // (worker.go): the worker's readiness check (its tools and the account's sign-in there) stands in for the sign-in
 // check, and the worktree is made in the repo's clone on the worker.
 func (m *Manager) StartItemOn(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string) (state.Job, error) {
+	return m.startItem(ctx, repoName, kind, numbers, account, worker, queued)
+}
+
+// StartForAuto is StartItemOn on the repo's account for Auto, which leaves a spec alone while its tickets settle: the
+// queue is read again as it starts, and may show a ticket created since Auto's pass read it.
+func (m *Manager) StartForAuto(ctx context.Context, repoName, kind string, numbers []int, worker string) (state.Job, error) {
+	return m.startItem(ctx, repoName, kind, numbers, nil, worker, func(q tracker.Queue, repo, kind string, numbers []int) error {
+		it, err := inQueue(q, repo, kind, numbers)
+		if err == nil && it.Settling(time.Now()) {
+			return Refused{fmt.Sprintf("%s waits for its tickets to settle", refs(numbers))}
+		}
+		return err
+	})
+}
+
+// StartAnyway is StartItemOn for a spec with no tickets yet, which is held out of the queue (tracker.Held.StartAnyway):
+// it starts whole, as an issue job of its own. Only ever by hand.
+func (m *Manager) StartAnyway(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string) (state.Job, error) {
+	return m.startItem(ctx, repoName, kind, numbers, account, worker, func(q tracker.Queue, repo, kind string, numbers []int) error {
+		if kind != tracker.Issues || !slices.ContainsFunc(q.Held, func(h tracker.Held) bool {
+			return h.StartAnyway && slices.Equal([]int{h.Number}, numbers)
+		}) {
+			return Refused{fmt.Sprintf("%s can't start as a spec with no tickets yet in %s: it changed, or it's blocked, claimed or skipped",
+				refs(numbers), repo)}
+		}
+		return nil
+	})
+}
+
+// startable says why an item can't start, from its repo's queue as just read, or is nil when it can.
+type startable func(q tracker.Queue, repo, kind string, numbers []int) error
+
+// queued is the startable of a queue item.
+func queued(q tracker.Queue, repo, kind string, numbers []int) error {
+	_, err := inQueue(q, repo, kind, numbers)
+	return err
+}
+
+// inQueue is the item of repo's queue q with this kind and these numbers, or a Refused when it has none.
+func inQueue(q tracker.Queue, repo, kind string, numbers []int) (tracker.Item, error) {
+	i := slices.IndexFunc(q.Items, func(it tracker.Item) bool { return it.Kind == kind && slices.Equal(it.Numbers(), numbers) })
+	if i < 0 {
+		what := "a ready spec"
+		if kind == tracker.Issues {
+			what = "one of its issue groups"
+		}
+		return tracker.Item{}, Refused{fmt.Sprintf("%s isn't in %s's queue: it isn't %s, or it's claimed or skipped", refs(numbers), repo, what)}
+	}
+	return q.Items[i], nil
+}
+
+// startItem is StartItemOn for whatever may lets start, given the queue as read just before.
+func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string, may startable) (state.Job, error) {
 	if worker != "" {
 		if _, ok := m.Cfg.Worker(worker); !ok {
 			return state.Job{}, Refused{fmt.Sprintf("no worker named %q in the config", worker)}
@@ -221,13 +274,8 @@ func (m *Manager) StartItemOn(ctx context.Context, repoName, kind string, number
 	if q.Missing(repo.Labels.InProgress) {
 		return state.Job{}, Refused{MissingClaimLabel(repo)}
 	}
-	i := slices.IndexFunc(q.Items, func(it tracker.Item) bool { return it.Kind == kind && slices.Equal(it.Numbers(), numbers) })
-	if i < 0 {
-		what := "a ready spec"
-		if kind == tracker.Issues {
-			what = "one of its issue groups"
-		}
-		return state.Job{}, Refused{fmt.Sprintf("%s isn't in %s's queue: it isn't %s, or it's claimed or skipped", refs(numbers), repoName, what)}
+	if err := may(q, repoName, kind, numbers); err != nil {
+		return state.Job{}, err
 	}
 	// A Close or End job refused halfway puts issues back in the queue while their job still lives.
 	if held, ok := m.Store.LiveJobOn(repoName, numbers); ok {

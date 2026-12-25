@@ -143,6 +143,16 @@ describe("the console's layout", () => {
     expect(rule("label:has(> select) > select")).toMatchObject({ flex: "1 1 auto" });
   });
 
+  // A name too long for its button is cut short, not the worker's tag after it; a very long alias is cut at a width
+  // that leaves the name some of the button.
+  it("cuts a taskbar button's name before its worker, and leaves the name room", () => {
+    const button = parseInt(rule(".task")["max-width"] ?? "0", 10);
+    const tag = rule(".task-worker");
+    expect(rule(".task-label")).toMatchObject({ overflow: "hidden", "text-overflow": "ellipsis" });
+    expect(tag).toMatchObject({ "flex-shrink": "0", overflow: "hidden", "text-overflow": "ellipsis", "box-sizing": "border-box" });
+    expect(parseInt(tag["max-width"] ?? "", 10)).toBeLessThanOrEqual(button / 2);
+  });
+
   // Full window: the window covers the page but the taskbar's strip along the bottom, and the taskbar is drawn
   // over the page there, so its buttons switch full window to another window or leave it. The window's terminal fits
   // the height left (it refits on its box's resize), and the page behind still doesn't scroll.

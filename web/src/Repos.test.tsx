@@ -136,7 +136,7 @@ describe("A repo's settings", () => {
         labels: { ready: "agent-ready", inProgress: "doing", triage: "to-triage" },
         skipLabels: ["waiting", "blocked"],
         merge: "auto",
-        mayRunOnWorkers: false,
+        whereJobsRun: "mac",
         model: "",
       },
     });

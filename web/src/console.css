@@ -434,6 +434,15 @@ main > p {
   color: var(--warn-text);
 }
 
+/* a repo's jobs waiting for a worker */
+.worker-wait {
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  overflow-wrap: anywhere;
+}
+
 /* every block of the page is a panel */
 main > section,
 .side-body > section {
@@ -674,8 +683,9 @@ ol[aria-label="Queue"] > li > div > span:first-child + span,
 ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child + span {
   margin-left: var(--s2);
 }
-/* an item Auto waits on for a change: a small badge after its number, like a stopped job's; its title says why */
-.waits-for-change {
+/* an item Auto waits on, for a change or for its tickets to settle: a small badge after its number, like a stopped
+   job's; its title says why */
+.auto-waits {
   display: inline-block;
   margin-left: var(--s2);
   padding: 1px var(--s2);
@@ -710,6 +720,12 @@ ul[aria-label="Open pull requests"] {
 }
 ul[aria-label="Held out"] > li {
   color: var(--muted);
+}
+/* a spec with no tickets yet: its text, then Start anyway */
+ul[aria-label="Held out"] > li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* the open pull requests' All / Mine switch: two joined buttons, the one in force filled in */
 .repo-body > .pr-switch {
@@ -1695,6 +1711,21 @@ body:has(.win-full) main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The worker a window runs on, after its name: the name is cut short before it, and a very long alias is cut at a
+   width that leaves the name some of the button. */
+.task-worker {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-width: 110px;
+  padding: 0 var(--s1);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--off-bg);
+  color: var(--off-text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .task[data-min] {
   opacity: 0.65;
 }
@@ -2506,12 +2537,6 @@ dialog.modal .machine-numbers {
 .worker-unreachable {
   color: var(--warn-text);
 }
-/* The repo panel's hint under Start on and Machine. */
-.placement-hint {
-  color: var(--muted);
-  font-size: 0.85em;
-  margin-top: 0;
-}
 /* Why a cloud worker takes no jobs. */
 .worker-unavailable {
   color: var(--warn-text);
@@ -2613,7 +2638,8 @@ dialog.modal .machine-numbers {
   gap: var(--s2);
   vertical-align: middle;
 }
-.paused-icon {
+.paused-icon,
+.help-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2621,30 +2647,60 @@ dialog.modal .machine-numbers {
   min-height: 1.9em;
   padding: 0 var(--s1);
   border-radius: 999px;
-  border: 1px solid var(--warn-border);
-  background: var(--warn-bg);
-  color: var(--warn-text);
   font: inherit;
   line-height: 1;
   cursor: pointer;
 }
-.paused-popover {
+.paused-icon {
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.help-icon {
+  color: var(--muted);
+}
+.paused-popover,
+.help-popover {
   position: absolute;
-  top: calc(100% + var(--s1));
   left: 0;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
   width: max-content;
   max-width: min(32rem, 100%);
   padding: var(--s2) var(--s3);
   border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  overflow-wrap: anywhere;
+}
+.paused-popover {
+  top: calc(100% + var(--s1));
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
   background: var(--warn-bg);
   color: var(--warn-text);
   border: 1px solid var(--warn-border);
-  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
-  overflow-wrap: anywhere;
+}
+/* The ? beside a repo's Machine menu, on the menu's line however long its options: the menu shrinks instead. Its popover
+   hangs under the icon (no top: where it would sit in the flow) from the panel's own left edge, and is never wider than
+   the panel, so it stays inside the side panel and a phone's screen. */
+.repo-body {
+  position: relative;
+}
+.repo-body > .machine-row {
+  flex-wrap: nowrap;
+  align-items: flex-end; /* level with the menu when it goes under its label, so the popover covers neither */
+}
+.help-icon-wrap {
+  flex: none;
+}
+.help-icon {
+  display: flex;
+}
+.help-popover {
+  margin-top: var(--s1);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
 }
 /* the suggestion to install the console as an app: a note in the update banner's colours, its ✕ at the top
    right; in the page's flow, above the windows, so it covers no window's controls */

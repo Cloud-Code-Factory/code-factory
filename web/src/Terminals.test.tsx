@@ -113,7 +113,7 @@ describe("blank terminals", () => {
 describe("blank terminals on a worker", () => {
   const placed = {
     ...widgets,
-    mayRunOnWorkers: true,
+    whereJobsRun: "workers-first" as const,
     triage: [{ number: 9, title: "Newer bug" }],
     machines: [
       { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
@@ -126,7 +126,6 @@ describe("blank terminals on a worker", () => {
     openLink();
     render(<App />);
     const panel = await screen.findByRole("region", { name: "acme/widgets" });
-    expect(within(panel).getByText(/where Shell, Claude, Start triage and Review open/)).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "shell", worker: "mini" } }),
@@ -154,7 +153,7 @@ describe("blank terminals on a worker", () => {
       queue: [{ kind: "spec" as const, number: 3, title: "Spec: gears" }],
       machines: [
         { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
-        { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 sessions at once are in use" },
+        { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use" },
         { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", unreachable: true },
       ],
     };
@@ -170,7 +169,7 @@ describe("blank terminals on a worker", () => {
     fireEvent.change(machine, { target: { value: "mini" } });
     const start = within(panel).getByRole("button", { name: "Start #3" });
     expect(start).toBeDisabled();
-    expect(start).toHaveAttribute("title", "its 1 sessions at once are in use");
+    expect(start).toHaveAttribute("title", "its 1 session at once is in use");
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "shell", worker: "mini" } }),
@@ -187,6 +186,9 @@ describe("blank terminals on a worker", () => {
     expect(item).toHaveTextContent("on mini");
     expect(item).toHaveTextContent("worker unreachable");
     const bar = await screen.findByRole("toolbar", { name: "Windows" });
-    expect(within(bar).getByRole("button", { name: new RegExp(`^${shell.name} on mini`) })).toBeInTheDocument();
+    const button = within(bar).getByRole("button", { name: `${shell.name} on mini` });
+    // once: in the tag after the name, not in the name too
+    expect(button.querySelector(".task-label")?.textContent).toBe(shell.name);
+    expect(button.querySelector(".task-worker")?.textContent).toBe("mini");
   });
 });

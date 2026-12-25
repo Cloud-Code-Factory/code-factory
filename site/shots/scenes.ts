@@ -381,7 +381,7 @@ scenes.push({
         auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 3,
-        mayRunOnWorkers: true,
+        whereJobsRun: "workers-first",
         queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
       }),
     ],
@@ -806,7 +806,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
 });
 
-// Placement (Workers, "Start by hand"): a repo that may run on workers, its card's Machine menu on Auto's pick (the
+// Placement (Workers, "Start by hand"): a repo on workers first, its card's Machine menu on Auto's pick (the
 // Mac mini with the most free slots), and the box that isn't ready greyed out with why.
 scenes.push({
   name: "workers-placement",
@@ -816,7 +816,7 @@ scenes.push({
       repo("storefront", {
         sessionsAtOnce: 4,
         slotsHeld: 2,
-        mayRunOnWorkers: true,
+        whereJobsRun: "workers-first",
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
           { worker: "mini", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
@@ -846,7 +846,7 @@ scenes.push({
     repos: [
       repo("storefront", {
         sessionsAtOnce: 4,
-        mayRunOnWorkers: true,
+        whereJobsRun: "workers-first",
         workerTools: ["go", "make"],
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },

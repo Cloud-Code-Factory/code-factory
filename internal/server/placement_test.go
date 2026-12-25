@@ -1,14 +1,16 @@
 package server_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
-// Placement (ADR 0007): the repo's May run on workers, per-machine slots, workers first for Auto, and the
+// Placement (ADR 0007): the repo's Where jobs run, per-machine slots, workers first for Auto, and the
 // machine choice of Start by hand, against the fake worker.
 
 type machine struct {
@@ -21,9 +23,10 @@ type machine struct {
 
 type placementState struct {
 	Repos []struct {
-		Name            string    `json:"name"`
-		MayRunOnWorkers bool      `json:"mayRunOnWorkers"`
-		Machines        []machine `json:"machines"`
+		Name             string    `json:"name"`
+		WhereJobsRun     string    `json:"whereJobsRun"`
+		Machines         []machine `json:"machines"`
+		WaitingForWorker string    `json:"waitingForWorker"`
 	} `json:"repos"`
 	Jobs []workerJob `json:"jobs"`
 }
@@ -66,7 +69,7 @@ func placed(t *testing.T, n int, repo testharness.Repo) *testharness.Server {
 // held, the next job goes to the Mac. The repo's machines say so: the worker full, the Mac Auto's pick.
 func TestAutoPutsJobsOnTheWorkerFirstThenThisMachine(t *testing.T) {
 	testharness.Parallel(t)
-	s := placed(t, 1, testharness.Repo{MayRunOnWorkers: true, SessionsAtOnce: 2})
+	s := placed(t, 1, testharness.Repo{WhereJobsRun: config.WorkersFirst, SessionsAtOnce: 2})
 	workerChecked(t, s)
 	st := placementNow(t, s)
 	if ms := st.Repos[0].Machines; len(ms) != 2 || ms[0].Worker != "" || !ms[1].Pick || ms[1].Why != "" {
@@ -83,7 +86,7 @@ func TestAutoPutsJobsOnTheWorkerFirstThenThisMachine(t *testing.T) {
 		t.Errorf("jobs on %v, want one on cf-test and one here: %+v", on, st.Jobs)
 	}
 	ms := st.Repos[0].Machines
-	if ms[1].SlotsHeld != 1 || !strings.Contains(ms[1].Why, "1 sessions at once") {
+	if ms[1].SlotsHeld != 1 || !strings.Contains(ms[1].Why, "its 1 session at once is in use") {
 		t.Errorf("the full worker: %+v", ms[1])
 	}
 	if !ms[0].Pick || ms[0].SlotsHeld != 1 {
@@ -98,7 +101,7 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}}})
 	workerChecked(t, s)
 	st := placementNow(t, s)
-	if st.Repos[0].MayRunOnWorkers || !strings.Contains(st.Repos[0].Machines[1].Why, "may not run on workers") || !st.Repos[0].Machines[0].Pick {
+	if st.Repos[0].WhereJobsRun != config.MacOnly || !strings.Contains(st.Repos[0].Machines[1].Why, "may not run on workers") || !st.Repos[0].Machines[0].Pick {
 		t.Fatalf("a repo off workers: %+v", st.Repos[0])
 	}
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
@@ -108,10 +111,10 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 	if len(ghWrites(s)) != 0 {
 		t.Errorf("gh writes: %q", ghWrites(s))
 	}
-	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","mayRunOnWorkers":true}`); code != http.StatusOK || !strings.Contains(string(b), `"mayRunOnWorkers":true`) {
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first"}`); code != http.StatusOK || !strings.Contains(string(b), `"whereJobsRun":"workers-first"`) {
 		t.Fatalf("turning it on: %d %s", code, b)
 	}
-	if st := placementNow(t, s); !st.Repos[0].MayRunOnWorkers || !st.Repos[0].Machines[1].Pick {
+	if st := placementNow(t, s); st.Repos[0].WhereJobsRun != config.WorkersFirst || !st.Repos[0].Machines[1].Pick {
 		t.Fatalf("after turning it on: %+v", st.Repos[0])
 	}
 	if j := startOnWorker(t, s); j.Worker != "cf-test" {
@@ -122,10 +125,10 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 // Start by hand on a worker whose sessions at once are all held is refused, naming why; the Mac still takes it.
 func TestStartByHandOnAFullWorkerIsRefused(t *testing.T) {
 	testharness.Parallel(t)
-	s := placed(t, 1, testharness.Repo{MayRunOnWorkers: true})
+	s := placed(t, 1, testharness.Repo{WhereJobsRun: config.WorkersFirst})
 	startOnWorker(t, s)
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":5,"worker":"cf-test"}`)
-	if code != http.StatusConflict || !strings.Contains(string(b), "sessions at once") {
+	if code != http.StatusConflict || !strings.Contains(string(b), "session at once") {
 		t.Fatalf("a second start on the full worker: %d %s", code, b)
 	}
 }
@@ -145,5 +148,86 @@ func TestUsageOnAWorkerCountsTowardTheAccount(t *testing.T) {
 	a, _ := accountNamed(accountsNow(t, s), "")
 	if a.Usage[1].UsedPercentage != 72 {
 		t.Errorf("usage: %+v", a.Usage)
+	}
+}
+
+// A repo on workers only keeps its next job in the queue while the worker is full, and says so; Start by hand still
+// puts it on the Mac.
+func TestWorkersOnlyWaitsForTheWorkerAndStartsByHandOnTheMac(t *testing.T) {
+	testharness.Parallel(t)
+	s := placed(t, 1, testharness.Repo{WhereJobsRun: config.WorkersOnly, SessionsAtOnce: 2})
+	workerChecked(t, s)
+	setAuto(t, s, true)
+	const want = "Waiting for a worker: cf-test's 1 session at once is in use"
+	s.WaitFor("the repo to wait for the worker", func() bool { return placementNow(t, s).Repos[0].WaitingForWorker == want })
+	st := placementNow(t, s)
+	if len(st.Jobs) != 1 || st.Jobs[0].Worker != "cf-test" {
+		t.Fatalf("jobs: %+v", st.Jobs)
+	}
+	setAuto(t, s, false)
+	if got := placementNow(t, s).Repos[0].WaitingForWorker; got != "" {
+		t.Errorf("with Auto off it says %q", got)
+	}
+	left := 3 + 5 - st.Jobs[0].Numbers[0]
+	if code, b := s.Post("/api/start", fmt.Sprintf(`{"repo":"acme/widgets","number":%d,"worker":""}`, left)); code != http.StatusOK {
+		t.Fatalf("by hand on the Mac: %d %s", code, b)
+	}
+}
+
+// A repo on workers only with no workers says that nothing can start, and Auto leaves its queue alone.
+func TestWorkersOnlyWithNoWorkersSaysNothingCanStart(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{
+		Repos:  []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersOnly}},
+		Issues: map[string][]testharness.Issue{"acme/widgets": specs(3)}})
+	setAuto(t, s, true)
+	if code, b := s.Post("/api/refresh", ""); code != http.StatusOK {
+		t.Fatalf("refresh: %d %s", code, b)
+	}
+	st := placementNow(t, s)
+	if got := st.Repos[0].WaitingForWorker; !strings.HasPrefix(got, "Nothing can start") {
+		t.Errorf("says %q", got)
+	}
+	if len(st.Jobs) != 0 {
+		t.Errorf("jobs: %+v", st.Jobs)
+	}
+}
+
+// A worker that passes its readiness check but refuses the start, here a cloud worker with no grant to be had, is named
+// with why, and the job stays off the Mac; once the worker takes it, the card says nothing.
+func TestWorkersOnlyNamesAWorkerThatRefusedTheStart(t *testing.T) {
+	testharness.Parallel(t)
+	s, fake := cloudWorkerServer(t)
+	fake.RefuseGrants("Grants are closed for now.")
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-only"}`); code != http.StatusOK {
+		t.Fatalf("workers only: %d %s", code, b)
+	}
+	setAuto(t, s, true)
+	s.WaitFor("the repo to name the refusal", func() bool {
+		got := placementNow(t, s).Repos[0].WaitingForWorker
+		return strings.HasPrefix(got, "Waiting for a worker: cf-test can't reach GitHub for this job") && strings.Contains(got, "Grants are closed")
+	})
+	if st := placementNow(t, s); len(st.Jobs) != 0 {
+		t.Fatalf("jobs: %+v", st.Jobs)
+	}
+	fake.RefuseGrants("")
+	setAuto(t, s, true)
+	s.WaitFor("the job on the worker", func() bool {
+		st := placementNow(t, s)
+		return len(st.Jobs) > 0 && st.Jobs[0].Worker == "cf-test" && st.Repos[0].WaitingForWorker == ""
+	})
+}
+
+// The repo's settings refuse a choice there isn't.
+func TestAnUnknownWhereJobsRunIsRefused(t *testing.T) {
+	testharness.Parallel(t)
+	s := placed(t, 1, testharness.Repo{WhereJobsRun: config.WorkersOnly})
+	for _, v := range []string{"", "moon"} {
+		if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"`+v+`"}`); code != http.StatusBadRequest || !strings.Contains(string(b), "whereJobsRun") {
+			t.Errorf("%q: %d %s", v, code, b)
+		}
+	}
+	if got := placementNow(t, s).Repos[0].WhereJobsRun; got != config.WorkersOnly {
+		t.Errorf("now %q", got)
 	}
 }

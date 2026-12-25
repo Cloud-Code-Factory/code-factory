@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -37,7 +38,7 @@ func onWorker(t *testing.T, o testharness.Options) (*testharness.Server, string)
 	}
 	o.Clones = map[string]string{"acme/widgets": src}
 	if o.Repos == nil {
-		o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true}}
+		o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}
 	}
 	if o.Me == "" {
 		o.Me = "worker" // gh is signed in there
@@ -244,8 +245,8 @@ func TestASecondJobOnAWorkerReusesItsCloneAndCopies(t *testing.T) {
 func TestAJobWhoseFirstCloneOnAWorkerFailsSaysWhatGhSaid(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{
-		{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
-		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
+		{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
 	}})
 	for _, is := range withTickets(testharness.Issue{Number: 5, Title: "Spec: cogs", Labels: []string{"ready-for-agent"}}) {
 		s.AddIssue("acme/gadgets", is)

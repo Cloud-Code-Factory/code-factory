@@ -64,7 +64,7 @@ type TerminalOpening struct {
 // (terminalDir), then Open, through code-factory's launcher. A gate that refuses (on this Mac, a repo folder that is
 // missing; on a worker, its readiness check) or a worktree that can't be made is Refused, with nothing opened; when
 // it ends, endTerminal removes the worktree. Both run on the repo's account's environment, without the forbidden
-// variables. No slot is held, here or on a worker. A repo whose May run on workers is off
+// variables. No slot is held, here or on a worker. A repo whose Where jobs run is The Mac only
 // opens none on a worker (Refused). On a cloud worker it reaches GitHub through a grant of its own, as a job does:
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //
@@ -98,8 +98,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		if m.Workers == nil {
 			return state.Terminal{}, Refused{errNoWorkers.Error()}
 		}
-		if !repo.MayRunOnWorkers {
-			return state.Terminal{}, Refused{fmt.Sprintf("%s may not run on workers (May run on workers, in its settings, is off): no terminal opened on %s", repo.Name, worker)}
+		if !repo.MayRunOnWorkers() {
+			return state.Terminal{}, Refused{fmt.Sprintf("%s may not run on workers (Where jobs run, in its settings, is The Mac only): no terminal opened on %s", repo.Name, worker)}
 		}
 	}
 	if issue > 0 {
@@ -215,7 +215,7 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 		return fmt.Errorf("no shell opened: %w", err)
 	}
 	begun, err := m.machineFor(t.Worker).Begin(ctx, machine.What{Kind: machine.KindOf(t.Kind), Repo: repo, Account: acct,
-		Model: m.Cfg.ModelFor(repo)})
+		Model: m.Cfg.ModelFor(repo), Triage: t.Issue > 0})
 	if err != nil {
 		return nil, "", refused(err)
 	}

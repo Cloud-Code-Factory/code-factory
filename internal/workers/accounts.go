@@ -12,7 +12,7 @@ import (
 )
 
 // NoReposNote is a worker's note while no repo may run on workers, so it needs no account.
-const NoReposNote = "No repo may run on workers, so nothing runs here yet: turn on May run on workers in a repo's settings."
+const NoReposNote = "No repo may run on workers, so nothing runs here yet: change Where jobs run in a repo's settings."
 
 // findings is what a readiness check read on a worker, whichever accounts are needed there. It isn't changed once the
 // check has ended.

@@ -26,6 +26,11 @@ export interface Held {
   number: number /* int */;
   title: string;
   reason: string;
+  /**
+   * StartAnyway marks a spec with no tickets yet that a start by hand can still start whole, as an issue job of its
+   * own (jobs.StartAnyway). Auto never does.
+   */
+  startAnyway?: boolean;
 }
 /**
  * PullRequest is one of a repo's open pull requests, whoever opened it. Its title, author and branch are untrusted text.

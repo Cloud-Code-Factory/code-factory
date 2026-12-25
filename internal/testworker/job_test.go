@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -113,7 +114,7 @@ func TestASignedOutAccountOnTheWorkerHoldsBackOnlyItsRepo(t *testing.T) {
 	w := Start(t)
 	s := serveOnWith(t, w, testharness.Options{SSHConfig: w.Config,
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
-		Repos:    []testharness.Repo{{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", MayRunOnWorkers: true}}})
+		Repos:    []testharness.Repo{{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst}}})
 	code, b := s.Post("/api/terminal", `{"repo":"acme/gadgets","kind":"claude","worker":"`+w.Alias+`"}`)
 	if code != http.StatusConflict || !strings.Contains(string(b), "isn't ready for acme/gadgets") || !strings.Contains(string(b), "the work account") {
 		t.Errorf("a Claude terminal on the signed-out account: %d %s", code, b)
@@ -141,7 +142,7 @@ printf '{"me":"worker","clones":{"acme/widgets":"/home/cf/src/widgets"}}' > ~/.f
 	if out, err := w.Command(setup).CombinedOutput(); err != nil {
 		t.Fatalf("setting up the worker's repo: %v\n%s", err, out)
 	}
-	o.Repos = append(o.Repos, testharness.Repo{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true})
+	o.Repos = append(o.Repos, testharness.Repo{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst})
 	o.Issues = map[string][]testharness.Issue{"acme/widgets": {
 		{Number: 3, Title: "Spec: gears", Labels: []string{"ready-for-agent"}, SubIssues: []int{4}},
 		{Number: 4, Title: "Ticket of #3", Labels: []string{"ready-for-agent"}},

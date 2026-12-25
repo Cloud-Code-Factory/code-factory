@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
@@ -253,6 +254,7 @@ func TestAWorkerAtItsCapStillOpensATerminal(t *testing.T) {
 func TestATriageTerminalOnAWorkerIsTheIssuesOnlyOne(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{})
+	installSkills(t, filepath.Join(s.Home, ".claude"), "triage")
 	a := openOn(t, s, `{"repo":"acme/widgets","kind":"claude","issue":9,"worker":"cf-test"}`)
 	s.WaitFor("claude to start on the worker", func() bool { return len(s.ClaudeRuns()) == 1 })
 	args := s.ClaudeRuns()[0].Args
@@ -366,7 +368,7 @@ func TestCloseABlankTerminalOnAnUnreachableWorker(t *testing.T) {
 	})
 }
 
-// A repo whose May run on workers is off opens no terminal on a worker, Shell or Claude, though the console offers
+// A repo whose Where jobs run is The Mac only opens no terminal on a worker, Shell or Claude, though the console offers
 // none there: the server refuses it too, naming the setting.
 func TestBlankTerminalsOnAWorkerForARepoOffWorkersAreRefused(t *testing.T) {
 	testharness.Parallel(t)
@@ -387,8 +389,8 @@ func TestBlankTerminalsOnAWorkerForARepoOffWorkersAreRefused(t *testing.T) {
 func TestAFailedCloneOnAWorkerSaysSo(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{
-		{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
-		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
+		{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
 	}})
 	for _, kind := range []string{"shell", "claude"} {
 		code, b := s.Post("/api/terminal", `{"repo":"acme/gadgets","kind":"`+kind+`","worker":"cf-test"}`)

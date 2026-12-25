@@ -78,7 +78,14 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	if !strings.HasPrefix(r.Home, "/") {
 		return gated{}, fmt.Errorf("worker %s has no home folder (HOME is %q)", w.alias, r.Home)
 	}
-	return gated{ready: r, home: r.Home}, nil
+	g := gated{ready: r, home: r.Home}
+	if wh.Kind != Shell {
+		var err error
+		if g.skills, err = w.skillsFor(ctx, wh, r.Home); err != nil {
+			return gated{}, err
+		}
+	}
+	return g, nil
 }
 
 // starting on a worker counts the start in Starts.
@@ -108,19 +115,13 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	configDir := workers.AccountFor(acct, w.macHome).Dir
 	settingsFile := ""
 	if job {
-		switch dir := configDir; {
-		case dir == "":
-			settingsFile = path.Join(home, ".claude", "settings.json")
-		case strings.HasPrefix(dir, "~/"):
-			settingsFile = path.Join(home, strings.TrimPrefix(dir, "~/"), "settings.json")
-		default:
-			settingsFile = path.Join(dir, "settings.json")
-		}
+		settingsFile = path.Join(accountFolder(configDir, home), "settings.json")
 	}
-	bin, plugin, settings, err := w.copyOver(ctx, cf, s.gated.ready, settingsFile)
+	there, err := w.copyOver(ctx, cf, s.gated.ready, s.gated.skills, settingsFile)
 	if err != nil {
 		return Opened{}, err
 	}
+	bin, plugin := there.bin, there.plugin
 	l := sessions.Launch{Dir: o.Dir, OwnEnv: true, Claude: s.what.Kind != Shell}
 	switch {
 	case strings.HasPrefix(configDir, "~/"):
@@ -134,12 +135,12 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	if job {
 		got.PluginDir, got.Spool = plugin, path.Join(cf, "spool", o.JobID+".jsonl")
 		statusLine := quote(bin) + " statusline " + quote(accounts.UsageFile(cf, acct.Name))
-		if own := w.ownStatusLine(ctx, cf, acct, settings); own != "" {
+		if own := w.ownStatusLine(ctx, cf, acct, there.settings); own != "" {
 			statusLine += " " + quote(own)
 		}
 		spec := sessions.Spec{
 			Name: o.Name, ClaudeName: sessions.WorkerClaudeName(o.Name, w.alias), Dir: o.Dir, SessionID: o.SessionID,
-			Claude: "claude", PluginDir: plugin, Prompt: o.Prompt, Model: s.what.Model,
+			Claude: "claude", PluginDirs: there.plugins(true), Prompt: o.Prompt, Model: s.what.Model,
 			Settings: sessions.SpoolSettings(quote(bin)+" spool "+quote(got.Spool), statusLine),
 		}
 		// HomeInstructions: the worker's own ~/.claude/CLAUDE.md and rules, read there as the job launches.
@@ -149,7 +150,7 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		if o.Plugin {
 			got.PluginDir = plugin
 		}
-		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, s.what.Model, got.PluginDir, o.Prompt)
+		l.Argv = terminalArgv("claude", terminalShell, s.what.Kind, o.Name, s.what.Model, there.plugins(o.Plugin), o.Prompt)
 	}
 	b, err := json.Marshal(l)
 	if err != nil {
@@ -193,64 +194,97 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	return got, nil
 }
 
+// copied is what copyOver put, or found, on the worker: the paths there of code-factory's binary, its plugin and the
+// Mac's skills plugin ("" none), and the settings file it read.
+type copied struct {
+	bin, plugin, skills string
+	settings            []byte
+}
+
+// plugins are the plugin folders a session loads: code-factory's own, when own, and the skills plugin, when there is one.
+func (c copied) plugins(own bool) []string {
+	var out []string
+	if own {
+		out = append(out, c.plugin)
+	}
+	if c.skills != "" {
+		out = append(out, c.skills)
+	}
+	return out
+}
+
 // copyOver copies code-factory's binary for the worker's OS and CPU, and its plugin, to cf on the worker, each under
 // a folder named for its content, so one already there (this version's) isn't copied again, and returns their paths
-// there. The round trip that looks for them also reads settingsFile there, when one is named ("": none).
-func (w worker) copyOver(ctx context.Context, cf string, r workers.Readiness, settingsFile string) (bin, plugin string, settings []byte, err error) {
+// there. The Mac's skills plugin (nil: none) is copied the same way, to a folder beside the plugin's. The round trip that
+// looks for them also reads settingsFile there, when one is named ("": none).
+func (w worker) copyOver(ctx context.Context, cf string, r workers.Readiness, skills *skillsCopy, settingsFile string) (copied, error) {
 	find := w.bin
 	if find == nil {
 		find = workerbin.Path
 	}
 	local, err := find(r.OS, r.Arch)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("code-factory for worker %s: %w", w.alias, err)
+		return copied{}, fmt.Errorf("code-factory for worker %s: %w", w.alias, err)
 	}
 	binKey, err := fileHash(local)
 	if err != nil {
-		return "", "", nil, err
+		return copied{}, err
 	}
 	pluginKey, err := treeHash(w.plugin)
 	if err != nil {
-		return "", "", nil, fmt.Errorf("the plugin: %w", err)
+		return copied{}, fmt.Errorf("the plugin: %w", err)
 	}
-	bin = path.Join(cf, "bin", binKey, "code-factory")
-	plugin = path.Join(cf, "plugin", pluginKey)
-	script := fmt.Sprintf(`[ -x %s ] || echo bin; [ -e %s/.complete ] || echo plugin; `, quote(bin), quote(plugin))
+	c := copied{bin: path.Join(cf, "bin", binKey, "code-factory"), plugin: path.Join(cf, "plugin", pluginKey)}
+	script := fmt.Sprintf(`[ -x %s ] || echo bin; [ -e %s/.complete ] || echo plugin; `, quote(c.bin), quote(c.plugin))
+	if skills != nil {
+		c.skills = path.Join(cf, accounts.SkillsPlugin, skills.key)
+		script += fmt.Sprintf(`[ -e %s/.complete ] || echo skills; `, quote(c.skills))
+	}
 	if settingsFile != "" {
 		script += fmt.Sprintf(`echo settings; cat %s 2>/dev/null; `, quote(settingsFile))
 	}
 	out, err := w.run(ctx, script+"exit 0", nil)
 	if err != nil {
-		return "", "", nil, err
+		return copied{}, err
 	}
 	head, rest, found := strings.Cut(string(out), "settings\n")
 	if found {
-		settings = []byte(rest)
+		c.settings = []byte(rest)
 	}
 	for _, n := range strings.Fields(head) {
 		switch n {
 		case "bin":
 			f, err := os.Open(local)
 			if err != nil {
-				return "", "", nil, err
+				return copied{}, err
 			}
-			_, err = w.run(ctx, fmt.Sprintf(`b=%s; mkdir -p "$(dirname "$b")" && cat > "$b.$$" && chmod 755 "$b.$$" && mv -f "$b.$$" "$b"`, quote(bin)), f)
+			_, err = w.run(ctx, fmt.Sprintf(`b=%s; mkdir -p "$(dirname "$b")" && cat > "$b.$$" && chmod 755 "$b.$$" && mv -f "$b.$$" "$b"`, quote(c.bin)), f)
 			f.Close()
 			if err != nil {
-				return "", "", nil, fmt.Errorf("copying code-factory over: %w", err)
+				return copied{}, fmt.Errorf("copying code-factory over: %w", err)
 			}
 		case "plugin":
-			pr, pw := io.Pipe()
-			go func() { pw.CloseWithError(writeTar(pw, w.plugin)) }()
-			_, err := w.run(ctx, fmt.Sprintf(`p=%s; t="$p.tmp.$$"; rm -rf "$t"; mkdir -p "$t" && tar -xf - -C "$t" && touch "$t/.complete" && `+
-				`if [ -e "$p" ]; then rm -rf "$t"; else mv "$t" "$p"; fi`, quote(plugin)), pr)
-			pr.Close()
-			if err != nil {
-				return "", "", nil, fmt.Errorf("copying the plugin over: %w", err)
+			if err := w.copyFolder(ctx, c.plugin, func(to io.Writer) error { return writeTar(to, w.plugin) }); err != nil {
+				return copied{}, fmt.Errorf("copying the plugin over: %w", err)
+			}
+		case "skills":
+			if err := w.copyFolder(ctx, c.skills, skills.writeTar); err != nil {
+				return copied{}, fmt.Errorf("copying the %s plugin over: %w", accounts.SkillsPlugin, err)
 			}
 		}
 	}
-	return bin, plugin, settings, nil
+	return c, nil
+}
+
+// copyFolder unpacks the tar archive write writes into the folder p on the worker, whole or not at all, and leaves one
+// already there as it is.
+func (w worker) copyFolder(ctx context.Context, p string, write func(io.Writer) error) error {
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() { pw.CloseWithError(write(pw)) }()
+	_, err := w.run(ctx, fmt.Sprintf(`p=%s; t="$p.tmp.$$"; rm -rf "$t"; mkdir -p "$t" && tar -xf - -C "$t" && touch "$t/.complete" && `+
+		`if [ -e "$p" ]; then rm -rf "$t"; else mv "$t" "$p"; fi`, quote(p)), pr)
+	return err
 }
 
 // fileHash is the first 16 hex digits of the file's SHA-256.

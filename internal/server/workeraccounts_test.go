@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -59,8 +60,8 @@ func twoAccounts(t *testing.T, o testharness.Options) *testharness.Server {
 	}
 	o.Accounts = []testharness.Account{{Name: "work", ConfigDir: work}, {Name: "ci", ConfigDir: ci}}
 	o.Repos = []testharness.Repo{
-		{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
-		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true, Account: "work"},
+		{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst, Account: "work"},
 		{Name: "acme/private", Folder: testharness.GitRepo(t), Account: "ci"},
 	}
 	o.Issues = map[string][]testharness.Issue{"acme/widgets": specs(3), "acme/gadgets": specs(7)}
@@ -139,14 +140,14 @@ func TestWhatAWorkerNeedsFollowsTheReposSettings(t *testing.T) {
 	if r := workerAccountsNow(t, s); r.names() != "default" || len(r.Problems) != 0 {
 		t.Errorf("with every repo on the default account: %+v", r)
 	}
-	edit(`{"name":"acme/private","mayRunOnWorkers":true}`)
+	edit(`{"name":"acme/private","whereJobsRun":"workers-first"}`)
 	s.WaitFor("the worker to be checked for the ci account", func() bool {
 		r := workerAccountsNow(t, s)
 		return r.names() == "default ci" && len(r.Problems) == 1 && r.Problems[0].Account == "ci" &&
 			slices.Equal(r.Problems[0].Repos, []string{"acme/private"})
 	})
 	for _, repo := range []string{"widgets", "gadgets", "private"} {
-		edit(`{"name":"acme/` + repo + `","mayRunOnWorkers":false}`)
+		edit(`{"name":"acme/` + repo + `","whereJobsRun":"mac"}`)
 	}
 	r := workerAccountsNow(t, s)
 	if r.Status != "ready" || len(r.Accounts) != 0 || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "No repo may run on workers") {
@@ -165,7 +166,7 @@ func TestARepoAllowedOnWorkersWakesNoSprite(t *testing.T) {
 		t.Fatalf("check: %d %s", code, b)
 	}
 	before := len(sshLog(s))
-	if code, b := s.Post("/api/repo", `{"name":"acme/private","mayRunOnWorkers":true}`); code != http.StatusOK {
+	if code, b := s.Post("/api/repo", `{"name":"acme/private","whereJobsRun":"workers-first"}`); code != http.StatusOK {
 		t.Fatalf("allowing it: %d %s", code, b)
 	}
 	r := workerAccountsNow(t, s)

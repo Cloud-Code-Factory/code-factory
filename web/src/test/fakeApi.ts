@@ -305,6 +305,7 @@ interface ItemRequest {
   repo: string;
   account?: string;
   worker?: string;
+  anyway?: boolean;
   kind?: "issues";
   number?: number;
   numbers?: number[];

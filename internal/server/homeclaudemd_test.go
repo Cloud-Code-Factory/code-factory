@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
@@ -50,7 +51,7 @@ func homeClaudeMdServer(t *testing.T, here, onWorkers bool) (*testharness.Server
 		Clones:   map[string]string{"acme/widgets": testharness.GitRepo(t)},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: work, LoadHomeClaudeMd: here, LoadHomeClaudeMdOnWorkers: onWorkers}},
 		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work",
-			MayRunOnWorkers: true, SessionsAtOnce: 2}},
+			WhereJobsRun: config.WorkersFirst, SessionsAtOnce: 2}},
 		Issues: map[string][]testharness.Issue{"acme/widgets": specs(3, 5)},
 	})
 	// The work account's first-run setup is finished on the worker too, so the worker is ready for its jobs.

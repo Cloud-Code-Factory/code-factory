@@ -120,8 +120,8 @@ func TestAToolNameIsNotRunAsShell(t *testing.T) {
 // ToolsOf are the tools lists of the repos that may run on workers, those with one.
 func TestToolsOf(t *testing.T) {
 	cfg := &config.Config{Repos: []config.Repo{
-		{Name: "acme/api", MayRunOnWorkers: true, WorkerTools: []string{"go", "make"}},
-		{Name: "acme/web", MayRunOnWorkers: true},
+		{Name: "acme/api", WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"go", "make"}},
+		{Name: "acme/web", WhereJobsRun: config.WorkersFirst},
 		{Name: "acme/local", WorkerTools: []string{"cargo"}},
 	}}
 	got := workers.ToolsOf(cfg)
