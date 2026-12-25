@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import type { Login, Problem, WorkerAccount } from "./api";
 import { CopyButton } from "./CopyButton";
+import { GitHubSignIn } from "./GitHubSignIn";
 import { SignIn } from "./SignIn";
 import { WORKERS_DOCS } from "./workersDocs";
 
@@ -75,17 +76,20 @@ function problemKey(p: Problem): string {
 
 // WorkerProblems is what needs the operator on a worker, each problem once with what fixes it: first those that stop its
 // jobs, under a line that says so, then the others, each marked Warning. onSignedIn reads the workers again once a
-// sign-in ends; without it (a machine checked before it is added) there is no Sign in.
+// sign-in ends; without it (a machine checked before it is added) there is no Sign in. readOnly: a remote device, which signs
+// no worker in to GitHub.
 export function WorkerProblems({
   alias,
   problems,
   accounts,
   onSignedIn,
+  readOnly,
 }: {
   alias: string;
   problems: Problem[];
   accounts: WorkerAccount[];
   onSignedIn?: () => Promise<unknown>;
+  readOnly?: boolean;
 }) {
   const heading = useId();
   const row = (p: Problem) => (
@@ -93,7 +97,7 @@ export function WorkerProblems({
       <span>
         {!p.blocks && <span className="worker-warning">Warning</span>} {problemText(p)}
       </span>
-      <Fix alias={alias} problem={p} account={accounts.find((a) => a.name === (p.account ?? ""))} onSignedIn={onSignedIn} />
+      <Fix alias={alias} problem={p} account={accounts.find((a) => a.name === (p.account ?? ""))} onSignedIn={onSignedIn} readOnly={readOnly} />
     </li>
   );
   const blocking = problems.filter((p) => p.blocks);
@@ -126,11 +130,13 @@ function Fix({
   problem,
   account,
   onSignedIn,
+  readOnly,
 }: {
   alias: string;
   problem: Problem;
   account?: WorkerAccount;
   onSignedIn?: () => Promise<unknown>;
+  readOnly?: boolean;
 }) {
   switch (problem.kind) {
     case "sign-in":
@@ -142,6 +148,9 @@ function Fix({
           {account.signIn && <ShowCommand alias={alias} dir={account.dir} command={account.signIn} />}
         </>
       );
+    case "github-sign-in":
+      if (!onSignedIn) return null;
+      return readOnly ? <p className="sign-in">Sign in from the Mac's console.</p> : <GitHubSignIn worker={alias} onSignedIn={onSignedIn} />;
     case "first-run":
       return account?.setup ? (
         <ShowCommand alias={alias} dir={account.dir} command={account.setup}>

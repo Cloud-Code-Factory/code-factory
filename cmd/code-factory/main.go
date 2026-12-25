@@ -575,18 +575,23 @@ func start(o options) (*started, error) {
 	// again at once and Auto takes another pass, so a pause for its login lifts without waiting for the next check.
 	// A worker's account signs in there over the worker's connection; signed in, the worker is checked again at
 	// once, so Settings shows it Ready, or what it still lacks.
-	h.Logins = &login.Manager{Claude: cfg.ClaudeBin, Env: os.Environ(), Dir: o.dir, OnSignedIn: func(configDir string) {
-		h.Accounts.Recheck(context.Background(), configDir)
-		h.Sched.Kick()
-	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
-	}, OnWorkerSignedIn: func(worker, _ string) {
+	checkSignedIn := func(worker, _ string) {
 		if _, ok := cfg.Worker(worker); !ok {
 			return // removed, and forgotten, while it signed in
 		}
 		monitor.Check(context.Background(), worker)
 		h.Sched.Kick()
-	}}
+	}
+	h.Logins = &login.Manager{Claude: cfg.ClaudeBin, Env: os.Environ(), Dir: o.dir, OnSignedIn: func(configDir string) {
+		h.Accounts.Recheck(context.Background(), configDir)
+		h.Sched.Kick()
+	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
+		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
+	}, OnWorkerSignedIn: checkSignedIn}
+	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
+	h.GitHubLogins = &login.Manager{GitHub: true, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
+		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
+	}, OnWorkerSignedIn: checkSignedIn}
 	h.Jobs.OnChange = h.Sched.OnChange
 	// What waits for a config: the restart check (jobs whose window is gone fail and release their claims; live ones
 	// carry on), then, once serving, the screen watch and the scheduler (Auto, the account checks, the queue reads).
@@ -638,7 +643,8 @@ func start(o options) (*started, error) {
 		// (or logs) after it.
 		ctx, stop := context.WithCancel(ctx)
 		defer bg.wait()
-		defer h.Logins.Close() // no claude auth login outlives code-factory
+		defer h.Logins.Close()       // no claude auth login outlives code-factory
+		defer h.GitHubLogins.Close() // nor a worker's gh auth login
 		defer remote.Close()
 		defer stop()
 		bg.serving(ctx)

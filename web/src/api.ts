@@ -449,6 +449,25 @@ export async function cancelLogin(configDir: string, worker?: string): Promise<L
   return r.login;
 }
 
+// startGitHubSignIn signs the worker in to GitHub (POST /api/worker/github), or rejoins its sign-in under way: the Mac's
+// console only. Its code is entered at its url.
+export async function startGitHubSignIn(alias: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/worker/github", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.login;
+}
+
+// getGitHubSignIn is the worker's GitHub sign-in as it stands now.
+export async function getGitHubSignIn(alias: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>(`/api/worker/github?alias=${encodeURIComponent(alias)}`, {});
+  return r.login;
+}
+
+// cancelGitHubSignIn ends the worker's GitHub sign-in, there too.
+export async function cancelGitHubSignIn(alias: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/worker/github/cancel", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.login;
+}
+
 // removeAccount takes a named account out; while repos use it, that throws naming them.
 export async function removeAccount(name: string): Promise<void> {
   await call("/api/account/remove", {

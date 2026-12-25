@@ -26,16 +26,16 @@ func TestAnExitZeroIsSignedInWhateverWaitSays(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, waitErr := range []error{nil, context.DeadlineExceeded, errors.New("no such process")} {
-		if why := failure(waitErr, ok.ProcessState, "the sign-in timed out"); why != "" {
+		if why := failure("claude auth login", waitErr, ok.ProcessState, "the sign-in timed out"); why != "" {
 			t.Errorf("exit 0, Wait %v: failed %q, want signed in", waitErr, why)
 		}
 	}
 	bad := exec.Command("false")
 	err := bad.Run()
-	if why := failure(err, bad.ProcessState, ""); why == "" {
+	if why := failure("claude auth login", err, bad.ProcessState, ""); why == "" {
 		t.Error("exit 1: signed in, want failed")
 	}
-	if why := failure(context.DeadlineExceeded, nil, "the sign-in timed out"); why != "the sign-in timed out" {
+	if why := failure("claude auth login", context.DeadlineExceeded, nil, "the sign-in timed out"); why != "the sign-in timed out" {
 		t.Errorf("killed at the timeout: %q, want the timeout", why)
 	}
 }

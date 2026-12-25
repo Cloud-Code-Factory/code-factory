@@ -244,7 +244,7 @@ function WorkerDetails({
           {cloudStateText(worker)}
         </span>
       ) : (
-        worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} />
+        worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} readOnly={readOnly} />
       )}
       <Jobs names={worker.jobs} />
       <MachineNumbers

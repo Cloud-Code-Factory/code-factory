@@ -29,6 +29,11 @@ export interface Readiness {
    * Accounts is each account the repos use, as found on the worker; none when claude isn't there.
    */
   accounts?: AccountCheck[];
+  /**
+   * GitHubLogin is the GitHub login gh is signed in as there: the Mac's console only. "" when it isn't signed in to
+   * github.com, and on a cloud worker, whose jobs reach GitHub through a grant.
+   */
+  githubLogin?: string;
   os?: string; // darwin or linux
   arch?: string; // amd64 or arm64
   cpus?: number /* int */;

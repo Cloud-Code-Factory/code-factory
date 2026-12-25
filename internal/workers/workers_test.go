@@ -1024,3 +1024,66 @@ func TestAHeldWorkerIsNotConnectedTo(t *testing.T) {
 		t.Error("ssh didn't run for another")
 	}
 }
+
+// Once its input ends (Cancel, or the connection gone), the GitHub sign-in's script kills gh: none is left waiting on the
+// worker, and git there is left alone.
+func TestGitHubLoginScriptKillsGhWhenItsInputEnds(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	gh := "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\necho $$ > \"$HOME/pid.new\"; mv \"$HOME/pid.new\" \"$HOME/pid\"\nexec sleep 60\n"
+	for name, body := range map[string]string{"gh": gh, "git": "#!/bin/sh\nexit 0\n"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, w := io.Pipe()
+	cmd := exec.Command("/bin/sh", "-c", workers.GitHubLoginScript())
+	cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH")}
+	cmd.Stdin = r
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for end := time.Now().Add(10 * time.Second); pid == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(home, "pid"))
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	if pid == 0 {
+		t.Fatal("gh never started")
+	}
+	_ = w.Close()
+	if err := cmd.Wait(); err == nil {
+		t.Error("the script exited 0 though gh was killed")
+	}
+	if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Error("gh still runs after the script's input ended")
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "calls")); strings.TrimSpace(string(b)) != "auth login --hostname github.com --web" {
+		t.Errorf("gh ran as %q", b)
+	}
+}
+
+// The check names the login gh has at github.com, which is enough even when gh auth status fails, as it does over an
+// expired account beside the one in use. A remote device isn't told it, and a cloud worker has none.
+func TestTheCheckNamesTheGitHubLogin(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "x86_64", 4)
+	f.tool("box", "gh", `[ "$1 $2" = "api user" ] && { echo octocat; exit 0; }; exit 1`)
+	r := f.ssh().Check(context.Background(), "box", accounts)
+	if r.Status != workers.Ready || r.GitHubLogin != "octocat" {
+		t.Errorf("readiness %+v, want ready, signed in to GitHub as octocat", r)
+	}
+	if got := r.WithoutLogins("box").GitHubLogin; got != "" {
+		t.Errorf("a remote device was told the GitHub login %q", got)
+	}
+	s := f.ssh()
+	s.Cloud = func(string) bool { return true }
+	if r := s.Check(context.Background(), "box", accounts); r.Status != workers.Ready || r.GitHubLogin != "" {
+		t.Errorf("as a cloud worker: %+v, want no GitHub login", r)
+	}
+	// gh prints GitHub's refusal of an expired sign-in where the login would be.
+	f.tool("box", "gh", `[ "$1" = api ] && echo '{"message":"Bad credentials"}'; exit 1`)
+	if r := f.ssh().Check(context.Background(), "box", accounts); !slices.Equal(r.Missing, []string{"gh sign-in"}) || r.GitHubLogin != "" {
+		t.Errorf("expired: %+v, want gh sign-in missing", r)
+	}
+}

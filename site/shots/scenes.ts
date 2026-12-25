@@ -13,7 +13,7 @@ export interface Scene {
   viewport?: { width: number; height: number }; // left out: 1600 × 1000
   colorScheme?: "light" | "dark"; // left out: dark
   then?: (page: Page) => Promise<void>; // what to do on the page once it's loaded, before the shot (open a dialog, say)
-  api?: Record<string, unknown>; // other GET answers, by path (/api/passkeys, say); left out: an empty success
+  api?: Record<string, unknown>; // other GET answers, by path (/api/passkeys, say), and a POST's by "POST <path>"; left out: an empty success
 }
 
 // Terminal text: ESC sequences for the colours Claude Code's screen uses.
@@ -598,7 +598,7 @@ scenes.push({
       workers: [
         worker({
           alias: "mini", sessionsAtOnce: 5, jobs: ["storefront-212"],
-          readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt,
+          readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt, githubLogin: "sam-dev",
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
         worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", problems: [problem("tool", { tools: ["tmux"] }), problem("github-sign-in")], os: "linux", arch: "amd64", cpus: 4, checked: checkedAt } }),
@@ -629,7 +629,7 @@ scenes.push({
       workers: [
         worker({
           alias: "box", sessionsAtOnce: 2,
-          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
             problems: [
               problem("sign-in", { account: "work" }),
               problem("first-run", { account: "ci" }),
@@ -648,6 +648,32 @@ scenes.push({
   then: async (page) => {
     await page.getByRole("button", { name: /^box/ }).click();
     await page.getByRole("listitem").filter({ hasText: /^ci:|^ ci:/ }).getByRole("button", { name: "Show command" }).click();
+  },
+});
+
+// A worker being signed in to GitHub (Workers, "GitHub on a worker"): the box open, with the one-time code to enter there.
+const boxSignIn = { login: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "8F43-6FCF" } };
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-github",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, problems: [problem("github-sign-in")],
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+      ],
+    }),
+    "/api/worker/github": boxSignIn,
+    "POST /api/worker/github": boxSignIn,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("link", { name: "Open GitHub's sign-in page" }).waitFor();
   },
 });
 
