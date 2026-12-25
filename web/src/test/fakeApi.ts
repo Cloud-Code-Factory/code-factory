@@ -64,6 +64,10 @@ export interface FakeApi {
   holdState?: Promise<void>;
   // When given, GET /api/cloud (the Code Factory Cloud section's status) waits until it resolves.
   holdCloud?: Promise<void>;
+  // When given, GET /api/guide (the getting-started guide's checklist) waits until it resolves.
+  holdGuide?: Promise<void>;
+  // What GET /api/guide answers instead of the checklist.
+  guideRefusal?: Refusal;
   // What GitHub holds now for each repo's queue (by repo name), read into the state by POST /api/refresh, which also
   // sets the state's queuesReadAt to now; left out: the queues as they are.
   onGitHub?: Record<string, RepoState["queue"]>;
@@ -192,6 +196,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname in api.hold) await api.hold[url.pathname];
       if (method === "GET" && url.pathname === "/api/state" && api.holdState) await api.holdState;
       if (method === "GET" && url.pathname === "/api/cloud" && api.holdCloud) await api.holdCloud;
+      if (method === "GET" && url.pathname === "/api/guide" && api.holdGuide) await api.holdGuide;
       if (api.fail) return json(api.fail.status, { error: api.fail.error });
       if (method === "GET" && url.pathname === "/api/state") return json(200, api.state);
       if (method === "POST" && url.pathname === "/api/start") return start(api, body as ItemRequest);
@@ -244,6 +249,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "GET" && url.pathname === "/api/worker/install")
         return json(200, { install: api.installs[url.searchParams.get("alias") ?? ""] ?? { phase: "", runs: [] } });
       if (method === "POST" && url.pathname === "/api/worker/install/cancel") return cancelInstall(api, body as { alias: string });
+      if (method === "GET" && url.pathname === "/api/guide" && api.guideRefusal) return refused(api.guideRefusal);
       if (method === "GET" && url.pathname === "/api/guide") return json(200, guide(api));
       if (method === "POST" && url.pathname === "/api/guide/seen") {
         api.state = { ...api.state, guideSeen: true };
