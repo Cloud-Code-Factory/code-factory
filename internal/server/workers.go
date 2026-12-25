@@ -283,7 +283,7 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 // EndOn forgets what the jobs on a worker that was removed, here or by the CLI, said of its memory, and ends what the page runs there: its first-run terminals, its
-// install and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
+// install, its capacity test and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
 func (s *Server) EndOn(alias string) {
 	if s.Jobs != nil && s.Jobs.Store != nil {
 		if err := s.Jobs.Store.DropWorkerMemory(func(a string) bool { return a == alias }); err != nil {
@@ -295,6 +295,9 @@ func (s *Server) EndOn(alias string) {
 	}
 	if s.Installs != nil {
 		s.Installs.EndOn(alias)
+	}
+	if s.Capacity != nil {
+		s.Capacity.EndOn(alias)
 	}
 	for _, m := range []*login.Manager{s.Logins, s.GitHubLogins} {
 		if m != nil {

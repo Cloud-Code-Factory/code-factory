@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
+import type { CapacityTest, CloudStatus, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -654,6 +654,35 @@ scenes.push({
     await page.getByRole("button", { name: /^box/ }).click();
     await page.getByRole("listitem").filter({ hasText: /^\s*Warning\s*ci:/ }).getByRole("button", { name: "Show command" }).click();
   },
+});
+
+// A capacity test that ended (Workers, "Test capacity"): the mini open, with the numbers of copies it ran, why it stopped and
+// what it suggests.
+scenes.push({
+  ...scenes.find((s) => s.name === "workers-settings")!,
+  name: "workers-capacity",
+  api: {
+    ...scenes.find((s) => s.name === "workers-settings")!.api,
+    "/api/workers": workers({
+      repos: [{ name: "acme/storefront", whereJobsRun: "workers-first" }],
+      workers: [
+        worker({
+          alias: "mini", sessionsAtOnce: 1, implementersAtOnce: 4,
+          readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, memory: 16 * GB, checked: checkedAt, githubLogin: "sam-dev",
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+      ],
+    }),
+    "/api/worker/capacity": {
+      test: {
+        phase: "done", repo: "acme/storefront", command: "make test", stopped: "slow", suggested: { sessions: 2, implementers: 3 },
+        rounds: [62, 64, 66, 71, 83, 104, 125].map((seconds, i) => ({
+          copies: i + 1, seconds, memoryUsed: (4.1 + 1.1 * i) * GB, memoryTotal: 16 * GB, passed: i < 6,
+        })),
+      },
+    } satisfies { test: CapacityTest },
+  },
+  then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
 });
 
 // A worker being signed in to GitHub (Workers, "GitHub on a worker"): the box open, with the one-time code to enter there.

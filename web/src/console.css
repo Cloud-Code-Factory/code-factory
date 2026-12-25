@@ -2633,6 +2633,46 @@ dialog.modal .machine-numbers {
 .install p {
   margin: var(--s2) 0;
 }
+.capacity-test {
+  align-self: stretch;
+}
+.capacity-test p {
+  margin: var(--s2) 0;
+  max-width: 44em;
+}
+dialog.modal .capacity-form {
+  display: grid;
+  justify-items: start;
+  gap: var(--s1);
+  max-width: 44em;
+}
+.capacity-form input {
+  width: 100%;
+  font-family: var(--mono);
+}
+.capacity-form > button {
+  margin-top: var(--s2);
+}
+.capacity-rounds {
+  margin: var(--s2) 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.capacity-rounds th,
+.capacity-rounds td {
+  padding: var(--s1) var(--s3) var(--s1) 0;
+  text-align: left;
+  font-weight: normal;
+}
+.capacity-rounds thead th {
+  color: var(--muted);
+}
+.capacity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: var(--s2) 0;
+}
 .install-runs {
   list-style: decimal;
   margin: var(--s2) 0;

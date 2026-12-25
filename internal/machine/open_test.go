@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -225,6 +226,52 @@ func TestContractAWindowThatFailsToOpenLeavesNoLaunchFile(t *testing.T) {
 	})
 }
 
+// A worker is held from every start, or not at all: a hold is refused while a start is under way, however far it is, and
+// a start, of a job or a terminal, while the worker is held.
+func TestAHeldWorkerTakesNoStart(t *testing.T) {
+	r := workerRig(t)
+	ctx := context.Background()
+	starts := &Starts{}
+	r.machine.a = func() adapter { w := r.machine.a.(worker); w.starts = starts; return w }()
+	idle := func() bool { return true }
+	for _, kind := range []Kind{Job, Shell, Claude} {
+		start, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := starts.Hold("cf-test", idle); ok {
+			t.Errorf("kind %v: held with a start under way", kind)
+		}
+		start.Done()
+		release, ok := starts.Hold("cf-test", idle)
+		if !ok || !starts.Held("cf-test") {
+			t.Fatalf("kind %v: not held once it was done", kind)
+		}
+		if _, ok := starts.Hold("cf-test", idle); ok {
+			t.Errorf("held twice")
+		}
+		if _, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.Contains(err.Error(), "capacity test") {
+			t.Errorf("kind %v: a start on a held worker: %v", kind, err)
+		}
+		release()
+	}
+	if _, ok := starts.Hold("cf-test", func() bool { return false }); ok || starts.Held("cf-test") {
+		t.Error("held with jobs there")
+	}
+	// Whoever is first, never both.
+	for range 200 {
+		var wg sync.WaitGroup
+		var held, began bool
+		wg.Go(func() { _, held = starts.Hold("race", idle) })
+		wg.Go(func() { _, began = starts.add("race") })
+		wg.Wait()
+		if held == began {
+			t.Fatalf("held %v, began %v", held, began)
+		}
+		*starts = Starts{}
+	}
+}
+
 // The gate on a worker is its readiness check: one that doesn't pass refuses the start as not ready, and one that
 // can't be reached as such, with nothing made; once it is known down and not yet due another try, a Begin fails at
 // once with no round trip. A job's start counts as under way from Begin until Done.
@@ -250,8 +297,10 @@ func TestTheGateOnAWorker(t *testing.T) {
 	if _, err := r.machine.Begin(ctx, What{Kind: Job, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.Contains(err.Error(), "claude sign-in") {
 		t.Errorf("a signed-out worker: %v", err)
 	}
-	if _, err := r.machine.Begin(ctx, What{Kind: Shell, Repo: r.repo}); err != nil {
+	if start, err := r.machine.Begin(ctx, What{Kind: Shell, Repo: r.repo}); err != nil {
 		t.Errorf("a shell needs no sign-in: %v", err)
+	} else {
+		start.Done()
 	}
 	if n := starts.On("cf-test"); n != 0 {
 		t.Errorf("%d starts under way after a refusal, want 0", n)

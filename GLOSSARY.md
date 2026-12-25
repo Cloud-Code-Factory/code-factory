@@ -135,6 +135,10 @@ _Avoid_: global model, preferred model
 Per machine (this one and each worker), how many implementer subagents a job on that machine runs together, 1 to 10. 5 unless set; a worker added with neither number given gets both this and its sessions at once suggested from its memory and CPUs, once. After 3 jobs at its current numbers, a worker's details may suggest one more or one fewer, from the most memory in use while they ran; only the operator changes it.
 _Avoid_: batch size, parallelism
 
+**Capacity test**:
+What **Test capacity**, in a worker's Capacity step and its details, runs: copies of a repo's build or test command, each in a clone of its own on the worker, one at first and one more each round up to 10, until the worker can't keep up. It stops at too little available memory beside what is set aside for sessions, at memory pressure, at a copy that fails, or at copies that take over twice as long as one alone, and suggests sessions and implementers at once from the last number that passed. It uses no Claude usage, saves nothing without a click, and takes 30 minutes at most. A worker with jobs isn't tested, and one being tested is held from jobs. Not for the Mac, a cloud worker or a Fly Sprite.
+_Avoid_: benchmark, load test, stress test, calibration
+
 **Usage cap**:
 The used percentage of either usage window (5-hour or weekly) at which Auto pauses a repo on that account. Set per account, 70% by default; the pause lifts by itself when usage drops back under it.
 _Avoid_: limit, quota

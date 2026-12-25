@@ -56,8 +56,8 @@ type Manager struct {
 
 	mu       sync.Mutex
 	starting map[string]bool // repo#number of items a Start holds right now
-	// starts counts, by worker alias, the jobs' starts under way on it (machine.Begin): an asleep Fly Sprite isn't
-	// asleep while one is.
+	// starts counts, by worker alias, the starts under way on it (machine.Begin): an asleep Fly Sprite isn't asleep while
+	// one is. It keeps them off a worker that is held (HoldWorker).
 	starts machine.Starts
 	queues tracker.Cache // each repo's last queue read
 	idle   idleClock     // how long each busy job's screen has read idle (idle.go)
@@ -438,6 +438,26 @@ func specPrompt(spec int, ready string, implementers int) string {
 func issuesPrompt(numbers []int, implementers int) string {
 	return fmt.Sprintf("/code-factory:implement-issues %s --implementers %d", strings.Trim(fmt.Sprint(numbers), "[]"), implementers)
 }
+
+// HoldWorker keeps jobs and terminals off the worker alias until release is called, for a capacity test; an error when it
+// has some, or one is starting. No start can begin between that look and the hold.
+func (m *Manager) HoldWorker(alias string) (release func(), err error) {
+	var uses []string
+	release, ok := m.starts.Hold(alias, func() bool {
+		uses = workers.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
+		return len(uses) == 0
+	})
+	switch {
+	case ok:
+		return release, nil
+	case len(uses) > 0:
+		return nil, Refused{fmt.Sprintf("worker %s is in use, so its capacity can't be tested now: %s", alias, strings.Join(uses, ", "))}
+	}
+	return nil, Refused{fmt.Sprintf("a job or a terminal is starting on worker %s, or an earlier capacity test is being cleaned up there: try again in a moment", alias)}
+}
+
+// WorkerHeld says whether the worker alias is held from jobs (HoldWorker).
+func (m *Manager) WorkerHeld(alias string) bool { return m.starts.Held(alias) }
 
 // Busy says whether the worker alias has jobs (workers.JobsOn), one starting on it, or an open blank terminal on it: a
 // Fly Sprite without is asleep, and its shared connection, which a terminal's view is attached over, is closed.

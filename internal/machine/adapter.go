@@ -54,8 +54,9 @@ type adapter interface {
 	answered()
 	// gate is the gate before a start (Begin), and what it found that the start needs.
 	gate(ctx context.Context, w What) (gated, error)
-	// starting counts a job's start as under way on the machine (Starts), and returns what counts it done.
-	starting() func()
+	// starting counts a start as under way on the machine (Starts), and returns what counts it done; false when the
+	// machine is held from starts.
+	starting() (done func(), ok bool)
 	// open opens s's window (Start.Open).
 	open(ctx context.Context, s *Start, o Opening) (Opened, error)
 }

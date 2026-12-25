@@ -314,6 +314,25 @@ func TestMachinesMarkAnUnreachableWorker(t *testing.T) {
 	}
 }
 
+// A worker running a capacity test takes no job, by Auto or by hand, and says why.
+func TestAWorkerRunningACapacityTestTakesNoJob(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)},
+		[]config.Worker{{Alias: "mini", SessionsAtOnce: 1}, {Alias: "max", SessionsAtOnce: 2}}, 0)
+	w.s.Testing = func(alias string) bool { return alias == "max" }
+	widgets := w.cfg.RepoList()[0]
+	for _, m := range w.s.Machines(widgets) {
+		if tested := strings.Contains(m.Why, "running a capacity test"); tested != (m.Worker == "max") || m.Pick != (m.Worker == "mini") {
+			t.Errorf("%q: why %q, pick %t", m.Worker, m.Why, m.Pick)
+		}
+	}
+	if err := w.s.CanTake(widgets, "max"); err == nil || !strings.Contains(err.Error(), "running a capacity test") {
+		t.Errorf("by hand: %v", err)
+	}
+	if err := w.s.CanTake(widgets, "mini"); err != nil {
+		t.Errorf("by hand on the other: %v", err)
+	}
+}
+
 // Start by hand may pick a machine Auto wouldn't, but never one the repo may not use or one whose slots are full.
 func TestCanTakeForAStartByHand(t *testing.T) {
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true), repo("acme/gadgets", 3, false)},

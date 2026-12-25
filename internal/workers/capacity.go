@@ -55,6 +55,9 @@ func Split(total int) Numbers {
 	return Numbers{Sessions: sessions, Implementers: max(1, total/sessions)}
 }
 
+// SessionsMemory is the memory set aside for the sessions of a machine with total implementers working at once (Split).
+func SessionsMemory(total int) int64 { return int64(Split(total).Sessions) * sessionMemory }
+
 // Suggested are the numbers suggested for the machine the check found (Suggest); nil when it read no CPUs.
 func (r Readiness) Suggested() *Numbers {
 	if r.CPUs <= 0 {

@@ -96,6 +96,40 @@ It is a starting point: how much a build takes differs by repo. Code Factory set
 machine, and never changes them afterwards by itself. Workers you already have keep theirs, and so does this Mac. Once jobs
 have run there, the worker's details may [suggest a change](#a-suggestion-after-real-jobs).
 
+#### Test capacity
+
+To see what a worker really keeps up with, press **Test capacity** in the **Capacity** step, or in the worker's details
+later. You can skip it. Pick a repo whose jobs may run on workers and give the command that builds or tests it, such as
+`make test`. The test needs the worker signed in to GitHub, and uses no Claude usage.
+
+Code Factory clones the repo's default branch on the worker and runs your command there: once to warm up, which isn't
+counted, then as one copy, two copies at once, and so on up to 10, each in a clone of its own. The time and the memory in
+use show for each number of copies. It stops at the first of these:
+
+- Less than 15% of the machine's memory would be left available, after 1 GB is set aside for each session.
+- The machine comes under memory pressure.
+- A copy fails.
+- The copies take over twice as long as one alone.
+
+![A finished capacity test in a worker's details in the console: the time and memory of one to seven copies at once, that it stopped at 7 copies as they took over twice as long as one alone, and the suggested numbers with Use these numbers and Ignore](../../../assets/shots/workers-capacity.png)
+
+It then suggests sessions and implementers at once from the last number of copies that passed. **Use these numbers** saves
+them, **Ignore** doesn't, and you can put in others yourself: nothing changes without a click.
+
+- **Your command fails on its own**: nothing is suggested, and its output shows why. Try it on the worker yourself: a tool
+  it needs may be missing there.
+- **It fails only with more copies**: the copies probably share something, such as a port, a database or a file outside
+  the clone. The output shown is that of the copy that failed.
+
+A worker that has jobs or open terminals can't be tested, and one being tested takes no jobs or terminals until the test
+ends. **Cancel the test** ends it, and it ends by itself after 30 minutes. However it ends, what your command started and the
+clones, in `~/.code-factory/capacity` on the worker, are removed; if the worker can't be reached then, Code Factory removes
+them once it can. The exception is a Docker container your command starts and leaves running: Docker runs it, not the test,
+so have the command remove its own.
+
+The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, nor for this Mac, and only the Mac's
+own console can run one.
+
 When a worker stops being ready later, its details name the step that needs you, with a button that opens the checklist
 there. **Open the setup checklist** opens it at any other time.
 

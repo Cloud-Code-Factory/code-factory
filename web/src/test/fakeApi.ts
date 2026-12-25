@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Install, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Install, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -122,6 +122,8 @@ export interface FakeApi {
   // Workers' installs, by alias, as GET /api/worker/install answers them: a test sets how far one is. POST
   // /api/worker/install starts one of the plan named, unless it isn't the one the worker's tools step has now.
   installs: Record<string, Install>;
+  // Workers' capacity tests, by alias, as GET /api/worker/capacity answers them: a test sets how far one is.
+  capacity: Record<string, CapacityTest>;
   // githubRefuses is why a sign-in with a token fails; left out, it waits for githubApproves.
   githubRefuses?: string;
   // The config folders claude is signed in to already, as GET /api/login/check finds them; a login signed in
@@ -160,6 +162,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     logins: {},
     githubSignIns: {},
     installs: {},
+    capacity: {},
     loginRuns: 0,
     guide: { installed: {}, setUp: {} },
     passkeys: [],
@@ -245,6 +248,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/worker/github/token") return startGitHubTokenSignIn(api, body as { alias: string; token: string });
       if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
       if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
+      if (url.pathname.startsWith("/api/worker/capacity")) return capacityCall(api, method, url, body as CapacityReq);
       if (method === "POST" && url.pathname === "/api/worker/install") return startInstall(api, body as { alias: string; plan: string; docker?: boolean });
       if (method === "GET" && url.pathname === "/api/worker/install")
         return json(200, { install: api.installs[url.searchParams.get("alias") ?? ""] ?? { phase: "", runs: [] } });
@@ -898,6 +902,33 @@ const settingUp = (r: Readiness) => ({ settingUp: true, setup: [], ...(r.status 
 // SUGGESTED are the numbers the server suggests for every machine here: it works them out from its CPUs and memory, and
 // gives them to a worker added with none.
 const SUGGESTED = { sessionsAtOnce: 2, implementersAtOnce: 3 };
+
+interface CapacityReq {
+  alias: string;
+  repo: string;
+  command: string;
+}
+
+// capacityCall is a worker's capacity test: started it clones, canceled it is done, and dismissed it is forgotten.
+function capacityCall(api: FakeApi, method: string, url: URL, req: CapacityReq): Response {
+  const alias = method === "GET" ? (url.searchParams.get("alias") ?? "") : req.alias;
+  const set = (test: CapacityTest) => {
+    api.capacity = { ...api.capacity, [alias]: test };
+  };
+  switch (url.pathname) {
+    case "/api/worker/capacity":
+      if (method === "GET") break;
+      if (api.workerRefusal) return refused(api.workerRefusal);
+      set({ phase: "cloning", repo: req.repo, command: req.command, rounds: [] });
+      break;
+    case "/api/worker/capacity/cancel":
+      set({ ...(api.capacity[alias] ?? { rounds: [] }), phase: "done", stopped: "canceled" });
+      break;
+    case "/api/worker/capacity/dismiss":
+      set({ phase: "", rounds: [] });
+  }
+  return json(200, { test: api.capacity[alias] ?? { phase: "", rounds: [] } });
+}
 
 // workerCall is a Workers POST: implementers at once 0 is 5, and left out is kept on a change. A check is never
 // refused; the others answer workerRefusal when the test gives one.

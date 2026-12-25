@@ -63,14 +63,43 @@ type gated struct {
 	skills *skillsCopy
 }
 
-// Starts counts, by worker alias, the jobs' starts under way on each worker: an asleep Fly Sprite isn't asleep while
-// one is. Its zero value is ready to use; a nil Starts counts nothing.
+// Starts counts, by worker alias, the starts of jobs and blank terminals under way on each worker: an asleep Fly Sprite
+// isn't asleep while one is. It also keeps them off a worker that is held (Hold). Its zero value is ready to use; a nil
+// Starts counts nothing.
 type Starts struct {
-	mu sync.Mutex
-	n  map[string]int
+	mu   sync.Mutex
+	n    map[string]int
+	held map[string]bool
 }
 
-// On is how many jobs' starts are under way on the worker alias.
+// Hold keeps every start off the worker alias until release is called, unless one is under way there, it is held
+// already, or idle, which is asked with no start able to begin, says it isn't idle: then it is false. A start counts until
+// what it started is on the state file's list, so idle has only that to look at.
+func (s *Starts) Hold(alias string, idle func() bool) (release func(), ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.n[alias] > 0 || s.held[alias] || !idle() {
+		return nil, false
+	}
+	if s.held == nil {
+		s.held = map[string]bool{}
+	}
+	s.held[alias] = true
+	return sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.held, alias)
+	}), true
+}
+
+// Held says whether the worker alias is held (Hold).
+func (s *Starts) Held(alias string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.held[alias]
+}
+
+// On is how many starts are under way on the worker alias.
 func (s *Starts) On(alias string) int {
 	if s == nil {
 		return 0
@@ -80,12 +109,16 @@ func (s *Starts) On(alias string) int {
 	return s.n[alias]
 }
 
-// add counts one more start on alias, and returns what counts it done, once.
-func (s *Starts) add(alias string) func() {
+// add counts one more start on alias, and returns what counts it done, once; false when alias is held.
+func (s *Starts) add(alias string) (done func(), ok bool) {
 	if s == nil {
-		return func() {}
+		return func() {}, true
 	}
 	s.mu.Lock()
+	if s.held[alias] {
+		s.mu.Unlock()
+		return nil, false
+	}
 	if s.n == nil {
 		s.n = map[string]int{}
 	}
@@ -100,8 +133,11 @@ func (s *Starts) add(alias string) func() {
 				delete(s.n, alias)
 			}
 		})
-	}
+	}, true
 }
+
+// HeldWhy is why a held worker takes no start: only a capacity test holds one (internal/capacity).
+const HeldWhy = "it is running a capacity test, and takes jobs again once that ends"
 
 // What is what is about to start on a machine: a job's session or a blank terminal, the account it runs on, and
 // the repo.
@@ -119,13 +155,14 @@ type What struct {
 // check, with the job's cleaned environment in the repo's folder (ErrSignInRefused), and a blank terminal needs only
 // the repo's folder (ErrNotReady); on a worker the gate is its readiness check, for a job and a blank terminal alike
 // (ErrNotReady, or ErrUnreachable). A worker known to be down and not yet due another try fails at once, with no
-// round trip. Nothing is made when it refuses. A job's start on a worker counts as under way (Starts) from here until
-// Done.
+// round trip, and so does one that is held (Starts.Hold: ErrNotReady). Nothing is made when it refuses. A start on a
+// worker counts as under way (Starts) from here until Done.
 func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
-	s := &Start{m: m, what: w, repo: m.a.repo(w.Repo), done: func() {}}
-	if w.Kind == Job {
-		s.done = m.a.starting()
+	done, ok := m.a.starting()
+	if !ok {
+		return nil, refusal{ErrNotReady, "worker " + m.a.name() + " can't take it now: " + HeldWhy}
 	}
+	s := &Start{m: m, what: w, repo: m.a.repo(w.Repo), done: done}
 	if !m.a.due() {
 		s.Done()
 		return nil, refusal{ErrUnreachable, "it gave no answer lately, and isn't due another try yet"}

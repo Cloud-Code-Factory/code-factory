@@ -20,6 +20,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
+	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
@@ -65,6 +66,8 @@ type Server struct {
 	GitHubLogins *login.Manager
 	// Installs runs workers' install plans (install.go), one at a time each; nil: none.
 	Installs *install.Manager
+	// Capacity runs workers' capacity tests (capacity.go), one at a time each; nil: none.
+	Capacity *capacity.Manager
 	// FirstRuns are the terminals that finish an account's first-run setup on a worker (firstrun.go); nil: none.
 	FirstRuns *firstrun.Manager
 	// Resources samples resource use on each state read (resources.go); nil: no figures.
@@ -232,6 +235,10 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/install", macOnly, s.configured(s.startInstall))
 	s.handle("GET /api/worker/install", macOnly, s.configured(s.installState))
 	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
+	s.handle("POST /api/worker/capacity", macOnly, s.configured(s.startCapacityTest))
+	s.handle("GET /api/worker/capacity", macOnly, s.configured(s.capacityTestState))
+	s.handle("POST /api/worker/capacity/cancel", macOnly, s.configured(s.cancelCapacityTest))
+	s.handle("POST /api/worker/capacity/dismiss", macOnly, s.configured(s.dismissCapacityTest))
 	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))
 	s.handle("GET /manifest.webmanifest", installFile, s.manifest)
 	s.handle("GET /icons/{file}", installFile, s.icon)
