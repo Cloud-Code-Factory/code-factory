@@ -30,6 +30,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
 	"github.com/Cloud-Code-Factory/code-factory/internal/grant"
+	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/loginitem"
@@ -559,10 +560,10 @@ func start(o options) (*started, error) {
 	}
 	// Workers' readiness is checked on add, on Test and every few minutes.
 	// Its checks and the jobs' own commands share whether each worker can be reached.
-	// A Fly Sprite with no jobs and no first-run terminal open is asleep: not checked, so it can suspend, until a job
+	// A Fly Sprite with no jobs, no install and no first-run terminal open is asleep: not checked, so it can suspend, until a job
 	// starts on it.
 	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
-		Busy:             func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) },
+		Busy:             func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) || h.Installs.On(alias) },
 		LocalNetworkHint: runtime.GOOS == "darwin",
 		Accounts:         func() []workers.Account { return withLogins(workers.AccountsOf(cfg), h.Accounts.Last()) },
 		Running: func(alias string) []workers.Account {
@@ -613,6 +614,8 @@ func start(o options) (*started, error) {
 	}, OnWorkerSignedIn: checkSignedIn}
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
 	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
+	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
+	h.Installs = &install.Manager{Cmd: ssh.Cmd, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
 	h.Jobs.OnChange = h.Sched.OnChange
 	// What waits for a config: the restart check (jobs whose window is gone fail and release their claims; live ones
 	// carry on), then, once serving, the screen watch and the scheduler (Auto, the account checks, the queue reads).
@@ -666,6 +669,7 @@ func start(o options) (*started, error) {
 		defer bg.wait()
 		defer h.Logins.Close()       // no claude auth login outlives code-factory
 		defer h.GitHubLogins.Close() // nor a worker's gh auth login
+		defer h.Installs.Close()     // nor an install's commands
 		defer h.FirstRuns.Close()    // nor a first-run terminal's claude on a worker
 		defer remote.Close()
 		defer stop()

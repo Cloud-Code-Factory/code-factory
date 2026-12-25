@@ -1,9 +1,7 @@
 package workers
 
 import (
-	"fmt"
 	"slices"
-	"strings"
 )
 
 // A worker's setup checklist: which steps it has, and the state of each. Nothing of it is saved. It is worked out each
@@ -152,9 +150,7 @@ func (s Setup) repos() SetupStep {
 
 func (s Setup) tools() SetupStep {
 	step := s.step(StepTools)
-	if !s.Remote && s.Last != nil && s.Last.OS != "" {
-		step.ByHand = byHand(s.Last.OS, s.Last.Arch, step.Problems)
-	}
+	step.Plan = s.Plan()
 	return step
 }
 
@@ -212,61 +208,4 @@ func (s Setup) lacks(tool string) bool {
 	return s.Last != nil && slices.ContainsFunc(s.Last.Problems, func(p Problem) bool {
 		return p.Kind == ProblemTool && slices.Contains(p.Tools, tool)
 	})
-}
-
-// byHand is how to install what the tools step's problems name on a machine with this OS and CPU. The site's Workers page
-// has the same commands.
-func byHand(goos, arch string, problems []Problem) []HandInstall {
-	var system, others []string
-	var out []HandInstall
-	claude := false
-	for _, p := range problems {
-		for _, t := range p.Tools {
-			switch {
-			case p.Kind == ProblemRepoTools:
-				if !slices.Contains(others, t) {
-					others = append(others, t)
-				}
-			case t == "claude":
-				claude = true
-			default:
-				system = append(system, t)
-			}
-		}
-	}
-	node := slices.IndexFunc(problems, func(p Problem) bool { return p.Kind == ProblemNode })
-	if goos == "darwin" {
-		if node >= 0 {
-			system = append(system, "node")
-		}
-		if len(system) > 0 {
-			out = append(out, HandInstall{Tools: system, Command: "brew install " + strings.Join(system, " "), Guide: "https://brew.sh"})
-		}
-	} else {
-		if node >= 0 && arch == "arm64" {
-			system = append(system, "libatomic1") // Node's arm64 build needs it
-		}
-		if len(system) > 0 {
-			h := HandInstall{Tools: system, Command: "sudo apt install " + strings.Join(system, " ")}
-			if slices.Contains(system, "gh") {
-				h.Guide = "https://github.com/cli/cli#installation" // not every distro has a gh package
-			}
-			out = append(out, h)
-		}
-		if node >= 0 && (!problems[node].Broken || arch != "arm64") {
-			v, cpu := problems[node].Need, map[string]string{"amd64": "x64"}[arch]
-			if cpu == "" {
-				cpu = arch
-			}
-			out = append(out, HandInstall{Tools: []string{"node"}, Guide: "https://nodejs.org/en/download", Command: fmt.Sprintf(
-				"mkdir -p ~/.local && curl -fsSL https://nodejs.org/dist/v%s/node-v%s-linux-%s.tar.xz | tar -xJ -C ~/.local --strip-components=1", v, v, cpu)})
-		}
-	}
-	if claude {
-		out = append(out, HandInstall{Tools: []string{"claude"}, Command: "curl -fsSL https://claude.ai/install.sh | bash"})
-	}
-	if len(others) > 0 {
-		out = append(out, HandInstall{Tools: others})
-	}
-	return out
 }

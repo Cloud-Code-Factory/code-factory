@@ -56,7 +56,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Login, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, Install, InstallCommand, InstallPlan, Login, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
 
 import type {
   Account,
@@ -86,7 +86,7 @@ import type {
 import type { ClaudeFolder } from "./generated/config";
 import type { State as LoginState } from "./generated/login";
 import type { Item } from "./generated/tracker";
-import type { Readiness } from "./generated/workers";
+import type { Install, Readiness } from "./generated/workers";
 
 // Why an estimate has no finish: no job merged since Auto was turned on (not-yet), Auto is paused, or no work is left;
 // with Auto off, no job ever merged to learn a job length from (no-history) or no jobs running (no-jobs).
@@ -507,6 +507,25 @@ export async function getGitHubSignIn(alias: string): Promise<LoginState> {
 export async function cancelGitHubSignIn(alias: string): Promise<LoginState> {
   const r = await call<{ login: LoginState }>("/api/worker/github/cancel", { method: "POST", body: JSON.stringify({ alias }) });
   return r.login;
+}
+
+// startInstall runs the worker's install plan with this ID (POST /api/worker/install), or rejoins the install under way
+// there: the Mac's console only. The server checks the machine first, and refuses a plan it no longer needs.
+export async function startInstall(alias: string, plan: string): Promise<Install> {
+  const r = await call<{ install: Install }>("/api/worker/install", { method: "POST", body: JSON.stringify({ alias, plan }) });
+  return r.install;
+}
+
+// getInstall is the worker's install as it stands now, or the last one that ran.
+export async function getInstall(alias: string): Promise<Install> {
+  const r = await call<{ install: Install }>(`/api/worker/install?alias=${encodeURIComponent(alias)}`, {});
+  return r.install;
+}
+
+// cancelInstall ends the worker's install, there too.
+export async function cancelInstall(alias: string): Promise<Install> {
+  const r = await call<{ install: Install }>("/api/worker/install/cancel", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.install;
 }
 
 // removeAccount takes a named account out; while repos use it, that throws naming them.

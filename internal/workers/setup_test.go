@@ -113,39 +113,3 @@ func TestSetupAccountsAndProblems(t *testing.T) {
 		t.Errorf("Keychain locked: %+v", s)
 	}
 }
-
-// The tools step has the commands that install what is missing by hand, for the machine's OS and CPU, and leaves a
-// repo's own tool to the operator. A remote device is given none.
-func TestSetupToolsByHand(t *testing.T) {
-	missing := []workers.Problem{{Kind: workers.ProblemTool, Tools: []string{"tmux"}}, {Kind: workers.ProblemTool, Tools: []string{"gh"}},
-		{Kind: workers.ProblemNode, Need: "26.15.1"}, {Kind: workers.ProblemRepoTools, Tools: []string{"go", "make"}},
-		{Kind: workers.ProblemRepoTools, Tools: []string{"go"}}, {Kind: workers.ProblemTool, Tools: []string{"claude"}}}
-	node := func(cpu string) string {
-		return "mkdir -p ~/.local && curl -fsSL https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-" + cpu + ".tar.xz | tar -xJ -C ~/.local --strip-components=1"
-	}
-	const claude = "curl -fsSL https://claude.ai/install.sh | bash"
-	for _, c := range []struct {
-		os, arch string
-		problems []workers.Problem
-		want     []string
-	}{
-		{"linux", "amd64", missing, []string{"tmux gh: sudo apt install tmux gh", "node: " + node("x64"), "claude: " + claude, "go make: "}},
-		{"linux", "arm64", missing, []string{"tmux gh libatomic1: sudo apt install tmux gh libatomic1", "node: " + node("arm64"), "claude: " + claude, "go make: "}},
-		{"darwin", "arm64", missing, []string{"tmux gh node: brew install tmux gh node", "claude: " + claude, "go make: "}},
-		// Node's arm64 build is there, but not the library it needs.
-		{"linux", "arm64", []workers.Problem{{Kind: workers.ProblemNode, Need: "26.15.1", Broken: true}}, []string{"libatomic1: sudo apt install libatomic1"}},
-		{"linux", "amd64", nil, nil},
-	} {
-		s := workers.Setup{Last: &workers.Readiness{Status: workers.NotReady, OS: c.os, Arch: c.arch, Problems: c.problems}, Accounts: needed()}
-		var got []string
-		for _, h := range s.Steps()[2].ByHand {
-			got = append(got, strings.Join(h.Tools, " ")+": "+h.Command)
-		}
-		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%s/%s: %q, want %q", c.os, c.arch, got, c.want)
-		}
-		if s.Remote = true; s.Steps()[2].ByHand != nil {
-			t.Error("a remote device was given commands")
-		}
-	}
-}

@@ -21,10 +21,12 @@ const noTmux: Partial<SetupStep> = {
   state: "needs-you",
   blocks: true,
   problems: [tmux],
-  byHand: [
-    { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", guide: "https://github.com/cli/cli#installation" },
-    { tools: ["go"] },
-  ],
+  plan: {
+    commands: [
+      { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", sudo: true, byOperator: true, guide: "https://github.com/cli/cli#installation" },
+      { tools: ["go"], byOperator: true },
+    ],
+  },
 };
 
 function fake(w: Worker, more: Partial<FakeApi["workers"]> = {}) {
@@ -79,6 +81,7 @@ describe("A worker's setup checklist", () => {
     expect(within(hand[0]!).getByRole("button", { name: "Copy" })).toBeVisible();
     expect(within(hand[0]!).getByRole("link", { name: "Install guide" })).toBeVisible();
     expect(hand[1]).toHaveTextContent("Install it where a command run over SSH finds it");
+    expect(within(tools).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument(); // nothing it installs itself
     expect(row).toHaveTextContent("It takes no jobs until its setup is finished.");
     expect(within(row).queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
   });
@@ -202,7 +205,7 @@ describe("A worker's setup checklist", () => {
   });
 
   it("shows a remote device each step's state, with nothing to change", async () => {
-    fake(box({ canFinish: true, setup: steps({ repos: { state: "needs-you" }, tools: { ...noTmux, byHand: undefined } }) }), { canEdit: false });
+    fake(box({ canFinish: true, setup: steps({ repos: { state: "needs-you" }, tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
     const row = await openBox();
     expect(stepLine(row, "Tools")).toHaveTextContent("Needs you");
     expect(within(row).getByLabelText("acme/web")).toBeDisabled();
@@ -217,5 +220,97 @@ describe("A worker's setup checklist", () => {
     expect(stepLine(row, "Connect")).toHaveTextContent("Connect Waiting");
     api.workers = { ...api.workers, workers: [box()] };
     await waitFor(() => expect(stepLine(row, "Connect")).toHaveTextContent("Connect Done"), { timeout: 3000 });
+  });
+});
+
+describe("Installing a worker's tools", () => {
+  const download = "curl -O https://nodejs.org/node.tar.gz";
+  const claude = "bash claude-install.sh";
+  const lacking = (id: string, commands = [download, claude]): Partial<SetupStep> => ({
+    ...noTmux,
+    plan: { id, commands: [...noTmux.plan!.commands, ...commands.map((command) => ({ tools: ["node"], command }))] },
+  });
+  const tools = (row: HTMLElement) => within(step(row, "Tools"));
+  const put = (api: FakeApi, more: Partial<SetupStep>) => {
+    api.workers = { ...api.workers, workers: [box({ setup: steps({ tools: more }) })] };
+  };
+
+  it("shows the commands first, runs the plan by its ID, shows the output as it comes, and reads the worker again", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    const shown = tools(row).getByRole("list", { name: "Commands to run" });
+    expect(within(shown).getAllByRole("listitem").map((li) => li.textContent?.trim())).toEqual([download, claude]);
+    expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("sudo apt install tmux gh");
+    expect(posts(api, "/api/worker/install")).toEqual([]);
+
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    expect(posts(api, "/api/worker/install")).toEqual([{ alias: "box", plan: "p1" }]);
+    api.installs.box = { phase: "running", runs: [{ command: download, state: "running", output: "### 40%" }, { command: claude, state: "waiting" }] };
+    expect(await tools(row).findByLabelText("Output")).toHaveTextContent("### 40%");
+    api.installs.box = { phase: "checking", runs: [{ command: download, state: "done" }, { command: claude, state: "done" }] };
+    expect(await tools(row).findByText("Checking box again…")).toBeInTheDocument();
+    expect(tools(row).queryByRole("button", { name: "Cancel the install" })).not.toBeInTheDocument();
+    put(api, { state: "done" });
+    api.installs.box = { ...api.installs.box, phase: "done" };
+    expect(await tools(row).findByText("Everything its jobs need is installed.")).toBeInTheDocument();
+    expect(tools(row).queryByRole("list", { name: "Install" })).not.toBeInTheDocument();
+  });
+
+  it("says which command failed, with its output, and then plans only what is still missing", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    api.installs.box = { phase: "running", runs: [{ command: download, state: "done" }, { command: claude, state: "running" }] };
+    let row = await openBox(); // under way already, from another page
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    put(api, lacking("p2", [claude]));
+    api.installs.box = {
+      phase: "failed",
+      error: `${claude} failed (exit 1)`,
+      runs: [{ command: download, state: "done" }, { command: claude, state: "failed", output: "no space left" }],
+    };
+    expect(await tools(row).findByRole("alert")).toHaveTextContent(`${claude} failed (exit 1)`);
+    expect(tools(row).getByLabelText("Output")).toHaveTextContent("no space left");
+    // Still said when Settings opens again.
+    cleanup();
+    row = await openBox();
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("failed (exit 1)");
+    fireEvent.click(tools(row).getByRole("button", { name: "Install again" }));
+    expect(within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("cancels an install", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    fireEvent.click(await tools(row).findByRole("button", { name: "Cancel the install" }));
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("the install was canceled");
+    expect(posts(api, "/api/worker/install/cancel")).toEqual([{ alias: "box" }]);
+    expect(tools(row).getByRole("button", { name: "Install again" })).toBeVisible();
+  });
+
+  it("runs nothing the machine has changed under, and has the new commands looked at first", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    put(api, lacking("p2", [claude]));
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("nothing was run");
+    await waitFor(() => expect(tools(row).queryByRole("button", { name: "Run these commands" })).not.toBeInTheDocument());
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    expect(posts(api, "/api/worker/install").at(-1)).toEqual({ alias: "box", plan: "p2" });
+  });
+
+  it("offers a remote device no install, and says curl comes first where it is missing", async () => {
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
+    expect(tools(await openBox()).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();
+    cleanup();
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: { needsCurl: true, commands: [{ tools: ["curl"], command: "sudo apt install curl", byOperator: true }] } } }) }));
+    const row = await openBox();
+    expect(step(row, "Tools")).toHaveTextContent("downloaded with curl, which isn't there");
+    expect(tools(row).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();
   });
 });

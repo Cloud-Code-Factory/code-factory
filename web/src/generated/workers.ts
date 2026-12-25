@@ -105,27 +105,82 @@ export interface SetupStep {
    */
   notes?: string[];
   /**
-   * ByHand is how to install on the machine what the tools step lacks: the Mac's console only.
+   * Plan is what installs what the tools step lacks: the Mac's console only.
    */
-  byHand?: HandInstall[];
+  plan?: InstallPlan;
   /**
    * Accounts are, on the accounts step, each account of the repos that may run on workers.
    */
   accounts?: SetupAccount[];
 }
 /**
- * HandInstall is how the operator installs some of what a worker lacks.
+ * InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
+ * shows them, and has them run by the plan's ID.
  */
-export interface HandInstall {
-  tools: string[];
+export interface InstallPlan {
   /**
-   * Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know.
+   * ID names the plan by what is in it; "" when every command is left to the operator.
+   */
+  id?: string;
+  commands: InstallCommand[];
+  /**
+   * NeedsCurl says Node and Claude Code are left out until curl, which downloads them, is there.
+   */
+  needsCurl?: boolean;
+}
+/**
+ * InstallCommand is one command of an install plan.
+ */
+export interface InstallCommand {
+  tools: string[]; // what it is for
+  /**
+   * Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know: it is left to the
+   * operator.
    */
   command?: string;
+  sudo?: boolean; // it runs as root
+  /**
+   * ByOperator says Code Factory doesn't run it: the operator does, on the worker.
+   */
+  byOperator?: boolean;
   /**
    * Guide is the publisher's own install guide, for a machine the command doesn't suit.
    */
   guide?: string;
+}
+/**
+ * InstallPhase is where an install stands.
+ */
+export type InstallPhase = string;
+export const InstallStarting: InstallPhase = "starting"; // the worker is checked again, to see that the plan still fits it
+export const InstallRunning: InstallPhase = "running";
+export const InstallChecking: InstallPhase = "checking"; // its commands have ended: the worker is checked again
+export const InstallDone: InstallPhase = "done";
+export const InstallFailed: InstallPhase = "failed"; // a command failed, or it was canceled; Error says which
+/**
+ * Install is a worker's install, running or the last one that ran.
+ */
+export interface Install {
+  plan?: string; // its plan's ID
+  phase: '' | 'starting' | 'running' | 'checking' | 'done' | 'failed';
+  runs: InstallRun[]; // the commands it runs, in order
+  error?: string;
+}
+/**
+ * InstallRunState is how far one command of an install is.
+ */
+export type InstallRunState = string;
+export const RunWaiting: InstallRunState = "waiting";
+export const RunRunning: InstallRunState = "running";
+export const RunDone: InstallRunState = "done";
+export const RunFailed: InstallRunState = "failed"; // it failed, or was stopped
+/**
+ * InstallRun is one command of an install and what it said.
+ */
+export interface InstallRun {
+  command: string;
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  output?: string; // the end of it, as plain text
 }
 /**
  * SetupAccount is an account's row in the accounts step: what it needs next there.

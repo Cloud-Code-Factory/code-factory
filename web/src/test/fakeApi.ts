@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Install, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -115,6 +115,9 @@ export interface FakeApi {
   // finishes it, and the worker's readiness has the login.
   githubSignIns: Record<string, LoginState>;
   githubApproves?: string;
+  // Workers' installs, by alias, as GET /api/worker/install answers them: a test sets how far one is. POST
+  // /api/worker/install starts one of the plan named, unless it isn't the one the worker's tools step has now.
+  installs: Record<string, Install>;
   // githubRefuses is why a sign-in with a token fails; left out, it waits for githubApproves.
   githubRefuses?: string;
   // The config folders claude is signed in to already, as GET /api/login/check finds them; a login signed in
@@ -152,6 +155,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     hold: {},
     logins: {},
     githubSignIns: {},
+    installs: {},
     loginRuns: 0,
     guide: { installed: {}, setUp: {} },
     passkeys: [],
@@ -236,6 +240,10 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/worker/github/token") return startGitHubTokenSignIn(api, body as { alias: string; token: string });
       if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
       if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
+      if (method === "POST" && url.pathname === "/api/worker/install") return startInstall(api, body as { alias: string; plan: string });
+      if (method === "GET" && url.pathname === "/api/worker/install")
+        return json(200, { install: api.installs[url.searchParams.get("alias") ?? ""] ?? { phase: "", runs: [] } });
+      if (method === "POST" && url.pathname === "/api/worker/install/cancel") return cancelInstall(api, body as { alias: string });
       if (method === "GET" && url.pathname === "/api/guide") return json(200, guide(api));
       if (method === "POST" && url.pathname === "/api/guide/seen") {
         api.state = { ...api.state, guideSeen: true };
@@ -764,6 +772,27 @@ function cancelGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Respons
   const login: LoginState = { worker: alias, configDir: "", phase: "failed", error: "the sign-in was canceled" };
   api.githubSignIns = { ...api.githubSignIns, [alias]: login };
   return json(200, { login });
+}
+
+function startInstall(api: FakeApi, { alias, plan }: { alias: string; plan: string }): Response {
+  const now = api.workers.workers.find((w) => w.alias === alias)?.setup.find((s) => s.step === "tools")?.plan;
+  if (now?.id !== plan) return json(409, { error: "what this machine needs has changed since these commands were shown, so nothing was run: look at them again" });
+  const runs = now.commands.filter((c) => !c.byOperator).map((c, i) => ({ command: c.command ?? "", state: i === 0 ? ("running" as const) : ("waiting" as const) }));
+  const install: Install = { plan, phase: "running", runs };
+  api.installs = { ...api.installs, [alias]: install };
+  return json(200, { install });
+}
+
+function cancelInstall(api: FakeApi, { alias }: { alias: string }): Response {
+  const cur = api.installs[alias] ?? { phase: "", runs: [] };
+  const install: Install = {
+    ...cur,
+    phase: "failed",
+    error: "the install was canceled",
+    runs: cur.runs.map((r) => (r.state === "running" ? { ...r, state: "failed" } : r)),
+  };
+  api.installs = { ...api.installs, [alias]: install };
+  return json(200, { install });
 }
 
 // folderSignedIn is GET /api/login/check: claude is signed in to the folder already, or a login here signed it in.

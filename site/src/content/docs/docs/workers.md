@@ -7,7 +7,8 @@ A **worker** is another machine that runs jobs' sessions for the Mac: a spare Ma
 Tailscale, a hosted sandbox such as a Fly Sprite, or a [cloud worker](#cloud-workers) that Code Factory Cloud runs
 for you. This Mac keeps the queue, Auto and the console; the worker only
 runs sessions. Code Factory reaches a worker over plain SSH, by its address and user or by an alias from your
-`~/.ssh/config`, and installs nothing there: it copies what a job or a terminal needs each time it opens one, and no daemon runs on the worker (a Fly Sprite's
+`~/.ssh/config`. It copies what a job or a terminal needs each time it opens one, installs a tool there only when you
+[click **Install**](#install-the-tools), and runs no daemon on the worker (a Fly Sprite's
 [keep-awake loop](#a-sprite-stays-awake-while-it-has-jobs) runs only while it has jobs).
 
 With no workers, nothing changes: every job runs on this Mac, as before. With workers, each repo chooses whether its
@@ -51,13 +52,14 @@ A new worker's details are a checklist. Each step is **Done**, **Needs you**, or
 last [readiness check](#readiness) found it: what the machine already has is done without asking you anything. The first
 step that needs you is open, and the next opens once that one is done. Click any step to open or close it.
 
-![A new worker's setup checklist in the console: Connect and Repos done, Tools open with tmux, gh and Claude Code missing and the commands that install them, GitHub and Claude accounts waiting for Tools, and Capacity done](../../../assets/shots/workers-setup.png)
+![A new worker's setup checklist in the console: Connect and Repos done, Tools open with tmux, gh and Claude Code missing, the commands Install would run for Claude Code and the one to run by hand for the others, and GitHub and Claude accounts waiting for Tools](../../../assets/shots/workers-setup.png)
 
 - **Connect**: Code Factory reaches the machine over SSH, and its OS and CPU are ones it runs on. If not, it says why.
 - **Repos**: each repo's [**Where jobs run**](#which-jobs-run-on-a-worker), the same setting as in the repo's own
   settings. It decides which tools and accounts a worker needs, and covers every worker, not only this one.
-- **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included, with the
-  commands to run on it. Code Factory installs nothing itself. Click **Check again** once you have run them.
+- **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included. **Install**
+  [installs Node and Claude Code](#install-the-tools). The others are listed with the commands to run on the machine
+  yourself: click **Check again** once you have.
 - **GitHub**: [signs the worker in to GitHub](#github-on-a-worker).
 - **Claude accounts**: a row for each [account](#accounts-on-a-worker) those repos use, with **Sign in**, then **First
   run**, until it is **Ready**.
@@ -74,6 +76,27 @@ When a worker stops being ready later, its details name the step that needs you,
 there. **Open the setup checklist** opens it at any other time.
 
 A worker added [with the CLI](#from-the-cli) has no setup to finish: it takes jobs as soon as it is ready.
+
+### Install the tools
+
+The **Tools** step's **Install** button installs Node and Claude Code when they are missing, or when Node is too old:
+
+1. Click **Install**. It shows the exact commands, and nothing has run yet.
+2. Click **Run these commands**. Code Factory checks the machine again, runs them there one after the other, and shows
+   their output as it comes.
+3. When they have ended, the machine is checked again, and the next step opens.
+
+They go under `~/.local` in your user's home on the worker, and none runs as root. Node is the version Code Factory needs, for
+the machine's OS and CPU, from [nodejs.org](https://nodejs.org/en/download), and is checked against the checksums published
+there: a download that doesn't match installs nothing. Claude Code comes through its own installer, from claude.ai. The
+machine needs `curl` and a way out to those sites. A tool that is already good enough isn't touched.
+
+- **Cancel the install** ends it on the worker too. So does quitting Code Factory.
+- **When a command fails**, the step names it and shows its output. **Install again** has only what is still missing.
+- **When the machine has changed** since the commands were shown, nothing runs, and you get the new commands to look at.
+
+What needs the machine's package manager, tmux, git and gh, and your repos' own tools stay yours to install: they are
+listed under **Install by hand**. Only the console on this Mac can install on a worker.
 
 ### Use an SSH alias instead
 
@@ -104,12 +127,12 @@ each setup step's state, but can't change them.
 - **tmux, git and gh**, with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
   [cloud worker](#cloud-workers) needs no gh sign-in: its jobs and terminals reach GitHub through the Code Factory
   GitHub App.
-- **Node 26.15.1 or later**: `node --version` runs on the worker. A job's skills run their scripts (placing issues,
+- **Node 26.15.1 or later**, which the console can [install](#install-the-tools): `node --version` runs on the worker. A job's skills run their scripts (placing issues,
   requesting the Claude review, waiting for checks, merging) with it, and stop when it is missing or too old.
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
-  worker** (see [Tools a repo needs](#tools-a-repo-needs)). That setting is a check: Code Factory installs nothing, so
-  install them on each worker yourself.
-- **Claude Code**, signed in for the account of each repo that [may run on workers](#which-jobs-run-on-a-worker):
+  worker** (see [Tools a repo needs](#tools-a-repo-needs)). That setting is a check: Code Factory
+  doesn't install them, so install them on each worker yourself.
+- **Claude Code**, which the console can [install](#install-the-tools) too, signed in for the account of each repo that [may run on workers](#which-jobs-run-on-a-worker):
   `claude auth status` reports a claude.ai sign-in. The accounts of other repos aren't needed. See
   [Accounts on a worker](#accounts-on-a-worker).
 
@@ -331,7 +354,8 @@ Host *
 
 ### 3. Install the tools on the worker
 
-On the worker, install tmux, git, gh and Node:
+The checklist's **Install** button puts [Node and Claude Code](#install-the-tools) there for you. To do it all by hand, install
+tmux, git, gh and Node on the worker:
 
 - **macOS**: with [Homebrew](https://brew.sh), `brew install tmux git gh node`.
 - **Linux**: with the distro's package manager, such as `sudo apt install tmux git gh`. Where the distro has no `gh`
@@ -722,7 +746,7 @@ account. Then, over the worker's SSH connection:
   from the repo's default branch, at `.claude/worktrees/<job>` as on this Mac. A first clone that fails fails the
   job, with the end of what `gh` and `git` said as its reason.
 - **Code Factory's own files.** Its binary, built for the worker's OS and CPU at this Mac's version, and its plugin go
-  to `~/.code-factory` on the worker, each copied once per version. Nothing is installed elsewhere.
+  to `~/.code-factory` on the worker, each copied once per version. A job's start installs nothing.
 - **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage or review terminal) also gets
   the `mattpocock-skills` plugin installed on this Mac in the session's account. Its skills are copied to
   `~/.code-factory` on the worker, once per version, and loaded for that session only: nothing is installed in the

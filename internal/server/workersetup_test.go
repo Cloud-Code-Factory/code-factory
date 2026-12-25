@@ -109,7 +109,7 @@ func TestARemoteDeviceSeesASetupAndChangesNothing(t *testing.T) {
 		t.Errorf("the Mac's view: %+v", here)
 	}
 	mine, theirs := stepIn(t, here[1], workers.StepTools), stepIn(t, there[1], workers.StepTools)
-	if len(mine.ByHand) != 1 || len(theirs.ByHand) != 0 || theirs.State != workers.StepNeedsYou || !theirs.Blocks || len(theirs.Problems) != 1 {
+	if mine.Plan == nil || theirs.Plan != nil || theirs.State != workers.StepNeedsYou || !theirs.Blocks || len(theirs.Problems) != 1 {
 		t.Errorf("tools: here %+v, there %+v", mine, theirs)
 	}
 	if resp := rig.remoteDo("POST", "/api/worker/finish", `{"alias": "box"}`); resp.StatusCode != http.StatusForbidden {

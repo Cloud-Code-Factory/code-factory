@@ -24,6 +24,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
+	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/passkey"
@@ -62,6 +63,8 @@ type Server struct {
 	Logins *login.Manager
 	// GitHubLogins signs workers in to GitHub from the page (githubsignin.go), one at a time each; nil: no Sign in.
 	GitHubLogins *login.Manager
+	// Installs runs workers' install plans (install.go), one at a time each; nil: none.
+	Installs *install.Manager
 	// FirstRuns are the terminals that finish an account's first-run setup on a worker (firstrun.go); nil: none.
 	FirstRuns *firstrun.Manager
 	// Resources samples resource use on each state read (resources.go); nil: no figures.
@@ -222,6 +225,9 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/github/token", macOnly, s.configured(s.startGitHubTokenSignIn))
 	s.handle("GET /api/worker/github", macOnly, s.configured(s.gitHubSignInState))
 	s.handle("POST /api/worker/github/cancel", macOnly, s.configured(s.cancelGitHubSignIn))
+	s.handle("POST /api/worker/install", macOnly, s.configured(s.startInstall))
+	s.handle("GET /api/worker/install", macOnly, s.configured(s.installState))
+	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
 	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))
 	s.handle("GET /manifest.webmanifest", installFile, s.manifest)
 	s.handle("GET /icons/{file}", installFile, s.icon)

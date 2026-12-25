@@ -582,7 +582,7 @@ func (r Readiness) SuggestedSessions() int {
 // a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
 // the worker (Lacks), with a warning naming the repo and the tool. And it asks GitHub whether the sign-in there can push
 // to each of accounts' repos: one it can't push to holds back only its own jobs, with a warning (push.go).
-// Nothing is installed or changed on the worker.
+// The check itself installs and changes nothing on the worker: an install is a click of its own (internal/install).
 func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -645,7 +645,7 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
-for t in tmux git gh claude; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+for t in tmux git gh claude curl; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
 if command -v gh >/dev/null 2>&1; then
 if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
@@ -799,6 +799,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	if p, ok := nodeProblem(nodeFound, nodeVersion); ok {
 		missing(p)
 	}
+	r.noCurl = !has["curl"]
 	r.readTools(alias, needs, hasTool)
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})

@@ -769,10 +769,14 @@ scenes.push({
             {
               step: "tools", state: "needs-you", blocks: true,
               problems: [problem("tool", { tools: ["tmux"] }), problem("tool", { tools: ["gh"] }), problem("tool", { tools: ["claude"] })],
-              byHand: [
-                { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", guide: "https://github.com/cli/cli#installation" },
-                { tools: ["claude"], command: "curl -fsSL https://claude.ai/install.sh | bash" },
-              ],
+              plan: {
+                id: "plan",
+                commands: [
+                  { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", sudo: true, byOperator: true, guide: "https://github.com/cli/cli#installation" },
+                  { tools: ["claude"], command: "curl --proto '=https' -f#Lo claude-install.sh https://claude.ai/install.sh" },
+                  { tools: ["claude"], command: "bash claude-install.sh" },
+                ],
+              },
             },
             { step: "github", state: "waiting", waitsFor: "tools" },
             { step: "accounts", state: "waiting", waitsFor: "tools", accounts: [{ name: "", repos: [`${ORG}/storefront`], state: "waiting" }] },
@@ -786,7 +790,10 @@ scenes.push({
       ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
     } satisfies RemoteAccess,
   },
-  then: (page) => page.getByRole("button", { name: /^box/ }).click(),
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "Install", exact: false }).first().click();
+  },
 });
 
 // Adding a machine by its address (Workers, "Add a worker"): the machine has answered, and its host key's fingerprint waits

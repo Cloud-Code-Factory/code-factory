@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
 import { CopyButton } from "./CopyButton";
+import { InstallTools } from "./InstallTools";
 import { MachinePanel, platformText, stepName } from "./MachineRow";
 import { PendingButton, usePending } from "./Pending";
 import { type WhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
@@ -53,7 +54,7 @@ export function SetupChecklist({
       case "repos":
         return <Repos repos={repos} readOnly={readOnly} setWhereJobsRun={setWhereJobsRun} />;
       case "tools":
-        return <Tools worker={worker} step={step} />;
+        return <Tools worker={worker} step={step} readOnly={readOnly} reload={reload} />;
       case "github":
         return <GitHub worker={worker} step={step} readOnly={readOnly} reload={reload} />;
       case "accounts":
@@ -231,13 +232,15 @@ function RepoRow({ repo, readOnly, save }: { repo: WorkerRepo; readOnly: boolean
   );
 }
 
-function Tools({ worker, step }: { worker: Worker; step: SetupStep }) {
-  const byHand = step.byHand ?? [];
+// Tools has the one Install, for what Code Factory installs, and under it what is left to the operator.
+function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: SetupStep; readOnly: boolean; reload: () => Promise<unknown> }) {
+  const byHand = (step.plan?.commands ?? []).filter((c) => c.byOperator);
   if (step.state === "waiting") return <Waiting step={step} />;
   return (
     <>
       {step.state === "done" && <p>Everything its jobs need is installed.</p>}
       <WorkerProblems alias={worker.alias} step="Tools" problems={step.problems ?? []} accounts={[]} />
+      {!readOnly && <InstallTools worker={worker.alias} plan={step.plan} reload={reload} />}
       {byHand.length > 0 && (
         <>
           <p>Install by hand, in a terminal on {worker.alias} itself, then press Check again:</p>
