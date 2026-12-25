@@ -52,6 +52,10 @@ _Avoid_: this machine, local, host, local machine
 Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; the repo's account and gh are signed in there.
 _Avoid_: host, node, remote machine
 
+**Where jobs run**:
+A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. A repo that "may run on workers" has either of the last two. The Machine picker on the repo's card is apart: it is for Start by hand and terminals, and Auto doesn't follow it.
+_Avoid_: May run on workers (the box it replaced), placement setting
+
 **Cloud worker**:
 A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file and a key of code-factory's own; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
 _Avoid_: managed worker, hosted worker

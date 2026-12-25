@@ -91,8 +91,8 @@ type Repo struct {
 	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"` // 0: the default
 	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
 	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
-	MayRunOnWorkers  bool     `json:"mayRunOnWorkers,omitempty"`
-	Model            string   `json:"model,omitempty"` // opus or sonnet; empty: the default model
+	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`   // config.MacOnly (the default), WorkersFirst or WorkersOnly
+	Model            string   `json:"model,omitempty"`          // opus or sonnet; empty: the default model
 }
 
 // Account is an account the config names.

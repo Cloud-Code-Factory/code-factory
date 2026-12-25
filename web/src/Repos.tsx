@@ -161,12 +161,12 @@ function SettingsForm({
     labels: repo.labels,
     skipLabels: repo.skipLabels.join(", "),
     merge: repo.merge,
-    mayRunOnWorkers: repo.mayRunOnWorkers,
+    whereJobsRun: repo.whereJobsRun,
     workerTools: repo.workerTools.join(" "),
     model: repo.model,
   }));
-  // May run on workers is offered once there are workers, or while it is on.
-  const workers = repo.machines.some((m) => m.worker !== "") || repo.mayRunOnWorkers;
+  // Where jobs run is offered once there are workers, or while it is set to use them.
+  const workers = repo.machines.some((m) => m.worker !== "") || repo.whereJobsRun !== "mac";
   const [problem, setProblem] = useState<string | null>(null);
   const names = useContext(NamesFolders);
   const [saving, onSubmit] = usePendingSubmit(async () => {
@@ -210,14 +210,20 @@ function SettingsForm({
           Only assigned to me
         </CheckField>
         {workers && (
-          <CheckField>
-            <input type="checkbox" checked={edit.mayRunOnWorkers} onChange={(e) => setEdit({ ...edit, mayRunOnWorkers: e.target.checked })} />
-            May run on workers
-          </CheckField>
+          <Field label="Where jobs run" hint="Where Auto starts its jobs. With Workers only, they wait in the queue while no worker can take one, and never start on the Mac by themselves.">
+            {(id) => (
+              <select id={id} value={edit.whereJobsRun} onChange={(e) => setEdit({ ...edit, whereJobsRun: e.target.value as RepoState["whereJobsRun"] })}>
+                <option value="mac">The Mac only</option>
+                <option value="workers-first">Workers first, then the Mac</option>
+                <option value="workers-only">Workers only</option>
+              </select>
+            )}
+          </Field>
         )}
-        {workers && edit.mayRunOnWorkers && repo.appMissing && (
+        {workers && edit.whereJobsRun !== "mac" && repo.appMissing && (
           <p role="note" className="muted">
-            The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers: they run on your own workers and the Mac.
+            The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers: they run on your own workers{" "}
+            {edit.whereJobsRun === "workers-only" ? "only" : "and the Mac"}.
             {repo.appMissing.installUrl && (
               <>
                 {" "}

@@ -22,7 +22,8 @@ export interface Machine {
    */
   unreachable?: boolean;
   /**
-   * Pick is the machine Auto would start the repo's next job on: Start by hand's default.
+   * Pick is the machine Auto would start the repo's next job on: Start by hand's default. None when no machine can take
+   * it: a repo on workers only never has it on this machine.
    */
   pick?: boolean;
 }

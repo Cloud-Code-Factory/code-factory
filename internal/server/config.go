@@ -50,8 +50,11 @@ func (e RepoEdit) apply(r *config.Repo) error {
 	if e.OnlyAssignedToMe != nil {
 		r.OnlyAssignedToMe = *e.OnlyAssignedToMe
 	}
-	if e.MayRunOnWorkers != nil {
-		r.MayRunOnWorkers = *e.MayRunOnWorkers
+	if e.WhereJobsRun != nil {
+		r.WhereJobsRun = *e.WhereJobsRun
+		if r.WhereJobsRun == "" {
+			return config.Invalid{Msg: fmt.Sprintf("whereJobsRun is %s, %s or %s", config.MacOnly, config.WorkersFirst, config.WorkersOnly)}
+		}
 	}
 	if e.WorkerTools != nil {
 		tools := []string{}
@@ -116,7 +119,7 @@ func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 	var wasOnWorkers bool
 	repo, err := s.cfg.UpdateRepo(req.Name, func(r *config.Repo) error {
 		was = r.Merge
-		wasTools, wasOnWorkers = r.WorkerTools, r.MayRunOnWorkers
+		wasTools, wasOnWorkers = r.WorkerTools, r.MayRunOnWorkers()
 		return req.apply(r)
 	})
 	logAction("edit repo", err, "repo", req.Name)
@@ -130,7 +133,7 @@ func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 		s.Jobs.MergeSettingChanged(context.WithoutCancel(r.Context()), repo.Name)
 	}
 	if s.Workers != nil && (!slices.Equal(wasTools, repo.WorkerTools) ||
-		wasOnWorkers != repo.MayRunOnWorkers && len(repo.WorkerTools) > 0) {
+		wasOnWorkers != repo.MayRunOnWorkers() && len(repo.WorkerTools) > 0) {
 		// The workers are looked at for the new tools now, rather than at their next check: the tools changed,
 		// or the repo took to workers (or left them) with some, which changes what the checks look for. An asleep Fly
 		// Sprite is left to sleep, as the Monitor's periodic check leaves it (Rest), one never checked included (Last
@@ -324,7 +327,7 @@ func repoConfigView(r config.Repo) RepoConfig {
 		tools = []string{}
 	}
 	return RepoConfig{Name: r.Name, Folder: r.Folder, Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
-		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, MayRunOnWorkers: r.MayRunOnWorkers,
+		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun,
 		WorkerTools: tools, Model: r.Model}
 }
 

@@ -400,3 +400,56 @@ func TestReposByNameIgnoresCaseAndKeepsTheConfigsOrder(t *testing.T) {
 		t.Errorf("the config file changed: %s (%v)", after, err)
 	}
 }
+
+// Where a repo's jobs run: the older mayRunOnWorkers box loads with the behaviour it had, on as workers first and off
+// or unset as the Mac only, and a save writes the new setting alone. A file with both follows the new one.
+func TestWhereJobsRun(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		set       map[string]any
+		want      string
+		may, only bool
+	}{
+		{"unset", map[string]any{}, "mac", false, false},
+		{"the box off", map[string]any{"mayRunOnWorkers": false}, "mac", false, false},
+		{"the box on", map[string]any{"mayRunOnWorkers": true}, "workers-first", true, false},
+		{"the Mac only", map[string]any{"whereJobsRun": "mac"}, "mac", false, false},
+		{"workers first", map[string]any{"whereJobsRun": "workers-first"}, "workers-first", true, false},
+		{"workers only", map[string]any{"whereJobsRun": "workers-only"}, "workers-only", true, true},
+		{"both", map[string]any{"whereJobsRun": "mac", "mayRunOnWorkers": true}, "mac", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.set["name"], c.set["folder"] = "acme/widgets", "/w"
+			path := write(t, map[string]any{"repos": []any{c.set}})
+			cfg, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(cfg *config.Config) {
+				t.Helper()
+				r, _ := cfg.Repo("acme/widgets")
+				if r.WhereJobsRun != c.want || r.MayRunOnWorkers() != c.may || r.OnlyOnWorkers() != c.only {
+					t.Errorf("%q, may run on workers %t, only %t; want %q, %t, %t", r.WhereJobsRun, r.MayRunOnWorkers(), r.OnlyOnWorkers(), c.want, c.may, c.only)
+				}
+			}
+			check(cfg)
+			if _, err := cfg.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.SessionsAtOnce = 2; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			check(cfg)
+			again, err := config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(again)
+			if b, _ := os.ReadFile(path); strings.Contains(string(b), "mayRunOnWorkers") {
+				t.Errorf("the saved file still has the old setting: %s", b)
+			}
+		})
+	}
+	_, err := config.Load(write(t, map[string]any{"repos": []any{map[string]any{"name": "acme/widgets", "folder": "/w", "whereJobsRun": "moon"}}}))
+	var invalid config.Invalid
+	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "whereJobsRun") {
+		t.Errorf("an unknown choice: %v", err)
+	}
+}

@@ -305,6 +305,8 @@ With Auto on, a repo starts nothing while:
 - **Every slot is in use.** The next item starts as soon as one frees.
 - **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
   ready with a free slot (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+- **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
+  says why for each (see [When jobs wait for a worker](/docs/workers/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to
@@ -517,7 +519,7 @@ picked stays picked when its sessions at once fill up, and still opens terminals
   worker for it as for a job, once per version: the first terminal on a worker after an update waits while that copy
   is made, and jobs and terminals reuse it after that.
 - A worker that can't be reached, or isn't ready, refuses the terminal with why, and nothing opens. So
-  does every worker for a repo whose **May run on workers** is off. A first clone that fails says the clone on the
+  does every worker for a repo whose **Where jobs run** is **The Mac only**. A first clone that fails says the clone on the
   worker failed, with the end of what `gh` said.
 - **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
   do **Review** and **Review & fix** for a pull request.

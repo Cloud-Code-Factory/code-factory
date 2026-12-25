@@ -26,7 +26,7 @@ import (
 func appRig(t *testing.T) (*cloudWorkersRig, *testharness.Cloud) {
 	t.Helper()
 	rig := startCloudWorkers(t, cloudWithWorkers)
-	cfgJSON := `{"repos": [{"name": "acme/widgets", "folder": "` + t.TempDir() + `", "sessionsAtOnce": 3, "mayRunOnWorkers": true}],
+	cfgJSON := `{"repos": [{"name": "acme/widgets", "folder": "` + t.TempDir() + `", "sessionsAtOnce": 3, "whereJobsRun": "workers-first"}],
 		"workers": [{"alias": "forge", "sessionsAtOnce": 4, "cloud": {"id": "cw_1", "host": "sprites.dev", "user": "forge--default--cfc-alice"}},
 			{"alias": "mini", "sessionsAtOnce": 1}],
 		"remote": ` + string(rig.fake.CloudConfig()) + `}`

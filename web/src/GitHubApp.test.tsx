@@ -6,7 +6,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf, state } from "./test/builders";
 
 // The Code Factory GitHub App: Settings' Cloud tab shows whether it is installed, and where,
-// with its install link; a repo without it says so, with the link, beside May run on workers.
+// with its install link; a repo without it says so, with the link, beside Where jobs run.
 
 const INSTALL = "https://github.com/apps/code-factory-cloud/installations/new";
 const alice = { login: "alice", id: 1234, relay: false, workers: true, workerLimit: 2 };
@@ -44,7 +44,7 @@ describe("The Code Factory GitHub App in Settings", () => {
 
 describe("A repo without the Code Factory GitHub App", () => {
   const repo: RepoState = repoOf("acme/widgets", {
-    mayRunOnWorkers: true,
+    whereJobsRun: "workers-first",
     machines: [
       { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
       { worker: "forge", sessionsAtOnce: 4, slotsHeld: 0, why: "the Code Factory GitHub App isn't installed on this repo" },
@@ -61,18 +61,21 @@ describe("A repo without the Code Factory GitHub App", () => {
     return screen.getByRole("dialog", { name: "Settings for acme/widgets" });
   }
 
-  it("says beside May run on workers that its jobs stay off cloud workers, with the install link", async () => {
+  it("says beside Where jobs run that its jobs stay off cloud workers, with the install link", async () => {
     const form = await repoSettings(repo);
     const note = within(form).getByRole("note");
     expect(note).toHaveTextContent("stay off cloud workers");
     expect(within(note).getByRole("link", { name: "Install the Code Factory GitHub App on it" })).toHaveAttribute("href", INSTALL);
   });
 
-  it("says nothing while May run on workers is off, or once the App is installed on it", async () => {
-    const form = await repoSettings({ ...repo, mayRunOnWorkers: false });
+  it("says nothing while its jobs run on the Mac only, or once the App is installed on it", async () => {
+    const form = await repoSettings({ ...repo, whereJobsRun: "mac" });
     expect(within(form).queryByRole("note")).toBeNull();
-    fireEvent.click(within(form).getByRole("checkbox", { name: "May run on workers" }));
-    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers");
+    const where = within(form).getByRole("combobox", { name: "Where jobs run" });
+    fireEvent.change(where, { target: { value: "workers-first" } });
+    expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers and the Mac.");
+    fireEvent.change(where, { target: { value: "workers-only" } });
+    expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers only.");
   });
 
   it("isn't there with the App installed", async () => {

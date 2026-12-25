@@ -81,8 +81,12 @@ func (w *placeWorld) on() map[string]int {
 	return n
 }
 
-func repo(name string, n int, mayRunOnWorkers bool) config.Repo {
-	return config.Repo{Name: name, SessionsAtOnce: n, MayRunOnWorkers: mayRunOnWorkers, Labels: config.Labels{InProgress: "in-progress"}}
+func repo(name string, n int, onWorkers bool) config.Repo {
+	where := config.MacOnly
+	if onWorkers {
+		where = config.WorkersFirst
+	}
+	return config.Repo{Name: name, SessionsAtOnce: n, WhereJobsRun: where, Labels: config.Labels{InProgress: "in-progress"}}
 }
 
 // A repo that may not run on workers runs every job on the Mac, however much room the workers have.
@@ -214,7 +218,7 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 		t.Errorf("machines %q", names)
 	}
 	for _, m := range w.s.Machines(w.cfg.RepoList()[1]) {
-		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (May run on workers, in its settings, is off)") {
+		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Where jobs run, in its settings, is The Mac only)") {
 			t.Errorf("%s: why %q for a repo off workers", m.Worker, m.Why)
 		}
 		if m.Pick != (m.Worker == "") {
@@ -255,10 +259,10 @@ func TestCanTakeForAStartByHand(t *testing.T) {
 	if err := w.store.Put(state.Job{ID: "b", Repo: "acme/gadgets", Numbers: []int{51}, Status: state.Working}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.s.CanTake(widgets, "mini"); err == nil || !strings.Contains(err.Error(), "sessions at once") {
+	if err := w.s.CanTake(widgets, "mini"); err == nil || !strings.Contains(err.Error(), "its 1 session at once is in use") {
 		t.Errorf("a full mini: %v", err)
 	}
-	if err := w.s.CanTake(widgets, ""); err == nil || !strings.Contains(err.Error(), "sessions at once") {
+	if err := w.s.CanTake(widgets, ""); err == nil || !strings.Contains(err.Error(), "its 1 session at once is in use") {
 		t.Errorf("a full machine: %v", err)
 	}
 	// A worker that isn't ready yet isn't refused here: the start checks it afresh.
