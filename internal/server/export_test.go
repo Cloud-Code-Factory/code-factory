@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"net"
 	"sync"
 
@@ -51,7 +50,7 @@ func StaleGitHubApp(s *Server) {
 }
 
 // AddAddressed and WriteSSHConfigNow are how a worker added by its address is saved, and how the ssh config is written.
-func (s *Server) AddAddressed(ctx context.Context, wk config.Worker) error {
-	return s.addAddressed(ctx, wk)
+func (s *Server) AddAddressed(wk config.Worker) error {
+	return s.addAddressed(wk)
 }
 func (s *Server) WriteSSHConfigNow() error { return s.writeSSHConfig() }

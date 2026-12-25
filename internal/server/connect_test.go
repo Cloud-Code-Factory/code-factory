@@ -277,11 +277,89 @@ func TestAMachineIsAddedByItsAddress(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(rig.dir, "*known_hosts*")); len(left) != 0 {
 		t.Errorf("its host key is left: %v", left)
 	}
-	if want := "pi true, pi true"; strings.Join(rig.closed, ", ") != want {
+	if want := "pi true"; strings.Join(rig.closed, ", ") != want {
 		t.Errorf("connections closed: %v, want %s", rig.closed, want)
 	}
 	if after, _ := os.ReadFile(rig.operators); !bytes.Equal(before, after) {
 		t.Errorf("the operator's ssh config was changed:\n%s", after)
+	}
+}
+
+// A worker held to its own host key never takes a connection opened without that check: by an alias of the operator's for the
+// same host, user and port, or by a worker of the same name held to another key. Close finds each one's own.
+func TestAWorkerHeldToItsHostKeySharesNoOthersConnection(t *testing.T) {
+	rig, m := startConnect(t), startMachine(t)
+	m.lets[string(rig.signer.PublicKey().Marshal())] = true
+	host := fmt.Sprintf("  HostName 127.0.0.1\n  User me\n  Port %d\n", m.port)
+	alias := "Host lax\n" + host + "  UserKnownHostsFile /dev/null\n  StrictHostKeyChecking no\nHost *\n  IdentitiesOnly yes\n  IdentityFile " + rig.key + "\n"
+	if err := os.WriteFile(rig.operators, []byte(alias), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	real := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(m.key.PublicKey())))
+	other, _ := newSigner(t)
+	wrong := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(other.PublicKey())))
+	sockDir, err := os.MkdirTemp("/tmp", "cf-ctl") // short enough to be used as given
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	reach := workers.SSH{ControlDir: sockDir}
+	hold := func(key string) {
+		t.Helper()
+		entries := []workers.HostEntry{
+			{Alias: "pi", HostName: "127.0.0.1", User: "me", Port: m.port, KnownHosts: filepath.Join(rig.dir, "worker_known_hosts.pi"), HostKeys: []string{key}},
+			{Alias: "forge", HostName: "127.0.0.1", User: "me", Port: m.port, Key: rig.key, KnownHosts: filepath.Join(rig.dir, "cloud_known_hosts.forge"), HostKeys: []string{key}},
+		}
+		var err error
+		if reach.Config, err = workers.WriteSSHConfig(rig.dir, rig.operators, entries...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sockets := func() int {
+		l, err := os.ReadDir(reach.ControlDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range l {
+			if len(f.Name()) > 40 {
+				t.Errorf("the socket %s is longer than ssh's own", f.Name())
+			}
+		}
+		return len(l)
+	}
+	run := func(alias string) error {
+		_, err := reach.Run(context.Background(), alias, "true")
+		t.Cleanup(func() { reach.Close(context.Background(), alias) })
+		return err
+	}
+	hold(wrong)
+	if err := run("lax"); err != nil {
+		t.Fatalf("the operator's alias: %v", err)
+	}
+	for _, name := range []string{"pi", "forge"} {
+		if err := run(name); !workers.IsUnreachable(err) {
+			t.Errorf("%s took a connection its host key wasn't checked on: %v", name, err)
+		}
+	}
+	hold(real)
+	for _, name := range []string{"pi", "forge", "pi"} {
+		if err := run(name); err != nil {
+			t.Errorf("%s with its own key: %v", name, err)
+		}
+	}
+	if n := sockets(); n != 3 {
+		t.Errorf("%d connections open, want one for each worker", n)
+	}
+	hold(wrong)
+	if err := run("pi"); !workers.IsUnreachable(err) {
+		t.Errorf("a worker held to another key took the connection of the one before: %v", err)
+	}
+	hold(real)
+	for i, name := range []string{"pi", "forge", "lax"} {
+		reach.Close(context.Background(), name)
+		if n := sockets(); n != 2-i {
+			t.Errorf("%d connections open once that of %s was closed, want %d", n, name, 2-i)
+		}
 	}
 }
 
@@ -408,9 +486,9 @@ func TestARefusedAddDoesntEndAnothersHold(t *testing.T) {
 			HostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(m.key.PublicKey())))}}
 	}
 	done := make(chan error, 1)
-	go func() { done <- rig.h.AddAddressed(context.Background(), wk()) }()
+	go func() { done <- rig.h.AddAddressed(wk()) }()
 	<-writing
-	if err := rig.h.AddAddressed(context.Background(), wk()); err == nil {
+	if err := rig.h.AddAddressed(wk()); err == nil {
 		t.Error("a second worker was added under the name")
 	}
 	close(refused)

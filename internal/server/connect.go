@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -67,7 +66,7 @@ func (s *Server) connectWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	found, err := s.Connect.Try(r.Context(), req.Name, a)
 	if err == nil {
-		err = s.addAddressed(r.Context(), config.Worker{Alias: req.Name, SessionsAtOnce: found.SuggestedSessions(), Address: &a, SettingUp: true})
+		err = s.addAddressed(config.Worker{Alias: req.Name, SessionsAtOnce: found.SuggestedSessions(), Address: &a, SettingUp: true})
 	}
 	logAction("add worker by its address", err, "worker", req.Name)
 	if err != nil {
@@ -103,7 +102,7 @@ func keyType(key string) string {
 // addAddressed saves wk, added by its address, and writes its Host entry. Nothing connects to it in between: without the
 // entry, ssh would take its name for a host of the operator's network and check no host key. When the entry can't be
 // written, the worker isn't kept.
-func (s *Server) addAddressed(ctx context.Context, wk config.Worker) error {
+func (s *Server) addAddressed(wk config.Worker) error {
 	s.holdUnwritten(wk.Alias, true)
 	defer s.holdUnwritten(wk.Alias, false)
 	if err := s.cfg.AddWorker(wk); err != nil {
@@ -114,11 +113,6 @@ func (s *Server) addAddressed(ctx context.Context, wk config.Worker) error {
 			slog.Error("removing a worker whose ssh config entry couldn't be written", "worker", wk.Alias, "error", rerr.Error())
 		}
 		return err
-	}
-	// A connection already open to that address, by an alias of the operator's, wasn't held to this host key, and ssh would
-	// share it with this worker.
-	if s.CloseWorker != nil {
-		s.CloseWorker(context.WithoutCancel(ctx), wk.Alias) // even when the page has gone
 	}
 	if err := s.Connect.Done(wk.Alias); err != nil {
 		slog.Error("removing what adding a worker left", "worker", wk.Alias, "error", err.Error())

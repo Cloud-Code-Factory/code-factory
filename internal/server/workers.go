@@ -223,8 +223,7 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 		s.Jobs.DropClosedTerminals(req.Alias)
 	}
 	if wk.Address != nil && s.CloseWorker != nil {
-		// While its entry is still there, which says where its connection is: one added at the same address later mustn't
-		// share it, as it may have another host key.
+		// While its entry is still there, which says where its connection is (workers.SSH.Close).
 		s.CloseWorker(context.WithoutCancel(r.Context()), req.Alias)
 	}
 	if wk.Cloud != nil || wk.Address != nil {

@@ -278,10 +278,8 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 			set(cloudWorkerState{State: "failed", Error: "saving how it is reached: " + err.Error(), Hold: true})
 			return
 		}
-		// A connection opened meanwhile was made without these keys, and ssh would share it with what follows.
-		if s.CloseWorker != nil {
-			s.CloseWorker(ctx, alias)
-		}
+		// A connection opened before was made without these keys: nothing shares it now, as the entry with them has its own
+		// (workers.SSH).
 	}
 	set(cloudWorkerState{State: "checking"})
 	rd := s.checkWorker(ctx, alias)

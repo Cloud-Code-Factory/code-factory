@@ -566,19 +566,10 @@ func TestACloudWorkersNamedHostKeyIsPinned(t *testing.T) {
 	}
 }
 
-// While a cloud worker is made it is held, and a connection opened to it before its host keys were named is closed once
-// they are, so none carries on unchecked.
+// While a cloud worker is made it is held, until its host keys are in the ssh config.
 func TestACloudWorkerIsHeldUntilItsHostKeysAreSaved(t *testing.T) {
 	_, key := sshHost(t)
 	rig := startCloudWorkers(t, cloudWithWorkers)
-	closed := make(chan string, 10)
-	rig.h.CloseWorker = func(_ context.Context, alias string) {
-		b, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName))
-		if !strings.Contains(string(b), "StrictHostKeyChecking yes") {
-			t.Error("closed before its keys were in the ssh config")
-		}
-		closed <- alias
-	}
 	rig.signIn(t)
 	rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
 		return testharness.CloudWorkerHost{Host: "sprites.dev", User: name}, nil, nil
@@ -596,13 +587,8 @@ func TestACloudWorkerIsHeldUntilItsHostKeysAreSaved(t *testing.T) {
 	if rig.h.HoldsWorker("forge") {
 		t.Error("still held once ready")
 	}
-	select {
-	case alias := <-closed:
-		if alias != "forge" {
-			t.Errorf("closed %q", alias)
-		}
-	default:
-		t.Error("its earlier connection wasn't closed")
+	if b, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName)); !strings.Contains(string(b), "StrictHostKeyChecking yes") {
+		t.Errorf("not held to its keys:\n%s", b)
 	}
 }
 

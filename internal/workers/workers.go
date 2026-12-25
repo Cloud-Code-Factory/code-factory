@@ -83,7 +83,7 @@ func (s SSH) controlDir() string {
 	if dir == "" {
 		dir = filepath.Join(os.TempDir(), fmt.Sprintf("code-factory-ssh-%d", os.Getuid()))
 	}
-	// A socket's path can't be longer than 103 bytes (macOS; Linux allows 107). ssh's %C is 40, and the master
+	// A socket's path can't be longer than 103 bytes (macOS; Linux allows 107). Its name (controlPath) is 40, and the master
 	// first listens on the path plus a temporary "." and 16 random characters: a folder too deep for that has a
 	// short stand-in, named for it, under the temporary folder (per user on macOS) when that is short enough, else
 	// under /tmp.
@@ -96,6 +96,19 @@ func (s SSH) controlDir() string {
 		}
 	}
 	return dir
+}
+
+// controlPath is the socket in ctl of the worker's shared connection. ssh's %C is of the host, user and port alone, so two
+// aliases of one place share a connection, and only the one that opened it had the host key checked. A worker whose Host
+// entry is code-factory's own (HostEntry) has a connection of its own, named as long as %C is by that entry, which has its
+// host keys: held to another key, it is another connection.
+func (s SSH) controlPath(alias, ctl string) string {
+	name := "%C"
+	if e := ownEntry(s.Config, alias); e != "" {
+		sum := sha256.Sum256([]byte(e))
+		name = fmt.Sprintf("%x", sum[:20])
+	}
+	return filepath.Join(ctl, name)
 }
 
 // readyControlDir makes the control folder, private to this user, and returns it; "" when it isn't safe to keep
@@ -138,7 +151,7 @@ func (s SSH) args(alias, ctl string) []string {
 	} else {
 		a = append(a,
 			"-o", "ControlMaster=auto",
-			"-o", "ControlPath="+filepath.Join(ctl, "%C"),
+			"-o", "ControlPath="+s.controlPath(alias, ctl),
 			"-o", "ControlPersist=10m",
 		)
 	}
@@ -276,7 +289,8 @@ func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(c
 // Close ends the worker's shared connection, if one is open, rather than leave it open for ControlPersist: an asleep
 // Fly Sprite suspends only once nothing is connected. It is ssh -O stop, not exit: the connection takes no new
 // sessions and ends once those still running (a start's check just begun, a job's last reads) are done, rather than
-// cutting them off. It talks to the connection here only, never to the worker; one that isn't open is no error.
+// cutting them off. A worker whose Host entry is code-factory's own is closed while that is still written, as the entry
+// names its connection (controlPath). It talks to the connection here only, never to the worker; one that isn't open is no error.
 func (s SSH) Close(ctx context.Context, alias string) {
 	ctl := s.readyControlDir()
 	if ctl == "" {
@@ -286,7 +300,7 @@ func (s SSH) Close(ctx context.Context, alias string) {
 	if s.Config != "" {
 		args = append(args, "-F", s.Config)
 	}
-	args = append(args, "-o", "ControlPath="+filepath.Join(ctl, "%C"), "-O", "stop", "--", alias)
+	args = append(args, "-o", "ControlPath="+s.controlPath(alias, ctl), "-O", "stop", "--", alias)
 	_ = exec.CommandContext(ctx, s.bin(), args...).Run()
 }
 

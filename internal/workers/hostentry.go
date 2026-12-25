@@ -93,12 +93,32 @@ func (h HostEntry) entry() (string, error) {
 		b.WriteString("  StrictHostKeyChecking accept-new\n")
 		return b.String(), nil
 	}
+	for _, k := range h.HostKeys { // ssh skips it: for ownEntry
+		fmt.Fprintf(&b, "  # %s\n", k)
+	}
 	// Its own file is the only word on its keys: not the system's file, a command, DNS, or the host itself, which could
 	// add keys to the file once connected (UpdateHostKeys), and at a localhost address (a forwarded port) it is still
 	// checked. Each is given, or an included Host * could turn it on.
 	fmt.Fprintf(&b, "  HostKeyAlias %s\n  GlobalKnownHostsFile none\n  KnownHostsCommand none\n  VerifyHostKeyDNS no\n"+
 		"  UpdateHostKeys no\n  NoHostAuthenticationForLocalhost no\n  StrictHostKeyChecking yes\n", h.hostKeyAlias())
 	return b.String(), nil
+}
+
+// ownEntry is the text of alias's Host entry in the ssh config file at path, "" when it has none.
+func ownEntry(path, alias string) string {
+	if path == "" {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "" // nor can ssh read it
+	}
+	_, entry, ok := strings.Cut("\n"+string(b), "\nHost "+alias+"\n")
+	if !ok {
+		return ""
+	}
+	entry, _, _ = strings.Cut(entry, "\nHost ") // WriteSSHConfig ends the last with one too
+	return "Host " + alias + "\n" + entry
 }
 
 // algorithmsFor are the host key algorithms a host with key signs with: its type, but for RSA the current ones.
