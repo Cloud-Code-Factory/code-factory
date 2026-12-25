@@ -285,6 +285,13 @@ type Account struct {
 	// Local is the login the Mac's claude auth status reports for the account; zero when unknown. The check
 	// warns when the worker's login for it differs.
 	Local Identity
+	// Repos are the repos that may run on workers and use it: those it holds back while it isn't ready there.
+	Repos []string
+}
+
+// sameCheck says whether a check for a finds what one for b does: Repos changes only what its findings hold back.
+func (a Account) sameCheck(b Account) bool {
+	return a.Name == b.Name && a.Dir == b.Dir && a.Local == b.Local
 }
 
 // Identity is a claude.ai login as claude auth status --json reports it: its email and organization, each "" when
@@ -293,20 +300,6 @@ type Identity struct {
 	Email   string `json:"email,omitempty"`
 	OrgID   string `json:"orgId,omitempty"`
 	OrgName string `json:"orgName,omitempty"`
-}
-
-// Differs says whether a and b are different logins: a different email, or a different organization, where both say.
-func (a Identity) Differs(b Identity) bool {
-	if a.Email != "" && b.Email != "" && !strings.EqualFold(a.Email, b.Email) {
-		return true
-	}
-	switch {
-	case a.OrgID != "" && b.OrgID != "":
-		return a.OrgID != b.OrgID
-	case a.OrgName != "" && b.OrgName != "":
-		return a.OrgName != b.OrgName
-	}
-	return false
 }
 
 // String is the login as the console names it: its email, with its organization in brackets; "" when neither is
@@ -419,6 +412,68 @@ exit "$rc"
 	return b.String()
 }
 
+// GitHubLoginScript is the script that signs gh in to github.com on the worker with GitHub's one-time code, run with no
+// terminal over the worker's connection (Cmd): gh's output, the code in it, is the script's. With no terminal gh prints
+// the code and waits, asking nothing and opening no browser; a gh from before 2.5 opens one all the same, so the browser
+// it would open is `true`. Its debug output, which can hold the token, is off. gh reads nothing, and like LoginScript's
+// claude it is killed once the script's own input ends. Signed in, git on the worker is set to use gh for GitHub, and gh
+// to clone over HTTPS: with no terminal, gh auth login itself leaves git alone. Nor does it ask for the workflow scope then,
+// as it does in a terminal, and without it GitHub refuses a push that changes .github/workflows.
+func GitHubLoginScript() string {
+	return gitHubLoginStart + `exec 3<&0
+gh auth login --hostname github.com --web --scopes workflow </dev/null &
+pid=$!
+(while IFS= read -r l <&3; do :; done; kill "$pid" 2>/dev/null) &
+watch=$!
+wait "$pid"
+rc=$?
+kill "$watch" 2>/dev/null
+[ "$rc" -eq 0 ] || exit "$rc"
+` + gitHubLoginEnd
+}
+
+// GitHubTokenScript is GitHubLoginScript for a token, the first line the script reads. Only gh's standard input and the
+// shell's own memory ever hold it: read and printf are the shell's own, so it is in no command line. A token GitHub
+// refuses leaves the sign-in there as it was. gh asks GitHub about a token before it keeps it (as of 2.108), and should
+// one keep it first, in its hosts.yml, that file is put back.
+func GitHubTokenScript() string {
+	return gitHubLoginStart + `umask 077
+d=$(mktemp -d) || exit 1
+trap 'rm -rf "$d"' EXIT
+mkfifo "$d/in" || exit 1
+hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
+[ ! -f "$hosts" ] || cat "$hosts" >"$d/hosts" || exit 1
+IFS= read -r t && [ -n "$t" ] || { echo "no token came" >&2; exit 1; }
+exec 3<&0
+gh auth login --hostname github.com --with-token <"$d/in" &
+pid=$!
+(printf '%s\n' "$t" >"$d/in"; while IFS= read -r l <&3; do :; done; kill "$pid" 2>/dev/null) &
+watch=$!
+wait "$pid"
+rc=$?
+kill "$watch" 2>/dev/null
+if [ "$rc" -ne 0 ]; then
+	if [ -f "$hosts" ]; then
+		case "$(cat "$hosts")" in *"$t"*) if [ -f "$d/hosts" ]; then cat "$d/hosts" >"$hosts"; else rm -f "$hosts"; fi ;; esac
+	fi
+	exit "$rc"
+fi
+` + gitHubLoginEnd
+}
+
+// What GitHubLoginScript and GitHubTokenScript share: before gh auth login, and once it has signed in.
+const (
+	gitHubLoginStart = `command -v git >/dev/null 2>&1 || { echo "git isn't installed there: install it, then sign in" >&2; exit 1; }
+unset GH_DEBUG DEBUG GH_FORCE_TTY
+GH_PROMPT_DISABLED=1 GH_BROWSER=true BROWSER=true
+export GH_PROMPT_DISABLED GH_BROWSER BROWSER
+`
+	gitHubLoginEnd = `gh config set --host github.com git_protocol https && gh auth setup-git --hostname github.com && exit 0
+echo "gh is signed in, but git there couldn't be set to use it" >&2
+exit 1
+`
+)
+
 // plainPath says whether s needs no quoting for the shell: letters, digits and ._-/, with a ~ only as a leading ~/.
 func plainPath(s string) bool {
 	rest, _ := strings.CutPrefix(s, "~/")
@@ -498,9 +553,12 @@ func (r Readiness) SuggestedSessions() int {
 
 // Check is the readiness check: ssh gets through with no prompt; the worker runs macOS or Linux on amd64 or arm64;
 // tmux, git and gh are there and gh is signed in; node is there, at least the plugin's engines.node; claude is
-// there and signed in to claude.ai for each of accounts (on macOS a locked login Keychain is told apart: it is "Keychain
-// locked"), and each signed-in account has finished claude's first-run setup. It also looks for each of needs'
-// tools: one missing keeps only that repo's jobs off the worker (Lacks), with a warning naming the repo and the tool.
+// there. On a Mac whose login Keychain is locked, no account's sign-in can be read: it is "Keychain locked". Each of
+// accounts is signed in to claude.ai and has finished claude's first-run setup: one that hasn't holds back only its own
+// repos' jobs (HoldsBack), with a warning, unless none is usable, which makes the worker Not ready; none asked for is
+// a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
+// the worker (Lacks), with a warning naming the repo and the tool. And it asks GitHub whether the sign-in there can push
+// to each of accounts' repos: one it can't push to holds back only its own jobs, with a warning (push.go).
 // Nothing is installed or changed on the worker.
 func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -508,7 +566,11 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 	r := Readiness{Checked: time.Now()}
 	host, user, proxied := s.target(ctx, alias)
 	r.Sprite, r.localNetwork = IsSprite(host), onLocalNetwork(host) && !proxied
-	script := s.probe(accounts, toolsOf(needs))
+	var repos []string
+	if !s.cloud(alias) { // a cloud worker's jobs push with a grant
+		repos = reposOf(accounts)
+	}
+	script := s.probe(accounts, repos, toolsOf(needs))
 	if r.Sprite {
 		script = strings.Replace(script, "export PATH\n", "export PATH\n"+spriteProbe, 1)
 	}
@@ -519,34 +581,31 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 			r.Status, r.Error = Unreachable, u.Msg
 			return r
 		}
-		r.Status, r.Missing = NotReady, []string{"a readiness check that runs (" + err.Error() + ")"}
+		r.Status = NotReady
+		r.add(Problem{Kind: ProblemCheckFailed, Blocks: true, Error: err.Error(), Text: "a readiness check that runs (" + err.Error() + ")"})
 		return r
 	}
 	r.noGhSignIn = s.cloud(alias)
 	if s.cloud(alias) {
 		r.sshConfig = s.Config
 	}
-	r.Missing = r.read(out, alias, accounts, needs)
+	r.read(out, alias, accounts, needs)
 	if r.Sprite {
 		lines := strings.Split(string(out), "\n")
 		if !s.canHold(ctx, alias, user, slices.Contains(lines, "has fly"), slices.Contains(lines, "sprite-token"),
 			slices.Contains(lines, "sprite-refused")) {
-			r.Notes = append(r.Notes, SpriteNote)
+			r.found.notes = append(r.found.notes, SpriteNote)
 		}
 	}
-	r.Status = Ready
-	if len(r.Missing) > 0 {
-		r.Status = NotReady
-	}
-	return r
+	return r.forAccounts(accounts)
 }
 
 // probe is the script the check runs on the worker. It prints one fact a line, and each account's claude auth status
 // between claude-begin and claude-end lines. An account whose .claude.json says its first-run setup is finished
 // (hasCompletedOnboarding true) gets an onboarded line: the file itself is never printed, as it holds the account's
 // details. The default account's is ~/.claude.json, a named account's <its folder>/.claude.json. It is read by the
-// shell alone, so a worker needs no grep.
-func (s SSH) probe(accounts []Account, tools []string) string {
+// shell alone, so a worker needs no grep. repos are those the GitHub sign-in is asked whether it can push to.
+func (s SSH) probe(accounts []Account, repos, tools []string) string {
 	path := s.Path
 	if path == "" {
 		path = DefaultPath
@@ -565,36 +624,50 @@ echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
 for t in tmux git gh claude; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
-if command -v gh >/dev/null 2>&1; then gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
+if command -v gh >/dev/null 2>&1; then
+if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
+` + pushProbe(repos) + `else gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
+fi
 if [ "$(uname -s)" = Darwin ]; then security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || echo "keychain locked"; fi
 if command -v claude >/dev/null 2>&1; then
 echo "claude-path $(command -v claude)"
-onboarded() {
-	while IFS= read -r l || [ -n "$l" ]; do
-		case "$l" in *'"hasCompletedOnboarding": true'*|*'"hasCompletedOnboarding":true'*) return 0 ;; esac
-	done <"$1"
-	return 1
-}
-`)
+` + onboardedFunc)
 	// Each sign-in check runs as the job's session will: without the forbidden variables (CLAUDE_CONFIG_DIR among
 	// them), from the one list every window uses.
 	unset := sessions.UnsetForbidden()
 	for i, a := range accounts {
 		fmt.Fprintf(&b, "echo claude-begin %d\n", i)
-		// Claude Code reads its older .config.json in the config folder in place of .claude.json when it is there.
-		file, legacy := `"$HOME/.claude.json"`, `"$HOME/.claude/.config.json"`
 		if a.Dir == "" {
 			b.WriteString("(" + unset + "claude auth status --json 2>/dev/null)\n")
 		} else {
 			fmt.Fprintf(&b, "(%sCLAUDE_CONFIG_DIR=%s; export CLAUDE_CONFIG_DIR; claude auth status --json 2>/dev/null)\n", unset, remotePath(a.Dir))
-			file = remotePath(strings.TrimSuffix(a.Dir, "/") + "/.claude.json")
-			legacy = remotePath(strings.TrimSuffix(a.Dir, "/") + "/.config.json")
 		}
 		b.WriteString("echo; echo claude-end\n")
-		fmt.Fprintf(&b, "f=%s; [ -f \"$f\" ] || f=%s; onboarded \"$f\" 2>/dev/null && echo onboarded %d\n", legacy, file, i)
+		fmt.Fprintf(&b, "%s && echo onboarded %d\n", onboarded(a.Dir), i)
 	}
 	b.WriteString("fi\nexit 0\n")
 	return b.String()
+}
+
+// onboardedFunc is the shell function onboarded: whether a .claude.json says claude's first-run setup is finished.
+const onboardedFunc = `onboarded() {
+	while IFS= read -r l || [ -n "$l" ]; do
+		case "$l" in *'"hasCompletedOnboarding": true'*|*'"hasCompletedOnboarding":true'*) return 0 ;; esac
+	done <"$1"
+	return 1
+}
+`
+
+// onboarded is the shell command that says whether the account whose config folder is dir ("" the default account) has
+// finished claude's first-run setup, once onboardedFunc is defined. Claude Code reads its older .config.json in the
+// config folder in place of .claude.json when it is there.
+func onboarded(dir string) string {
+	file, legacy := `"$HOME/.claude.json"`, `"$HOME/.claude/.config.json"`
+	if dir != "" {
+		file = remotePath(strings.TrimSuffix(dir, "/") + "/.claude.json")
+		legacy = remotePath(strings.TrimSuffix(dir, "/") + "/.config.json")
+	}
+	return fmt.Sprintf(`f=%s; [ -f "$f" ] || f=%s; onboarded "$f" 2>/dev/null`, legacy, file)
 }
 
 // remotePath is dir quoted for the worker's shell, a leading ~/ as the worker's home.
@@ -607,9 +680,9 @@ func remotePath(dir string) string {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// read takes in the probe's output from the worker alias and returns what is missing, in a fixed order; it notes each
-// account's findings, and warns of a login other than the Mac's.
-func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []RepoTools) []string {
+// read takes in the probe's output from the worker alias into found: each account's findings, and each problem of the
+// machine itself (add), what is missing in a fixed order. forAccounts makes the readiness of them.
+func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []RepoTools) {
 	has := map[string]bool{}
 	var osName, arch, claudePath, home string
 	ghAuth, keychainLocked := false, false
@@ -617,7 +690,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	hasTool := map[string]bool{}
 	auths := map[int]string{}
 	onboarded := map[int]bool{}
-	cur, inClaude := 0, false
+	cur, inClaude, inPush := 0, false, false
+	push := ""
 	var body strings.Builder
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
@@ -632,8 +706,19 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			body.WriteString(line)
 			continue
 		}
+		if inPush {
+			if line == "push-end" {
+				push, inPush = body.String(), false
+				body.Reset()
+				continue
+			}
+			body.WriteString(line)
+			continue
+		}
 		key, val, _ := strings.Cut(line, " ")
 		switch key {
+		case "push-begin":
+			inPush = true
 		case "os":
 			osName = strings.TrimSpace(val)
 		case "arch":
@@ -648,6 +733,12 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			hasTool[val] = true
 		case "gh-auth":
 			ghAuth = true
+		case "gh-login":
+			// Signed in to github.com as this login, whatever gh auth status says of another account or host.
+			ghAuth = true
+			if !r.noGhSignIn {
+				r.GitHubLogin = strings.TrimSpace(val)
+			}
 		case "keychain":
 			keychainLocked = true
 		case "claude-path":
@@ -664,14 +755,17 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			}
 		}
 	}
-	var missing []string
+	missing := func(p Problem) {
+		p.Blocks = true
+		r.add(p)
+	}
 	switch osName {
 	case "Darwin":
 		r.OS = "darwin"
 	case "Linux":
 		r.OS = "linux"
 	default:
-		missing = append(missing, fmt.Sprintf("macOS or Linux (this is %s)", orUnknown(osName)))
+		missing(Problem{Kind: ProblemOS, Found: orUnknown(osName), Text: fmt.Sprintf("macOS or Linux (this is %s)", orUnknown(osName))})
 	}
 	switch arch {
 	case "x86_64", "amd64":
@@ -679,96 +773,38 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	case "arm64", "aarch64":
 		r.Arch = "arm64"
 	default:
-		missing = append(missing, fmt.Sprintf("an amd64 or arm64 CPU (this is %s)", orUnknown(arch)))
+		missing(Problem{Kind: ProblemCPU, Found: orUnknown(arch), Text: fmt.Sprintf("an amd64 or arm64 CPU (this is %s)", orUnknown(arch))})
 	}
 	for _, t := range []string{"tmux", "git", "gh"} {
 		if !has[t] {
-			missing = append(missing, t)
+			missing(Problem{Kind: ProblemTool, Tools: []string{t}, Text: t})
 		}
 	}
 	if has["gh"] && !ghAuth && !r.noGhSignIn {
-		missing = append(missing, "gh sign-in")
+		missing(Problem{Kind: ProblemGitHubSignIn, Text: "gh sign-in"})
 	}
-	if need := nodeNeeded(nodeFound, nodeVersion); need != "" {
-		missing = append(missing, need)
+	if p, ok := nodeProblem(nodeFound, nodeVersion); ok {
+		missing(p)
 	}
 	r.readTools(alias, needs, hasTool)
 	if !has["claude"] {
-		return append(missing, "claude")
+		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
+	}
+	r.found = &findings{alias: alias, problems: r.Problems, claude: has["claude"], keychainLocked: r.OS == "darwin" && keychainLocked,
+		cantPush: cantPush(push, reposOf(accounts))}
+	if !has["claude"] {
+		return
 	}
 	if !strings.HasPrefix(claudePath, "/") {
 		claudePath = "" // not a file (an alias, say): claude on PATH
 	} else if rest, ok := strings.CutPrefix(claudePath, strings.TrimSuffix(home, "/")+"/"); ok && home != "" {
 		claudePath = "~/" + rest
 	}
-	var signIns, setups []string
+	r.found.claudePath, r.found.accounts = claudePath, map[string]accountFound{}
 	for i, a := range accounts {
 		in, id := signedIn(auths[i])
-		c := AccountCheck{Name: a.Name, Dir: a.ShownDir(), SignedIn: in}
-		if !in {
-			c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
-			signIns = append(signIns, missingSignIn(c, alias))
-		} else {
-			if !onboarded[i] {
-				// Signed in, but claude's first-run setup isn't finished: every interactive session there opens on
-				// the welcome screen, and a job's prompt never runs.
-				c.Setup = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, "")
-				setups = append(setups, missingSetup(c, alias))
-			}
-			c.Login = id.String()
-			if id.Differs(a.Local) {
-				c.Differs = a.Local.String()
-				c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
-				r.Warnings = append(r.Warnings, differentLogin(a.Name, alias, c.Login, c.Differs))
-			}
-		}
-		r.Accounts = append(r.Accounts, c)
+		r.found.accounts[a.Dir] = accountFound{Account: a, signedIn: in, login: id, onboarded: onboarded[i]}
 	}
-	if len(signIns) > 0 && r.OS == "darwin" && keychainLocked {
-		// claude keeps its sign-in in the login Keychain on macOS: locked, it reads as signed out, so no account is
-		// offered a sign-in that unlocking the Keychain makes needless.
-		for i := range r.Accounts {
-			r.Accounts[i].SignIn = ""
-		}
-		return append(append(missing, "Keychain locked"), setups...)
-	}
-	return append(append(missing, signIns...), setups...)
-}
-
-// missingSignIn is the missing item for account c, signed out on the worker alias: it names the account and its folder
-// there, not the command that signs it in, which the console offers beside its Sign in. The console's
-// Not-ready line says it as "Default account not signed in on <alias>" (web/src/Workers.tsx accountItems, which
-// knows this form and missingSetup's).
-func missingSignIn(c AccountCheck, alias string) string {
-	return fmt.Sprintf("claude sign-in for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
-}
-
-// missingSetup is the missing item for account c, signed in on the worker alias with claude's first-run setup not
-// finished there: like missingSignIn, it leaves the command to the console's line for the account.
-func missingSetup(c AccountCheck, alias string) string {
-	return fmt.Sprintf("claude setup not finished for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
-}
-
-// MissingWithSignIn is Missing as the CLI prints it for the worker alias: each account's missing sign-in with the
-// command that signs it in there, since the CLI has no Sign in button, and each unfinished setup with the command
-// that finishes it.
-func (r Readiness) MissingWithSignIn(alias string) []string {
-	out := slices.Clone(r.Missing)
-	for _, c := range r.Accounts {
-		if c.SignIn != "" {
-			item := missingSignIn(c, alias)
-			if i := slices.Index(out, item); i >= 0 {
-				out[i] = strings.TrimSuffix(item, ")") + "; sign in there with: " + c.SignIn + ")"
-			}
-		}
-		if c.Setup != "" {
-			item := missingSetup(c, alias)
-			if i := slices.Index(out, item); i >= 0 {
-				out[i] = strings.TrimSuffix(item, ")") + "; finish it there with: " + c.Setup + ", then /exit)"
-			}
-		}
-	}
-	return out
 }
 
 // signedIn says whether claude auth status's JSON reports a claude.ai login on Anthropic's own service, and which.
@@ -868,17 +904,26 @@ func readAliases(path, base string, seen map[string]bool, depth int) {
 	}
 }
 
-// ForRemote is the readiness as a remote device sees it: without what ssh said, which names this machine's ssh setup,
-// nor LocalNetworkNote, which is drawn from that and is for this Mac's settings. It keeps which accounts are signed in on the worker, and
-// that one is signed in to another login than here, but no login's email or organization, which the page shows only
-// on the Mac. The copy shares nothing with r, which the monitor keeps.
+// ForRemote is the readiness as a remote device sees it: without what ssh said, which names the Mac's ssh setup, nor
+// LocalNetworkNote, which is drawn from that and is for the Mac's settings. It keeps which accounts are signed in on the
+// worker, and that one is signed in to another login than on the Mac, but no login's email or organization, no GitHub
+// login, and no command to run on the Mac: the page shows those only there. The copy shares nothing with r, which the
+// monitor keeps.
 func (r Readiness) ForRemote(alias string) Readiness {
 	out := r
-	out.Error = ""
+	out.Error, out.GitHubLogin = "", ""
+	out.past, out.found = nil, nil
 	out.Notes = slices.DeleteFunc(slices.Clone(r.Notes), func(n string) bool { return n == LocalNetworkNote })
 	out.Accounts = make([]AccountCheck, len(r.Accounts))
 	out.Warnings = slices.Clone(r.Warnings)
+	out.Problems = slices.Clone(r.Problems)
 	out.Tools = maps.Clone(r.Tools)
+	for i, p := range out.Problems {
+		if p.Kind == ProblemOtherLogin {
+			p.Login, p.MacLogin, p.Text = nil, nil, differentLogin(p.Account, alias, "", "")
+			out.Problems[i] = p
+		}
+	}
 	for i, c := range r.Accounts {
 		if c.Differs != "" {
 			// Only this account's different-login warning changes: any other warning stays as it is.
@@ -890,7 +935,7 @@ func (r Readiness) ForRemote(alias string) Readiness {
 			}
 			c.Differs = "another login"
 		}
-		c.Login = ""
+		c.Login, c.SignIn, c.Setup = "", "", ""
 		out.Accounts[i] = c
 	}
 	if len(r.Accounts) == 0 {
@@ -899,21 +944,24 @@ func (r Readiness) ForRemote(alias string) Readiness {
 	return out
 }
 
-// nodeNeeded is the missing item for the worker's node, found or not and the version it printed, or "" when it is at
+// nodeProblem is what is wrong with the worker's node, found or not and the version it printed; false when it is at
 // least the plugin's engines.node: the jobs' skills run the plugin's scripts with it.
-func nodeNeeded(found bool, version string) string {
+func nodeProblem(found bool, version string) (Problem, bool) {
 	min := plugin.NodeMinimum()
-	need := "node >=" + min
+	p := Problem{Kind: ProblemNode, Need: min, Text: "node >=" + min}
 	switch {
 	case !found:
-		return need
 	case plugin.ParseVersion(version) == nil:
 		// There, but it printed no version: Node's arm64 build without libatomic.so.1, say.
-		return need + " (the node there doesn't run)"
+		p.Broken = true
+		p.Text += " (the node there doesn't run)"
 	case !plugin.AtLeast(version, min):
-		return need + " (this is " + version + ")"
+		p.Found = version
+		p.Text += " (this is " + version + ")"
+	default:
+		return Problem{}, false
 	}
-	return ""
+	return p, true
 }
 
 // readTools notes which of needs' tools the worker has (hasTool) and warns, for each repo lacking one, that none of its
@@ -929,7 +977,7 @@ func (r *Readiness) readTools(alias string, needs []RepoTools, hasTool map[strin
 	}
 	for _, n := range needs {
 		if lacks := r.Lacks(n.Tools); len(lacks) > 0 {
-			r.Warnings = append(r.Warnings, LacksWarning(n.Repo, alias, lacks))
+			r.add(Problem{Kind: ProblemRepoTools, Repos: []string{n.Repo}, Tools: lacks, Text: LacksWarning(n.Repo, alias, lacks)})
 		}
 	}
 }

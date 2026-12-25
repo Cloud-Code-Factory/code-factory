@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,12 +14,21 @@ import (
 // signIn is how this gh is signed in. With GH_TOKEN set, the token must be one the fake Code Factory Cloud
 // minted ($FAKE_GH_DIR/tokens.json, testharness.Cloud.ServeGitHub), not expired by its clock, and the call must be
 // about the repo it was minted for: otherwise gh fails as GitHub's answer makes it. Without one, on the fake worker
-// with WorkerSignedOut, gh isn't signed in at all. It returns the login to report.
+// with WorkerSignedOut, gh isn't signed in at all, and with WorkerExpired GitHub refuses its sign-in. It returns the login to report.
 func signIn(dir string, w World, args []string) string {
 	tok := os.Getenv("GH_TOKEN")
 	if tok == "" {
-		if w.WorkerSignedOut && os.Getenv("FAKE_ON_WORKER") != "" {
+		if os.Getenv("FAKE_ON_WORKER") == "" {
+			return w.Me
+		}
+		if w.WorkerSignedOut {
 			fail("You are not logged into any GitHub hosts. To log in, run: gh auth login")
+		}
+		if w.WorkerExpired {
+			fail("gh: Bad credentials (HTTP 401)\nTry authenticating with:  gh auth login")
+		}
+		if w.WorkerLogin != "" {
+			return w.WorkerLogin
 		}
 		return w.Me
 	}
@@ -96,4 +106,34 @@ func prCreate(dir string, w World, args []string) {
 	w.Pulls[repo] = append(slices.Clone(w.Pulls[repo]), pr)
 	save(dir, w)
 	fmt.Println(pr.URL)
+}
+
+var permissionOf = regexp.MustCompile(`(\w+):repository\(owner:"([^"]*)",name:"([^"]*)"\)`)
+
+// permissions answers what the sign-in may do in each repo the query names. As GitHub does, a repo it can't see is null
+// with a NOT_FOUND error beside the others' answers, and gh prints them all and exits 1.
+func permissions(w World, me, query string) {
+	data, errs := map[string]any{}, []map[string]any{}
+	for _, m := range permissionOf.FindAllStringSubmatch(query, -1) {
+		repo := m[2] + "/" + m[3]
+		p, ok := w.Permissions[me][repo]
+		if !ok {
+			p = "WRITE"
+		}
+		if p == "" {
+			data[m[1]] = nil
+			errs = append(errs, map[string]any{"type": "NOT_FOUND", "path": []string{m[1]},
+				"message": "Could not resolve to a Repository with the name '" + repo + "'."})
+			continue
+		}
+		data[m[1]] = map[string]string{"viewerPermission": p}
+	}
+	answer := map[string]any{"data": data}
+	if len(errs) > 0 {
+		answer["errors"] = errs
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(answer)
+	if len(errs) > 0 {
+		fail(fmt.Sprint("gh: ", errs[0]["message"]))
+	}
 }

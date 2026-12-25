@@ -41,7 +41,7 @@ One part of a window's life on a machine (making its worktree, opening it, readi
 _Avoid_: action, operation
 
 **Gate**:
-The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. Not the merge gate.
+The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. Not the merge gate.
 _Avoid_: preflight
 
 **The Mac**:
@@ -49,7 +49,7 @@ The macOS machine where code-factory is installed and runs its queue, dispatcher
 _Avoid_: this machine, local, host, local machine
 
 **Worker**:
-Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; the repo's account and gh are signed in there.
+Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
 _Avoid_: host, node, remote machine
 
 **Where jobs run**:
@@ -69,7 +69,7 @@ The monthly limit on cloud worker charges, set on the Code Factory Cloud account
 _Avoid_: budget, quota, limit
 
 **Keep-awake hold**:
-A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-awake`), renewed by a loop on the Sprite and released once its last job window is gone, so its jobs keep running while the Mac sleeps. Without one, the worker's row has a note and its jobs pause once the Sprite's idle timeout runs out.
+A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-awake`), renewed by a loop on the Sprite and released once its last job window is gone, so its jobs keep running while the Mac sleeps. Without one, the worker's details have a note and its jobs pause once the Sprite's idle timeout runs out.
 _Avoid_: keepalive, wake lock
 
 **Blank terminal**:
@@ -79,6 +79,10 @@ _Avoid_: scratch session, ad-hoc job
 **Live terminal**:
 Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; its open terminals close when the access that opened them ends. A remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
 _Avoid_: shell access, remote terminal
+
+**First-run terminal**:
+Claude Code run on a worker in a terminal inside Settings, so the operator finishes an account's first-run setup there. It belongs to no repo, isn't a window and isn't a blank terminal: it is open only while its row shows it, and ends by itself once claude has marked the setup finished, which code-factory only reads. Only the Mac's console opens one.
+_Avoid_: setup terminal, onboarding session
 
 **Triage queue**:
 A repo's open issues that carry its triage label (`needs-triage` by default), whatever other labels they have, oldest first. Nothing in it is started by Auto, and none of it is work left.
@@ -157,7 +161,7 @@ The folder holding one account's Claude Code sign-in (its `CLAUDE_CONFIG_DIR`); 
 _Avoid_: config dir, profile
 
 **Sign in**:
-Signing an account in from the console: Claude Code's own sign-in (`claude auth login`) run in the background for the account's config folder, with its claude.ai link, and a box for the code claude.ai shows when it is finished on another device, in the page. One runs per config folder at a time. A remote device signs in only with the live terminal allowed, and only a configured account's folder (ADR 0009).
+Signing an account in from the console: Claude Code's own sign-in (`claude auth login`) run in the background for the account's config folder, with its claude.ai link, and a box for the code claude.ai shows when it is finished on another device, in the page. One runs per config folder at a time. A remote device signs in only with the live terminal allowed, and only a configured account's folder (ADR 0009). A worker's accounts sign in there the same way, and a worker signs in to GitHub with a one-time code or a token (`gh auth login`), which a remote device can't start (ADR 0007).
 _Avoid_: login flow, auth
 
 **Auto rate**:

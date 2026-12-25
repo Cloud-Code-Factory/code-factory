@@ -21,6 +21,7 @@ vi.mock("../socket", async () => {
     openTerminalSocket: fake.openFakeSocket,
     openWindowSocket: fake.openFakeWindowSocket,
     openBlankSocket: fake.openFakeBlankSocket,
+    openFirstRunSocket: fake.openFakeFirstRunSocket,
     terminalAccessEnded: fake.fakeAccessEnded,
   };
 });

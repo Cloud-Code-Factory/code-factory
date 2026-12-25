@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type Workers } from "../api";
-import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf } from "./builders";
+import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
 // A fake of code-factory's HTTP API, installed as the page's fetch. It answers as the Go server does: 401 without
@@ -107,6 +107,13 @@ export interface FakeApi {
   // loginChecks keeps a login a good code signed in checking (claude exited signed in; the account is being checked)
   // until it is false again: the next GET /api/login then finishes it.
   loginChecks?: boolean;
+  // Workers' GitHub sign-ins, by alias, as GET /api/worker/github answers them. POST /api/worker/github starts one
+  // (waiting, with FAKE_GITHUB_CODE), and githubApproves is the login that then enters the code at GitHub: the next read
+  // finishes it, and the worker's readiness has the login.
+  githubSignIns: Record<string, LoginState>;
+  githubApproves?: string;
+  // githubRefuses is why a sign-in with a token fails; left out, it waits for githubApproves.
+  githubRefuses?: string;
   // The config folders claude is signed in to already, as GET /api/login/check finds them; a login signed in
   // here counts too. Left out: none.
   signedInFolders?: string[];
@@ -121,6 +128,9 @@ export interface FakeApi {
 
 // FAKE_LOGIN_URL is the sign-in link the fake API's logins give.
 export const FAKE_LOGIN_URL = "https://claude.ai/oauth/authorize?code=true&client_id=fake";
+
+// FAKE_GITHUB_CODE is the one-time code of the fake API's GitHub sign-ins.
+export const FAKE_GITHUB_CODE = "ABCD-1234";
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -138,6 +148,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     calls: [],
     hold: {},
     logins: {},
+    githubSignIns: {},
     loginRuns: 0,
     guide: { installed: {}, setUp: {} },
     passkeys: [],
@@ -153,7 +164,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       internet: false,
       relay: { state: "" },
     },
-    workers: { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] },
+    workers: workersOf(),
     readiness: {},
     cloud: { signedIn: false, accountPage: "https://cloud.example.net/account" },
     state: stateOf(state),
@@ -218,6 +229,10 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/login/code") return loginCode(api, body as LoginRequest & { code: string });
       if (method === "GET" && url.pathname === "/api/login/check") return json(200, { signedIn: folderSignedIn(api, url.searchParams.get("configDir") ?? "") });
       if (method === "POST" && url.pathname === "/api/login/cancel") return cancelLogin(api, body as LoginRequest);
+      if (method === "POST" && url.pathname === "/api/worker/github") return startGitHubSignIn(api, body as { alias: string });
+      if (method === "POST" && url.pathname === "/api/worker/github/token") return startGitHubTokenSignIn(api, body as { alias: string; token: string });
+      if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
+      if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
       if (method === "GET" && url.pathname === "/api/guide") return json(200, guide(api));
       if (method === "POST" && url.pathname === "/api/guide/seen") {
         api.state = { ...api.state, guideSeen: true };
@@ -684,9 +699,13 @@ function signedIn(api: FakeApi, dir: string, worker = "") {
       workers: api.workers.workers.map((w) => {
         if (w.alias !== worker || !w.readiness) return w;
         const shown = dir === "" ? "~/.claude" : dir;
-        const missing = (w.readiness.missing ?? []).filter((m) => !m.includes(`(${shown} on ${worker}`));
+        const account = w.readiness.accounts?.find((a) => a.dir === shown)?.name;
+        // An account signed in there is usable, so one still signed out holds back only its own repos.
+        const problems = (w.readiness.problems ?? [])
+          .filter((p) => !(["sign-in", "other-login"].includes(p.kind) && (p.account ?? "") === account))
+          .map((p) => (p.kind === "sign-in" ? { ...p, blocks: false } : p));
         const accounts = (w.readiness.accounts ?? []).map((a) => (a.dir === shown ? { ...a, signedIn: true, signIn: undefined } : a));
-        return { ...w, readiness: { ...w.readiness, missing, accounts, status: missing.length === 0 ? "ready" : "not-ready" } };
+        return { ...w, readiness: { ...w.readiness, problems, accounts, status: problems.some((p) => p.blocks) ? "not-ready" : "ready" } };
       }),
     };
     return;
@@ -698,6 +717,48 @@ function signedIn(api: FakeApi, dir: string, worker = "") {
     ),
   };
   if (dir === "" && api.defaultAccount) api.defaultAccount = { ...api.defaultAccount, loggedIn: true, plan: "pro" };
+}
+
+function startGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Response {
+  const cur = api.githubSignIns[alias];
+  const login: LoginState =
+    cur && running(cur) ? cur : { worker: alias, configDir: "", phase: "waiting", url: "https://github.com/login/device", code: FAKE_GITHUB_CODE };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  return json(200, { login });
+}
+
+// startGitHubTokenSignIn signs in with a token: done once read again with githubApproves set, refused with githubRefuses.
+function startGitHubTokenSignIn(api: FakeApi, { alias }: { alias: string }): Response {
+  const login: LoginState = api.githubRefuses
+    ? { worker: alias, configDir: "", phase: "failed", token: true, error: api.githubRefuses }
+    : { worker: alias, configDir: "", phase: "starting", token: true };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  return json(200, { login });
+}
+
+function gitHubSignIn(api: FakeApi, alias: string): Response {
+  const cur = api.githubSignIns[alias] ?? { worker: alias, configDir: "", phase: "" };
+  if (!running(cur) || !api.githubApproves) return json(200, { login: cur });
+  const login: LoginState = { worker: alias, configDir: "", phase: "done", url: cur.url };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  api.workers = {
+    ...api.workers,
+    workers: api.workers.workers.map((w) => {
+      if (w.alias !== alias || !w.readiness) return w;
+      const problems = (w.readiness.problems ?? []).filter((p) => p.kind !== "github-sign-in" && p.kind !== "github-push");
+      return {
+        ...w,
+        readiness: { ...w.readiness, problems, githubLogin: api.githubApproves, status: problems.some((p) => p.blocks) ? "not-ready" : "ready" },
+      };
+    }),
+  };
+  return json(200, { login });
+}
+
+function cancelGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Response {
+  const login: LoginState = { worker: alias, configDir: "", phase: "failed", error: "the sign-in was canceled" };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  return json(200, { login });
 }
 
 // folderSignedIn is GET /api/login/check: claude is signed in to the folder already, or a login here signed it in.

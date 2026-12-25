@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "worker mini: implementers at once is 11: it must be 1 to 10"
+}

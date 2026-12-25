@@ -3,19 +3,20 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State, Workers } from "../../web/src/api";
-import { account, ago, GB, issues, job, later, ORG, passkey, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine } from "./fixtures.ts";
+import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State } from "../../web/src/api";
+import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
   name: string; // the PNG's name: src/assets/shots/<name>.png
   state: State; // GET /api/state
   terminals?: Record<string, string>; // what each job's terminal shows (by job id): text with ANSI escapes
+  firstRun?: string; // what an account's first-run terminal shows
   page?: string; // the page's path; left out: / (the console)
   route?: string; // the page's route after the token, such as /settings; left out: the desktop
   viewport?: { width: number; height: number }; // left out: 1600 × 1000
   colorScheme?: "light" | "dark"; // left out: dark
   then?: (page: Page) => Promise<void>; // what to do on the page once it's loaded, before the shot (open a dialog, say)
-  api?: Record<string, unknown>; // other GET answers, by path (/api/passkeys, say); left out: an empty success
+  api?: Record<string, unknown>; // other GET answers, by path (/api/passkeys, say), and a POST's by "POST <path>"; left out: an empty success
 }
 
 // Terminal text: ESC sequences for the colours Claude Code's screen uses.
@@ -450,7 +451,7 @@ scenes.push({
     remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true, cloudAvailable: false }),
   }),
   api: {
-    "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers({ canEdit: false }),
     "/api/push": { publicKey: "BPublicVapidKey", on: false } satisfies PushStatus,
     "/api/remote-access": {
       settings: internetSettings,
@@ -479,7 +480,7 @@ scenes.push({
     remote: remote({ level: "LAN", cloudAvailable: false }),
   }),
   api: {
-    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers(),
     "/api/remote-access": {
       settings: proposedFrom,
       ownCert: false,
@@ -561,7 +562,7 @@ scenes.push({
     remote: remote({ level: "LAN and Relay" }),
   }),
   api: {
-    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers(),
     "/api/remote-access": {
       settings: relaySettings,
       ownCert: false,
@@ -582,8 +583,9 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Show QR code" }).click(),
 });
 
-// The console's Workers settings (Workers, "Add a worker"): a ready Mac mini running a job, a Linux box missing tmux
-// and gh's sign-in, and a Sprite with its keep-awake note. The mini lists its account: its folder there, signed in.
+// The console's Workers settings (Workers, "The list of machines"): the Mac, a ready Mac mini running a job, a Linux box
+// missing tmux and gh's sign-in, and an asleep Sprite. The mini is open: its account, its job, its two numbers and its
+// buttons.
 const checkedAt = ago(3);
 scenes.push({
   name: "workers-settings",
@@ -594,48 +596,169 @@ scenes.push({
     accounts: [account("", 38, 52)],
   }),
   api: {
-    "/api/workers": {
-      canEdit: true,
-      machineSessionsAtOnce: 0,
-      machineImplementersAtOnce: 5,
+    "/api/workers": workers({
       aliases: ["box", "mini", "sprite"],
       workers: [
         worker({
           alias: "mini", sessionsAtOnce: 5, jobs: ["storefront-212"],
-          readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt,
+          readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt, githubLogin: "sam-dev",
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
-        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", missing: ["tmux", "gh sign-in"], os: "linux", arch: "amd64", cpus: 4, checked: checkedAt } }),
+        worker({ alias: "box", sessionsAtOnce: 2, readiness: { status: "not-ready", problems: [problem("tool", { tools: ["tmux"] }), problem("github-sign-in")], os: "linux", arch: "amd64", cpus: 4, checked: checkedAt } }),
         worker({
           alias: "sprite", sessionsAtOnce: 4,
           readiness: { status: "asleep", lastStatus: "ready", os: "linux", arch: "amd64", cpus: 8, checked: checkedAt,
             notes: ["This worker is a Fly Sprite that can't hold itself awake while it has jobs: while the Mac sleeps, a job there pauses once the Sprite's idle timeout runs out, and carries on when the Mac connects again. To keep jobs running, install fly on the Sprite and sign in to fly on the Mac (fly auth login), or start Code Factory with SPRITE_TOKEN set."] },
         }),
       ],
-    } satisfies Workers,
+    }),
     "/api/remote-access": {
       settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
       ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
     } satisfies RemoteAccess,
   },
+  then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
+});
+
+// A worker that needs the operator (Workers, "Problems"): the box open, a missing tmux stopping its jobs, and as warnings
+// one account signed out and one whose first-run setup isn't finished, each with the repos it holds back, and a third
+// signed in to another organization than on the Mac; then the default account, which is fine. The command beside First
+// run is shown.
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-problems",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
+            problems: [
+              problem("tool", { tools: ["tmux"] }),
+              problem("sign-in", { blocks: false, account: "work", repos: ["acme/storefront", "acme/api"] }),
+              problem("first-run", { blocks: false, account: "ci", repos: ["acme/infra"] }),
+              problem("other-login", { blocks: false, account: "client", login: { organization: "Acme" }, macLogin: { organization: "Globex" } }),
+            ],
+            accounts: [
+              { name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" },
+              { name: "work", dir: "~/.claude-work", signedIn: false, signIn: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'" },
+              { name: "ci", dir: "~/.claude-ci", signedIn: true, setup: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-ci ~/.local/bin/claude'" },
+              { name: "client", dir: "~/.claude-client", signedIn: true, signIn: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-client ~/.local/bin/claude auth login'" },
+            ] },
+        }),
+      ],
+    }),
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("listitem").filter({ hasText: /^\s*Warning\s*ci:/ }).getByRole("button", { name: "Show command" }).click();
+  },
+});
+
+// A worker being signed in to GitHub (Workers, "GitHub on a worker"): the box open, with the one-time code to enter there.
+const boxSignIn = { login: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "8F43-6FCF" } };
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-github",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, problems: [problem("github-sign-in")],
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+      ],
+    }),
+    "/api/worker/github": boxSignIn,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("link", { name: "Open GitHub's sign-in page" }).waitFor(); // it is under way already
+  },
+});
+
+// A worker whose GitHub sign-in can't push to one of the repos that may run there (Workers, "Sign in with a token"): the box
+// open, with the box to paste a token in.
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-token",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
+            problems: [problem("github-push", { blocks: false, repos: ["acme/api"] })],
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+      ],
+    }),
+    "/api/worker/github": { login: { worker: "box", configDir: "", phase: "" } },
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "Use a token instead" }).click();
+  },
+});
+
+// An account's first-run setup being finished in its row (Workers, "Accounts on a worker"): the box open, with claude's
+// theme picker in the terminal.
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-first-run",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
+            problems: [problem("first-run", { blocks: false, account: "ci", repos: ["acme/infra"] })],
+            accounts: [
+              { name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" },
+              { name: "ci", dir: "~/.claude-ci", signedIn: true, setup: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-ci ~/.local/bin/claude'" },
+            ] },
+        }),
+      ],
+    }),
+  },
+  firstRun: screen(
+    `${blue("✻")} ${bold("Welcome to Claude Code")}`,
+    "",
+    ` ${bold("Let's get started.")}`,
+    "",
+    ` ${bold("Choose the text style that looks best with your terminal")}`,
+    dim(" To change this later, run /theme"),
+    "",
+    ` ${blue("❯ 1. Dark mode")} ${green("✔")}`,
+    "   2. Light mode",
+    "   3. Dark mode (colorblind-friendly)",
+    "   4. Light mode (colorblind-friendly)",
+  ),
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "First run" }).click();
+    await page.getByRole("button", { name: "Close terminal" }).scrollIntoViewIfNeeded();
+  },
 });
 
 // Cloud workers in the console's Workers settings (Workers, "Cloud workers"): this Mac signed in to Code Factory Cloud
 // with an account that includes up to 3, one cloud worker ready, running a job, with its usage this month, one being
-// made, and Add cloud worker below.
+// made, and Add a machine open, with Add cloud worker in it.
 scenes.push({
   name: "workers-cloud",
-  viewport: { width: 1400, height: 2000 },
+  viewport: { width: 1400, height: 1000 },
   route: "/settings/workers",
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
   }),
   api: {
-    "/api/workers": {
-      canEdit: true,
-      machineSessionsAtOnce: 0,
-      machineImplementersAtOnce: 5,
+    "/api/workers": workers({
       aliases: ["mini"],
       cloud: { included: true, limit: 3 },
       workers: [
@@ -646,13 +769,13 @@ scenes.push({
         }),
         worker({ alias: "anvil", cloud: true, sessionsAtOnce: 4, state: "creating" }),
       ],
-    } satisfies Workers,
+    }),
     "/api/remote-access": {
       settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
       ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
     } satisfies RemoteAccess,
   },
-  then: (page) => page.getByRole("button", { name: "Add cloud worker" }).scrollIntoViewIfNeeded(),
+  then: (page) => page.getByRole("button", { name: "Add a machine" }).click(),
 });
 
 // The console's Cloud settings (Workers, "Usage and the spend cap"): an account that
@@ -667,7 +790,7 @@ scenes.push({
     accounts: [account("", 38, 52)],
   }),
   api: {
-    "/api/workers": { canEdit: true, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers(),
     "/api/remote-access": {
       settings: { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
       ownCert: false, canEdit: true, pending: null, passkeys: 1, approvedPasskeys: 1, internet: false, relay: { state: "" },
@@ -758,7 +881,7 @@ scenes.push(
   { name: "settings-repos", viewport: { width: 1400, height: 1000 }, route: "/settings/repos", state: settingsState, api: scene("workers-settings").api },
 );
 const PHONE = { width: 390, height: 844 };
-for (const name of ["settings-accounts", "settings-repos", "workers-settings", "remote-settings"]) {
+for (const name of ["settings-accounts", "settings-repos", "workers-settings", "workers-problems", "remote-settings"]) {
   scenes.push({ ...scene(name), name: `${name}-phone`, viewport: PHONE });
 }
 
@@ -779,7 +902,7 @@ scenes.push({
   }),
   api: {
     ...scene("workers-settings").api,
-    "/api/workers": { canEdit: false, machineSessionsAtOnce: 0, machineImplementersAtOnce: 5, workers: [], aliases: [] } satisfies Workers,
+    "/api/workers": workers({ canEdit: false }),
   },
 });
 

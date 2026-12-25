@@ -30,35 +30,49 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
+// needs is the kind as a worker's readiness asks what the start needs of it (workers.Readiness.HoldsBack).
+func (k Kind) needs() workers.Starting {
+	switch k {
+	case Shell:
+		return workers.StartsShell
+	case Claude:
+		return workers.StartsClaude
+	}
+	return workers.StartsJob
+}
+
 // gate on a worker: its readiness check, for a job's account and its repo's tools a worker needs, for a blank
-// Claude terminal's account, and for a shell with no account. It notes whether the worker answered.
+// Claude terminal's account, and for a shell with no account, whatever other repos' accounts lack there. It notes
+// whether the worker answered.
 func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	if w.ssh == nil {
 		return gated{}, errNoWorkers
 	}
 	var accts []workers.Account
 	if wh.Kind != Shell {
-		accts = []workers.Account{workers.AccountFor(wh.Account, w.macHome)}
+		acct := workers.AccountFor(wh.Account, w.macHome)
+		if wh.Kind == Job {
+			acct.Repos = []string{wh.Repo.Name} // which the GitHub sign-in must be able to push to
+		}
+		accts = []workers.Account{acct}
 	}
 	var needs []workers.RepoTools
 	if wh.Kind == Job && len(wh.Repo.WorkerTools) > 0 {
 		needs = append(needs, workers.RepoTools{Repo: wh.Repo.Name, Tools: wh.Repo.WorkerTools})
 	}
 	r := w.ssh.Check(ctx, w.alias, accts, needs...)
-	switch r.Status {
-	case workers.Unreachable:
+	if r.Status == workers.Unreachable {
 		w.reach.Note(w.alias, workers.UnreachableError{Msg: r.Error})
 		return gated{}, refusal{ErrUnreachable, r.Error}
-	case workers.Ready:
-		w.reach.Note(w.alias, nil)
-		if wh.Kind == Job {
-			if lacks := r.Lacks(wh.Repo.WorkerTools); len(lacks) > 0 {
-				return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready for %s: it needs %s (the repo's \"Commands its jobs need on a worker\" setting)",
-					w.alias, wh.Repo.Name, strings.Join(lacks, ", "))}
-			}
-		}
-	default:
-		w.reach.Note(w.alias, nil)
+	}
+	w.reach.Note(w.alias, nil)
+	if missing := r.MachineMissing(); len(missing) > 0 {
+		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready: it needs %s", w.alias, strings.Join(missing, ", "))}
+	}
+	if why := r.HoldsBack(wh.Repo, wh.Kind.needs()); why != "" {
+		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready for %s: %s", w.alias, wh.Repo.Name, why)}
+	}
+	if r.Status != workers.Ready {
 		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready: it needs %s", w.alias, strings.Join(r.Missing, ", "))}
 	}
 	if !strings.HasPrefix(r.Home, "/") {

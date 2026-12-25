@@ -32,10 +32,10 @@ async function shoot(page: Page, scene: Scene): Promise<void> {
     if (!file.startsWith(DIST + sep) || !existsSync(file)) return route.fulfill({ status: 404 });
     return route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? "application/octet-stream" });
   });
-  // A job's terminal gets its scene's screen, once, as the server's binary frames.
+  // A job's terminal, or an account's first-run one, gets its scene's screen, once, as the server's binary frames.
   await page.routeWebSocket(`${ORIGIN.replace("http", "ws")}/api/term**`, (ws) => {
-    const job = new URL(ws.url()).searchParams.get("job") ?? "";
-    const text = scene.terminals?.[job];
+    const url = new URL(ws.url());
+    const text = url.pathname === "/api/term/first-run" ? scene.firstRun : scene.terminals?.[url.searchParams.get("job") ?? ""];
     if (text) ws.send(Buffer.from(text));
   });
   await page.clock.setFixedTime(NOW);
@@ -48,12 +48,13 @@ async function shoot(page: Page, scene: Scene): Promise<void> {
   await page.screenshot({ path: join(OUT, `${scene.name}.png`) });
 }
 
-// api answers the page's calls: the state, an empty guide, and an empty success for anything the page sends.
+// api answers the page's calls: the state, an empty guide, and an empty success for anything the page sends that the
+// scene has no answer for ("POST <path>").
 function api(scene: Scene, method: string, path: string): unknown {
   if (method === "GET" && path === "/api/state") return scene.state;
   if (method === "GET" && path === "/api/guide") return { accounts: [], repos: [] };
   if (method === "GET" && scene.api && path in scene.api) return scene.api[path];
-  return {};
+  return scene.api?.[`${method} ${path}`] ?? {};
 }
 
 if (!existsSync(join(DIST, "index.html"))) throw new Error("web/dist has no page: run make web first");

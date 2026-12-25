@@ -20,7 +20,7 @@ jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-work
   needs a password or a passphrase typed in never connects: load the key in your SSH agent (or the macOS Keychain)
   first. How the alias reaches the machine (your LAN, Tailscale, a forwarded port) is up to SSH.
 - **macOS or Linux, on amd64 (Intel) or arm64 (Apple silicon, Graviton, Ampere).**
-- **tmux, git and gh**, with gh signed in: `gh auth status` passes on the worker. A
+- **tmux, git and gh**, with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
   [cloud worker](#cloud-workers) needs no gh sign-in: its jobs and terminals reach GitHub through the Code Factory
   GitHub App.
 - **Node 26.15.1 or later**: `node --version` runs on the worker. A job's skills run their scripts (placing issues,
@@ -28,11 +28,85 @@ jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-work
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
   worker** (see [Tools a repo needs](#tools-a-repo-needs)). That setting is a check: Code Factory installs nothing, so
   install them on each worker yourself.
-- **Claude Code**, signed in for each account the repos run on: `claude auth status` reports a claude.ai sign-in. See
+- **Claude Code**, signed in for the account of each repo that [may run on workers](#which-jobs-run-on-a-worker):
+  `claude auth status` reports a claude.ai sign-in. The accounts of other repos aren't needed. See
   [Accounts on a worker](#accounts-on-a-worker).
 
 Code Factory looks for these on the worker's `PATH`, and in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and
 Linuxbrew's folder, since an SSH session's `PATH` often leaves those out.
+
+### GitHub on a worker
+
+A job on a worker clones, pushes and opens its pull requests with the worker's own gh sign-in. When it is missing, or has
+expired or been revoked, the worker's details in **Settings › Workers** say **gh isn't signed in to GitHub**, with a
+**Sign in** button:
+
+1. Click **Sign in**. Code Factory runs `gh auth login` on the worker over its SSH connection, and shows a one-time code
+   with a **Copy** button. No browser opens on the worker.
+2. Click **Open GitHub's sign-in page**, which opens in this Mac's browser, enter the code and approve GitHub CLI.
+3. Code Factory sets git on the worker to use gh for GitHub over HTTPS, and checks the worker again.
+
+![A worker's details in the console while it signs in to GitHub: what the sign-in gives the worker, the one-time code with Copy, the link to GitHub's sign-in page, and Cancel sign-in](../../../assets/shots/workers-github.png)
+
+This gives the worker everything your GitHub account can reach. To give it less, [paste a
+token](#sign-in-with-a-token) instead.
+
+**Cancel sign-in** stops it, on the worker too. A worker has one sign-in under way at a time. One you don't finish ends by
+itself after 14 minutes, just before GitHub's code expires, and one that fails says why, such as what ssh said of a worker
+it can't reach. A worker with `GH_TOKEN` or `GITHUB_TOKEN` in its environment uses that token, and gh refuses to sign in
+until you take it out.
+
+Once it is signed in, the worker's details show the login: **GitHub: signed in as** your login. Only the console on this
+Mac offers the sign-in or shows the login; a remote device does neither. A [cloud worker](#cloud-workers) needs no
+sign-in, so it has no button.
+
+#### Sign in with a token
+
+A fine-grained personal access token lets the worker reach only the repos you choose. Make one in GitHub's
+[**Fine-grained tokens**](https://github.com/settings/personal-access-tokens) settings:
+
+- **Resource owner**: the account or organization that owns the repos. A token covers one owner, and an organization may
+  have to approve it before it works.
+- **Repository access**: **Only select repositories**, with the repos that may run on workers.
+- **Repository permissions**:
+
+  | Permission | Access | What a job does with it |
+  | --- | --- | --- |
+  | **Contents** | Read and write | Clones, pushes its branch, merges and deletes the branch |
+  | **Pull requests** | Read and write | Opens, updates, comments on and merges its pull request |
+  | **Issues** | Read and write | Reads the issues it builds, and comments |
+  | **Actions** | Read and write | Reads a failed run's log, and runs it again |
+  | **Commit statuses** | Read-only | Reads the pull request's checks |
+  | **Workflows** | Read and write | Only for jobs that change files in `.github/workflows` |
+
+  GitHub adds **Metadata** (Read-only) itself.
+
+Then click **Use a token instead** beside **Sign in**, paste the token and click **Sign in with the token**. The token goes
+to gh's standard input on the worker, which keeps it as its sign-in there. Code Factory never shows it again, writes it to
+a log or keeps it on this Mac. A token GitHub refuses says so, and leaves the sign-in the worker had as it was.
+
+![A worker's details in the console: a warning that the GitHub sign-in can't push to acme/api, with Sign in, and under Use a token instead the box to paste a token in](../../../assets/shots/workers-token.png)
+
+:::caution[Fine-grained tokens and checks]
+GitHub [doesn't let a fine-grained token use its Checks
+API](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations),
+where GitHub Actions reports its results. A job may then be unable to read its pull request's checks, and so to merge. If
+that happens, sign in with the code, or with a classic token, which needs the `repo` and `read:org` scopes, and `workflow`
+for jobs that change workflows. Both reach every repo the account does, so use an account that reaches only the repos the
+worker needs.
+:::
+
+#### Repos it can't push to
+
+The [readiness check](#readiness) asks GitHub whether the worker's sign-in can push to each repo that may run on workers.
+One it can't push to is a **warning** that names the repo, such as **The GitHub sign-in can't push to acme/api: none of its
+jobs run here**, with the same **Sign in** button. It holds back that repo's jobs on that worker, and nothing else: the
+worker takes the other repos' jobs, and terminals still open there.
+
+When GitHub doesn't answer, or doesn't say, nothing is held back. GitHub also doesn't say what a fine-grained token itself
+may do in a repo, only what its owner may. So a token with **Contents** set to **Read-only**, or one that leaves out a
+public repo you can push to, isn't noticed: a job finds out when it pushes. Cloud workers aren't checked, as their jobs use
+the Code Factory GitHub App.
 
 ### Accounts on a worker
 
@@ -40,6 +114,14 @@ A repo's **Start on** picks its account, and each account is a Claude Code confi
 that account's config folder **on the worker**: the same folder under the worker's home as under this Mac's, so an
 account at `~/.claude-work` on this Mac is `~/.claude-work` on the worker, and the default account is `~/.claude`. A
 folder outside your home is the same full path there.
+
+A worker needs only the accounts of the repos that [may run on workers](#which-jobs-run-on-a-worker). An account that is signed out there, or
+whose first-run setup isn't finished, holds back only its own repos' jobs: the worker takes the others, and the account's
+[problem](#problems-and-warnings) names the repos it holds back. With no usable account among those it needs, the worker is
+[Not ready](#readiness). With no repo allowed on workers it needs no account, and its details say that no repo may run
+there. Moving a repo to another account, or allowing it on workers, changes what each worker needs at once, with no
+restart. An account that hasn't been looked at there yet says **not checked yet**: a worker that is awake is checked
+within seconds, and an asleep Fly Sprite isn't woken for it, but at the next job's start or **Check again**.
 
 Nothing is copied: each folder is signed in on the worker on its own. The simplest way is the **Sign in** button
 beside a signed-out account in **Settings › Workers** (below). To do it by hand instead, sign in the default account
@@ -52,12 +134,13 @@ ssh -t mini '~/.local/bin/claude auth login'                                  # 
 ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login' # the work account
 ```
 
-Then run `claude` once in a terminal for each account, finish its first-run setup (the theme, then the login method),
-and type `/exit`. `claude auth login` signs a folder in but leaves that setup undone, and until it is done every
-Claude Code session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check
-reads each signed-in account's `.claude.json` (`~/.claude.json` for the default account, `.claude.json` in a named
-account's folder) and reports **claude setup not finished** until it is done. Code Factory only reads that file: it
-never finishes the setup for you.
+Then finish Claude Code's first-run setup (the theme, then the login method) for each account: click **First run** in the
+worker's details once it is added (below), or run `claude` once in a terminal yourself, finish the setup, and type
+`/exit`. `claude auth login` signs a folder in but leaves that setup undone, and until it is done every Claude
+Code session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check reads each
+signed-in account's `.claude.json` (`~/.claude.json` for the default account, `.claude.json` in a named account's
+folder) and reports that **Claude's first-run setup isn't finished** until it is done. Code Factory only reads that
+file: it never finishes the setup for you.
 
 ```sh
 ssh -t mini '~/.local/bin/claude'                                  # the default account
@@ -65,31 +148,42 @@ ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude' # the work ac
 ```
 
 Sign each folder in to the **same login** as on this Mac. A job's usage counts toward the login it runs as, so an
-account signed in as another login on the worker would spend that login's usage, not the one its
-[usage cap](/docs/concepts/accounts-and-usage/) watches. The readiness check compares each account's login on the worker
-(its email and organization, from `claude auth status --json`) with this Mac's, and shows a **warning** naming both
-when they differ. Until they match, Code Factory leaves that account's usage on the worker out of its usage figures,
-and Auto starts none of that account's jobs on the worker. The worker still takes jobs of repos on its other accounts,
-and **Start** by hand can still pick it.
+account signed in as another login on the worker would spend that login's usage, not the one its [usage
+cap](/docs/concepts/accounts-and-usage/) watches. The readiness check compares each account's login on the worker (its
+email and organization, from `claude auth status --json`) with this Mac's, and shows a **warning** when they differ,
+with only the part that does: **work: signed in to Acme, the Mac uses Globex** when the email is the same. Until they
+match, Code Factory leaves that account's usage on the worker out of its usage figures, and Auto starts none of that
+account's jobs on the worker. The worker still takes jobs of repos on its other accounts, and **Start** by hand can
+still pick it.
 
-When a worker is added or checked, its row in **Settings › Workers** lists each account the repos use: its folder on the
-worker, and whether it is signed in there and as which login. Below the table, each signed-out account has a line of
-its own with a **Sign in** button and the command that does the same by hand, with claude's path on the worker as the
-check found it. So does each account signed in there as another login than on this Mac, so you can sign it in again
-as the same login. A signed-in account whose first-run setup isn't finished has a line too, with the command that opens
-claude there. The worker's sessions at once, **Save**, **Test** and **Remove** sit on a row of their own at the foot
-of its card.
+Open a worker in **Settings › Workers** to see each account it needs, as its last check found it. An account that is
+fine takes one line, with the login it is signed in as. One that isn't is among the worker's
+[problems](#problems-and-warnings): signed out, or signed in as another login than on this Mac, it has a **Sign in**
+button, so you can sign it in as the same login. **Show command** beside it shows the account's folder on the worker and
+the command that does the same by hand, with claude's path on the worker as the check found it, and a **Copy** button. An
+account whose first-run setup isn't finished has a **First run** button, with the command that opens claude there behind
+its **Show command**.
 
-**Sign in** runs `claude auth login` on the worker, over its SSH connection, for that account's folder there (made if
-it is missing), the same way **Sign in** works for an account on this Mac: a link to the claude.ai sign-in page opens
-in a new tab, and once you have signed in there, claude.ai shows a code. Paste it in the **Code** box and click
-**Send code**. **Cancel sign-in** stops it, on the worker too. Once it is signed in, the worker is checked again at
-once, and its row shows **Ready**, or what it still lacks: after a first sign-in, that is the account's first-run
-setup, which only a terminal can finish (above). If SSH can't reach the worker, the sign-in fails with what
-ssh said. A sign-in on a worker is separate from one on this Mac, and from one on another worker, even for the same
-folder. A worker whose Keychain is locked (below) shows no **Sign in**: unlock it first. A remote device shows
-**Sign in** only when the live terminal is allowed for other devices (see
-[remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise its line says to sign in on this Mac.
+**Sign in** runs `claude auth login` on the worker, over its SSH connection, for that account's folder there (made if it
+is missing), the same way **Sign in** works for an account on this Mac: a link to the claude.ai sign-in page opens in a
+new tab, and once you have signed in there, claude.ai shows a code. Paste it in the **Code** box and click **Send
+code**. **Cancel sign-in** stops it, on the worker too. Once it is signed in, the worker is checked again at once, and
+it shows what it still lacks: after a first sign-in, that is the account's first-run setup, which **First run**
+finishes. If SSH can't reach the worker, the sign-in fails with what ssh said. A sign-in on a worker
+is separate from one on this Mac, and from one on another worker, even for the same folder. A worker whose Keychain is
+locked (below) shows no **Sign in**: unlock it first. A remote device shows **Sign in** only when the live terminal is
+allowed for other devices (see [remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise
+the problem says to sign in on this Mac. It is never shown a login or a command.
+
+**First run** opens a terminal in the account's row, running `claude` on the worker with that account's folder. Go through
+the setup there: Code Factory reads every few seconds whether claude has written that it is finished, and once it has, the
+terminal closes by itself and the worker is checked again. The terminal belongs to no repo: it isn't in the **Windows**
+list, and doesn't keep the worker from being removed. **Close terminal**, or closing Settings, ends claude on the worker,
+as does Code Factory quitting, and so does a lost connection, within about a minute. The empty folder it ran in goes with
+it. You can open it again: the setup then starts from the beginning. Only this Mac's console has **First run**: a remote
+device sees what is unfinished, and that you finish it from here.
+
+![The first-run setup in the console: a terminal in the ci account's row, showing Claude Code's theme picker on the worker, with Close terminal under it](../../../assets/shots/workers-first-run.png)
 
 ## What a worker holds
 
@@ -97,8 +191,10 @@ A worker holds two sign-ins: each account's **Claude sign-in** (its config folde
 (gh's). A job's session runs with both, and so does anyone who gets into the worker. Keep what they can reach to what
 the jobs need:
 
-- **Scope the GitHub sign-in to the repos that may run on workers.** Sign gh in on the worker as an account, or with a
-  fine-grained token, that reaches only those repos, rather than with your own account and everything it can reach.
+- **Scope the GitHub sign-in to the repos that may run on workers.** The console's
+  [**Sign in**](#github-on-a-worker) gives the worker everything the GitHub account you approve it with can reach. For
+  less, approve it as an account that reaches only those repos, or [paste a fine-grained
+  token](#sign-in-with-a-token) that does.
 - **Keep agent forwarding off for the alias.** Leave `ForwardAgent` out of its `Host` in `~/.ssh/config` (it is off
   unless set). A forwarded agent lets the worker use your SSH keys while you're connected. Code Factory's own
   connections to a worker never forward anything, whatever the alias says: each turns off agent and X11 forwarding
@@ -185,8 +281,14 @@ Code Factory finds the tools in the folders [What a worker needs](#what-a-worker
 
 ### 5. Sign in on the worker
 
-Sign gh in, then Claude Code for each account the repos run on: the default account, and each named one with its
-config folder set, the same folder as on this Mac (see [Accounts on a worker](#accounts-on-a-worker)). From this Mac:
+You can leave the sign-ins for later: once you have [added the worker](#add-a-worker), its details have a **Sign in**
+button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker) it needs, and a **First run**
+button for Claude Code's first-run setup.
+
+To sign in by hand instead, sign gh in, then Claude Code for the account of each repo that may run on workers: the default
+account, and each named one with its config folder set, the same folder as on this Mac (see
+[Accounts on a worker](#accounts-on-a-worker)). For gh, choose GitHub.com, HTTPS and to authenticate Git with your GitHub
+credentials. From this Mac:
 
 ```sh
 ssh -t mini gh auth login
@@ -221,32 +323,67 @@ as `/opt/homebrew/bin/gh` on a Mac. Then [add the worker](#add-a-worker): its **
 
 ## Add a worker
 
-In the console on this Mac, open **Settings › Workers** (the gear at the top right, then the **Workers** tab):
+In the console on this Mac, open **Settings › Workers** (the gear at the top right, then the **Workers** tab) and click
+**Add a machine**:
 
 1. Type or pick the **SSH alias** (the list offers the `Host`s in your `~/.ssh/config`) and click **Check**. Code
    Factory connects, reads the worker's OS and CPU, and suggests its **sessions at once** from its CPU count (half its
    CPUs).
 2. Set **Sessions at once**: how many jobs, across every repo, may hold a slot on the worker at once.
-3. Click **Add worker**. The readiness check runs again.
-
-![The console's Workers settings: a ready Mac mini running a job, a Linux box missing tmux and gh's sign-in, and a Fly Sprite with its keep-awake note](../../../assets/shots/workers-settings.png)
-
-Each worker's row has **Test** (run the readiness check now), its sessions at once and implementers at once with
-**Save**, and **Remove**. **Implementers at once** is how many implementer subagents a job on that machine runs
-together, 1 to 10; 5 unless you change it. A new worker starts at 5. Each field has a short hint under it saying what
-it caps.
-Removing a worker that still has jobs or open terminals is refused, naming them: stop or finish the jobs and close the
-terminals first. A terminal you closed while the worker couldn't be reached doesn't hold it: it is forgotten with the
-worker, and its window there is left as it is.
-
-**The Mac's sessions at once**, below the workers, caps how many jobs hold a slot on this Mac across every repo.
-Leave it empty for no cap, which is the default. A repo's own sessions at once still caps its jobs across every
-machine.
-**The Mac's implementers at once**, under it, does the same as a worker's for jobs on this Mac: 5 unless you
-change it.
+3. Click **Add worker**. The readiness check runs again, and the new worker opens in the list, with what it still needs.
 
 Only the console on this Mac can add, change or remove a worker, because adding one lets Code Factory run commands on
-another machine. A console opened through [remote access](/docs/remote-access/) shows the workers but can't change them.
+another machine. A console opened through [remote access](/docs/remote-access/) shows the machines and their details but
+can't change them.
+
+### The list of machines
+
+**Settings › Workers** lists this Mac first, as **The Mac**, then your workers, a line each: the machine's name, its
+state, its OS and CPU, and its jobs beside its sessions at once, such as **1 job, 5 at once**. A
+[cloud worker's](#cloud-workers) line adds its usage this month. A machine with [problems](#problems-and-warnings) says so
+on its line: **2 problems stop its jobs**, or **1 warning** for one that doesn't stop them. The state is one of:
+
+- **Ready**: it can take jobs.
+- **Needs you**: it takes no jobs until you do something. Open it to see what. It is
+  [Not ready](#readiness), or a cloud worker that couldn't be made or [takes no jobs](#billing-usage-and-the-spend-cap).
+- **Setting up**: a cloud worker being made or checked for the first time.
+- **Unreachable**: SSH doesn't connect (see [When a worker can't be reached](#when-a-worker-cant-be-reached)).
+- **Asleep**: a [Fly Sprite](#fly-sprites) with no jobs.
+- **Not checked yet**: its first check since Code Factory started hasn't finished.
+
+![The console's Workers settings: the Mac, a ready Mac mini open with its account, its job and its two numbers, a Linux box that needs you, and an asleep Fly Sprite](../../../assets/shots/workers-settings.png)
+
+Click a line to open the machine's details, and again to close them; one machine is open at a time. A worker's details
+start with [what needs you](#problems-and-warnings), then show its GitHub login, its accounts and its jobs, then:
+
+- **Sessions at once** and **Implementers at once**, with one **Save**, which shows once you change either. **Sessions
+  at once** is how many jobs hold a slot on the machine, across every repo. **Implementers at once** is how many
+  implementer subagents a job on that machine runs together, 1 to 10; 5 unless you change it, and a new worker starts at
+  5. The **?** beside each says what it means.
+- **Check again** runs the readiness check now.
+- **Remove**, apart from the rest, takes the worker out. It is refused while the worker still has jobs or open
+  terminals, naming them: stop or finish the jobs and close the terminals first. A terminal you closed while the worker
+  couldn't be reached doesn't hold it: it is forgotten with the worker, and its window there is left as it is.
+
+This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is
+the default. A repo's own sessions at once still caps its jobs across every machine.
+
+### Problems and warnings
+
+A worker's details start with what needs you, each problem once, in a short sentence, with the button that fixes it where
+there is one:
+
+- Under **Takes no jobs until this is fixed**: what keeps every job off the worker, such as **tmux isn't installed**, or
+  its accounts when none of them is usable. The worker's state is **Needs you**.
+- Marked **Warning**: what doesn't, such as **work: not signed in, which holds back acme/api**, an account signed in as
+  another login than on this Mac, a repo the GitHub sign-in [can't push to](#repos-it-cant-push-to), or a repo's tool that
+  isn't there. The worker stays **Ready** and takes other jobs.
+
+gh's sign-in and an account's have a **Sign in** button, and an account's unfinished first-run setup has **First run**.
+
+![A worker's details in the console: under Takes no jobs until this is fixed, tmux isn't installed; then as warnings, the work account not signed in, with the repos it holds back, Sign in and Show command, the ci account's unfinished first-run setup with First run and its command shown, and that the client account is signed in to another organization than on the Mac, and the default account's one line](../../../assets/shots/workers-problems.png)
+
+[Readiness](#readiness) lists what is checked. After a fix made on the worker itself, click **Check again**.
 
 ### From the CLI
 
@@ -290,21 +427,19 @@ account includes cloud workers, and how many you may have at once.
 
 Then, in **Settings › Workers** on this Mac:
 
-1. Under **Add cloud worker**, type a **Name**: lowercase letters, digits and hyphens, such as `forge`. The name is
+1. Click **Add a machine** and, under the form for your own machines, type a **Name**: lowercase letters, digits and hyphens, such as `forge`. The name is
    its alias in the console, the taskbar and job titles.
-2. Click **Add cloud worker**. Its card shows **Creating** while Code Factory Cloud makes it, then **Checking** while
-   the usual [readiness check](#readiness) runs, then its readiness. Until it is made, nothing connects to it: **Test**
-   and a terminal there are refused. If Code Factory restarts meanwhile, it carries on waiting for it.
-3. Sign each account the repos use in on it, with the **Sign in** button below its card, as on any worker (see
+2. Click **Add cloud worker**. It opens in the list as **Setting up**, with **Creating** in its details while Code
+   Factory Cloud makes it, then **Checking** while the usual [readiness check](#readiness) runs, then its readiness.
+   Until it is made, nothing connects to it: **Check again** and a terminal there are refused. If Code Factory restarts meanwhile, it carries on waiting for it.
+3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any worker (see
    [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
    each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check
-   asks: run the command its line shows in a terminal on this Mac (it names Code Factory's own SSH config with `-F`,
-   since the cloud worker isn't in your `~/.ssh/config`), or, once the App is on the repo (step 4), pick the cloud
-   worker in a repo card's **Machine** menu, open a **Shell** terminal there, and run `claude` (with
-   `CLAUDE_CONFIG_DIR` set to a named account's folder). Then `/exit` once the setup is done.
+   asks, with its **First run** button. The command behind its **Show command** does the same in a terminal on this Mac
+   (it names Code Factory's own SSH config with `-F`, since the cloud worker isn't in your `~/.ssh/config`).
 4. Install the [Code Factory GitHub App](#the-code-factory-github-app) on the repos that may run there.
 
-![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being made, and Add cloud worker below](../../../assets/shots/workers-cloud.png)
+![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
 
 A cloud worker comes with Node and the tools every job needs. A repo's own tools are checked on it as on any worker (see
 [Tools a repo needs](#tools-a-repo-needs)).
@@ -326,7 +461,7 @@ This is separate from Claude usage: a job on a cloud worker runs on your own Cla
 toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
 this Mac.
 
-Each cloud worker's card in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. **Settings
+Each cloud worker's line in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. **Settings
 › Cloud** shows the total against your **spend cap**, the monthly
 limit on cloud worker charges (**Cloud workers used $23.15 of your $50.00 spend cap this month.**), with a link to
 **Your account**, where you change the cap, your plan, or cancel. Both are read from your account while Settings is
@@ -334,9 +469,9 @@ open, and again before each job starts on a cloud worker.
 
 ![The console's Cloud settings: what is paid, and an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
 
-Once the spend cap is reached, no new job starts on a cloud worker, by Auto or by **Start**, and each cloud worker's
-card says **Takes no jobs** with the reason; jobs already running there finish. Cloud workers take no jobs either
-while this Mac is signed out of Code Factory Cloud or the account doesn't include them, and their cards say which.
+Once the spend cap is reached, no new job starts on a cloud worker, by Auto or by **Start**, and each cloud
+worker shows **Needs you**, with **Takes no jobs** and the reason in its details; jobs already running there finish. Cloud workers take no jobs either
+while this Mac is signed out of Code Factory Cloud or the account doesn't include them, and their details say which.
 Jobs go to your other workers and, unless their repo is on **Workers only**, this Mac meanwhile, which none of this affects. Signing out leaves the cloud workers
 in your account, and signing back in brings them back; they are deleted only by **Remove** or by closing the account.
 
@@ -417,9 +552,9 @@ A repo whose jobs need more than every worker has (its build and test commands, 
 in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas. The
 setting is a check, not an install: Code Factory sends the repo's jobs only to workers that have all of them, and you
 install them on each worker yourself. Each worker is checked for them as for its other tools. A worker that lacks
-one runs none of that repo's jobs, and says so: the worker's row in **Settings › Workers** warns that the repo needs
+one runs none of that repo's jobs, and says so: the worker's details in **Settings › Workers** warn that the repo needs
 the tool there, and the repo's **Machine** menu says which tool that worker lacks. The worker still takes other repos'
-jobs. Install the tool on the worker, then click **Test**. Leave the list empty, the default, when the jobs need
+jobs. Install the tool on the worker, then click **Check again**. Leave the list empty, the default, when the jobs need
 nothing else: it then asks for nothing more. Code Factory never installs anything on a worker.
 
 ![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../../assets/shots/repo-settings.png)
@@ -440,9 +575,10 @@ A job holds a slot on its repo and a slot on its machine, for as long as the
 
 For a repo whose [Where jobs run](#which-jobs-run-on-a-worker) allows workers, Auto fills the workers first. It puts each job on a worker that is **ready**
 (its last readiness check passed) and has a free slot of its own, choosing the one with the most free slots, and by
-alias when two have as many. With **Workers first, then the Mac**, it uses this Mac only when no worker can take the job: every worker is full, not ready,
-unreachable, not checked yet, memory-paused, signed in to another login for the repo's account, or lacks one of the
-repo's [tools](#tools-a-repo-needs). With **Workers only**, it never uses this Mac. When no machine can take a job, Auto starts nothing more in that repo
+alias when two have as many. With **Workers first, then the Mac**, it uses this Mac only when no worker can take the job:
+every worker is full, not ready, unreachable, not checked yet, memory-paused, lacks one of the repo's
+[tools](#tools-a-repo-needs), or its sign-in for the repo's [account](#accounts-on-a-worker) isn't ready. With **Workers
+only**, it never uses this Mac. When no machine can take a job, Auto starts nothing more in that repo
 until a slot frees, and the log says why for each machine.
 
 ### When jobs wait for a worker
@@ -484,7 +620,8 @@ With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac**
 the machine Auto would pick, until you pick another. The menu is only for **Start** by hand and terminals: Auto doesn't
 follow it, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo it shows a worker even
 when Auto can use none, or **No worker: terminals open on the Mac** when there are none; pick **The Mac** to start a job there all the same. A machine that can't take a job now says why: its sessions at
-once are in use, it is unreachable or not ready, or the repo may not run on workers (it names the repo's **Where
+once are in use, it is unreachable or not ready, the repo's account isn't ready there, the GitHub sign-in there can't push to
+the repo, or the repo may not run on workers (it names the repo's **Where
 jobs run** setting, **The Mac only** by default). An unreachable worker is greyed out, and so is every worker of a repo that may
 not run on workers: no terminal opens on either. You can still pick any other, as terminals open there, but **Start**
 waits until the machine picked can take the job. **Start** then starts the job on the machine picked. A start by hand
@@ -519,8 +656,9 @@ use as percents, then `+` and the number of workers, such as `22% · 46% · +2` 
 turns amber or red as the Machines chip does; a screen reader hears what the numbers are and which worker is the worst.
 Tap it for the same list of every machine's full figures, and tap outside to close it.
 
-When a job starts on a worker, Code Factory first runs the readiness check for the job's account; a worker that isn't
-ready, or can't be reached, fails the job's start and says what is missing. Then, over the worker's SSH connection:
+When a job starts on a worker, Code Factory first runs the readiness check for the job's account; a worker where that
+account or the machine isn't ready, or that can't be reached, refuses the job's start and says what is missing, naming the
+account. Then, over the worker's SSH connection:
 
 - **The repo's clone.** The first job of a repo on a worker clones it with the worker's `gh` into
   `~/code-factory/<owner>/<repo>` there; later jobs fetch it. The job's worktree and branch are made in that clone,
@@ -574,7 +712,7 @@ Their sessions carry on on the worker, and each job:
   on you.
 - keeps its slot on the worker and in its repo.
 
-The worker's row in **Settings › Workers** shows **Unreachable**, with what ssh said. Code Factory tries the worker again, first
+The worker's line in **Settings › Workers** shows **Unreachable**, and its details what ssh said. Code Factory tries the worker again, first
 after a second and then less often, up to every 30 seconds, until it answers. Then it catches up:
 
 - **Hooks fired meanwhile.** Each job's spool file kept them, and Code Factory reads each one on from where it last
@@ -602,10 +740,10 @@ A worker on your local network can show **Unreachable** with `No route to host`,
 Mac. macOS decides app by app which may connect to devices on the local network, so it can block Code Factory and still
 let your terminal through.
 
-Open **System Settings › Privacy & Security › Local Network** and turn on **Code Factory**. Then press **Test** on the
-worker's row in **Settings › Workers**.
+Open **System Settings › Privacy & Security › Local Network** and turn on **Code Factory**. Then open the
+worker in **Settings › Workers** and click **Check again**.
 
-The row suggests this below ssh's message when the worker's host is on the local network (a `.local` name, a name with
+Its details suggest this below ssh's message when the worker's host is on the local network (a `.local` name, a name with
 no dots, or a private IP address) and isn't reached through a jump host or proxy. It is only a possible cause, since a
 worker that is off can give the same error. A remote device doesn't show it, nor what ssh said.
 `code-factory workers test` doesn't suggest it: run in a terminal, it normally has the terminal's permission, so it can
@@ -613,31 +751,31 @@ find a worker **Ready** that the console can't reach.
 
 ## Readiness
 
-Code Factory checks each worker when it is added, when you click **Test**, and every few minutes. A worker is:
+Code Factory checks each worker when it is added, when you click **Check again**, and every few minutes. A worker is:
 
-- **Ready**: SSH connects, and everything above is there.
-- **Not ready**: SSH connects, but something is missing. Every missing item is named: `tmux`, `git`, `gh`,
-  `gh sign-in`, `node >=26.15.1` (no node, or with the version found when it is older, such as
-  `node >=26.15.1 (this is v20.11.1)`, or `(the node there doesn't run)` when it fails to start, as Node's arm64 build
-  does without `libatomic1`), `claude`, an account's claude sign-in (the console says it as, for example, **Default account not
-  signed in on mini**; its sign-in line below the accounts table has the command that signs it in, and
-  `code-factory workers list` and `test` print the account's folder on the worker and the command, such as
-  `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'`),
-  **claude setup not finished** for a signed-in account that has never run `claude` in a terminal (its line below the
-  accounts table, and `code-factory workers list` and `test`, have the command that opens it there, such as
-  `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude'`: finish the setup, then `/exit`), an OS or CPU
-  Code Factory doesn't run on, or **Keychain locked** (below). A worker missing an account's sign-in or setup takes no
-  jobs.
-- **Unreachable**: SSH didn't connect, or the alias needs a prompt. The row shows what ssh said. A worker that stops
+- **Ready**: SSH connects, the tools and the GitHub sign-in are there, and so is at least one account it needs. An account
+  that isn't ready, or a GitHub sign-in that [can't push](#repos-it-cant-push-to) to a repo, is a warning that names the
+  repos it holds back, and `code-factory workers list` and `test` name them
+  after **Ready**.
+- **Not ready**: SSH connects, but something is missing. Its line shows **Needs you**, and its details name every
+  [problem](#problems-and-warnings): `tmux`, `git`, `gh` or Claude Code isn't installed; gh isn't signed in to GitHub, or its sign-in has expired; Node
+  isn't installed, is older than 26.15.1 (with the version found), or doesn't run, as Node's arm64 build doesn't without
+  `libatomic1`; none of the accounts it needs is signed in with its first-run setup finished; an OS or CPU Code Factory doesn't run
+  on; or a **locked Keychain** (below). It takes no jobs.
+  `code-factory workers list` and `test` print the same items in words of their own, such as `gh sign-in` and
+  `node >=26.15.1 (this is v20.11.1)`, and an account's with its folder on the worker and the command that fixes it, such as
+  `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'`.
+- **Unreachable**: SSH didn't connect, or the alias needs a prompt. Its details show what ssh said. A worker that stops
   answering a job's commands shows it at once, and is checked again until it answers (see
   [When a worker can't be reached](#when-a-worker-cant-be-reached)).
 - **Asleep**: a [Fly Sprite](#fly-sprites) with no jobs. It isn't checked, so it can suspend; it is checked when a job
-  is about to start on it. The row keeps what its last check found. **Test** still checks it at once. One whose last check
-  found it not ready takes no jobs until you fix it and press **Test**: checking it on a timer would keep it awake.
+  is about to start on it. Its details keep what its last check found. **Check again** still checks it at once. One whose last
+  check found it not ready shows **Needs you**, and takes no jobs until you fix it and press **Check again**: checking it on a timer would keep it awake.
 
-A ready worker can also show a **warning**: an account signed in there as another login than on this Mac. Auto then
+A ready worker can also show a **warning**: an account that isn't signed in there or hasn't finished its first-run setup,
+with the repos whose jobs it holds back. Or an account signed in there as another login than on this Mac. Auto then
 starts none of that account's jobs there, but the worker takes the jobs of other accounts (see
-[Accounts on a worker](#accounts-on-a-worker)). Or a repo's tool it lacks, such as **acme/api needs go on mini**: none
+[Accounts on a worker](#accounts-on-a-worker)). Or a repo's tool it lacks, such as **acme/api needs go**: none
 of that repo's jobs run there until you install it (see [Tools a repo needs](#tools-a-repo-needs)). Or an SSH
 connection that uses [outdated encryption](#outdated-encryption): the worker still takes every job.
 
@@ -650,8 +788,7 @@ connection of its own.
 Jobs, sign-ins and code reach a worker over its SSH connection, so Code Factory warns when that connection uses
 encryption that is no longer considered safe. The warning names what is outdated, such as:
 
-> The SSH connection to mini uses an outdated key exchange (diffie-hellman-group14-sha256). Update the SSH server on
-> mini, or check ~/.ssh/config for a KexAlgorithms setting that forces it.
+> The SSH connection uses an outdated key exchange (diffie-hellman-group14-sha256)
 
 | Part of the connection | Warned about | Setting in `~/.ssh/config` |
 | --- | --- | --- |
@@ -665,17 +802,17 @@ It is only a warning: the worker stays ready and jobs run there. To fix it:
    its `/etc/ssh/sshd_config` for the same settings holding it to old algorithms.
 2. If the server is up to date, look in `~/.ssh/config` on this Mac for the setting in the table, under the worker's
    `Host` or a `Host *`, and remove it.
-3. Click **Test**. The warning goes once the connection uses current encryption.
+3. Click **Check again**. The warning goes once the connection uses current encryption.
 
-Code Factory reads this when you add a worker, when you click **Test**, and about once a day; an asleep Fly Sprite is
+Code Factory reads this when you add a worker, when you click **Check again**, and about once a day; an asleep Fly Sprite is
 never woken for it. Behind a `ProxyJump`, only the worker's own connection counts, not the jump host's.
 
 ### Keychain locked (macOS workers)
 
 On macOS, Claude Code keeps its sign-in in the login Keychain, not in a file. Over SSH that Keychain is often locked,
 above all for a user with no one logged in at the screen, and claude then reads as signed out. Code Factory tells the
-two apart: when `security show-keychain-info` says the login Keychain is locked, the worker shows **Keychain locked**
-in place of a missing sign-in. To fix it, either:
+two apart: when `security show-keychain-info` says the login Keychain is locked, the worker shows **The login
+Keychain is locked** in place of a missing sign-in. To fix it, either:
 
 - keep your user logged in at the worker's screen (Fast User Switching keeps the session, and its Keychain, open), or
 - unlock the Keychain for SSH sessions, for instance by running `security unlock-keychain ~/Library/Keychains/login.keychain-db`
@@ -711,13 +848,13 @@ itself awake with `fly sprites keep-awake`, and its jobs keep running while this
   set, copied there instead: jobs on the Sprite can read that file, so prefer the `fly` login over an
   organization-wide token. The token never goes in a log or the console. When the Sprites API refuses three holds in a row (you
   revoked the token, or it expired), the next job's start has `fly` here mint the Sprite a new one; without a `fly` login
-  here the row has the note (`SPRITE_TOKEN` isn't copied again, as it may be the token refused).
+  here its details have the note (`SPRITE_TOKEN` isn't copied again, as it may be the token refused).
 
-When the Sprite can't hold itself awake, the worker's row has a note saying so: it stays ready and takes jobs, but a
+When the Sprite can't hold itself awake, the worker's details have a note saying so: it stays ready and takes jobs, but a
 job there pauses once this Mac has been asleep for the Sprite's idle timeout, and carries on when it wakes. The note
 shows when `fly` isn't on the Sprite, when the alias's user isn't `NAME--default--ORG`, or when the Sprite has no token
 yet and this Mac can't give it one (`fly` isn't signed in here: run `fly auth login`, and no `SPRITE_TOKEN`). Fix
-that, then click **Test**.
+that, then click **Check again**.
 
 #### Set up a Sprite as a worker
 
@@ -753,9 +890,10 @@ names.
 4. **Approve the key once, in a terminal.** The first `ssh cf-sprite` says
    `first-time key: run "ssh myorg@sprites.dev" once to approve this key`. Run that command: it prints a code and a
    link; open the link and enter the code. You do this once for the organization, not for each Sprite.
-5. **Sign in, in a terminal.** gh first: choose GitHub.com, HTTPS and a web browser. The Sprite has no browser, so open
+5. **Sign in, in a terminal**, or leave it for the **Sign in** buttons in the worker's details once it is added
+   (step 10). gh first: choose GitHub.com, HTTPS and a web browser. The Sprite has no browser, so open
    https://github.com/login/device on this Mac and enter the code, then wait for "Logged in as …" (stopping earlier
-   saves nothing). Then Claude Code, for each account the repos run on (see
+   saves nothing). Then Claude Code, for the account of each repo that may run on workers (see
    [Accounts on a worker](#accounts-on-a-worker)):
 
    ```sh
@@ -765,7 +903,8 @@ names.
    ssh -t cf-sprite 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login' # a named account, ~/.claude-work
    ```
 
-6. **Run Claude Code once for each account, in a terminal**, such as
+6. **Run Claude Code once for each account, in a terminal**, or leave it for the **First run** buttons in the worker's
+   details, such as
    `ssh -t cf-sprite 'CLAUDE_CONFIG_DIR=~/.claude-work claude'`. Pick a theme, sign in again if it shows
    **Select login method** (the first option, with the link and code), then type `/exit`. `claude auth login` alone
    leaves this first-run setup unfinished, and a job would then sit on Claude Code's welcome screen.

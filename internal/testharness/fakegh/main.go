@@ -74,6 +74,15 @@ type World struct {
 	Clones map[string]string `json:"clones"`
 	// WorkerSignedOut leaves gh on the fake worker signed out: it works there only with a token (signIn).
 	WorkerSignedOut bool `json:"workerSignedOut,omitempty"`
+	// WorkerExpired leaves gh on the fake worker with a sign-in GitHub no longer takes.
+	WorkerExpired bool `json:"workerExpired,omitempty"`
+	// WorkerLogin is who gh auth login signed gh on the fake worker in as; empty is Me.
+	WorkerLogin string `json:"workerLogin,omitempty"`
+	// WorkerTokens are the tokens GitHub takes from gh auth login --with-token, each with its login.
+	WorkerTokens map[string]string `json:"workerTokens,omitempty"`
+	// Permissions is what the sign-in may do in a repo (GraphQL's viewerPermission), by login then repo: WRITE where none
+	// is given, and "" for a repo it can't see.
+	Permissions map[string]map[string]string `json:"permissions,omitempty"`
 	// DelayMs makes every call wait this many milliseconds before it answers, as a slow GitHub does.
 	DelayMs int `json:"delayMs"`
 }
@@ -117,10 +126,20 @@ func main() {
 		}
 	}
 	time.Sleep(time.Duration(w.DelayMs) * time.Millisecond)
+	if len(args) >= 2 && args[0] == "auth" && args[1] == "login" { // before signIn: it is for a gh that isn't
+		authLogin(dir, w, args[2:])
+		return
+	}
 	me := signIn(dir, w, args)
 	switch {
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
 		authStatus(me)
+	case len(args) >= 2 && args[0] == "auth" && args[1] == "setup-git":
+		setupGit(me, args[2:])
+	case len(args) >= 2 && args[0] == "config" && args[1] == "set":
+		configSet(args[2:])
+	case len(args) >= 2 && args[0] == "api" && args[1] == "user" && len(args) > 2:
+		userLogin(me, args[2:])
 	case len(args) >= 2 && args[0] == "pr" && args[1] == "create":
 		prCreate(dir, w, args[2:])
 	case len(args) >= 3 && args[0] == "issue" && args[1] == "edit":
@@ -140,7 +159,7 @@ func main() {
 	case len(args) >= 4 && args[0] == "repo" && args[1] == "clone":
 		repoClone(w, args[2], args[3], args[4:])
 	case len(args) >= 2 && args[0] == "api" && args[1] == "graphql":
-		graphql(w, args[2:])
+		graphql(w, me, args[2:])
 	case len(args) >= 2 && args[0] == "api" && slices.Contains(args, "DELETE"):
 		deleteComment(dir, w, args[1:])
 	case len(args) >= 2 && args[0] == "api":
@@ -544,8 +563,8 @@ func issuesREST(w World, m []string, paginate bool) {
 // graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), those whose review is
 // requested from Me (reviewSearch), one
 // pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N.
-func graphql(w World, args []string) {
-	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F")
+func graphql(w World, me string, args []string) {
+	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F", "--hostname")
 	vars := map[string]string{}
 	for _, kv := range f["-F"] {
 		k, v, _ := strings.Cut(kv, "=")
@@ -561,6 +580,10 @@ func graphql(w World, args []string) {
 	for _, kv := range f["-f"] {
 		k, v, _ := strings.Cut(kv, "=")
 		raw[k] = v
+	}
+	if strings.Contains(query, "viewerPermission") {
+		permissions(w, me, query)
+		return
 	}
 	if strings.Contains(query, "pullRequests(") {
 		openPulls(w, vars["owner"]+"/"+vars["name"], query, raw["endCursor"], slices.Contains(args, "--paginate"))

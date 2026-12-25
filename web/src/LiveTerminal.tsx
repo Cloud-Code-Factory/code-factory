@@ -7,7 +7,7 @@ import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
 import { statusWord } from "./statusWords";
 import { terminalSelection } from "./pressHold";
-import { openBlankSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
+import { openBlankSocket, openFirstRunSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { filesPasted, isImage, NOT_AN_IMAGE, pastedPath } from "./terminalImages";
@@ -76,7 +76,8 @@ const TERMINAL_FONTS = [
 // request from the page for the keyboard, which it takes (on a change, or on mounting with one pending) and then
 // reports with onFocused, so the page drops the request and a later mount (a remount crossing the narrow breakpoint)
 // doesn't take it again. onEnded is called once its session has ended. With tmuxWindow, it is that tmux window's terminal
-// instead (one code-factory doesn't own), and jobId is only its key; with blankTerminal, that blank terminal's (its id).
+// instead (one code-factory doesn't own), and jobId is only its key; with blankTerminal, that blank terminal's (its id); with
+// firstRun, claude on a worker for an account's first-run setup (jobId its key), which starts anew when it connects again.
 export function LiveTerminal({
   jobId,
   name,
@@ -87,9 +88,12 @@ export function LiveTerminal({
   tmuxWindow,
   tmuxWorker,
   blankTerminal,
+  firstRun,
   copyNotice = false,
   claude = false,
 }: TerminalProps) {
+  const firstRunWorker = firstRun?.worker;
+  const firstRunDir = firstRun?.dir ?? "";
   const box = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const endedRef = useRef(onEnded);
@@ -205,12 +209,12 @@ export function LiveTerminal({
     };
     fitBox();
     let server: string | undefined; // the tmux server a window's terminal is on, once it has said (its server frame)
-    const open = () =>
-      blankTerminal
-        ? openBlankSocket(blankTerminal, term.cols, term.rows)
-        : tmuxWindow
-          ? openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker, server)
-          : openTerminalSocket(jobId, term.cols, term.rows);
+    const open = () => {
+      if (firstRunWorker !== undefined) return openFirstRunSocket(firstRunWorker, firstRunDir, term.cols, term.rows);
+      if (blankTerminal) return openBlankSocket(blankTerminal, term.cols, term.rows);
+      if (tmuxWindow) return openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker, server);
+      return openTerminalSocket(jobId, term.cols, term.rows);
+    };
     // The socket in use, or null while disconnected: waiting to connect again, or for good (final). Events of any other
     // socket are late ones, and change nothing.
     let socket: WebSocket | null = null;
@@ -442,7 +446,7 @@ export function LiveTerminal({
       last?.close();
       term.dispose();
     };
-  }, [jobId, tmuxWindow, tmuxWorker, blankTerminal]);
+  }, [jobId, tmuxWindow, tmuxWorker, blankTerminal, firstRunWorker, firstRunDir]);
 
   useEffect(() => {
     const zone = box.current?.parentElement;
@@ -538,7 +542,7 @@ export function LiveTerminal({
           {closed.how === "ended"
             ? endedText(outcome)
             : closed.how === "setup"
-              ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: reload the page to connect again.`
+              ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: ${firstRun ? "close it to try again" : "reload the page to connect again"}.`
               : closed.how === "unreachable"
                 ? "The worker can't be reached: the terminal connects again once it's back."
                 : closed.how === "access"

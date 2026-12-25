@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
@@ -241,10 +240,12 @@ func TestNotReadyNamesEachMissingItem(t *testing.T) {
 	if r.Status != workers.NotReady {
 		t.Fatalf("readiness %+v", r)
 	}
-	want := []string{"tmux", "git", "gh sign-in",
-		"claude sign-in for the work account (~/.claude-work on box)"}
-	if !slices.Equal(r.Missing, want) {
+	if want := []string{"tmux", "git", "gh sign-in"}; !slices.Equal(r.Missing, want) {
 		t.Errorf("missing %q, want %q", r.Missing, want)
+	}
+	// The default account is usable, so the other's sign-in isn't what stops the worker's jobs.
+	if want := []string{"claude sign-in for the work account (~/.claude-work on box)"}; !slices.Equal(r.Warnings, want) {
+		t.Errorf("warnings %q, want %q", r.Warnings, want)
 	}
 }
 
@@ -463,28 +464,6 @@ func TestMonitorKeepsTheLastCheck(t *testing.T) {
 	m.Forget("mini")
 	if _, ok := m.Last("mini"); ok {
 		t.Error("kept after Forget")
-	}
-}
-
-// The accounts checked on a worker are those the repos use, once each, with their config folders under the worker's
-// home when they are under the Mac's.
-func TestAccountsOf(t *testing.T) {
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(t.TempDir(), "config.json")
-	body := fmt.Sprintf(`{"accounts": [{"name": "work", "configDir": %q}, {"name": "ci", "configDir": "/srv/claude"}, {"name": "unused", "configDir": "/u"}],
-		"repos": [{"name": "o/a", "folder": "/a"}, {"name": "o/b", "folder": "/b", "account": "work"}, {"name": "o/c", "folder": "/c", "account": "work"}, {"name": "o/d", "folder": "/d", "account": "ci"}]}`,
-		filepath.Join(home, ".claude-work"))
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := workers.AccountsOf(cfg)
-	want := []workers.Account{{Name: ""}, {Name: "work", Dir: "~/.claude-work"}, {Name: "ci", Dir: "/srv/claude"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("accounts %+v, want %+v", got, want)
 	}
 }
 
@@ -873,7 +852,7 @@ func TestASignedOutAccountIsOnlyASignIn(t *testing.T) {
 	f.file("box", "home/.claude-work/.claude.json", notOnboarded)
 	f.tool("box", "claude", `if [ -n "$CLAUDE_CONFIG_DIR" ]; then echo '{"loggedIn": false}'; else echo '`+signedIn+`'; fi`)
 	r := f.ssh().Check(context.Background(), "box", accounts)
-	if len(r.Missing) != 1 || !strings.HasPrefix(r.Missing[0], "claude sign-in for the work account") || r.Accounts[1].Setup != "" {
+	if len(r.Warnings) != 1 || !strings.HasPrefix(r.Warnings[0], "claude sign-in for the work account") || r.Accounts[1].Setup != "" {
 		t.Errorf("readiness %+v", r)
 	}
 }
@@ -1024,5 +1003,68 @@ func TestAHeldWorkerIsNotConnectedTo(t *testing.T) {
 	}
 	if _, err := os.Stat(ran); err != nil {
 		t.Error("ssh didn't run for another")
+	}
+}
+
+// Once its input ends (Cancel, or the connection gone), the GitHub sign-in's script kills gh: none is left waiting on the
+// worker, and git there is left alone.
+func TestGitHubLoginScriptKillsGhWhenItsInputEnds(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	gh := "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\necho $$ > \"$HOME/pid.new\"; mv \"$HOME/pid.new\" \"$HOME/pid\"\nexec sleep 60\n"
+	for name, body := range map[string]string{"gh": gh, "git": "#!/bin/sh\nexit 0\n"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, w := io.Pipe()
+	cmd := exec.Command("/bin/sh", "-c", workers.GitHubLoginScript())
+	cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH")}
+	cmd.Stdin = r
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	for end := time.Now().Add(10 * time.Second); pid == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(filepath.Join(home, "pid"))
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	if pid == 0 {
+		t.Fatal("gh never started")
+	}
+	_ = w.Close()
+	if err := cmd.Wait(); err == nil {
+		t.Error("the script exited 0 though gh was killed")
+	}
+	if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Error("gh still runs after the script's input ended")
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "calls")); strings.TrimSpace(string(b)) != "auth login --hostname github.com --web --scopes workflow" {
+		t.Errorf("gh ran as %q", b)
+	}
+}
+
+// The check names the login gh has at github.com, which is enough even when gh auth status fails, as it does over an
+// expired account beside the one in use. A remote device isn't told it, and a cloud worker has none.
+func TestTheCheckNamesTheGitHubLogin(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "x86_64", 4)
+	f.tool("box", "gh", `[ "$1 $2" = "api user" ] && { echo octocat; exit 0; }; exit 1`)
+	r := f.ssh().Check(context.Background(), "box", accounts)
+	if r.Status != workers.Ready || r.GitHubLogin != "octocat" {
+		t.Errorf("readiness %+v, want ready, signed in to GitHub as octocat", r)
+	}
+	if got := r.ForRemote("box").GitHubLogin; got != "" {
+		t.Errorf("a remote device was told the GitHub login %q", got)
+	}
+	s := f.ssh()
+	s.Cloud = func(string) bool { return true }
+	if r := s.Check(context.Background(), "box", accounts); r.Status != workers.Ready || r.GitHubLogin != "" {
+		t.Errorf("as a cloud worker: %+v, want no GitHub login", r)
+	}
+	// gh prints GitHub's refusal of an expired sign-in where the login would be.
+	f.tool("box", "gh", `[ "$1" = api ] && echo '{"message":"Bad credentials"}'; exit 1`)
+	if r := f.ssh().Check(context.Background(), "box", accounts); !slices.Equal(r.Missing, []string{"gh sign-in"}) || r.GitHubLogin != "" {
+		t.Errorf("expired: %+v, want gh sign-in missing", r)
 	}
 }

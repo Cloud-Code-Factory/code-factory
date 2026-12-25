@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { Readiness } from "./api";
@@ -20,10 +20,17 @@ async function openAt(page: "workers" | "cloud", name: string) {
 }
 
 async function card(section: HTMLElement, alias: string) {
-  return within(await within(section).findByRole("list", { name: "Workers" })).getByRole("listitem", { name: alias });
+  return within(await within(section).findByRole("list", { name: "Machines" })).getByRole("listitem", { name: alias });
 }
 
-// Spend cap and availability of cloud workers: usage on each cloud worker's card, the total and the cap in the
+// openCard is card with the machine's details open.
+async function openCard(section: HTMLElement, alias: string) {
+  const row = await card(section, alias);
+  fireEvent.click(within(row).getByRole("button", { name: new RegExp(`^${alias}`) }));
+  return row;
+}
+
+// Spend cap and availability of cloud workers: usage on each cloud worker's line, the total and the cap in the
 // Cloud tab with a link to the account page, and why an unavailable cloud worker takes no job.
 describe("Cloud worker spend", () => {
   it("shows a cloud worker's usage this month on its card", async () => {
@@ -43,7 +50,7 @@ describe("Cloud worker spend", () => {
         unavailable: "your spend cap for cloud workers is reached this month: running jobs finish, and no new one starts until you raise it on your account page" }),
     ];
     const section = await openAt("workers", "Workers");
-    const forge = await card(section, "forge");
+    const forge = await openCard(section, "forge");
     expect(within(forge).getByRole("note")).toHaveTextContent("Takes no jobs: your spend cap for cloud workers is reached");
   });
 
@@ -52,7 +59,7 @@ describe("Cloud worker spend", () => {
     api.workers = { ...api.workers, canEdit: false,
       workers: [worker({ alias: "forge", cloud: true, readiness: ready, unavailable: "this Mac is signed out of Code Factory Cloud" })] };
     const section = await openAt("workers", "Workers");
-    const forge = await card(section, "forge");
+    const forge = await openCard(section, "forge");
     expect(within(forge).getByRole("note")).toHaveTextContent("signed out of Code Factory Cloud");
     expect(forge).not.toHaveTextContent("this month");
   });

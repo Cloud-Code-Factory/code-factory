@@ -16,12 +16,18 @@ type Readiness struct {
 	// Warnings are problems that don't keep the worker from taking jobs, such as an account signed in there as
 	// another login than here.
 	Warnings []string `json:"warnings,omitempty"`
-	// Accounts is each account the repos use, as found on the worker; none when claude isn't there.
+	// Problems is what needs the operator, each once, those that stop jobs first: each of Missing and Warnings, which the
+	// CLI prints, as a kind and its parts.
+	Problems []Problem `json:"problems,omitempty"`
+	// Accounts is each account of the repos that may run on workers, as found on the worker; none when claude isn't there.
 	Accounts []AccountCheck `json:"accounts,omitempty"`
-	OS       string         `json:"os,omitempty"`   // darwin or linux
-	Arch     string         `json:"arch,omitempty"` // amd64 or arm64
-	CPUs     int            `json:"cpus,omitempty"`
-	Checked  time.Time      `json:"checked"`
+	// GitHubLogin is the GitHub login gh is signed in as there: the Mac's console only. "" when it isn't signed in to
+	// github.com, and on a cloud worker, whose jobs reach GitHub through a grant.
+	GitHubLogin string    `json:"githubLogin,omitempty"`
+	OS          string    `json:"os,omitempty"`   // darwin or linux
+	Arch        string    `json:"arch,omitempty"` // amd64 or arm64
+	CPUs        int       `json:"cpus,omitempty"`
+	Checked     time.Time `json:"checked"`
 	// Home is the worker's home folder, as the check found it; not shown.
 	Home string `json:"-"`
 	// LastStatus is, while Asleep, what its last check found; "" when none ran.
@@ -29,6 +35,11 @@ type Readiness struct {
 	// Tools are the repos' tools a worker needs (RepoTools) that the check looked for, each with whether the worker has
 	// it.
 	Tools map[string]bool `json:"tools,omitempty"`
+	// past are accounts found there earlier that no repo on workers uses now: a job started before the change may still
+	// run on one.
+	past []AccountCheck
+	// found is what the check read, which forAccounts makes the rest of; nil when it read nothing.
+	found *findings
 	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
 	localNetwork bool
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
@@ -38,12 +49,44 @@ type Readiness struct {
 	sshConfig string
 }
 
+// Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
+// sentence.
+type Problem struct {
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption'"`
+	// Blocks says the worker takes no jobs because of it; without, it is a warning.
+	Blocks bool   `json:"blocks"`
+	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
+	// Account is the account a sign-in, first-run or other-login is about; "" the default account.
+	Account string `json:"account,omitempty"`
+	// Login and MacLogin are the account's logins on the worker and on the Mac, only the parts that differ: the Mac's
+	// console only.
+	Login    *Login `json:"login,omitempty"`
+	MacLogin *Login `json:"macLogin,omitempty"`
+	// Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
+	// sign-in, first-run, github-push or repo-tools.
+	Repos    []string `json:"repos,omitempty"`
+	Tools    []string `json:"tools,omitempty"`    // the commands that aren't there
+	Need     string   `json:"need,omitempty"`     // the least version of node that will do
+	Found    string   `json:"found,omitempty"`    // what is there instead: an OS, a CPU or node's version
+	Broken   bool     `json:"broken,omitempty"`   // node is there and doesn't run
+	Outdated []string `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
+	Error    string   `json:"error,omitempty"`    // why the check failed
+}
+
+// Login is a claude.ai login, or the part of one that differs from another.
+type Login struct {
+	Email        string `json:"email,omitempty"`
+	Organization string `json:"organization,omitempty"`
+}
+
 // AccountCheck is what a worker's readiness check found for one account.
 type AccountCheck struct {
 	Name     string `json:"name"`     // "" the default account
 	Dir      string `json:"dir"`      // its config folder on the worker: ~/.claude for the default account
 	SignedIn bool   `json:"signedIn"` // signed in to claude.ai there
-	Login    string `json:"login,omitempty"`
+	// Unchecked says no check has looked at the account there yet: a repo's settings changed since the last one.
+	Unchecked bool   `json:"unchecked,omitempty"`
+	Login     string `json:"login,omitempty"`
 	// Differs is the Mac's login for the account, when the worker's is a different one.
 	Differs string `json:"differs,omitempty"`
 	// SignIn is the command, run on the Mac, that signs the account in on the worker; while it is signed out, or

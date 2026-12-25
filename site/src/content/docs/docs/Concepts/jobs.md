@@ -512,7 +512,7 @@ picked stays picked when its sessions at once fill up, and still opens terminals
   too: a Shell or Claude terminal there reaches GitHub through it, as a job does, until you close it.
 - A **Claude** terminal on a worker works in a worktree and branch of its own made in that clone from the default
   branch: `.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>`, as on this Mac. It runs on the repo's account's own sign-in on the
-  worker, and needs the worker's readiness check for that account to pass, as a job's start does. When it ends, its
+  worker, and needs the worker's readiness check for that account to pass, as a job's start does, whatever other accounts lack there. When it ends, its
   worktree and branch go under the same rule as on this Mac.
 - Every terminal on a worker opens through Code Factory's own launcher, as a job's session does, so it starts
   without the variables a session must not inherit and with a color terminal type. Code Factory copies itself to the

@@ -536,11 +536,21 @@ type Workers struct {
 	CanEdit                   bool         `json:"canEdit"`               // this machine's console
 	MachineSessionsAtOnce     int          `json:"machineSessionsAtOnce"` // 0: no cap
 	MachineImplementersAtOnce int          `json:"machineImplementersAtOnce"`
+	Mac                       MacView      `json:"mac"`
 	Workers                   []WorkerView `json:"workers"`
 	Aliases                   []string     `json:"aliases"` // the Hosts in ~/.ssh/config, offered to add (this machine only)
 	// Cloud is what the Code Factory Cloud account allows for cloud workers: the Mac's console only, and only
 	// while it is signed in. Add cloud worker is offered with it.
 	Cloud *CloudWorkers `json:"cloud,omitempty"`
+}
+
+// MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
+// them, and its live jobs.
+type MacView struct {
+	OS   string   `json:"os"`
+	Arch string   `json:"arch"`
+	CPUs int      `json:"cpus"`
+	Jobs []string `json:"jobs"`
 }
 
 // CloudWorkers is whether the Code Factory Cloud account includes cloud workers, and how many it may have at once;

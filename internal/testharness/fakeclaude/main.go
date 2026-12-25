@@ -9,6 +9,9 @@
 //     reports a claude.ai login from then on, whatever auth.json says. It leaves claude's first-run setup to do: the
 //     folder's .claude.json (~/.claude.json with CLAUDE_CONFIG_DIR unset) without hasCompletedOnboarding.
 //
+//   - With no arguments, on an account whose first-run setup isn't finished, it is that setup (firstrun.go): it is
+//     recorded in runs.jsonl as a session is, and a line typed finishes it.
+//
 //   - Any other call is a session: it appends {args, env, dir} to runs.jsonl, finishes the first-run setup (sets
 //     hasCompletedOnboarding in .claude.json), prints a line naming its session id,
 //     then reads what is typed into it, line by line, appending each to typed-<session id>.txt and echoing it.
@@ -85,6 +88,10 @@ func main() {
 		return
 	}
 	record(filepath.Join(dir, "runs.jsonl"), args)
+	if len(args) == 0 && !onboarded() {
+		firstRun(dir)
+		return
+	}
 	finishSetup()
 	session := "none"
 	if i := slices.Index(args, "--session-id"); i >= 0 && i+1 < len(args) {

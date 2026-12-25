@@ -4,12 +4,14 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"runtime"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Workers in Settings (ADR 0007): this machine's console (and the CLI) adds, tests, changes and removes the
+// Workers in Settings (ADR 0007): this machine's console (and the CLI) adds, checks, changes and removes the
 // workers, and sets this machine's own sessions at once. Adding a worker lets code-factory run commands on another
 // machine, so a remote device sees the list but changes nothing, and runs no check (in the spirit of ADR 0006).
 
@@ -22,12 +24,12 @@ type WorkerChecker interface {
 	Forget(alias string)
 }
 
-// jobsOn are the live jobs on the worker.
+// jobsOn are the live jobs on the worker, or on this machine for "": never nil, as the page reads a list.
 func (s *Server) jobsOn(alias string) []string {
 	if s.Jobs == nil || s.Jobs.Store == nil {
-		return nil
+		return []string{}
 	}
-	return workers.JobsOn(s.Jobs.Store.Jobs(), alias)
+	return append([]string{}, workers.JobsOn(s.Jobs.Store.Jobs(), alias)...)
 }
 
 // inUse are the live jobs and the blank terminals on the worker: while it has any, it can't be removed.
@@ -41,16 +43,14 @@ func (s *Server) inUse(alias string) []string {
 func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 	local := remoteRequest(r) == nil
 	v := Workers{CanEdit: local, MachineSessionsAtOnce: s.cfg.MachineSessionsAtOnce(),
-		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(), Workers: []WorkerView{},
-		Aliases: []string{}}
+		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(),
+		Mac:                       MacView{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Jobs: s.jobsOn("")},
+		Workers:                   []WorkerView{}, Aliases: []string{}}
 	for _, wk := range s.cfg.WorkerList() {
 		wv := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: s.jobsOn(wk.Alias),
 			Cloud: wk.Cloud != nil}
 		if st, ok := s.cloudWorkerState(wk.Alias); ok {
 			wv.State, wv.Error = st.State, st.Error
-		}
-		if wv.Jobs == nil {
-			wv.Jobs = []string{}
 		}
 		if s.Workers != nil {
 			if rd, ok := s.Workers.Last(wk.Alias); ok {
@@ -105,7 +105,7 @@ func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rd)
 }
 
-// checkWorkerReq is Test, or the check Add runs before the worker is added, for its CPUs.
+// checkWorkerReq is Check again, or the check Add runs before the worker is added, for its CPUs.
 func (s *Server) checkWorkerReq(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
 	if !decode(w, r, &req) {
@@ -170,6 +170,7 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.EndOn(req.Alias)
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)
 	}
@@ -185,8 +186,21 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
 }
 
+// EndOn ends what the page runs on a worker that was removed, here or by the CLI: its first-run terminals and its
+// sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
+func (s *Server) EndOn(alias string) {
+	if s.FirstRuns != nil {
+		s.FirstRuns.EndOn(alias)
+	}
+	for _, m := range []*login.Manager{s.Logins, s.GitHubLogins} {
+		if m != nil {
+			m.CancelOn(alias)
+		}
+	}
+}
+
 // setMachineSessions sets this machine's own sessions at once (0: no cap) and its implementers at once (0: the
-// default), each when given: one left out keeps the one it has, so Settings saves each field on its own.
+// default), each when given: one left out keeps the one it has, so Settings sends only what was changed.
 func (s *Server) setMachineSessions(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		SessionsAtOnce     *int `json:"sessionsAtOnce,omitempty"`

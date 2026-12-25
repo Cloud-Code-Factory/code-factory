@@ -5,12 +5,15 @@
 
 /**
  * State is one login as the page shows it. ConfigDir "" is the default account (CLAUDE_CONFIG_DIR unset). Worker is
- * the worker it runs on; "" this machine.
+ * the worker it runs on; "" this machine. A worker's GitHub sign-in has no config folder, and has the one-time Code to
+ * enter at URL while it waits; one with a token (Token) has neither, and never says what the token is.
  */
 export interface State {
   worker?: string;
   configDir: string;
   phase: '' | 'starting' | 'waiting' | 'checking' | 'done' | 'failed';
   url?: string;
+  code?: string;
+  token?: boolean;
   error?: string;
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -84,7 +85,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }},
-		Accounts: func() []workers.Account { return workerAccounts(cfg, local()) },
+		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), local()) },
 		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "code-factory: workers %s: %v\n", cmd, err)
@@ -226,26 +227,47 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 }
 
 // readinessLine is a readiness check as the CLI prints it: Ready, Not ready with each missing item, Unreachable
-// with what ssh said, or Asleep. A missing sign-in has the command that signs the account in on the worker
+// with what ssh said, or Asleep. Ready and Not ready have the accounts that hold back only their own repos there, and
+// Ready says when no repo may run on workers. A missing sign-in has the command that signs the account in on the worker
 // alias.
 func readinessLine(alias string, r workers.Readiness) string {
 	switch r.Status {
 	case workers.Ready:
-		return fmt.Sprintf("Ready (%s/%s, %d CPUs)", r.OS, r.Arch, r.CPUs)
+		line := fmt.Sprintf("Ready (%s/%s, %d CPUs)", r.OS, r.Arch, r.CPUs)
+		if held := r.HeldBackWithSignIn(alias); len(held) > 0 {
+			line += ", but missing " + strings.Join(held, ", ")
+		}
+		for _, p := range r.Problems {
+			if p.Kind == workers.ProblemGitHubPush {
+				line += ", but " + p.Text
+			}
+		}
+		if slices.Contains(r.Notes, workers.NoReposNote) {
+			line += ", but no repo may run on workers"
+		}
+		return line
 	case workers.NotReady:
-		return "Not ready: missing " + strings.Join(r.MissingWithSignIn(alias), ", ")
+		line := "Not ready: missing " + strings.Join(r.MissingWithSignIn(alias), ", ")
+		if held := r.HeldBackWithSignIn(alias); len(held) > 0 {
+			line += "; also missing " + strings.Join(held, ", ")
+		}
+		return line
 	case workers.Asleep:
 		return "Asleep: a Fly Sprite with no jobs, checked when one starts"
 	}
 	return "Unreachable: " + r.Error
 }
 
+// printNotes prints a check's notes and warnings, but those readinessLine has: the accounts that hold back
+// their repos, and on a Ready worker the repos its GitHub sign-in can't push to.
 func printNotes(w io.Writer, r workers.Readiness) {
 	for _, n := range r.Notes {
 		fmt.Fprintln(w, "Note: "+n)
 	}
-	for _, n := range r.Warnings {
-		fmt.Fprintln(w, "Warning: "+n)
+	for _, p := range r.Problems {
+		if inLine := r.Status == workers.Ready && p.Kind == workers.ProblemGitHubPush; !p.Blocks && !p.HoldsBackRepos() && !inLine {
+			fmt.Fprintln(w, "Warning: "+p.Text)
+		}
 	}
 }
 
@@ -253,9 +275,9 @@ func printNotes(w io.Writer, r workers.Readiness) {
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
 // machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker the CLI removed is
 // forgotten, even when one was added again under its alias before the next reload: that may be another machine, and
-// starts with nothing of the old one's. A worker held (server.HoldsCloudWorker) is left alone until it no longer is; nil
+// starts with nothing of the old one's; removed (nil: nothing) then ends what still runs there. A worker held (server.HoldsCloudWorker) is left alone until it no longer is; nil
 // holds none.
-func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, held func(alias string) bool, reload, recheck time.Duration) {
+func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, held func(alias string) bool, removed func(alias string), reload, recheck time.Duration) {
 	var mu sync.Mutex
 	checking := map[string]bool{}
 	check := func(alias string) {
@@ -281,7 +303,9 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, h
 		_, _ = cfg.ReloadWorkers()
 		for alias, was := range known {
 			if w, ok := cfg.Worker(alias); !ok || w.Added != was.added {
-				m.ForgetIf(alias, was.forgets)
+				if m.ForgetIf(alias, was.forgets) && removed != nil {
+					removed(alias)
+				}
 				delete(known, alias)
 			}
 		}
@@ -324,10 +348,9 @@ func home() string {
 	return h
 }
 
-// workerAccounts are the accounts cfg's repos use, as a worker has them (workers.AccountsOf), each with this
-// machine's login for it from statuses, so a worker's check can warn of another login there.
-func workerAccounts(cfg *config.Config, statuses []accounts.Status) []workers.Account {
-	out := workers.AccountsOf(cfg)
+// withLogins are out, accounts as a worker has them, each with the Mac's login for it from statuses, so a worker's check
+// can warn of another login there.
+func withLogins(out []workers.Account, statuses []accounts.Status) []workers.Account {
 	for i, a := range out {
 		for _, st := range statuses {
 			if st.Name == a.Name && st.LoggedIn {

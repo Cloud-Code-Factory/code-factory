@@ -2,7 +2,8 @@
 // with no window and no terminal, and keeps what the page shows of it: the sign-in link claude prints, and how it
 // ended. A code claude.ai shows (a sign-in finished on another device) goes to the process's stdin. One login runs
 // per config folder at a time; a second Sign in for the folder rejoins it. A login may also run on a worker,
-// over its ssh connection, for the account's folder there: logins are kept apart by worker and folder.
+// over its ssh connection, for the account's folder there: logins are kept apart by worker and folder. A Manager with
+// GitHub set runs workers' GitHub sign-ins the same way (`gh auth login`), one per worker.
 package login
 
 import (
@@ -37,7 +38,15 @@ const (
 const (
 	DefaultTimeout     = 10 * time.Minute
 	DefaultLinkTimeout = time.Minute
+	// DefaultGitHubTimeout ends a GitHub sign-in just before GitHub's one-time code expires, at 15 minutes.
+	DefaultGitHubTimeout = 14 * time.Minute
+	// DefaultTokenTimeout is how long a GitHub sign-in with a token may run: nobody has to do anything meanwhile.
+	DefaultTokenTimeout = time.Minute
 )
+
+// GitHubDeviceURL is where GitHub's one-time code is entered. It is fixed here, never read from what the worker says: a
+// worker can't send the operator to a page of its own.
+const GitHubDeviceURL = "https://github.com/login/device"
 
 // Target is the config folder a login signs in: on this machine (Worker ""), or on the worker Worker, where
 // ConfigDir is the folder as the worker has it: "" the default account, ~/… under the worker's home, or a full path.
@@ -61,8 +70,17 @@ var ErrClosed = errors.New("Code Factory is shutting down")
 // ErrNoWorkers is a Start on a worker by a Manager that has no Remote.
 var ErrNoWorkers = errors.New("this server signs nothing in on workers")
 
+// ErrUnderWay is a StartWithToken while another sign-in runs there.
+var ErrUnderWay = errors.New("a sign-in is under way there: cancel it first")
+
+// ErrBadToken is a token that can't be one.
+var ErrBadToken = errors.New("that isn't a GitHub token")
+
 // Manager runs the logins, one per config folder.
 type Manager struct {
+	// GitHub says these are workers' GitHub sign-ins: Remote runs `gh auth login`, for a Target with no ConfigDir, and
+	// the page shows gh's one-time code, to enter at GitHubDeviceURL, instead of a link claude prints.
+	GitHub bool
 	Claude func() string // the claude binary (the config's ClaudeBin)
 	Env    []string      // the environment to clean (sessions.CleanEnv) and run claude in
 	Dir    string        // the folder claude runs in
@@ -74,6 +92,8 @@ type Manager struct {
 	// connection (workers.SSH.Cmd), the folder made there when missing, its stdin and output claude's. nil: no login
 	// runs on a worker.
 	Remote func(ctx context.Context, worker, configDir string) *exec.Cmd
+	// RemoteToken is Remote for a GitHub sign-in with a token, which the command reads as its input's first line.
+	RemoteToken func(ctx context.Context, worker string) *exec.Cmd
 	// OnWorkerSignedIn is OnSignedIn for a login on a worker: the worker's readiness check.
 	OnWorkerSignedIn func(worker, configDir string)
 
@@ -86,6 +106,7 @@ type run struct {
 	st     State
 	stdin  io.WriteCloser
 	out    []byte
+	token  string // the token it signs in with, until it ends: never in st or an error
 	why    string // set before the kill: canceled, no link, shutting down
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -97,13 +118,31 @@ func (m *Manager) Start(configDir string) (State, error) {
 }
 
 // StartAt is Start for a login on this machine or on a worker (t.Worker), through Remote.
-func (m *Manager) StartAt(t Target) (State, error) {
+func (m *Manager) StartAt(t Target) (State, error) { return m.start(t, "") }
+
+// StartWithToken starts a worker's GitHub sign-in with a token in place of the one-time code. The token goes only to the
+// command's input, and is forgotten once the sign-in ends.
+func (m *Manager) StartWithToken(t Target, token string) (State, error) {
+	token = strings.TrimSpace(token)
+	if token == "" || len(token) > 1000 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return State{}, ErrBadToken
+	}
+	if !m.GitHub || m.RemoteToken == nil || t.Worker == "" {
+		return State{}, ErrNoWorkers
+	}
+	return m.start(t, token)
+}
+
+func (m *Manager) start(t Target, token string) (State, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return State{}, ErrClosed
 	}
 	if r, ok := m.logins[t]; ok && !r.st.ended() {
+		if token != "" {
+			return State{}, ErrUnderWay
+		}
 		return r.st, nil
 	}
 	if t.Worker != "" && m.Remote == nil {
@@ -117,19 +156,27 @@ func (m *Manager) StartAt(t Target) (State, error) {
 	timeout := m.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
+		if m.GitHub {
+			timeout = DefaultGitHubTimeout
+		}
+		if token != "" {
+			timeout = DefaultTokenTimeout
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	var cmd *exec.Cmd
 	if t.Worker == "" {
 		cmd = exec.CommandContext(ctx, m.Claude(), "auth", "login")
 		cmd.Env, cmd.Dir = sessions.CleanEnv(m.Env, t.ConfigDir), m.Dir
+	} else if token != "" {
+		cmd = m.RemoteToken(ctx, t.Worker)
 	} else {
 		cmd = m.Remote(ctx, t.Worker, t.ConfigDir) // ssh, killed with its group as claude is
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
-	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting}, cancel: cancel, done: make(chan struct{})}
+	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, done: make(chan struct{})}
 	w := &output{m: m, r: r}
 	cmd.Stdout, cmd.Stderr = w, w
 	stdin, err := cmd.StdinPipe()
@@ -140,7 +187,7 @@ func (m *Manager) StartAt(t Target) (State, error) {
 	r.stdin = stdin
 	if err := cmd.Start(); err != nil {
 		cancel()
-		return State{}, fmt.Errorf("starting claude auth login: %w", err)
+		return State{}, fmt.Errorf("starting %s: %w", m.command(), err)
 	}
 	if m.logins == nil {
 		m.logins = map[Target]*run{}
@@ -153,11 +200,17 @@ func (m *Manager) StartAt(t Target) (State, error) {
 	noLink := time.AfterFunc(link, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if r.st.Phase == Starting {
+		if r.st.Phase == Starting && r.token == "" { // a token's sign-in has no link to wait for
 			r.why = fmt.Sprintf("claude gave no sign-in link within %s", link)
+			if m.GitHub {
+				r.why = fmt.Sprintf("gh gave no one-time code within %s", link)
+			}
 			r.cancel()
 		}
 	})
+	if token != "" {
+		_, _ = io.WriteString(stdin, token+"\n") // a command that is gone already says why itself
+	}
 	go m.wait(cmd, ctx, r, noLink)
 	return r.st, nil
 }
@@ -175,9 +228,22 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 255 {
 		why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
 	}
-	why = failure(err, cmd.ProcessState, why)
+	why = failure(m.command(), err, cmd.ProcessState, why)
+	r.st.Code = "" // of no more use
+	token := r.token
+	r.token = ""
 	if why != "" {
-		if last := lastLines(r.out); last != "" {
+		out := Strip(string(r.out))
+		if m.GitHub {
+			out = ghPrompt.ReplaceAllString(out, "")
+		}
+		if token != "" {
+			out = strings.ReplaceAll(out, token, "[token]")
+			if strings.Contains(out, "HTTP 401") {
+				why = "GitHub refused the token"
+			}
+		}
+		if last := lastLines(out); last != "" {
 			why += ": " + last
 		}
 		r.st.Phase, r.st.Error = Failed, why
@@ -200,10 +266,18 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 	close(r.done)
 }
 
-// failure is why a login whose claude exited with Wait's err and state failed, or "" when it signed in: claude
+// command is what the logins run, as an error names it.
+func (m *Manager) command() string {
+	if m.GitHub {
+		return "gh auth login"
+	}
+	return "claude auth login"
+}
+
+// failure is why a login whose command exited with Wait's err and state failed, or "" when it signed in: it
 // exited 0. That stands even when the timeout or a Cancel fired as it exited, and Wait answers with that. why is the
 // reason set for a kill (canceled, no link, timed out), if there was one.
-func failure(err error, state *os.ProcessState, why string) string {
+func failure(command string, err error, state *os.ProcessState, why string) string {
 	if state != nil && state.Exited() && state.Success() {
 		return ""
 	}
@@ -211,9 +285,9 @@ func failure(err error, state *os.ProcessState, why string) string {
 		return why
 	}
 	if err == nil {
-		return "claude auth login failed"
+		return command + " failed"
 	}
-	return "claude auth login failed (" + err.Error() + ")"
+	return command + " failed (" + err.Error() + ")"
 }
 
 // killGroup kills the login's process group (claude and whatever it started). A group already gone is
@@ -296,6 +370,28 @@ func (m *Manager) CancelAt(t Target) State {
 	return r.st
 }
 
+// CancelOn kills the logins running on the worker, for whichever account, waits for them to end, and forgets every login
+// there: it was removed, and one added again under its name may be another machine.
+func (m *Manager) CancelOn(worker string) {
+	m.mu.Lock()
+	var runs []*run
+	for t, r := range m.logins {
+		if t.Worker != worker {
+			continue
+		}
+		if r.st.Running() {
+			r.why = "the worker was removed"
+			r.cancel()
+			runs = append(runs, r)
+		}
+		delete(m.logins, t)
+	}
+	m.mu.Unlock()
+	for _, r := range runs {
+		waitDone(r)
+	}
+}
+
 // Close kills every login and waits for them to end; nothing starts after it.
 func (m *Manager) Close() {
 	m.mu.Lock()
@@ -321,7 +417,7 @@ func waitDone(r *run) {
 	}
 }
 
-// output takes claude's output: kept for an error, and read for the sign-in link.
+// output takes the command's output: kept for an error, and read for claude's sign-in link or gh's one-time code.
 type output struct {
 	m *Manager
 	r *run
@@ -337,8 +433,14 @@ func (o *output) Write(p []byte) (int, error) {
 		o.r.out = o.r.out[len(o.r.out)-keepOutput:]
 	}
 	if o.r.st.URL == "" {
-		if u := Link(string(o.r.out)); u != "" {
-			o.r.st.URL = u
+		var u, code string
+		if !o.m.GitHub {
+			u = Link(string(o.r.out))
+		} else if code = OneTimeCode(string(o.r.out)); code != "" {
+			u = GitHubDeviceURL
+		}
+		if u != "" {
+			o.r.st.URL, o.r.st.Code = u, code
 			if o.r.st.Phase == Starting {
 				o.r.st.Phase = Waiting
 			}
@@ -352,6 +454,21 @@ var (
 	escapes  = regexp.MustCompile(`\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@-Z\\-_]`)
 	bareLink = regexp.MustCompile(`https://[^\s\x1b]+\s`)
 )
+
+var (
+	oneTimeCode = regexp.MustCompile(`(?i:one-time code)[^A-Za-z0-9\n]+([A-Z0-9]{4}-[A-Z0-9]{4})\b`)
+	// ghPrompt are the lines gh asks with: of no use in an error, once the sign-in is over.
+	ghPrompt = regexp.MustCompile(`(?im)^.*(?:one-time code|in your (?:web )?browser).*$`)
+)
+
+// OneTimeCode is the code in gh auth login's output so far, which prints "First copy your one-time code: ABCD-1234", or
+// "One-time code (ABCD-1234) copied to clipboard" where gh is set to copy it. "" when there is none yet.
+func OneTimeCode(out string) string {
+	if m := oneTimeCode.FindStringSubmatch(Strip(out)); m != nil {
+		return m[1]
+	}
+	return ""
+}
 
 // Link is the sign-in link in claude's output so far: the target of its OSC 8 hyperlink, or else an https link
 // standing on its own once the terminal escapes are stripped. "" when there is none yet.
@@ -370,10 +487,10 @@ func Strip(out string) string {
 	return escapes.ReplaceAllString(out, "")
 }
 
-// lastLines is the last few lines of claude's output, its escapes stripped, for an error.
-func lastLines(out []byte) string {
+// lastLines is the last few lines of the command's output, its escapes stripped (Strip), for an error.
+func lastLines(out string) string {
 	var lines []string
-	for _, l := range strings.Split(Strip(string(out)), "\n") {
+	for _, l := range strings.Split(out, "\n") {
 		l = strings.TrimFunc(l, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 		if l != "" {
 			lines = append(lines, l)

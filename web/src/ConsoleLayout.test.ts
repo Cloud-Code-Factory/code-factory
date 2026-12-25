@@ -227,7 +227,7 @@ describe("the Settings modal's layout", () => {
     });
     expect(phone.get("dialog.modal")!.padding).toContain("env(safe-area-inset-bottom)");
     expect(phone.get("dialog.modal[open] > .modal-actions")).toMatchObject({ "margin-top": "auto" });
-    expect(phone.get('dialog.modal :is(input[type="text"], input[type="number"], select, textarea)')).toMatchObject({ "font-size": "16px" });
+    expect(phone.get('dialog.modal :is(input[type="text"], input[type="password"], input[type="number"], select, textarea)')).toMatchObject({ "font-size": "16px" });
     expect(phone.get("dialog.modal :is(.actions, .account-actions)")).toMatchObject({ "flex-direction": "column" });
     expect(phone.get("dialog.modal :is(.actions, .account-actions) > button")).toMatchObject({ width: "100%" });
   });
@@ -258,17 +258,18 @@ describe("the Settings modal's layout", () => {
     expect(rulesIn("(max-width: 600px)").get("dialog.modal .field")).toMatchObject({ "grid-template-columns": "minmax(0, 1fr)" });
   });
 
-  // Workers' cards (its forms and list) are spaced alike: the text after one, and the Mac's two forms in their group.
-  // Written without :where(), which would give the rule no specificity and lose it to p's own margin.
-  it("sets the text after a Workers card, and the Mac's two cards, apart as the tab's other cards are", () => {
-    const apart = rule(":where(dialog.modal section) > :where(* + form, * + ul, form + *, ul + *)")["margin-top"];
-    expect(apart).toBe("var(--s4)");
-    expect(rule('.workers-settings > :is(form, ul) + p, .workers-settings > [role="group"] > form + form')["margin-top"]).toBe(apart);
+  // On a phone a machine's line is two short rows, whose name gives way, so the list never scrolls sideways.
+  it("lays a machine's line out in two rows on a phone, its name wrapping anywhere", () => {
+    const phone = rulesIn("(max-width: 600px)");
+    expect(phone.get("dialog.modal .machine-line")).toMatchObject({ "grid-template-columns": "minmax(0, 1fr) max-content 1em" });
+    expect(phone.get("dialog.modal .machine-platform")).toMatchObject({ "grid-area": "2 / 1" });
+    expect(rule(".machine-name")).toMatchObject({ "overflow-wrap": "anywhere" });
+    expect(rule(".machine-line")).toMatchObject({ "white-space": "normal" });
   });
 
   it("spaces Settings' controls with the spacing scale only", () => {
     const flat = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    const settingsy = /modal|tab|worker|remote-pending|passkeys|\.field|\.actions|danger|account-actions|fieldset\.plain/;
+    const settingsy = /modal|tab|worker|machine|tip-|remote-pending|passkeys|\.field|\.actions|danger|account-actions|fieldset\.plain/;
     const bad: string[] = [];
     for (const m of flat.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const sel = m[1]!.trim();

@@ -210,7 +210,7 @@ func TestAlgorithmsThatCantBeReadChangeNothing(t *testing.T) {
 			}
 			r := m.Check(ctx, "mini")
 			wantWarnings(t, "check", r)
-			if r.Error != "" || len(r.Notes) != 0 {
+			if r.Error != "" || len(r.Problems) != 0 {
 				t.Errorf("check %+v", r)
 			}
 			m.Check(ctx, "mini")

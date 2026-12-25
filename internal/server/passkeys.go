@@ -106,7 +106,7 @@ func (g *RemoteGuard) passkeys() *passkey.Store {
 // place of the remote token, and while no passkey exists, nothing but enrollment and the console's stylesheet, which
 // the enroll and sign-in pages link.
 func (g *RemoteGuard) admitInternet(r *http.Request, rl rule, ip netip.Addr, stylesheet func() string) (int, string) {
-	if (r.Method != http.MethodGet || r.URL.Path == "/api/term") && r.Header.Get("Origin") == "" {
+	if (r.Method != http.MethodGet || opensTerminal(r)) && r.Header.Get("Origin") == "" {
 		return http.StatusForbidden, "only Code Factory's own page may use this"
 	}
 	if rl == enrollPage || rl == enrollCall || (rl == consoleAsset && isConsoleStylesheet(r, stylesheet)) {

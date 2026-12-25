@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -89,10 +90,11 @@ func signedOutWorker(t *testing.T) *testharness.Server {
 	t.Helper()
 	home := t.TempDir()
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Home: home, WorkerAuth: signedOut,
-		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}},
+		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}, {Name: "off", ConfigDir: filepath.Join(home, ".claude-off")}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)},
-			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work"}}})
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst},
+			{Name: "acme/private", Folder: testharness.GitRepo(t), Account: "off"}}})
 }
 
 // Each account signs in on the worker, with its folder there as CLAUDE_CONFIG_DIR (unset for the default account);
@@ -174,7 +176,7 @@ func TestASignInHereAndOnAWorkerRunSideBySide(t *testing.T) {
 	s := testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", WorkerAuth: signedOut, Auth: signedOut,
 		Accounts: []testharness.Account{{Name: "shared", ConfigDir: shared}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared"}}})
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared", WhereJobsRun: config.WorkersFirst}}})
 
 	if code, st, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"configDir": shared}); code != http.StatusOK || st.Worker != "" {
 		t.Fatalf("sign in here: %d %+v %q", code, st, msg)
@@ -210,7 +212,7 @@ func TestSignInOnAnUnreachableWorkerFails(t *testing.T) {
 	}
 }
 
-// Only a worker in the config, and the folder there of an account the repos use, signs in.
+// Only a worker in the config, and the folder there of an account of a repo that may run on workers, signs in.
 func TestSignInOnAWorkerTakesOnlyItsAccounts(t *testing.T) {
 	testharness.Parallel(t)
 	s := signedOutWorker(t)
@@ -220,6 +222,7 @@ func TestSignInOnAWorkerTakesOnlyItsAccounts(t *testing.T) {
 	}{
 		{map[string]string{"worker": "elsewhere", "configDir": "~/.claude-work"}, http.StatusNotFound},
 		{map[string]string{"worker": "cf-test", "configDir": "~/.claude-other"}, http.StatusForbidden},
+		{map[string]string{"worker": "cf-test", "configDir": "~/.claude-off"}, http.StatusForbidden},
 		{map[string]string{"worker": "cf-test", "configDir": "/etc"}, http.StatusForbidden},
 	} {
 		if code, _, msg := postWorkerLogin(t, s, "/api/login", c.body); code != c.want {
@@ -251,4 +254,43 @@ func TestAWorkerRemovedDuringItsSignInIsntChecked(t *testing.T) {
 			t.Fatalf("%d claude auth checks after the sign-in, want none", n-before)
 		}
 	}
+}
+
+// A worker removed while an account's sign-in waits there ends it, and one added again under the alias, which may be
+// another machine, doesn't take it up.
+func TestRemovingAWorkerEndsItsAccountSignIns(t *testing.T) {
+	testharness.Parallel(t)
+	s := signedOutWorker(t)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work"}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %s", code, msg)
+	}
+	waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "waiting")
+	if code, out := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusOK {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	s.WaitFor("claude auth login to be gone", func() bool { return s.LiveLogins() == 0 })
+	if code, out := s.Post("/api/workers", `{"alias":"cf-test","sessionsAtOnce":1}`); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, out)
+	}
+	if st := workerLoginNow(t, s, "cf-test", "~/.claude-work"); st.Phase != "" {
+		t.Errorf("the worker added again has the login %+v, want none", st)
+	}
+}
+
+// A worker the CLI removes while the app runs has its sign-ins and first-run terminals ended too.
+func TestTheCLIRemovingAWorkerEndsWhatThePageRunsThere(t *testing.T) {
+	testharness.Parallel(t)
+	s := twoAccounts(t, testharness.Options{})
+	dir := workDir(t, s)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": dir}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %s", code, msg)
+	}
+	waitWorkerLogin(t, s, "cf-test", dir, "waiting")
+	f := openFirstRun(t, s, dir)
+	f.shows("Choose the text style")
+	if code, out := s.Workers("remove", "cf-test"); code != 0 {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	s.WaitFor("claude auth login to be gone", func() bool { return s.LiveLogins() == 0 })
+	s.WaitFor("the first-run claude to be gone", func() bool { return s.LiveFirstRuns() == 0 })
 }

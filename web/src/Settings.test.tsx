@@ -254,6 +254,7 @@ describe("Settings tabs", () => {
   it("keeps an edit not yet saved across a switch to another tab and back, by click or by swipe", async () => {
     installFakeApi(twoRepos);
     const dialog = await open("/settings/workers");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Add a machine" }));
     const addWorker = await within(dialog).findByRole("form", { name: "Add worker" });
     fireEvent.change(within(addWorker).getByLabelText("SSH alias"), { target: { value: "cf-half-typed" } });
 
@@ -325,7 +326,7 @@ describe("Settings tabs", () => {
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/workers`);
     render(<App />);
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    expect(await within(dialog).findByText(/Other machines that run/)).toBeInTheDocument();
+    expect(await within(dialog).findByRole("list", { name: "Machines" })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Remote access" }));
     expect(await within(dialog).findByRole("switch", { name: /On this network/ })).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Repos" }));
@@ -343,7 +344,7 @@ describe("Settings tabs", () => {
       fireEvent.touchStart(on, { touches: [{ clientX: 200, clientY: 300 }] });
       fireEvent.touchEnd(on, { changedTouches: [{ clientX: 200 + dx, clientY: 300 + dy }] });
     };
-    await within(panel()).findByText(/Other machines that run/);
+    await within(panel()).findByRole("list", { name: "Machines" });
 
     swipe(panel(), -80);
     expect(window.location.hash).toBe("#/settings/remote");

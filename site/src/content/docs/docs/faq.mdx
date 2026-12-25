@@ -50,7 +50,7 @@ opens the job's session on the welcome: a theme picker, then **Select login meth
 screens for you: the job shows in **Needs you**, with a note naming the machine (in its window, under the title bar, while that is in front). Click **Show window** and finish the
 setup there (pick a theme, sign in); the job goes back to working once its session starts. The job doesn't fail while
 it waits, however long the setup takes. To skip this next time, finish the setup for that account on that machine
-before you start jobs there.
+before you start jobs there: on a worker, with [**First run**](/docs/workers/#accounts-on-a-worker) in its details.
 
 ## A job is waiting on you
 
@@ -137,7 +137,7 @@ cloud workers at all needs the Code Factory GitHub App installed on it. See
 Cloud workers aren't available yet: Code Factory Cloud isn't open. This is how they are billed once it is.
 
 A [cloud worker](/docs/workers/#cloud-workers) is billed by use to your Code Factory Cloud account, up to a monthly spend
-cap you set on your account page; it sleeps when it has no jobs. Each cloud worker's card in **Settings › Workers**
+cap you set on your account page; it sleeps when it has no jobs. Each cloud worker's line in **Settings › Workers**
 shows its usage this month, and **Settings › Cloud** the total against the cap. Jobs there still run on your
 own Claude accounts, so their Claude usage counts toward those accounts' limits and
 [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), as on this Mac. Your own workers cost nothing in
@@ -159,17 +159,17 @@ worker is closed once the worker is back. See [When a worker can't be reached](/
 
 ## A worker needs node, or a repo's tool
 
-A worker's readiness check asks for Node 26.15.1 or later, which a job's skills run their scripts with. **Not ready:
-it needs node >=26.15.1** means the worker has no `node` its SSH session finds; with **(this is v20.11.1)** after it,
-its `node` is too old; with **(the node there doesn't run)**, `node` is there but fails to start, as Node's arm64
+A worker's readiness check asks for Node 26.15.1 or later, which a job's skills run their scripts with. **Node isn't
+installed** in the worker's details means the worker has no `node` its SSH session finds; **Node is v20.11.1**, that its
+`node` is too old; and **Node is installed but doesn't run**, that `node` is there but fails to start, as Node's arm64
 build does without the `libatomic1` package. Install or update Node on the worker (see
-[Install the tools on the worker](/docs/workers/#4-install-the-tools-on-the-worker)), then click **Test** in
+[Install the tools on the worker](/docs/workers/#4-install-the-tools-on-the-worker)), then click **Check again** in
 **Settings › Workers**. A job that reached a machine without a good enough `node` stops with a **NEEDS NODE** line
 rather than work around it.
 
-A warning such as **acme/api needs go on mini** means that repo lists `go` under **Commands its jobs need on a
+A warning such as **acme/api needs go** means that repo lists `go` under **Commands its jobs need on a
 worker** and the worker hasn't got it on its `PATH`: none of that repo's jobs run there, though other repos' jobs still
-do. That setting only checks: Code Factory installs nothing. Install the tool on the worker and click **Test**, or take
+do. That setting only checks: Code Factory installs nothing. Install the tool on the worker and click **Check again**, or take
 it off the repo's list (see [Tools a repo needs](/docs/workers/#tools-a-repo-needs)).
 
 ## Copying text from the console's terminal

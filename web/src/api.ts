@@ -54,7 +54,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Readiness } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, Login, Problem, Readiness } from "./generated/workers";
 
 import type {
   Account,
@@ -457,6 +457,32 @@ export async function cancelLogin(configDir: string, worker?: string): Promise<L
     method: "POST",
     body: loginBody(configDir, worker),
   });
+  return r.login;
+}
+
+// startGitHubSignIn signs the worker in to GitHub (POST /api/worker/github), or rejoins its sign-in under way: the Mac's
+// console only. Its code is entered at its url.
+export async function startGitHubSignIn(alias: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/worker/github", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.login;
+}
+
+// startGitHubTokenSignIn signs the worker in to GitHub with a token in place of the code. The server gives it to gh there
+// and keeps it nowhere.
+export async function startGitHubTokenSignIn(alias: string, token: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/worker/github/token", { method: "POST", body: JSON.stringify({ alias, token }) });
+  return r.login;
+}
+
+// getGitHubSignIn is the worker's GitHub sign-in as it stands now.
+export async function getGitHubSignIn(alias: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>(`/api/worker/github?alias=${encodeURIComponent(alias)}`, {});
+  return r.login;
+}
+
+// cancelGitHubSignIn ends the worker's GitHub sign-in, there too.
+export async function cancelGitHubSignIn(alias: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/worker/github/cancel", { method: "POST", body: JSON.stringify({ alias }) });
   return r.login;
 }
 

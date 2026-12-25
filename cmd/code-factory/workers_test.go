@@ -136,7 +136,7 @@ func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
 	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -167,7 +167,7 @@ func TestWatchWorkersLeavesAHeldWorkerAlone(t *testing.T) {
 	held := func(string) bool { asked.Add(1); return !free.Load() }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, held, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, held, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -217,7 +217,7 @@ func TestWatchWorkersForgetsAReplacedWorker(t *testing.T) {
 	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -338,14 +338,30 @@ func TestWorkersCommandImplementers(t *testing.T) {
 // though the check's missing item, which the console shows, leaves it out.
 func TestReadinessLineKeepsTheSignInCommand(t *testing.T) {
 	r := workers.Readiness{
-		Status:  workers.NotReady,
-		Missing: []string{"gh sign-in", "claude sign-in for the default account (~/.claude on cf-sprite)"},
+		Status: workers.NotReady,
+		Problems: []workers.Problem{{Kind: workers.ProblemGitHubSignIn, Blocks: true, Text: "gh sign-in"},
+			{Kind: workers.ProblemSignIn, Blocks: true, Text: "claude sign-in for the default account (~/.claude on cf-sprite)"}},
 		Accounts: []workers.AccountCheck{
 			{Name: "", Dir: "~/.claude", SignIn: "ssh -t cf-sprite '~/.local/bin/claude auth login'"},
 		},
 	}
 	want := "Not ready: missing gh sign-in, claude sign-in for the default account (~/.claude on cf-sprite; sign in there with: ssh -t cf-sprite '~/.local/bin/claude auth login')"
 	if got := readinessLine("cf-sprite", r); got != want {
+		t.Errorf("readinessLine = %q, want %q", got, want)
+	}
+}
+
+// A machine that lacks something of its own still says which account holds back only its own repos: printNotes leaves
+// that to this line.
+func TestReadinessLineNotReadyNamesTheAccountsHeldBack(t *testing.T) {
+	r := workers.Readiness{
+		Status: workers.NotReady,
+		Problems: []workers.Problem{{Kind: workers.ProblemTool, Blocks: true, Tools: []string{"tmux"}, Text: "tmux"},
+			{Kind: workers.ProblemSignIn, Account: "work", Repos: []string{"acme/api"}, Text: "claude sign-in for the work account"}},
+		Accounts: []workers.AccountCheck{{Name: "work", Dir: "~/.claude-work", SignIn: "ssh -t mini claude auth login"}},
+	}
+	want := "Not ready: missing tmux; also missing claude sign-in for the work account (~/.claude-work on mini; sign in there with: ssh -t mini claude auth login), which holds back acme/api"
+	if got := readinessLine("mini", r); got != want {
 		t.Errorf("readinessLine = %q, want %q", got, want)
 	}
 }

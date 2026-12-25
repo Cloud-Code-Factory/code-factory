@@ -156,7 +156,7 @@ func (g *RemoteGuard) admit(r *http.Request, rl rule, stylesheet func() string) 
 	case serviceWorker, enrollPage, signInPage, macPage:
 		return http.StatusForbidden, "only from the Mac"
 	}
-	if (r.Method != http.MethodGet || r.URL.Path == "/api/term") && r.Header.Get("Origin") == "" {
+	if (r.Method != http.MethodGet || opensTerminal(r)) && r.Header.Get("Origin") == "" {
 		return http.StatusForbidden, "only Code Factory's own page may use this"
 	}
 	display, err := g.isDisplayToken(bearer(r))

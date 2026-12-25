@@ -1,9 +1,11 @@
 package server_test
 
 import (
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -20,7 +22,7 @@ func otherLoginOnWorker(t *testing.T, workerAuth string) *testharness.Server {
 	t.Helper()
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Auth: authHere, WorkerAuth: workerAuth,
 		Workers: []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}}})
+		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}})
 }
 
 type workerAccountsView struct {
@@ -68,6 +70,37 @@ func TestWorkersCLIWarnsOfAnotherLogin(t *testing.T) {
 	same := otherLoginOnWorker(t, authHere)
 	if code, out := same.Workers("test", "cf-test"); code != 0 || !strings.Contains(out, "Ready") || strings.Contains(out, "Warning") {
 		t.Errorf("workers test, the same login: %d\n%s", code, out)
+	}
+}
+
+// Auto has an asleep Fly Sprite checked before the first job of a repo newly allowed on workers, and so sees that the
+// account is signed in to another login there: the job runs on the Mac.
+func TestAutoChecksASpriteBeforeANewlyAllowedReposJob(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Auth: authHere, WorkerAuth: authThere,
+		WorkerHostname: "cf-test.sprites.dev",
+		Workers:        []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
+		Repos:          []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}},
+		Issues:         map[string][]testharness.Issue{"acme/widgets": specs(3)},
+		Clones:         map[string]string{"acme/widgets": testharness.GitRepo(t)}})
+	s.WaitFor("the Mac's login to be read", func() bool {
+		a, _ := accountNamed(accountsNow(t, s), "")
+		return a.LoggedIn
+	})
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first"}`); code != http.StatusOK {
+		t.Fatalf("allowing it: %d %s", code, b)
+	}
+	setAuto(t, s, true)
+	var st struct{ Jobs []workerJob }
+	s.WaitFor("Auto to start the job", func() bool {
+		s.GetJSON("/api/state", &st)
+		return len(st.Jobs) == 1
+	})
+	if st.Jobs[0].Worker != "" {
+		t.Errorf("the job runs on %s, which is signed in to another login", st.Jobs[0].Worker)
+	}
+	if got := strings.Join(connections(sshLog(s)), "\n"); !strings.Contains(got, "claude-begin") {
+		t.Errorf("the Sprite wasn't checked: %q", got)
 	}
 }
 

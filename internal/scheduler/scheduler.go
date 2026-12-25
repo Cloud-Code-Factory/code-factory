@@ -59,6 +59,9 @@ type Scheduler struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last), for placement (placement.go); nil: no
 	// worker is ready.
 	Readiness func(alias string) (workers.Readiness, bool)
+	// CheckWorker runs a worker's readiness check now (workers.Monitor.Check), for an account no check has looked at
+	// (startOnAMachine); nil: the start's own check is the only one.
+	CheckWorker func(ctx context.Context, alias string)
 	// CloudWhy says why cloud workers take no job now (cloud.go), "" when they can: fresh asks the Code Factory
 	// Cloud account again (before each start on one), otherwise it is its last answer. nil: they are asked nothing.
 	CloudWhy func(ctx context.Context, fresh bool) string
@@ -272,8 +275,11 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 // startOnAMachine starts it on the machine pick chooses. A worker that refuses the start for not being ready or
 // unreachable (jobs.WorkerNotReady: it went down or stopped being ready since its last check) is noted in refusedBy
 // and takes nothing more this pass, and the item goes to another machine. ok is false when no machine can take it (the
-// repo is held for that).
+// repo is held for that), or Auto may start nothing more here once a worker was checked. A worker no check has looked at for the repo's account, such as an asleep Fly Sprite when a repo
+// is first allowed on workers, is checked before the start and placed again: the start's own check doesn't know the Mac's
+// login for the account, so it can't tell that the worker has another.
 func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tracker.Item, refusedBy map[string]string) (bool, error) {
+	checked := map[string]bool{}
 	for {
 		ms := s.Machines(repo)
 		for i := range ms {
@@ -285,6 +291,14 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 		if !ok {
 			s.hold(repo.Name, noMachine(repo, ms))
 			return false, nil
+		}
+		if !checked[m.Worker] && s.accountUnchecked(m.Worker, repo.Account) {
+			checked[m.Worker] = true
+			s.CheckWorker(ctx, m.Worker)
+			if ctx.Err() != nil || !s.canStart(repo.Name) { // the check takes a while: Auto may be off or paused since
+				return false, nil
+			}
+			continue
 		}
 		args := []any{"repo", repo.Name, "kind", it.Kind, "numbers", fmt.Sprint(it.Numbers())}
 		if m.Worker != "" {
