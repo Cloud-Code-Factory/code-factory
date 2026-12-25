@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"slices"
 	"strings"
@@ -152,7 +153,11 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		// Every read waits for it, though most only need it for Mine: a stalled one fails rather than hold Auto up.
-		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		timeout := mineTimeout
+		if r.OnlyAssignedToMe {
+			timeout = callTimeout
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
 		var u ghUser
 		userErr = gh(ctx, &u, "api", "user")
@@ -165,8 +170,12 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	wg.Go(func() { tree, treeErr = subIssueTree(ctx, r.Name) })
 	wg.Go(func() { missing, labelErr = MissingLabels(ctx, r) })
 	wg.Wait()
-	if userErr != nil && r.OnlyAssignedToMe { // otherwise it only says which triage issues are Mine: none is, then
-		return Queue{}, userErr
+	if userErr != nil {
+		if r.OnlyAssignedToMe {
+			return Queue{}, userErr
+		}
+		// It only says which triage issues are Mine: none is, until a later read.
+		slog.Warn("reading gh's login, which says which triage issues are yours", "repo", r.Name, "error", userErr)
 	}
 	if listErr != nil {
 		return Queue{}, listErr
@@ -297,6 +306,9 @@ var readSlots = make(chan struct{}, readsAtOnce)
 // callTimeout is the longest one of fanOut's calls may hold its slot: a gh call stuck on a stalled network fails
 // rather than hold up every other read.
 const callTimeout = 2 * time.Minute
+
+// mineTimeout is the longest a read waits for gh's login when only Mine needs it.
+const mineTimeout = 15 * time.Second
 
 // fanOut runs f for 0..n-1, each in one of the readSlots. The first to fail cancels the rest, and its error is the
 // answer. f never calls fanOut, so a slot is never held while waiting for another.
