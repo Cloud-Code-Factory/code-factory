@@ -111,7 +111,7 @@ func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, er
 		return workers.Install{}, err
 	}
 	for _, c := range runs {
-		r.st.Runs = append(r.st.Runs, workers.InstallRun{Command: c.Command, State: workers.RunWaiting})
+		r.st.Runs = append(r.st.Runs, workers.InstallRun{Tools: c.Tools, Command: c.Command, State: workers.RunWaiting})
 	}
 	r.runs, r.out = runs, make([][]byte, len(runs))
 	r.st.Phase = workers.InstallRunning

@@ -784,7 +784,7 @@ function startInstall(api: FakeApi, { alias, plan, docker }: { alias: string; pl
   const step = api.workers.workers.find((w) => w.alias === alias)?.setup.find((s) => s.step === "tools");
   const now = docker ? step?.dockerPlan : step?.plan;
   if (now?.id !== plan) return json(409, { error: "what this machine needs has changed since these commands were shown, so nothing was run: look at them again" });
-  const runs = now.commands.filter((c) => !c.byOperator).map((c, i) => ({ command: c.command ?? "", state: i === 0 ? ("running" as const) : ("waiting" as const) }));
+  const runs = now.commands.filter((c) => !c.byOperator).map((c, i) => ({ tools: c.tools, command: c.command ?? "", state: i === 0 ? ("running" as const) : ("waiting" as const) }));
   const install: Install = { plan, phase: "running", runs };
   api.installs = { ...api.installs, [alias]: install };
   return json(200, { install });

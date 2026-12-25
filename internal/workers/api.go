@@ -173,6 +173,7 @@ const (
 
 // InstallRun is one command of an install and what it said.
 type InstallRun struct {
+	Tools   []string        `json:"tools"` // what it is part of installing (InstallCommand)
 	Command string          `json:"command"`
 	State   InstallRunState `json:"state" tstype:"'waiting' | 'running' | 'done' | 'failed'"`
 	Output  string          `json:"output,omitempty"` // the end of it, as plain text

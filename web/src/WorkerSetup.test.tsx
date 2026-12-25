@@ -249,9 +249,9 @@ describe("Installing a worker's tools", () => {
     fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
     expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
     expect(posts(api, "/api/worker/install")).toEqual([{ alias: "box", plan: "p1" }]);
-    api.installs.box = { phase: "running", runs: [{ command: download, state: "running", output: "### 40%" }, { command: claude, state: "waiting" }] };
+    api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "running", output: "### 40%" }, { tools: ["node"], command: claude, state: "waiting" }] };
     expect(await tools(row).findByLabelText("Output")).toHaveTextContent("### 40%");
-    api.installs.box = { phase: "checking", runs: [{ command: download, state: "done" }, { command: claude, state: "done" }] };
+    api.installs.box = { phase: "checking", runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "done" }] };
     expect(await tools(row).findByText("Checking box again…")).toBeInTheDocument();
     expect(tools(row).queryByRole("button", { name: "Cancel the install" })).not.toBeInTheDocument();
     put(api, { state: "done" });
@@ -297,14 +297,14 @@ describe("Installing a worker's tools", () => {
 
   it("says which command failed, with its output, and then plans only what is still missing", async () => {
     const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
-    api.installs.box = { phase: "running", runs: [{ command: download, state: "done" }, { command: claude, state: "running" }] };
+    api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "running" }] };
     let row = await openBox(); // under way already, from another page
     expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
     put(api, lacking("p2", [claude]));
     api.installs.box = {
       phase: "failed",
       error: `${claude} failed (exit 1)`,
-      runs: [{ command: download, state: "done" }, { command: claude, state: "failed", output: "no space left" }],
+      runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "failed", output: "no space left" }],
     };
     expect(await tools(row).findByRole("alert")).toHaveTextContent(`${claude} failed (exit 1)`);
     expect(tools(row).getByLabelText("Output")).toHaveTextContent("no space left");
@@ -314,6 +314,23 @@ describe("Installing a worker's tools", () => {
     expect(await tools(row).findByRole("alert")).toHaveTextContent("failed (exit 1)");
     fireEvent.click(tools(row).getByRole("button", { name: "Install again" }));
     expect(within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("no longer shows a failed install once what failed is there, whatever else is left", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    api.installs.box = {
+      phase: "failed",
+      error: `${download} failed (exit 22)`,
+      runs: [{ tools: ["node"], command: download, state: "failed", output: "no route" }, { tools: ["claude"], command: claude, state: "waiting" }],
+    };
+    const row = await openBox();
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("failed (exit 22)");
+    // Node is installed by hand; tmux and gh are still the operator's, and Claude Code is still planned.
+    put(api, { ...noTmux, plan: { id: "p2", commands: [...noTmux.plan!.commands, { tools: ["claude"], command: claude }] } });
+    fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(tools(row).queryByRole("alert")).not.toBeInTheDocument());
+    expect(tools(row).queryByRole("list", { name: "Install" })).not.toBeInTheDocument();
+    expect(tools(row).getByRole("button", { name: "Install" })).toBeVisible();
   });
 
   it("cancels an install", async () => {
@@ -410,7 +427,7 @@ describe("Installing a worker's tools", () => {
         const plan = { commands: [{ tools: ["docker"], repos: ["acme/api", "acme/web"], byOperator: true }] };
         const tool = { ...needs, docker, repos: ["acme/api", "acme/web"] };
         const api = fake(box({ setup: steps({ tools: { state: "needs-you", problems: [tool], plan } }) }));
-        api.installs.box = { phase: "failed", error: "its setup failed (exit 1)", runs: [{ command: engine, state: "failed", output: "no" }] };
+        api.installs.box = { phase: "failed", error: "its setup failed (exit 1)", runs: [{ tools: ["docker"], command: engine, state: "failed", output: "no" }] };
         const row = await openBox();
         expect(step(row, "Tools")).toHaveTextContent(`acme/api and acme/web need docker, and ${why}`);
         expect(step(row, "Tools")).toHaveTextContent("none of their jobs run here until it works");

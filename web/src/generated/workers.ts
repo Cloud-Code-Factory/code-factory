@@ -204,6 +204,7 @@ export const RunFailed: InstallRunState = "failed"; // it failed, or was stopped
  * InstallRun is one command of an install and what it said.
  */
 export interface InstallRun {
+  tools: string[]; // what it is part of installing (InstallCommand)
   command: string;
   state: 'waiting' | 'running' | 'done' | 'failed';
   output?: string; // the end of it, as plain text

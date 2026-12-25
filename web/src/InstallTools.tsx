@@ -6,14 +6,23 @@ import { and } from "./WorkerProblems";
 
 const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
 
+// failedStill says whether install failed at something plan still has, to run or by hand, under whatever command: once a check
+// found that there, its failure says nothing.
+function failedStill(install: Install | null, plan?: InstallPlan): boolean {
+  if (install?.phase !== "failed" || !plan) return false;
+  const at = install.runs.find((r) => r.state !== "done");
+  return !at || plan.commands.some((c) => c.tools.some((t) => at.tools.includes(t)));
+}
+
 const RUN_WORDS = { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed" };
 const RUN_TONES = { waiting: "idle", running: "idle", done: "ok", failed: "attention" };
 
 // InstallTools is the tools step's Install: it shows the plan's commands, runs them on a second click, and shows each
 // one's output as it comes, with Cancel. Only the plan's ID goes to the server, which refuses one the machine changed
-// under. An install under way, or one that failed, is taken on again when Settings opens again. reload reads the workers
-// again once it ended: what is still missing is then planned anew. docker: plan is the one with Docker, which the operator
-// chose; choice is where they do, above the button, and onStarted takes it back, as it is for one install.
+// under. An install under way, or one that failed, is taken on again when Settings opens again; one that failed shows until
+// what it failed at is there (failedStill). reload reads the workers again once it ended: what is still missing is then
+// planned anew. docker: plan is the one with Docker, which the operator chose; choice is where they do, above the button,
+// and onStarted takes it back, as it is for one install.
 export function InstallTools({
   worker,
   plan,
@@ -104,12 +113,13 @@ export function InstallTools({
       </div>
     );
   }
+  const failed = failedStill(install, plan);
   const planID = plan?.id;
   const asked = shown?.docker === docker; // not once the choice changed
   const open = planID !== undefined && asked && shown.id === planID;
   return (
     <div className="install">
-      {install?.phase === "failed" && plan && (
+      {install && failed && (
         <>
           <p role="alert">{install.error}</p>
           <Runs install={install} />
@@ -121,7 +131,7 @@ export function InstallTools({
         <>
           {asked && !open && !problem && <p role="status">What {worker} needs has changed: look at the commands again.</p>}
           <button type="button" aria-expanded={open} aria-controls={id} onClick={() => (setProblem(null), setShown(open ? null : { id: planID, docker }))}>
-            {install?.phase === "failed" ? "Install again" : "Install"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+            {failed ? "Install again" : "Install"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           </button>
           <div id={id} hidden={!open}>
             {open && <Commands worker={worker} root={plan!.root} go={plan!.go} commands={plan!.commands.filter((c) => !c.byOperator)} onRun={() => run(planID)} />}

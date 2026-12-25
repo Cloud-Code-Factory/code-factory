@@ -117,7 +117,8 @@ first, then click **Check again**. When you sign in to the machine as root, the 
 as root.
 
 - **Cancel the install** ends it on the worker too. So does quitting Code Factory.
-- **When a command fails**, the step names it and shows its output. **Install again** has only what is still missing.
+- **When a command fails**, the step names it and shows its output, until a check finds what it was installing there. **Install
+  again** has only what is still missing.
 - **When the machine has changed** since the commands were shown, nothing runs, and you get the new commands to look at.
 
 Docker is never among them unless you tick **Install Docker too**, which is [a choice of its own](#docker-on-a-worker).
