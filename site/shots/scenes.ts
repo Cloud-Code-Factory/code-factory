@@ -632,7 +632,7 @@ scenes.push({
     "/api/workers": workers({
       workers: [
         worker({
-          alias: "box", sessionsAtOnce: 2,
+          alias: "box", sessionsAtOnce: 2, setup: [{ step: "tools", state: "needs-you", blocks: true }],
           readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
             problems: [
               problem("tool", { tools: ["tmux"] }),
@@ -666,7 +666,7 @@ scenes.push({
     "/api/workers": workers({
       workers: [
         worker({
-          alias: "box", sessionsAtOnce: 2,
+          alias: "box", sessionsAtOnce: 2, setup: [{ step: "github", state: "needs-you", blocks: true }],
           readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, problems: [problem("github-sign-in")],
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
@@ -744,6 +744,49 @@ scenes.push({
     await page.getByRole("button", { name: "First run" }).click();
     await page.getByRole("button", { name: "Close terminal" }).scrollIntoViewIfNeeded();
   },
+});
+
+// A new worker's setup checklist (Workers, "Add a worker"): connected and its repos chosen, with Tools open on what the
+// machine lacks and how to install it by hand, and GitHub and the accounts waiting for it.
+scenes.push({
+  name: "workers-setup",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/workers",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": workers({
+      repos: [{ name: `${ORG}/storefront`, whereJobsRun: "workers-first" }, { name: `${ORG}/billing-api`, whereJobsRun: "mac" }],
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2, settingUp: true,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt },
+          setup: [
+            { step: "connect", state: "done" },
+            { step: "repos", state: "done" },
+            {
+              step: "tools", state: "needs-you", blocks: true,
+              problems: [problem("tool", { tools: ["tmux"] }), problem("tool", { tools: ["gh"] }), problem("tool", { tools: ["claude"] })],
+              byHand: [
+                { tools: ["tmux", "gh"], command: "sudo apt install tmux gh", guide: "https://github.com/cli/cli#installation" },
+                { tools: ["claude"], command: "curl -fsSL https://claude.ai/install.sh | bash" },
+              ],
+            },
+            { step: "github", state: "waiting", waitsFor: "tools" },
+            { step: "accounts", state: "waiting", waitsFor: "tools", accounts: [{ name: "", repos: [`${ORG}/storefront`], state: "waiting" }] },
+            { step: "capacity", state: "done" },
+          ],
+        }),
+      ],
+    }),
+    "/api/remote-access": {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+  then: (page) => page.getByRole("button", { name: /^box/ }).click(),
 });
 
 // Adding a machine by its address (Workers, "Add a worker"): the machine has answered, and its host key's fingerprint waits

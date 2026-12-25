@@ -1,4 +1,5 @@
 import { useContext, useRef, useState } from "react";
+import { WhereJobsRunOptions } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
@@ -213,9 +214,7 @@ function SettingsForm({
           <Field label="Where jobs run" hint="Where Auto starts its jobs. With Workers only, they wait in the queue while no worker can take one, and never start on the Mac by themselves.">
             {(id) => (
               <select id={id} value={edit.whereJobsRun} onChange={(e) => setEdit({ ...edit, whereJobsRun: e.target.value as RepoState["whereJobsRun"] })}>
-                <option value="mac">The Mac only</option>
-                <option value="workers-first">Workers first, then the Mac</option>
-                <option value="workers-only">Workers only</option>
+                <WhereJobsRunOptions />
               </select>
             )}
           </Field>

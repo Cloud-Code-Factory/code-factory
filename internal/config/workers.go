@@ -29,6 +29,9 @@ type Worker struct {
 	// Address is set on a worker added by its address and user, whose Host entry code-factory writes in its own ssh
 	// config from this; nil for one reached by an alias from ~/.ssh/config, and for a cloud worker.
 	Address *WorkerAddress `json:"address,omitempty"`
+	// SettingUp marks a worker added in the console until the operator presses Finish in its setup checklist: it takes no
+	// jobs or terminals until then. It is all that is saved of a setup: each step's state comes from the readiness check.
+	SettingUp bool `json:"settingUp,omitempty"`
 	// Added is when it was added (AddWorker), which tells it from one removed since that had the same alias; "" for one
 	// added before this was kept.
 	Added string `json:"added,omitempty"`
@@ -289,7 +292,7 @@ func (c *Config) AddWorker(w Worker) error {
 	})
 }
 
-// SetWorker changes the worker with w's alias to w, keeping when it was added and how it is reached
+// SetWorker changes the worker with w's alias to w, keeping when it was added, whether it is being set up (FinishWorker) and how it is reached
 // (SetCloudWorker changes a cloud worker's), so a change made from an older read never undoes its host keys; an alias the config
 // doesn't have is NotFound.
 func (c *Config) SetWorker(w Worker) error {
@@ -298,8 +301,22 @@ func (c *Config) SetWorker(w Worker) error {
 		if i < 0 {
 			return NotFound{"no worker " + w.Alias + " in the config"}
 		}
-		w.Added, w.Cloud, w.Address = next.Workers[i].Added, next.Workers[i].Cloud, next.Workers[i].Address
+		was := next.Workers[i]
+		w.Added, w.SettingUp, w.Cloud, w.Address = was.Added, was.SettingUp, was.Cloud, was.Address
 		next.Workers[i] = w
+		return nil
+	})
+}
+
+// FinishWorker ends the worker's setup: it takes jobs from now on. Nothing changes for one that isn't being set up; an
+// alias the config doesn't have is NotFound.
+func (c *Config) FinishWorker(alias string) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
+		if i < 0 {
+			return NotFound{"no worker " + alias + " in the config"}
+		}
+		next.Workers[i].SettingUp = false
 		return nil
 	})
 }

@@ -52,6 +52,10 @@ _Avoid_: this machine, local, host, local machine
 Another machine that runs sessions for the Mac's code-factory, reached over SSH by an alias from the operator's `~/.ssh/config` or by the address and user the operator gave and the host key they confirmed. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
 _Avoid_: host, node, remote machine
 
+**Worker setup**:
+The steps that get a worker added in the console ready for jobs, shown as a checklist in its details: Connect, Repos, Tools, GitHub, Claude accounts and Capacity (a cloud worker has no GitHub step). Each step is done, needs the operator, or waits for an earlier one, decided from the worker's last readiness check and never saved. The worker is marked as being set up until the operator presses Finish, offered once it is ready; until then it takes no job, by Auto or by hand, and no terminal. The same checklist repairs a worker that stops being ready. A worker the CLI adds isn't marked.
+_Avoid_: wizard, onboarding, provisioning
+
 **Where jobs run**:
 A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. A repo that "may run on workers" has either of the last two. The Machine picker on the repo's card is apart: it is for Start by hand and terminals, and Auto doesn't follow it.
 _Avoid_: May run on workers (the box it replaced), placement setting

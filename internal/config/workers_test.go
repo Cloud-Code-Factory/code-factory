@@ -3,6 +3,7 @@ package config_test
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -282,5 +283,47 @@ func TestAWorkersAddressIsChecked(t *testing.T) {
 		if err := (config.WorkerAddress{Host: c.host, User: c.user, Port: c.port}).CheckTarget(); (err == nil) != c.ok {
 			t.Errorf("%s@%s port %d: %v", c.user, c.host, c.port, err)
 		}
+	}
+}
+
+// A worker added in the console keeps its being-set-up mark, whatever else of it changes, until its setup is finished.
+func TestFinishWorker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"repos": [], "workers": [{"alias": "old", "sessionsAtOnce": 1}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.AddWorker(config.Worker{Alias: "mini", SessionsAtOnce: 1, SettingUp: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetWorker(config.Worker{Alias: "mini", SessionsAtOnce: 3}); err != nil {
+		t.Fatal(err)
+	}
+	marked := func(alias string) bool {
+		t.Helper()
+		onDisk, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, ok := onDisk.Worker(alias)
+		if !ok {
+			t.Fatalf("no worker %s", alias)
+		}
+		return w.SettingUp
+	}
+	if !marked("mini") || marked("old") {
+		t.Errorf("being set up: mini %v, old %v", marked("mini"), marked("old"))
+	}
+	if err := c.FinishWorker("mini"); err != nil || marked("mini") {
+		t.Errorf("finished: %v, still marked %v", err, marked("mini"))
+	}
+	if w, _ := c.Worker("mini"); w.SessionsAtOnce != 3 || w.Added == "" {
+		t.Errorf("finishing changed more: %+v", w)
+	}
+	if err := c.FinishWorker("nobody"); !errors.As(err, new(config.NotFound)) {
+		t.Errorf("one that isn't there: %v", err)
 	}
 }

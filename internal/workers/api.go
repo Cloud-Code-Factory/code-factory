@@ -73,6 +73,41 @@ type Problem struct {
 	Error    string   `json:"error,omitempty"`    // why the check failed
 }
 
+// SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows
+// it.
+type SetupStep struct {
+	Step  StepName  `json:"step" tstype:"'connect' | 'repos' | 'tools' | 'github' | 'accounts' | 'capacity'"`
+	State StepState `json:"state" tstype:"'done' | 'needs-you' | 'waiting'"`
+	// WaitsFor is the earlier step it waits for; "" while waiting is for the machine itself, to be made or checked.
+	WaitsFor StepName `json:"waitsFor,omitempty" tstype:"'connect' | 'repos' | 'tools'"`
+	// Blocks says that, needing the operator, it keeps the worker from being ready.
+	Blocks bool `json:"blocks,omitempty"`
+	// Problems are those of the readiness check this step fixes: each is in one step.
+	Problems []Problem `json:"problems,omitempty"`
+	// Notes are the check's, on the connect step.
+	Notes []string `json:"notes,omitempty"`
+	// ByHand is how to install on the machine what the tools step lacks: the Mac's console only.
+	ByHand []HandInstall `json:"byHand,omitempty"`
+	// Accounts are, on the accounts step, each account of the repos that may run on workers.
+	Accounts []SetupAccount `json:"accounts,omitempty"`
+}
+
+// HandInstall is how the operator installs some of what a worker lacks.
+type HandInstall struct {
+	Tools []string `json:"tools"`
+	// Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know.
+	Command string `json:"command,omitempty"`
+	// Guide is the publisher's own install guide, for a machine the command doesn't suit.
+	Guide string `json:"guide,omitempty"`
+}
+
+// SetupAccount is an account's row in the accounts step: what it needs next there.
+type SetupAccount struct {
+	Name  string           `json:"name"` // "" the default account
+	Repos []string         `json:"repos"`
+	State SetupAccountStep `json:"state" tstype:"'waiting' | 'sign-in' | 'first-run' | 'ready'"`
+}
+
 // Login is a claude.ai login, or the part of one that differs from another.
 type Login struct {
 	Email        string `json:"email,omitempty"`

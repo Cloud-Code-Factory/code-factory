@@ -38,6 +38,9 @@ const unreachableWhy = "it is unreachable"
 // offWorkers is why a worker can't take a job of a repo that may not run on workers: it names the setting.
 const offWorkers = "this repo may not run on workers (Where jobs run, in its settings, is The Mac only)"
 
+// settingUp is why a worker whose setup isn't finished takes no job, by Auto or by hand.
+const settingUp = "it is being set up: press Finish in Settings › Workers once it is ready"
+
 // offTheMac is why Auto puts no job of a repo that runs on workers only on this machine. A start by hand still may.
 const offTheMac = "Auto starts this repo's jobs on workers only"
 
@@ -64,11 +67,13 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	}
 	ms := []Machine{here}
 	for _, w := range ws {
-		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias)}
+		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias), SettingUp: w.SettingUp}
 		m.Unreachable = s.readyWhy(w.Alias) == unreachableWhy
 		switch {
 		case !repo.MayRunOnWorkers():
 			m.Why = offWorkers
+		case w.SettingUp:
+			m.Why = settingUp
 		default:
 			m.Why = s.readyWhy(w.Alias)
 			switch {
@@ -295,7 +300,7 @@ func noMachine(repo config.Repo, ms []Machine) string {
 }
 
 // CanTake refuses a start by hand of repo's job on worker ("" this machine) when the repo may not run on workers or the
-// machine's slots are full. A worker's readiness isn't asked here: the start checks it afresh; nor is a memory pause:
+// machine's slots are full, or while the worker is being set up. A worker's readiness isn't asked here: the start checks it afresh; nor is a memory pause:
 // starts by hand don't ask.
 func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 	for _, m := range s.Machines(repo) {
@@ -305,6 +310,9 @@ func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 		why := m.Why
 		if worker == "" || repo.MayRunOnWorkers() {
 			why = fullWhy(m)
+		}
+		if wk, ok := s.worker(worker); ok && wk.SettingUp && repo.MayRunOnWorkers() {
+			why = settingUp
 		}
 		if why == "" && repo.MayRunOnWorkers() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -160,7 +160,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		return
 	}
 	sessions := max(req.SessionsAtOnce, 1)
-	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions,
+	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions, SettingUp: true,
 		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: cw.HostKeys,
 			Creating:        cw.State != cloud.WorkerReady,
 			SuggestSessions: cw.State != cloud.WorkerReady && req.SessionsAtOnce == 0}}
@@ -184,7 +184,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		go s.finishCloudWorker(c, req.Name, cw, req.SessionsAtOnce == 0)
 	}
 	v := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: []string{},
-		Cloud: true}
+		Cloud: true, SettingUp: true}
 	v.State, v.Error = s.cloudState(req.Name)
 	writeJSON(w, http.StatusOK, v)
 }

@@ -3,17 +3,21 @@ import {
   addCloudWorker,
   addWorker,
   checkWorker,
+  editRepo,
   editWorker,
+  finishWorker,
   getWorkers,
   removeWorker,
   setMachineSessions,
   type Worker,
+  type WorkerRepo,
   type Workers,
 } from "./api";
 import { AddMachine } from "./AddMachine";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
-import { loadText, MachinePanel, MachineRow, platformText, READY, workerExtras, workerState } from "./MachineRow";
+import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { errorMessage, PendingButton } from "./Pending";
+import { SetupChecklist, type StepName } from "./SetupChecklist";
 import { WorkerReadiness } from "./WorkerReadiness";
 import { WORKERS_DOCS } from "./workersDocs";
 
@@ -58,6 +62,14 @@ export function WorkersSettings() {
     const t = setInterval(() => load().catch(() => {}), CLOUD_POLL_MS);
     return () => clearInterval(t);
   }, [busy, load]);
+
+  // A worker being set up that has no check yet, as after a restart: its steps show once the check is in.
+  const unchecked = view?.workers.some((w) => w.settingUp && !w.state && !w.readiness) ?? false;
+  useEffect(() => {
+    if (!unchecked) return;
+    const t = setInterval(() => load().catch(() => {}), CLOUD_POLL_MS);
+    return () => clearInterval(t);
+  }, [unchecked, load]);
 
   // Cloud workers' usage and availability are read from the account again while Settings is open.
   const hasCloud = view?.workers.some((w) => w.cloud) ?? false;
@@ -164,7 +176,7 @@ export function WorkersSettings() {
               justAdded={added === place}
               onToggle={() => toggle(place)}
             >
-              <WorkerDetails worker={w} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
+              <WorkerDetails worker={w} repos={view.repos} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
               {says(place)}
             </MachineRow>
           );
@@ -217,15 +229,18 @@ function cloudStateText(w: Worker): string {
 }
 
 // WorkerDetails is an open worker: what needs the operator, its accounts, its jobs, its two numbers, then Check again
-// and, apart from it, Remove.
+// and, apart from it, Remove. While it is being set up it is the setup checklist in place of all but those two; for any
+// other worker the same checklist opens there on a click, to repair it, at the step that keeps it from being ready.
 function WorkerDetails({
   worker,
+  repos,
   readOnly,
   act,
   reload,
   onRemove,
 }: {
   worker: Worker;
+  repos: WorkerRepo[];
   readOnly: boolean;
   act: Act;
   reload: () => Promise<unknown>;
@@ -233,6 +248,34 @@ function WorkerDetails({
 }) {
   const { alias } = worker;
   const at = workerPlace(alias);
+  const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
+  const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
+  const numbers = (
+    <MachineNumbers
+      machine={alias}
+      sessions={worker.sessionsAtOnce}
+      implementers={worker.implementersAtOnce}
+      readOnly={readOnly}
+      save={(c) =>
+        act(
+          at,
+          // The server takes a worker's sessions at once with every change; 0 implementers is the default.
+          () => editWorker(alias, Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce)),
+          "Saved.",
+        )
+      }
+    />
+  );
+  const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>
+    act(
+      at,
+      async () => {
+        await editRepo(repo, { whereJobsRun });
+        // What the worker needs may have changed with it: looked at now. The setting is saved whatever the check does.
+        if (!worker.state) await checkWorker(alias).catch(() => {});
+      },
+      "Saved.",
+    );
   return (
     <>
       {worker.unavailable && (
@@ -240,28 +283,44 @@ function WorkerDetails({
           Takes no jobs: {worker.unavailable}
         </span>
       )}
-      {worker.state ? (
+      {worker.state && (
         <span className={`worker-readiness worker-${worker.state}`} role="status">
           {cloudStateText(worker)}
         </span>
-      ) : (
-        worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} readOnly={readOnly} />
       )}
-      <Jobs names={worker.jobs} />
-      <MachineNumbers
-        machine={alias}
-        sessions={worker.sessionsAtOnce}
-        implementers={worker.implementersAtOnce}
-        readOnly={readOnly}
-        save={(c) =>
-          act(
-            at,
-            // The server takes a worker's sessions at once with every change; 0 implementers is the default.
-            () => editWorker(alias, Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce)),
-            "Saved.",
-          )
-        }
-      />
+      {worker.settingUp || repairing ? (
+        <SetupChecklist
+          worker={worker}
+          repos={repos}
+          start={repairing?.start}
+          readOnly={readOnly}
+          numbers={numbers}
+          reload={reload}
+          setWhereJobsRun={setWhereJobsRun}
+          onFinish={() => act(at, () => finishWorker(alias), `${alias} is set up, and takes jobs now.`)}
+        />
+      ) : (
+        <>
+          {setupNeeds && (
+            <p className="setup-needs">
+              Its setup needs you at {stepName(setupNeeds)}.{" "}
+              <button type="button" onClick={() => setRepairing({ start: setupNeeds })}>
+                Open {stepName(setupNeeds)}
+              </button>
+            </p>
+          )}
+          {!worker.state && worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} readOnly={readOnly} />}
+          <Jobs names={worker.jobs} />
+          {numbers}
+        </>
+      )}
+      {!worker.settingUp && (
+        <p>
+          <button type="button" aria-expanded={repairing !== null} onClick={() => setRepairing(repairing ? null : {})}>
+            {repairing ? "Close the setup checklist" : "Open the setup checklist"}
+          </button>
+        </p>
+      )}
       {!readOnly && (
         <div role="group" aria-label={`Controls for ${alias}`} className="machine-controls">
           <PendingButton busyLabel="Checking…" onClick={() => act(at, () => checkWorker(alias), `Checked ${alias}.`)}>

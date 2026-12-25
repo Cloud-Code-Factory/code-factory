@@ -119,6 +119,15 @@ func TestAMachineAddedByItsAddressRunsJobs(t *testing.T) {
 		t.Errorf("workers test: %d %s", code, out)
 	}
 
+	// It takes no job until its setup is finished, which a restart keeps.
+	s.Restart()
+	if code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"pi"}`); code != http.StatusConflict || !strings.Contains(string(b), "being set up") {
+		t.Fatalf("a start before its setup is finished: %d %s", code, b)
+	}
+	s.WaitFor("Finish", func() bool {
+		code, _ := s.Post("/api/worker/finish", `{"alias":"pi"}`)
+		return code == http.StatusOK
+	})
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"pi"}`)
 	var started struct {
 		Job startedJob `json:"job"`

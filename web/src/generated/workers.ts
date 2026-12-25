@@ -82,6 +82,60 @@ export interface Problem {
   error?: string; // why the check failed
 }
 /**
+ * SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows
+ * it.
+ */
+export interface SetupStep {
+  step: 'connect' | 'repos' | 'tools' | 'github' | 'accounts' | 'capacity';
+  state: 'done' | 'needs-you' | 'waiting';
+  /**
+   * WaitsFor is the earlier step it waits for; "" while waiting is for the machine itself, to be made or checked.
+   */
+  waitsFor?: 'connect' | 'repos' | 'tools';
+  /**
+   * Blocks says that, needing the operator, it keeps the worker from being ready.
+   */
+  blocks?: boolean;
+  /**
+   * Problems are those of the readiness check this step fixes: each is in one step.
+   */
+  problems?: Problem[];
+  /**
+   * Notes are the check's, on the connect step.
+   */
+  notes?: string[];
+  /**
+   * ByHand is how to install on the machine what the tools step lacks: the Mac's console only.
+   */
+  byHand?: HandInstall[];
+  /**
+   * Accounts are, on the accounts step, each account of the repos that may run on workers.
+   */
+  accounts?: SetupAccount[];
+}
+/**
+ * HandInstall is how the operator installs some of what a worker lacks.
+ */
+export interface HandInstall {
+  tools: string[];
+  /**
+   * Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know.
+   */
+  command?: string;
+  /**
+   * Guide is the publisher's own install guide, for a machine the command doesn't suit.
+   */
+  guide?: string;
+}
+/**
+ * SetupAccount is an account's row in the accounts step: what it needs next there.
+ */
+export interface SetupAccount {
+  name: string; // "" the default account
+  repos: string[];
+  state: 'waiting' | 'sign-in' | 'first-run' | 'ready';
+}
+/**
  * Login is a claude.ai login, or the part of one that differs from another.
  */
 export interface Login {
