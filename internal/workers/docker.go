@@ -60,9 +60,13 @@ type dockerFound struct {
 	has map[string]bool
 }
 
+// rootUnits are what Docker's packages on Linux run as root.
+const rootUnits = "docker.service docker.socket containerd.service"
+
 // dockerProbe prints what there is of a Docker, and what installing one takes, a fact a line. It is run only when docker
 // can't be used. "docker-there" is anything of a Docker or a containerd that an install might replace: with it none is
-// offered.
+// offered. Units that are only masked (installDocker) are nothing of one: an install cut off before its packages were in
+// left them, and the next one carries on.
 const dockerProbe = `if [ "$(uname -s)" = Darwin ]; then
 	command -v brew >/dev/null 2>&1 && echo docker-brew
 	command -v colima >/dev/null 2>&1 && echo docker-colima && echo docker-there
@@ -73,6 +77,8 @@ else
 		if command -v "$f" >/dev/null 2>&1 || [ -e "/usr/bin/$f" ] || [ -e "/usr/sbin/$f" ] || [ -e "/snap/bin/$f" ]; then echo docker-there; break; fi
 	done
 	[ -e /var/run/docker.sock ] || [ -e /var/lib/docker ] && echo docker-there
+	for u in ` + rootUnits + `; do [ -f "/etc/systemd/system/$u" ] && echo docker-there && break; done
+	[ "$(readlink /etc/systemd/system/docker.service 2>/dev/null)" = /dev/null ] && echo docker-masked
 	[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/docker.service" ] && echo docker-own && echo docker-there
 	command -v dockerd-rootless-setuptool.sh >/dev/null 2>&1 && echo docker-setuptool
 	case " $(id -nG 2>/dev/null) " in *" docker "*) echo docker-group ;; esac
@@ -184,8 +190,11 @@ func colimaCommands(packages string) []string {
 // installDocker are the commands that install Docker where dockerCommandsKnown. refreshed is as for installPackages;
 // noCurl says that curl, which downloads the repository's key or file, has to come first.
 //
-// On Linux the packages also start a daemon that runs as root, which is stopped for good, so that nothing of Docker's runs
-// as root. dockerd-rootless-setuptool.sh, from Docker's package, makes the user's own daemon a service of their systemd,
+// On Linux the packages also bring a daemon that runs as root, which Debian's start at once and with the machine. Its units
+// are masked before the packages go in, and stay so: wherever the install is cut off, nothing of Docker's runs as root.
+// They aren't unmasked and disabled afterwards, as Debian's deb-systemd-helper couldn't note a masked unit as installed: at
+// the packages' next update it would take it for a new one, enable it and start it. The user's own daemon is a unit of
+// their systemd, which the system's masks don't touch. dockerd-rootless-setuptool.sh, from Docker's package, makes the user's own daemon a service of their systemd,
 // and makes it docker's current context, in ~/.docker/config.json: any session finds it there, with no DOCKER_HOST.
 // Lingering starts that systemd, and so the daemon, with the machine and keeps it with nobody signed in.
 func (s system) installDocker(goos string, d dockerFound, refreshed, noCurl bool) []InstallCommand {
@@ -210,9 +219,11 @@ func (s system) installDocker(goos string, d dockerFound, refreshed, noCurl bool
 	if noCurl {
 		out, refresh = s.packageCommands(m, []string{"curl"}, nil, refresh), false
 	}
-	out = append(out, s.packageCommands(m, dockerPackages[s.manager], &r, refresh)...)
+	packages := s.packageCommands(m, dockerPackages[s.manager], &r, refresh)
+	install := len(packages) - 1 // masked no sooner: a repository that can't be added leaves nothing behind
+	out = append(out, packages[:install]...)
+	out = append(out, InstallCommand{Command: as + "systemctl mask " + rootUnits, Sudo: true}, packages[install])
 	for _, c := range []string{
-		as + "systemctl disable --now docker.service docker.socket containerd.service",
 		// 65,536 user and group IDs of the user's own, after those others have: useradd gives most users some already.
 		`u=$(id -un); grep -Eqs "^($u|$(id -u)):" /etc/subuid && grep -Eqs "^($u|$(id -u)):" /etc/subgid || { ` +
 			`s=$(cat /etc/subuid /etc/subgid 2>/dev/null | awk -F: 'BEGIN { s = 100000 } $2 + $3 > s { s = $2 + $3 } END { printf "%d", s }') && ` +
@@ -269,7 +280,7 @@ func (s system) dockerByHand(goos string, d dockerFound, noCurl, cloud bool) Ins
 		return step("", rootlessGuide, false)
 	}
 	switch as := "sudo "; {
-	case d.has["root"], d.has["group"] && !d.has["own"]: // the daemon that runs as root is the one it uses
+	case d.has["root"], d.has["group"] && !d.has["own"] && !d.has["masked"]: // the daemon that runs as root is the one it uses
 		if d.has["root"] {
 			as = ""
 		}

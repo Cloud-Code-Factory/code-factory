@@ -706,6 +706,10 @@ run them itself, there is also a box, **Install Docker too**, off until you tick
 It is yours to install by hand where sudo needs a password, on another distro, when you sign in to the machine as root (which
 rootless mode refuses), and on a [cloud worker](#cloud-workers).
 
+On Linux, Docker's packages also bring the usual daemon. Code Factory turns it off before they go in, by masking `docker.service`,
+`docker.socket` and `containerd.service`, so it never runs, even when the install is canceled halfway. If you want that daemon
+on the machine later, first run `sudo systemctl unmask docker.service docker.socket containerd.service` there.
+
 A Docker that is already on the machine, or part of one such as `containerd`, is never replaced or changed. When its daemon can't be used,
 the step shows the command that should fix it, such as `brew services restart colima`, or a link to the guide. Run it on the worker, then click
 **Check again**.

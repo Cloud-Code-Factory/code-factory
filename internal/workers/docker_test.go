@@ -121,10 +121,14 @@ func subIDs(as string) string {
 		as + `usermod --add-subuids "$s-$((s + 65535))" --add-subgids "$s-$((s + 65535))" "$u"; }`
 }
 
-// rootless are the commands after the packages.
-func rootless() []string {
+// maskUnits keeps the packages' daemons, which run as root, from ever starting.
+const maskUnits = "systemctl mask docker.service docker.socket containerd.service"
+
+// rootless are the commands from the one that installs Docker's packages on.
+func rootless(install string) []string {
 	return []string{
-		"sudo docker: sudo -n systemctl disable --now docker.service docker.socket containerd.service",
+		"sudo docker: sudo -n " + maskUnits,
+		"sudo docker: sudo -n " + install,
 		"sudo docker: " + subIDs("sudo -n "),
 		"sudo docker: sudo -n modprobe -a nf_tables ip_tables || true",
 		`sudo docker: sudo -n loginctl enable-linger "$(id -un)"`,
@@ -149,8 +153,8 @@ func TestInstallPlanWithDocker(t *testing.T) {
 	apt, dnf, brew := workers.System{Manager: "apt", Runs: true}, workers.System{Manager: "dnf", Runs: true}, workers.System{Manager: "brew", Runs: true}
 	aptPlan := func(distro string) []string {
 		gets, adds := aptRepository(distro)
-		return append([]string{"sudo docker: sudo -n apt-get update", "docker: " + gets, "sudo docker: " + adds,
-			"sudo docker: sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove " + aptDocker}, rootless()...)
+		return append([]string{"sudo docker: sudo -n apt-get update", "docker: " + gets, "sudo docker: " + adds},
+			rootless("env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "+aptDocker)...)
 	}
 	noCurl := func(s workers.System) workers.System { s.NoCurl = true; return s }
 	root := workers.System{Manager: "apt", Runs: true, Root: true}
@@ -165,8 +169,8 @@ func TestInstallPlanWithDocker(t *testing.T) {
 		"Ubuntu": {apt, "linux", workers.DockerMissing, []string{"on-ubuntu", "systemd"}, aptPlan("ubuntu")},
 		"Fedora": {dnf, "linux", workers.DockerMissing, []string{"on-fedora", "systemd"}, append([]string{
 			"docker: dnf -yq repoquery docker-ce 2>/dev/null | grep -q . || curl --proto '=https' -f#LO https://download.docker.com/linux/fedora/docker-ce.repo",
-			"sudo docker: [ ! -f docker-ce.repo ] || { sudo -n install -m 644 docker-ce.repo /etc/yum.repos.d/docker-ce.repo && sudo -n dnf -yq makecache || { sudo -n rm -f /etc/yum.repos.d/docker-ce.repo; false; }; }",
-			"sudo docker: sudo -n dnf install -y " + dnfDocker}, rootless()...)},
+			"sudo docker: [ ! -f docker-ce.repo ] || { sudo -n install -m 644 docker-ce.repo /etc/yum.repos.d/docker-ce.repo && sudo -n dnf -yq makecache || { sudo -n rm -f /etc/yum.repos.d/docker-ce.repo; false; }; }"},
+			rootless("dnf install -y "+dnfDocker)...)},
 		"no curl": {noCurl(apt), "linux", workers.DockerMissing, []string{"on-debian", "systemd"},
 			append([]string{"sudo docker: sudo -n apt-get update", "sudo docker: sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove curl"}, aptPlan("debian")[1:]...)},
 		"macOS": {brew, "darwin", workers.DockerMissing, []string{"brew"}, []string{"docker: " + brewDocker, "docker: " + brewLink, "docker: brew services start colima",
@@ -245,8 +249,8 @@ func TestTheOperatorsStepForDocker(t *testing.T) {
 		guide string
 	}{
 		"Linux": {apt, "linux", workers.DockerMissing, []string{"on-debian", "systemd"}, false,
-			`(cd "$(mktemp -d)" && sudo apt-get update && { ` + gets + "; } && { " + adds + "; } && sudo apt-get install -y --no-remove " + aptDocker +
-				" && sudo systemctl disable --now docker.service docker.socket containerd.service && { " + subIDs("sudo ") + "; } && { sudo modprobe -a nf_tables ip_tables || true; }" +
+			`(cd "$(mktemp -d)" && sudo apt-get update && { ` + gets + "; } && { " + adds + "; } && sudo " + maskUnits + " && sudo apt-get install -y --no-remove " + aptDocker +
+				" && { " + subIDs("sudo ") + "; } && { sudo modprobe -a nf_tables ip_tables || true; }" +
 				linger + " && { " + busCommand + "; } && { " + setUp + "; })", "rootless"},
 		"macOS":                             {workers.System{}, "darwin", workers.DockerMissing, nil, false, brewDocker + " && " + brewLink + " && brew services start colima", "colima"},
 		"part of one on Linux":              {apt, "linux", workers.DockerMissing, []string{"on-debian", "systemd", "there"}, false, "", "rootless"},
@@ -257,6 +261,7 @@ func TestTheOperatorsStepForDocker(t *testing.T) {
 		"a stopped daemon of the user's":    {apt, "linux", workers.DockerStopped, []string{"systemd", "setuptool", "own", "there"}, false, "dockerd-rootless-setuptool.sh install" + linger, "rootless"},
 		"a hung daemon of the user's":       {apt, "linux", workers.DockerSilent, []string{"systemd", "setuptool", "own", "there"}, false, "systemctl --user restart docker && dockerd-rootless-setuptool.sh install" + linger, "rootless"},
 		"a stopped daemon the user may use": {apt, "linux", workers.DockerStopped, []string{"systemd", "group", "there"}, false, "sudo systemctl enable --now docker", ""},
+		"cut off, by a user in the group":   {apt, "linux", workers.DockerStopped, []string{"systemd", "group", "masked", "setuptool", "there"}, false, "dockerd-rootless-setuptool.sh install" + linger, "rootless"},
 		"a hung one, as root":               {apt, "linux", workers.DockerSilent, []string{"systemd", "root", "there"}, false, "systemctl restart docker", ""},
 		"a stopped Colima":                  {workers.System{}, "darwin", workers.DockerStopped, []string{"brew", "colima", "there"}, false, "brew services restart colima", "colima"},
 		"a stopped Docker Desktop":          {workers.System{}, "darwin", workers.DockerStopped, []string{"brew", "desktop", "there"}, false, "open -a Docker", "desktop"},

@@ -85,11 +85,12 @@ COPY --from=bare-packages /packages /usr/local/lib/code-factory-stub/packages
 RUN echo 'deb [trusted=yes] file:/usr/local/lib/code-factory-stub/packages/distro ./' >/etc/apt/sources.list
 COPY stub/fakeclaude stub/fakedownloads /usr/local/lib/code-factory-stub/
 COPY stub-claude.sh bare-entrypoint.sh /usr/local/lib/code-factory-stub/
-# What installing Docker asks of systemd and the kernel.
-COPY stub-systemd.sh /usr/local/bin/systemctl
-COPY stub-systemd.sh /usr/local/bin/loginctl
-COPY stub-systemd.sh /usr/local/bin/modprobe
-RUN mkdir -p /run/systemd/system && touch /var/log/stand-ins && chmod 666 /var/log/stand-ins
+# What installing Docker asks of systemd and the kernel. Debian's image has a policy that keeps packages from starting
+# anything, which a real machine hasn't. apt has dpkg look for commands in the system's own folders only.
+COPY stub-systemd.sh /usr/bin/systemctl
+COPY stub-systemd.sh /usr/bin/loginctl
+COPY stub-systemd.sh /usr/bin/modprobe
+RUN rm -f /usr/sbin/policy-rc.d && mkdir -p /run/systemd/system && touch /var/log/stand-ins && chmod 666 /var/log/stand-ins
 ENTRYPOINT ["/usr/local/lib/code-factory-stub/bare-entrypoint.sh"]
 
 FROM claude-${CLAUDE}
