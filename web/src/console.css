@@ -2545,6 +2545,18 @@ dialog.modal .machine-numbers {
 .worker-problems > li + li {
   border-top: 1px solid var(--border);
 }
+/* An account's first-run terminal, in its row: a terminal's box, as wide as the row and tall enough for Claude's setup. */
+.first-run {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.first-run > p {
+  margin: var(--s1) 0;
+}
+.first-run > section.terminal {
+  height: 24rem;
+  margin-bottom: var(--s1);
+}
 .worker-problems .sign-in p {
   margin: var(--s1) 0;
 }

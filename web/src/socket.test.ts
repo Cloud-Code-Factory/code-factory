@@ -73,3 +73,17 @@ describe("terminalAccessEnded", () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+it("opens an account's first-run terminal at its own path, naming the worker and the folder", async () => {
+  const opened: string[] = [];
+  vi.stubGlobal("WebSocket", class {
+    constructor(url: string) {
+      opened.push(url);
+    }
+  });
+  const { openFirstRunSocket } = await vi.importActual<typeof import("./socket")>("./socket");
+  openFirstRunSocket("box", "~/.claude-ci", 100, 30);
+  const url = new URL(opened[0]!);
+  expect(url.pathname).toBe("/api/term/first-run");
+  expect(Object.fromEntries(url.searchParams)).toEqual({ worker: "box", configDir: "~/.claude-ci", cols: "100", rows: "30" });
+});

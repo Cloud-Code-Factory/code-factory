@@ -1,6 +1,7 @@
 import { type ReactNode, useId, useState } from "react";
 import type { Login, Problem, WorkerAccount } from "./api";
 import { CopyButton } from "./CopyButton";
+import { FirstRun } from "./FirstRun";
 import { GitHubSignIn } from "./GitHubSignIn";
 import { SignIn } from "./SignIn";
 import { WORKERS_DOCS } from "./workersDocs";
@@ -129,7 +130,7 @@ export function WorkerProblems({
   );
 }
 
-// Fix is what fixes a problem from here: an account's Sign in, and its command behind Show command, or where the site
+// Fix is what fixes a problem from here: an account's Sign in or First run, and its command behind Show command, or where the site
 // says how. Nothing for a problem that is fixed on the worker.
 function Fix({
   alias,
@@ -158,11 +159,18 @@ function Fix({
       if (!onSignedIn) return null;
       return readOnly ? <p className="sign-in">Sign in from the Mac's console.</p> : <GitHubSignIn worker={alias} onSignedIn={onSignedIn} />;
     case "first-run":
-      return account?.setup ? (
-        <ShowCommand alias={alias} dir={account.dir} command={account.setup}>
-          Finish the setup there, then type <code>/exit</code>.
-        </ShowCommand>
-      ) : null;
+      if (!account) return null;
+      if (readOnly) return <p className="sign-in">Finish it from the Mac's console.</p>;
+      return (
+        <>
+          {onSignedIn && <FirstRun worker={alias} dir={account.dir} account={accountName(account.name)} onEnded={onSignedIn} />}
+          {account.setup && (
+            <ShowCommand alias={alias} dir={account.dir} command={account.setup}>
+              Finish the setup there, then type <code>/exit</code>.
+            </ShowCommand>
+          )}
+        </>
+      );
   }
   const help = HELP[problem.kind];
   return help ? (

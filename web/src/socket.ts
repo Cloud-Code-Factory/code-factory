@@ -19,11 +19,19 @@ export function openBlankSocket(terminal: string, cols: number, rows: number): W
   return openTermSocket({ terminal }, cols, rows);
 }
 
-// openTermSocket is /api/term on what target names (job, window or terminal), at cols × rows.
-function openTermSocket(target: { job: string } | { window: string; worker?: string; server?: string } | { terminal: string }, cols: number, rows: number): WebSocket {
+// openFirstRunSocket is the terminal that finishes an account's first-run setup: claude on worker, for the account whose
+// config folder there is configDir. Each socket starts a claude of its own, which ends with it.
+export function openFirstRunSocket(worker: string, configDir: string, cols: number, rows: number): WebSocket {
+  return openTermSocket({ worker, configDir }, cols, rows, "/api/term/first-run");
+}
+
+type Target = { job: string } | { window: string; worker?: string; server?: string } | { terminal: string } | { worker: string; configDir: string };
+
+// openTermSocket is a terminal's path, /api/term unless given, on what target names, at cols × rows.
+function openTermSocket(target: Target, cols: number, rows: number, path = "/api/term"): WebSocket {
   const scheme = window.location.protocol === "https:" ? "wss" : "ws";
   const q = new URLSearchParams({ ...target, cols: String(cols), rows: String(rows) });
-  return new WebSocket(`${scheme}://${window.location.host}/api/term?${q}`, ["code-factory.v1", `token.${token() ?? ""}`]);
+  return new WebSocket(`${scheme}://${window.location.host}${path}?${q}`, ["code-factory.v1", `token.${token() ?? ""}`]);
 }
 
 const ACCESS_MS = 5000; // the most terminalAccessEnded waits for an answer

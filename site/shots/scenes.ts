@@ -9,6 +9,7 @@ export interface Scene {
   name: string; // the PNG's name: src/assets/shots/<name>.png
   state: State; // GET /api/state
   terminals?: Record<string, string>; // what each job's terminal shows (by job id): text with ANSI escapes
+  firstRun?: string; // what an account's first-run terminal shows
   route?: string; // the page's route after the token, such as /settings; left out: the desktop
   viewport?: { width: number; height: number }; // left out: 1600 × 1000
   colorScheme?: "light" | "dark"; // left out: dark
@@ -619,8 +620,8 @@ scenes.push({
 
 // A worker that needs the operator (Workers, "Problems"): the box open, a missing tmux stopping its jobs, and as warnings
 // one account signed out and one whose first-run setup isn't finished, each with the repos it holds back, and a third
-// signed in to another organization than on the Mac; then the default account, which is fine. The first-run setup's
-// command is shown.
+// signed in to another organization than on the Mac; then the default account, which is fine. The command beside First
+// run is shown.
 scenes.push({
   ...scenes.at(-1)!,
   name: "workers-problems",
@@ -676,6 +677,47 @@ scenes.push({
     await page.getByRole("button", { name: /^box/ }).click();
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("link", { name: "Open GitHub's sign-in page" }).waitFor();
+  },
+});
+
+// An account's first-run setup being finished in its row (Workers, "Accounts on a worker"): the box open, with claude's
+// theme picker in the terminal.
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-first-run",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
+            problems: [problem("first-run", { blocks: false, account: "ci", repos: ["acme/infra"] })],
+            accounts: [
+              { name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" },
+              { name: "ci", dir: "~/.claude-ci", signedIn: true, setup: "ssh -t box 'CLAUDE_CONFIG_DIR=~/.claude-ci ~/.local/bin/claude'" },
+            ] },
+        }),
+      ],
+    }),
+  },
+  firstRun: screen(
+    `${blue("✻")} ${bold("Welcome to Claude Code")}`,
+    "",
+    ` ${bold("Let's get started.")}`,
+    "",
+    ` ${bold("Choose the text style that looks best with your terminal")}`,
+    dim(" To change this later, run /theme"),
+    "",
+    ` ${blue("❯ 1. Dark mode")} ${green("✔")}`,
+    "   2. Light mode",
+    "   3. Dark mode (colorblind-friendly)",
+    "   4. Light mode (colorblind-friendly)",
+  ),
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "First run" }).click();
+    await page.getByRole("button", { name: "Close terminal" }).scrollIntoViewIfNeeded();
   },
 });
 

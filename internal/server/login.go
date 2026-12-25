@@ -53,12 +53,19 @@ func (s *Server) loginTarget(w http.ResponseWriter, r *http.Request, worker, dir
 		httpError(w, http.StatusNotFound, "there is no worker "+worker)
 		return login.Target{}, false
 	}
-	folder := workerFolder(dir)
-	if !slices.ContainsFunc(workers.AccountsOf(s.cfg), func(a workers.Account) bool { return workerFolder(a.Dir) == folder }) {
+	folder, ok := s.workerAccount(dir)
+	if !ok {
 		httpError(w, http.StatusForbidden, "no account of a repo that may run on workers has that config folder on "+worker)
 		return login.Target{}, false
 	}
 	return login.Target{Worker: worker, ConfigDir: folder}, true
+}
+
+// workerAccount is dir as workerFolder has it, and whether it is the folder of an account of a repo that may run on
+// workers.
+func (s *Server) workerAccount(dir string) (string, bool) {
+	folder := workerFolder(dir)
+	return folder, slices.ContainsFunc(workers.AccountsOf(s.cfg), func(a workers.Account) bool { return workerFolder(a.Dir) == folder })
 }
 
 // workerFolder is an account's config folder on a worker as a login there is keyed: "" for the default account (its

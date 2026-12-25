@@ -86,8 +86,9 @@ ssh -t mini '~/.local/bin/claude auth login'                                  # 
 ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login' # the work account
 ```
 
-Then run `claude` once in a terminal for each account, finish its first-run setup (the theme, then the login method),
-and type `/exit`. `claude auth login` signs a folder in but leaves that setup undone, and until it is done every Claude
+Then finish Claude Code's first-run setup (the theme, then the login method) for each account: click **First run** in the
+worker's details once it is added (below), or run `claude` once in a terminal yourself, finish the setup, and type
+`/exit`. `claude auth login` signs a folder in but leaves that setup undone, and until it is done every Claude
 Code session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check reads each
 signed-in account's `.claude.json` (`~/.claude.json` for the default account, `.claude.json` in a named account's
 folder) and reports that **Claude's first-run setup isn't finished** until it is done. Code Factory only reads that
@@ -112,18 +113,29 @@ fine takes one line, with the login it is signed in as. One that isn't is among 
 [problems](#problems-and-warnings): signed out, or signed in as another login than on this Mac, it has a **Sign in**
 button, so you can sign it in as the same login. **Show command** beside it shows the account's folder on the worker and
 the command that does the same by hand, with claude's path on the worker as the check found it, and a **Copy** button. An
-account whose first-run setup isn't finished has the command that opens claude there behind its **Show command**.
+account whose first-run setup isn't finished has a **First run** button, with the command that opens claude there behind
+its **Show command**.
 
 **Sign in** runs `claude auth login` on the worker, over its SSH connection, for that account's folder there (made if it
 is missing), the same way **Sign in** works for an account on this Mac: a link to the claude.ai sign-in page opens in a
 new tab, and once you have signed in there, claude.ai shows a code. Paste it in the **Code** box and click **Send
 code**. **Cancel sign-in** stops it, on the worker too. Once it is signed in, the worker is checked again at once, and
-it shows what it still lacks: after a first sign-in, that is the account's first-run setup, which only a
-terminal can finish (above). If SSH can't reach the worker, the sign-in fails with what ssh said. A sign-in on a worker
+it shows what it still lacks: after a first sign-in, that is the account's first-run setup, which **First run**
+finishes. If SSH can't reach the worker, the sign-in fails with what ssh said. A sign-in on a worker
 is separate from one on this Mac, and from one on another worker, even for the same folder. A worker whose Keychain is
 locked (below) shows no **Sign in**: unlock it first. A remote device shows **Sign in** only when the live terminal is
 allowed for other devices (see [remote access](/docs/remote-access/#what-a-remote-device-can-and-cant-do)); otherwise
 the problem says to sign in on this Mac. It is never shown a login or a command.
+
+**First run** opens a terminal in the account's row, running `claude` on the worker with that account's folder. Go through
+the setup there: Code Factory reads every few seconds whether claude has written that it is finished, and once it has, the
+terminal closes by itself and the worker is checked again. The terminal belongs to no repo: it isn't in the **Windows**
+list, and doesn't keep the worker from being removed. **Close terminal**, or closing Settings, ends claude on the worker,
+as does Code Factory quitting, and so does a lost connection, within about a minute. The empty folder it ran in goes with
+it. You can open it again: the setup then starts from the beginning. Only this Mac's console has **First run**: a remote
+device sees what is unfinished, and that you finish it from here.
+
+![The first-run setup in the console: a terminal in the ci account's row, showing Claude Code's theme picker on the worker, with Close terminal under it](../../../assets/shots/workers-first-run.png)
 
 ## What a worker holds
 
@@ -222,8 +234,8 @@ Code Factory finds the tools in the folders [What a worker needs](#what-a-worker
 ### 5. Sign in on the worker
 
 You can leave the sign-ins for later: once you have [added the worker](#add-a-worker), its details have a **Sign in**
-button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker) it needs. Only Claude Code's
-first-run setup, below, needs a terminal.
+button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker) it needs, and a **First run**
+button for Claude Code's first-run setup.
 
 To sign in by hand instead, sign gh in, then Claude Code for the account of each repo that may run on workers: the default
 account, and each named one with its config folder set, the same folder as on this Mac (see
@@ -318,9 +330,9 @@ there is one:
 - Marked **Warning**: what doesn't, such as **work: not signed in, which holds back acme/api**, an account signed in as
   another login than on this Mac, or a repo's tool that isn't there. The worker stays **Ready** and takes other jobs.
 
-gh's sign-in and an account's have a **Sign in** button.
+gh's sign-in and an account's have a **Sign in** button, and an account's unfinished first-run setup has **First run**.
 
-![A worker's details in the console: under Takes no jobs until this is fixed, tmux isn't installed; then as warnings, the work account not signed in, with the repos it holds back, Sign in and Show command, the ci account's unfinished first-run setup with its command shown, and that the client account is signed in to another organization than on the Mac, and the default account's one line](../../../assets/shots/workers-problems.png)
+![A worker's details in the console: under Takes no jobs until this is fixed, tmux isn't installed; then as warnings, the work account not signed in, with the repos it holds back, Sign in and Show command, the ci account's unfinished first-run setup with First run and its command shown, and that the client account is signed in to another organization than on the Mac, and the default account's one line](../../../assets/shots/workers-problems.png)
 
 [Readiness](#readiness) lists what is checked. After a fix made on the worker itself, click **Check again**.
 
@@ -374,10 +386,8 @@ Then, in **Settings › Workers** on this Mac:
 3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any worker (see
    [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
    each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check
-   asks: run the command behind its **Show command** in a terminal on this Mac (it names Code Factory's own SSH config with `-F`,
-   since the cloud worker isn't in your `~/.ssh/config`), or, once the App is on the repo (step 4), pick the cloud
-   worker in a repo card's **Machine** menu, open a **Shell** terminal there, and run `claude` (with
-   `CLAUDE_CONFIG_DIR` set to a named account's folder). Then `/exit` once the setup is done.
+   asks, with its **First run** button. The command behind its **Show command** does the same in a terminal on this Mac
+   (it names Code Factory's own SSH config with `-F`, since the cloud worker isn't in your `~/.ssh/config`).
 4. Install the [Code Factory GitHub App](#the-code-factory-github-app) on the repos that may run there.
 
 ![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
@@ -797,7 +807,8 @@ names.
    ssh -t cf-sprite 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login' # a named account, ~/.claude-work
    ```
 
-6. **Run Claude Code once for each account, in a terminal**, such as
+6. **Run Claude Code once for each account, in a terminal**, or leave it for the **First run** buttons in the worker's
+   details, such as
    `ssh -t cf-sprite 'CLAUDE_CONFIG_DIR=~/.claude-work claude'`. Pick a theme, sign in again if it shows
    **Select login method** (the first option, with the link and code), then type `/exit`. `claude auth login` alone
    leaves this first-run setup unfinished, and a job would then sit on Claude Code's welcome screen.
