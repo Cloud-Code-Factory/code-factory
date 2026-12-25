@@ -341,6 +341,86 @@ describe("Installing a worker's tools", () => {
     expect(posts(api, "/api/worker/install").at(-1)).toEqual({ alias: "box", plan: "p2" });
   });
 
+  describe("with Docker", () => {
+    const engine = "sudo -n apt-get install -y docker-ce";
+    const needs = problem("repo-docker", { blocks: false, repos: ["acme/api"], tools: ["docker"], docker: "missing" });
+    const byHand = { tools: ["docker"], repos: ["acme/api"], command: "(cd x && sudo apt-get install -y docker-ce)", sudo: true, byOperator: true, guide: "https://docs.docker.com/" };
+    const offered = (commands: string[] = []): Partial<SetupStep> => {
+      const others = commands.map((command) => ({ tools: ["node"], command }));
+      return {
+        state: "needs-you",
+        problems: [needs],
+        plan: { ...(commands.length > 0 && { id: "p1" }), commands: [...others, byHand] },
+        dockerPlan: { id: "p1-docker", commands: [...others, { tools: ["docker"], repos: ["acme/api"], command: engine, sudo: true }] },
+      };
+    };
+    const commands = (row: HTMLElement) =>
+      within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent);
+
+    it("installs it only once chosen, apart from the other tools, and says what it lets jobs do", async () => {
+      const api = fake(box({ setup: steps({ tools: offered([download]) }) }));
+      const row = await openBox();
+      const choice = tools(row).getByRole("checkbox", { name: "Install Docker too" });
+      expect(choice).not.toBeChecked();
+      expect(choice).toHaveAccessibleDescription(/jobs on box can build and run any container.*read, change and delete every file the user you connect as can.*rootless mode/);
+      expect(step(row, "Tools")).toHaveTextContent("acme/api needs docker, which isn't installed: none of its jobs run here until it works");
+      const hand = tools(row).getByRole("list", { name: "Install by hand" });
+      expect(hand).toHaveTextContent("docker, as rootless Docker Engine, for acme/api");
+      expect(step(row, "Tools")).not.toHaveTextContent("sudo needs you there");
+      fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+      expect(commands(row)).toEqual([download]);
+
+      fireEvent.click(choice);
+      expect(tools(row).queryByRole("list", { name: "Commands to run" })).not.toBeInTheDocument(); // the new ones are looked at first
+      expect(step(row, "Tools")).not.toHaveTextContent("has changed");
+      expect(tools(row).queryByRole("list", { name: "Install by hand" })).not.toBeInTheDocument();
+      fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+      expect(commands(row)).toEqual([download, engine]);
+      fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+      expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+      expect(posts(api, "/api/worker/install")).toEqual([{ alias: "box", plan: "p1-docker", docker: true }]);
+      // The next install has to be chosen again.
+      fireEvent.click(tools(row).getByRole("button", { name: "Cancel the install" }));
+      expect(await tools(row).findByRole("checkbox", { name: "Install Docker too" })).not.toBeChecked();
+    });
+
+    it("offers nothing to run until it is chosen, when Docker is all that is missing", async () => {
+      fake(box({ setup: steps({ tools: offered() }) }));
+      const row = await openBox();
+      expect(tools(row).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+      fireEvent.click(tools(row).getByRole("checkbox", { name: "Install Docker too" }));
+      expect(tools(row).getByRole("button", { name: "Install" })).toBeVisible();
+    });
+
+    it("names Colima on macOS", async () => {
+      const mac = box({ setup: steps({ tools: offered() }) });
+      fake({ ...mac, readiness: { ...mac.readiness!, os: "darwin" } });
+      const row = await openBox();
+      expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("docker, through Colima, for acme/api");
+      expect(tools(row).getByRole("checkbox", { name: "Install Docker too" })).toHaveAccessibleDescription(/your home folder there.*Colima.*starts again when you sign in/);
+    });
+
+    it("says why a docker that is there can't be used, and offers no install of it", async () => {
+      for (const [docker, why] of [
+        ["stopped", "its daemon doesn't answer"],
+        ["denied", "its daemon refuses the user"],
+        ["silent", "its daemon didn't answer within 10 seconds"],
+      ] as const) {
+        cleanup();
+        const plan = { commands: [{ tools: ["docker"], repos: ["acme/api", "acme/web"], byOperator: true }] };
+        const tool = { ...needs, docker, repos: ["acme/api", "acme/web"] };
+        const api = fake(box({ setup: steps({ tools: { state: "needs-you", problems: [tool], plan } }) }));
+        api.installs.box = { phase: "failed", error: "its setup failed (exit 1)", runs: [{ command: engine, state: "failed", output: "no" }] };
+        const row = await openBox();
+        expect(step(row, "Tools")).toHaveTextContent(`acme/api and acme/web need docker, and ${why}`);
+        expect(step(row, "Tools")).toHaveTextContent("none of their jobs run here until it works");
+        expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("Get docker version to work over SSH there");
+        expect(tools(row).queryByRole("checkbox")).not.toBeInTheDocument();
+        expect(await tools(row).findByRole("alert")).toHaveTextContent("its setup failed (exit 1)"); // the install that left it so
+      }
+    });
+  });
+
   it("offers a remote device no install, and says curl comes first where it is missing", async () => {
     fake(box({ setup: steps({ tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
     expect(tools(await openBox()).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();

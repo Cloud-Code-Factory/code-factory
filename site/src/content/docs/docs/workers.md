@@ -117,6 +117,8 @@ as root.
 - **When a command fails**, the step names it and shows its output. **Install again** has only what is still missing.
 - **When the machine has changed** since the commands were shown, nothing runs, and you get the new commands to look at.
 
+Docker is never among them unless you tick **Install Docker too**, which is [a choice of its own](#docker-on-a-worker).
+
 A repo's tool that Code Factory doesn't know is listed under **Install by hand** too, with the repo that needs it. Only the console on this Mac can
 install on a worker.
 
@@ -669,10 +671,44 @@ click **Install**, for the repos that [may run on workers](#which-jobs-run-on-a-
   `pip3`, `pkg-config`, `psql`, `python3`, `rg`, `rsync`, `shellcheck`, `sqlite3`, `tree`, `unzip`, `wget`, `xz`, `zip` and
   `zstd`. On a Mac, `make`, `gcc` and `g++` come with Apple's command line tools (`xcode-select --install`), and `psql`,
   `sqlite3`, `unzip` and `zip` aren't installed for you either.
+- **`docker`** is there only while its daemon answers, and is installed only if you choose it: see
+  [Docker on a worker](#docker-on-a-worker).
 - **Any other command** is listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where
   it comes from. Install it on the worker, then click **Check again**.
 
 ![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
+
+### Docker on a worker
+
+A repo whose build or tests use Docker lists `docker` among those commands. A worker then counts as having it only when
+`docker version` works there over SSH, for the user Code Factory connects as: a `docker` whose daemon is stopped, refuses
+that user or doesn't answer within 10 seconds isn't enough, and the warning says which it is. As with any other command, only
+the jobs of repos that list it are held back. When no repo that [may run on workers](#which-jobs-run-on-a-worker) lists
+`docker`, Code Factory neither looks for it nor offers it.
+
+**What it lets jobs do.** With Docker, a job can build and run any container, with nobody watching: programs from the
+internet that can read, change and delete what your user can on that machine, use its network, and keep running after the
+job. The usual Docker daemon runs as root, so using it amounts to being root there. Code Factory installs none like that, and
+never adds your user to the `docker` group.
+
+When a worker has no Docker, its **Tools** step shows the commands for it under **Install by hand**. Where Code Factory can
+run them itself, there is also a box, **Install Docker too**, off until you tick it. Ticked, Docker's commands join the others:
+**Install** shows them first, with those that use sudo marked. The choice is for that worker and that install only.
+
+| The machine | What is installed |
+| --- | --- |
+| Debian, Ubuntu, Fedora, CentOS or RHEL, with systemd | Docker Engine in [rootless mode](https://docs.docker.com/engine/security/rootless/), with buildx, from Docker's own signed packages. The daemon and its containers run as your user, not as root. It keeps running with nobody signed in, and starts with the machine |
+| macOS with Homebrew | [Colima](https://github.com/abiosoft/colima), a Linux virtual machine for Docker, with Docker's command line and buildx. It starts again when you sign in to the Mac |
+
+It is yours to install by hand where sudo needs a password, on another distro, when you sign in to the machine as root (which
+rootless mode refuses), and on a [cloud worker](#cloud-workers).
+
+A Docker that is already on the machine, or part of one such as `containerd`, is never replaced or changed. When its daemon can't be used,
+the step shows the command that should fix it, such as `brew services restart colima`, or a link to the guide. Run it on the worker, then click
+**Check again**.
+
+In rootless mode, limits on a container's memory and CPU need cgroup v2 and systemd, and memory limits need the kernel's memory cgroup,
+which some systems, such as Raspberry Pi OS, leave off. Builds and containers without limits work all the same.
 
 ### Slots on each machine
 

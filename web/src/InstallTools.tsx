@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { cancelInstall, getInstall, type Install, type InstallCommand, type InstallPlan, startInstall } from "./api";
 import { errorMessage, PendingButton } from "./Pending";
 import { loginPoll } from "./SignIn";
@@ -12,10 +12,25 @@ const RUN_TONES = { waiting: "idle", running: "idle", done: "ok", failed: "atten
 // InstallTools is the tools step's Install: it shows the plan's commands, runs them on a second click, and shows each
 // one's output as it comes, with Cancel. Only the plan's ID goes to the server, which refuses one the machine changed
 // under. An install under way, or one that failed, is taken on again when Settings opens again. reload reads the workers
-// again once it ended: what is still missing is then planned anew.
-export function InstallTools({ worker, plan, reload }: { worker: string; plan?: InstallPlan; reload: () => Promise<unknown> }) {
+// again once it ended: what is still missing is then planned anew. docker: plan is the one with Docker, which the operator
+// chose; choice is where they do, above the button, and onStarted takes it back, as it is for one install.
+export function InstallTools({
+  worker,
+  plan,
+  docker = false,
+  choice,
+  onStarted,
+  reload,
+}: {
+  worker: string;
+  plan?: InstallPlan;
+  docker?: boolean;
+  choice?: ReactNode;
+  onStarted?: () => void;
+  reload: () => Promise<unknown>;
+}) {
   const [install, setInstall] = useState<Install | null>(null);
-  const [shown, setShown] = useState<string | null>(null); // the ID of the plan whose commands were asked for
+  const [shown, setShown] = useState<{ id: string; docker: boolean } | null>(null); // the plan whose commands were asked for
   const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
   const latest = useRef(reload);
@@ -57,8 +72,9 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
   const run = async (planID: string) => {
     setProblem(null);
     try {
-      setInstall(await startInstall(worker, planID));
+      setInstall(await startInstall(worker, planID, docker));
       setShown(null);
+      onStarted?.();
     } catch (err: unknown) {
       setProblem(errorMessage(err));
       await reload().catch(() => {}); // the plan for the machine as it is now
@@ -89,20 +105,22 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
     );
   }
   const planID = plan?.id;
-  const open = planID !== undefined && shown === planID;
+  const asked = shown?.docker === docker; // not once the choice changed
+  const open = planID !== undefined && asked && shown.id === planID;
   return (
     <div className="install">
-      {install?.phase === "failed" && planID && (
+      {install?.phase === "failed" && plan && (
         <>
           <p role="alert">{install.error}</p>
           <Runs install={install} />
         </>
       )}
       {plan?.needsCurl && <p>Node, Claude Code and Go are downloaded with curl, which isn't there: install it, then press Check again.</p>}
+      {choice}
       {planID && (
         <>
-          {shown && !open && !problem && <p role="status">What {worker} needs has changed: look at the commands again.</p>}
-          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => (setProblem(null), setShown(open ? null : planID))}>
+          {asked && !open && !problem && <p role="status">What {worker} needs has changed: look at the commands again.</p>}
+          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => (setProblem(null), setShown(open ? null : { id: planID, docker }))}>
             {install?.phase === "failed" ? "Install again" : "Install"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           </button>
           <div id={id} hidden={!open}>

@@ -511,8 +511,8 @@ export async function cancelGitHubSignIn(alias: string): Promise<LoginState> {
 
 // startInstall runs the worker's install plan with this ID (POST /api/worker/install), or rejoins the install under way
 // there: the Mac's console only. The server checks the machine first, and refuses a plan it no longer needs.
-export async function startInstall(alias: string, plan: string): Promise<Install> {
-  const r = await call<{ install: Install }>("/api/worker/install", { method: "POST", body: JSON.stringify({ alias, plan }) });
+export async function startInstall(alias: string, plan: string, docker = false): Promise<Install> {
+  const r = await call<{ install: Install }>("/api/worker/install", { method: "POST", body: JSON.stringify({ alias, plan, ...(docker && { docker }) }) });
   return r.install;
 }
 

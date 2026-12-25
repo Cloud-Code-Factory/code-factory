@@ -53,7 +53,7 @@ export interface Readiness {
  * sentence.
  */
 export interface Problem {
-  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'encryption';
+  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption';
   /**
    * Blocks says the worker takes no jobs because of it; without, it is a warning.
    */
@@ -71,13 +71,17 @@ export interface Problem {
   macLogin?: Login;
   /**
    * Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-   * sign-in, first-run, github-push or repo-tools. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
+   * sign-in, first-run, github-push, repo-tools or repo-docker. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
    */
   repos?: string[];
   tools?: string[]; // the commands that aren't there
   need?: string; // the least version of node, or of Go, that will do
   found?: string; // what is there instead: an OS, a CPU, or node's or Go's version
   broken?: boolean; // node is there and doesn't run
+  /**
+   * Docker is, for a repo-docker, why docker can't be used there.
+   */
+  docker?: 'missing' | 'stopped' | 'denied' | 'silent';
   outdated?: string[]; // what is outdated on the SSH connection: "key exchange (<its name>)"
   error?: string; // why the check failed
 }
@@ -108,6 +112,11 @@ export interface SetupStep {
    * Plan is what installs what the tools step lacks: the Mac's console only.
    */
   plan?: InstallPlan;
+  /**
+   * DockerPlan is Plan with Docker in it too, for an operator who chooses to have Code Factory install it: it is never
+   * part of Plan. nil where a repo doesn't need it, or it is the operator's to set up.
+   */
+  dockerPlan?: InstallPlan;
   /**
    * Accounts are, on the accounts step, each account of the repos that may run on workers.
    */

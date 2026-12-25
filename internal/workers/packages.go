@@ -65,7 +65,10 @@ var packageManagers = map[string]packageManager{
 		packages: map[string]string{"libatomic": "libatomic1"},
 		has:      "apt-cache show %s >/dev/null 2>&1",
 		repository: func(r repository, as string) string {
-			key := "/etc/apt/keyrings/" + fileOf(r.aptKey)
+			key := "/etc/apt/keyrings/" + r.keyring
+			if r.keyring == "" {
+				key += fileOf(r.aptKey)
+			}
 			return as + "install -D -m 644 " + fileOf(r.aptKey) + " " + key +
 				` && echo "deb [arch=$(dpkg --print-architecture) signed-by=` + key + "] " + r.apt + `" | ` + as + "tee /etc/apt/sources.list.d/" + r.name + ".list" +
 				" && " + as + "apt-get update"
@@ -96,9 +99,12 @@ func (m packageManager) called(manager string, names []string) []string {
 type repository struct {
 	name   string // of its file in apt's sources
 	aptKey string // the URL of the key its packages are signed with
-	apt    string // its address, suite and component, as apt's sources have them
-	dnf    string // the URL of its .repo file, which names its key
-	guide  string // the publisher's own install guide
+	// keyring is the key's file name in apt's keyrings, where the URL's own won't do: apt reads a key as text only from
+	// an .asc file.
+	keyring string
+	apt     string // its address, suite and component, as apt's sources have them: in double quotes in a shell command
+	dnf     string // the URL of its .repo file, which names its key
+	guide   string // the publisher's own install guide
 }
 
 // ghRepository is GitHub CLI's, with the file names its own guide gives. packageRepositories are the packages not every
@@ -154,15 +160,41 @@ func (s system) installPackages(goos string, names []string, refreshed bool) []I
 }
 
 // packages are the commands that install names, from the repository r when it is given and the distro's own have no
-// package of the first one's name. Whether they have is only known once their lists are read, so the plan has the commands
-// for both: r's key or file is downloaded only if it is needed, and what adds r does nothing without that file.
+// package of the first one's name. The operator's are one command to copy.
 func (s system) packages(m packageManager, names []string, r *repository, refresh bool) []InstallCommand {
-	as, install := "sudo -n ", m.install
-	if !s.runs {
-		as, install = "sudo ", m.byHand
+	out := s.packageCommands(m, names, r, refresh)
+	if s.runs {
+		return out
 	}
-	if !m.root || s.root {
-		as = ""
+	c := oneCommand(out, r != nil)
+	if r != nil {
+		c.Guide = r.guide
+	}
+	return []InstallCommand{c}
+}
+
+// as is what goes before a command that runs as root: nothing when it is root's anyway, and for a command Code Factory
+// runs, a sudo that can't ask.
+func (s system) as() string {
+	switch {
+	case s.root:
+		return ""
+	case s.runs:
+		return "sudo -n "
+	}
+	return "sudo "
+}
+
+// packageCommands are packages' commands, one by one. Whether the distro's own repositories have a package is only known
+// once their lists are read, so there are commands for both: r's key or file is downloaded only if it is needed, and what
+// adds r does nothing without that file.
+func (s system) packageCommands(m packageManager, names []string, r *repository, refresh bool) []InstallCommand {
+	as, install := "", m.install
+	if m.root {
+		as = s.as()
+	}
+	if !s.runs {
+		install = m.byHand
 	}
 	called := m.called(s.manager, names)
 	var out []InstallCommand
@@ -181,19 +213,22 @@ func (s system) packages(m packageManager, names []string, r *repository, refres
 		add(m.root, "[ ! -f "+fileOf(url)+" ] || { "+m.repository(*r, as)+"; }")
 	}
 	add(m.root, as+install+" "+strings.Join(called, " "))
-	if s.runs {
-		return out
-	}
-	// The operator's, as one command to copy.
-	parts := make([]string, len(out))
-	for i, c := range out {
-		if parts[i] = c.Command; strings.Contains(c.Command, " || ") {
+	return out
+}
+
+// oneCommand is cmds, all for the same tools, as one for the operator to copy; inFolder: in a new folder of its own, for
+// what they download.
+func oneCommand(cmds []InstallCommand, inFolder bool) InstallCommand {
+	one := InstallCommand{Tools: cmds[0].Tools, ByOperator: true}
+	parts := make([]string, len(cmds))
+	for i, c := range cmds {
+		if parts[i] = c.Command; strings.Contains(c.Command, " || ") || strings.Contains(c.Command, "; ") {
 			parts[i] = "{ " + c.Command + "; }"
 		}
+		one.Sudo = one.Sudo || c.Sudo
 	}
-	c := InstallCommand{Tools: names, Command: strings.Join(parts, " && "), Sudo: as != "", ByOperator: true}
-	if r != nil {
-		c.Command, c.Guide = `(cd "$(mktemp -d)" && `+c.Command+")", r.guide
+	if one.Command = strings.Join(parts, " && "); inFolder {
+		one.Command = `(cd "$(mktemp -d)" && ` + one.Command + ")"
 	}
-	return []InstallCommand{c}
+	return one
 }

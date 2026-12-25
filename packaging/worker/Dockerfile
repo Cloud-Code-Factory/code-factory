@@ -6,7 +6,7 @@
 #   stub  the test harness's fakes (internal/testharness/fakeclaude, fakegh), built for Linux into stub/ in the build
 #         context: the Go integration tests (internal/testworker) build it this way
 #   bare  a machine nobody has readied: sshd, curl and sudo, and no tmux, git, gh, Node or claude, for the tests of
-#         installing them. nodejs.org, claude.ai, dl.google.com and cli.github.com are a stand-in there
+#         installing them. nodejs.org, claude.ai, dl.google.com, cli.github.com and download.docker.com are a stand-in there
 #         (internal/testharness/fakedownloads), and so are the distro's packages (bare-packages.sh), on the machine itself
 # Needs BuildKit (docker buildx), which skips the stage it doesn't use.
 ARG CLAUDE=real
@@ -85,6 +85,11 @@ COPY --from=bare-packages /packages /usr/local/lib/code-factory-stub/packages
 RUN echo 'deb [trusted=yes] file:/usr/local/lib/code-factory-stub/packages/distro ./' >/etc/apt/sources.list
 COPY stub/fakeclaude stub/fakedownloads /usr/local/lib/code-factory-stub/
 COPY stub-claude.sh bare-entrypoint.sh /usr/local/lib/code-factory-stub/
+# What installing Docker asks of systemd and the kernel.
+COPY stub-systemd.sh /usr/local/bin/systemctl
+COPY stub-systemd.sh /usr/local/bin/loginctl
+COPY stub-systemd.sh /usr/local/bin/modprobe
+RUN mkdir -p /run/systemd/system && touch /var/log/stand-ins && chmod 666 /var/log/stand-ins
 ENTRYPOINT ["/usr/local/lib/code-factory-stub/bare-entrypoint.sh"]
 
 FROM claude-${CLAUDE}

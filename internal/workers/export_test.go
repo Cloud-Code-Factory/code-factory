@@ -1,5 +1,7 @@
 package workers
 
+import "strings"
+
 // ProbeScript is the script s's readiness check runs on the worker for accounts.
 func ProbeScript(s SSH, accounts []Account) string { return s.probe(accounts, nil, nil) }
 
@@ -26,3 +28,13 @@ func (r Readiness) On(s System) Readiness {
 	r.system, r.noCurl, r.noLibatomic = system{manager: s.Manager, runs: s.Runs, root: s.Root}, s.NoCurl, s.NoLibatomic
 	return r
 }
+
+// WithDocker is r as found with Docker in this state, which repos need, and with these facts printed by dockerProbe.
+func (r Readiness) WithDocker(state DockerState, facts ...string) Readiness {
+	r.readDocker("box", state, []RepoTools{{Repo: "acme/api", Tools: []string{"docker"}}, {Repo: "acme/web", Tools: []string{"make"}}})
+	r.docker.read([]byte("docker-" + strings.Join(facts, "\ndocker-")))
+	return r
+}
+
+// DockerProbe and SystemProbe are the scripts run only when something is missing.
+const DockerProbe, SystemProbe = dockerProbe, systemProbe

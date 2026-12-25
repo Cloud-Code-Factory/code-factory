@@ -582,7 +582,8 @@ func (r Readiness) SuggestedSessions() int {
 // accounts is signed in to claude.ai and has finished claude's first-run setup: one that hasn't holds back only its own
 // repos' jobs (HoldsBack), with a warning, unless none is usable, which makes the worker Not ready; none asked for is
 // a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
-// the worker (Lacks), with a warning naming the repo and the tool. And it asks GitHub whether the sign-in there can push
+// the worker (Lacks), with a warning naming the repo and the tool. docker is there only when its daemon answers
+// (docker.go). And it asks GitHub whether the sign-in there can push
 // to each of accounts' repos: one it can't push to holds back only its own jobs, with a warning (push.go).
 // The check itself installs and changes nothing on the worker: an install is a click of its own (internal/install).
 func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
@@ -615,10 +616,18 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 		r.sshConfig = s.Config
 	}
 	r.read(out, alias, accounts, needs)
+	// Not read, it is a machine whose packages, and Docker, the operator installs.
+	more := ""
+	if r.docker.state != "" {
+		more = dockerProbe
+	}
 	if r.lacksPackages() {
-		// Not read, it is a machine whose packages the operator installs.
-		if out, err := s.Run(ctx, alias, systemProbe); err == nil {
+		more += systemProbe
+	}
+	if more != "" {
+		if out, err := s.Run(ctx, alias, more+"exit 0\n"); err == nil {
 			r.system = readSystem(r.OS, out)
+			r.docker.read(out)
 		}
 	}
 	if r.Sprite {
@@ -645,13 +654,16 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 	fmt.Fprintf(&b, "PATH=\"%s:$PATH\"; export PATH\n", path)
 	// Each repo tool, looked for as the built-in ones are; a name that can't be a command's is never sent (ValidToolName).
 	for _, t := range tools {
-		if ValidToolName(t) {
+		if ValidToolName(t) && t != "docker" {
 			fmt.Fprintf(&b, "command -v %s >/dev/null 2>&1 && echo %s\n", shellQuote(t), shellQuote("tool "+t))
 		}
 	}
 	if slices.Contains(tools, "go") {
 		// Its own version, not one a go.mod in the home folder would have it fetch.
 		b.WriteString(`command -v go >/dev/null 2>&1 && echo "go-version $(GOTOOLCHAIN=local go version 2>/dev/null </dev/null)"` + "\n")
+	}
+	if slices.Contains(tools, "docker") {
+		b.WriteString(dockerCheck())
 	}
 	b.WriteString(`echo "home $HOME"
 echo "os $(uname -s)"
@@ -725,7 +737,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	var osName, arch, claudePath, home string
 	ghAuth, keychainLocked := false, false
 	nodeFound, nodeVersion, goVersion := false, "", ""
-	hasTool := map[string]bool{}
+	hasTool, docker := map[string]bool{}, DockerMissing
 	auths := map[int]string{}
 	onboarded := map[int]bool{}
 	cur, inClaude, inPush := 0, false, false
@@ -771,6 +783,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			goVersion = val
 		case "tool":
 			hasTool[val] = true
+		case "docker":
+			docker = DockerState(strings.TrimSpace(val))
 		case "gh-auth":
 			ghAuth = true
 		case "gh-login":
@@ -817,7 +831,9 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 		missing(p)
 	}
 	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
+	hasTool["docker"] = docker == dockerAnswers
 	r.readTools(alias, needs, hasTool)
+	r.readDocker(alias, docker, needs)
 	r.readGo(alias, goVersion, needs)
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
@@ -1034,7 +1050,8 @@ func (r *Readiness) readTools(alias string, needs []RepoTools, hasTool map[strin
 		r.Tools[t] = hasTool[t] && ValidToolName(t)
 	}
 	for _, n := range needs {
-		if lacks := r.Lacks(n.Tools); len(lacks) > 0 {
+		lacks := slices.DeleteFunc(r.Lacks(n.Tools), func(t string) bool { return t == "docker" }) // readDocker says why
+		if len(lacks) > 0 {
 			r.add(Problem{Kind: ProblemRepoTools, Repos: []string{n.Repo}, Tools: lacks, Text: LacksWarning(n.Repo, alias, lacks)})
 		}
 	}

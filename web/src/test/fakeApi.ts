@@ -240,7 +240,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/worker/github/token") return startGitHubTokenSignIn(api, body as { alias: string; token: string });
       if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
       if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
-      if (method === "POST" && url.pathname === "/api/worker/install") return startInstall(api, body as { alias: string; plan: string });
+      if (method === "POST" && url.pathname === "/api/worker/install") return startInstall(api, body as { alias: string; plan: string; docker?: boolean });
       if (method === "GET" && url.pathname === "/api/worker/install")
         return json(200, { install: api.installs[url.searchParams.get("alias") ?? ""] ?? { phase: "", runs: [] } });
       if (method === "POST" && url.pathname === "/api/worker/install/cancel") return cancelInstall(api, body as { alias: string });
@@ -774,8 +774,9 @@ function cancelGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Respons
   return json(200, { login });
 }
 
-function startInstall(api: FakeApi, { alias, plan }: { alias: string; plan: string }): Response {
-  const now = api.workers.workers.find((w) => w.alias === alias)?.setup.find((s) => s.step === "tools")?.plan;
+function startInstall(api: FakeApi, { alias, plan, docker }: { alias: string; plan: string; docker?: boolean }): Response {
+  const step = api.workers.workers.find((w) => w.alias === alias)?.setup.find((s) => s.step === "tools");
+  const now = docker ? step?.dockerPlan : step?.plan;
   if (now?.id !== plan) return json(409, { error: "what this machine needs has changed since these commands were shown, so nothing was run: look at them again" });
   const runs = now.commands.filter((c) => !c.byOperator).map((c, i) => ({ command: c.command ?? "", state: i === 0 ? ("running" as const) : ("waiting" as const) }));
   const install: Install = { plan, phase: "running", runs };

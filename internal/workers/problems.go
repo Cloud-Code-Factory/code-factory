@@ -22,6 +22,7 @@ const (
 	ProblemOtherLogin   ProblemKind = "other-login"    // Account is signed in to another login than on the Mac: Login, MacLogin
 	ProblemRepoTools    ProblemKind = "repo-tools"     // commands the repo's jobs need aren't there: Repos, Tools
 	ProblemRepoGo       ProblemKind = "repo-go"        // go is older than the repos' go.mod files ask for: Repos, Need, Found
+	ProblemRepoDocker   ProblemKind = "repo-docker"    // docker isn't there, or its daemon doesn't answer the user: Repos, Tools, Docker
 	ProblemEncryption   ProblemKind = "encryption"     // the SSH connection uses outdated encryption: Outdated
 )
 
