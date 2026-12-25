@@ -79,7 +79,9 @@ var packageManagers = map[string]packageManager{
 	"dnf": {root: true, install: "dnf install -y", byHand: "dnf install -y",
 		has: "dnf -yq repoquery %s 2>/dev/null | grep -q .",
 		repository: func(r repository, as string) string {
-			return as + "install -m 644 " + fileOf(r.dnf) + " /etc/yum.repos.d/" + fileOf(r.dnf)
+			// As for apt: one dnf can't read would fail every later dnf command, where a repository may not be skipped.
+			file := "/etc/yum.repos.d/" + fileOf(r.dnf)
+			return as + "install -m 644 " + fileOf(r.dnf) + " " + file + " && " + as + "dnf -yq makecache || { " + as + "rm -f " + file + "; false; }"
 		}},
 	"brew": {install: "brew install", byHand: "brew install"},
 }

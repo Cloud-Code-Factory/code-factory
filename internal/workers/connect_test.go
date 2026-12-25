@@ -149,3 +149,37 @@ func TestAnAddressedWorkersCommandsNameTheSSHConfig(t *testing.T) {
 		t.Errorf("accounts %+v, want sign-in %s", r.Accounts, want)
 	}
 }
+
+// The app and the CLI each write the ssh config: one that read the config file before the other added a worker keeps its
+// entry and host key.
+func TestAWriteFromAnOlderReadKeepsAWorkerAddedSince(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"repos": []}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *config.Config {
+		cfg, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	cli, app := load(), load()
+	if err := app.AddWorker(config.Worker{Alias: "pi", SessionsAtOnce: 1,
+		Address: &config.WorkerAddress{Host: "192.168.1.20", User: "me", HostKey: aHostKey}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, cfg := range []*config.Config{app, cli} {
+		file, err := workers.WriteWorkersSSHConfig(cfg, dir, filepath.Join(dir, "operators"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := os.ReadFile(file); !strings.Contains(string(b), "Host pi\n") {
+			t.Errorf("no entry for the worker:\n%s", b)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "worker_known_hosts.pi")); err != nil {
+			t.Error(err)
+		}
+	}
+}

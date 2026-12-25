@@ -517,12 +517,12 @@ func start(o options) (*started, error) {
 	// own ssh config file, which includes ~/.ssh/config or the -ssh-config file.
 	// The Host entries of cloud workers and of those added by their address go in it, and it is written again when one is
 	// added or removed.
-	sshConfig, err := workers.WriteSSHConfig(o.dir, o.sshConfig, workers.HostEntriesOf(cfg, o.dir)...)
+	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig)
 	if err != nil {
 		return nil, fmt.Errorf("writing Code Factory's ssh config: %w", err)
 	}
 	h.WriteSSHConfig = func() error {
-		_, err := workers.WriteSSHConfig(o.dir, o.sshConfig, workers.HostEntriesOf(cfg, o.dir)...)
+		_, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig)
 		return err
 	}
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.

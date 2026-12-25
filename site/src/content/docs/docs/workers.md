@@ -105,7 +105,8 @@ which Node needs on arm64 Linux, when they are missing:
 | macOS with **Homebrew** | `brew`, never with sudo |
 | Linux with another package manager, macOS without Homebrew | you install them |
 
-On a Linux without glibc, such as Alpine, Node is yours to install too: nodejs.org's builds don't run there.
+On a Linux without glibc, such as Alpine, Node is yours to install too: nodejs.org's builds don't run there. So is
+Claude Code while the machine has no `bash`, which its installer runs in.
 
 Where the distro has no gh package, gh's own repository (cli.github.com) is added first.
 

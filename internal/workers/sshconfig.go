@@ -6,6 +6,9 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+	"syscall"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
 // SSHConfigName is code-factory's own SSH config file, in its folder: workers are always reached with ssh -F
@@ -16,6 +19,25 @@ const SSHConfigName = "ssh_config"
 // systemSSHConfig is ssh's system-wide file, which ssh skips when given -F: the file includes it after the
 // operator's, as ssh reads them without -F.
 const systemSSHConfig = "/etc/ssh/ssh_config"
+
+// WriteWorkersSSHConfig is WriteSSHConfig with the Host entries of cfg's workers, as the config file has them now. The app
+// and the CLI both write the file, so each holds a lock from that read to the end of its write: from an older read, one
+// would take out the entry and host key of a worker the other just added.
+func WriteWorkersSSHConfig(cfg *config.Config, dir, include string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	lock, err := os.OpenFile(filepath.Join(dir, "."+SSHConfigName+".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return "", err
+	}
+	defer lock.Close() // which lets the lock go
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return "", fmt.Errorf("locking %s: %w", lock.Name(), err)
+	}
+	_, _ = cfg.ReloadWorkers() // a config file that doesn't load leaves those held
+	return WriteSSHConfig(dir, include, HostEntriesOf(cfg, dir)...)
+}
 
 // WriteSSHConfig writes code-factory's own SSH config file in dir, owner-only, and returns its path. It includes
 // include, the ssh config file workers were configured to be reached with; "" is the operator's ~/.ssh/config (and

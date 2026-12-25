@@ -77,7 +77,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	})
 	// Workers are reached with code-factory's own ssh config file, written here as the app writes it at its
 	// start, from the same -ssh-config: whatever an earlier run left in it, the CLI reaches workers as the app does.
-	sshConfig, err := workers.WriteSSHConfig(*dir, *sshInclude, workers.HostEntriesOf(cfg, *dir)...)
+	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude)
 	if err != nil {
 		fmt.Fprintf(stderr, "code-factory: writing its ssh config: %v\n", err)
 		return 1
@@ -197,7 +197,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		}
 		if byAddress {
 			monitor.SSH.Close(ctx, alias) // while its entry is there, which says where its connection is
-			if _, err := workers.WriteSSHConfig(*dir, *sshInclude, workers.HostEntriesOf(cfg, *dir)...); err != nil {
+			if _, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude); err != nil {
 				return fail(fmt.Errorf("%s is removed, but not its entry in Code Factory's ssh config: %w", alias, err))
 			}
 		}

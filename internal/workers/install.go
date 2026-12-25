@@ -81,6 +81,10 @@ func (s Setup) plan(docker bool) *InstallPlan {
 	if nodeByHand {
 		node = nil // nodejs.org's build would be linked first on the PATH and never run
 	}
+	claudeByHand := claude && s.Last.noBash
+	if claudeByHand {
+		claude = false // its installer is a bash script
+	}
 	if node != nil && s.Last.noLibatomic {
 		system = append(system, "libatomic")
 		if node.Broken {
@@ -108,6 +112,9 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		for _, c := range []string{download + "o claude-install.sh https://claude.ai/install.sh", "bash claude-install.sh"} {
 			plan.Commands = append(plan.Commands, InstallCommand{Tools: []string{"claude"}, Command: c})
 		}
+	}
+	if claudeByHand {
+		plan.Commands = append(plan.Commands, InstallCommand{Tools: []string{"claude"}, ByOperator: true, Guide: "https://code.claude.com/docs/en/setup"})
 	}
 	if golang != nil {
 		plan.Go = golang

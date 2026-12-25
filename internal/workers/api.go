@@ -44,7 +44,8 @@ type Readiness struct {
 	localNetwork bool
 	// noCurl: it has no curl, which an install downloads with. noLibatomic: it is an arm64 Linux without the library Node's
 	// build for it needs. musl: it is a Linux without glibc, such as Alpine, which nodejs.org's builds don't run on.
-	noCurl, noLibatomic, musl bool
+	// noBash: it is one of those and has no bash, which Claude Code's installer runs in.
+	noCurl, noLibatomic, musl, noBash bool
 	// system is how packages can be installed on it; read only when one is missing.
 	system system
 	// goNeed is the Go its repos need; nil when none lists go.

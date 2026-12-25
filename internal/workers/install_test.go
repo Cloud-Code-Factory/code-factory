@@ -112,7 +112,7 @@ func TestInstallPlan(t *testing.T) {
 		"dnf": {with(sudoDnf, true, false), "linux", "arm64", append([]workers.Problem{broken}, missing[:2]...), []string{
 			"sudo tmux libatomic: sudo -n dnf install -y tmux libatomic",
 			"gh: " + dnfHas,
-			"sudo gh: [ ! -f gh-cli.repo ] || { sudo -n install -m 644 gh-cli.repo /etc/yum.repos.d/gh-cli.repo; }",
+			"sudo gh: [ ! -f gh-cli.repo ] || { sudo -n install -m 644 gh-cli.repo /etc/yum.repos.d/gh-cli.repo && sudo -n dnf -yq makecache || { sudo -n rm -f /etc/yum.repos.d/gh-cli.repo; false; }; }",
 			"sudo gh: sudo -n dnf install -y gh",
 		}},
 		"root": {workers.System{Manager: "apt", Runs: true, Root: true}, "linux", "amd64", gh, []string{
@@ -125,6 +125,7 @@ func TestInstallPlan(t *testing.T) {
 		"sudo with a password, no curl": {workers.System{Manager: "dnf", NoCurl: true}, "linux", "amd64", missing[2:3], []string{"you sudo curl: sudo dnf install -y curl"}},
 		"neither apt nor dnf":           {workers.System{NoLibatomic: true}, "linux", "arm64", missing, join([]string{"you tmux gh libatomic: "}, nodeFor("linux-arm64", "sha256sum"), claude, yours)},
 		"musl":                          {workers.System{NoLibatomic: true, Musl: true}, "linux", "arm64", []workers.Problem{node, tool("claude")}, join([]string{"you node: "}, claude)},
+		"musl, no bash":                 {workers.System{Musl: true, NoBash: true}, "linux", "arm64", []workers.Problem{node, tool("claude")}, []string{"you node: ", "you claude: "}},
 		"macOS on Intel":                {brew, "darwin", "amd64", missing, join([]string{"tmux gh: brew install tmux gh"}, nodeFor("darwin-x64", "shasum -a 256"), claude, yours)},
 		"macOS":                         {brew, "darwin", "arm64", missing, join([]string{"tmux gh: brew install tmux gh"}, nodeFor("darwin-arm64", "shasum -a 256"), claude, yours)},
 		"Homebrew is another user's":    {workers.System{Manager: "brew"}, "darwin", "arm64", gh, []string{"you gh: brew install gh"}},

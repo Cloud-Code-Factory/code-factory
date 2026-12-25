@@ -669,7 +669,7 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
-for t in tmux git gh claude curl; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+for t in tmux git gh claude curl bash; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
 case "$(uname -s) $(uname -m)" in "Linux aarch64"|"Linux arm64")
 	for f in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib64 /lib64 /usr/lib /lib; do [ -e "$f/libatomic.so.1" ] && echo "has libatomic" && break; done ;;
 esac
@@ -832,7 +832,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 		missing(p)
 	}
 	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
-	r.musl = has["musl"]
+	r.musl, r.noBash = has["musl"], has["musl"] && !has["bash"]
 	hasTool["docker"] = docker == dockerAnswers
 	r.readTools(alias, needs, hasTool)
 	r.readDocker(alias, docker, needs)

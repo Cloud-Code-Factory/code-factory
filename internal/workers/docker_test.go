@@ -165,7 +165,7 @@ func TestInstallPlanWithDocker(t *testing.T) {
 		"Ubuntu": {apt, "linux", workers.DockerMissing, []string{"on-ubuntu", "systemd"}, aptPlan("ubuntu")},
 		"Fedora": {dnf, "linux", workers.DockerMissing, []string{"on-fedora", "systemd"}, append([]string{
 			"docker: dnf -yq repoquery docker-ce 2>/dev/null | grep -q . || curl --proto '=https' -f#LO https://download.docker.com/linux/fedora/docker-ce.repo",
-			"sudo docker: [ ! -f docker-ce.repo ] || { sudo -n install -m 644 docker-ce.repo /etc/yum.repos.d/docker-ce.repo; }",
+			"sudo docker: [ ! -f docker-ce.repo ] || { sudo -n install -m 644 docker-ce.repo /etc/yum.repos.d/docker-ce.repo && sudo -n dnf -yq makecache || { sudo -n rm -f /etc/yum.repos.d/docker-ce.repo; false; }; }",
 			"sudo docker: sudo -n dnf install -y " + dnfDocker}, rootless()...)},
 		"no curl": {noCurl(apt), "linux", workers.DockerMissing, []string{"on-debian", "systemd"},
 			append([]string{"sudo docker: sudo -n apt-get update", "sudo docker: sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove curl"}, aptPlan("debian")[1:]...)},
