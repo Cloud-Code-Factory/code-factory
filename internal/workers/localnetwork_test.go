@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -35,9 +36,9 @@ func hints(r workers.Readiness) int {
 // on the local network, on a Mac, and for no other error; ssh's message stays as it is.
 func TestNoRouteToALocalWorkerIsHintedAt(t *testing.T) {
 	for _, c := range []struct {
-		name, alias, host, says string
-		notMac, cloud           bool
-		want                    int
+		name, alias, host, says, proxy string
+		notMac, cloud                  bool
+		want                           int
 	}{
 		{name: "a .local name", alias: "box.example.com", host: "mini.local", want: 1},
 		{name: "a .local name, fully qualified", alias: "box.example.com", host: "Mini.Local.", want: 1},
@@ -52,6 +53,9 @@ func TestNoRouteToALocalWorkerIsHintedAt(t *testing.T) {
 		{name: "a cloud worker", alias: "mini", host: "mini.local", cloud: true},
 		{name: "a refused connection", alias: "mini", host: "mini.local", says: "ssh: connect to host mini.local port 22: Connection refused"},
 		{name: "a timeout", alias: "mini", host: "mini.local", says: "ssh: connect to host mini.local port 22: Operation timed out"},
+		{name: "through a jump host", alias: "mini", host: "10.0.0.5", proxy: "proxyjump bastion.example.com"},
+		{name: "through a proxy command", alias: "mini", host: "10.0.0.5", proxy: "proxycommand nc %h %p"},
+		{name: "a proxy turned off", alias: "mini", host: "10.0.0.5", proxy: "proxycommand none", want: 1},
 		{name: "not a Mac, or the CLI", alias: "mini", host: "mini.local", notMac: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -62,6 +66,7 @@ func TestNoRouteToALocalWorkerIsHintedAt(t *testing.T) {
 				c.says = noRoute
 			}
 			f.file(c.alias, "unreachable", c.says)
+			f.file(c.alias, "proxy", c.proxy)
 			checked := m.Check(context.Background(), c.alias)
 			last, _ := m.Last(c.alias)
 			for when, r := range map[string]workers.Readiness{"check": checked, "last": last} {
@@ -116,5 +121,17 @@ func TestTheLocalNetworkHintComesAndGoesWithTheError(t *testing.T) {
 	m.Check(context.Background(), alias)
 	if r, _ := m.Last(alias); r.Status != workers.Ready || hints(r) != 0 {
 		t.Errorf("a check that got through: %+v", r)
+	}
+}
+
+// A remote device sees neither what ssh said nor the hint drawn from it; any other note stays.
+func TestARemoteDeviceGetsNoLocalNetworkHint(t *testing.T) {
+	r := workers.Readiness{Status: workers.Unreachable, Error: noRoute, Notes: []string{workers.SpriteNote, workers.LocalNetworkNote}}
+	got := r.ForRemote("mini")
+	if got.Error != "" || !slices.Equal(got.Notes, []string{workers.SpriteNote}) {
+		t.Errorf("a remote device gets %q %q", got.Error, got.Notes)
+	}
+	if len(r.Notes) != 2 || r.Notes[1] != workers.LocalNetworkNote {
+		t.Errorf("the notes here changed: %q", r.Notes)
 	}
 }

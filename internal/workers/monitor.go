@@ -38,7 +38,7 @@ type Monitor struct {
 	last   map[string]Readiness
 	with   map[string][]Account      // the accounts, and this machine's logins for them, each worker's last check ran with
 	tools  map[string][]RepoTools    // the repos' tools each worker's last check looked for
-	hosts  map[string]string         // each worker's SSH host, as last looked up
+	sprite map[string]bool           // whether each worker's SSH host is a Fly Sprite, as last looked up
 	rested map[string]time.Time      // when each asleep worker's shared connection was last closed (Rest)
 	algos  map[string]algorithmsRead // each worker's last read of what its connection negotiates
 	reads  int                       // how many of those reads have started, which numbers them
@@ -140,11 +140,11 @@ func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
 }
 
 // withLocalNetwork is r with LocalNetworkNote when macOS may be what keeps the worker from being reached. It is worked
-// out from r's own error each time and never kept, so it goes with that error, and from the host the last check looked
-// up, so it starts no ssh. m.mu is held.
+// out from r's own error each time and never kept, so it goes with that error. Where the worker is comes from its last
+// check, so this starts no ssh.
 func (m *Monitor) withLocalNetwork(alias string, r Readiness) Readiness {
-	if m.LocalNetworkHint && r.Status == Unreachable && strings.Contains(r.Error, noRoute) && !m.SSH.cloud(alias) &&
-		onLocalNetwork(m.hosts[alias]) {
+	if m.LocalNetworkHint && r.Status == Unreachable && r.localNetwork && strings.Contains(r.Error, noRoute) &&
+		!m.SSH.cloud(alias) {
 		r.Notes = append(slices.Clone(r.Notes), LocalNetworkNote)
 	}
 	return r
@@ -163,6 +163,7 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 		tools = m.Tools()
 	}
 	r := m.SSH.Check(ctx, alias, accounts, tools...)
+	sprite := r.Sprite
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.forgot[alias] != forgot {
@@ -177,7 +178,10 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 		m.last, m.with, m.tools = map[string]Readiness{}, map[string][]Account{}, map[string][]RepoTools{}
 	}
 	m.last[alias], m.with[alias], m.tools[alias] = r, accounts, tools
-	m.keepHost(alias, r.host)
+	if m.sprite == nil {
+		m.sprite = map[string]bool{}
+	}
+	m.sprite[alias] = sprite
 	delete(m.rested, alias) // the check opened its connection: an asleep Sprite's is closed again (Rest)
 	return r
 }
@@ -186,32 +190,29 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 // config here (ssh -G, which reaches no worker), once.
 func (m *Monitor) isSprite(alias string) bool {
 	m.mu.Lock()
-	host, ok := m.hosts[alias]
+	sprite, ok := m.sprite[alias]
 	forgot := m.forgot[alias]
 	m.mu.Unlock()
 	if ok {
-		return IsSprite(host)
+		return sprite
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	host = m.SSH.Hostname(ctx, alias)
+	host := m.SSH.Hostname(ctx, alias)
+	sprite = IsSprite(host)
 	if host == "" {
 		return false // ssh -G failed or timed out: look again next time rather than keep a wrong answer
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.forgot[alias] == forgot {
-		m.keepHost(alias, host)
+	if m.forgot[alias] != forgot {
+		return sprite
 	}
-	return IsSprite(host)
-}
-
-// keepHost keeps the worker's SSH host as just looked up. m.mu is held.
-func (m *Monitor) keepHost(alias, host string) {
-	if m.hosts == nil {
-		m.hosts = map[string]string{}
+	if m.sprite == nil {
+		m.sprite = map[string]bool{}
 	}
-	m.hosts[alias] = host
+	m.sprite[alias] = sprite
+	return sprite
 }
 
 // asleep says whether the worker is a Fly Sprite with no jobs, none starting.
@@ -330,7 +331,7 @@ func (m *Monitor) forget(alias string) {
 	delete(m.last, alias)
 	delete(m.with, alias)
 	delete(m.tools, alias)
-	delete(m.hosts, alias)
+	delete(m.sprite, alias)
 	delete(m.rested, alias)
 	delete(m.algos, alias)
 	m.Reach.Forget(alias)

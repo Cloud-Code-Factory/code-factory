@@ -29,8 +29,8 @@ type Readiness struct {
 	// Tools are the repos' tools a worker needs (RepoTools) that the check looked for, each with whether the worker has
 	// it.
 	Tools map[string]bool `json:"tools,omitempty"`
-	// host is the SSH host the alias resolves to; "" when ssh -G couldn't say.
-	host string
+	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
+	localNetwork bool
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
 	// sshConfig: the ssh config file a cloud worker's alias is in, which its sign-in and setup commands name

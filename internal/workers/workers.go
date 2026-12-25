@@ -272,7 +272,7 @@ func (s SSH) Close(ctx context.Context, alias string) {
 
 // Hostname is the host ssh connects to for alias, as ssh -G works it out from ~/.ssh/config; "" when it can't say.
 func (s SSH) Hostname(ctx context.Context, alias string) string {
-	host, _ := s.target(ctx, alias)
+	host, _, _ := s.target(ctx, alias)
 	return host
 }
 
@@ -506,8 +506,8 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	r := Readiness{Checked: time.Now()}
-	host, user := s.target(ctx, alias)
-	r.host, r.Sprite = host, IsSprite(host)
+	host, user, proxied := s.target(ctx, alias)
+	r.Sprite, r.localNetwork = IsSprite(host), onLocalNetwork(host) && !proxied
 	script := s.probe(accounts, toolsOf(needs))
 	if r.Sprite {
 		script = strings.Replace(script, "export PATH\n", "export PATH\n"+spriteProbe, 1)
@@ -868,11 +868,14 @@ func readAliases(path, base string, seen map[string]bool, depth int) {
 	}
 }
 
-// WithoutLogins is the readiness as a remote device sees it: which accounts are signed in on the worker, and
+// ForRemote is the readiness as a remote device sees it: without what ssh said, which names this machine's ssh setup,
+// nor LocalNetworkNote, which is drawn from that and is for this Mac's settings. It keeps which accounts are signed in on the worker, and
 // that one is signed in to another login than here, but no login's email or organization, which the page shows only
 // on the Mac. The copy shares nothing with r, which the monitor keeps.
-func (r Readiness) WithoutLogins(alias string) Readiness {
+func (r Readiness) ForRemote(alias string) Readiness {
 	out := r
+	out.Error = ""
+	out.Notes = slices.DeleteFunc(slices.Clone(r.Notes), func(n string) bool { return n == LocalNetworkNote })
 	out.Accounts = make([]AccountCheck, len(r.Accounts))
 	out.Warnings = slices.Clone(r.Warnings)
 	out.Tools = maps.Clone(r.Tools)

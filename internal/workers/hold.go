@@ -194,15 +194,16 @@ func (c CloudTokens) Token(ctx context.Context, sp Sprite, refused bool) (string
 	return t, nil
 }
 
-// target is the host and user ssh connects to for alias, as ssh -G works them out; "" each when it can't say.
-func (s SSH) target(ctx context.Context, alias string) (host, user string) {
+// target is the host and user ssh connects to for alias, as ssh -G works them out, "" each when it can't say, and
+// whether it gets there through a proxy (ProxyJump or ProxyCommand).
+func (s SSH) target(ctx context.Context, alias string) (host, user string, proxied bool) {
 	args := []string{"-G", "--", alias}
 	if s.Config != "" {
 		args = append([]string{"-F", s.Config}, args...)
 	}
 	out, err := exec.CommandContext(ctx, s.bin(), args...).Output()
 	if err != nil {
-		return "", ""
+		return "", "", false
 	}
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	for sc.Scan() {
@@ -212,9 +213,11 @@ func (s SSH) target(ctx context.Context, alias string) (host, user string) {
 			host = strings.TrimSpace(v)
 		case "user":
 			user = strings.TrimSpace(v)
+		case "proxyjump", "proxycommand":
+			proxied = proxied || strings.TrimSpace(v) != "none"
 		}
 	}
-	return host, user
+	return host, user, proxied
 }
 
 // spriteProbe is the readiness probe's lines for a Sprite: whether fly is there (also in ~/.fly/bin, where fly's
@@ -238,7 +241,7 @@ func (s SSH) canHold(ctx context.Context, alias, user string, hasFly, hasToken, 
 // token first if it has none (from its token source), then (re)starts the loop in HoldSession, so a loop that was
 // just ending as this job started doesn't leave the job without one. A worker that isn't a Sprite is left alone.
 func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
-	host, user := s.target(ctx, alias)
+	host, user, _ := s.target(ctx, alias)
 	if !IsSprite(host) {
 		return nil
 	}

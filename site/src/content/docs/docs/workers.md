@@ -587,6 +587,14 @@ after a second and then less often, up to every 30 seconds, until it answers. Th
 You can still **Stop** a job whose worker can't be reached: the job is stopped and its claims are released at once,
 and its window on the worker is closed once the worker answers again.
 
+A worker that was off for long enough may have lost its tmux server (a reboot): its jobs then fail once Code Factory
+reaches it again, each saying the tmux server on that worker stopped. As on this Mac, a job that failed only because its
+tmux server went doesn't count towards the pause after two failed jobs in a row.
+
+When Code Factory restarts, it goes over the jobs on each worker it can reach, as it does on this Mac: a job whose
+window on the worker is gone, or whose session there has ended, fails and its claims are released, and a live one
+carries on. The jobs on a worker it can't reach are left as they are, and gone over once the worker answers.
+
 ### A worker you can reach from a terminal
 
 A worker on your local network can show **Unreachable** with `No route to host`, such as
@@ -597,20 +605,11 @@ let your terminal through.
 Open **System Settings › Privacy & Security › Local Network** and turn on **Code Factory**. Then press **Test** on the
 worker's row in **Settings › Workers**.
 
-The row suggests this below ssh's message when the worker's host is on the local network: a `.local` name, a name with
-no dots, or a private IP address. It is only a possible cause, since a worker that is off can give the same error.
+The row suggests this below ssh's message when the worker's host is on the local network (a `.local` name, a name with
+no dots, or a private IP address) and isn't reached through a jump host or proxy. It is only a possible cause, since a
+worker that is off can give the same error. A remote device doesn't show it, nor what ssh said.
 `code-factory workers test` doesn't suggest it: run in a terminal, it normally has the terminal's permission, so it can
 find a worker **Ready** that the console can't reach.
-
-### After a long time away
-
-A worker that was off for long enough may have lost its tmux server (a reboot): its jobs then fail once Code Factory
-reaches it again, each saying the tmux server on that worker stopped. As on this Mac, a job that failed only because its
-tmux server went doesn't count towards the pause after two failed jobs in a row.
-
-When Code Factory restarts, it goes over the jobs on each worker it can reach, as it does on this Mac: a job whose
-window on the worker is gone, or whose session there has ended, fails and its claims are released, and a live one
-carries on. The jobs on a worker it can't reach are left as they are, and gone over once the worker answers.
 
 ## Readiness
 
