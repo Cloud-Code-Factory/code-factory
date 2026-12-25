@@ -89,7 +89,7 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 }
 
 // starting on a worker counts the start in Starts.
-func (w worker) starting() func() { return w.starts.add(w.alias) }
+func (w worker) starting() (func(), bool) { return w.starts.add(w.alias) }
 
 // tmuxServer is code-factory's tmux server on the worker, reached over its shared connection.
 func (w worker) tmuxServer() *tmux.Tmux {

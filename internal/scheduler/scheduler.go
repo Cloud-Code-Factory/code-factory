@@ -59,6 +59,8 @@ type Scheduler struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last), for placement (placement.go); nil: no
 	// worker is ready.
 	Readiness func(alias string) (workers.Readiness, bool)
+	// Testing says whether the worker is running a capacity test, and takes no job (jobs.Manager.WorkerHeld); nil: none is.
+	Testing func(alias string) bool
 	// CheckWorker runs a worker's readiness check now (workers.Monitor.Check), for an account no check has looked at
 	// (startOnAMachine); nil: the start's own check is the only one.
 	CheckWorker func(ctx context.Context, alias string)

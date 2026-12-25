@@ -255,13 +255,16 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 }
 
 // EndOn ends what the page runs on a worker that was removed, here or by the CLI: its first-run terminals, its
-// install and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
+// install, its capacity test and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
 func (s *Server) EndOn(alias string) {
 	if s.FirstRuns != nil {
 		s.FirstRuns.EndOn(alias)
 	}
 	if s.Installs != nil {
 		s.Installs.EndOn(alias)
+	}
+	if s.Capacity != nil {
+		s.Capacity.EndOn(alias)
 	}
 	for _, m := range []*login.Manager{s.Logins, s.GitHubLogins} {
 		if m != nil {

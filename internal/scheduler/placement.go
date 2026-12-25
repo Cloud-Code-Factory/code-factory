@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -74,6 +75,8 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 			m.Why = offWorkers
 		case w.SettingUp:
 			m.Why = settingUp
+		case s.testing(w.Alias):
+			m.Why = machine.HeldWhy
 		default:
 			m.Why = s.readyWhy(w.Alias)
 			switch {
@@ -100,6 +103,11 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 		}
 	}
 	return ms
+}
+
+// testing says whether the worker alias is running a capacity test.
+func (s *Scheduler) testing(alias string) bool {
+	return alias != "" && s.Testing != nil && s.Testing(alias)
 }
 
 // readyWhy is why the worker takes no repo's jobs, from its last readiness check, or "" when it does: what the machine
@@ -313,6 +321,9 @@ func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 		}
 		if wk, ok := s.worker(worker); ok && wk.SettingUp && repo.MayRunOnWorkers() {
 			why = settingUp
+		}
+		if s.testing(worker) && repo.MayRunOnWorkers() && why == "" {
+			why = machine.HeldWhy
 		}
 		if why == "" && repo.MayRunOnWorkers() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

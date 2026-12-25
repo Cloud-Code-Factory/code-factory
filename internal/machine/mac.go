@@ -29,7 +29,7 @@ func (m mac) gate(ctx context.Context, w What) (gated, error) {
 }
 
 // starting on the Mac counts nothing: only a worker sleeps.
-func (mac) starting() func() { return func() {} }
+func (mac) starting() (func(), bool) { return func() {}, true }
 
 // open on the Mac: the window's environment is code-factory's own, cleaned, with the account's config folder; a
 // job's hooks post to the hook listener with its token, which only its environment carries.

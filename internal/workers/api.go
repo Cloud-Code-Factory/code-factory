@@ -220,3 +220,58 @@ type AccountCheck struct {
 	// first-run setup there; while the account is signed in but hasn't finished it.
 	Setup string `json:"setup,omitempty"`
 }
+
+// CapacityPhase is where a capacity test stands.
+type CapacityPhase string
+
+const (
+	CapacityStarting CapacityPhase = "starting" // the worker is held from jobs and checked
+	CapacityCloning  CapacityPhase = "cloning"
+	CapacityWarming  CapacityPhase = "warming" // the first run, which isn't counted
+	CapacityRunning  CapacityPhase = "running"
+	CapacityEnding   CapacityPhase = "ending" // what it left on the worker is being removed
+	CapacityDone     CapacityPhase = "done"
+)
+
+// CapacityStop is why a capacity test ended.
+type CapacityStop string
+
+const (
+	StopMost     CapacityStop = "most"     // the most copies it tries passed
+	StopMemory   CapacityStop = "memory"   // too little memory was available
+	StopPressure CapacityStop = "pressure" // the worker came under memory pressure
+	StopFailed   CapacityStop = "failed"   // a copy failed: Output is what it printed
+	StopSlow     CapacityStop = "slow"     // the copies took too long beside one alone
+	StopTime     CapacityStop = "time"     // the test's own time was up
+	StopCanceled CapacityStop = "canceled"
+	StopError    CapacityStop = "error" // it couldn't be run, or go on: Error says why
+)
+
+// CapacityTest is a worker's capacity test, running or the last one that ran.
+type CapacityTest struct {
+	Phase   CapacityPhase `json:"phase" tstype:"'' | 'starting' | 'cloning' | 'warming' | 'running' | 'ending' | 'done'"`
+	Repo    string        `json:"repo,omitempty"`
+	Command string        `json:"command,omitempty"`
+	// Rounds are the numbers of copies it ran, from 1 up; the first run isn't one. The last may be running, or be the one
+	// it stopped at.
+	Rounds   []CapacityRound `json:"rounds"`
+	Stopped  CapacityStop    `json:"stopped,omitempty" tstype:"'most' | 'memory' | 'pressure' | 'failed' | 'slow' | 'time' | 'canceled' | 'error'"`
+	Error    string          `json:"error,omitempty"`
+	ExitCode int             `json:"exitCode,omitempty"` // the failed copy's
+	Output   string          `json:"output,omitempty"`   // the end of what the failed copy printed, as plain text
+	// Suggested are the two numbers it suggests: the last number of copies that passed, split between them. nil when none
+	// did, or it was canceled or couldn't go on.
+	Suggested *Numbers `json:"suggested,omitempty"`
+	// Left is the folder on the worker that couldn't be removed yet: Code Factory tries again.
+	Left string `json:"left,omitempty"`
+}
+
+// CapacityRound is one number of copies run at once: how long the slowest took, and the most of the machine's memory in
+// use meanwhile, by everything on it.
+type CapacityRound struct {
+	Copies      int     `json:"copies"`
+	Seconds     float64 `json:"seconds"` // so far, while it runs
+	MemoryUsed  int64   `json:"memoryUsed,omitempty"`
+	MemoryTotal int64   `json:"memoryTotal,omitempty"`
+	Passed      bool    `json:"passed,omitempty"`
+}

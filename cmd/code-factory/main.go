@@ -26,6 +26,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
+	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
@@ -616,6 +617,10 @@ func start(o options) (*started, error) {
 	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
 	h.Installs = &install.Manager{Cmd: ssh.Cmd, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
+	// A repo's own command is run there to see how many builds the worker keeps up with. It takes no job meanwhile.
+	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Read, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
+		OnReleased: func(string) { h.Sched.Kick() }}
+	h.Sched.Testing = h.Jobs.WorkerHeld
 	h.Jobs.OnChange = h.Sched.OnChange
 	// What waits for a config: the restart check (jobs whose window is gone fail and release their claims; live ones
 	// carry on), then, once serving, the screen watch and the scheduler (Auto, the account checks, the queue reads).
@@ -625,6 +630,7 @@ func start(o options) (*started, error) {
 			slog.Error("remote access is off", "error", cloud.LogText(err))
 		}
 		h.ResumeCloudWorkers() // before anything connects to a worker
+		h.Capacity.Recover(func(alias string) bool { _, ok := cfg.Worker(alias); return ok })
 		wasRunning := runningJobs(store)
 		if err := h.Jobs.Recover(context.Background()); err != nil {
 			slog.Error("the restart check", "error", err.Error())
@@ -670,6 +676,7 @@ func start(o options) (*started, error) {
 		defer h.Logins.Close()       // no claude auth login outlives code-factory
 		defer h.GitHubLogins.Close() // nor a worker's gh auth login
 		defer h.Installs.Close()     // nor an install's commands
+		defer h.Capacity.Close()     // nor a capacity test's
 		defer h.FirstRuns.Close()    // nor a first-run terminal's claude on a worker
 		defer remote.Close()
 		defer stop()
