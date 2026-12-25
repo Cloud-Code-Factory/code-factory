@@ -42,6 +42,8 @@ type Readiness struct {
 	found *findings
 	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
 	localNetwork bool
+	// noCurl: it has no curl, which an install downloads with.
+	noCurl bool
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
 	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
@@ -86,19 +88,69 @@ type SetupStep struct {
 	Problems []Problem `json:"problems,omitempty"`
 	// Notes are the check's, on the connect step.
 	Notes []string `json:"notes,omitempty"`
-	// ByHand is how to install on the machine what the tools step lacks: the Mac's console only.
-	ByHand []HandInstall `json:"byHand,omitempty"`
+	// Plan is what installs what the tools step lacks: the Mac's console only.
+	Plan *InstallPlan `json:"plan,omitempty"`
 	// Accounts are, on the accounts step, each account of the repos that may run on workers.
 	Accounts []SetupAccount `json:"accounts,omitempty"`
 }
 
-// HandInstall is how the operator installs some of what a worker lacks.
-type HandInstall struct {
-	Tools []string `json:"tools"`
-	// Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know.
+// InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
+// shows them, and has them run by the plan's ID.
+type InstallPlan struct {
+	// ID names the plan by what is in it; "" when every command is left to the operator.
+	ID       string           `json:"id,omitempty"`
+	Commands []InstallCommand `json:"commands"`
+	// NeedsCurl says Node and Claude Code are left out until curl, which downloads them, is there.
+	NeedsCurl bool `json:"needsCurl,omitempty"`
+}
+
+// InstallCommand is one command of an install plan.
+type InstallCommand struct {
+	Tools []string `json:"tools"` // what it is for
+	// Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know: it is left to the
+	// operator.
 	Command string `json:"command,omitempty"`
+	Sudo    bool   `json:"sudo,omitempty"` // it runs as root
+	// ByOperator says Code Factory doesn't run it: the operator does, on the worker.
+	ByOperator bool `json:"byOperator,omitempty"`
 	// Guide is the publisher's own install guide, for a machine the command doesn't suit.
 	Guide string `json:"guide,omitempty"`
+}
+
+// InstallPhase is where an install stands.
+type InstallPhase string
+
+const (
+	InstallStarting InstallPhase = "starting" // the worker is checked again, to see that the plan still fits it
+	InstallRunning  InstallPhase = "running"
+	InstallChecking InstallPhase = "checking" // its commands have ended: the worker is checked again
+	InstallDone     InstallPhase = "done"
+	InstallFailed   InstallPhase = "failed" // a command failed, or it was canceled; Error says which
+)
+
+// Install is a worker's install, running or the last one that ran.
+type Install struct {
+	Plan  string       `json:"plan,omitempty"` // its plan's ID
+	Phase InstallPhase `json:"phase" tstype:"'' | 'starting' | 'running' | 'checking' | 'done' | 'failed'"`
+	Runs  []InstallRun `json:"runs"` // the commands it runs, in order
+	Error string       `json:"error,omitempty"`
+}
+
+// InstallRunState is how far one command of an install is.
+type InstallRunState string
+
+const (
+	RunWaiting InstallRunState = "waiting"
+	RunRunning InstallRunState = "running"
+	RunDone    InstallRunState = "done"
+	RunFailed  InstallRunState = "failed" // it failed, or was stopped
+)
+
+// InstallRun is one command of an install and what it said.
+type InstallRun struct {
+	Command string          `json:"command"`
+	State   InstallRunState `json:"state" tstype:"'waiting' | 'running' | 'done' | 'failed'"`
+	Output  string          `json:"output,omitempty"` // the end of it, as plain text
 }
 
 // SetupAccount is an account's row in the accounts step: what it needs next there.

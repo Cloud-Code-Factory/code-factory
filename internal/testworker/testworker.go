@@ -25,8 +25,11 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
 )
 
-// Image is the stub worker image's tag.
-const Image = "code-factory-worker:stub"
+// Image is the stub worker image's tag, and BareImage that of the one with no tools (StartBare).
+const (
+	Image     = "code-factory-worker:stub"
+	BareImage = "code-factory-worker:bare"
+)
 
 // Label marks every container Start runs; PIDLabel names the test binary that ran it, so a later run (or Sweep) can
 // tell a container whose binary died without its cleanup (killed, interrupted, timed out) from one a test binary
@@ -66,10 +69,16 @@ func (w Worker) Command(script string) *exec.Cmd {
 	return exec.Command("ssh", "-F", w.Config, "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "ClearAllForwardings=yes", w.Alias, script)
 }
 
+// building is an image's one build in this test binary.
+type building struct {
+	once sync.Once
+	err  error
+}
+
 var (
-	buildOnce sync.Once
-	buildErr  error
-	buildArch string // the Docker host's CPU, which the image is built for
+	setUpOnce  sync.Once
+	stub, bare building
+	buildArch  string // the Docker host's CPU, which the images are built for
 )
 
 // Start builds the stub image (once per test binary), starts a container of it with a throwaway key, waits until
@@ -77,14 +86,27 @@ var (
 // testenv.RequireWorkerEnv) when Docker isn't there. dockerArgs go to docker run, such as a memory limit.
 func Start(t testing.TB, dockerArgs ...string) Worker {
 	t.Helper()
+	return start(t, &stub, Image, dockerArgs)
+}
+
+// StartBare is Start for a machine nobody has readied: it has sshd and curl, and no tmux, git, gh, Node or claude. The
+// sites those are downloaded from are a stand-in on the machine itself (internal/testharness/fakedownloads), for the
+// real names: nothing is fetched from the network.
+func StartBare(t testing.TB) Worker {
+	t.Helper()
+	return start(t, &bare, BareImage, []string{"--add-host", "nodejs.org:127.0.0.1", "--add-host", "claude.ai:127.0.0.1"})
+}
+
+func start(t testing.TB, b *building, image string, dockerArgs []string) Worker {
+	t.Helper()
 	testenv.RequireWorker(t)
-	buildOnce.Do(func() {
+	setUpOnce.Do(func() {
 		Sweep()
 		removeOnSignal()
-		buildErr = build()
 	})
-	if buildErr != nil {
-		t.Fatalf("building the worker image: %v", buildErr)
+	b.once.Do(func() { b.err = build(image) })
+	if b.err != nil {
+		t.Fatalf("building the worker image %s: %v", image, b.err)
 	}
 	dir := t.TempDir()
 	key := filepath.Join(dir, "id_ed25519")
@@ -97,7 +119,7 @@ func Start(t testing.TB, dockerArgs ...string) Worker {
 	}
 	args := append([]string{"run", "-d", "--rm", "--label", Label + "=1", "--label", PIDLabel + "=" + strconv.Itoa(os.Getpid()),
 		"-p", "127.0.0.1::22", "-e", "AUTHORIZED_KEY=" + strings.TrimSpace(string(pub))}, dockerArgs...)
-	out, err := exec.Command("docker", append(args, Image)...).CombinedOutput()
+	out, err := exec.Command("docker", append(args, image)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("docker run: %v\n%s", err, out)
 	}
@@ -196,8 +218,9 @@ func removeOnSignal() {
 	}()
 }
 
-// build builds the stub image: packaging/worker with the fakes built for the Docker host's Linux.
-func build() error {
+// build builds an image of packaging/worker, its tag the CLAUDE it is built with, with the fakes built for the Docker
+// host's Linux.
+func build(image string) error {
 	_, file, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(file), "..", "..")
 	arch, err := exec.Command("docker", "version", "--format", "{{.Server.Arch}}").Output()
@@ -214,7 +237,8 @@ func build() error {
 	if err := os.CopyFS(ctx, os.DirFS(filepath.Join(root, "packaging", "worker"))); err != nil {
 		return err
 	}
-	for out, pkg := range map[string]string{"fakeclaude": "./internal/testharness/fakeclaude", "fakegh": "./internal/testharness/fakegh"} {
+	for out, pkg := range map[string]string{"fakeclaude": "./internal/testharness/fakeclaude", "fakegh": "./internal/testharness/fakegh",
+		"fakedownloads": "./internal/testharness/fakedownloads"} {
 		cmd := exec.Command("go", "build", "-o", filepath.Join(ctx, "stub", out), pkg)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+goarch, "CGO_ENABLED=0")
@@ -222,7 +246,8 @@ func build() error {
 			return fmt.Errorf("go build %s: %w\n%s", pkg, err, b)
 		}
 	}
-	cmd := exec.Command("docker", "build", "--platform", "linux/"+goarch, "--build-arg", "CLAUDE=stub", "-t", Image, ctx)
+	_, kind, _ := strings.Cut(image, ":")
+	cmd := exec.Command("docker", "build", "--platform", "linux/"+goarch, "--build-arg", "CLAUDE="+kind, "-t", image, ctx)
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	if err := cmd.Run(); err != nil {

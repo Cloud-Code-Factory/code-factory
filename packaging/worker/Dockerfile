@@ -5,13 +5,15 @@
 #         release it shipped with), for testing by hand: make worker-dev
 #   stub  the test harness's fakes (internal/testharness/fakeclaude, fakegh), built for Linux into stub/ in the build
 #         context: the Go integration tests (internal/testworker) build it this way
+#   bare  a machine nobody has readied: sshd and curl, and no tmux, git, gh, Node or claude, for the tests of installing
+#         them. nodejs.org and claude.ai are a stand-in there (internal/testharness/fakedownloads), on the machine itself
 # Needs BuildKit (docker buildx), which skips the stage it doesn't use.
 ARG CLAUDE=real
 
-FROM debian:trixie-slim AS base
+FROM debian:trixie-slim AS machine
 ENV LANG=C.UTF-8
 RUN apt-get update -q \
-	&& apt-get install -yq --no-install-recommends openssh-server openssh-client tmux git ca-certificates curl procps xz-utils libatomic1 \
+	&& apt-get install -yq --no-install-recommends openssh-server ca-certificates curl \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& rm -f /etc/ssh/ssh_host_* \
 	&& useradd --create-home --shell /bin/bash cf \
@@ -20,6 +22,11 @@ COPY sshd_config /etc/ssh/sshd_config.d/worker.conf
 COPY entrypoint.sh /usr/local/sbin/worker-entrypoint
 EXPOSE 22
 ENTRYPOINT ["/usr/local/sbin/worker-entrypoint"]
+
+FROM machine AS base
+RUN apt-get update -q \
+	&& apt-get install -yq --no-install-recommends openssh-client tmux git procps xz-utils libatomic1 \
+	&& rm -rf /var/lib/apt/lists/*
 
 # Node, which the plugin's scripts run on: nodejs.org's official Linux build, pinned to a version that meets
 # engines.node in plugin/package.json (packaging/worker_node_test.sh checks it), each tarball checked against its
@@ -63,5 +70,12 @@ COPY stub-gh.sh /usr/local/bin/gh
 # The default account has finished claude's first-run setup, as a worker readied by hand has: the readiness
 # check reads ~/.claude.json for hasCompletedOnboarding.
 RUN printf '{"hasCompletedOnboarding": true}\n' >/home/cf/.claude.json && chown cf:cf /home/cf/.claude.json && chmod 600 /home/cf/.claude.json
+
+# The stand-in answers for the real sites' names (docker run --add-host), so what is tested is the very commands an
+# operator sees, and nothing is fetched from the network.
+FROM machine AS claude-bare
+COPY stub/fakeclaude stub/fakedownloads /usr/local/lib/code-factory-stub/
+COPY stub-claude.sh bare-entrypoint.sh /usr/local/lib/code-factory-stub/
+ENTRYPOINT ["/usr/local/lib/code-factory-stub/bare-entrypoint.sh"]
 
 FROM claude-${CLAUDE}

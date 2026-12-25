@@ -2617,6 +2617,32 @@ dialog.modal .machine-numbers {
   flex: 0 1 16em;
   overflow-wrap: anywhere;
 }
+.install {
+  align-self: stretch;
+}
+.install p {
+  margin: var(--s2) 0;
+}
+.install-runs {
+  list-style: decimal;
+  margin: var(--s2) 0;
+  padding-left: 1.5em;
+}
+.install-runs > li {
+  padding: var(--s1) 0;
+}
+.install-output {
+  max-height: 14em;
+  margin: var(--s1) 0 0;
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 0.85em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .setup-finish {
   display: flex;
   flex-wrap: wrap;

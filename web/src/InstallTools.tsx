@@ -1,0 +1,164 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { cancelInstall, getInstall, type Install, type InstallCommand, type InstallPlan, startInstall } from "./api";
+import { errorMessage, PendingButton } from "./Pending";
+import { loginPoll } from "./SignIn";
+
+const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
+
+const RUN_WORDS = { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed" };
+const RUN_TONES = { waiting: "idle", running: "idle", done: "ok", failed: "attention" };
+
+// InstallTools is the tools step's Install: it shows the plan's commands, runs them on a second click, and shows each
+// one's output as it comes, with Cancel. Only the plan's ID goes to the server, which refuses one the machine changed
+// under. An install under way, or one that failed, is taken on again when Settings opens again. reload reads the workers
+// again once it ended: what is still missing is then planned anew.
+export function InstallTools({ worker, plan, reload }: { worker: string; plan?: InstallPlan; reload: () => Promise<unknown> }) {
+  const [install, setInstall] = useState<Install | null>(null);
+  const [shown, setShown] = useState<string | null>(null); // the ID of the plan whose commands were asked for
+  const [problem, setProblem] = useState<string | null>(null);
+  const id = useId();
+  const latest = useRef(reload);
+  latest.current = reload;
+
+  useEffect(() => {
+    let stop = false;
+    getInstall(worker).then(
+      (i) => !stop && (live(i) || i.phase === "failed") && setInstall((cur) => cur ?? i),
+      () => {}, // Install still starts or rejoins one
+    );
+    return () => {
+      stop = true;
+    };
+  }, [worker]);
+
+  const polled = live(install);
+  useEffect(() => {
+    if (!polled) return;
+    let stop = false;
+    const tick = window.setInterval(() => {
+      getInstall(worker).then(
+        async (i) => {
+          if (stop) return;
+          setProblem(null);
+          // The step's new state comes with the install's end.
+          if (!live(i)) await latest.current().catch(() => {});
+          if (!stop) setInstall(i);
+        },
+        (err: unknown) => !stop && setProblem(errorMessage(err)),
+      );
+    }, loginPoll.ms);
+    return () => {
+      stop = true;
+      window.clearInterval(tick);
+    };
+  }, [polled, worker]);
+
+  const run = async (planID: string) => {
+    setProblem(null);
+    try {
+      setInstall(await startInstall(worker, planID));
+      setShown(null);
+    } catch (err: unknown) {
+      setProblem(errorMessage(err));
+      await reload().catch(() => {}); // the plan for the machine as it is now
+    }
+  };
+  const cancel = async () => {
+    try {
+      const i = await cancelInstall(worker);
+      if (!live(i)) await reload().catch(() => {});
+      setInstall(i);
+    } catch (err: unknown) {
+      setProblem(errorMessage(err));
+    }
+  };
+
+  if (live(install)) {
+    return (
+      <div className="install">
+        <p role="status">{install?.phase === "checking" ? `Checking ${worker} again…` : `Installing on ${worker}…`}</p>
+        <Runs install={install!} />
+        {install?.phase !== "checking" && (
+          <PendingButton busyLabel="Canceling…" onClick={cancel}>
+            Cancel the install
+          </PendingButton>
+        )}
+        {problem && <p role="alert">{problem}</p>}
+      </div>
+    );
+  }
+  const planID = plan?.id;
+  const open = planID !== undefined && shown === planID;
+  return (
+    <div className="install">
+      {install?.phase === "failed" && planID && (
+        <>
+          <p role="alert">{install.error}</p>
+          <Runs install={install} />
+        </>
+      )}
+      {plan?.needsCurl && <p>Node and Claude Code are downloaded with curl, which isn't there: install it, then press Check again.</p>}
+      {planID && (
+        <>
+          {shown && !open && !problem && <p role="status">What {worker} needs has changed: look at the commands again.</p>}
+          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => (setProblem(null), setShown(open ? null : planID))}>
+            {install?.phase === "failed" ? "Install again" : "Install"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+          </button>
+          <div id={id} hidden={!open}>
+            {open && <Commands worker={worker} commands={plan!.commands.filter((c) => !c.byOperator)} onRun={() => run(planID)} />}
+          </div>
+        </>
+      )}
+      {problem && <p role="alert">{problem}</p>}
+    </div>
+  );
+}
+
+// Commands are what an install would run, before anything does.
+function Commands({ worker, commands, onRun }: { worker: string; commands: InstallCommand[]; onRun: () => Promise<void> }) {
+  return (
+    <>
+      <p>
+        These run on {worker}, one after the other, in a folder of their own there (<code>~/.code-factory/install</code>) that is
+        removed afterwards. {commands.some((c) => c.sudo) ? "Those marked sudo run as root." : "None runs as root."}
+      </p>
+      <ol aria-label="Commands to run" className="install-runs">
+        {commands.map((c) => (
+          <li key={c.command}>
+            {c.sudo && <span className="worker-warning">sudo</span>} <code className="worker-command">{c.command}</code>
+          </li>
+        ))}
+      </ol>
+      <PendingButton busyLabel={`Checking ${worker}…`} onClick={onRun}>
+        Run these commands
+      </PendingButton>
+    </>
+  );
+}
+
+// Runs are an install's commands, each with its state, and the output of the one that runs or failed.
+function Runs({ install }: { install: Install }) {
+  return (
+    <ol aria-label="Install" className="install-runs">
+      {install.runs.map((r) => (
+        <li key={r.command}>
+          <span className={`machine-state machine-${RUN_TONES[r.state]}`}>{RUN_WORDS[r.state]}</span> <code className="worker-command">{r.command}</code>
+          {(r.state === "running" || r.state === "failed") && r.output && <Output text={r.output} />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+// Output is a command's output, kept scrolled to its end as more comes.
+function Output({ text }: { text: string }) {
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [text]);
+  return (
+    <pre ref={box} aria-label="Output" tabIndex={0} className="install-output">
+      {text}
+    </pre>
+  );
+}
