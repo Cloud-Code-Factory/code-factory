@@ -124,6 +124,9 @@ type Job struct {
 	// Worker is the alias of the worker its session runs on (ADR 0007); empty: this machine. Its worktree, plugin
 	// folder, window and pane are the worker's then.
 	Worker string `json:"worker,omitempty"`
+	// Implementers is its machine's implementers at once as it started, which its session was told; 0 in a job recorded
+	// before jobs kept it.
+	Implementers int `json:"implementers,omitempty"`
 	// Spool is the file on its worker its hooks append to, and SpoolRead how many bytes of it this machine has
 	// handled (ADR 0007).
 	Spool     string    `json:"spool,omitempty"`

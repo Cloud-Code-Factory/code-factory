@@ -184,6 +184,19 @@ func TestAJobThatSpansAChangeIsntCounted(t *testing.T) {
 	w.want("three", 5)
 }
 
+// The CLI's change is dated when it is made, and a job may start before the running code-factory has taken it in.
+func TestAJobStartedWithTheOldNumberAfterAChangeIsntCounted(t *testing.T) {
+	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 2, ImplementersAtOnce: 5})
+	w.set(2, 4)
+	old := w.start()
+	old.Implementers = 5
+	w.put(old)
+	w.read(0.95, true)
+	w.end(old)
+	w.run(3, 0.5, false)
+	w.want("three jobs at the new number", 5)
+}
+
 func TestADismissedSuggestionStaysHiddenUntilTheNumbersChange(t *testing.T) {
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: 2})
 	w.run(3, 0.3, false)

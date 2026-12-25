@@ -295,7 +295,6 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return state.Job{}, Refused{fmt.Sprintf("job %s still has %s: end it first", held.Name, refs(numbers))}
 	}
 	// The placed machine's implementers at once: how many implementer subagents the session runs together.
-	started := time.Now().UTC() // before they are read: a job that started since a change runs with the new number
 	implementers := m.Cfg.ImplementersOn(worker)
 	label, prompt := fmt.Sprintf("%s-spec-%d", shortName(repo.Name), numbers[0]), specPrompt(numbers[0], repo.Labels.Ready, implementers)
 	if kind == tracker.Issues {
@@ -305,7 +304,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	j := state.Job{
 		ID: newID(), Repo: repo.Name, Kind: kind, Numbers: slices.Clone(numbers), Account: acct.Name,
 		Name: tmux.WindowName(label), Worker: worker,
-		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: started,
+		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: time.Now().UTC(), Implementers: implementers,
 		RepoConfig: &repo, Title: q.Title(kind, numbers),
 	}
 	fail := func(err error) (state.Job, error) {

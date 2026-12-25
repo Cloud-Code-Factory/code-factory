@@ -22,7 +22,7 @@ const (
 
 // NoteMemory notes a reading of the worker w's memory, taken while the jobs of jobs that work on it ran: used is the
 // fraction of its memory in use (0: not read), and critical says the reading memory-pauses it. While a job that started
-// before a number last changed still works there, the reading says nothing of the numbers as they are now, so it isn't
+// before a number last changed, or with other implementers at once, still works there, the reading says nothing of the numbers as they are now, so it isn't
 // counted. A cloud worker's is never kept.
 func NoteMemory(store *state.Store, w config.Worker, jobs []state.Job, used float64, critical bool) error {
 	if w.Cloud != nil {
@@ -38,7 +38,8 @@ func NoteMemory(store *state.Store, w config.Worker, jobs []state.Job, used floa
 			if j.Worker != w.Alias || !j.Status.HoldsSlot() {
 				continue
 			}
-			if j.Started.Before(m.Since) {
+			// The second is one that started before a change by the CLI was taken in.
+			if j.Started.Before(m.Since) || j.Implementers != 0 && j.Implementers != m.Implementers {
 				return changed
 			}
 			running = append(running, j.ID)
