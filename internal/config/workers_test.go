@@ -369,10 +369,29 @@ func TestAChangeOfAWorkersNumbersIsDated(t *testing.T) {
 	if got := dated("mini"); got == first || got == "" {
 		t.Errorf("more sessions: dated %q, was %q", got, first)
 	}
-	if err := c.SetSuggested("new", 2, 3); err != nil {
+	if err := c.SetSuggested("new", "another's", 6, 3); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("new"); w.SessionsAtOnce != 1 || !w.SuggestNumbers {
+		t.Errorf("a check of the worker that had its alias before set its numbers: %+v", w)
+	}
+	if err := c.SetSuggested("new", "", 2, 3); err != nil {
 		t.Fatal(err)
 	}
 	if got := dated("new"); got == "" {
 		t.Error("the first suggested numbers aren't dated")
+	}
+}
+
+// A cloud worker that was still being made when Code Factory was updated from 0.7 keeps its number left to its machine.
+func TestACloudWorkerFromAnEarlierVersionStillGetsSuggestedNumbers(t *testing.T) {
+	path := writeConfig(t, `{"repos": [], "workers": [{"alias": "forge", "sessionsAtOnce": 1,
+		"cloud": {"id": "w1", "host": "h.sprites.dev", "user": "u", "creating": true, "suggestSessions": true}}]}`)
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("forge"); !w.SuggestNumbers || w.Cloud.SuggestSessions || !w.Cloud.Creating {
+		t.Errorf("loaded as %+v, cloud %+v", w, w.Cloud)
 	}
 }

@@ -246,6 +246,16 @@ func Unreachable(w http.ResponseWriter, r *http.Request) {
 	refuse(w, r, CloseUnreachable, "the worker can't be reached")
 }
 
+// CantOpen answers a request for a terminal that can't be opened now, as Gone does: CloseSetup, with why, which the page
+// shows (at most 123 bytes, a WebSocket's limit).
+func CantOpen(w http.ResponseWriter, r *http.Request, why string) {
+	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		jsonError(w, http.StatusConflict, why)
+		return
+	}
+	refuse(w, r, CloseSetup, why)
+}
+
 // refuse accepts the socket only to close it with code, which the page reads.
 func refuse(w http.ResponseWriter, r *http.Request, code websocket.StatusCode, why string) {
 	if c, err := accept(w, r); err == nil {

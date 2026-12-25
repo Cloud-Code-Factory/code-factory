@@ -162,7 +162,7 @@ export function WorkersSettings() {
             sessions={view.machineSessionsAtOnce}
             implementers={view.machineImplementersAtOnce}
             readOnly={readOnly}
-            save={(c) => act(MAC, () => setMachineSessions(macChange(c)), "Saved.")}
+            save={(c) => act(MAC, () => setMachineSessions(numbersChange(c)), "Saved.")}
           />
           {says(MAC)}
         </MachineRow>
@@ -206,9 +206,9 @@ export function WorkersSettings() {
   );
 }
 
-// macChange is a change to the Mac's numbers as the server takes it, only what was changed: empty sessions are no cap,
-// and empty implementers the default, both 0.
-function macChange(c: MachineChange) {
+// numbersChange is a change to a machine's numbers as the server takes it, only what was changed: empty sessions, on the
+// Mac alone, are no cap, and empty implementers the default, both 0.
+function numbersChange(c: MachineChange) {
   return {
     ...(c.sessions !== undefined && { sessionsAtOnce: Number(c.sessions) }),
     ...(c.implementers !== undefined && { implementersAtOnce: Number(c.implementers) }),
@@ -255,7 +255,7 @@ function WorkerDetails({
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
   const implementers = useRef<HTMLInputElement>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
-  const saveNumbers = (sessions: number, implementers: number) => act(at, () => editWorker(alias, sessions, implementers), "Saved.");
+  const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
   const numbers = (
     <>
       <MachineNumbers
@@ -264,10 +264,10 @@ function WorkerDetails({
         implementers={worker.implementersAtOnce}
         implementersRef={implementers}
         readOnly={readOnly}
-        // The server takes a worker's sessions at once with every change; 0 implementers is the default.
-        save={(c) => saveNumbers(Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce))}
+        // Only what was changed: the server may have set the other since this was read. 0 implementers is the default.
+        save={(c) => saveNumbers(numbersChange(c))}
       />
-      {!readOnly && !worker.state && <CapacityTest worker={worker} repos={repos} save={(n) => saveNumbers(n.sessions, n.implementers)} />}
+      {!readOnly && !worker.state && <CapacityTest worker={worker} repos={repos} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
     </>
   );
   const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>

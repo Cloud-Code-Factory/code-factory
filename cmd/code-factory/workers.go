@@ -316,7 +316,7 @@ func printNotes(w io.Writer, r workers.Readiness) {
 func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, held func(alias string) bool, removed func(alias string), reload, recheck time.Duration) {
 	var mu sync.Mutex
 	checking := map[string]bool{}
-	check := func(alias string) {
+	check := func(alias, added string) {
 		mu.Lock()
 		if checking[alias] {
 			mu.Unlock()
@@ -326,7 +326,7 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, h
 		mu.Unlock()
 		go func() {
 			defer func() { mu.Lock(); delete(checking, alias); mu.Unlock() }()
-			if err := workers.SetSuggested(cfg, alias, m.Check(ctx, alias)); err != nil {
+			if err := workers.SetSuggested(cfg, alias, added, m.Check(ctx, alias)); err != nil {
 				slog.Error("saving the numbers suggested for a worker", "worker", alias, "error", err.Error())
 			}
 		}()
@@ -369,7 +369,7 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, h
 			// An unreachable worker is checked again as soon as its backoff allows (Reach), so it shows Ready again
 			// once it is back.
 			if r, ok := m.Last(w.Alias); all || !ok || m.Stale(w.Alias) || r.Status == workers.Unreachable && m.Reach.Due(w.Alias) {
-				check(w.Alias)
+				check(w.Alias, now.Added)
 			}
 		}
 		select {

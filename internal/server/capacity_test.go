@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
+	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -126,7 +127,14 @@ func TestTheCapacityTestsTheAPIRefuses(t *testing.T) {
 func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 	rig, _ := capacityRig(t, box)
 	checking := false
-	rig.checker.during = func(alias string) { checking = rig.h.Jobs.WorkerHeld(alias) }
+	rig.h.FirstRuns = &firstrun.Manager{}
+	rig.checker.during = func(alias string) {
+		checking = rig.h.Jobs.WorkerHeld(alias)
+		resp := rig.do("GET", "/api/term/first-run?worker=box&configDir=~/.claude", "")
+		if why := refusal(t, resp); resp.StatusCode != http.StatusConflict || !strings.Contains(why, "capacity test") {
+			t.Errorf("a first-run terminal during the test: %d %q", resp.StatusCode, why)
+		}
+	}
 	if resp := rig.do("POST", "/api/worker/capacity", testBox); resp.StatusCode != http.StatusOK {
 		t.Fatalf("start: %d %s", resp.StatusCode, refusal(t, resp))
 	}

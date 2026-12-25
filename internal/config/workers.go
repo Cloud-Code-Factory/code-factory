@@ -88,6 +88,9 @@ type CloudWorker struct {
 	// Creating is set until Code Factory Cloud has it ready and how it is reached, its host keys too, is saved: until
 	// then it isn't connected to, across a restart as well.
 	Creating bool `json:"creating,omitempty"`
+	// SuggestSessions is how Code Factory 0.7 and earlier marked, with Creating, a worker whose number was left to its
+	// machine. It is only read: normalizeWorkers makes it Worker.SuggestNumbers.
+	SuggestSessions bool `json:"suggestSessions,omitempty"`
 }
 
 // HostKey is line, a host's public SSH key as an authorized_keys line with no options, as it goes in a known-hosts
@@ -197,7 +200,13 @@ func (c *Config) normalizeWorkers() error {
 		c.Workers = nil // none is one value, so a reload compares it as unchanged
 	}
 	seen := map[string]bool{}
-	for _, w := range c.Workers {
+	for i, w := range c.Workers {
+		if w.Cloud != nil && w.Cloud.SuggestSessions {
+			cw := *w.Cloud
+			cw.SuggestSessions = false
+			w.Cloud, w.SuggestNumbers = &cw, true
+			c.Workers[i] = w
+		}
 		if err := w.check(); err != nil {
 			return err
 		}
@@ -323,14 +332,15 @@ func numbersChanged(was, now Worker) string {
 }
 
 // SetSuggested sets the worker's sessions at once and implementers at once to those suggested for its machine, once, when
-// it was added with neither (SuggestNumbers). Nothing changes for any other worker, nor for an alias the config doesn't have.
-func (c *Config) SetSuggested(alias string, sessions, implementers int) error {
-	if w, ok := c.Worker(alias); !ok || !w.SuggestNumbers {
+// it was added with neither (SuggestNumbers). added is the Added of the worker whose machine was read: nothing changes for
+// one added since under its alias, which may be another machine, for any other worker, nor for an alias the config doesn't have.
+func (c *Config) SetSuggested(alias, added string, sessions, implementers int) error {
+	if w, ok := c.Worker(alias); !ok || !w.SuggestNumbers || w.Added != added {
 		return nil
 	}
 	return c.editWorkers(func(next *Config) error {
 		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
-		if i >= 0 && next.Workers[i].SuggestNumbers { // as the file has it now: the CLI may have set them
+		if i >= 0 && next.Workers[i].SuggestNumbers && next.Workers[i].Added == added { // as the file has it now: the CLI may have set them
 			w := &next.Workers[i]
 			was := *w
 			w.SessionsAtOnce, w.ImplementersAtOnce, w.SuggestNumbers = sessions, implementers, false

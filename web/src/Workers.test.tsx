@@ -676,6 +676,18 @@ describe("Workers settings", () => {
     expect(lineOf(section, "mini")).toHaveTextContent("6 at once");
   });
 
+  it("saves only the worker's number that was changed, keeping one the server has set since", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 1, implementersAtOnce: 1 })];
+    const mini = openMachine(await openWorkers(), "mini");
+    api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 3, implementersAtOnce: 3 })]; // suggested by a check meanwhile
+    fireEvent.change(within(mini).getByLabelText("Implementers at once for mini"), { target: { value: "4" } });
+    fireEvent.click(within(mini).getByRole("button", { name: "Save" }));
+    await within(mini).findByText("Saved.");
+    expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", implementersAtOnce: 4 }]);
+    expect(within(mini).getByLabelText("Sessions at once for mini")).toHaveValue(3);
+  });
+
   describe("a change its jobs suggest", () => {
     const suggesting = (afterJobs: Worker["afterJobs"]) => worker({ alias: "mini", sessionsAtOnce: 2, implementersAtOnce: 2, afterJobs });
 

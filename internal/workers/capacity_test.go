@@ -99,7 +99,7 @@ func TestSuggestedNumbersAreSetOnce(t *testing.T) {
 	check := func(r workers.Readiness, want, old workers.Numbers) {
 		t.Helper()
 		for _, alias := range []string{"new", "old", "gone"} {
-			if err := workers.SetSuggested(cfg, alias, r); err != nil {
+			if err := workers.SetSuggested(cfg, alias, "", r); err != nil {
 				t.Fatal(err)
 			}
 		}

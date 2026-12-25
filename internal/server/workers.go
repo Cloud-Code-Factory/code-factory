@@ -186,11 +186,12 @@ func (s *Server) checkWorker(ctx context.Context, alias string) workers.Readines
 	if s.Workers == nil {
 		return workers.Readiness{Status: workers.Unreachable, Error: "no readiness check here"}
 	}
+	was, _ := s.cfg.Worker(alias) // before the check: another may be added under the alias during it
 	rd := s.Workers.Test(ctx, alias)
 	if _, ok := s.cfg.Worker(alias); !ok {
 		s.Workers.Forget(alias) // a check before adding keeps nothing
 	}
-	if err := workers.SetSuggested(s.cfg, alias, rd); err != nil {
+	if err := workers.SetSuggested(s.cfg, alias, was.Added, rd); err != nil {
 		slog.Error("saving the numbers suggested for a worker", "worker", alias, "error", err.Error())
 	}
 	return rd

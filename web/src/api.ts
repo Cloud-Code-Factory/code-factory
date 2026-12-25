@@ -255,14 +255,14 @@ export async function addCloudWorker(name: string): Promise<Worker> {
   });
 }
 
+// editWorker changes a worker's two numbers: one left out keeps the one the server has, which may be newer than the page's.
 export async function editWorker(
   alias: string,
-  sessionsAtOnce: number,
-  implementersAtOnce?: number,
+  change: { sessionsAtOnce?: number; implementersAtOnce?: number },
 ): Promise<void> {
   await call("/api/worker", {
     method: "POST",
-    body: JSON.stringify({ alias, sessionsAtOnce, implementersAtOnce }),
+    body: JSON.stringify({ alias, ...change }),
   });
 }
 

@@ -87,13 +87,14 @@ func (r Readiness) SuggestedFrom() string {
 }
 
 // SetSuggested gives the worker alias the numbers suggested for the machine its check r found, when it was added with
-// none (config.Worker.SuggestNumbers); a check that read nothing leaves that to the next.
-func SetSuggested(cfg *config.Config, alias string, r Readiness) error {
+// none (config.Worker.SuggestNumbers); a check that read nothing leaves that to the next. added is the worker's Added from
+// before the check, so one added under the alias meanwhile gets nothing of it.
+func SetSuggested(cfg *config.Config, alias, added string, r Readiness) error {
 	n := r.Suggested()
 	if n == nil {
 		return nil
 	}
-	return cfg.SetSuggested(alias, n.Sessions, n.Implementers)
+	return cfg.SetSuggested(alias, added, n.Sessions, n.Implementers)
 }
 
 // memoryProbe is the part of the check's script that prints the machine's total memory, and on Linux its container's own
