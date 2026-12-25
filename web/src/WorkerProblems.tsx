@@ -68,6 +68,8 @@ export function problemText(p: Problem): string {
       return `${account}: signed in${loginText(p.login)}, the Mac uses ${macLoginText(p.macLogin)}`;
     case "repo-tools":
       return `${and(p.repos ?? [])} needs ${and(tools)}: none of its jobs run here until ${tools.length > 1 ? "they" : "it"} ${are} installed`;
+    case "repo-go":
+      return `Go is ${p.found}: the go.mod of ${and(p.repos ?? [])} asks for ${p.need}`;
     case "encryption":
       return `The SSH connection uses an outdated ${and(p.outdated ?? [])}`;
   }

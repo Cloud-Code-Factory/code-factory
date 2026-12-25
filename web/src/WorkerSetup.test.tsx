@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
-import type { SetupStep, Worker } from "./api";
+import type { InstallPlan, SetupStep, Worker } from "./api";
 import { loginPoll } from "./SignIn";
 import { problem, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 
+type InstallGo = NonNullable<InstallPlan["go"]>;
 const checked = "2026-12-18T12:00:00Z";
 const NAMES = { connect: "Connect", repos: "Repos", tools: "Tools", github: "GitHub", accounts: "Claude accounts", capacity: "Capacity" };
 
@@ -274,6 +275,24 @@ describe("Installing a worker's tools", () => {
     row = await openBox();
     fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
     expect(step(row, "Tools")).toHaveTextContent("You sign in there as root, so all of them run as root.");
+  });
+
+  it("says which Go it installs and why, and names the repos of the tools left to the operator", async () => {
+    const plan = (go: InstallGo) => ({ id: "p1", go, commands: [{ tools: ["go"], command: download }, { tools: ["cargo"], repos: ["acme/api", "acme/web"], byOperator: true }] });
+    const old = problem("repo-go", { blocks: false, repos: ["acme/api"], found: "1.22.4", need: "1.25.3" });
+    const said = async (go: InstallGo) => {
+      cleanup();
+      fake(box({ setup: steps({ tools: { state: "needs-you", problems: [old], plan: plan(go) } }) }));
+      const row = await openBox();
+      fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+      return step(row, "Tools");
+    };
+    let shown = await said({ version: "1.25.3", repos: ["acme/api"], unread: ["acme/web"] });
+    expect(shown).toHaveTextContent("Go is 1.22.4: the go.mod of acme/api asks for 1.25.3");
+    expect(shown).toHaveTextContent("Go is version 1.25.3, the highest your repos ask for, in the go.mod of acme/api; no version could be read in a go.mod of acme/web.");
+    expect(within(shown).getByRole("list", { name: "Install by hand" })).toHaveTextContent("cargo, for acme/api and acme/web");
+    shown = await said({ version: "1.27.5", unread: ["acme/web"] });
+    expect(shown).toHaveTextContent("Go is version 1.27.5: no version could be read in a go.mod of acme/web.");
   });
 
   it("says which command failed, with its output, and then plans only what is still missing", async () => {

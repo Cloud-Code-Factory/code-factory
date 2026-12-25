@@ -250,7 +250,10 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
           <ul aria-label="Install by hand" className="setup-by-hand">
             {byHand.map((h) => (
               <li key={h.tools.join(" ")}>
-                <span>{and(h.tools.map(toolName))}</span>
+                <span>
+                  {and(h.tools.map(toolName))}
+                  {h.repos && `, for ${and(h.repos)}`}
+                </span>
                 {h.command ? (
                   <>
                     <code className="worker-command">{h.command}</code> <CopyButton text={h.command} />

@@ -11,7 +11,8 @@ import (
 // asks for it by its ID, which is a hash of the plan itself: the plan is made again from a fresh check before anything
 // runs (internal/install), and one with another ID means the machine changed since the operator read the commands.
 // Nothing the worker said goes into a command: they are made from the OS, CPU and package manager Code Factory knows, the
-// node version its plugin needs, and the repos' own tools (ValidToolName).
+// node version its plugin needs, the Go version in a repo's go.mod (goPattern) and Code Factory's own names for a repo's
+// tools (commonPackages): any other tool is only named, with no command.
 
 // InstallDir is the folder on a worker, under its home, that an install's commands run in: empty when it starts, and
 // gone when it ends.
@@ -25,18 +26,14 @@ func (s Setup) Plan() *InstallPlan {
 	if s.Remote || s.Last == nil || s.Last.OS == "" || s.Last.Arch == "" {
 		return nil
 	}
-	var system, repo []string
-	node, claude := (*Problem)(nil), false
+	var system []string
+	node, claude, oldGo := (*Problem)(nil), false, false
 	for _, p := range s.Last.Problems {
 		switch p.Kind {
 		case ProblemNode:
 			node = &p
-		case ProblemRepoTools:
-			for _, t := range p.Tools {
-				if !slices.Contains(repo, t) {
-					repo = append(repo, t)
-				}
-			}
+		case ProblemRepoGo:
+			oldGo = true
 		case ProblemTool:
 			for _, t := range p.Tools {
 				if t == "claude" {
@@ -47,6 +44,24 @@ func (s Setup) Plan() *InstallPlan {
 			}
 		}
 	}
+	repo := s.Last.repoTools()
+	golang := s.Last.goNeed
+	if !oldGo && !slices.ContainsFunc(repo, func(t repoTool) bool { return t.name == "go" }) {
+		golang = nil
+	}
+	// What another part of the plan installs: the tools every worker needs, which a repo may list too, and what comes with
+	// Node and Go.
+	repo = slices.DeleteFunc(repo, func(t repoTool) bool {
+		switch t.name {
+		case "tmux", "git", "gh", "claude", "node":
+			return true
+		case "npm", "npx":
+			return node != nil
+		case "go", "gofmt":
+			return golang != nil
+		}
+		return false
+	})
 	plan := &InstallPlan{Root: s.Last.system.root}
 	if node != nil && s.Last.noLibatomic {
 		system = append(system, "libatomic")
@@ -54,15 +69,16 @@ func (s Setup) Plan() *InstallPlan {
 			node = nil // the build is there: only the library is missing
 		}
 	}
-	if s.Last.noCurl && (node != nil || claude || s.Last.system.addsRepository(system)) {
+	if s.Last.noCurl && (node != nil || claude || golang != nil || s.Last.system.addsRepository(system)) {
 		system = append(system, "curl")
 		if !s.Last.system.runs {
 			// The operator installs it, and the downloads are planned once it is there.
-			plan.NeedsCurl, node, claude = node != nil || claude, nil, false
+			plan.NeedsCurl, node, claude, golang = node != nil || claude || golang != nil, nil, false, nil
 		}
+		repo = slices.DeleteFunc(repo, func(t repoTool) bool { return t.name == "curl" })
 	}
 	if len(system) > 0 {
-		plan.Commands = append(plan.Commands, s.Last.system.installPackages(s.Last.OS, system)...)
+		plan.Commands = append(plan.Commands, s.Last.system.installPackages(s.Last.OS, system, false)...)
 	}
 	if node != nil {
 		plan.Commands = append(plan.Commands, installNode(node.Need, s.Last.OS, s.Last.Arch)...)
@@ -72,9 +88,12 @@ func (s Setup) Plan() *InstallPlan {
 			plan.Commands = append(plan.Commands, InstallCommand{Tools: []string{"claude"}, Command: c})
 		}
 	}
-	if len(repo) > 0 {
-		plan.Commands = append(plan.Commands, InstallCommand{Tools: repo, ByOperator: true})
+	if golang != nil {
+		plan.Go = golang
+		plan.Commands = append(plan.Commands, installGo(golang.Version, s.Last.OS, s.Last.Arch)...)
 	}
+	// Last: a distro may lack one of these packages, which holds back nothing else then.
+	plan.Commands = append(plan.Commands, s.Last.system.installRepoTools(s.Last.OS, repo, len(system) > 0)...)
 	if len(plan.Commands) == 0 {
 		return nil
 	}
@@ -106,9 +125,25 @@ func (r *Readiness) lacksPackages() bool {
 			if r.noCurl || !slices.Equal(p.Tools, []string{"claude"}) {
 				return true
 			}
+		case ProblemRepoGo:
+			if r.noCurl {
+				return true
+			}
+		case ProblemRepoTools:
+			if slices.ContainsFunc(p.Tools, func(t string) bool { _, ok := commonPackages[t]; return ok || t == "go" && r.noCurl }) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// sha256Sum is the command that checks SHA-256 sums on a worker with this OS.
+func sha256Sum(goos string) string {
+	if goos == "darwin" {
+		return "shasum -a 256"
+	}
+	return "sha256sum"
 }
 
 // installNode are the commands that put this version of Node under ~/.local, in a folder of its own that ~/.local/bin
@@ -119,16 +154,12 @@ func installNode(version, goos, arch string) []InstallCommand {
 	if arch == "amd64" {
 		cpu = "x64"
 	}
-	sum := "sha256sum"
-	if goos == "darwin" {
-		sum = "shasum -a 256"
-	}
 	site, name := "https://nodejs.org/dist/v"+version+"/", "node-v"+version+"-"+goos+"-"+cpu
 	var out []InstallCommand
 	for _, c := range []string{
 		download + "O " + site + "SHASUMS256.txt",
 		download + "O " + site + name + ".tar.gz",
-		"grep ' " + name + ".tar.gz$' SHASUMS256.txt | " + sum + " -c -",
+		"grep ' " + name + ".tar.gz$' SHASUMS256.txt | " + sha256Sum(goos) + " -c -",
 		"mkdir -p ~/.local/bin && tar -xzo -f " + name + ".tar.gz -C ~/.local",
 		"ln -sf ../" + name + "/bin/node ../" + name + "/bin/npm ../" + name + "/bin/npx ~/.local/bin/",
 	} {

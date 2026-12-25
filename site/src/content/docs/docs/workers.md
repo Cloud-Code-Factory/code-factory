@@ -79,8 +79,9 @@ A worker added [with the CLI](#from-the-cli) has no setup to finish: it takes jo
 
 ### Install the tools
 
-The **Tools** step's **Install** button installs what Code Factory itself needs and the machine lacks: tmux, git, gh, Node
-(also when it is too old) and Claude Code.
+The **Tools** step's **Install** button installs what the machine lacks: what Code Factory itself needs (tmux, git, gh, Node,
+also when it is too old, and Claude Code), and [your repos' own tools](#tools-a-repo-needs) that it knows, such as Go and
+`make`.
 
 1. Click **Install**. It shows the exact commands, and nothing has run yet. Those that use sudo, and so run as root, are
    marked.
@@ -91,7 +92,8 @@ The **Tools** step's **Install** button installs what Code Factory itself needs 
 Node and Claude Code go under `~/.local` in your user's home on the worker, without root. Node is the version Code Factory
 needs, for the machine's OS and CPU, from [nodejs.org](https://nodejs.org/en/download), and is checked against the checksums
 published there: a download that doesn't match installs nothing. Claude Code comes through its own installer, from
-claude.ai. The machine needs a way out to those sites. A tool that is already good enough isn't touched.
+claude.ai. Go goes under `~/.local` too, from [go.dev](https://go.dev/dl/), checked against the checksum published with it.
+The machine needs a way out to those sites (Go's downloads come from dl.google.com). A tool that is already good enough isn't touched.
 
 tmux, git and gh come from the machine's package manager, and so do `curl`, which the downloads use, and `libatomic1`,
 which Node needs on arm64 Linux, when they are missing:
@@ -115,7 +117,7 @@ as root.
 - **When a command fails**, the step names it and shows its output. **Install again** has only what is still missing.
 - **When the machine has changed** since the commands were shown, nothing runs, and you get the new commands to look at.
 
-Your repos' own tools stay yours to install: they are listed under **Install by hand** too. Only the console on this Mac can
+A repo's tool that Code Factory doesn't know is listed under **Install by hand** too, with the repo that needs it. Only the console on this Mac can
 install on a worker.
 
 ### Use an SSH alias instead
@@ -150,8 +152,8 @@ each setup step's state, but can't change them.
 - **Node 26.15.1 or later**, which the console can [install](#install-the-tools): `node --version` runs on the worker. A job's skills run their scripts (placing issues,
   requesting the Claude review, waiting for checks, merging) with it, and stop when it is missing or too old.
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
-  worker** (see [Tools a repo needs](#tools-a-repo-needs)). That setting is a check: Code Factory
-  doesn't install them, so install them on each worker yourself.
+  worker** (see [Tools a repo needs](#tools-a-repo-needs)). The console can [install](#install-the-tools) Go and the
+  common ones; the others are yours to install.
 - **Claude Code**, which the console can [install](#install-the-tools) too, signed in for the account of each repo that [may run on workers](#which-jobs-run-on-a-worker):
   `claude auth status` reports a claude.ai sign-in. The accounts of other repos aren't needed. See
   [Accounts on a worker](#accounts-on-a-worker).
@@ -389,7 +391,7 @@ tmux, git, gh and Node on the worker:
   ```
 
 Install the commands your repos list under **Commands its jobs need on a worker** too (see
-[Tools a repo needs](#tools-a-repo-needs)): the setting only checks for them.
+[Tools a repo needs](#tools-a-repo-needs)).
 
 Then install Claude Code with its installer, which puts `claude` in `~/.local/bin`:
 
@@ -650,15 +652,27 @@ first, then the Mac**, and one that had it off to **The Mac only**, so its jobs 
 ### Tools a repo needs
 
 A repo whose jobs need more than every worker has (its build and test commands, such as `go` and `make`) lists them
-in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas. The
-setting is a check, not an install: Code Factory sends the repo's jobs only to workers that have all of them, and you
-install them on each worker yourself. Each worker is checked for them as for its other tools. A worker that lacks
+in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas.
+Code Factory sends the repo's jobs only to workers that have all of them. Each worker is checked for them as for its other tools. A worker that lacks
 one runs none of that repo's jobs, and says so: the worker's details in **Settings › Workers** warn that the repo needs
 the tool there, and the repo's **Machine** menu says which tool that worker lacks. The worker still takes other repos'
-jobs. Install the tool on the worker, then click **Check again**. Leave the list empty, the default, when the jobs need
-nothing else: it then asks for nothing more.
+jobs. Leave the list empty, the default, when the jobs need nothing else: it then asks for nothing more.
 
-![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../../assets/shots/repo-settings.png)
+Saving the list installs nothing. The **Tools** step of a worker's [setup checklist](#the-setup-checklist) does, when you
+click **Install**, for the repos that [may run on workers](#which-jobs-run-on-a-worker):
+
+- **`go`** is installed at the version in the repo's `go.mod` (its `toolchain` line, when that is newer), as this Mac's
+  checkout of the repo has it. When repos ask for different versions, the highest is installed, and when none can be read,
+  a recent one. The step says which, and why. A Go that is already new enough isn't touched. An older one is a warning that
+  keeps no job off the worker, and **Install** puts the newer one in `~/.local`, which jobs find first.
+- **Common commands** come from the machine's package manager: `cmake`, `curl`, `g++`, `gcc`, `git-lfs`, `jq`, `make`, `ninja`,
+  `pip3`, `pkg-config`, `psql`, `python3`, `rg`, `rsync`, `shellcheck`, `sqlite3`, `tree`, `unzip`, `wget`, `xz`, `zip` and
+  `zstd`. On a Mac, `make`, `gcc` and `g++` come with Apple's command line tools (`xcode-select --install`), and `psql`,
+  `sqlite3`, `unzip` and `zip` aren't installed for you either.
+- **Any other command** is listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where
+  it comes from. Install it on the worker, then click **Check again**.
+
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
 
 ### Slots on each machine
 

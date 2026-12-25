@@ -50,7 +50,7 @@ func TestInstallPlan(t *testing.T) {
 	needs := func(tools ...string) workers.Problem {
 		return workers.Problem{Kind: workers.ProblemRepoTools, Tools: tools}
 	}
-	missing := []workers.Problem{tool("tmux"), tool("gh"), node, needs("go", "make"), needs("go"), tool("claude")}
+	missing := []workers.Problem{tool("tmux"), tool("gh"), node, needs("cargo", "just"), needs("cargo"), tool("claude")}
 	nodeFor := func(build, sum string) []string {
 		return []string{
 			"node: curl --proto '=https' -f#LO https://nodejs.org/dist/v26.15.1/SHASUMS256.txt",
@@ -67,7 +67,7 @@ func TestInstallPlan(t *testing.T) {
 		}
 		return out
 	}
-	yours := []string{"you go make: "}
+	yours := []string{"you cargo: ", "you just: "}
 	const (
 		key     = "githubcli-archive-keyring.gpg"
 		keyring = "/etc/apt/keyrings/" + key

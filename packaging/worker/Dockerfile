@@ -6,7 +6,7 @@
 #   stub  the test harness's fakes (internal/testharness/fakeclaude, fakegh), built for Linux into stub/ in the build
 #         context: the Go integration tests (internal/testworker) build it this way
 #   bare  a machine nobody has readied: sshd, curl and sudo, and no tmux, git, gh, Node or claude, for the tests of
-#         installing them. nodejs.org, claude.ai and cli.github.com are a stand-in there
+#         installing them. nodejs.org, claude.ai, dl.google.com and cli.github.com are a stand-in there
 #         (internal/testharness/fakedownloads), and so are the distro's packages (bare-packages.sh), on the machine itself
 # Needs BuildKit (docker buildx), which skips the stage it doesn't use.
 ARG CLAUDE=real
@@ -65,7 +65,7 @@ USER root
 RUN ln -s /home/cf/.local/bin/claude /usr/local/bin/claude && claude --version
 
 FROM base AS claude-stub
-COPY stub/fakeclaude stub/fakegh /usr/local/lib/code-factory-stub/
+COPY stub/fakeclaude stub/fakegh stub/fakedownloads /usr/local/lib/code-factory-stub/
 COPY stub-claude.sh /usr/local/bin/claude
 COPY stub-gh.sh /usr/local/bin/gh
 # The default account has finished claude's first-run setup, as a worker readied by hand has: the readiness

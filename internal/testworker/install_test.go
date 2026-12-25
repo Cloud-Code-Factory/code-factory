@@ -3,7 +3,9 @@ package testworker
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -22,10 +24,10 @@ type installing struct {
 	w Worker
 }
 
-func installOn(t *testing.T, w Worker) installing {
+func installOn(t *testing.T, w Worker, more ...testharness.Repo) installing {
 	t.Helper()
 	s := testharness.Start(t, testharness.Options{SSHConfig: w.Config, LinuxBuild: w.Arch, Workers: []testharness.Worker{{Alias: w.Alias, SessionsAtOnce: 1}},
-		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}})
+		Repos: append([]testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}, more...)})
 	return installing{s, t, w}
 }
 
@@ -319,5 +321,86 @@ func TestACanceledInstallEndsWhatRunsAsRoot(t *testing.T) {
 	s.run()
 	if st := s.waitFor("the second install", ended); st.Phase != workers.InstallDone || len(s.tools().Problems) != 0 {
 		t.Errorf("the second install: %+v, then %+v", st, s.tools().Problems)
+	}
+}
+
+// goRepo is a repo whose go.mod says mod, and whose jobs need tools on a worker.
+func goRepo(t *testing.T, name, where, mod string, tools ...string) testharness.Repo {
+	t.Helper()
+	r := testharness.Repo{Name: name, Folder: testharness.GitRepo(t), WhereJobsRun: where, WorkerTools: tools}
+	if err := os.WriteFile(filepath.Join(r.Folder, "go.mod"), []byte("module "+name+"\n\n"+mod+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// The repos' own tools are installed with the rest: Go at the highest version a repo on workers asks for, make as the
+// distro's package, and one Code Factory doesn't know is left to the operator. A Go build that isn't what its checksum says
+// installs nothing.
+func TestInstallingTheReposTools(t *testing.T) {
+	s := installOn(t, StartBare(t, Passwordless),
+		goRepo(t, "acme/api", config.WorkersFirst, "go 1.25.3", "go", "make", "cargo"),
+		goRepo(t, "acme/cli", config.WorkersOnly, "go 1.24", "go"),
+		goRepo(t, "acme/mac", config.MacOnly, "go 1.26.0", "go", "jq"))
+	s.root("touch /run/fakedownloads/tamper-go")
+	s.run()
+	if st := s.waitFor("the install to fail", phase(workers.InstallFailed)); !strings.Contains(st.Error, "sha256sum") {
+		t.Errorf("a Go that isn't what its checksum says: %+v", st)
+	}
+	if got := s.sh("ls -d ~/.local/go* ~/.local/bin/go 2>/dev/null; exit 0"); got != "" {
+		t.Errorf("on the machine: %s", got)
+	}
+	s.root("rm /run/fakedownloads/tamper-go")
+	plan := s.tools().Plan
+	if plan.Go == nil || plan.Go.Version != "1.25.3" || !slices.Equal(plan.Go.Repos, []string{"acme/api"}) || len(plan.Runs()) != 7 {
+		t.Fatalf("the plan: %+v, %+v", plan, plan.Go)
+	}
+	s.run()
+	if st := s.waitFor("the install", ended); st.Phase != workers.InstallDone {
+		t.Fatalf("the install: %+v", st)
+	}
+	if got := s.sh("~/.local/bin/go version; stat -c %U ~/.local/go1.25.3.linux-*/bin/gofmt; dpkg-query -W -f '${Version}\n' make"); got != "go version go1.25.3 linux/"+s.w.Arch+"\ncf\n4.4" {
+		t.Errorf("on the machine: %s", got)
+	}
+	left := s.tools().Plan
+	if left == nil || left.ID != "" || len(left.Commands) != 1 || left.Go != nil {
+		t.Fatalf("left: %+v", left)
+	}
+	if c := left.Commands[0]; !c.ByOperator || c.Command != "" || !slices.Equal(c.Tools, []string{"cargo"}) || !slices.Equal(c.Repos, []string{"acme/api"}) {
+		t.Errorf("left to the operator: %+v", c)
+	}
+}
+
+// Once Go is installed, a job of the repo that needs it starts on the worker, which was refused before, and its session
+// finds it.
+func TestAJobFindsTheGoThatWasInstalled(t *testing.T) {
+	w := StartWithoutGo(t)
+	s := installing{serveOnWith(t, w, testharness.Options{SSHConfig: w.Config}), t, w}
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","workerTools":["go"]}`); code != http.StatusOK {
+		t.Fatalf("saving the tools: %d %s", code, b)
+	}
+	s.WaitFor("the worker to lack go", func() bool { return s.lacks(workers.ProblemRepoTools, "go") })
+	job := `{"repo":"acme/widgets","number":3,"worker":"` + w.Alias + `"}`
+	if code, b := s.Post("/api/start", job); code == http.StatusOK || !strings.Contains(string(b), "it lacks go") {
+		t.Fatalf("a job on a worker without go: %d %s", code, b)
+	}
+	plan := s.tools().Plan
+	if plan == nil || plan.Go == nil || !slices.Equal(plan.Go.Unread, []string{"acme/widgets"}) || len(plan.Go.Repos) != 0 {
+		t.Fatalf("the plan for a repo with no go.mod: %+v", plan)
+	}
+	s.run()
+	if st := s.waitFor("the install", ended); st.Phase != workers.InstallDone || len(s.tools().Problems) != 0 {
+		t.Fatalf("the install: %+v, then %+v", st, s.tools().Problems)
+	}
+	code, b := s.Post("/api/start", job)
+	var out struct{ Job startedJob }
+	if err := json.Unmarshal(b, &out); err != nil || code != http.StatusOK {
+		t.Fatalf("a job once go is there: %d %s", code, b)
+	}
+	waitFor(t, w, "tmux -L code-factory capture-pane -p -t code-factory:"+out.Job.Name, "fake claude: session "+out.Job.SessionID)
+	got := s.sh(`p=$(pgrep -f 'code-factory-stub/[f]akeclaude.*` + out.Job.SessionID + `' | head -1)
+PATH=$(tr '\0' '\n' <"/proc/$p/environ" | sed -n 's/^PATH=//p'); export PATH; go version`)
+	if got != "go version go"+plan.Go.Version+" linux/"+w.Arch {
+		t.Errorf("in the session: %s", got)
 	}
 }

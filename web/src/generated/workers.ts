@@ -53,7 +53,7 @@ export interface Readiness {
  * sentence.
  */
 export interface Problem {
-  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption';
+  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'encryption';
   /**
    * Blocks says the worker takes no jobs because of it; without, it is a warning.
    */
@@ -71,12 +71,12 @@ export interface Problem {
   macLogin?: Login;
   /**
    * Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-   * sign-in, first-run, github-push or repo-tools.
+   * sign-in, first-run, github-push or repo-tools. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
    */
   repos?: string[];
   tools?: string[]; // the commands that aren't there
-  need?: string; // the least version of node that will do
-  found?: string; // what is there instead: an OS, a CPU or node's version
+  need?: string; // the least version of node, or of Go, that will do
+  found?: string; // what is there instead: an OS, a CPU, or node's or Go's version
   broken?: boolean; // node is there and doesn't run
   outdated?: string[]; // what is outdated on the SSH connection: "key exchange (<its name>)"
   error?: string; // why the check failed
@@ -128,17 +128,30 @@ export interface InstallPlan {
    */
   root?: boolean;
   /**
-   * NeedsCurl says Node and Claude Code are left out until the operator has installed curl, which downloads them.
+   * Go is the version of Go it installs, and why that one; nil when it installs none.
+   */
+  go?: InstallGo;
+  /**
+   * NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
    */
   needsCurl?: boolean;
+}
+/**
+ * InstallGo is the version of Go the repos that may run on workers need: the highest their go.mod files ask for.
+ */
+export interface InstallGo {
+  version: string;
+  repos?: string[]; // those whose go.mod asks for it; none when none could be read
+  unread?: string[]; // those that need Go, with no version that could be read in a go.mod
 }
 /**
  * InstallCommand is one command of an install plan.
  */
 export interface InstallCommand {
   tools: string[]; // what it is for
+  repos?: string[]; // those that need it, for repos' tools
   /**
-   * Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know, and for packages on a
+   * Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know, and for packages on a
    * machine whose package manager it doesn't: they are left to the operator.
    */
   command?: string;

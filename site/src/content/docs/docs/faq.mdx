@@ -170,8 +170,12 @@ rather than work around it.
 
 A warning such as **acme/api needs go** means that repo lists `go` under **Commands its jobs need on a
 worker** and the worker hasn't got it on its `PATH`: none of that repo's jobs run there, though other repos' jobs still
-do. That setting only checks: Code Factory doesn't install a repo's tools. Install the tool on the worker and click **Check again**, or take
+do. The worker's **Tools** step [installs Go and the common ones](/docs/workers/#tools-a-repo-needs): click **Install**. Any
+other is listed there for you to install on the worker: click **Check again** once you have. Or take
 it off the repo's list (see [Tools a repo needs](/docs/workers/#tools-a-repo-needs)).
+
+**Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** means the worker's Go is older than that repo wants. Its jobs still
+run there, but its builds may fail. **Install** in the same step puts the newer Go in `~/.local`.
 
 ## Copying text from the console's terminal
 

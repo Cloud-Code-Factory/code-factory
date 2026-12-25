@@ -312,7 +312,7 @@ func (m *Monitor) Stale(alias string) bool {
 		}
 	}
 	return !slices.EqualFunc(with, now, Account.sameCheck) || !slices.EqualFunc(tools, toolsNow, func(a, b RepoTools) bool {
-		return a.Repo == b.Repo && slices.Equal(a.Tools, b.Tools)
+		return a.Repo == b.Repo && a.Go == b.Go && slices.Equal(a.Tools, b.Tools)
 	})
 }
 
@@ -487,12 +487,16 @@ func InUse(jobs []state.Job, terminals []state.Terminal, alias string) []string 
 }
 
 // ToolsOf are the tools a worker needs of cfg's repos that may run on workers and list some, in the repos'
-// order.
+// order, with the version of Go each asks for in the go.mod of its checkout here.
 func ToolsOf(cfg *config.Config) []RepoTools {
 	var out []RepoTools
 	for _, r := range cfg.RepoList() {
 		if r.MayRunOnWorkers() && len(r.WorkerTools) > 0 {
-			out = append(out, RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools)})
+			t := RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools)}
+			if slices.Contains(t.Tools, "go") {
+				t.Go = goModVersion(r.Folder)
+			}
+			out = append(out, t)
 		}
 	}
 	return out
