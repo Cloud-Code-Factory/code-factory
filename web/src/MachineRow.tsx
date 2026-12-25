@@ -1,6 +1,18 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import type { Worker } from "./api";
+import type { SetupStep, Worker } from "./api";
 import { dollars } from "./money";
+
+const STEP_NAMES: Record<SetupStep["step"], string> = {
+  connect: "Connect",
+  repos: "Repos",
+  tools: "Tools",
+  github: "GitHub",
+  accounts: "Claude accounts",
+  capacity: "Capacity",
+};
+
+// stepName is a step of a worker's setup checklist, as the page names it.
+export const stepName = (step: SetupStep["step"]) => STEP_NAMES[step] ?? step;
 
 // MachineState is a machine's state as its line says it: a word or two, and how it is colored, which only repeats it.
 export interface MachineState {
@@ -17,7 +29,7 @@ export const READY: MachineState = { word: "Ready", tone: "ok" };
 // itself), a cloud worker that wasn't made, or one that takes no jobs.
 export function workerState(w: Worker): MachineState {
   if (w.state === "failed" || w.unavailable) return NEEDS_YOU;
-  if (w.state) return SETTING_UP;
+  if (w.state || w.settingUp) return SETTING_UP;
   switch (w.readiness?.status) {
     case "ready":
       return READY;
@@ -46,16 +58,19 @@ export function loadText(jobs: number, sessionsAtOnce: number): string {
 }
 
 // workerExtras is what a worker's line adds under it: that it is a cloud worker with its usage this month, how many
-// problems inside stop its jobs, and how many warnings are inside, which don't change its state.
+// problems inside stop its jobs, and how many warnings are inside, which don't change its state; while it is being set up,
+// the step that needs the operator instead.
 export function workerExtras(w: Worker): string {
+  const waiting = w.setup.find((s) => s.state === "needs-you");
   const problems = w.readiness?.problems ?? [];
   const blocking = problems.filter((p) => p.blocks).length;
   const warnings = problems.length - blocking;
   return [
     w.cloud ? "Cloud worker" : "",
     w.usageCents !== undefined ? `${dollars(w.usageCents)} this month` : "",
-    blocking > 0 ? (blocking === 1 ? "1 problem stops its jobs" : `${blocking} problems stop its jobs`) : "",
-    warnings > 0 ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "",
+    w.settingUp ? (w.canFinish ? "Ready to finish" : waiting ? `${stepName(waiting.step)} needs you` : "") : "",
+    w.settingUp ? "" : blocking > 0 ? (blocking === 1 ? "1 problem stops its jobs" : `${blocking} problems stop its jobs`) : "",
+    warnings > 0 && !w.settingUp ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "",
   ]
     .filter(Boolean)
     .join(" · ");

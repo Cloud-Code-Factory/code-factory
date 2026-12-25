@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -45,10 +46,13 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 	v := Workers{CanEdit: local, MachineSessionsAtOnce: s.cfg.MachineSessionsAtOnce(),
 		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(),
 		Mac:                       MacView{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Jobs: s.jobsOn("")},
-		Workers:                   []WorkerView{}, Aliases: []string{}}
+		Workers:                   []WorkerView{}, Aliases: []string{}, Repos: []WorkerRepo{}}
+	for _, repo := range s.cfg.RepoList() {
+		v.Repos = append(v.Repos, WorkerRepo{Name: repo.Name, WhereJobsRun: cmp.Or(repo.WhereJobsRun, config.MacOnly)})
+	}
 	for _, wk := range s.cfg.WorkerList() {
 		wv := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: s.jobsOn(wk.Alias),
-			Cloud: wk.Cloud != nil}
+			Cloud: wk.Cloud != nil, SettingUp: wk.SettingUp}
 		if st, ok := s.cloudWorkerState(wk.Alias); ok {
 			wv.State, wv.Error = st.State, st.Error
 		}
@@ -60,6 +64,8 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 				wv.Readiness = &rd
 			}
 		}
+		setup := s.setupOf(wk, wv.Readiness, !local)
+		wv.Setup, wv.CanFinish = setup.Steps(), wk.SettingUp && setup.Ready()
 		v.Workers = append(v.Workers, wv)
 	}
 	if local && s.SSHAliases != nil {
@@ -88,20 +94,59 @@ func (req workerRequest) worker(was config.Worker) config.Worker {
 	return w
 }
 
-// addWorker is Add: the worker goes in the config, and its readiness check runs at once.
+// setupOf is what the worker's setup checklist is worked out from: rd is its last readiness check, nil when none ran.
+func (s *Server) setupOf(wk config.Worker, rd *workers.Readiness, remote bool) workers.Setup {
+	st, _ := s.cloudWorkerState(wk.Alias)
+	return workers.Setup{Last: rd, Cloud: wk.Cloud != nil, Making: st.State == "creating" || st.State == "checking",
+		Failed: st.State == "failed", Accounts: workers.AccountsOf(s.cfg), Remote: remote}
+}
+
+// finishWorker is Finish: the worker's setup ends, and it takes jobs from now on. Refused until its last check found it
+// ready.
+func (s *Server) finishWorker(w http.ResponseWriter, r *http.Request) {
+	var req workerRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	err := error(config.NotFound{Msg: "no worker " + req.Alias + " in the config"})
+	if wk, ok := s.cfg.Worker(req.Alias); ok {
+		var last *workers.Readiness
+		if s.Workers != nil {
+			if rd, ok := s.Workers.Last(req.Alias); ok {
+				last = &rd
+			}
+		}
+		if err = nil; wk.SettingUp && !s.setupOf(wk, last, false).Ready() {
+			err = config.Conflict{Msg: "worker " + req.Alias + " isn't ready yet: finish the steps that need you first"}
+		}
+	}
+	if err == nil {
+		err = s.cfg.FinishWorker(req.Alias)
+	}
+	logAction("finish a worker's setup", err, "worker", req.Alias)
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	s.kick() // its slots are new to Auto
+	writeJSON(w, http.StatusOK, map[string]any{"finished": req.Alias})
+}
+
+// addWorker is Add: the worker goes in the config, being set up, and its readiness check runs at once.
 func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	err := s.cfg.AddWorker(req.worker(config.Worker{}))
+	wk := req.worker(config.Worker{})
+	wk.SettingUp = true
+	err := s.cfg.AddWorker(wk)
 	logAction("add worker", err, "worker", req.Alias)
 	if err != nil {
 		configError(w, err)
 		return
 	}
 	rd := s.checkWorker(r.Context(), req.Alias)
-	s.kick() // its slots are new, and its readiness check (which Auto places by) has run
 	writeJSON(w, http.StatusOK, rd)
 }
 

@@ -24,7 +24,7 @@ type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean)
 // Start by hand both start jobs on it; jobs already running keep theirs. With workers, its Machine picks where Start by
 // hand starts a job: Auto's pick until you pick another (a worker, when Auto has none for a repo on workers only), each machine that can't take it now marked with why, and a ?
 // icon whose popover says that Start on picks the account and Machine where it runs, and that Auto follows Where jobs run. Its Open terminal control opens a blank terminal in its
-// checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows: only an unreachable worker, or
+// checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows: only a worker that is unreachable or being set up, or
 // a worker of a repo that may not run on workers, is disabled, so one kept from jobs (at its sessions at once, say) still opens terminals, and Start waits for a machine
 // that can take the job. The side panel's Terminals view lists the open ones.
 //
@@ -190,7 +190,7 @@ function byHandWhy(m: Machine | undefined, mayRunOnWorkers: boolean): string | u
 const NO_WORKER = "?";
 
 // MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
-// the workers. One that can't take a job now says why; only an unreachable worker, or any worker of a repo that may
+// the workers. One that can't take a job now says why; only a worker that is unreachable or being set up, or any worker of a repo that may
 // not run on workers, is disabled, as no terminal opens there either. With no value (a repo on workers only, and no workers)
 // it shows No worker, and that terminals open on the Mac, until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
 // sign-in the job uses, and with switches (a Start on beside it) what Start on picks.
@@ -220,7 +220,7 @@ function MachineSelect({
           {machines.map((m) => {
             const name = m.worker === "" ? "The Mac" : m.worker;
             return (
-              <option key={m.worker} value={m.worker} disabled={!!m.unreachable || (m.worker !== "" && !mayRunOnWorkers)}>
+              <option key={m.worker} value={m.worker} disabled={!!m.unreachable || !!m.settingUp || (m.worker !== "" && !mayRunOnWorkers)}>
                 {m.why ? `${name}: ${m.why}` : name}
               </option>
             );

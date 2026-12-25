@@ -215,6 +215,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/connect", macOnly, s.configured(s.connectWorker))
 	s.handle("POST /api/workers/cloud", macOnly, s.configured(s.withCloud(s.addCloudWorker)))
 	s.handle("POST /api/worker", macOnly, s.configured(s.editWorker))
+	s.handle("POST /api/worker/finish", macOnly, s.configured(s.finishWorker))
 	s.handle("POST /api/worker/check", macOnly, s.configured(s.checkWorkerReq))
 	s.handle("POST /api/worker/remove", macOnly, s.configured(s.removeWorker))
 	s.handle("POST /api/worker/github", macOnly, s.configured(s.startGitHubSignIn))

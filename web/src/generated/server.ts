@@ -701,6 +701,17 @@ export interface Workers {
    * while it is signed in. Add cloud worker is offered with it.
    */
   cloud?: CloudWorkers;
+  /**
+   * Repos are every repo with where its jobs run, which a setup's Repos step edits (POST /api/repo): it covers every worker.
+   */
+  repos: WorkerRepo[];
+}
+/**
+ * WorkerRepo is a repo in a worker's setup.
+ */
+export interface WorkerRepo {
+  name: string;
+  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
 }
 /**
  * MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
@@ -750,6 +761,15 @@ export interface WorkerView {
    * console only.
    */
   usageCents?: number /* int64 */;
+  /**
+   * SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
+   */
+  settingUp?: boolean;
+  canFinish?: boolean;
+  /**
+   * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
+   */
+  setup: workers.SetupStep[];
 }
 /**
  * WorkerCheck is a readiness check's answer, with the sessions at once it suggests for the worker.
@@ -1026,10 +1046,10 @@ export interface DisplayLeft {
   percent: number /* int */;
 }
 /**
- * DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, and checking until its first
- * readiness check ends.
+ * DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, checking until its first
+ * readiness check ends, and setting-up until its setup is finished.
  */
 export interface DisplayWorker {
   name: string;
-  health: 'ok' | 'problem' | 'checking';
+  health: 'ok' | 'problem' | 'checking' | 'setting-up';
 }

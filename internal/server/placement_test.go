@@ -19,6 +19,7 @@ type machine struct {
 	SlotsHeld      int    `json:"slotsHeld"`
 	Why            string `json:"why"`
 	Pick           bool   `json:"pick"`
+	SettingUp      bool   `json:"settingUp"`
 }
 
 type placementState struct {

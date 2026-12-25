@@ -109,7 +109,11 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "ALIAS\tSESSIONS AT ONCE\tIMPLEMENTERS AT ONCE\tREADINESS")
 		for i, w := range list {
-			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\n", w.Alias, w.SessionsAtOnce, w.Implementers(), readinessLine(w.Alias, results[i]))
+			readiness := readinessLine(w.Alias, results[i])
+			if w.SettingUp {
+				readiness = "Being set up, so it takes no jobs until Finish in Settings › Workers. " + readiness
+			}
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%s\n", w.Alias, w.SessionsAtOnce, w.Implementers(), readiness)
 		}
 		_ = tw.Flush()
 		machine := "no cap"

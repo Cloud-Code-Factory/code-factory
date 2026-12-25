@@ -542,6 +542,14 @@ type Workers struct {
 	// Cloud is what the Code Factory Cloud account allows for cloud workers: the Mac's console only, and only
 	// while it is signed in. Add cloud worker is offered with it.
 	Cloud *CloudWorkers `json:"cloud,omitempty"`
+	// Repos are every repo with where its jobs run, which a setup's Repos step edits (POST /api/repo): it covers every worker.
+	Repos []WorkerRepo `json:"repos"`
+}
+
+// WorkerRepo is a repo in a worker's setup.
+type WorkerRepo struct {
+	Name         string `json:"name"`
+	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
 }
 
 // MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
@@ -580,6 +588,11 @@ type WorkerView struct {
 	// UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
 	// console only.
 	UsageCents *int64 `json:"usageCents,omitempty"`
+	// SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
+	SettingUp bool `json:"settingUp,omitempty"`
+	CanFinish bool `json:"canFinish,omitempty"`
+	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
+	Setup []workers.SetupStep `json:"setup"`
 }
 
 // WorkerCheck is a readiness check's answer, with the sessions at once it suggests for the worker.
@@ -804,9 +817,9 @@ type DisplayLeft struct {
 	Percent int    `json:"percent"`
 }
 
-// DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, and checking until its first
-// readiness check ends.
+// DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, checking until its first
+// readiness check ends, and setting-up until its setup is finished.
 type DisplayWorker struct {
 	Name   string `json:"name"`
-	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking'"`
+	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 }

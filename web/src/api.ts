@@ -46,6 +46,7 @@ export type {
   WorkerCheck,
   WorkerConnect,
   WorkerMachine,
+  WorkerRepo,
   WorkerView as Worker,
   Workers,
 } from "./generated/server";
@@ -55,7 +56,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Login, Problem, Readiness } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, Login, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
 
 import type {
   Account,
@@ -266,6 +267,11 @@ export async function editWorker(
     method: "POST",
     body: JSON.stringify({ alias, sessionsAtOnce, implementersAtOnce }),
   });
+}
+
+// finishWorker is Finish: the worker's setup ends, and it takes jobs. Refused until it is ready.
+export async function finishWorker(alias: string): Promise<void> {
+  await call("/api/worker/finish", { method: "POST", body: JSON.stringify({ alias }) });
 }
 
 export async function removeWorker(alias: string): Promise<void> {

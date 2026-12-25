@@ -63,7 +63,7 @@ func TestWorkersCommand(t *testing.T) {
 		t.Fatalf("add: %d %q %q", code, out, errOut)
 	}
 	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
-	if w, ok := cfg.Worker("mini"); !ok || w.SessionsAtOnce != 4 {
+	if w, ok := cfg.Worker("mini"); !ok || w.SessionsAtOnce != 4 || w.SettingUp {
 		t.Errorf("mini: %+v %v (sessions at once suggested from 8 CPUs)", w, ok)
 	}
 	if code, out, _ := runWorkers(t, dir, "add", "box", "-sessions", "2"); code != 0 || !strings.Contains(out, "Not ready") || !strings.Contains(out, "tmux") {
@@ -91,6 +91,15 @@ func TestWorkersCommand(t *testing.T) {
 	cfg, _ = config.Load(filepath.Join(dir, "config.json"))
 	if len(cfg.WorkerList()) != 1 {
 		t.Errorf("after remove: %+v", cfg.WorkerList())
+	}
+}
+
+// list says a worker's setup in the console isn't finished, which keeps jobs off it.
+func TestWorkersCommandListsAWorkerBeingSetUp(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 2, "settingUp": true}]}`)
+	if code, out, errOut := runWorkers(t, dir, "list"); code != 0 || !strings.Contains(out, "Being set up, so it takes no jobs until Finish") {
+		t.Errorf("list: %d %q %q", code, out, errOut)
 	}
 }
 

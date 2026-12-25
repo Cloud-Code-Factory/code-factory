@@ -16,6 +16,7 @@ type_mappings:
   tracker.PullRequest: tracker.PullRequest
   update.Upgrade: update.Upgrade
   workers.Readiness: workers.Readiness
+  workers.SetupStep: workers.SetupStep
 packages:
   - path: github.com/Cloud-Code-Factory/code-factory/internal/server
     output_path: web/src/generated/server.ts

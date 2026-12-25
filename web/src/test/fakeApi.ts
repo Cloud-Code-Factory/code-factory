@@ -506,6 +506,8 @@ function endNothing(api: FakeApi, req: { id: string }, closed: number[]): Respon
 // editRepo changes a repo's config.
 function editRepo(api: FakeApi, req: RepoEdit & { name: string }): Response {
   if (api.repoRefusal) return refused(api.repoRefusal);
+  const where = req.whereJobsRun;
+  if (where) api.workers = { ...api.workers, repos: api.workers.repos.map((r) => (r.name === req.name ? { ...r, whereJobsRun: where } : r)) };
   const repo = api.state.repos.find((r) => r.name === req.name);
   if (!repo) return json(200, {});
   const { name: _name, ...edit } = req;
@@ -853,6 +855,10 @@ export const FAKE_HOST_KEY = {
 
 type WorkerReq = { name?: string; hostKey?: string; alias?: string; sessionsAtOnce?: number; implementersAtOnce?: number };
 
+// settingUp is what an added worker has until its setup is finished. The server decides its steps: a test that needs them
+// changes api.workers.
+const settingUp = (r: Readiness) => ({ settingUp: true, setup: [], ...(r.status === "ready" && { canFinish: true }) });
+
 // workerCall is a Workers POST: implementers at once 0 or left out is 5 on add, kept on a change. A check is never
 // refused; the others answer workerRefusal when the test gives one.
 function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
@@ -876,7 +882,7 @@ function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
     }
     case "/api/workers": {
       const r = check();
-      api.workers = { ...w, workers: [...w.workers, { alias, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl || 5, readiness: r, jobs: [] }] };
+      api.workers = { ...w, workers: [...w.workers, { alias, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl || 5, readiness: r, jobs: [], ...settingUp(r) }] };
       return json(200, r);
     }
     case "/api/worker/connect": {
@@ -886,7 +892,7 @@ function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
       if (api.connects) return json(200, api.connects);
       const r = api.readiness[name] ?? { status: "ready", checked: "2026-12-18T12:00:00Z" };
       const suggested = Math.max(1, Math.floor((r.cpus ?? 0) / 2));
-      api.workers = { ...w, workers: [...w.workers, { alias: name, sessionsAtOnce: suggested, implementersAtOnce: 5, readiness: r, jobs: [] }] };
+      api.workers = { ...w, workers: [...w.workers, { alias: name, sessionsAtOnce: suggested, implementersAtOnce: 5, readiness: r, jobs: [], ...settingUp(r) }] };
       return json(200, { outcome: "connected", check: { ...r, suggestedSessionsAtOnce: suggested } } satisfies WorkerConnect);
     }
     case "/api/worker":
@@ -894,10 +900,13 @@ function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
       return json(200, req);
     case "/api/workers/cloud": {
       const name = (req as { name?: string }).name ?? "";
-      const added = { alias: name, sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], cloud: true, state: "creating" as const };
+      const added = { alias: name, sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], cloud: true, state: "creating" as const, settingUp: true, setup: [] };
       api.workers = { ...w, workers: [...w.workers, added] };
       return json(200, added);
     }
+    case "/api/worker/finish":
+      api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, settingUp: undefined, canFinish: undefined } : x)) };
+      return json(200, { finished: alias });
     case "/api/worker/remove":
       api.workers = { ...w, workers: w.workers.filter((y) => y.alias !== alias) };
       return json(200, { removed: alias });

@@ -315,14 +315,18 @@ func (s *Server) display(now time.Time) Display {
 		d.Accounts = append(d.Accounts, v)
 	}
 	for _, wk := range s.cfg.WorkerList() {
-		d.Workers = append(d.Workers, DisplayWorker{Name: wk.Alias, Health: s.displayHealth(wk.Alias)})
+		health := s.displayHealth(wk.Alias)
+		if wk.SettingUp {
+			health = "setting-up"
+		}
+		d.Workers = append(d.Workers, DisplayWorker{Name: wk.Alias, Health: health})
 	}
 	// When some are left out, never the ones worth knowing about: the workers with a problem, the accounts with least left.
 	if len(d.Accounts) > displayAccounts {
 		slices.SortStableFunc(d.Accounts, func(a, b DisplayAccount) int { return cmp.Compare(a.least(), b.least()) })
 	}
 	if len(d.Workers) > displayWorkers {
-		rank := map[string]int{"problem": 0, "checking": 1, "ok": 2}
+		rank := map[string]int{"problem": 0, "setting-up": 1, "checking": 1, "ok": 2}
 		slices.SortStableFunc(d.Workers, func(a, b DisplayWorker) int { return cmp.Compare(rank[a.Health], rank[b.Health]) })
 	}
 	d.Accounts, d.AccountCount = firstRows(d.Accounts, displayAccounts)

@@ -20,20 +20,23 @@ function loginText({ email, organization }: Login): string {
 
 const macLoginText = ({ email, organization }: Login) => (email && organization ? `${email} (${organization})` : email || organization);
 
-const and = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+export const and = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 const or = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
 
 // holdsBack is the repos an account that isn't ready keeps off the worker, after what is wrong with it.
 const holdsBack = ({ repos = [] }: Problem) => (repos.length > 0 ? `, which holds back ${and(repos)}` : "");
 
-const TOOL_NAMES: Record<string, string> = { claude: "Claude Code" };
+const TOOL_NAMES: Record<string, string> = { claude: "Claude Code", node: "Node" };
+
+// toolName is a command as a sentence names it.
+export const toolName = (tool: string) => TOOL_NAMES[tool] ?? tool;
 
 // problemText is a worker's problem as one short sentence, written from its kind and parts. A kind this page doesn't
 // know, from a newer server, is the server's own text.
 export function problemText(p: Problem): string {
   const account = accountName(p.account ?? "");
-  const tools = (p.tools ?? []).map((t) => TOOL_NAMES[t] ?? t);
+  const tools = (p.tools ?? []).map(toolName);
   const are = tools.length > 1 ? "are" : "is";
   switch (p.kind) {
     case "check-failed":
@@ -91,15 +94,18 @@ function problemKey(p: Problem): string {
 // jobs, under a line that says so, then the others, each marked Warning. They are one list, so a row that goes from one kind
 // to the other, as when another account becomes usable, keeps the sign-in or first-run terminal open in it. onSignedIn reads the workers again once a
 // sign-in ends; without it (a machine checked before it is added) there is no Sign in. readOnly: a remote device, which signs
-// no worker in to GitHub.
+// no worker in to GitHub. step: the step of the setup checklist they are shown in, whose line says already that it needs
+// the operator.
 export function WorkerProblems({
   alias,
+  step,
   problems,
   accounts,
   onSignedIn,
   readOnly,
 }: {
   alias: string;
+  step?: string;
   problems: Problem[];
   accounts: WorkerAccount[];
   onSignedIn?: () => Promise<unknown>;
@@ -121,13 +127,13 @@ export function WorkerProblems({
   const until = blocking.length < 2 ? "this is" : anyOne ? "one of these is" : "these are";
   return (
     <>
-      {blocking.length > 0 && (
+      {!step && blocking.length > 0 && (
         <p id={heading} className="worker-blocked">
           Takes no jobs until {until} fixed:
         </p>
       )}
       {problems.length > 0 && (
-        <ul aria-label={`Problems on ${alias}`} aria-describedby={blocking.length > 0 ? heading : undefined} className="worker-problems">
+        <ul aria-label={step ? `${step} problems on ${alias}` : `Problems on ${alias}`} aria-describedby={!step && blocking.length > 0 ? heading : undefined} className="worker-problems">
           {[...blocking, ...warnings].map(row)}
         </ul>
       )}
@@ -137,7 +143,7 @@ export function WorkerProblems({
 
 // Fix is what fixes a problem from here: an account's Sign in or First run, and its command behind Show command, or where the site
 // says how. Nothing for a problem that is fixed on the worker.
-function Fix({
+export function Fix({
   alias,
   problem,
   account,
