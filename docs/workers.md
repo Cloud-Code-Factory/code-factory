@@ -1,6 +1,6 @@
 # Workers for development
 
-A **worker** is another machine, named by an alias in `~/.ssh/config`, that runs a job's session ([ADR 0007](adr/0007-workers-over-plain-ssh.md)). Any alias that `ssh <alias>` reaches with a key and no prompt works. To try workers while developing code-factory, use one of these:
+A **worker** is another machine, added by its address and user or named by an alias in `~/.ssh/config`, that runs a job's session ([ADR 0007](adr/0007-workers-over-plain-ssh.md)). Any alias that `ssh <alias>` reaches with a key and no prompt works. To try workers while developing code-factory, use one of these:
 
 - a **Linux worker in a container** on this machine (`make worker-dev`), the everyday one;
 - a **macOS worker** as a second user on this Mac;

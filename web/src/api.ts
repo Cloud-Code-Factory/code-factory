@@ -44,6 +44,7 @@ export type {
   VersionInfo,
   Window,
   WorkerCheck,
+  WorkerConnect,
   WorkerMachine,
   WorkerView as Worker,
   Workers,
@@ -78,6 +79,7 @@ import type {
   VersionInfo,
   WorkerCheck,
   WorkerView as Worker,
+  WorkerConnect,
   Workers,
 } from "./generated/server";
 import type { ClaudeFolder } from "./generated/config";
@@ -228,6 +230,21 @@ export async function addWorker(
   return call("/api/workers", {
     method: "POST",
     body: JSON.stringify({ alias, sessionsAtOnce }),
+  });
+}
+
+// connectWorker is Connect, for a machine added by its address: without hostKey it answers the machine's, to confirm;
+// with the one confirmed it connects, and the machine is a worker once connected.
+export async function connectWorker(machine: {
+  name: string;
+  address: string;
+  user: string;
+  port?: number;
+  hostKey?: string;
+}): Promise<WorkerConnect> {
+  return call("/api/worker/connect", {
+    method: "POST",
+    body: JSON.stringify(machine),
   });
 }
 

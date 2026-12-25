@@ -148,7 +148,8 @@ Code Factory. See [Billing, usage and the spend cap](/docs/workers/#billing-usag
 Code Factory can't reach the [worker](/docs/workers/) the job runs on: the network went, or the worker or this Mac slept.
 The job isn't failed and keeps its slot, and its session carries on on the worker. Code Factory keeps trying, and once
 the worker answers it catches up on what the session did meanwhile, and the badge goes. Check that the worker is
-on, and that `ssh <alias> true` works from a terminal on this Mac.
+on, and that ssh reaches it from a terminal on this Mac: `ssh <alias> true`, or for a worker added by its address
+`ssh -F ~/.config/code-factory/ssh_config <name> true`.
 
 If that works and the worker still shows **Unreachable** in **Settings › Workers** with `No route to host`, macOS may be
 blocking Code Factory and not your terminal: check **System Settings › Privacy & Security › Local Network › Code
@@ -163,7 +164,7 @@ A worker's readiness check asks for Node 26.15.1 or later, which a job's skills 
 installed** in the worker's details means the worker has no `node` its SSH session finds; **Node is v20.11.1**, that its
 `node` is too old; and **Node is installed but doesn't run**, that `node` is there but fails to start, as Node's arm64
 build does without the `libatomic1` package. Install or update Node on the worker (see
-[Install the tools on the worker](/docs/workers/#4-install-the-tools-on-the-worker)), then click **Check again** in
+[Install the tools on the worker](/docs/workers/#3-install-the-tools-on-the-worker)), then click **Check again** in
 **Settings › Workers**. A job that reached a machine without a good enough `node` stops with a **NEEDS NODE** line
 rather than work around it.
 

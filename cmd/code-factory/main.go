@@ -514,20 +514,26 @@ func start(o options) (*started, error) {
 	}
 	// Workers (ADR 0007): each reached over one shared ssh connection, its socket under <dir>/ssh, with code-factory's
 	// own ssh config file, which includes ~/.ssh/config or the -ssh-config file.
-	// Cloud workers' Host entries go in it, and it is written again when one is added or removed.
-	sshConfig, err := workers.WriteSSHConfig(o.dir, o.sshConfig, workers.CloudHostsOf(cfg, o.dir)...)
+	// The Host entries of cloud workers and of those added by their address go in it, and it is written again when one is
+	// added or removed.
+	sshConfig, err := workers.WriteSSHConfig(o.dir, o.sshConfig, workers.HostEntriesOf(cfg, o.dir)...)
 	if err != nil {
 		return nil, fmt.Errorf("writing Code Factory's ssh config: %w", err)
 	}
 	h.WriteSSHConfig = func() error {
-		_, err := workers.WriteSSHConfig(o.dir, o.sshConfig, workers.CloudHostsOf(cfg, o.dir)...)
+		_, err := workers.WriteSSHConfig(o.dir, o.sshConfig, workers.HostEntriesOf(cfg, o.dir)...)
 		return err
 	}
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.
-	ssh := &workers.SSH{Bin: o.ssh, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
+	addressed := func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Address != nil }
+	ssh := &workers.SSH{Bin: o.ssh, Addressed: addressed, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
-		Held: h.HoldsCloudWorker}
+		Held: h.HoldsWorker}
 	h.CloseWorker = ssh.Close
+	h.Connect = &workers.Connector{SSH: *ssh, Dir: o.dir, Include: o.sshConfig}
+	if err := h.Connect.Clear(); err != nil {
+		slog.Error("removing what machines that weren't added left", "error", err.Error())
+	}
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
@@ -570,7 +576,11 @@ func start(o options) (*started, error) {
 		return ssh.Run(ctx, alias, script)
 	}}
 	h.WorkerResources = remotes
-	h.SSHAliases = func() []string { return workers.Aliases(filepath.Join(home(), ".ssh", "config")) }
+	operators := o.sshConfig
+	if operators == "" {
+		operators = filepath.Join(home(), ".ssh", "config")
+	}
+	h.SSHAliases = func() []string { return workers.Aliases(operators) }
 	h.CloudDir = o.dir // Code Factory Cloud: called only once signed in (internal/cloud)
 	h.MacName = cloud.MacName
 	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
@@ -629,7 +639,7 @@ func start(o options) (*started, error) {
 			func(ctx context.Context) { sw.Watch(ctx, 2*time.Second) },
 			// The CLI's workers commands write the config file too: their workers are taken in here.
 			func(ctx context.Context) {
-				watchWorkers(ctx, cfg, monitor, h.HoldsCloudWorker, h.EndOn, 2*time.Second, 5*time.Minute)
+				watchWorkers(ctx, cfg, monitor, h.HoldsWorker, h.EndOn, 2*time.Second, 5*time.Minute)
 			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },

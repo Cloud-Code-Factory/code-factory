@@ -116,7 +116,7 @@ func TestCloudWorkerEntriesComeBeforeTheOperatorsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	path, err := workers.WriteSSHConfig(dir, user, workers.CloudHost{Alias: "forge", HostName: "sprites.dev",
+	path, err := workers.WriteSSHConfig(dir, user, workers.HostEntry{Alias: "forge", HostName: "sprites.dev",
 		User: "forge--default--cfc-alice", Key: filepath.Join(dir, workers.CloudKeyName), KnownHosts: filepath.Join(dir, "known")})
 	if err != nil {
 		t.Fatal(err)

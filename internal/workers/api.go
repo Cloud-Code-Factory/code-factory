@@ -44,8 +44,8 @@ type Readiness struct {
 	localNetwork bool
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
-	// sshConfig: the ssh config file a cloud worker's alias is in, which its sign-in and setup commands name
-	// with -F; "" for a self-run worker, whose alias is in ~/.ssh/config.
+	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
+	// sign-in and setup commands name with -F; "" for a worker whose alias is in ~/.ssh/config.
 	sshConfig string
 }
 

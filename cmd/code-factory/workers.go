@@ -77,12 +77,13 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	})
 	// Workers are reached with code-factory's own ssh config file, written here as the app writes it at its
 	// start, from the same -ssh-config: whatever an earlier run left in it, the CLI reaches workers as the app does.
-	sshConfig, err := workers.WriteSSHConfig(*dir, *sshInclude, workers.CloudHostsOf(cfg, *dir)...)
+	sshConfig, err := workers.WriteSSHConfig(*dir, *sshInclude, workers.HostEntriesOf(cfg, *dir)...)
 	if err != nil {
 		fmt.Fprintf(stderr, "code-factory: writing its ssh config: %v\n", err)
 		return 1
 	}
-	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
+	addressed := func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Address != nil }
+	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Addressed: addressed, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }},
 		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), local()) },
@@ -186,8 +187,15 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 			}
 			return workers.InUse(store.Jobs(), store.Terminals(), alias)
 		}
+		byAddress := addressed(alias)
 		if err := cfg.RemoveWorker(alias, inUse); err != nil {
 			return fail(err)
+		}
+		if byAddress {
+			monitor.SSH.Close(ctx, alias) // while its entry is there, which says where its connection is
+			if _, err := workers.WriteSSHConfig(*dir, *sshInclude, workers.HostEntriesOf(cfg, *dir)...); err != nil {
+				return fail(fmt.Errorf("%s is removed, but not its entry in Code Factory's ssh config: %w", alias, err))
+			}
 		}
 		fmt.Fprintf(stdout, "code-factory: removed worker %s.\n", alias)
 		return 0
@@ -275,7 +283,7 @@ func printNotes(w io.Writer, r workers.Readiness) {
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
 // machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker the CLI removed is
 // forgotten, even when one was added again under its alias before the next reload: that may be another machine, and
-// starts with nothing of the old one's; removed (nil: nothing) then ends what still runs there. A worker held (server.HoldsCloudWorker) is left alone until it no longer is; nil
+// starts with nothing of the old one's; removed (nil: nothing) then ends what still runs there. A worker held (server.HoldsWorker) is left alone until it no longer is; nil
 // holds none.
 func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, held func(alias string) bool, removed func(alias string), reload, recheck time.Duration) {
 	var mu sync.Mutex

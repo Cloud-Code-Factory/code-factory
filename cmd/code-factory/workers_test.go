@@ -417,6 +417,39 @@ func TestWorkersCommandWritesTheSSHConfigTheAppWould(t *testing.T) {
 	}
 }
 
+// The CLI reaches a worker added by its address through its entry in code-factory's ssh config, and removing it takes the
+// entry and its host key away.
+func TestWorkersCommandRemovesAnAddressedWorkersEntry(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1, "address": {"host": "192.168.1.20",
+		"user": "me", "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3KhXdTwQp0kCRZrWXHwH9sBLhGRYhUfBCtbdNTPR4P"}}]}`)
+	known := filepath.Join(dir, "worker_known_hosts.mini")
+	if code, out, errOut := runWorkers(t, dir, "test", "mini"); code != 0 {
+		t.Fatalf("test: %d %q %q", code, out, errOut)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, workers.SSHConfigName)); !strings.Contains(string(b), "Host mini\n  HostName 192.168.1.20\n") {
+		t.Errorf("its entry:\n%s", b)
+	}
+	if b, _ := os.ReadFile(known); !strings.HasPrefix(string(b), "code-factory-mini ssh-ed25519 ") {
+		t.Errorf("its host key: %q", b)
+	}
+	if code, out, errOut := runWorkers(t, dir, "set", "mini", "-sessions", "3"); code != 0 {
+		t.Fatalf("set: %d %q %q", code, out, errOut)
+	}
+	if cfg, _ := config.Load(filepath.Join(dir, "config.json")); cfg.WorkerList()[0].Address == nil {
+		t.Error("set lost its address")
+	}
+	if code, out, errOut := runWorkers(t, dir, "remove", "mini"); code != 0 {
+		t.Fatalf("remove: %d %q %q", code, out, errOut)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, workers.SSHConfigName)); strings.Contains(string(b), "Host mini") {
+		t.Errorf("its entry is left:\n%s", b)
+	}
+	if _, err := os.Stat(known); !os.IsNotExist(err) {
+		t.Errorf("its host key is left: %v", err)
+	}
+}
+
 // Removing a cloud worker from the CLI is refused, pointing at Settings › Workers: removing it here would leave it at
 // Code Factory Cloud, billed. The config keeps it.
 func TestWorkersCommandWontRemoveACloudWorker(t *testing.T) {

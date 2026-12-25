@@ -79,7 +79,7 @@ describe("Cloud workers", () => {
     api.workers.cloud = { included: false, limit: 0 };
     const section = await openWorkers();
     openAdd(section);
-    expect(within(section).getByRole("form", { name: "Add worker" })).toBeInTheDocument();
+    expect(within(section).getByRole("form", { name: "Connect a machine" })).toBeInTheDocument();
     expect(section).not.toHaveTextContent(/cloud/i);
   });
 

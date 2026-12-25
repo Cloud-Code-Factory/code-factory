@@ -267,3 +267,20 @@ func TestAddedTellsWorkersOfOneAliasApart(t *testing.T) {
 		t.Errorf("added again: %q, the first time %q", second, first)
 	}
 }
+
+// A worker's address is a host name or an IP address, with a plain user name, never anything ssh could read otherwise.
+func TestAWorkersAddressIsChecked(t *testing.T) {
+	for _, c := range []struct {
+		host, user string
+		port       int
+		ok         bool
+	}{
+		{"mini.local", "me", 0, true}, {"192.168.1.20", "first.last", 65535, true}, {"fd7a::1", "_svc", 22, true}, {"my_box", "a-b", 1, true},
+		{"fe80::1%en0", "me", 0, false}, {"[::1]", "me", 0, false}, {"a:22", "me", 0, false}, {"-v", "me", 0, false}, {".", "me", 0, false},
+		{"mini", "-l", 0, false}, {"mini", "a b", 0, false}, {"mini", "", 0, false}, {"mini", "me", 65536, false}, {"mini", "me", -1, false},
+	} {
+		if err := (config.WorkerAddress{Host: c.host, User: c.user, Port: c.port}).CheckTarget(); (err == nil) != c.ok {
+			t.Errorf("%s@%s port %d: %v", c.user, c.host, c.port, err)
+		}
+	}
+}

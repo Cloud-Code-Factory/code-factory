@@ -37,6 +37,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // Server answers the page's API calls and serves the page. Every request passes the Guard first.
@@ -117,11 +118,15 @@ type Server struct {
 	quitting    atomic.Bool
 	cloudMu     sync.Mutex
 	cloudSignIn cloudSignIns
-	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:
-	// after a cloud worker is added or removed. nil: no file (a cloud worker can't be added).
+	// WriteSSHConfig writes code-factory's own ssh config file again, with the Host entries of the config's cloud workers
+	// and of those added by their address: after one is added or removed. nil: no file (neither can be added).
 	WriteSSHConfig func() error
 	// CloseWorker ends the shared SSH connection to a worker, if one is open (workers.SSH.Close).
 	CloseWorker func(ctx context.Context, alias string)
+	// Connect makes the first connection to a machine added by its address (connect.go); nil: none can be.
+	Connect *workers.Connector
+	// unwritten are the workers whose Host entry isn't in the ssh config yet, held until it is (HoldsWorker), under cloudMu.
+	unwritten map[string]bool
 	// cloudWorkers are the cloud workers being made or checked after Add cloud worker, by alias (cloudworkers.go).
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
@@ -207,6 +212,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/display-token/revoke", macOnly, s.revokeDisplayToken)
 	s.handle("GET /api/workers", anyDevice, s.configured(s.listWorkers))
 	s.handle("POST /api/workers", macOnly, s.configured(s.addWorker))
+	s.handle("POST /api/worker/connect", macOnly, s.configured(s.connectWorker))
 	s.handle("POST /api/workers/cloud", macOnly, s.configured(s.withCloud(s.addCloudWorker)))
 	s.handle("POST /api/worker", macOnly, s.configured(s.editWorker))
 	s.handle("POST /api/worker/check", macOnly, s.configured(s.checkWorkerReq))

@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"reflect"
 	"regexp"
 	"slices"
@@ -12,9 +13,11 @@ import (
 )
 
 // Worker is another machine that runs sessions for this one (ADR 0007), reached by an alias from the user's
-// ~/.ssh/config. Workers are added and changed from this machine only: its console or the CLI, never a remote device.
+// ~/.ssh/config, or by its own Address. Workers are added and changed from this machine only: its console or the CLI, never a remote device.
 type Worker struct {
-	Alias string `json:"alias"` // the ssh Host it is reached by
+	// Alias is its name, and the ssh Host it is reached by: one in ~/.ssh/config, or with Address or Cloud, one in
+	// code-factory's own ssh config.
+	Alias string `json:"alias"`
 	// SessionsAtOnce is how many jobs, across every repo, hold a slot on it at once; at least 1.
 	SessionsAtOnce int `json:"sessionsAtOnce"`
 	// ImplementersAtOnce is how many implementer subagents a job on it runs together, 1 to MaxImplementersAtOnce; 0
@@ -23,9 +26,44 @@ type Worker struct {
 	// Cloud is set on a cloud worker: one Code Factory Cloud runs, whose Host entry code-factory writes in its
 	// own ssh config from this; nil for a worker of the operator's own.
 	Cloud *CloudWorker `json:"cloud,omitempty"`
+	// Address is set on a worker added by its address and user, whose Host entry code-factory writes in its own ssh
+	// config from this; nil for one reached by an alias from ~/.ssh/config, and for a cloud worker.
+	Address *WorkerAddress `json:"address,omitempty"`
 	// Added is when it was added (AddWorker), which tells it from one removed since that had the same alias; "" for one
 	// added before this was kept.
 	Added string `json:"added,omitempty"`
+}
+
+// WorkerAddress is how a worker added by its address is reached over SSH: its host name or IP address, the user, the
+// port (0: 22), and the host key the operator confirmed, "<type> <base64>" (HostKey), the only one it may answer with.
+type WorkerAddress struct {
+	Host    string `json:"host"`
+	User    string `json:"user"`
+	Port    int    `json:"port,omitempty"`
+	HostKey string `json:"hostKey"`
+}
+
+// workerHost is a host name, or an IPv4 address: it never starts with -, which a command would read as an option. An IPv6
+// address is checked as one.
+var workerHost = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]{0,252})$`)
+
+// workerUser is a user name on a worker, which never starts with - either.
+var workerUser = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
+
+// CheckTarget refuses a host, user or port that isn't one, or that ssh or its config file could read as anything else
+// (Invalid).
+func (a WorkerAddress) CheckTarget() error {
+	ip, err := netip.ParseAddr(a.Host)
+	if isIP := err == nil && ip.Zone() == ""; !isIP && !workerHost.MatchString(a.Host) {
+		return Invalid{fmt.Sprintf("%q isn't an address: give the machine's host name or IP address, such as mini.local or 192.168.1.20, with the user and port in their own fields", a.Host)}
+	}
+	if !workerUser.MatchString(a.User) {
+		return Invalid{fmt.Sprintf("%q isn't a user name on the machine: use letters, digits, dots, hyphens and underscores, such as me", a.User)}
+	}
+	if a.Port < 0 || a.Port > 65535 {
+		return Invalid{fmt.Sprintf("%d isn't a port: give 1 to 65535, or none for 22", a.Port)}
+	}
+	return nil
 }
 
 // CloudWorker is how a cloud worker is known to Code Factory Cloud and reached over SSH: its ID at the control plane,
@@ -63,6 +101,16 @@ var cloudWorkerName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 func CheckCloudWorkerName(name string) error {
 	if !cloudWorkerName.MatchString(name) {
 		return Invalid{fmt.Sprintf("%q can't name a cloud worker: use lowercase letters, digits and hyphens, up to 40, such as forge", name)}
+	}
+	return nil
+}
+
+// CheckWorkerName refuses a name a worker added by its address can't have (Invalid). It is the name of a cloud worker's
+// kind: ssh compares a Host as it is written but a known host in lowercase, and each worker's known hosts file has its
+// name, so two that differ only in case would share one on a Mac.
+func CheckWorkerName(name string) error {
+	if !cloudWorkerName.MatchString(name) {
+		return Invalid{fmt.Sprintf("%q can't name a worker: use lowercase letters, digits and hyphens, up to 40, such as mini", name)}
 	}
 	return nil
 }
@@ -109,6 +157,20 @@ func (w Worker) check() error {
 			if key, err := HostKey(k); err != nil || key != k {
 				return Invalid{fmt.Sprintf("cloud worker %s: a host key of its isn't usable", w.Alias)}
 			}
+		}
+	}
+	if a := w.Address; a != nil {
+		if w.Cloud != nil {
+			return Invalid{fmt.Sprintf("worker %s: a cloud worker has no address of its own", w.Alias)}
+		}
+		if err := CheckWorkerName(w.Alias); err != nil {
+			return err
+		}
+		if err := a.CheckTarget(); err != nil {
+			return Invalid{fmt.Sprintf("worker %s: %v", w.Alias, err)}
+		}
+		if key, err := HostKey(a.HostKey); err != nil || key != a.HostKey {
+			return Invalid{fmt.Sprintf("worker %s: its host key isn't usable", w.Alias)}
 		}
 	}
 	if w.SessionsAtOnce < 1 {
@@ -227,8 +289,8 @@ func (c *Config) AddWorker(w Worker) error {
 	})
 }
 
-// SetWorker changes the worker with w's alias to w, keeping when it was added and how a cloud worker is reached
-// (SetCloudWorker changes that), so a change made from an older read never undoes its host keys; an alias the config
+// SetWorker changes the worker with w's alias to w, keeping when it was added and how it is reached
+// (SetCloudWorker changes a cloud worker's), so a change made from an older read never undoes its host keys; an alias the config
 // doesn't have is NotFound.
 func (c *Config) SetWorker(w Worker) error {
 	return c.editWorkers(func(next *Config) error {
@@ -236,7 +298,7 @@ func (c *Config) SetWorker(w Worker) error {
 		if i < 0 {
 			return NotFound{"no worker " + w.Alias + " in the config"}
 		}
-		w.Added, w.Cloud = next.Workers[i].Added, next.Workers[i].Cloud
+		w.Added, w.Cloud, w.Address = next.Workers[i].Added, next.Workers[i].Cloud, next.Workers[i].Address
 		next.Workers[i] = w
 		return nil
 	})

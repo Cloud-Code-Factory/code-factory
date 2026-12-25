@@ -10,7 +10,7 @@ import (
 
 // SSHConfigName is code-factory's own SSH config file, in its folder: workers are always reached with ssh -F
 // and this file, which includes the operator's ~/.ssh/config, so their aliases keep working and their file is never
-// written. Cloud workers' Host entries go here.
+// written. The Host entries of cloud workers, and of workers added by their address, go here.
 const SSHConfigName = "ssh_config"
 
 // systemSSHConfig is ssh's system-wide file, which ssh skips when given -F: the file includes it after the
@@ -19,9 +19,10 @@ const systemSSHConfig = "/etc/ssh/ssh_config"
 
 // WriteSSHConfig writes code-factory's own SSH config file in dir, owner-only, and returns its path. It includes
 // include, the ssh config file workers were configured to be reached with; "" is the operator's ~/.ssh/config (and
-// ssh's system-wide file), as ssh reads them by default. Cloud workers' Host entries (hosts) come first, so the
-// included files' Host * defaults can't change how a cloud worker is reached.
-func WriteSSHConfig(dir, include string, hosts ...CloudHost) (string, error) {
+// ssh's system-wide file), as ssh reads them by default. The workers' own Host entries (hosts) come first, so the
+// included files' Host * defaults can't change how one is reached. Host keys kept in dir for a worker not among hosts
+// are removed.
+func WriteSSHConfig(dir, include string, hosts ...HostEntry) (string, error) {
 	var includes []string
 	if include != "" {
 		abs, err := filepath.Abs(include)
@@ -53,7 +54,7 @@ func WriteSSHConfig(dir, include string, hosts ...CloudHost) (string, error) {
 		b.WriteString(e)
 	}
 	if len(hosts) > 0 {
-		b.WriteString("Host *\n") // ends the last cloud worker's entry: what follows applies to every host
+		b.WriteString("Host *\n") // ends the last entry: what follows applies to every host
 	}
 	for _, p := range includes {
 		if err := checkInclude(p); err != nil {
@@ -71,6 +72,9 @@ func WriteSSHConfig(dir, include string, hosts ...CloudHost) (string, error) {
 		}
 	}
 	if err := replaceFile(path, b.String()); err != nil {
+		return "", err
+	}
+	if err := dropHostKeys(dir, hosts); err != nil { // after the config that named them
 		return "", err
 	}
 	return path, nil
