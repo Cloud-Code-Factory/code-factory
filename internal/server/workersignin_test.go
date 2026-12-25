@@ -255,3 +255,42 @@ func TestAWorkerRemovedDuringItsSignInIsntChecked(t *testing.T) {
 		}
 	}
 }
+
+// A worker removed while an account's sign-in waits there ends it, and one added again under the alias, which may be
+// another machine, doesn't take it up.
+func TestRemovingAWorkerEndsItsAccountSignIns(t *testing.T) {
+	testharness.Parallel(t)
+	s := signedOutWorker(t)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work"}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %s", code, msg)
+	}
+	waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "waiting")
+	if code, out := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusOK {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	s.WaitFor("claude auth login to be gone", func() bool { return s.LiveLogins() == 0 })
+	if code, out := s.Post("/api/workers", `{"alias":"cf-test","sessionsAtOnce":1}`); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, out)
+	}
+	if st := workerLoginNow(t, s, "cf-test", "~/.claude-work"); st.Phase != "" {
+		t.Errorf("the worker added again has the login %+v, want none", st)
+	}
+}
+
+// A worker the CLI removes while the app runs has its sign-ins and first-run terminals ended too.
+func TestTheCLIRemovingAWorkerEndsWhatThePageRunsThere(t *testing.T) {
+	testharness.Parallel(t)
+	s := twoAccounts(t, testharness.Options{})
+	dir := workDir(t, s)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": dir}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %s", code, msg)
+	}
+	waitWorkerLogin(t, s, "cf-test", dir, "waiting")
+	f := openFirstRun(t, s, dir)
+	f.shows("Choose the text style")
+	if code, out := s.Workers("remove", "cf-test"); code != 0 {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	s.WaitFor("claude auth login to be gone", func() bool { return s.LiveLogins() == 0 })
+	s.WaitFor("the first-run claude to be gone", func() bool { return s.LiveFirstRuns() == 0 })
+}

@@ -171,13 +171,7 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.FirstRuns != nil {
-		s.FirstRuns.EndOn(req.Alias)
-	}
-	if s.GitHubLogins != nil {
-		// Its one-time code would still sign the removed machine in, and one added again under the alias would rejoin it.
-		s.GitHubLogins.CancelAt(login.Target{Worker: req.Alias})
-	}
+	s.EndOn(req.Alias)
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)
 	}
@@ -191,6 +185,19 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
+}
+
+// EndOn ends what the page runs on a worker that was removed, here or by the CLI: its first-run terminals and its
+// sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
+func (s *Server) EndOn(alias string) {
+	if s.FirstRuns != nil {
+		s.FirstRuns.EndOn(alias)
+	}
+	for _, m := range []*login.Manager{s.Logins, s.GitHubLogins} {
+		if m != nil {
+			m.CancelOn(alias)
+		}
+	}
 }
 
 // setMachineSessions sets this machine's own sessions at once (0: no cap) and its implementers at once (0: the

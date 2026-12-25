@@ -625,7 +625,7 @@ func start(o options) (*started, error) {
 			func(ctx context.Context) { sw.Watch(ctx, 2*time.Second) },
 			// The CLI's workers commands write the config file too: their workers are taken in here.
 			func(ctx context.Context) {
-				watchWorkers(ctx, cfg, monitor, h.HoldsCloudWorker, 2*time.Second, 5*time.Minute)
+				watchWorkers(ctx, cfg, monitor, h.HoldsCloudWorker, h.EndOn, 2*time.Second, 5*time.Minute)
 			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },

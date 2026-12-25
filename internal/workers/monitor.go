@@ -327,13 +327,15 @@ func (m *Monitor) Forgets(alias string) int {
 }
 
 // ForgetIf is Forget unless the worker was forgotten since Forgets answered forgets: what is known of the alias, or
-// being checked, is then newer than the removal.
-func (m *Monitor) ForgetIf(alias string, forgets int) {
+// being checked, is then newer than the removal. It says whether it forgot it.
+func (m *Monitor) ForgetIf(alias string, forgets int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.forgot[alias] == forgets {
-		m.forget(alias)
+	if m.forgot[alias] != forgets {
+		return false
 	}
+	m.forget(alias)
+	return true
 }
 
 // forget is Forget with m.mu held.

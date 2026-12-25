@@ -185,6 +185,21 @@ func TestAutoChecksAnAccountNoCheckHasLookedAt(t *testing.T) {
 	}
 }
 
+// Auto turned off, or paused, while a worker is checked for the account starts nothing once the check ends.
+func TestAutoStartsNothingOnceTurnedOffDuringTheCheck(t *testing.T) {
+	widgets := repo("acme/widgets", 1, true)
+	w := newPlaceWorld(t, []config.Repo{widgets}, []config.Worker{{Alias: "sprite", SessionsAtOnce: 8}}, 0)
+	w.s.CheckWorker = func(context.Context, string) {
+		if _, err := w.s.SetAuto(widgets.Name, false); err != nil {
+			t.Error(err)
+		}
+	}
+	w.pass()
+	if len(w.started) != 0 {
+		t.Errorf("started %v, want nothing", w.started)
+	}
+}
+
 // A worker whose problems are its accounts takes the jobs of the repos on any other, whether it is ready, not ready for
 // having no usable account, or asleep; the repo an account holds back is told which account.
 func TestAutoPlacesByTheRepoAccount(t *testing.T) {

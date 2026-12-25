@@ -370,6 +370,28 @@ func (m *Manager) CancelAt(t Target) State {
 	return r.st
 }
 
+// CancelOn kills the logins running on the worker, for whichever account, waits for them to end, and forgets every login
+// there: it was removed, and one added again under its name may be another machine.
+func (m *Manager) CancelOn(worker string) {
+	m.mu.Lock()
+	var runs []*run
+	for t, r := range m.logins {
+		if t.Worker != worker {
+			continue
+		}
+		if r.st.Running() {
+			r.why = "the worker was removed"
+			r.cancel()
+			runs = append(runs, r)
+		}
+		delete(m.logins, t)
+	}
+	m.mu.Unlock()
+	for _, r := range runs {
+		waitDone(r)
+	}
+}
+
 // Close kills every login and waits for them to end; nothing starts after it.
 func (m *Manager) Close() {
 	m.mu.Lock()

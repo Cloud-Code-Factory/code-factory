@@ -120,7 +120,7 @@ func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
 	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -151,7 +151,7 @@ func TestWatchWorkersLeavesAHeldWorkerAlone(t *testing.T) {
 	held := func(string) bool { asked.Add(1); return !free.Load() }
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, held, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, held, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -201,7 +201,7 @@ func TestWatchWorkersForgetsAReplacedWorker(t *testing.T) {
 	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, 10*time.Millisecond, time.Hour) }()
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, nil, 10*time.Millisecond, time.Hour) }()
 	defer func() { cancel(); <-done }()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
