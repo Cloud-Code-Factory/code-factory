@@ -174,6 +174,50 @@ func TestWorkersOnlyWaitsForTheWorkerAndStartsByHandOnTheMac(t *testing.T) {
 	}
 }
 
+// A repo on workers only with no workers says that nothing can start, and Auto leaves its queue alone.
+func TestWorkersOnlyWithNoWorkersSaysNothingCanStart(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{
+		Repos:  []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersOnly}},
+		Issues: map[string][]testharness.Issue{"acme/widgets": specs(3)}})
+	setAuto(t, s, true)
+	if code, b := s.Post("/api/refresh", ""); code != http.StatusOK {
+		t.Fatalf("refresh: %d %s", code, b)
+	}
+	st := placementNow(t, s)
+	if got := st.Repos[0].WaitingForWorker; !strings.HasPrefix(got, "Nothing can start") {
+		t.Errorf("says %q", got)
+	}
+	if len(st.Jobs) != 0 {
+		t.Errorf("jobs: %+v", st.Jobs)
+	}
+}
+
+// A worker that passes its readiness check but refuses the start, here a cloud worker with no grant to be had, is named
+// with why, and the job stays off the Mac; once the worker takes it, the card says nothing.
+func TestWorkersOnlyNamesAWorkerThatRefusedTheStart(t *testing.T) {
+	testharness.Parallel(t)
+	s, fake := cloudWorkerServer(t)
+	fake.RefuseGrants("Grants are closed for now.")
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-only"}`); code != http.StatusOK {
+		t.Fatalf("workers only: %d %s", code, b)
+	}
+	setAuto(t, s, true)
+	s.WaitFor("the repo to name the refusal", func() bool {
+		got := placementNow(t, s).Repos[0].WaitingForWorker
+		return strings.HasPrefix(got, "Waiting for a worker: cf-test can't reach GitHub for this job") && strings.Contains(got, "Grants are closed")
+	})
+	if st := placementNow(t, s); len(st.Jobs) != 0 {
+		t.Fatalf("jobs: %+v", st.Jobs)
+	}
+	fake.RefuseGrants("")
+	setAuto(t, s, true)
+	s.WaitFor("the job on the worker", func() bool {
+		st := placementNow(t, s)
+		return len(st.Jobs) > 0 && st.Jobs[0].Worker == "cf-test" && st.Repos[0].WaitingForWorker == ""
+	})
+}
+
 // The repo's settings refuse a choice there isn't.
 func TestAnUnknownWhereJobsRunIsRefused(t *testing.T) {
 	testharness.Parallel(t)

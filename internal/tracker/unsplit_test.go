@@ -31,6 +31,10 @@ func TestReadsAsASpec(t *testing.T) {
 		"a tilde fence":            {"~~~\n```\n## User Stories\n## Implementation Decisions\n~~~\n", false},
 		"a fence never closed":     {"```\n## User Stories\n## Implementation Decisions\n", false},
 		"indented code":            {"    ## User Stories\n\t## Implementation Decisions\n", false},
+		"a comment":                {"<!--\n## User Stories\n## Implementation Decisions\n-->\n", false},
+		"one in a comment":         {"## User Stories\n<!-- say what you decided\n\n## Implementation Decisions\n-->\n", false},
+		"after a comment":          {"<!-- a template's\nhint -->\n## User Stories\n<!-- one line -->\n## Implementation Decisions\n", true},
+		"a comment's mark in code": {"```\n<!--\n```\n## User Stories\n## Implementation Decisions\n", true},
 		"a quote":                  {"> ## User Stories\n> ## Implementation Decisions\n", false},
 		"an underlined quote":      {"> User Stories\n---\n> Implementation Decisions\n---\n", false},
 	}

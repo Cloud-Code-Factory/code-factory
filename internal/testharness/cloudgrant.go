@@ -71,6 +71,13 @@ func (c *Cloud) LapseGrants() {
 	c.writeGitHubTokens()
 }
 
+// RefuseGrants makes the fake refuse every grant from now on, saying why, or, with "", give them again.
+func (c *Cloud) RefuseGrants(why string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.noGrants = why
+}
+
 // Grants are the grants the fake gave, in order.
 func (c *Cloud) Grants() []CloudGrant {
 	c.mu.Lock()
@@ -210,6 +217,9 @@ func (c *Cloud) jobGrant(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	case !appOn(a.App, req.Repo):
 		cloudError(w, http.StatusForbidden, "app_not_installed", "The Code Factory GitHub App isn't installed on "+req.Repo+": install it from Settings.")
+		return
+	case c.noGrants != "":
+		cloudError(w, http.StatusServiceUnavailable, "unavailable", c.noGrants)
 		return
 	}
 	g := &CloudGrant{Worker: cw.Name, Job: req.Job, Repo: req.Repo, secret: "cfg_" + randomHex(24), Revoked: c.lapsed}

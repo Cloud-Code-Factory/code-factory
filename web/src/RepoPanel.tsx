@@ -192,7 +192,7 @@ const NO_WORKER = "?";
 // MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
 // the workers. One that can't take a job now says why; only an unreachable worker, or any worker of a repo that may
 // not run on workers, is disabled, as no terminal opens there either. With no value (a repo on workers only, and no workers)
-// it shows No worker until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
+// it shows No worker, and that terminals open on the Mac, until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
 // sign-in the job uses, and with switches (a Start on beside it) what Start on picks.
 function MachineSelect({
   machines,
@@ -214,7 +214,7 @@ function MachineSelect({
         <select value={value ?? NO_WORKER} onChange={(e) => onChange(e.target.value)}>
           {value === undefined && (
             <option value={NO_WORKER} disabled>
-              No worker
+              No worker: terminals open on the Mac
             </option>
           )}
           {machines.map((m) => {

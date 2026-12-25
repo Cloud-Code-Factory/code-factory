@@ -42,18 +42,24 @@ var (
 	hashHeading = regexp.MustCompile(`^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$`)
 	underline   = regexp.MustCompile(`^ {0,3}(?:=+|-+)[ \t]*$`)
 	fence       = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(.*)$")
+	comment     = regexp.MustCompile(`^ {0,3}<!--`)
 	indented    = regexp.MustCompile(`^(?: {4}| {0,3}\t)`)
 )
 
 // readsAsSpec says whether body has every one of specHeadings as a whole Markdown heading, of any level and in any
-// case, outside code blocks and quotes.
+// case, outside code blocks, quotes and HTML comments (such as an issue template's).
 func readsAsSpec(body string) bool {
 	found := map[string]bool{}
 	head := func(text string) { found[strings.ToLower(strings.Join(strings.Fields(text), " "))] = true }
-	open := ""        // the fence of the code block the line is in
-	var para []string // the paragraph so far: an underline right after makes it a heading
+	open := ""         // the fence of the code block the line is in
+	var para []string  // the paragraph so far: an underline right after makes it a heading
+	commented := false // the line is in an HTML comment, which runs to the end of the line that closes it
 	for line := range strings.Lines(body) {
 		line = strings.TrimRight(line, "\r\n")
+		if commented || open == "" && comment.MatchString(line) {
+			commented, para = !strings.Contains(line, "-->"), nil
+			continue
+		}
 		f := fence.FindStringSubmatch(line)
 		if open != "" {
 			if f != nil && strings.HasPrefix(f[1], open) && strings.TrimSpace(f[2]) == "" {

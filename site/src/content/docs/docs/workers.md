@@ -483,7 +483,7 @@ A worker whose pressure can't be read isn't paused, and the log says so once.
 With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac** and each worker. It starts on
 the machine Auto would pick, until you pick another. The menu is only for **Start** by hand and terminals: Auto doesn't
 follow it, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo it shows a worker even
-when Auto can use none, or **No worker** when there are none; pick **The Mac** to start a job there all the same. A machine that can't take a job now says why: its sessions at
+when Auto can use none, or **No worker: terminals open on the Mac** when there are none; pick **The Mac** to start a job there all the same. A machine that can't take a job now says why: its sessions at
 once are in use, it is unreachable or not ready, or the repo may not run on workers (it names the repo's **Where
 jobs run** setting, **The Mac only** by default). An unreachable worker is greyed out, and so is every worker of a repo that may
 not run on workers: no terminal opens on either. You can still pick any other, as terminals open there, but **Start**

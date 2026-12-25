@@ -77,7 +77,7 @@ A spec you've written but not yet split into tickets has no sub-issues to tell i
 A ready issue that never had a sub-issue, and whose body has both a **User Stories** and an **Implementation Decisions**
 heading (as `/to-spec` writes them), goes in no issue group. It's listed under **Held out** as
 `a spec with no tickets yet: split it with /to-tickets`, and an issue it blocks is held out too. The headings can be of
-any level; ones inside a code block or a quote don't count. A spec written without them is taken for a plain issue, so
+any level; ones inside a code block, a quote or an HTML comment don't count. A spec written without them is taken for a plain issue, so
 leave the ready label off it until it has tickets.
 
 Once it has a sub-issue, its tickets decide, as for any spec. If it's small enough to build whole, click

@@ -234,7 +234,7 @@ describe("A repo on workers only", () => {
     const p = await panel();
     expect(within(p).getByText(/^Nothing can start/)).toBeInTheDocument();
     const machine = within(p).getByRole("combobox", { name: "Machine" });
-    expect(machine).toHaveDisplayValue("No worker");
+    expect(machine).toHaveDisplayValue("No worker: terminals open on the Mac");
     const start = within(p).getByRole("button", { name: "Start #3" });
     expect(start).toBeDisabled();
     expect(start).toHaveAttribute("title", expect.stringContaining("pick the Mac"));
