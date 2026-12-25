@@ -613,6 +613,12 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 		r.sshConfig = s.Config
 	}
 	r.read(out, alias, accounts, needs)
+	if r.lacksPackages() {
+		// Not read, it is a machine whose packages the operator installs.
+		if out, err := s.Run(ctx, alias, systemProbe); err == nil {
+			r.system = readSystem(r.OS, out)
+		}
+	}
 	if r.Sprite {
 		lines := strings.Split(string(out), "\n")
 		if !s.canHold(ctx, alias, user, slices.Contains(lines, "has fly"), slices.Contains(lines, "sprite-token"),
@@ -646,6 +652,9 @@ echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
 for t in tmux git gh claude curl; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+case "$(uname -s) $(uname -m)" in "Linux aarch64"|"Linux arm64")
+	for f in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib64 /lib64 /usr/lib /lib; do [ -e "$f/libatomic.so.1" ] && echo "has libatomic" && break; done ;;
+esac
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
 if command -v gh >/dev/null 2>&1; then
 if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
@@ -799,7 +808,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	if p, ok := nodeProblem(nodeFound, nodeVersion); ok {
 		missing(p)
 	}
-	r.noCurl = !has["curl"]
+	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
 	r.readTools(alias, needs, hasTool)
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})

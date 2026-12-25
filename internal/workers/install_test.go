@@ -1,6 +1,8 @@
 package workers_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,7 +11,12 @@ import (
 )
 
 func planOf(goos, arch string, problems ...workers.Problem) *workers.InstallPlan {
-	return workers.Setup{Last: &workers.Readiness{Status: workers.NotReady, OS: goos, Arch: arch, Problems: problems}, Accounts: needed()}.Plan()
+	return planOn(workers.System{}, goos, arch, problems...)
+}
+
+func planOn(on workers.System, goos, arch string, problems ...workers.Problem) *workers.InstallPlan {
+	r := workers.Readiness{Status: workers.NotReady, OS: goos, Arch: arch, Problems: problems}.On(on)
+	return workers.Setup{Last: &r, Accounts: needed()}.Plan()
 }
 
 // lines is a plan in lines: each command, after "you" when it is left to the operator and "sudo" when it runs as root.
@@ -32,7 +39,8 @@ func lines(p *workers.InstallPlan) []string {
 }
 
 // The plan has what is missing and nothing else, for each OS and CPU a worker may have: Node, at the version the plugin
-// needs and only once its checksum was right, and Claude Code are installed, without root; the rest is the operator's.
+// needs and only once its checksum was right, and Claude Code are installed without root, and the packages with the machine's
+// own package manager; the rest is the operator's.
 func TestInstallPlan(t *testing.T) {
 	tool := func(name string) workers.Problem {
 		return workers.Problem{Kind: workers.ProblemTool, Tools: []string{name}}
@@ -60,28 +68,85 @@ func TestInstallPlan(t *testing.T) {
 		return out
 	}
 	yours := []string{"you go make: "}
+	const (
+		key     = "githubcli-archive-keyring.gpg"
+		keyring = "/etc/apt/keyrings/" + key
+		aptHas  = "apt-cache show gh >/dev/null 2>&1 || curl --proto '=https' -f#LO https://cli.github.com/packages/" + key
+		dnfHas  = "dnf -yq repoquery gh 2>/dev/null | grep -q . || curl --proto '=https' -f#LO https://cli.github.com/packages/rpm/gh-cli.repo"
+	)
+	aptAdds := func(as string) string {
+		return "[ ! -f " + key + " ] || { " + as + "install -D -m 644 " + key + " " + keyring +
+			` && echo "deb [arch=$(dpkg --print-architecture) signed-by=` + keyring + `] https://cli.github.com/packages stable main" | ` +
+			as + "tee /etc/apt/sources.list.d/github-cli.list && " + as + "apt-get update; }"
+	}
+	const aptInstall = "env DEBIAN_FRONTEND=noninteractive apt-get install -y "
+	apt := func(tools, packages string) []string {
+		return []string{
+			"sudo " + tools + ": sudo -n apt-get update",
+			"sudo " + tools + ": sudo -n " + aptInstall + packages,
+			"gh: " + aptHas,
+			"sudo gh: " + aptAdds("sudo -n "),
+			"sudo gh: sudo -n " + aptInstall + "gh",
+		}
+	}
+	gh := []workers.Problem{tool("gh")}
+	sudoApt, sudoDnf := workers.System{Manager: "apt", Runs: true}, workers.System{Manager: "dnf", Runs: true}
+	brew := workers.System{Manager: "brew", Runs: true}
+	with := func(s workers.System, curl, libatomic bool) workers.System {
+		s.NoCurl, s.NoLibatomic = !curl, !libatomic
+		return s
+	}
 	for name, c := range map[string]struct {
+		on       workers.System
 		os, arch string
 		problems []workers.Problem
 		want     []string
 	}{
-		"linux/amd64":                       {"linux", "amd64", missing, join([]string{"you sudo tmux gh: sudo apt install tmux gh"}, nodeFor("linux-x64", "sha256sum"), claude, yours)},
-		"linux/arm64":                       {"linux", "arm64", missing, join([]string{"you sudo tmux gh libatomic1: sudo apt install tmux gh libatomic1"}, nodeFor("linux-arm64", "sha256sum"), claude, yours)},
-		"darwin/amd64":                      {"darwin", "amd64", missing, join([]string{"you tmux gh: brew install tmux gh"}, nodeFor("darwin-x64", "shasum -a 256"), claude, yours)},
-		"darwin/arm64":                      {"darwin", "arm64", missing, join([]string{"you tmux gh: brew install tmux gh"}, nodeFor("darwin-arm64", "shasum -a 256"), claude, yours)},
-		"only claude":                       {"linux", "amd64", []workers.Problem{tool("claude")}, claude},
-		"node is there without its library": {"linux", "arm64", []workers.Problem{broken}, []string{"you sudo libatomic1: sudo apt install libatomic1"}},
-		"node doesn't run":                  {"linux", "amd64", []workers.Problem{broken}, nodeFor("linux-x64", "sha256sum")},
-		"nothing missing":                   {"linux", "amd64", []workers.Problem{{Kind: workers.ProblemGitHubSignIn}}, nil},
-		"an OS it doesn't run on":           {"", "amd64", missing, nil},
-		"a CPU it doesn't run on":           {"linux", "", missing, nil},
+		"apt, amd64":            {sudoApt, "linux", "amd64", missing, join(apt("tmux", "tmux"), nodeFor("linux-x64", "sha256sum"), claude, yours)},
+		"apt, arm64":            {with(sudoApt, true, false), "linux", "arm64", missing, join(apt("tmux libatomic", "tmux libatomic1"), nodeFor("linux-arm64", "sha256sum"), claude, yours)},
+		"apt, arm64, libatomic": {sudoApt, "linux", "arm64", missing, join(apt("tmux", "tmux"), nodeFor("linux-arm64", "sha256sum"), claude, yours)},
+		"apt, no curl":          {with(sudoApt, false, true), "linux", "amd64", missing, join(apt("tmux curl", "tmux curl"), nodeFor("linux-x64", "sha256sum"), claude, yours)},
+		"apt, no curl, gh":      {with(sudoApt, false, true), "linux", "amd64", gh, apt("curl", "curl")},
+		"apt, no curl, git": {with(sudoApt, false, true), "linux", "amd64", []workers.Problem{tool("git")},
+			[]string{"sudo git: sudo -n apt-get update", "sudo git: sudo -n " + aptInstall + "git"}},
+		"dnf": {with(sudoDnf, true, false), "linux", "arm64", append([]workers.Problem{broken}, missing[:2]...), []string{
+			"sudo tmux libatomic: sudo -n dnf install -y tmux libatomic",
+			"gh: " + dnfHas,
+			"sudo gh: [ ! -f gh-cli.repo ] || { sudo -n install -m 644 gh-cli.repo /etc/yum.repos.d/gh-cli.repo; }",
+			"sudo gh: sudo -n dnf install -y gh",
+		}},
+		"root": {workers.System{Manager: "apt", Runs: true, Root: true}, "linux", "amd64", gh, []string{
+			"gh: apt-get update", "gh: " + aptHas, "gh: " + aptAdds(""), "gh: " + aptInstall + "gh",
+		}},
+		"sudo with a password": {workers.System{Manager: "apt"}, "linux", "amd64", missing, join([]string{
+			"you sudo tmux: sudo apt-get update && sudo apt-get install -y tmux",
+			`you sudo gh: (cd "$(mktemp -d)" && { ` + aptHas + "; } && { " + aptAdds("sudo ") + "; } && sudo apt-get install -y gh)",
+		}, nodeFor("linux-x64", "sha256sum"), claude, yours)},
+		"sudo with a password, no curl": {workers.System{Manager: "dnf", NoCurl: true}, "linux", "amd64", missing[2:3], []string{"you sudo curl: sudo dnf install -y curl"}},
+		"neither apt nor dnf":           {workers.System{NoLibatomic: true}, "linux", "arm64", missing, join([]string{"you tmux gh libatomic: "}, nodeFor("linux-arm64", "sha256sum"), claude, yours)},
+		"macOS on Intel":                {brew, "darwin", "amd64", missing, join([]string{"tmux gh: brew install tmux gh"}, nodeFor("darwin-x64", "shasum -a 256"), claude, yours)},
+		"macOS":                         {brew, "darwin", "arm64", missing, join([]string{"tmux gh: brew install tmux gh"}, nodeFor("darwin-arm64", "shasum -a 256"), claude, yours)},
+		"Homebrew is another user's":    {workers.System{Manager: "brew"}, "darwin", "arm64", gh, []string{"you gh: brew install gh"}},
+		"macOS without Homebrew":        {workers.System{}, "darwin", "arm64", missing, join([]string{"you tmux gh: brew install tmux gh"}, nodeFor("darwin-arm64", "shasum -a 256"), claude, yours)},
+
+		"only claude":                       {sudoApt, "linux", "amd64", []workers.Problem{tool("claude")}, claude},
+		"node is there without its library": {workers.System{Manager: "apt", NoLibatomic: true}, "linux", "arm64", []workers.Problem{broken}, []string{"you sudo libatomic: sudo apt-get update && sudo apt-get install -y libatomic1"}},
+		"node doesn't run":                  {sudoApt, "linux", "arm64", []workers.Problem{broken}, nodeFor("linux-arm64", "sha256sum")},
+		"nothing missing":                   {sudoApt, "linux", "amd64", []workers.Problem{{Kind: workers.ProblemGitHubSignIn}}, nil},
+		"an OS it doesn't run on":           {sudoApt, "", "amd64", missing, nil},
+		"a CPU it doesn't run on":           {sudoApt, "linux", "", missing, nil},
 	} {
-		p := planOf(c.os, c.arch, c.problems...)
+		p := planOn(c.on, c.os, c.arch, c.problems...)
 		if got := lines(p); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
 		}
 		if p != nil && (p.ID != "") != (len(p.Runs()) > 0) {
 			t.Errorf("%s: its ID is %q with %d commands to run", name, p.ID, len(p.Runs()))
+		}
+		for _, r := range p.Runs() {
+			if n := strings.Count(r.Command, "sudo "); n != strings.Count(r.Command, "sudo -n ") || (n > 0) != r.Sudo || n > 0 && c.os == "darwin" {
+				t.Errorf("%s: its sudo: %+v", name, r)
+			}
 		}
 	}
 	remote := workers.Setup{Remote: true, Last: &workers.Readiness{OS: "linux", Arch: "amd64", Problems: missing}}
@@ -105,21 +170,76 @@ func TestInstallPlanID(t *testing.T) {
 	}
 }
 
-// Without curl nothing can be downloaded: the operator installs it first, and the plan says that is why.
-func TestInstallPlanWithoutCurl(t *testing.T) {
+// Which package manager a machine has, and whether it can be used there with nobody to answer, is asked only when
+// something it would install is missing. Without curl nothing can be downloaded: when the operator has to install it, that
+// comes first, and the plan says why.
+func TestInstallPlanFollowsTheMachine(t *testing.T) {
+	const nopasswd, password = `[ "$1" = -n ] && echo "$*" >>~/sudo && [ "$2" = true ]`, `echo "$*" >>~/sudo; exit 1`
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
-	f.remove("box", "node")
-	f.remove("box", "claude")
+	f.tool("box", "curl", "exit 0")
+	f.tool("box", "sudo", nopasswd)
+	f.tool("box", "dnf", "exit 0")
 	plan := func() *workers.InstallPlan {
 		r := f.ssh().Check(t.Context(), "box", nil)
 		return workers.Setup{Last: &r}.Plan()
 	}
-	if p := plan(); !p.NeedsCurl || p.ID != "" || !reflect.DeepEqual(lines(p), []string{"you sudo curl: sudo apt install curl"}) {
-		t.Errorf("without curl: %+v", p)
+	first := func(want string) {
+		t.Helper()
+		if got := lines(plan()); len(got) == 0 || got[0] != want {
+			t.Errorf("the plan is %q, want first %q", got, want)
+		}
 	}
-	f.tool("box", "curl", "exit 0")
+	f.remove("box", "node")
+	f.remove("box", "claude")
 	if p := plan(); p.NeedsCurl || len(p.Runs()) != 7 {
-		t.Errorf("with curl: %+v", p)
+		t.Errorf("Node and Claude Code: %+v", p)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "box", "home", "sudo")); err == nil {
+		t.Error("sudo was tried on a machine that lacks no package")
+	}
+	f.remove("box", "curl")
+	first("sudo curl: sudo -n dnf install -y curl")
+	f.tool("box", "apt-get", "exit 0")
+	first("sudo curl: sudo -n apt-get update")
+	f.tool("box", "sudo", password)
+	if p := plan(); !p.NeedsCurl || p.ID != "" || !reflect.DeepEqual(lines(p), []string{"you sudo curl: sudo apt-get update && sudo apt-get install -y curl"}) {
+		t.Errorf("without curl, and sudo asks for a password: %+v", p)
+	}
+	f.tool("box", "id", "echo 0")
+	if p := plan(); !p.Root || len(p.Runs()) != 9 || p.Runs()[0].Command != "apt-get update" {
+		t.Errorf("as root: %+v", p)
+	}
+	b, _ := os.ReadFile(filepath.Join(f.dir, "box", "home", "sudo"))
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if l != "-n true" {
+			t.Errorf("the check ran sudo %s", l)
+		}
+	}
+
+	f.worker("mini", "Darwin", "arm64", 4)
+	f.tool("mini", "sudo", nopasswd)
+	f.remove("mini", "tmux")
+	mini := func() []string {
+		r := f.ssh().Check(t.Context(), "mini", nil)
+		return lines(workers.Setup{Last: &r}.Plan())
+	}
+	if got := mini(); !reflect.DeepEqual(got, []string{"you tmux: brew install tmux"}) {
+		t.Errorf("a Mac without Homebrew: %q", got)
+	}
+	f.tool("mini", "brew", "exit 0")
+	if got := mini(); !reflect.DeepEqual(got, []string{"tmux: brew install tmux"}) {
+		t.Errorf("a Mac with Homebrew: %q", got)
+	}
+	bin := filepath.Join(f.dir, "mini", "home", ".local", "bin")
+	if err := os.Chmod(bin, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(bin, 0o755) })
+	if got := mini(); os.Getuid() != 0 && !reflect.DeepEqual(got, []string{"you tmux: brew install tmux"}) {
+		t.Errorf("a Mac whose Homebrew is another user's: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, "mini", "home", "sudo")); err == nil {
+		t.Error("sudo was tried on a Mac")
 	}
 }

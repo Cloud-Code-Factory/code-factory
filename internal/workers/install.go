@@ -5,14 +5,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
-	"strings"
 )
 
 // The install plan: the commands that install what a worker's last check found missing, in order. The page shows it and
 // asks for it by its ID, which is a hash of the plan itself: the plan is made again from a fresh check before anything
 // runs (internal/install), and one with another ID means the machine changed since the operator read the commands.
-// Nothing the worker said goes into a command: they are made from the OS and CPU Code Factory knows, the node version
-// its plugin needs, and the repos' own tools (ValidToolName).
+// Nothing the worker said goes into a command: they are made from the OS, CPU and package manager Code Factory knows, the
+// node version its plugin needs, and the repos' own tools (ValidToolName).
 
 // InstallDir is the folder on a worker, under its home, that an install's commands run in: empty when it starts, and
 // gone when it ends.
@@ -48,20 +47,22 @@ func (s Setup) Plan() *InstallPlan {
 			}
 		}
 	}
-	plan := &InstallPlan{}
-	if node != nil && s.Last.OS == "linux" && s.Last.Arch == "arm64" {
-		system = append(system, "libatomic1") // Node's arm64 build needs it
+	plan := &InstallPlan{Root: s.Last.system.root}
+	if node != nil && s.Last.noLibatomic {
+		system = append(system, "libatomic")
 		if node.Broken {
 			node = nil // the build is there: only the library is missing
 		}
 	}
-	if (node != nil || claude) && s.Last.noCurl {
-		// The downloads need it: they are planned once it is there.
+	if s.Last.noCurl && (node != nil || claude || s.Last.system.addsRepository(system)) {
 		system = append(system, "curl")
-		plan.NeedsCurl, node, claude = true, nil, false
+		if !s.Last.system.runs {
+			// The operator installs it, and the downloads are planned once it is there.
+			plan.NeedsCurl, node, claude = node != nil || claude, nil, false
+		}
 	}
 	if len(system) > 0 {
-		plan.Commands = append(plan.Commands, systemPackages(s.Last.OS, system))
+		plan.Commands = append(plan.Commands, s.Last.system.installPackages(s.Last.OS, system)...)
 	}
 	if node != nil {
 		plan.Commands = append(plan.Commands, installNode(node.Need, s.Last.OS, s.Last.Arch)...)
@@ -93,18 +94,21 @@ func (p *InstallPlan) Runs() []InstallCommand {
 	return slices.DeleteFunc(slices.Clone(p.Commands), func(c InstallCommand) bool { return c.ByOperator })
 }
 
-// systemPackages is the command, left to the operator, that installs these with the OS's package manager.
-func systemPackages(goos string, names []string) InstallCommand {
-	c := InstallCommand{Tools: names, ByOperator: true}
-	if goos == "darwin" {
-		c.Command, c.Guide = "brew install "+strings.Join(names, " "), "https://brew.sh"
-		return c
+// lacksPackages says whether what the check found missing may take the package manager to install.
+func (r *Readiness) lacksPackages() bool {
+	for _, p := range r.Problems {
+		switch p.Kind {
+		case ProblemNode:
+			if r.noCurl || r.noLibatomic {
+				return true
+			}
+		case ProblemTool:
+			if r.noCurl || !slices.Equal(p.Tools, []string{"claude"}) {
+				return true
+			}
+		}
 	}
-	c.Command, c.Sudo = "sudo apt install "+strings.Join(names, " "), true
-	if slices.Contains(names, "gh") {
-		c.Guide = "https://github.com/cli/cli#installation" // not every distro has a gh package
-	}
-	return c
+	return false
 }
 
 // installNode are the commands that put this version of Node under ~/.local, in a folder of its own that ~/.local/bin
@@ -144,10 +148,16 @@ func InstallEndScript() string { return `rm -rf "$HOME/` + InstallDir + `"` + "\
 // InstallScript runs one command of an install in InstallDir on the worker, over its connection with no terminal (Cmd):
 // the command's output, both kinds, is the script's, and so is its exit code, but for 255, which is ssh's own and comes
 // out as 1. The command reads nothing. It runs in a process group of its own, and once the script's own input ends
-// (Cancel, or a connection that dropped) the whole group is ended, politely and then not.
-func InstallScript(command string) string {
+// (Cancel, or a connection that dropped) the whole group is ended, politely and then, 2 seconds later, not. What runs as
+// root there only root can end: for a command that uses sudo, sudo does that too.
+func InstallScript(c InstallCommand) string {
+	end := `kill -s "$1" -- "-$pid"`
+	if c.Sudo {
+		end = `sudo -n /bin/sh -c 'kill -s "$1" -- "-$2"' sh "$1" "$pid" || ` + end
+	}
 	return `cd "$HOME/` + InstallDir + `" || exit 1
-c=` + shellQuote(command) + `
+c=` + shellQuote(c.Command) + `
+end() { ` + end + `; }
 exec 3<&0 2>&1
 if command -v setsid >/dev/null 2>&1; then
 	setsid /bin/sh -c "$c" </dev/null 3<&- &
@@ -156,11 +166,22 @@ else
 	/bin/sh -c "$c" </dev/null 3<&- &
 fi
 pid=$!
-(while IFS= read -r l <&3; do :; done; kill -s TERM -- "-$pid"; sleep 2; kill -s KILL -- "-$pid") >/dev/null 2>&1 &
+(
+	while IFS= read -r l <&3; do :; done
+	: >.ending
+	end TERM
+	n=0
+	while [ "$n" -lt 20 ] && end 0; do sleep 0.1; n=$((n + 1)); done
+	end KILL
+) </dev/null >/dev/null 2>&1 &
 watch=$!
 wait "$pid"
 rc=$?
 exec 3<&-
+if [ -e .ending ]; then
+	wait "$watch"
+	exit 1
+fi
 kill -s KILL -- "-$pid" 2>/dev/null
 kill "$watch" 2>/dev/null
 [ "$rc" -ne 255 ] || rc=1

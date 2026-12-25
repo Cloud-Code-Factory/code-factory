@@ -105,7 +105,7 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
             {install?.phase === "failed" ? "Install again" : "Install"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           </button>
           <div id={id} hidden={!open}>
-            {open && <Commands worker={worker} commands={plan!.commands.filter((c) => !c.byOperator)} onRun={() => run(planID)} />}
+            {open && <Commands worker={worker} root={plan!.root} commands={plan!.commands.filter((c) => !c.byOperator)} onRun={() => run(planID)} />}
           </div>
         </>
       )}
@@ -115,12 +115,13 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
 }
 
 // Commands are what an install would run, before anything does.
-function Commands({ worker, commands, onRun }: { worker: string; commands: InstallCommand[]; onRun: () => Promise<void> }) {
+function Commands({ worker, root, commands, onRun }: { worker: string; root?: boolean; commands: InstallCommand[]; onRun: () => Promise<void> }) {
   return (
     <>
       <p>
         These run on {worker}, one after the other, in a folder of their own there (<code>~/.code-factory/install</code>) that is
-        removed afterwards. {commands.some((c) => c.sudo) ? "Those marked sudo run as root." : "None runs as root."}
+        removed afterwards.{" "}
+        {root ? "You sign in there as root, so all of them run as root." : commands.some((c) => c.sudo) ? "Those marked sudo run as root." : "None runs as root."}
       </p>
       <ol aria-label="Commands to run" className="install-runs">
         {commands.map((c) => (

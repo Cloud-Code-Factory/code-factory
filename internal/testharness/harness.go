@@ -545,6 +545,10 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		if err := os.WriteFile(filepath.Join(bin, "fly"), []byte(fakeFly), 0o700); err != nil {
 			t.Fatal(err)
 		}
+		// So is sudo, which always needs a password there: nothing on the fake worker runs as this machine's root.
+		if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if workerSock != "" {
 		s.argv = append(s.argv, "-worker-tmux-socket", workerSock)

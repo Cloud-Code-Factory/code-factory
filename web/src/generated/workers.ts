@@ -124,7 +124,11 @@ export interface InstallPlan {
   id?: string;
   commands: InstallCommand[];
   /**
-   * NeedsCurl says Node and Claude Code are left out until curl, which downloads them, is there.
+   * Root says the worker's user is root, so every command runs as root, with no sudo.
+   */
+  root?: boolean;
+  /**
+   * NeedsCurl says Node and Claude Code are left out until the operator has installed curl, which downloads them.
    */
   needsCurl?: boolean;
 }
@@ -134,11 +138,11 @@ export interface InstallPlan {
 export interface InstallCommand {
   tools: string[]; // what it is for
   /**
-   * Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know: it is left to the
-   * operator.
+   * Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know, and for packages on a
+   * machine whose package manager it doesn't: they are left to the operator.
    */
   command?: string;
-  sudo?: boolean; // it runs as root
+  sudo?: boolean; // it, or part of it, runs as root through sudo
   /**
    * ByOperator says Code Factory doesn't run it: the operator does, on the worker.
    */

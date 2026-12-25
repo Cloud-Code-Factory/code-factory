@@ -82,6 +82,10 @@ func phase(p workers.InstallPhase) func(workers.Install) bool {
 	return func(st workers.Install) bool { return st.Phase == p }
 }
 
+func ended(st workers.Install) bool {
+	return st.Phase == workers.InstallDone || st.Phase == workers.InstallFailed
+}
+
 func (s installing) sh(script string) string {
 	s.t.Helper()
 	out, err := s.w.Command(script).CombinedOutput()
@@ -94,14 +98,20 @@ func (s installing) sh(script string) string {
 // root runs script on the machine as root, as its owner would: a way to change what its download sites do.
 func (s installing) root(script string) string {
 	s.t.Helper()
-	out, err := exec.Command("docker", "exec", s.w.Container, "sh", "-c", script).CombinedOutput()
-	if err != nil {
-		s.t.Fatalf("%s: %v\n%s", script, err, out)
-	}
-	return string(out)
+	return asRoot(s.t, s.w, script)
 }
 
-// processes are the commands running on the machine, read from outside it.
+func asRoot(t *testing.T, w Worker, script string) string {
+	t.Helper()
+	out, err := exec.Command("docker", "exec", w.Container, "sh", "-c", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", script, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// processes are the commands running on the machine, read from outside it: the check after an install among them, whose
+// script names the tools it looks for.
 func (s installing) processes() string {
 	s.t.Helper()
 	out, err := exec.Command("docker", "top", s.w.Container, "-eo", "pid,args").CombinedOutput()
@@ -113,12 +123,12 @@ func (s installing) processes() string {
 
 const left = "ls -A ~/.local ~/.local/bin ~/.code-factory/install 2>/dev/null; exit 0"
 
-// On a machine with no tools, Node and Claude Code are installed on a click, over real SSH and with the commands that
-// were shown, and what needs root stays the operator's. A plan from before the machine changed is refused.
+// On a machine with no tools whose sudo asks for a password, Node and Claude Code are installed on a click, over real SSH
+// and with the commands that were shown, and what needs root stays the operator's. A plan from before the machine changed is refused.
 func TestInstallingOnABareMachine(t *testing.T) {
 	s := installOn(t, StartBare(t))
 	step := s.tools()
-	if step.Plan == nil || !step.Plan.Commands[0].ByOperator || !step.Plan.Commands[0].Sudo || !strings.HasPrefix(step.Plan.Commands[0].Command, "sudo apt install tmux git gh") {
+	if step.Plan == nil || !step.Plan.Commands[0].ByOperator || !step.Plan.Commands[0].Sudo || !strings.HasPrefix(step.Plan.Commands[0].Command, "sudo apt-get update && sudo apt-get install -y tmux git") {
 		t.Fatalf("the plan: %+v", step.Plan)
 	}
 	if got := s.sh(left); got != "" {
@@ -136,7 +146,7 @@ func TestInstallingOnABareMachine(t *testing.T) {
 	if got := s.sh("~/.local/bin/node --version; stat -c %U ~/.local/node-v*/bin/node; ls -d ~/.code-factory/install 2>/dev/null || echo gone"); got != "v"+plugin.NodeMinimum()+"\ncf\ngone" {
 		t.Errorf("on the machine: %s", got)
 	}
-	if plan := s.tools().Plan; plan == nil || plan.ID != "" || len(plan.Commands) != 1 {
+	if plan := s.tools().Plan; plan == nil || plan.ID != "" || len(plan.Commands) != 2 {
 		t.Errorf("the plan left: %+v", plan)
 	}
 
@@ -199,19 +209,19 @@ func TestACanceledInstallEndsOnTheMachine(t *testing.T) {
 		s.waitFor("the hanging download", func(st workers.Install) bool {
 			return len(st.Runs) > 1 && st.Runs[1].State == workers.RunRunning && st.Runs[1].Output != ""
 		})
-		if !strings.Contains(s.processes(), "curl") {
+		if !strings.Contains(s.processes(), "curl --proto") {
 			t.Fatalf("no download runs:\n%s", s.processes())
 		}
 	}
 	gone := func() {
 		t.Helper()
-		s.WaitFor("the download to be gone", func() bool { return !strings.Contains(s.processes(), "curl") })
+		s.WaitFor("the download to be gone", func() bool { return !strings.Contains(s.processes(), "curl --proto") })
 	}
 	hang()
 	if code, b := s.Post("/api/worker/install/cancel", `{"alias":"`+s.w.Alias+`"}`); code != http.StatusOK {
 		t.Fatalf("cancel: %d %s", code, b)
 	}
-	if ps := s.processes(); strings.Contains(ps, "curl") {
+	if ps := s.processes(); strings.Contains(ps, "curl --proto") {
 		t.Errorf("canceled, and still running:\n%s", ps)
 	}
 	if st := s.waitFor("its end", phase(workers.InstallFailed)); st.Error != "the install was canceled" || st.Runs[1].State != workers.RunFailed {
@@ -227,5 +237,87 @@ func TestACanceledInstallEndsOnTheMachine(t *testing.T) {
 	s.GetJSON("/api/worker/install?alias="+s.w.Alias, &v)
 	if b, _ := json.Marshal(v.Install); v.Install.Phase != "" {
 		t.Errorf("after a restart: %s", b)
+	}
+}
+
+// Where sudo asks for no password, one install puts everything there: the packages as root through apt, gh from its own
+// repository as the distro has none, and Node and Claude Code still as the user.
+func TestInstallingSystemPackages(t *testing.T) {
+	s := installOn(t, StartBare(t, Passwordless))
+	plan := s.tools().Plan
+	for _, c := range plan.Commands {
+		if c.ByOperator || c.Sudo != strings.Contains(c.Command, "sudo -n ") {
+			t.Errorf("planned: %+v", c)
+		}
+	}
+	if s.root("ls /etc/apt/sources.list.d") != "" {
+		t.Error("something was installed with no click")
+	}
+	s.run()
+	if st := s.waitFor("the install", ended); st.Phase != workers.InstallDone {
+		t.Fatalf("the install: %+v", st)
+	}
+	step := s.tools()
+	if len(step.Problems) != 0 || step.Plan != nil {
+		t.Errorf("after the install: %+v", step)
+	}
+	if got := s.sh("dpkg-query -W -f '${Package} ${Version}\n' tmux git gh; stat -c %U ~/.local/bin/node ~/.local/bin/claude"); got != "gh 2.99\ngit 1:2.47\ntmux 3.5\ncf\ncf" {
+		t.Errorf("on the machine: %s", got)
+	}
+}
+
+// A distro with a gh package of its own gets no other repository.
+func TestInstallingTheDistrosGh(t *testing.T) {
+	w := StartBare(t, Passwordless)
+	asRoot(t, w, "echo 'deb [trusted=yes] file:/usr/local/lib/code-factory-stub/packages/distro-gh ./' >>/etc/apt/sources.list")
+	s := installOn(t, w)
+	s.run()
+	if st := s.waitFor("the install", ended); st.Phase != workers.InstallDone {
+		t.Fatalf("the install: %+v", st)
+	}
+	if got := s.sh("dpkg-query -W -f '${Version}\n' gh; ls /etc/apt/sources.list.d /etc/apt/keyrings"); got != "2.46-distro\n/etc/apt/keyrings:\n\n/etc/apt/sources.list.d:" {
+		t.Errorf("on the machine: %s", got)
+	}
+}
+
+// With neither apt nor dnf the packages are named and left to the operator, sudo or not, and the rest is installed.
+func TestInstallingWithAnotherPackageManager(t *testing.T) {
+	w := StartBare(t, Passwordless)
+	asRoot(t, w, "rm /usr/bin/apt-get")
+	s := installOn(t, w)
+	first := s.tools().Plan.Commands[0]
+	if !first.ByOperator || first.Command != "" || first.Sudo || !slices.Equal(first.Tools[:3], []string{"tmux", "git", "gh"}) {
+		t.Errorf("planned first: %+v", first)
+	}
+	s.run()
+	if st := s.waitFor("the install", ended); st.Phase != workers.InstallDone {
+		t.Fatalf("the install: %+v", st)
+	}
+	if s.lacks(workers.ProblemNode, "") || s.lacks(workers.ProblemTool, "claude") || !s.lacks(workers.ProblemTool, "gh") {
+		t.Errorf("after the install: %+v", s.tools().Problems)
+	}
+}
+
+// Canceling ends what runs as root on the machine too, and the next install carries on from there.
+func TestACanceledInstallEndsWhatRunsAsRoot(t *testing.T) {
+	s := installOn(t, StartBare(t, Passwordless))
+	s.root("touch /run/fakedownloads/hang-gh")
+	s.run()
+	s.waitFor("gh's package lists", func(st workers.Install) bool {
+		return slices.ContainsFunc(st.Runs, func(r workers.InstallRun) bool {
+			return r.State == workers.RunRunning && strings.Contains(r.Command, "github-cli.list")
+		}) && strings.Contains(s.processes(), "apt/methods/http")
+	})
+	if code, b := s.Post("/api/worker/install/cancel", `{"alias":"`+s.w.Alias+`"}`); code != http.StatusOK {
+		t.Fatalf("cancel: %d %s", code, b)
+	}
+	if ps := s.processes(); strings.Contains(ps, "apt/methods") || strings.Contains(ps, "apt-get update") {
+		t.Errorf("canceled, and still running:\n%s", ps)
+	}
+	s.waitFor("its end", phase(workers.InstallFailed))
+	s.root("rm /run/fakedownloads/hang-gh")
+	s.run()
+	if st := s.waitFor("the second install", ended); st.Phase != workers.InstallDone || len(s.tools().Problems) != 0 {
+		t.Errorf("the second install: %+v, then %+v", st, s.tools().Problems)
 	}
 }

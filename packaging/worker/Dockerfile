@@ -5,8 +5,9 @@
 #         release it shipped with), for testing by hand: make worker-dev
 #   stub  the test harness's fakes (internal/testharness/fakeclaude, fakegh), built for Linux into stub/ in the build
 #         context: the Go integration tests (internal/testworker) build it this way
-#   bare  a machine nobody has readied: sshd and curl, and no tmux, git, gh, Node or claude, for the tests of installing
-#         them. nodejs.org and claude.ai are a stand-in there (internal/testharness/fakedownloads), on the machine itself
+#   bare  a machine nobody has readied: sshd, curl and sudo, and no tmux, git, gh, Node or claude, for the tests of
+#         installing them. nodejs.org, claude.ai and cli.github.com are a stand-in there
+#         (internal/testharness/fakedownloads), and so are the distro's packages (bare-packages.sh), on the machine itself
 # Needs BuildKit (docker buildx), which skips the stage it doesn't use.
 ARG CLAUDE=real
 
@@ -73,7 +74,15 @@ RUN printf '{"hasCompletedOnboarding": true}\n' >/home/cf/.claude.json && chown 
 
 # The stand-in answers for the real sites' names (docker run --add-host), so what is tested is the very commands an
 # operator sees, and nothing is fetched from the network.
+FROM debian:trixie-slim AS bare-packages
+RUN apt-get update -q && apt-get install -yq --no-install-recommends apt-utils gnupg && rm -rf /var/lib/apt/lists/*
+COPY bare-packages.sh /
+RUN /bare-packages.sh /packages
+
 FROM machine AS claude-bare
+RUN apt-get update -q && apt-get install -yq --no-install-recommends sudo && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/*
+COPY --from=bare-packages /packages /usr/local/lib/code-factory-stub/packages
+RUN echo 'deb [trusted=yes] file:/usr/local/lib/code-factory-stub/packages/distro ./' >/etc/apt/sources.list
 COPY stub/fakeclaude stub/fakedownloads /usr/local/lib/code-factory-stub/
 COPY stub-claude.sh bare-entrypoint.sh /usr/local/lib/code-factory-stub/
 ENTRYPOINT ["/usr/local/lib/code-factory-stub/bare-entrypoint.sh"]
