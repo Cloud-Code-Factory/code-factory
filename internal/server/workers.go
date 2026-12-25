@@ -79,15 +79,20 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 }
 
 type workerRequest struct {
-	Alias          string `json:"alias"`
-	SessionsAtOnce int    `json:"sessionsAtOnce"`
-	// ImplementersAtOnce is its implementers at once (0: the default); left out, a change keeps the one it has.
+	Alias string `json:"alias"`
+	// SessionsAtOnce is its sessions at once; left out, a change keeps the one it has.
+	SessionsAtOnce *int `json:"sessionsAtOnce,omitempty"`
+	// ImplementersAtOnce is its implementers at once (0: the default); left out, a change keeps the one it has. A worker
+	// added with both left out gets those suggested for its machine.
 	ImplementersAtOnce *int `json:"implementersAtOnce,omitempty"`
 }
 
-// worker is the worker req asks for: its implementers at once left out are was's.
+// worker is the worker req asks for: a number left out is was's.
 func (req workerRequest) worker(was config.Worker) config.Worker {
-	w := config.Worker{Alias: req.Alias, SessionsAtOnce: req.SessionsAtOnce, ImplementersAtOnce: was.ImplementersAtOnce, Cloud: was.Cloud, Address: was.Address}
+	w := config.Worker{Alias: req.Alias, SessionsAtOnce: was.SessionsAtOnce, ImplementersAtOnce: was.ImplementersAtOnce, Cloud: was.Cloud, Address: was.Address}
+	if req.SessionsAtOnce != nil {
+		w.SessionsAtOnce = *req.SessionsAtOnce
+	}
 	if req.ImplementersAtOnce != nil {
 		w.ImplementersAtOnce = *req.ImplementersAtOnce
 	}
@@ -132,6 +137,13 @@ func (s *Server) finishWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"finished": req.Alias})
 }
 
+// unnumbered is wk with its two numbers left to the first check that reads its machine (workers.SetSuggested), and the
+// least of each until then.
+func unnumbered(wk config.Worker) config.Worker {
+	wk.SessionsAtOnce, wk.ImplementersAtOnce, wk.SuggestNumbers = 1, 1, true
+	return wk
+}
+
 // addWorker is Add: the worker goes in the config, being set up, and its readiness check runs at once.
 func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
@@ -139,6 +151,9 @@ func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wk := req.worker(config.Worker{})
+	if req.SessionsAtOnce == nil && req.ImplementersAtOnce == nil {
+		wk = unnumbered(wk)
+	}
 	wk.SettingUp = true
 	err := s.cfg.AddWorker(wk)
 	logAction("add worker", err, "worker", req.Alias)
@@ -150,7 +165,7 @@ func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rd)
 }
 
-// checkWorkerReq is Check again, or the check Add runs before the worker is added, for its CPUs.
+// checkWorkerReq is Check again, or the check before a worker is added.
 func (s *Server) checkWorkerReq(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
 	if !decode(w, r, &req) {
@@ -163,15 +178,19 @@ func (s *Server) checkWorkerReq(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.checkWorker(r.Context(), req.Alias))
 }
 
-func (s *Server) checkWorker(ctx context.Context, alias string) WorkerCheck {
+// checkWorker checks the worker now. One added with neither number gets those suggested for its machine.
+func (s *Server) checkWorker(ctx context.Context, alias string) workers.Readiness {
 	if s.Workers == nil {
-		return WorkerCheck{Readiness: workers.Readiness{Status: workers.Unreachable, Error: "no readiness check here"}}
+		return workers.Readiness{Status: workers.Unreachable, Error: "no readiness check here"}
 	}
 	rd := s.Workers.Test(ctx, alias)
 	if _, ok := s.cfg.Worker(alias); !ok {
 		s.Workers.Forget(alias) // a check before adding keeps nothing
 	}
-	return WorkerCheck{Readiness: rd, SuggestedSessionsAtOnce: rd.SuggestedSessions()}
+	if err := workers.SetSuggested(s.cfg, alias, rd); err != nil {
+		slog.Error("saving the numbers suggested for a worker", "worker", alias, "error", err.Error())
+	}
+	return rd
 }
 
 // editWorker is a worker's sessions at once changed.

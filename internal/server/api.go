@@ -595,12 +595,6 @@ type WorkerView struct {
 	Setup []workers.SetupStep `json:"setup"`
 }
 
-// WorkerCheck is a readiness check's answer, with the sessions at once it suggests for the worker.
-type WorkerCheck struct {
-	workers.Readiness       `tstype:",extends"`
-	SuggestedSessionsAtOnce int `json:"suggestedSessionsAtOnce"`
-}
-
 // WorkerConnect is POST /api/worker/connect's answer, for a machine added by its address. The request without a host key
 // reads it: confirm, with HostKey to send back once the operator has confirmed its Fingerprint. With it, the machine is
 // connected to and becomes a worker: connected, with its readiness check. Any other outcome adds nothing, and Text says
@@ -615,8 +609,8 @@ type WorkerConnect struct {
 	KeyType     string `json:"keyType,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	// Commands are what the operator runs in a terminal on the Mac, in order, to put their key on the machine: key-refused.
-	Commands []string     `json:"commands,omitempty"`
-	Check    *WorkerCheck `json:"check,omitempty"`
+	Commands []string           `json:"commands,omitempty"`
+	Check    *workers.Readiness `json:"check,omitempty"`
 }
 
 // Passkey is a passkey as the console lists it: never its credential.

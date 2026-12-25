@@ -294,7 +294,8 @@ sessions at once across every repo, and so does this Mac when you set one; a job
 (see [Slots on each machine](/docs/workers/#slots-on-each-machine)).
 
 Inside one job, the session runs up to its machine's **implementers at once** of implementer subagents together, one per
-issue or ticket it can build now: 5 unless you change it for that machine in **Settings › Workers**.
+issue or ticket it can build now. It is 5 on this Mac, and on a new worker [what fits its
+machine](/docs/workers/#the-suggested-numbers), unless you change it in **Settings › Workers**.
 
 With **Auto** on, Code Factory starts the next queue item whenever a slot is free. A repo's slots limit Auto, not you:
 you can **Start** a queue item by hand at any time, on any machine with a free slot of its own.

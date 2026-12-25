@@ -1,10 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,8 +24,8 @@ import (
 const workersUsage = `usage: code-factory workers <command> [-dir <folder>]
   list                         the workers, each checked now, and the Mac's own caps
   add <alias> [-sessions N] [-implementers N]
-                               add a worker by its Host in ~/.ssh/config and check it; sessions at once defaults to
-                               half its CPUs, implementers at once to 5
+                               add a worker by its Host in ~/.ssh/config and check it; the numbers left out are
+                               suggested from its CPUs and memory
   test <alias>                 run a worker's readiness check
   set <alias> [-sessions N] [-implementers N]
                                change a worker's sessions at once or implementers at once
@@ -124,8 +126,8 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		fmt.Fprintf(stdout, "The Mac's implementers at once: %d\n", cfg.MachineImplementersAtOnce())
 		return 0
 	case "add":
-		// Implementers at once left out is the default; below that is refused, as set and machine refuse it.
-		if *implementers < -1 {
+		// Below 0 is refused, as set and machine refuse it.
+		if *implementers < -1 || *sessions < -1 {
 			fmt.Fprintln(stderr, workersUsage)
 			return 2
 		}
@@ -136,16 +138,24 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 			return fail(fmt.Errorf("there is already a worker %s", alias))
 		}
 		r := monitor.Test(ctx, alias)
-		n := *sessions
-		if n < 0 {
-			n = r.SuggestedSessions()
-		}
-		w := config.Worker{Alias: alias, SessionsAtOnce: n, ImplementersAtOnce: max(*implementers, 0)} // -1: left out, the default
+		w := config.Worker{Alias: alias, SessionsAtOnce: *sessions, ImplementersAtOnce: *implementers}
+		suggested := r.Suggested()
+		// Not read, as when it is unreachable: the least, until the running code-factory's first check that reads it.
+		w.SuggestNumbers = suggested == nil && *sessions < 0 && *implementers < 0
+		fill(&w, cmp.Or(suggested, &workers.Numbers{Sessions: 1, Implementers: 1}))
 		if err := cfg.AddWorker(w); err != nil {
 			return fail(err)
 		}
-		fmt.Fprintf(stdout, "code-factory: added worker %s, %d sessions at once, %d implementers at once. %s\n", alias, n,
+		fmt.Fprintf(stdout, "code-factory: added worker %s, %d sessions at once, %d implementers at once. %s\n", alias, w.SessionsAtOnce,
 			w.Implementers(), readinessLine(alias, r))
+		switch {
+		case w.SuggestNumbers:
+			fmt.Fprintln(stdout, "Its numbers are the smallest until a check has read its CPUs and memory, which suggest them.")
+		case suggested == nil && (*sessions < 0 || *implementers < 0):
+			fmt.Fprintln(stdout, "Its CPUs and memory couldn't be read, so the number left out is the smallest: change it with workers set.")
+		case suggested != nil && (*sessions < 0 || *implementers < 0):
+			fmt.Fprintf(stdout, "Suggested from its %s.\n", r.SuggestedFrom())
+		}
 		printNotes(stdout, r)
 		return 0
 	case "test":
@@ -238,6 +248,20 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	return 2
 }
 
+// fill gives w the numbers left out (below 0): with both, the suggested pair, and with one, as many as keep the implementers
+// working at once within the pair's, but no more implementers than the default.
+func fill(w *config.Worker, suggested *workers.Numbers) {
+	total := suggested.Sessions * suggested.Implementers
+	switch {
+	case w.SessionsAtOnce < 0 && w.ImplementersAtOnce < 0:
+		w.SessionsAtOnce, w.ImplementersAtOnce = suggested.Sessions, suggested.Implementers
+	case w.SessionsAtOnce < 0:
+		w.SessionsAtOnce = max(1, total/w.Implementers())
+	case w.ImplementersAtOnce < 0:
+		w.ImplementersAtOnce = min(max(1, total/max(1, w.SessionsAtOnce)), config.DefaultImplementersAtOnce)
+	}
+}
+
 // readinessLine is a readiness check as the CLI prints it: Ready, Not ready with each missing item, Unreachable
 // with what ssh said, or Asleep. Ready and Not ready have the accounts that hold back only their own repos there, and
 // Ready says when no repo may run on workers. A missing sign-in has the command that signs the account in on the worker
@@ -285,7 +309,7 @@ func printNotes(w io.Writer, r workers.Readiness) {
 
 // watchWorkers takes in the workers the CLI writes to the config file (every reload), checks a worker that has no
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
-// machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker the CLI removed is
+// machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker added with neither number, whose machine wasn't read yet, gets those suggested for it. A worker the CLI removed is
 // forgotten, even when one was added again under its alias before the next reload: that may be another machine, and
 // starts with nothing of the old one's; removed (nil: nothing) then ends what still runs there. A worker held (server.HoldsWorker) is left alone until it no longer is; nil
 // holds none.
@@ -302,7 +326,9 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, h
 		mu.Unlock()
 		go func() {
 			defer func() { mu.Lock(); delete(checking, alias); mu.Unlock() }()
-			m.Check(ctx, alias)
+			if err := workers.SetSuggested(cfg, alias, m.Check(ctx, alias)); err != nil {
+				slog.Error("saving the numbers suggested for a worker", "worker", alias, "error", err.Error())
+			}
 		}()
 	}
 	last := time.Time{}

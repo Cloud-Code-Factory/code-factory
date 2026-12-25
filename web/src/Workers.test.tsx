@@ -85,7 +85,7 @@ describe("Workers settings", () => {
     expect(window.location.hash).toBe("#/settings/workers");
   });
 
-  it("adds a worker: an alias from ~/.ssh/config, checked, with sessions at once suggested from its CPUs", async () => {
+  it("adds a worker: an alias from ~/.ssh/config, checked, its numbers left to the server", async () => {
     const api = installFakeApi(noRepos);
     api.workers.aliases = ["box", "mini"];
     api.readiness.mini = ready;
@@ -99,7 +99,6 @@ describe("Workers settings", () => {
     expect(
       await within(section).findByText("Ready: macOS, arm64, 10 CPUs"),
     ).toBeInTheDocument();
-    expect(within(section).getByLabelText("Sessions at once")).toHaveValue(5);
     fireEvent.click(
       within(section).getByRole("button", { name: "Add worker" }),
     );
@@ -110,10 +109,7 @@ describe("Workers settings", () => {
     expect(lineOf(section, "mini")).toHaveAttribute("aria-expanded", "true");
     expect(within(mini).getByText("Added mini.")).toBeInTheDocument();
     expect(within(section).queryByRole("form", { name: "Add worker" })).not.toBeInTheDocument();
-    expect(posts(api, "/api/workers").at(-1)?.body).toEqual({
-      alias: "mini",
-      sessionsAtOnce: 5,
-    });
+    expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "mini" });
   });
 
   describe("a machine added by its address", () => {
@@ -212,7 +208,7 @@ describe("Workers settings", () => {
       expect(within(section).getByLabelText("SSH alias")).toHaveValue("pi");
       await press(section, "Add worker");
       await within(section).findByText("Added pi.");
-      expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "pi", sessionsAtOnce: 1 });
+      expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "pi" });
     });
 
     it("says why an address is refused, keeping what was typed", async () => {

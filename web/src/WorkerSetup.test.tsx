@@ -168,6 +168,25 @@ describe("A worker's setup checklist", () => {
     expect(line).toHaveFocus();
   });
 
+  it("says what the two numbers suggested for the machine are based on, beside the worker's own", async () => {
+    const capacity = async (readiness: Partial<Worker["readiness"]>, suggested?: SetupStep["suggested"], canEdit = true) => {
+      cleanup();
+      fake(box({ sessionsAtOnce: 4, readiness: { status: "ready", os: "linux", arch: "arm64", checked, ...readiness }, setup: steps({ capacity: { suggested } }) }), { canEdit });
+      const row = await openBox();
+      fireEvent.click(stepLine(row, "Capacity"));
+      return step(row, "Capacity");
+    };
+    const pi = { cpus: 4, memory: 8251584 * 1024 };
+    const editable = await capacity(pi, { sessions: 1, implementers: 4 });
+    expect(editable).toHaveTextContent("Suggested from its 4 CPUs and 7.9 GB of memory: 1 session, 4 implementers at once.");
+    expect(within(editable).getByLabelText("Sessions at once for box")).toHaveValue(4);
+    expect(await capacity(pi, { sessions: 1, implementers: 4 }, false)).toHaveTextContent("Suggested from its 4 CPUs and 7.9 GB of memory");
+    expect(await capacity({ cpus: 1 }, { sessions: 1, implementers: 1 })).toHaveTextContent(
+      "Suggested from its 1 CPU alone, as its memory couldn't be read: 1 session, 1 implementer at once.",
+    );
+    expect(await capacity({})).not.toHaveTextContent("Suggested");
+  });
+
   it("removes a half-finished machine", async () => {
     const api = fake(box({ setup: steps({ tools: noTmux }) }));
     const row = await openBox();

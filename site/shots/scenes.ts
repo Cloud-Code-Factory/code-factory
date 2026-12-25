@@ -761,8 +761,8 @@ scenes.push({
       repos: [{ name: `${ORG}/storefront`, whereJobsRun: "workers-first" }, { name: `${ORG}/billing-api`, whereJobsRun: "mac" }],
       workers: [
         worker({
-          alias: "box", sessionsAtOnce: 2, settingUp: true,
-          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt },
+          alias: "box", sessionsAtOnce: 1, implementersAtOnce: 4, settingUp: true,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, memory: 8 * 1024 ** 3, checked: checkedAt },
           setup: [
             { step: "connect", state: "done" },
             { step: "repos", state: "done" },

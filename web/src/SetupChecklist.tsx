@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { InstallCommand, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
+import type { InstallCommand, Numbers, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
 import { CopyButton } from "./CopyButton";
 import { InstallTools } from "./InstallTools";
 import { MachinePanel, platformText, stepName } from "./MachineRow";
 import { PendingButton, usePending } from "./Pending";
+import { formatBytes } from "./Resources";
 import { type WhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
 import { statusText } from "./WorkerReadiness";
 import { accountName, and, Fix, problemText, toolName, WorkerProblems } from "./WorkerProblems";
@@ -60,7 +61,7 @@ export function SetupChecklist({
       case "accounts":
         return <Accounts worker={worker} step={step} readOnly={readOnly} reload={reload} />;
       case "capacity":
-        return numbers;
+        return <Capacity worker={worker} step={step} numbers={numbers} />;
     }
   };
   return (
@@ -113,10 +114,13 @@ function summary(step: StepName, w: Worker): string {
     case "github":
       return w.readiness?.githubLogin ? `Signed in as ${w.readiness.githubLogin}` : "";
     case "capacity":
-      return `${w.sessionsAtOnce} ${w.sessionsAtOnce === 1 ? "session" : "sessions"}, ${w.implementersAtOnce} ${w.implementersAtOnce === 1 ? "implementer" : "implementers"} at once`;
+      return `${numbersText({ sessions: w.sessionsAtOnce, implementers: w.implementersAtOnce })} at once`;
   }
   return "";
 }
+
+const numbersText = ({ sessions, implementers }: Numbers) =>
+  `${sessions} ${sessions === 1 ? "session" : "sessions"}, ${implementers} ${implementers === 1 ? "implementer" : "implementers"}`;
 
 function Step({
   step,
@@ -312,6 +316,22 @@ function DockerChoice({ worker, chosen, choose }: { worker: Worker; chosen: bool
           : "It is Docker Engine in rootless mode: neither it nor a container runs as root. It keeps running with nobody signed in, and starts with the machine."}
       </p>
     </div>
+  );
+}
+
+// Capacity is the worker's two numbers, under what the server suggests for its machine and what that is based on.
+function Capacity({ worker, step, numbers }: { worker: Worker; step: SetupStep; numbers: ReactNode }) {
+  const { cpus = 0, memory } = worker.readiness ?? {};
+  return (
+    <>
+      {step.suggested && (
+        <p>
+          Suggested from its {cpus} {cpus === 1 ? "CPU" : "CPUs"}
+          {memory ? ` and ${formatBytes(memory)} of memory` : " alone, as its memory couldn't be read"}: {numbersText(step.suggested)} at once.
+        </p>
+      )}
+      {numbers}
+    </>
   );
 }
 

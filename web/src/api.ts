@@ -43,7 +43,6 @@ export type {
   UsageWindow,
   VersionInfo,
   Window,
-  WorkerCheck,
   WorkerConnect,
   WorkerMachine,
   WorkerRepo,
@@ -56,7 +55,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Install, InstallCommand, InstallPlan, Login, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, Install, InstallCommand, InstallPlan, Login, Numbers, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
 
 import type {
   Account,
@@ -78,7 +77,6 @@ import type {
   Setup,
   State,
   VersionInfo,
-  WorkerCheck,
   WorkerView as Worker,
   WorkerConnect,
   Workers,
@@ -213,24 +211,23 @@ export async function getWorkers(): Promise<Workers> {
   return call("/api/workers", {});
 }
 
-// checkWorker runs a worker's readiness check: Test, or the check before adding one, which suggests its sessions at
-// once from its CPUs.
+// checkWorker runs a worker's readiness check: Check again, or the check before adding one.
 export async function checkWorker(
   alias: string,
-): Promise<Readiness & { suggestedSessionsAtOnce: number }> {
+): Promise<Readiness> {
   return call("/api/worker/check", {
     method: "POST",
     body: JSON.stringify({ alias }),
   });
 }
 
+// addWorker adds a worker by its SSH alias; its two numbers are those suggested for its machine.
 export async function addWorker(
   alias: string,
-  sessionsAtOnce: number,
 ): Promise<Readiness> {
   return call("/api/workers", {
     method: "POST",
-    body: JSON.stringify({ alias, sessionsAtOnce }),
+    body: JSON.stringify({ alias }),
   });
 }
 

@@ -171,7 +171,7 @@ func startConnect(t *testing.T) *connectRig {
 	rig.h.CloseWorker = func(_ context.Context, alias string) {
 		rig.closed = append(rig.closed, fmt.Sprintf("%s %v", alias, strings.Contains(rig.sshConfig(), "Host "+alias+"\n")))
 	}
-	rig.checker.results["pi"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"tmux"}, OS: "linux", Arch: "arm64", CPUs: 8}
+	rig.checker.results["pi"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"tmux"}, OS: "linux", Arch: "arm64", CPUs: 8, Memory: 16 << 30}
 	return rig
 }
 
@@ -227,7 +227,7 @@ func TestAMachineIsAddedByItsAddress(t *testing.T) {
 	}
 	l := rig.workerList(t)
 	hostKey := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(m.key.PublicKey())))
-	if len(l) != 1 || l[0].Alias != "pi" || l[0].SessionsAtOnce != 4 || l[0].Address == nil ||
+	if len(l) != 1 || l[0].Alias != "pi" || l[0].SessionsAtOnce != 2 || l[0].ImplementersAtOnce != 4 || l[0].Address == nil ||
 		*l[0].Address != (config.WorkerAddress{Host: "127.0.0.1", User: "me", Port: m.port, HostKey: hostKey}) {
 		t.Errorf("in the config: %+v", l)
 	}
@@ -241,10 +241,10 @@ func TestAMachineIsAddedByItsAddress(t *testing.T) {
 		t.Errorf("what adding it needed is left: %v", err)
 	}
 	// Changing its numbers keeps how it is reached.
-	if resp := rig.do("POST", "/api/worker", `{"alias": "pi", "sessionsAtOnce": 2}`); resp.StatusCode != http.StatusOK {
+	if resp := rig.do("POST", "/api/worker", `{"alias": "pi", "sessionsAtOnce": 3}`); resp.StatusCode != http.StatusOK {
 		t.Errorf("change: %d", resp.StatusCode)
 	}
-	if l := rig.workerList(t); l[0].SessionsAtOnce != 2 || l[0].Address == nil {
+	if l := rig.workerList(t); l[0].SessionsAtOnce != 3 || l[0].ImplementersAtOnce != 4 || l[0].Address == nil {
 		t.Errorf("after a change: %+v", l)
 	}
 	// Each connection to it is held to that key: another one is refused, and the error says so.

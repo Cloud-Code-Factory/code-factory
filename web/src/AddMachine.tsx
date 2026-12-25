@@ -18,7 +18,7 @@ export function AddMachine({
   open: boolean;
   aliases: string[];
   cloud?: CloudWorkers;
-  onAdd: (alias: string, sessions: number) => Promise<boolean>;
+  onAdd: (alias: string) => Promise<boolean>;
   onConnected: (name: string) => Promise<unknown>;
   onAddCloud: (name: string) => Promise<boolean>;
 }) {
@@ -49,8 +49,8 @@ export function AddMachine({
   );
 }
 
-// AddWorker picks an alias (offered from ~/.ssh/config), checks it, which suggests sessions at once from its CPUs,
-// and adds it; the check runs again on add. Its first field takes the focus each time it opens.
+// AddWorker picks an alias (offered from ~/.ssh/config), checks it, and
+// adds it; the check runs again on add. Its first field takes the focus each time it opens.
 function AddWorker({
   open,
   aliases,
@@ -62,9 +62,8 @@ function AddWorker({
   aliases: string[];
   alias: string;
   setAlias: (alias: string) => void;
-  onAdd: (alias: string, sessions: number) => Promise<boolean>;
+  onAdd: (alias: string) => Promise<boolean>;
 }) {
-  const [sessions, setSessions] = useState("");
   const [found, setFound] = useState<Readiness | null>(null);
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState("");
@@ -77,9 +76,7 @@ function AddWorker({
     setProblem("");
     setChecking(true);
     try {
-      const r = await checkWorker(alias.trim());
-      setFound(r);
-      if (!sessions) setSessions(String(r.suggestedSessionsAtOnce));
+      setFound(await checkWorker(alias.trim()));
     } catch (err: unknown) {
       setProblem(errorMessage(err));
     } finally {
@@ -88,9 +85,8 @@ function AddWorker({
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!(await onAdd(alias.trim(), Number(sessions) || 1))) return;
+    if (!(await onAdd(alias.trim()))) return;
     setAlias("");
-    setSessions("");
     setFound(null);
   };
   return (
@@ -129,9 +125,6 @@ function AddWorker({
         </div>
       )}
       {problem && <p role="alert">{problem}</p>}
-      <Field label="Sessions at once">
-        {(id) => <input id={id} type="number" min={1} value={sessions} placeholder="1" onChange={(e) => setSessions(e.target.value)} />}
-      </Field>
       <Actions>
         <button type="submit" disabled={!alias.trim()}>
           Add worker
