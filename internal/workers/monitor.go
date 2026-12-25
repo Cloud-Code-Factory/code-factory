@@ -20,6 +20,9 @@ type Monitor struct {
 	// Accounts are the accounts a worker needs (AccountsOf), whose claude sign-in is checked there. Last reads the last
 	// check by those needed now, so a repo's settings show there at once.
 	Accounts func() []Account
+	// Running are the accounts the worker's live jobs run on (RunningOn), needed by a repo or not: each check reads them
+	// too, since whose usage a job writes there follows its login. nil: none.
+	Running func(alias string) []Account
 	// Tools are the repos' tools a worker needs (ToolsOf), looked for on each worker; nil: none.
 	Tools func() []RepoTools
 	// Reach is where each worker's checks note whether it got through, and where Last reads a worker that dropped off
@@ -144,15 +147,12 @@ func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
 // Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps nothing of it: one added again
 // under the alias may be another machine.
 func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Readiness {
-	var accounts []Account
-	if m.Accounts != nil {
-		accounts = m.Accounts()
-	}
+	accounts, probed := m.toCheck(alias)
 	var tools []RepoTools
 	if m.Tools != nil {
 		tools = m.Tools()
 	}
-	r := m.SSH.Check(ctx, alias, accounts, tools...)
+	r := m.SSH.Check(ctx, alias, probed, tools...).forAccounts(accounts)
 	sprite := r.Sprite
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -168,9 +168,13 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 		m.last, m.with, m.tools = map[string]Readiness{}, map[string][]Account{}, map[string][]RepoTools{}
 	}
 	if r.found != nil && r.found.claude {
-		// An account no repo on workers uses now is kept as last found: a job may still run on it.
+		// An account not read now is kept as last found, unless it was read in another folder: its config folder changed.
+		read := map[string]bool{}
+		for _, a := range r.found.accounts {
+			read[a.Name] = true
+		}
 		for dir, a := range m.seen[alias] {
-			if _, ok := r.found.accounts[dir]; !ok {
+			if _, ok := r.found.accounts[dir]; !ok && !read[a.Name] {
 				r.found.accounts[dir] = a
 			}
 		}
@@ -179,13 +183,29 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 		}
 		m.seen[alias] = r.found.accounts
 	}
-	m.last[alias], m.with[alias], m.tools[alias] = r, accounts, tools
+	m.last[alias], m.with[alias], m.tools[alias] = r, probed, tools
 	if m.sprite == nil {
 		m.sprite = map[string]bool{}
 	}
 	m.sprite[alias] = sprite
 	delete(m.rested, alias) // the check opened its connection: an asleep Sprite's is closed again (Rest)
 	return r
+}
+
+// toCheck are the accounts the worker needs, and those its check reads: them and the ones its live jobs run on.
+func (m *Monitor) toCheck(alias string) (needed, probed []Account) {
+	if m.Accounts != nil {
+		needed = m.Accounts()
+	}
+	probed = slices.Clone(needed)
+	if m.Running != nil {
+		for _, a := range m.Running(alias) {
+			if !slices.ContainsFunc(probed, func(b Account) bool { return b.Name == a.Name || b.Dir == a.Dir }) {
+				probed = append(probed, a)
+			}
+		}
+	}
+	return needed, probed
 }
 
 // isSprite says whether the worker's SSH host is a Fly Sprite: as its last check found, or else looked up in the ssh
@@ -263,10 +283,7 @@ func (m *Monitor) Stale(alias string) bool {
 	if !ok {
 		return false
 	}
-	var now []Account
-	if m.Accounts != nil {
-		now = m.Accounts()
-	}
+	_, now := m.toCheck(alias)
 	var toolsNow []RepoTools
 	if m.Tools != nil {
 		toolsNow = m.Tools()
@@ -396,6 +413,22 @@ func AccountsOf(cfg *config.Config) []Account {
 		a := AccountFor(acc, home)
 		a.Repos = []string{r.Name}
 		out = append(out, a)
+	}
+	return out
+}
+
+// RunningOn are the accounts of the live jobs in list on the worker alias, each once, with no repos: a job runs on where
+// it started, also once its repo may no longer run on workers. An account removed from cfg is left out.
+func RunningOn(cfg *config.Config, list []state.Job, alias string) []Account {
+	home, _ := os.UserHomeDir()
+	var out []Account
+	for _, j := range list {
+		if j.Worker != alias || !j.Status.Live() || slices.ContainsFunc(out, func(a Account) bool { return a.Name == j.Account }) {
+			continue
+		}
+		if acc, ok := cfg.Account(j.Account); ok {
+			out = append(out, AccountFor(acc, home))
+		}
 	}
 	return out
 }

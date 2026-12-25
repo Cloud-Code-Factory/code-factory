@@ -14,7 +14,7 @@ import (
 // firstRunDir is where the first-run terminals' folders are on a worker, under its home.
 const firstRunDir = ".code-factory/first-run"
 
-// firstRunSilence is how many seconds the watchdog waits without hearing from this machine (FirstRunCheckScript): it
+// firstRunSilence is how many seconds the watchdog waits without hearing from the Mac (FirstRunCheckScript): it
 // crashed, or its connection dropped without a word.
 const firstRunSilence = 60
 
@@ -66,7 +66,7 @@ exit 0
 	return b.String()
 }
 
-// FirstRunCheckScript tells the first-run terminal id that this machine is still there, and prints what
+// FirstRunCheckScript tells the first-run terminal id that the Mac is still there, and prints what
 // FirstRunFinished reads: whether the account has finished claude's first-run setup. It only reads the account's file.
 func FirstRunCheckScript(id, dir string) string {
 	return fmt.Sprintf("d=%s; [ -d \"$d\" ] && : >\"$d/heard\"\n%s%s && echo onboarded\nexit 0\n",

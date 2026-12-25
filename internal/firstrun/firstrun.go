@@ -22,7 +22,7 @@ import (
 
 const (
 	// checkEvery is how often an open terminal's account is read; well inside the silence its watchdog on the worker
-	// allows (workers.FirstRunScript), as each read also tells the watchdog that this machine is still there.
+	// allows (workers.FirstRunScript), as each read also tells the watchdog that the Mac is still there.
 	checkEvery = 3 * time.Second
 	checkLimit = 20 * time.Second
 	endLimit   = 25 * time.Second // for FirstRunEndScript, which waits for claude there to be gone

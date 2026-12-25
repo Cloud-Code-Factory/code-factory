@@ -12,10 +12,12 @@ const DEFAULT_IMPLEMENTERS = 5; // implementers at once on a machine that has no
 
 const sessionsText = (n: number) => (n > 0 ? String(n) : ""); // 0, only ever the Mac's, is no cap
 
+const edited = (typed: string, saved: string) => (typed === saved ? undefined : typed);
+
 // MachineNumbers is an open machine's sessions at once and implementers at once, side by side, with one Save that shows
 // only while either differs from what is saved. What each means is in its tip. noCap says its sessions may be left
 // empty, for no cap: the Mac's. save resolves true once saved; refused, what was typed stays. An edit is kept apart
-// from the saved numbers, so a change made elsewhere shows in a field that isn't being edited.
+// from the saved numbers, and dropped once typed back to them, so a change made elsewhere shows in a field that isn't being edited.
 export function MachineNumbers({
   machine,
   sessions,
@@ -74,7 +76,7 @@ export function MachineNumbers({
             required={!noCap}
             placeholder={noCap ? "No cap" : undefined}
             value={edit.sessions ?? sessionsText(sessions)}
-            onChange={(e) => setEdit({ ...edit, sessions: e.target.value })}
+            onChange={(e) => setEdit({ ...edit, sessions: edited(e.target.value, sessionsText(sessions)) })}
           />
         )}
       </MachineNumber>
@@ -91,7 +93,7 @@ export function MachineNumbers({
             max={10}
             placeholder={String(DEFAULT_IMPLEMENTERS)}
             value={edit.implementers ?? String(implementers)}
-            onChange={(e) => setEdit({ ...edit, implementers: e.target.value })}
+            onChange={(e) => setEdit({ ...edit, implementers: edited(e.target.value, String(implementers)) })}
           />
         )}
       </MachineNumber>

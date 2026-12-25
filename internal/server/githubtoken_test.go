@@ -145,7 +145,7 @@ func TestARepoTheWorkersGitHubCantPushTo(t *testing.T) {
 	if j := startOnWorker(t, s); j.Worker != "cf-test" {
 		t.Errorf("acme/widgets's job: %+v", j)
 	}
-	if code, out := s.Workers("test", "cf-test"); code != 0 || !strings.Contains(out, "cf-test: Ready") || !strings.Contains(out, "can't push to acme/gadgets") {
+	if code, out := s.Workers("test", "cf-test"); code != 0 || !strings.Contains(out, "cf-test: Ready") || strings.Count(out, "can't push to acme/gadgets") != 1 {
 		t.Errorf("workers test: %d\n%s", code, out)
 	}
 

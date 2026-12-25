@@ -194,6 +194,40 @@ func TestAnAccountNoLongerNeededIsKeptAsLastFound(t *testing.T) {
 	}
 }
 
+// An account no repo on workers uses any more is still read while a job there runs on it, so a login that changes on either
+// side shows; one whose config folder changed is known only as last read.
+func TestAnAccountAJobStillRunsOnIsRead(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "x86_64", 4)
+	f.tool("box", "claude", `echo '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "me@acme.com", "orgId": "org-1", "orgName": "Acme"}'`)
+	accs := needed()
+	work := accs[1]
+	work.Repos = nil
+	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accs },
+		Running: func(string) []workers.Account { return []workers.Account{work} }}
+	m.Check(context.Background(), "box")
+	accs = accs[:1]
+	m.Check(context.Background(), "box")
+	if m.Stale("box") {
+		t.Error("stale right after a check")
+	}
+	work.Local = workers.Identity{Email: "someone@else.com", OrgID: "org-9", OrgName: "Else"}
+	if !m.Stale("box") {
+		t.Error("not stale with another login on the Mac for the job's account")
+	}
+	m.Check(context.Background(), "box")
+	r, _ := m.Last("box")
+	if c, ok := r.Account("work"); !ok || !c.OtherLogin() || len(r.Accounts) != 1 || len(r.Problems) != 0 {
+		t.Errorf("work: %+v %v, accounts %+v, problems %+v", c, ok, r.Accounts, r.Problems)
+	}
+	work.Dir, work.Local = "~/.claude-moved", workers.Identity{}
+	m.Check(context.Background(), "box")
+	r, _ = m.Last("box")
+	if c, ok := r.Account("work"); !ok || c.Dir != "~/.claude-moved" {
+		t.Errorf("work, moved: %+v %v", c, ok)
+	}
+}
+
 // The accounts a worker needs are those of the repos that may run on workers, once each with those repos, with their
 // config folders under the worker's home when they are under the Mac's.
 func TestAccountsOf(t *testing.T) {

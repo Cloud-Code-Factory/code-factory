@@ -557,8 +557,11 @@ func start(o options) (*started, error) {
 	// starts on it.
 	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
 		Busy:     func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) },
-		Accounts: func() []workers.Account { return workerAccounts(cfg, h.Accounts.Last()) },
-		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
+		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), h.Accounts.Last()) },
+		Running: func(alias string) []workers.Account {
+			return withLogins(workers.RunningOn(cfg, store.Jobs(), alias), h.Accounts.Last())
+		},
+		Tools: func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
 	h.Workers = monitor
 	h.Jobs.Readiness = monitor.Last
 	// Each worker's figures and memory pressure, read over its connection.

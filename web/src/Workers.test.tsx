@@ -337,6 +337,17 @@ describe("Workers settings", () => {
         expect(sockets[2]?.socket.closed).toBe(true);
       });
 
+      it("says to check again when the workers can't be read once it ends", async () => {
+        const api = installFakeApi(noRepos);
+        api.workers.workers = [unfinished];
+        api.readiness = { "cf-linux": firstRun };
+        const row = openMachine(await openWorkers(), "cf-linux");
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        api.fail = { status: 500, error: "gone" };
+        act(() => sockets[0]?.socket.onclose?.({ code: 4000 }));
+        expect(await within(row).findByText(/couldn't be read. Press Check again/)).toBeInTheDocument();
+      });
+
       it("isn't offered on a remote device", async () => {
         const api = installFakeApi(noRepos);
         const readiness: Readiness = { ...firstRun, accounts: [{ name: "new", dir: "~/.claude-new", signedIn: true }] };
@@ -536,6 +547,10 @@ describe("Workers settings", () => {
     fireEvent.change(sessions, { target: { value: "6" } });
     expect(save()).toBeInTheDocument();
     fireEvent.change(sessions, { target: { value: "2" } }); // back as it was
+    expect(save()).not.toBeInTheDocument();
+    api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 4 })]; // the CLI's change shows, as nothing is being edited
+    fireEvent.click(within(mini).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(sessions).toHaveValue(4));
     expect(save()).not.toBeInTheDocument();
     fireEvent.change(sessions, { target: { value: "6" } });
     fireEvent.change(implementers, { target: { value: "3" } });

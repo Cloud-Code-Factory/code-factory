@@ -85,7 +85,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }},
-		Accounts: func() []workers.Account { return workerAccounts(cfg, local()) },
+		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), local()) },
 		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "code-factory: workers %s: %v\n", cmd, err)
@@ -258,13 +258,14 @@ func readinessLine(alias string, r workers.Readiness) string {
 	return "Unreachable: " + r.Error
 }
 
-// printNotes prints a check's notes and warnings, but the accounts that hold back their repos: readinessLine has them.
+// printNotes prints a check's notes and warnings, but those readinessLine has: the accounts that hold back
+// their repos, and on a Ready worker the repos its GitHub sign-in can't push to.
 func printNotes(w io.Writer, r workers.Readiness) {
 	for _, n := range r.Notes {
 		fmt.Fprintln(w, "Note: "+n)
 	}
 	for _, p := range r.Problems {
-		if !p.Blocks && !p.HoldsBackRepos() {
+		if inLine := r.Status == workers.Ready && p.Kind == workers.ProblemGitHubPush; !p.Blocks && !p.HoldsBackRepos() && !inLine {
 			fmt.Fprintln(w, "Warning: "+p.Text)
 		}
 	}
@@ -347,10 +348,9 @@ func home() string {
 	return h
 }
 
-// workerAccounts are the accounts a worker needs, as a worker has them (workers.AccountsOf), each with this
-// machine's login for it from statuses, so a worker's check can warn of another login there.
-func workerAccounts(cfg *config.Config, statuses []accounts.Status) []workers.Account {
-	out := workers.AccountsOf(cfg)
+// withLogins are out, accounts as a worker has them, each with the Mac's login for it from statuses, so a worker's check
+// can warn of another login there.
+func withLogins(out []workers.Account, statuses []accounts.Status) []workers.Account {
 	for i, a := range out {
 		for _, st := range statuses {
 			if st.Name == a.Name && st.LoggedIn {
