@@ -595,6 +595,22 @@ When Code Factory restarts, it goes over the jobs on each worker it can reach, a
 window on the worker is gone, or whose session there has ended, fails and its claims are released, and a live one
 carries on. The jobs on a worker it can't reach are left as they are, and gone over once the worker answers.
 
+### A worker you can reach from a terminal
+
+A worker on your local network can show **Unreachable** with `No route to host`, such as
+`ssh: connect to host mini.local port 22: No route to host`, while `ssh <alias> true` works in a terminal on the same
+Mac. macOS decides app by app which may connect to devices on the local network, so it can block Code Factory and still
+let your terminal through.
+
+Open **System Settings › Privacy & Security › Local Network** and turn on **Code Factory**. Then press **Test** on the
+worker's row in **Settings › Workers**.
+
+The row suggests this below ssh's message when the worker's host is on the local network (a `.local` name, a name with
+no dots, or a private IP address) and isn't reached through a jump host or proxy. It is only a possible cause, since a
+worker that is off can give the same error. A remote device doesn't show it, nor what ssh said.
+`code-factory workers test` doesn't suggest it: run in a terminal, it normally has the terminal's permission, so it can
+find a worker **Ready** that the console can't reach.
+
 ## Readiness
 
 Code Factory checks each worker when it is added, when you click **Test**, and every few minutes. A worker is:

@@ -84,7 +84,7 @@ describe("Workers settings", () => {
     });
   });
 
-  it("shows Not ready with each missing item, Unreachable with what ssh said, and the Sprite note", async () => {
+  it("shows Not ready with each missing item, Unreachable with what ssh said and its note, and the Sprite note", async () => {
     const api = installFakeApi(noRepos);
     api.workers.workers = [
       worker({
@@ -104,6 +104,7 @@ describe("Workers settings", () => {
         readiness: {
           status: "unreachable",
           error: "ssh down: Connection refused",
+          notes: ["macOS may be blocking Code Factory"],
           checked,
         },
       }),
@@ -126,6 +127,9 @@ describe("Workers settings", () => {
     ).toBeInTheDocument();
     expect(
       within(list).getByText("Unreachable: ssh down: Connection refused"),
+    ).toBeInTheDocument();
+    expect(
+      within(list).getByText("macOS may be blocking Code Factory"),
     ).toBeInTheDocument();
     expect(within(list).getByText(/can't hold itself awake/)).toBeInTheDocument();
   });

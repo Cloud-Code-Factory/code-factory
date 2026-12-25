@@ -55,8 +55,7 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 		if s.Workers != nil {
 			if rd, ok := s.Workers.Last(wk.Alias); ok {
 				if !local {
-					rd.Error = ""                   // what ssh said names this machine's ssh setup
-					rd = rd.WithoutLogins(wk.Alias) // a login's email and organization stay on this machine
+					rd = rd.ForRemote(wk.Alias) // what ssh said, and a login's email and organization, stay on this machine
 				}
 				wv.Readiness = &rd
 			}

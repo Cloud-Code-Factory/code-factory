@@ -23,6 +23,8 @@
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Code Factory connects over SSH to your workers on the local network, to run jobs on them.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 </dict>
