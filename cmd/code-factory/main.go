@@ -554,7 +554,7 @@ func start(o options) (*started, error) {
 	// Its checks and the jobs' own commands share whether each worker can be reached.
 	// A Fly Sprite with no jobs is asleep: not checked, so it can suspend, until a job starts on it.
 	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
-		Busy:     h.Jobs.Busy,
+		Busy: h.Jobs.Busy, LocalNetworkHint: runtime.GOOS == "darwin",
 		Accounts: func() []workers.Account { return workerAccounts(cfg, h.Accounts.Last()) },
 		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
 	h.Workers = monitor

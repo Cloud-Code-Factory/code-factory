@@ -1,6 +1,6 @@
 #!/bin/sh
 # Test for identity.sh (make test-packaging): a dev build gets a bundle ID and name of its own, make install-app's copy
-# gets the release's back, and both are signed with the ID they have. macOS only; elsewhere it skips.
+# gets the release's back, both are signed with the ID they have, and both keep the local network prompt's text. macOS only; elsewhere it skips.
 set -eu
 if [ "$(uname)" != Darwin ]; then echo "identity_test: skipped (not macOS)"; exit 0; fi
 
@@ -23,6 +23,8 @@ check() {
 		got=$(/usr/libexec/PlistBuddy -c "Print :${want%%=*}" "$app/Contents/Info.plist")
 		[ "$got" = "${want#*=}" ] || { echo "identity_test: $1: ${want%%=*} is $got, want ${want#*=}"; fail=1; }
 	done
+	got=$(/usr/libexec/PlistBuddy -c "Print :NSLocalNetworkUsageDescription" "$app/Contents/Info.plist" 2>/dev/null) || got=""
+	[ -n "$got" ] || { echo "identity_test: $1: no NSLocalNetworkUsageDescription"; fail=1; }
 	codesign --verify --strict "$app" || { echo "identity_test: $1: the signature doesn't verify"; fail=1; }
 	codesign -dv "$app" 2>&1 | grep -qx "Identifier=$2" || { echo "identity_test: $1: not signed as $2"; fail=1; }
 }

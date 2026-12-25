@@ -507,7 +507,7 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 	defer cancel()
 	r := Readiness{Checked: time.Now()}
 	host, user := s.target(ctx, alias)
-	r.Sprite = IsSprite(host)
+	r.host, r.Sprite = host, IsSprite(host)
 	script := s.probe(accounts, toolsOf(needs))
 	if r.Sprite {
 		script = strings.Replace(script, "export PATH\n", "export PATH\n"+spriteProbe, 1)

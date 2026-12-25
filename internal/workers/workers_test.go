@@ -23,7 +23,7 @@ import (
 
 // fakeSSH is an ssh that runs the command it is given on the Mac, as the worker would, with the worker's own
 // home and PATH (fake tools only), and logs every call's arguments. A worker is a folder under dir: unreachable in it
-// makes ssh fail as a refused connection does (exit 255), hostname is what ssh -G reports, and kex is what ssh -v prints
+// makes ssh fail with what the file says, or as a refused connection does when it is empty (exit 255), hostname is what ssh -G reports, and kex is what ssh -v prints
 // on a connection of its own; kex-exit is ssh's exit code for that one, and kex-wait makes it hang.
 type fakeSSH struct {
 	t   *testing.T
@@ -53,6 +53,7 @@ if [ -n "$G" ]; then
   echo "hostname $h"; echo "user $u"; exit 0
 fi
 if [ ! -d "$w" ] || [ -f "$w/unreachable" ]; then
+  if [ -s "$w/unreachable" ]; then cat "$w/unreachable" >&2; exit 255; fi
   echo "ssh: connect to host $alias port 22: Connection refused" >&2; exit 255
 fi
 if [ -n "$V" ] && [ -n "$own" ]; then

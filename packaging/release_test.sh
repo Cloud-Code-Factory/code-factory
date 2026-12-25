@@ -93,6 +93,8 @@ for key in CFBundleShortVersionString CFBundleVersion; do
 done
 got=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist")
 [ "$got" = com.cloud-code-factory.code-factory ] || { echo "release_test: the bundle ID is $got, not the release's"; fail=1; }
+got=$(/usr/libexec/PlistBuddy -c "Print :NSLocalNetworkUsageDescription" "$app/Contents/Info.plist" 2>/dev/null) || got=""
+[ -n "$got" ] || { echo "release_test: no NSLocalNetworkUsageDescription, which macOS's local network prompt shows"; fail=1; }
 [ ! -e "$app/Contents/Resources/plugin" ] || { echo "release_test: the bundle has Resources/plugin"; fail=1; }
 for arch in amd64 arm64; do
 	w="$app/Contents/Resources/workers/linux-$arch/code-factory"

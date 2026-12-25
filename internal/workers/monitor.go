@@ -27,6 +27,10 @@ type Monitor struct {
 	// Busy says whether the worker has jobs, or one starting: a Fly Sprite without is Asleep. nil: every worker
 	// has, so none sleeps.
 	Busy func(alias string) bool
+	// LocalNetworkHint has an unreachable worker on the local network noted as one macOS may be keeping this process
+	// from (LocalNetworkNote): the app on a Mac sets it. The CLI doesn't, as its ssh runs from a terminal, with that
+	// app's permission.
+	LocalNetworkHint bool
 	// Now is the clock the last read of each worker's algorithms is aged by; nil: time.Now.
 	Now func() time.Time
 
@@ -34,7 +38,7 @@ type Monitor struct {
 	last   map[string]Readiness
 	with   map[string][]Account      // the accounts, and this machine's logins for them, each worker's last check ran with
 	tools  map[string][]RepoTools    // the repos' tools each worker's last check looked for
-	sprite map[string]bool           // whether each worker's SSH host is a Fly Sprite, as last looked up
+	hosts  map[string]string         // each worker's SSH host, as last looked up
 	rested map[string]time.Time      // when each asleep worker's shared connection was last closed (Rest)
 	algos  map[string]algorithmsRead // each worker's last read of what its connection negotiates
 	reads  int                       // how many of those reads have started, which numbers them
@@ -78,7 +82,7 @@ func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.withAlgorithms(alias, r)
+	return m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
 }
 
 // readAlgorithms reads what the connection to the worker, just checked, negotiates, and keeps the warning it gives:
@@ -135,9 +139,20 @@ func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
 	return r
 }
 
-// checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning, which
-// Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps nothing of it: one added again
-// under the alias may be another machine.
+// withLocalNetwork is r with LocalNetworkNote when macOS may be what keeps the worker from being reached. It is worked
+// out from r's own error each time and never kept, so it goes with that error, and from the host the last check looked
+// up, so it starts no ssh. m.mu is held.
+func (m *Monitor) withLocalNetwork(alias string, r Readiness) Readiness {
+	if m.LocalNetworkHint && r.Status == Unreachable && strings.Contains(r.Error, noRoute) && !m.SSH.cloud(alias) &&
+		onLocalNetwork(m.hosts[alias]) {
+		r.Notes = append(slices.Clone(r.Notes), LocalNetworkNote)
+	}
+	return r
+}
+
+// checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning and the
+// local network note, which Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps
+// nothing of it: one added again under the alias may be another machine.
 func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Readiness {
 	var accounts []Account
 	if m.Accounts != nil {
@@ -148,7 +163,6 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 		tools = m.Tools()
 	}
 	r := m.SSH.Check(ctx, alias, accounts, tools...)
-	sprite := r.Sprite
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.forgot[alias] != forgot {
@@ -163,10 +177,7 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 		m.last, m.with, m.tools = map[string]Readiness{}, map[string][]Account{}, map[string][]RepoTools{}
 	}
 	m.last[alias], m.with[alias], m.tools[alias] = r, accounts, tools
-	if m.sprite == nil {
-		m.sprite = map[string]bool{}
-	}
-	m.sprite[alias] = sprite
+	m.keepHost(alias, r.host)
 	delete(m.rested, alias) // the check opened its connection: an asleep Sprite's is closed again (Rest)
 	return r
 }
@@ -175,29 +186,32 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 // config here (ssh -G, which reaches no worker), once.
 func (m *Monitor) isSprite(alias string) bool {
 	m.mu.Lock()
-	sprite, ok := m.sprite[alias]
+	host, ok := m.hosts[alias]
 	forgot := m.forgot[alias]
 	m.mu.Unlock()
 	if ok {
-		return sprite
+		return IsSprite(host)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	host := m.SSH.Hostname(ctx, alias)
-	sprite = IsSprite(host)
+	host = m.SSH.Hostname(ctx, alias)
 	if host == "" {
 		return false // ssh -G failed or timed out: look again next time rather than keep a wrong answer
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.forgot[alias] != forgot {
-		return sprite
+	if m.forgot[alias] == forgot {
+		m.keepHost(alias, host)
 	}
-	if m.sprite == nil {
-		m.sprite = map[string]bool{}
+	return IsSprite(host)
+}
+
+// keepHost keeps the worker's SSH host as just looked up. m.mu is held.
+func (m *Monitor) keepHost(alias, host string) {
+	if m.hosts == nil {
+		m.hosts = map[string]string{}
 	}
-	m.sprite[alias] = sprite
-	return sprite
+	m.hosts[alias] = host
 }
 
 // asleep says whether the worker is a Fly Sprite with no jobs, none starting.
@@ -260,9 +274,9 @@ func (m *Monitor) Stale(alias string) bool {
 }
 
 // Last is the worker's last readiness check; false when none ran yet. A worker that couldn't be reached since
-// (Reach) is Unreachable, with what ssh said. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
-// what its last check found in LastStatus, and the rest of that check kept; one never checked is Asleep too, so it
-// can take a job, whose start checks it.
+// (Reach) is Unreachable, with what ssh said, and LocalNetworkNote where it applies. A Fly
+// Sprite with no jobs that isn't Unreachable is Asleep, with what its last check found in LastStatus, and the rest of
+// that check kept; one never checked is Asleep too, so it can take a job, whose start checks it.
 func (m *Monitor) Last(alias string) (Readiness, bool) {
 	m.mu.Lock()
 	r, ok := m.last[alias]
@@ -274,7 +288,7 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 		}
 	}
 	m.mu.Lock()
-	r = m.withAlgorithms(alias, r)
+	r = m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
 	m.mu.Unlock()
 	if (!ok || r.Status != Unreachable) && m.asleep(alias) {
 		r.LastStatus, r.Status, ok = r.Status, Asleep, true
@@ -316,7 +330,7 @@ func (m *Monitor) forget(alias string) {
 	delete(m.last, alias)
 	delete(m.with, alias)
 	delete(m.tools, alias)
-	delete(m.sprite, alias)
+	delete(m.hosts, alias)
 	delete(m.rested, alias)
 	delete(m.algos, alias)
 	m.Reach.Forget(alias)
