@@ -2,6 +2,7 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, 
 import { type CloudStatus, getRemoteAccess, type PendingElsewhere, proposeDisplayToken, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, revokeDisplayToken, saveRemoteAccess } from "./api";
 import { CopyButton } from "./CopyButton";
 import { Cost } from "./Cost";
+import { DOCS } from "./docs";
 import { Actions, CheckField, Field } from "./Field";
 import { Modal } from "./Modal";
 import { errorMessage } from "./Pending";
@@ -172,7 +173,7 @@ function WallDisplay({ lan, made, busy, change }: { lan: boolean; made: boolean;
       <h4 id="settings-display">Wall display</h4>
       <p className="field-hint">
         A screen on this network that shows what needs you, what is running and what is up next, and can't change anything.{" "}
-        <a href="https://codefactory.cloud/docs/remote-access/#a-wall-display" target="_blank" rel="noopener noreferrer">
+        <a href={`${DOCS}remote-access/#a-wall-display`} target="_blank" rel="noopener noreferrer">
           Learn more about the wall display
         </a>
       </p>
@@ -437,7 +438,7 @@ export function RemoteAccessSettings({
       <form aria-label="Remote access" onSubmit={submit}>
         <p className="remote-intro">
           {ro && "Only the Mac's console can change remote access. "}
-          <a href="https://codefactory.cloud/docs/remote-access/" target="_blank" rel="noopener noreferrer">
+          <a href={`${DOCS}remote-access/`} target="_blank" rel="noopener noreferrer">
             Learn more about remote access
           </a>
         </p>
