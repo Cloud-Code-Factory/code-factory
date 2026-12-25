@@ -28,7 +28,7 @@ async function shoot(page: Page, scene: Scene): Promise<void> {
     const url = new URL(route.request().url());
     if (url.origin !== ORIGIN) return route.abort();
     if (url.pathname.startsWith("/api/")) return route.fulfill({ json: api(scene, route.request().method(), url.pathname) });
-    const file = join(DIST, normalize(url.pathname === "/" ? "/index.html" : url.pathname));
+    const file = join(DIST, normalize({ "/": "/index.html", "/display": "/display.html" }[url.pathname] ?? url.pathname));
     if (!file.startsWith(DIST + sep) || !existsSync(file)) return route.fulfill({ status: 404 });
     return route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] ?? "application/octet-stream" });
   });
@@ -40,7 +40,7 @@ async function shoot(page: Page, scene: Scene): Promise<void> {
   });
   await page.clock.setFixedTime(NOW);
   const route = scene.route ? `&${scene.route}` : "";
-  await page.goto(`${ORIGIN}/#token=${TOKEN}${route}`);
+  await page.goto(`${ORIGIN}${scene.page ?? "/"}#token=${TOKEN}${route}`);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
   await scene.then?.(page);

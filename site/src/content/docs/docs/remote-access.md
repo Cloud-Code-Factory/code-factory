@@ -465,7 +465,7 @@ use the console from your network, so treat it like a password.
 A browser that opens the LAN console without the token, from a bookmark say, doesn't ask the server anything: it
 asks you for the remote link instead.
 
-The first time a new address signs in, this Mac posts a notification. An address that sends five wrong tokens, failed
+The first time a new address signs in, this Mac posts a notification (not for a [wall display](#a-wall-display)). An address that sends five wrong tokens, failed
 passkey sign-ins or bad enrollment links within a minute is blocked for 15 minutes, and the right token or passkey
 doesn't lift the block early. On IPv6 the count is by network (the address's /64) rather than by address, since one
 device can use any address in its /64: failures from several of them add up, and the block covers them all. The
@@ -481,9 +481,77 @@ Choose **Rotate remote token…** in the menu bar app, or run:
 code-factory remote rotate
 ```
 
-Rotating doesn't touch passkey sessions at the Internet level. To sign one of those devices out, use **Sign out** on
+Rotating doesn't touch [wall displays](#a-wall-display), or passkey sessions at the Internet level. To sign one of those devices out, use **Sign out** on
 the device, or **Sign out its devices** on its passkey (see [Sessions, signing out and
 revoking](#sessions-signing-out-and-revoking)).
+
+## A wall display
+
+A **wall display** is a page for a screen that's always on, such as a small screen on a Raspberry Pi, a monitor or a
+TV. It shows what Code Factory is doing, and can't change anything: there is nothing on it to press.
+
+![A wall display: two running jobs, one failed, what is up next in three repos, and the accounts and workers at the foot](../../../assets/shots/wall-display.png)
+
+- **Needs you** takes over the whole screen as soon as something waits on you, with what has waited longest large.
+- **Running now** lists each running job, the machine it runs on, for how long, and its status.
+- **Failed** is a line that stays until you dismiss the job in the console.
+- **Up next** is the next item in the queue of up to three repos, those with Auto on first.
+- At the foot are how much is left of each account's usage limits, how the workers are, and when this Mac last answered.
+
+When this Mac can't be reached, the jobs give way to a message with the time it last answered, and the page comes back
+by itself. It's made for 800 × 480, fills any larger screen, and goes light or dark with the device.
+
+:::caution[Titles are readable on the screen and on the network]
+A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
+screen. It works at the LAN level, which is plain HTTP, so anyone who can watch the network's traffic can read them too,
+and take the display link's token, which opens the wall display and nothing else.
+:::
+
+### Creating and opening the display link
+
+The wall display works only while **On this network** (the LAN level) is on, never at the Internet or Relay level.
+
+1. In the console on this Mac, open **Settings › Remote access** and choose **Create a display link**.
+2. Confirm it in the menu bar app's dialog, or with `code-factory remote confirm`.
+3. Choose **Show the display link and its QR code**, and open the link in the browser of the screen.
+
+Every screen uses the same display link. The page keeps its token in that browser, apart from the console's, so later
+the address without the token (`http://<this Mac>:7391/display`) is enough there. The page with the link shows it with
+this Mac's address and with its `.local` name. Use the name if the address can change, and keep to the one you opened: a
+browser keeps the token for each separately.
+
+### Replacing and revoking it
+
+Both are in **Settings › Remote access** on this Mac, and neither signs a console out:
+
+- **Replace the display link** makes a new one, once you confirm it as above. Every wall display stops, and needs the
+  new link.
+- **Revoke the display link** stops every wall display at once.
+
+A wall display whose link no longer works says so, and stops asking this Mac.
+[Rotating the remote token](#signing-every-device-out) leaves wall displays working.
+
+### On a Raspberry Pi
+
+With Raspberry Pi OS and its desktop, Chromium can show the wall display full screen from boot. Log the Pi in to the
+desktop by itself, and turn screen blanking off, both in `sudo raspi-config`. Open the display link once in Chromium on
+the Pi, then add this to `~/.config/labwc/autostart`, with your Mac's name or address as in the link you opened:
+
+```sh
+(
+  url=http://studio.local:7391/display
+  until curl -fs -o /dev/null "$url"; do sleep 5; done
+  chromium --kiosk --noerrdialogs --no-first-run --force-dark-mode "$url"
+) &
+```
+
+- The `until` line waits for the Mac, which may be off or asleep when the Pi starts: Chromium itself wouldn't load the
+  page again. Once the page is open it keeps trying on its own.
+- `--force-dark-mode` makes it dark. Leave it out for light.
+- The address there has no token on purpose: other users of the Pi can read a running command's arguments.
+
+If the Pi is also a [worker](/docs/workers/), run the browser as a **different Linux user** from the one sessions run
+as. A session can read its own user's files, the browser's stored token among them.
 
 ## Passkeys at the Internet level
 
@@ -678,8 +746,8 @@ These work only on this Mac, whatever you allow, the live terminal included:
 - Adding, changing, testing and removing [workers](/docs/workers/). A remote device sees the **Workers** list read-only.
 - Passkeys: adding, listing, approving and revoking them, and **Sign out its devices**. A device can only
   [sign itself out](#sessions-signing-out-and-revoking).
-- Remote access itself: changing its settings, and rotating the remote token. The remote link and its QR code show
-  only here.
+- Remote access itself: changing its settings, rotating the remote token, and creating, replacing and revoking the
+  display link. The remote link, the display link and their QR codes show only here.
 - The actions that work this Mac itself: the folder picker, which opens on its screen; setup, which writes the first
   config file; and updating Code Factory.
 

@@ -5,7 +5,7 @@ import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine, TerminalMachine } from "./JobMachine";
 import { MergeButton, MergeTerminalButton, PullRequestAnchor, PullRequestLink } from "./Merge";
-import { statusWord } from "./NeedsYou";
+import { statusWord } from "./statusWords";
 import { NothingToBuildButtons } from "./NothingToBuild";
 import { OpenInClaude } from "./OpenInClaude";
 import { PendingButton } from "./Pending";

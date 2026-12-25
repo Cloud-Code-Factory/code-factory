@@ -235,8 +235,20 @@ Code Factory's hosted service, and the account with it the Mac signs in to with 
 _Avoid_: the cloud, SaaS, backend
 
 **Remote token**:
-The token a device signs in with at the LAN level, apart from the one the Mac's link carries. Rotating it signs out every device that used it; passkey sessions stay.
+The token a device signs in with at the LAN level, apart from the one the Mac's link carries. Rotating it signs out every device that used it; passkey sessions and wall displays stay.
 _Avoid_: remote password, device key
+
+**Wall display**:
+A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone.
+_Avoid_: dashboard, kiosk, status page
+
+**Display token**:
+The read-only token a wall display uses at the LAN level: one for every display, apart from the remote token, and none until the Mac confirms making it. It opens the wall display and nothing else. Replacing or revoking it ends every display and no console; rotating the remote token ends no display.
+_Avoid_: remote token, kiosk token, API key
+
+**Display link**:
+The link a wall display is opened with: the Mac's LAN address and `/display`, with the display token in its fragment. Only a page of the Mac's own shows it, with its QR code.
+_Avoid_: remote link, share link
 
 **Passkey**:
 A device's sign-in at the Internet level, bound to its hostname: added only through an enrollment link the Mac approves, and revoked from the Mac. The Mac approves it by matching its ID (8 hex characters), which the device shows once it has made the passkey, with the ID the menu bar, the notification and the CLI show beside the device's short name; one whose ID doesn't match is someone else's, and is denied. It requires user verification (a fingerprint, a face or a PIN), both when it is made and at every sign-in, so a security key with no PIN can't be one. Changing the hostname means enrolling again.

@@ -163,7 +163,7 @@ func remoteCommand(args []string, defaultDir string, stdin io.Reader, stdout, st
 			return fail("rotating the remote token", err)
 		}
 		fmt.Fprintln(stdout, "code-factory: a new remote token: every remote device is signed out. "+
-			"The console on the Mac shows the new remote link. Passkey sessions carry on.")
+			"The console on the Mac shows the new remote link. Passkey sessions and wall displays carry on.")
 	case "enroll":
 		cfg, err := config.Load(*cfgPath)
 		if err != nil {

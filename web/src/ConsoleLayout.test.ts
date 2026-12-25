@@ -12,7 +12,7 @@ const css = readFileSync(join(import.meta.dirname, "console.css"), "utf8");
 
 // rule is the declarations of the stylesheet's first rule whose selector list is exactly selector.
 function rule(selector: string): Record<string, string> {
-  const flat = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const flat = css.replace(/\/\*[\s\S]*?\*\/|@import[^;]*;/g, "");
   const re = /([^{}]+)\{([^{}]*)\}/g;
   for (let m = re.exec(flat); m; m = re.exec(flat)) {
     if (m[1]!.trim().replace(/\s+/g, " ") !== selector) continue;

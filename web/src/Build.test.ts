@@ -18,9 +18,12 @@ beforeAll(async () => {
 const isTerminal = (text: string) => text.includes("xterm-helper-textarea") && text.includes("xterm-viewport");
 
 describe("the built page", () => {
+  const linkedBy = (page: string) => [...files.get(page)!.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]!);
+
   it("leaves the terminal's code and CSS out of what index.html loads", () => {
-    const linked = [...files.get("index.html")!.matchAll(/(?:src|href)="\/(assets\/[^"]+)"/g)].map((m) => m[1]!);
-    expect(linked.map((f) => f.replace(/.*\./, "")).sort()).toEqual(["css", "js"]);
+    const linked = linkedBy("index.html");
+    // Its own script and stylesheet, and the script it shares with the wall display (React).
+    expect(linked.map((f) => f.replace(/.*\./, "")).sort()).toEqual(["css", "js", "js"]);
     for (const f of linked) {
       // console.css and keyboardFit.ts may name xterm's input; only xterm itself has its viewport.
       expect(files.get(f), f).toBeDefined();
@@ -29,6 +32,18 @@ describe("the built page", () => {
     // It is in files of its own: one script, one stylesheet.
     const later = [...files].filter(([f, text]) => !linked.includes(f) && isTerminal(text)).map(([f]) => f.replace(/.*\./, ""));
     expect(later.sort()).toEqual(["css", "js"]);
+  });
+
+  it("gives the wall display a page of its own, with none of the terminal's code or the splash screen", () => {
+    const linked = linkedBy("display.html");
+    expect(linked.map((f) => f.replace(/.*\./, "")).sort()).toEqual(["css", "js", "js"]);
+    for (const f of linked) {
+      expect(files.get(f), f).toBeDefined();
+      expect(files.get(f), f).not.toMatch(/xterm|LiveTerminal|WebSocket/);
+      if (f.endsWith(".css")) expect(files.get(f), f).not.toMatch(/@keyframes|animation|transition/);
+    }
+    expect(files.get("display.html")).not.toContain("splash");
+    expect(files.get("display.html")).toContain('<meta name="display-page" content="'); // the server fills it in
   });
 
   // internal/server's assetName: GET /assets/{file} answers 404 to any other name.

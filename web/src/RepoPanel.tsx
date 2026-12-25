@@ -3,7 +3,7 @@ import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { IssueLink, IssueLinks } from "./IssueLink";
-import { statusWord } from "./NeedsYou";
+import { statusWord } from "./statusWords";
 import { OpenPullRequestsSection, underMine, useMine } from "./OpenPullRequests";
 import { PendingButton } from "./Pending";
 import { PopoverIcon } from "./PopoverIcon";

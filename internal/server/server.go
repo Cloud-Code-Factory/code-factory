@@ -179,6 +179,9 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/guide/seen", anyDevice, s.markGuideSeen)
 	s.handle("GET /assets/{file}", consoleAsset, s.asset)
 	s.handle("GET /remote-link", macPage, s.remoteLinkPage)
+	s.handle("GET /display", displayPage, s.displayPage)
+	s.handle("GET /api/display", displaySummary, s.displaySummary)
+	s.handle("GET /display-link", macPage, s.displayLinkPage)
 	s.handle("GET "+addrproof.Path, macPage, s.proveAddress)
 	s.handle("GET /enroll", enrollPage, s.enrollPage)
 	s.handle("GET /login", signInPage, s.loginPage)
@@ -194,6 +197,8 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/passkeys/signout", macOnly, s.signOutPasskey)
 	s.handle("GET /api/remote-access", anyDevice, s.remoteAccess)
 	s.handle("POST /api/remote-access", macOnly, s.proposeRemoteAccess)
+	s.handle("POST /api/display-token", macOnly, s.proposeDisplayToken)
+	s.handle("POST /api/display-token/revoke", macOnly, s.revokeDisplayToken)
 	s.handle("GET /api/workers", anyDevice, s.configured(s.listWorkers))
 	s.handle("POST /api/workers", macOnly, s.configured(s.addWorker))
 	s.handle("POST /api/workers/cloud", macOnly, s.configured(s.withCloud(s.addCloudWorker)))
@@ -649,12 +654,16 @@ start Code Factory again.</p></body></html>
 `
 
 // index serves the page, GET / exactly.
-func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+func (s *Server) index(w http.ResponseWriter, _ *http.Request) { s.servePage(w, "index.html") }
+
+// servePage serves the built page file, or notBuilt, with replace (old, new pairs) replaced in it.
+func (s *Server) servePage(w http.ResponseWriter, file string, replace ...string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	body, err := fs.ReadFile(s.page, "index.html")
+	body, err := fs.ReadFile(s.page, file)
 	if err != nil {
 		body = []byte(notBuilt)
 	}
+	body = []byte(strings.NewReplacer(replace...).Replace(string(body)))
 	w.WriteHeader(http.StatusOK)
 	w.Write(body)
 }

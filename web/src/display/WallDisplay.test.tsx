@@ -1,0 +1,247 @@
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Display, DisplayWait } from "../generated/server";
+import * as reload from "../reload";
+import { token as consoleToken } from "../token";
+import { POLL_MS, TIMEOUT_MS } from "./useSummary";
+import { WallDisplay } from "./WallDisplay";
+
+const TOKEN = "d".repeat(64);
+const NEW_TOKEN = "e".repeat(64);
+
+const summary = (more: Partial<Display> = {}): Display => ({
+  answeredAt: "2026-03-10T14:30:00-05:00",
+  page: "abc",
+  needsYou: [], needsYouCount: 0,
+  running: [], runningCount: 0,
+  failed: [], failedCount: 0,
+  upNext: [], upNextCount: 0,
+  autoPaused: false,
+  accounts: [], accountCount: 0,
+  workers: [], workerCount: 0,
+  ...more,
+});
+const wait = (more: Partial<DisplayWait> = {}): DisplayWait => ({ repo: "acme/shop", numbers: [12], title: "Saved carts", wait: "permission", seconds: 300, ...more });
+const running: Partial<Display> = {
+  running: [{ repo: "acme/shop", numbers: [7], title: "Gift cards", status: "turn-ended", seconds: 3900 }],
+  runningCount: 1,
+};
+
+// The Mac: what it answers next, and the tokens it was asked with.
+let answer: () => Response | Promise<Response>;
+let asked: string[];
+const ok = (d: Display) => () => Response.json(d);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", `/display#token=${TOKEN}`);
+  asked = [];
+  answer = ok(summary());
+  vi.stubGlobal("fetch", (path: string, init: RequestInit) => {
+    expect(path).toBe("/api/display");
+    asked.push(new Headers(init.headers).get("Authorization")!.replace("Bearer ", ""));
+    return new Promise<Response>((resolve, reject) => {
+      init.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+      Promise.resolve().then(answer).then(resolve, reject);
+    });
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+async function open(d?: Partial<Display>) {
+  if (d) answer = ok(summary(d));
+  render(<WallDisplay />);
+  await pass(0);
+}
+
+describe("the wall display's token", () => {
+  it("is kept apart from the console's, and taken out of the address", async () => {
+    window.localStorage.setItem("code-factory.token", "c".repeat(64));
+    await open();
+    expect(asked).toEqual([TOKEN]);
+    expect(window.location.hash).toBe("");
+    expect(consoleToken()).toBe("c".repeat(64));
+    cleanup();
+    await open(); // opened again without the link
+    expect(asked).toEqual([TOKEN, TOKEN]);
+  });
+
+  it("asks nothing without a display link", async () => {
+    window.history.replaceState(null, "", "/display");
+    await open();
+    expect(screen.getByRole("heading", { name: "Open the display link" })).toBeInTheDocument();
+    await pass(10 * POLL_MS);
+    expect(asked).toEqual([]);
+  });
+
+  it("stops asking once refused, a reload included, until a new display link is opened", async () => {
+    await open(running);
+    answer = () => Response.json({ error: "no" }, { status: 401 });
+    await pass(POLL_MS);
+    expect(screen.getByRole("heading", { name: "This display link no longer works" })).toBeInTheDocument();
+    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
+    await pass(20 * POLL_MS);
+    expect(asked).toHaveLength(2);
+    cleanup();
+    await open();
+    await pass(20 * POLL_MS);
+    expect(asked).toHaveLength(2);
+
+    answer = ok(summary(running));
+    window.history.replaceState(null, "", `/display#token=${NEW_TOKEN}`);
+    act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+    await pass(0);
+    expect(asked.at(-1)).toBe(NEW_TOKEN);
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+  });
+
+  it("keeps a new display link's token, opened in another tab, when its own is refused", async () => {
+    await open(running);
+    window.localStorage.setItem("code-factory.display-token", NEW_TOKEN);
+    answer = () => Response.json({ error: "no" }, { status: 401 });
+    await pass(POLL_MS);
+    expect(screen.getByRole("heading", { name: "This display link no longer works" })).toBeInTheDocument();
+    cleanup();
+    await open(running);
+    expect(asked.at(-1)).toBe(NEW_TOKEN);
+  });
+});
+
+describe("Needs you on the wall display", () => {
+  const kinds: [DisplayWait["wait"], RegExp][] = [
+    ["permission", /permission/], ["question", /question/], ["input", /your input/], ["screen", /on its screen/], ["trust", /trust/],
+    ["setup", /first-run setup/], ["merge", /waits for your Merge/], ["merge-stuck", /merge is stuck/], ["stalled", /Stalled/],
+    ["nothing-to-build", /nothing to build/], ["other", /Waits on you/],
+  ];
+  it.each(kinds)("takes the screen over for %s", async (kind, words) => {
+    await open({ needsYou: [wait({ wait: kind })], needsYouCount: 1, runningCount: 2, upNextCount: 3 });
+    expect(screen.getByRole("heading", { name: "Needs you" })).toBeInTheDocument();
+    const longest = screen.getByRole("region", { name: "Waiting longest" });
+    expect(longest).toHaveTextContent("acme/shop #12");
+    expect(longest).toHaveTextContent("Saved carts");
+    expect(longest).toHaveTextContent(words);
+    expect(longest).toHaveTextContent("for 5 min");
+    expect(screen.getByText("2 running")).toBeInTheDocument();
+    expect(screen.queryByText(/Up next/)).not.toBeInTheDocument();
+  });
+
+  it("shows the longest waiting large, the others below it, and counts the rest", async () => {
+    await open({
+      needsYou: [wait(), wait({ title: "Checkout", pullRequest: 20, wait: "merge" }), wait({ title: "shop-claude-1", numbers: [] }), wait({ title: "Search" })],
+      needsYouCount: 7,
+      failedCount: 1,
+    });
+    expect(within(screen.getByRole("region", { name: "Waiting longest" })).getByText("Saved carts")).toBeInTheDocument();
+    const others = within(screen.getByRole("list", { name: "Also waiting" })).getAllByRole("listitem");
+    expect(others.map((o) => o.querySelector(".title")!.textContent)).toEqual(["Checkout", "shop-claude-1", "Search"]);
+    expect(others[0]).toHaveTextContent("PR #20");
+    expect(screen.getByText("+3 more")).toBeInTheDocument();
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
+  });
+});
+
+describe("the wall display with nothing waiting", () => {
+  it("shows what runs, in the console's words, and where", async () => {
+    await open({
+      running: [
+        ...running.running!,
+        { repo: "acme/api", numbers: [1, 2, 3, 4], title: "Webhooks", worker: "forge", status: "working", seconds: 20, unreachable: true },
+      ],
+      runningCount: 6,
+    });
+    const rows = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Gift cards1 h 5 minacme/shop #7 · the Macturn ended");
+    expect(rows[1]).toHaveTextContent("acme/api #1, #2 +2 · forge");
+    expect(rows[1]).toHaveTextContent("worker unreachable");
+    expect(screen.getByText("+4 more")).toBeInTheDocument();
+  });
+
+  it("shows failed jobs on a line, without taking over, until they are dismissed", async () => {
+    await open({ ...running, failed: [{ repo: "acme/shop", title: "Broken" }], failedCount: 2 });
+    expect(screen.getByRole("region", { name: "Failed" })).toHaveTextContent("2 failedBroken acme/shop +1 more");
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+    answer = ok(summary(running));
+    await pass(POLL_MS);
+    expect(screen.queryByRole("region", { name: "Failed" })).not.toBeInTheDocument();
+  });
+
+  it("shows what is up next in each repo, whether Auto is on there, and Auto paused", async () => {
+    await open({
+      upNext: [
+        { repo: "acme/api", numbers: [3], title: "Plans", auto: "paused" },
+        { repo: "acme/shop", numbers: [9], title: "Coupons", auto: "off" },
+      ],
+      upNextCount: 2,
+      autoPaused: true,
+    });
+    expect(screen.getByRole("heading", { name: /All quiet/ })).toBeInTheDocument();
+    const next = screen.getByRole("region", { name: /Up next in each repo/ });
+    expect(next).toHaveTextContent("Auto is paused");
+    expect(within(next).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Auto pausedacme/api#3 Plans", "Auto offacme/shop#9 Coupons"]);
+  });
+
+  it("has the accounts, the workers and the time the Mac answered at its foot, and nothing to press", async () => {
+    await open({
+      accounts: [{ name: "", left: [{ window: "five_hour", percent: 62 }, { window: "seven_day", percent: 48 }] }, { name: "work", left: [] }],
+      accountCount: 2,
+      workers: [{ name: "forge", health: "ok" }, { name: "anvil", health: "problem" }],
+      workerCount: 2,
+    });
+    expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
+    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OKanvil problemThe Mac answered at 14:30");
+    expect(document.querySelectorAll("a, button, input, select, [tabindex]")).toHaveLength(0);
+  });
+});
+
+describe("the wall display when the Mac doesn't answer", () => {
+  it.each([
+    ["can't be reached", () => Promise.reject(new TypeError("network"))],
+    ["never answers", () => new Promise<Response>(() => {})],
+    ["fails", () => new Response("", { status: 502 })],
+  ])("drops the jobs when it %s, says when it last answered, and recovers by itself", async (_, broken) => {
+    await open(running);
+    answer = broken;
+    await pass(POLL_MS + TIMEOUT_MS);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 14:30, less than a minute ago.");
+    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
+    await pass(4 * 60_000);
+    expect(screen.getByRole("main")).toHaveTextContent(/14:30, 4 min ago/);
+    answer = ok(summary(running));
+    await pass(POLL_MS + TIMEOUT_MS);
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+  });
+
+  it("says it is blocked, and keeps trying", async () => {
+    answer = () => Response.json({ error: "too many" }, { status: 429 });
+    await open();
+    expect(screen.getByRole("heading", { name: /blocked this screen/ })).toBeInTheDocument();
+    answer = ok(summary(running));
+    await pass(POLL_MS);
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+  });
+});
+
+it("loads itself again once Code Factory has another version of the page", async () => {
+  const again = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
+  document.head.innerHTML = '<meta name="display-page" content="abc" />'; // as summary()'s page
+  await open(running);
+  await pass(POLL_MS);
+  expect(again).not.toHaveBeenCalled();
+  answer = ok(summary({ page: "def" }));
+  await pass(POLL_MS);
+  expect(again).toHaveBeenCalledTimes(1);
+
+  // The very first answer may already come from another version than the page did.
+  cleanup();
+  await open();
+  expect(again).toHaveBeenCalledTimes(2);
+  document.head.innerHTML = "";
+});

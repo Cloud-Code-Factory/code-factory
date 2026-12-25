@@ -113,6 +113,10 @@ func (m *Manager) PeekQueue(ctx context.Context, repo config.Repo) (q tracker.Qu
 	return m.queues.Peek(ctx, repo, m.Store.Skipped(repo.Name))
 }
 
+// LastQueue is repo's queue as last read from GitHub, and false when it was never read: unlike PeekQueue, it starts no
+// read (the wall display's summary starts no work).
+func (m *Manager) LastQueue(repo string) (tracker.Queue, bool) { return m.queues.Last(repo) }
+
 // RefreshQueue reads repo's queue from GitHub now and keeps it: the refresh, and after a change to the queue.
 func (m *Manager) RefreshQueue(ctx context.Context, repo config.Repo) (tracker.Queue, error) {
 	return m.queues.Refresh(ctx, repo, m.Store.Skipped(repo.Name))
@@ -292,7 +296,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		ID: newID(), Repo: repo.Name, Kind: kind, Numbers: slices.Clone(numbers), Account: acct.Name,
 		Name: tmux.WindowName(label), Worker: worker,
 		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: time.Now().UTC(),
-		RepoConfig: &repo,
+		RepoConfig: &repo, Title: q.Title(kind, numbers),
 	}
 	fail := func(err error) (state.Job, error) {
 		j.Status, j.Error = state.Failed, err.Error()

@@ -124,7 +124,8 @@ ${launchImages
 export function splash(): Plugin {
   return {
     name: "code-factory-splash",
-    transformIndexHtml: (): HtmlTagDescriptor[] => [
+    // The console's page alone: the wall display has no splash screen.
+    transformIndexHtml: (_, { path }): HtmlTagDescriptor[] => path !== "/index.html" ? [] : [
       ...launchImages.map(
         (i): HtmlTagDescriptor => ({
           tag: "link",

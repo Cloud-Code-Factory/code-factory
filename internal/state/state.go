@@ -117,6 +117,9 @@ type Job struct {
 	Kind    string `json:"kind"`    // "spec" or "issues" (tracker.Spec, tracker.Issues)
 	Numbers []int  `json:"numbers"` // the spec, or the group's issues; each claimed while the job holds it
 	Name    string `json:"name"`    // its window and Remote Control name
+	// Title is its spec's title, or its group's first issue's, as its queue had it when it started; empty in a job
+	// recorded before jobs kept it.
+	Title   string `json:"title,omitempty"`
 	Account string `json:"account"` // empty: the default account
 	// Worker is the alias of the worker its session runs on (ADR 0007); empty: this machine. Its worktree, plugin
 	// folder, window and pane are the worker's then.

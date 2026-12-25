@@ -126,6 +126,13 @@ func (l *RemoteListener) Apply(r config.Remote) error {
 	return err
 }
 
+// given is whether r is the block last applied, whether or not its levels all started.
+func (l *RemoteListener) given(r config.Remote) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return reflect.DeepEqual(r, l.want)
+}
+
 // Retry starts again the levels of the block last applied that didn't start, one try at each port, leaving a level
 // that is up alone. It logs only when the reason changes or the level comes up, so a port that stays taken isn't
 // logged on every try. RemoteSwitch.Sync calls it on each Watch tick while Err isn't empty.
@@ -542,6 +549,16 @@ func (l *RemoteListener) Level() string {
 	return l.applied.Level()
 }
 
+// lanLinkHost is the host a LAN link names: this machine's first LAN IPv4 address, else its .local name.
+func lanLinkHost() string {
+	for _, ip := range LANAddrs() {
+		if ip.Is4() {
+			return ip.String()
+		}
+	}
+	return LocalHostName() + ".local"
+}
+
 // RemoteLink is one level's remote link: Level is config.LevelLAN, config.LevelInternet or config.LevelRelay.
 type RemoteLink struct {
 	Level string
@@ -569,15 +586,8 @@ func (l *RemoteListener) Links() ([]RemoteLink, error) {
 		if err != nil {
 			return nil, err
 		}
-		host := LocalHostName() + ".local"
-		for _, ip := range LANAddrs() {
-			if ip.Is4() {
-				host = ip.String()
-				break
-			}
-		}
 		links = append(links, RemoteLink{Level: config.LevelLAN,
-			URL: fmt.Sprintf("http://%s/#token=%s", net.JoinHostPort(host, strconv.Itoa(applied.LAN.Port)), token)})
+			URL: fmt.Sprintf("http://%s/#token=%s", net.JoinHostPort(lanLinkHost(), strconv.Itoa(applied.LAN.Port)), token)})
 	}
 	if applied.Internet.Enabled {
 		links = append(links, RemoteLink{Level: config.LevelInternet, URL: "https://" + PublicAddress(applied)})

@@ -21,6 +21,9 @@ const (
 	noTerm   outcome = "no live terminal"
 	signIn   outcome = "sign in first"
 	locked   outcome = "locked: no passkey yet"
+	lanOnly  outcome = "the wall display is for the local network only"
+	badDisp  outcome = "no display token"
+	onlyDisp outcome = "the display token opens only the wall display"
 )
 
 // outcomeOf reads w as a guard's refusal, or else as the handler's answer.
@@ -34,6 +37,12 @@ func outcomeOf(w *httptest.ResponseRecorder) outcome {
 		return macsOnly
 	case w.Code == http.StatusForbidden && strings.Contains(body.Error, "remote.allowTerminal"):
 		return noTerm
+	case w.Code == http.StatusForbidden && strings.HasPrefix(body.Error, "the wall display is for"):
+		return lanOnly
+	case w.Code == http.StatusForbidden && body.Error == string(onlyDisp):
+		return onlyDisp
+	case w.Code == http.StatusUnauthorized && strings.HasPrefix(body.Error, "no display token"):
+		return badDisp
 	case w.Code == http.StatusUnauthorized && (strings.HasPrefix(body.Error, "no remote token") ||
 		strings.HasPrefix(body.Error, "no passkey session")),
 		w.Code == http.StatusSeeOther && w.Header().Get("Location") == "/login":
@@ -73,6 +82,8 @@ var ruleOutcomes = map[string][]outcome{
 	"the sign-in page":                    {macsOnly, macsOnly, macsOnly, admitted, admitted, admitted, locked},
 	"passkey sign-in":                     {admitted, admitted, signIn, admitted, admitted, admitted, locked},
 	"the Mac's page":                      {macsOnly, macsOnly, macsOnly, macsOnly, macsOnly, signIn, locked},
+	"the wall display":                    {admitted, admitted, admitted, lanOnly, lanOnly, signIn, locked},
+	"the wall display's summary":          {badDisp, badDisp, badDisp, lanOnly, lanOnly, signIn, locked},
 }
 
 // The route walk: every route the server registers has a rule, and answers each caller as its rule says, the Mac

@@ -5,7 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
-import { statusWord } from "./NeedsYou";
+import { statusWord } from "./statusWords";
 import { terminalSelection } from "./pressHold";
 import { openBlankSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
