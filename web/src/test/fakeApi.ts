@@ -673,7 +673,10 @@ function signedIn(api: FakeApi, dir: string, worker = "") {
         if (w.alias !== worker || !w.readiness) return w;
         const shown = dir === "" ? "~/.claude" : dir;
         const account = w.readiness.accounts?.find((a) => a.dir === shown)?.name;
-        const problems = (w.readiness.problems ?? []).filter((p) => !(["sign-in", "other-login"].includes(p.kind) && (p.account ?? "") === account));
+        // An account signed in there is usable, so one still signed out holds back only its own repos.
+        const problems = (w.readiness.problems ?? [])
+          .filter((p) => !(["sign-in", "other-login"].includes(p.kind) && (p.account ?? "") === account))
+          .map((p) => (p.kind === "sign-in" ? { ...p, blocks: false } : p));
         const accounts = (w.readiness.accounts ?? []).map((a) => (a.dir === shown ? { ...a, signedIn: true, signIn: undefined } : a));
         return { ...w, readiness: { ...w.readiness, problems, accounts, status: problems.some((p) => p.blocks) ? "not-ready" : "ready" } };
       }),

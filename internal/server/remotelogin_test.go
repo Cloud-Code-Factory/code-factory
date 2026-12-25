@@ -17,7 +17,7 @@ import (
 
 // signInConfig is foldersConfig with the worker mini, where the default account (~/.claude there) is the repos'.
 const signInConfig = `{
-  "repos": [{"name": "acme/widgets", "folder": "/tmp", "account": "", "sessionsAtOnce": 1, "merge": "ask"}],
+  "repos": [{"name": "acme/widgets", "folder": "/tmp", "account": "", "sessionsAtOnce": 1, "merge": "ask", "mayRunOnWorkers": true}],
   "accounts": [{"name": "work", "configDir": "/tmp/claude-work"}],
   "workers": [{"alias": "mini", "sessionsAtOnce": 1}]
 }`

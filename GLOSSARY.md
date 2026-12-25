@@ -41,7 +41,7 @@ One part of a window's life on a machine (making its worktree, opening it, readi
 _Avoid_: action, operation
 
 **Gate**:
-The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. Not the merge gate.
+The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. Not the merge gate.
 _Avoid_: preflight
 
 **The Mac**:
@@ -49,7 +49,7 @@ The macOS machine where code-factory is installed and runs its queue, dispatcher
 _Avoid_: this machine, local, host, local machine
 
 **Worker**:
-Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; the repo's account and gh are signed in there.
+Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs (ADR 0017).
 _Avoid_: host, node, remote machine
 
 **Cloud worker**:

@@ -64,10 +64,10 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 				m.Why = s.cloudWhy(w)
 			case s.appWhy(w, repo) != "":
 				m.Why = s.appWhy(w, repo)
+			case s.heldBack(w.Alias, repo) != "":
+				m.Why = s.heldBack(w.Alias, repo)
 			case s.otherLogin(w.Alias, repo.Account):
 				m.Why = otherLoginWhy(repo.Account)
-			case len(s.lacks(w.Alias, repo.WorkerTools)) > 0:
-				m.Why = lacksWhy(s.lacks(w.Alias, repo.WorkerTools))
 			case s.memoryPaused(w.Alias):
 				m.Why = memoryWhy
 			default:
@@ -84,7 +84,8 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	return ms
 }
 
-// readyWhy is why the worker isn't ready, from its last readiness check, or "" when it is. An asleep Fly Sprite
+// readyWhy is why the worker takes no repo's jobs, from its last readiness check, or "" when it does: what the machine
+// itself lacks. An account that isn't usable there holds back only its own repos (heldBack). An asleep Fly Sprite
 // is as its last check found it, or ready when none ran: its start checks it afresh, which wakes it.
 func (s *Scheduler) readyWhy(alias string) string {
 	if s.Readiness == nil {
@@ -98,18 +99,19 @@ func (s *Scheduler) readyWhy(alias string) string {
 			r.Status = workers.Ready
 		}
 	}
+	missing := strings.Join(r.MachineMissing(), ", ")
 	switch {
 	case !ok:
 		return notCheckedYet
-	case r.Status == workers.Ready:
+	case r.Status == workers.Ready, r.Status == workers.NotReady && missing == "":
 		return ""
 	case r.Status == workers.Unreachable:
 		return unreachableWhy
 	case asleep:
 		// Nothing checks an asleep Sprite on a timer, which would keep it awake: Check again checks it once it is fixed.
-		return "it isn't ready: it needs " + strings.Join(r.Missing, ", ") + " (it is asleep: press Check again in Settings › Workers once that is fixed)"
+		return "it isn't ready: it needs " + missing + " (it is asleep: press Check again in Settings › Workers once that is fixed)"
 	default:
-		return "it isn't ready: it needs " + strings.Join(r.Missing, ", ")
+		return "it isn't ready: it needs " + missing
 	}
 }
 
@@ -133,19 +135,13 @@ func otherLoginWhy(account string) string {
 		"use Sign in beside it in Settings › Workers"
 }
 
-// lacks are the repo's tools a worker needs (tools) that the worker's last readiness check found missing there.
-func (s *Scheduler) lacks(alias string, tools []string) []string {
-	if s.Readiness == nil || len(tools) == 0 {
-		return nil
+// heldBack is why the worker takes none of the repo's jobs while it takes others', from its last readiness check, or "".
+func (s *Scheduler) heldBack(alias string, repo config.Repo) string {
+	if s.Readiness == nil {
+		return ""
 	}
 	r, _ := s.Readiness(alias)
-	return r.Lacks(tools)
-}
-
-// lacksWhy is why a worker without some of the commands a repo's jobs need takes none of its jobs: it names them.
-func lacksWhy(tools []string) string {
-	return "it lacks " + strings.Join(tools, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): install " +
-		map[bool]string{true: "it", false: "them"}[len(tools) == 1] + " there, then press Check again in Settings › Workers"
+	return r.HoldsBack(repo, workers.StartsJob)
 }
 
 // fullWhy says the machine's own slots are all held, or is "".

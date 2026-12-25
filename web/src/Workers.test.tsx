@@ -199,7 +199,7 @@ describe("Workers settings", () => {
     const signIn = "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work claude auth login'";
     const setup = "ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-new claude'";
 
-    it("gives an account that is fine one short line, and one that isn't its problem once, with its button", async () => {
+    it("says each account's problem once, with its button, when none is usable", async () => {
       const api = installFakeApi(noRepos);
       api.workers.workers = [
         worker({
@@ -208,7 +208,6 @@ describe("Workers settings", () => {
             status: "not-ready",
             problems: [problem("sign-in", { account: "work" }), problem("first-run", { account: "new" })],
             accounts: [
-              { name: "", dir: "~/.claude", signedIn: true, login: "me@y.com (Y)" },
               { name: "work", dir: "~/.claude-work", signedIn: false, signIn },
               { name: "new", dir: "~/.claude-new", signedIn: true, login: "new@y.com", setup },
             ],
@@ -217,14 +216,47 @@ describe("Workers settings", () => {
         }),
       ];
       const row = openMachine(await openWorkers(), "cf-linux");
-      expect(rows(within(row).getByRole("list", { name: "Accounts on cf-linux" }))).toEqual(["Default account: signed in as me@y.com (Y)"]);
+      expect(within(row).queryByRole("list", { name: "Accounts on cf-linux" })).not.toBeInTheDocument();
       const [work, first] = within(within(row).getByRole("list", { name: /^Takes no jobs/ })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+      expect(row).toHaveTextContent("Takes no jobs until one of these is fixed:");
       expect(work).toHaveTextContent("work: not signed in");
       expect(within(work).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
       expect(first).toHaveTextContent("new: Claude's first-run setup isn't finished");
       expect(within(first).queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
       expect(row.textContent?.match(/not signed in/g)).toHaveLength(1);
       expect(row.textContent?.match(/first-run/g)).toHaveLength(1);
+    });
+
+    it("names the repos an account holds back while the worker is ready for the others", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [
+        worker({
+          alias: "cf-linux",
+          readiness: {
+            ...ready,
+            problems: [
+              problem("sign-in", { blocks: false, account: "work", repos: ["acme/api", "acme/web"] }),
+              problem("first-run", { blocks: false, repos: ["acme/docs"] }),
+            ],
+            accounts: [
+              { name: "work", dir: "~/.claude-work", signedIn: false, signIn },
+              { name: "", dir: "~/.claude", signedIn: true, setup },
+              { name: "ok", dir: "~/.claude-ok", signedIn: true, login: "ok@y.com" },
+              { name: "ci", dir: "~/.claude-ci", signedIn: false, unchecked: true },
+            ],
+          },
+        }),
+      ];
+      const section = await openWorkers();
+      expect(lineOf(section, "cf-linux")).toHaveTextContent("Ready");
+      expect(lineOf(section, "cf-linux")).toHaveTextContent("2 warnings");
+      const row = openMachine(section, "cf-linux");
+      expect(row).not.toHaveTextContent("Takes no jobs");
+      const [work, first] = within(within(row).getByRole("list", { name: "Warnings on cf-linux" })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+      expect(work).toHaveTextContent("work: not signed in, which holds back acme/api and acme/web");
+      expect(within(work).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(first).toHaveTextContent("Default account: Claude's first-run setup isn't finished, which holds back acme/docs");
+      expect(rows(within(row).getByRole("list", { name: "Accounts on cf-linux" }))).toEqual(["ok: signed in as ok@y.com", "ci: not checked yet"]);
     });
 
     it("keeps an account's folder and command behind Show command, with a button that copies it", async () => {

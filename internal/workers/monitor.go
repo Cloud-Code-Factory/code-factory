@@ -17,7 +17,8 @@ import (
 // last result for the console.
 type Monitor struct {
 	SSH SSH
-	// Accounts are the accounts whose claude sign-in is checked on a worker.
+	// Accounts are the accounts a worker needs (AccountsOf), whose claude sign-in is checked there. Last reads the last
+	// check by those needed now, so a repo's settings show there at once.
 	Accounts func() []Account
 	// Tools are the repos' tools a worker needs (ToolsOf), looked for on each worker; nil: none.
 	Tools func() []RepoTools
@@ -32,13 +33,14 @@ type Monitor struct {
 
 	mu     sync.Mutex
 	last   map[string]Readiness
-	with   map[string][]Account      // the accounts, and this machine's logins for them, each worker's last check ran with
-	tools  map[string][]RepoTools    // the repos' tools each worker's last check looked for
-	sprite map[string]bool           // whether each worker's SSH host is a Fly Sprite, as last looked up
-	rested map[string]time.Time      // when each asleep worker's shared connection was last closed (Rest)
-	algos  map[string]algorithmsRead // each worker's last read of what its connection negotiates
-	reads  int                       // how many of those reads have started, which numbers them
-	forgot map[string]int            // how often each alias was forgotten: what began before the last time keeps nothing
+	seen   map[string]map[string]accountFound // each account ever found on each worker, by its folder there, as last read
+	with   map[string][]Account               // the accounts, and this machine's logins for them, each worker's last check ran with
+	tools  map[string][]RepoTools             // the repos' tools each worker's last check looked for
+	sprite map[string]bool                    // whether each worker's SSH host is a Fly Sprite, as last looked up
+	rested map[string]time.Time               // when each asleep worker's shared connection was last closed (Rest)
+	algos  map[string]algorithmsRead          // each worker's last read of what its connection negotiates
+	reads  int                                // how many of those reads have started, which numbers them
+	forgot map[string]int                     // how often each alias was forgotten: what began before the last time keeps nothing
 }
 
 // algorithmsRead is the last read of what a worker's connection negotiates.
@@ -165,6 +167,18 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 	if m.last == nil {
 		m.last, m.with, m.tools = map[string]Readiness{}, map[string][]Account{}, map[string][]RepoTools{}
 	}
+	if r.found != nil && r.found.claude {
+		// An account no repo on workers uses now is kept as last found: a job may still run on it.
+		for dir, a := range m.seen[alias] {
+			if _, ok := r.found.accounts[dir]; !ok {
+				r.found.accounts[dir] = a
+			}
+		}
+		if m.seen == nil {
+			m.seen = map[string]map[string]accountFound{}
+		}
+		m.seen[alias] = r.found.accounts
+	}
 	m.last[alias], m.with[alias], m.tools[alias] = r, accounts, tools
 	if m.sprite == nil {
 		m.sprite = map[string]bool{}
@@ -257,21 +271,25 @@ func (m *Monitor) Stale(alias string) bool {
 	if m.Tools != nil {
 		toolsNow = m.Tools()
 	}
-	return !slices.Equal(with, now) || !slices.EqualFunc(tools, toolsNow, func(a, b RepoTools) bool {
+	return !slices.EqualFunc(with, now, Account.sameCheck) || !slices.EqualFunc(tools, toolsNow, func(a, b RepoTools) bool {
 		return a.Repo == b.Repo && slices.Equal(a.Tools, b.Tools)
 	})
 }
 
-// Last is the worker's last readiness check; false when none ran yet. A worker that couldn't be reached since
-// (Reach) is Unreachable, with what ssh said. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
+// Last is the worker's last readiness check, by the accounts needed now; false when none ran yet. A worker that couldn't
+// be reached since (Reach) is Unreachable, with what ssh said. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
 // what its last check found in LastStatus, and the rest of that check kept; one never checked is Asleep too, so it
 // can take a job, whose start checks it.
 func (m *Monitor) Last(alias string) (Readiness, bool) {
 	m.mu.Lock()
 	r, ok := m.last[alias]
 	m.mu.Unlock()
+	if m.Accounts != nil && ok {
+		r = r.forAccounts(m.Accounts())
+	}
 	if since, msg, down := m.Reach.Down(alias); down && (!ok || r.Status != Unreachable) {
 		r.Status, r.Error, r.Missing, r.Warnings, r.Problems, r.Accounts, ok = Unreachable, msg, nil, nil, nil, nil, true
+		r.past = nil
 		if r.Checked.Before(since) {
 			r.Checked = since
 		}
@@ -318,6 +336,7 @@ func (m *Monitor) forget(alias string) {
 	m.forgot[alias]++
 	delete(m.last, alias)
 	delete(m.with, alias)
+	delete(m.seen, alias)
 	delete(m.tools, alias)
 	delete(m.sprite, alias)
 	delete(m.rested, alias)
@@ -349,18 +368,24 @@ func (m *Monitor) Watch(ctx context.Context, aliases func() []string, every time
 	}
 }
 
-// AccountsOf are the accounts cfg's repos use, the default account as "", each once, in the repos' order. A config
-// folder under this machine's home is the same folder under the worker's (~/…); any other is the same full path.
+// AccountsOf are the accounts a worker needs: those of cfg's repos that may run on workers, the default account as "",
+// each once with its repos, in the repos' order. A config folder under this machine's home is the same folder under the worker's (~/…); any other is the same full path.
 func AccountsOf(cfg *config.Config) []Account {
 	home, _ := os.UserHomeDir()
 	var out []Account
 	for _, r := range cfg.RepoList() {
-		if slices.ContainsFunc(out, func(a Account) bool { return a.Name == r.Account }) {
+		if !r.MayRunOnWorkers {
+			continue
+		}
+		if i := slices.IndexFunc(out, func(a Account) bool { return a.Name == r.Account }); i >= 0 {
+			out[i].Repos = append(out[i].Repos, r.Name)
 			continue
 		}
 		acc, _ := cfg.Account(r.Account)
 		acc.Name = r.Account
-		out = append(out, AccountFor(acc, home))
+		a := AccountFor(acc, home)
+		a.Repos = []string{r.Name}
+		out = append(out, a)
 	}
 	return out
 }

@@ -20,7 +20,7 @@ func otherLoginOnWorker(t *testing.T, workerAuth string) *testharness.Server {
 	t.Helper()
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Auth: authHere, WorkerAuth: workerAuth,
 		Workers: []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}}})
+		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true}}})
 }
 
 type workerAccountsView struct {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -226,12 +227,20 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 }
 
 // readinessLine is a readiness check as the CLI prints it: Ready, Not ready with each missing item, Unreachable
-// with what ssh said, or Asleep. A missing sign-in has the command that signs the account in on the worker
+// with what ssh said, or Asleep. Ready has the accounts that hold back only their own repos there, and says when no
+// repo may run on workers. A missing sign-in has the command that signs the account in on the worker
 // alias.
 func readinessLine(alias string, r workers.Readiness) string {
 	switch r.Status {
 	case workers.Ready:
-		return fmt.Sprintf("Ready (%s/%s, %d CPUs)", r.OS, r.Arch, r.CPUs)
+		line := fmt.Sprintf("Ready (%s/%s, %d CPUs)", r.OS, r.Arch, r.CPUs)
+		if held := r.HeldBackWithSignIn(alias); len(held) > 0 {
+			line += ", but missing " + strings.Join(held, ", ")
+		}
+		if slices.Contains(r.Notes, workers.NoReposNote) {
+			line += ", but no repo may run on workers"
+		}
+		return line
 	case workers.NotReady:
 		return "Not ready: missing " + strings.Join(r.MissingWithSignIn(alias), ", ")
 	case workers.Asleep:
@@ -240,12 +249,15 @@ func readinessLine(alias string, r workers.Readiness) string {
 	return "Unreachable: " + r.Error
 }
 
+// printNotes prints a check's notes and warnings, but the accounts that hold back their repos: readinessLine has them.
 func printNotes(w io.Writer, r workers.Readiness) {
 	for _, n := range r.Notes {
 		fmt.Fprintln(w, "Note: "+n)
 	}
-	for _, n := range r.Warnings {
-		fmt.Fprintln(w, "Warning: "+n)
+	for _, p := range r.Problems {
+		if !p.Blocks && !p.HoldsBackRepos() {
+			fmt.Fprintln(w, "Warning: "+p.Text)
+		}
 	}
 }
 
@@ -324,7 +336,7 @@ func home() string {
 	return h
 }
 
-// workerAccounts are the accounts cfg's repos use, as a worker has them (workers.AccountsOf), each with this
+// workerAccounts are the accounts a worker needs, as a worker has them (workers.AccountsOf), each with this
 // machine's login for it from statuses, so a worker's check can warn of another login there.
 func workerAccounts(cfg *config.Config, statuses []accounts.Status) []workers.Account {
 	out := workers.AccountsOf(cfg)

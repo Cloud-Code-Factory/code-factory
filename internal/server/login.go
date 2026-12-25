@@ -27,7 +27,7 @@ import (
 //
 // With a worker (a worker field, or ?worker= on GET), the login runs on that worker over its ssh connection,
 // for an account's config folder there as its readiness check names it (~/.claude the default account): only the
-// folder of an account the repos use, on a worker in the config, from this machine or a remote device alike.
+// folder of an account of the repos that may run on workers, on a worker in the config, from this machine or a remote device alike.
 
 type loginRequest struct {
 	Worker    string `json:"worker,omitempty"`
@@ -55,7 +55,7 @@ func (s *Server) loginTarget(w http.ResponseWriter, r *http.Request, worker, dir
 	}
 	folder := workerFolder(dir)
 	if !slices.ContainsFunc(workers.AccountsOf(s.cfg), func(a workers.Account) bool { return workerFolder(a.Dir) == folder }) {
-		httpError(w, http.StatusForbidden, "no account the repos use has that config folder on "+worker)
+		httpError(w, http.StatusForbidden, "no account of a repo that may run on workers has that config folder on "+worker)
 		return login.Target{}, false
 	}
 	return login.Target{Worker: worker, ConfigDir: folder}, true

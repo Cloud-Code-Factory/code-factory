@@ -285,6 +285,13 @@ type Account struct {
 	// Local is the login the Mac's claude auth status reports for the account; zero when unknown. The check
 	// warns when the worker's login for it differs.
 	Local Identity
+	// Repos are the repos that may run on workers and use it: those it holds back while it isn't ready there.
+	Repos []string
+}
+
+// sameCheck says whether a check for a finds what one for b does: Repos changes only what its findings hold back.
+func (a Account) sameCheck(b Account) bool {
+	return a.Name == b.Name && a.Dir == b.Dir && a.Local == b.Local
 }
 
 // Identity is a claude.ai login as claude auth status --json reports it: its email and organization, each "" when
@@ -484,9 +491,11 @@ func (r Readiness) SuggestedSessions() int {
 
 // Check is the readiness check: ssh gets through with no prompt; the worker runs macOS or Linux on amd64 or arm64;
 // tmux, git and gh are there and gh is signed in; node is there, at least the plugin's engines.node; claude is
-// there and signed in to claude.ai for each of accounts (on macOS a locked login Keychain is told apart: it is "Keychain
-// locked"), and each signed-in account has finished claude's first-run setup. It also looks for each of needs'
-// tools: one missing keeps only that repo's jobs off the worker (Lacks), with a warning naming the repo and the tool.
+// there. On a Mac whose login Keychain is locked, no account's sign-in can be read: it is "Keychain locked". Each of
+// accounts is signed in to claude.ai and has finished claude's first-run setup: one that hasn't holds back only its own
+// repos' jobs (HoldsBack), with a warning, unless none is usable, which makes the worker Not ready; none asked for is
+// a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
+// the worker (Lacks), with a warning naming the repo and the tool.
 // Nothing is installed or changed on the worker.
 func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -514,19 +523,14 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 		r.sshConfig = s.Config
 	}
 	r.read(out, alias, accounts, needs)
-	r.blockingFirst()
 	if r.Sprite {
 		lines := strings.Split(string(out), "\n")
 		if !s.canHold(ctx, alias, user, slices.Contains(lines, "has fly"), slices.Contains(lines, "sprite-token"),
 			slices.Contains(lines, "sprite-refused")) {
-			r.Notes = append(r.Notes, SpriteNote)
+			r.found.notes = append(r.found.notes, SpriteNote)
 		}
 	}
-	r.Status = Ready
-	if len(r.Missing) > 0 {
-		r.Status = NotReady
-	}
-	return r
+	return r.forAccounts(accounts)
 }
 
 // probe is the script the check runs on the worker. It prints one fact a line, and each account's claude auth status
@@ -595,8 +599,8 @@ func remotePath(dir string) string {
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// read takes in the probe's output from the worker alias: each account's findings, and each problem (add), what is
-// missing in a fixed order.
+// read takes in the probe's output from the worker alias into found: each account's findings, and each problem of the
+// machine itself (add), what is missing in a fixed order. forAccounts makes the readiness of them.
 func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []RepoTools) {
 	has := map[string]bool{}
 	var osName, arch, claudePath, home string
@@ -686,6 +690,9 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	r.readTools(alias, needs, hasTool)
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
+	}
+	r.found = &findings{alias: alias, problems: r.Problems, claude: has["claude"], keychainLocked: r.OS == "darwin" && keychainLocked}
+	if !has["claude"] {
 		return
 	}
 	if !strings.HasPrefix(claudePath, "/") {
@@ -693,76 +700,11 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	} else if rest, ok := strings.CutPrefix(claudePath, strings.TrimSuffix(home, "/")+"/"); ok && home != "" {
 		claudePath = "~/" + rest
 	}
-	var signIns, setups []Problem
+	r.found.claudePath, r.found.accounts = claudePath, map[string]accountFound{}
 	for i, a := range accounts {
 		in, id := signedIn(auths[i])
-		c := AccountCheck{Name: a.Name, Dir: a.ShownDir(), SignedIn: in}
-		if !in {
-			c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
-			signIns = append(signIns, Problem{Kind: ProblemSignIn, Account: a.Name, Text: missingSignIn(c, alias)})
-		} else {
-			if !onboarded[i] {
-				// Signed in, but claude's first-run setup isn't finished: every interactive session there opens on
-				// the welcome screen, and a job's prompt never runs.
-				c.Setup = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, "")
-				setups = append(setups, Problem{Kind: ProblemFirstRun, Account: a.Name, Text: missingSetup(c, alias)})
-			}
-			c.Login = id.String()
-			if there, here := id.differing(a.Local); there != (Login{}) {
-				c.Differs = a.Local.String()
-				c.SignIn = claudeCommand(r.sshConfig, alias, claudePath, a.Dir, " auth login")
-				r.add(Problem{Kind: ProblemOtherLogin, Account: a.Name, Login: &there, MacLogin: &here,
-					Text: differentLogin(a.Name, alias, c.Login, c.Differs)})
-			}
-		}
-		r.Accounts = append(r.Accounts, c)
+		r.found.accounts[a.Dir] = accountFound{Account: a, signedIn: in, login: id, onboarded: onboarded[i]}
 	}
-	if len(signIns) > 0 && r.OS == "darwin" && keychainLocked {
-		// claude keeps its sign-in in the login Keychain on macOS: locked, it reads as signed out, so no account is
-		// offered a sign-in that unlocking the Keychain makes needless.
-		for i := range r.Accounts {
-			r.Accounts[i].SignIn = ""
-		}
-		signIns = []Problem{{Kind: ProblemKeychain, Text: "Keychain locked"}}
-	}
-	for _, p := range append(signIns, setups...) {
-		missing(p)
-	}
-}
-
-// missingSignIn is the missing item for account c, signed out on the worker alias: it names the account and its folder
-// there, not the command that signs it in, which MissingWithSignIn adds for the CLI. The console writes its own sentence
-// from the problem's parts (web/src/WorkerProblems.tsx).
-func missingSignIn(c AccountCheck, alias string) string {
-	return fmt.Sprintf("claude sign-in for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
-}
-
-// missingSetup is the missing item for account c, signed in on the worker alias with claude's first-run setup not
-// finished there, without the command, as missingSignIn.
-func missingSetup(c AccountCheck, alias string) string {
-	return fmt.Sprintf("claude setup not finished for %s (%s on %s)", accountLabel(c.Name), c.Dir, alias)
-}
-
-// MissingWithSignIn is Missing as the CLI prints it for the worker alias: each account's missing sign-in with the
-// command that signs it in there, since the CLI has no Sign in button, and each unfinished setup with the command
-// that finishes it.
-func (r Readiness) MissingWithSignIn(alias string) []string {
-	out := slices.Clone(r.Missing)
-	for _, c := range r.Accounts {
-		if c.SignIn != "" {
-			item := missingSignIn(c, alias)
-			if i := slices.Index(out, item); i >= 0 {
-				out[i] = strings.TrimSuffix(item, ")") + "; sign in there with: " + c.SignIn + ")"
-			}
-		}
-		if c.Setup != "" {
-			item := missingSetup(c, alias)
-			if i := slices.Index(out, item); i >= 0 {
-				out[i] = strings.TrimSuffix(item, ")") + "; finish it there with: " + c.Setup + ", then /exit)"
-			}
-		}
-	}
-	return out
 }
 
 // signedIn says whether claude auth status's JSON reports a claude.ai login on Anthropic's own service, and which.
@@ -867,6 +809,7 @@ func readAliases(path, base string, seen map[string]bool, depth int) {
 // Mac: the page shows those only there. The copy shares nothing with r, which the monitor keeps.
 func (r Readiness) WithoutLogins(alias string) Readiness {
 	out := r
+	out.past, out.found = nil, nil
 	out.Accounts = make([]AccountCheck, len(r.Accounts))
 	out.Warnings = slices.Clone(r.Warnings)
 	out.Problems = slices.Clone(r.Problems)

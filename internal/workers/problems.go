@@ -33,6 +33,9 @@ func (r *Readiness) add(p Problem) {
 	}
 }
 
+// ofAccount says whether p is an account that isn't usable: it holds back only that account's repos.
+func (p Problem) ofAccount() bool { return p.Kind == ProblemSignIn || p.Kind == ProblemFirstRun }
+
 // blockingFirst puts the problems that stop jobs before those that don't, each in the order found.
 func (r *Readiness) blockingFirst() {
 	slices.SortStableFunc(r.Problems, func(a, b Problem) int {

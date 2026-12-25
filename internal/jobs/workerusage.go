@@ -48,10 +48,9 @@ func (m *Manager) sameLogin(worker, account string) bool {
 	same, why := false, "the worker's readiness check hasn't read the account yet"
 	if m.Readiness != nil {
 		if r, ok := m.Readiness(worker); ok {
-			for _, c := range r.Accounts {
-				if c.Name != account {
-					continue
-				}
+			// Its repo may have been taken off workers while its job runs on: the account is then one the worker no longer
+			// needs.
+			if c, ok := r.Account(account); ok {
 				switch {
 				case !c.SignedIn:
 					why = "the account isn't signed in there"

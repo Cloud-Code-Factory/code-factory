@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
@@ -239,10 +238,12 @@ func TestNotReadyNamesEachMissingItem(t *testing.T) {
 	if r.Status != workers.NotReady {
 		t.Fatalf("readiness %+v", r)
 	}
-	want := []string{"tmux", "git", "gh sign-in",
-		"claude sign-in for the work account (~/.claude-work on box)"}
-	if !slices.Equal(r.Missing, want) {
+	if want := []string{"tmux", "git", "gh sign-in"}; !slices.Equal(r.Missing, want) {
 		t.Errorf("missing %q, want %q", r.Missing, want)
+	}
+	// The default account is usable, so the other's sign-in isn't what stops the worker's jobs.
+	if want := []string{"claude sign-in for the work account (~/.claude-work on box)"}; !slices.Equal(r.Warnings, want) {
+		t.Errorf("warnings %q, want %q", r.Warnings, want)
 	}
 }
 
@@ -461,28 +462,6 @@ func TestMonitorKeepsTheLastCheck(t *testing.T) {
 	m.Forget("mini")
 	if _, ok := m.Last("mini"); ok {
 		t.Error("kept after Forget")
-	}
-}
-
-// The accounts checked on a worker are those the repos use, once each, with their config folders under the worker's
-// home when they are under the Mac's.
-func TestAccountsOf(t *testing.T) {
-	home, _ := os.UserHomeDir()
-	path := filepath.Join(t.TempDir(), "config.json")
-	body := fmt.Sprintf(`{"accounts": [{"name": "work", "configDir": %q}, {"name": "ci", "configDir": "/srv/claude"}, {"name": "unused", "configDir": "/u"}],
-		"repos": [{"name": "o/a", "folder": "/a"}, {"name": "o/b", "folder": "/b", "account": "work"}, {"name": "o/c", "folder": "/c", "account": "work"}, {"name": "o/d", "folder": "/d", "account": "ci"}]}`,
-		filepath.Join(home, ".claude-work"))
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := workers.AccountsOf(cfg)
-	want := []workers.Account{{Name: ""}, {Name: "work", Dir: "~/.claude-work"}, {Name: "ci", Dir: "/srv/claude"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("accounts %+v, want %+v", got, want)
 	}
 }
 
@@ -871,7 +850,7 @@ func TestASignedOutAccountIsOnlyASignIn(t *testing.T) {
 	f.file("box", "home/.claude-work/.claude.json", notOnboarded)
 	f.tool("box", "claude", `if [ -n "$CLAUDE_CONFIG_DIR" ]; then echo '{"loggedIn": false}'; else echo '`+signedIn+`'; fi`)
 	r := f.ssh().Check(context.Background(), "box", accounts)
-	if len(r.Missing) != 1 || !strings.HasPrefix(r.Missing[0], "claude sign-in for the work account") || r.Accounts[1].Setup != "" {
+	if len(r.Warnings) != 1 || !strings.HasPrefix(r.Warnings[0], "claude sign-in for the work account") || r.Accounts[1].Setup != "" {
 		t.Errorf("readiness %+v", r)
 	}
 }

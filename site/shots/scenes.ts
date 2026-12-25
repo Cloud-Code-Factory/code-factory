@@ -617,9 +617,10 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
 });
 
-// A worker that needs the operator (Workers, "Problems"): the box open, one account signed out and one whose first-run
-// setup isn't finished stopping its jobs, a third signed in to another organization than on the Mac as a warning, and the
-// default account, which is fine; the first-run setup's command shown.
+// A worker that needs the operator (Workers, "Problems"): the box open, a missing tmux stopping its jobs, and as warnings
+// one account signed out and one whose first-run setup isn't finished, each with the repos it holds back, and a third
+// signed in to another organization than on the Mac; then the default account, which is fine. The first-run setup's
+// command is shown.
 scenes.push({
   ...scenes.at(-1)!,
   name: "workers-problems",
@@ -631,8 +632,9 @@ scenes.push({
           alias: "box", sessionsAtOnce: 2,
           readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt,
             problems: [
-              problem("sign-in", { account: "work" }),
-              problem("first-run", { account: "ci" }),
+              problem("tool", { tools: ["tmux"] }),
+              problem("sign-in", { blocks: false, account: "work", repos: ["acme/storefront", "acme/api"] }),
+              problem("first-run", { blocks: false, account: "ci", repos: ["acme/infra"] }),
               problem("other-login", { blocks: false, account: "client", login: { organization: "Acme" }, macLogin: { organization: "Globex" } }),
             ],
             accounts: [
@@ -647,7 +649,7 @@ scenes.push({
   },
   then: async (page) => {
     await page.getByRole("button", { name: /^box/ }).click();
-    await page.getByRole("listitem").filter({ hasText: /^ci:|^ ci:/ }).getByRole("button", { name: "Show command" }).click();
+    await page.getByRole("listitem").filter({ hasText: /^\s*Warning\s*ci:/ }).getByRole("button", { name: "Show command" }).click();
   },
 });
 

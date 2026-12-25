@@ -322,8 +322,9 @@ func TestWorkersCommandImplementers(t *testing.T) {
 // though the check's missing item, which the console shows, leaves it out.
 func TestReadinessLineKeepsTheSignInCommand(t *testing.T) {
 	r := workers.Readiness{
-		Status:  workers.NotReady,
-		Missing: []string{"gh sign-in", "claude sign-in for the default account (~/.claude on cf-sprite)"},
+		Status: workers.NotReady,
+		Problems: []workers.Problem{{Kind: workers.ProblemGitHubSignIn, Blocks: true, Text: "gh sign-in"},
+			{Kind: workers.ProblemSignIn, Blocks: true, Text: "claude sign-in for the default account (~/.claude on cf-sprite)"}},
 		Accounts: []workers.AccountCheck{
 			{Name: "", Dir: "~/.claude", SignIn: "ssh -t cf-sprite '~/.local/bin/claude auth login'"},
 		},
