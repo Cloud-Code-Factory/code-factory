@@ -1,8 +1,10 @@
 package server_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
+	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -113,6 +116,11 @@ func TestTheCapacityTestsTheAPIRefuses(t *testing.T) {
 				}
 			}
 			resp := rig.do("POST", "/api/worker/capacity", body)
+			b, _ := io.ReadAll(resp.Body)
+			if c.job {
+				refusals.Check(t, "capacityTestInUse", resp.StatusCode, b)
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(b))
 			if why := refusal(t, resp); resp.StatusCode != c.code || !strings.Contains(why, c.want) {
 				t.Errorf("%d %q", resp.StatusCode, why)
 			}

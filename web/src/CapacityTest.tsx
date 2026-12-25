@@ -41,7 +41,10 @@ function phaseText(t: Test, worker: string): string {
   return `Running ${copiesText(t.rounds.at(-1)?.copies ?? 1)} at once…`;
 }
 
-// stopText is why a test ended. Only a stop for memory blames memory.
+// killed is the exit code of a command ended by a kill, as a machine out of memory does.
+const killed = 137;
+
+// stopText is why a test ended. Only a stop for memory blames memory; a copy that was killed may have been for it.
 function stopText(t: Test, worker: string): string {
   const copies = t.rounds.at(-1)?.copies ?? 1;
   const passed = t.rounds.filter((r) => r.passed).length;
@@ -57,6 +60,12 @@ function stopText(t: Test, worker: string): string {
     case "slow":
       return `It stopped at ${copiesText(copies)}: they took over twice as long as one alone.`;
     case "failed":
+      if (t.exitCode === killed) {
+        const maybe = `${worker} may have run out of memory faster than the test could see, or something else ended it.`;
+        return passed === 0
+          ? `The command was killed on its own on ${worker}, with exit code ${killed}, so nothing is suggested. ${maybe}`
+          : `A copy was killed, with exit code ${killed}, at ${copiesText(copies)} at once. ${maybe}`;
+      }
       return passed === 0
         ? `The command fails on its own on ${worker}${t.exitCode ? `, with exit code ${t.exitCode}` : ""}, so nothing is suggested.`
         : `The command failed only with ${copiesText(copies)} at once, and passed with ${copiesText(passed)}. Copies may share something, such as a port or a file outside the clone.`;
@@ -165,7 +174,8 @@ export function CapacityTest({ worker, repos, save }: { worker: Worker; repos: W
           {test.stopped === "failed" && <Output text={test.output || "It printed nothing."} />}
           {test.left && (
             <p className="machine-text">
-              The test's folder is still on {alias}, at <code>{test.left}</code>: Code Factory removes it once it reaches the machine.
+              The test's folder is still on {alias}, at <code>{test.left}</code>: Code Factory tries to
+              remove it once it reaches the machine, and each time it starts. If it stays, delete it there yourself.
             </p>
           )}
           {suggested && <p>The test suggests {numbersText(suggested)} at once. To use other numbers, change them in the fields here.</p>}

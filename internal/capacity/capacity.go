@@ -47,7 +47,9 @@ const (
 const (
 	readLimit = 10 * time.Second
 	readsLost = 2                // this many reads of the memory that fail in a row stop it
-	waitLimit = 40 * time.Second // the most a Cancel, an EndOn or a Close waits
+	waitLimit = 40 * time.Second // the most a Cancel or a Close waits
+	// removedWait is the most an EndOn waits, which holds up the worker's removal, or the CLI's for every worker.
+	removedWait = 5 * time.Second
 )
 
 // ErrClosed is a Start after Close (code-factory shutting down).
@@ -70,7 +72,7 @@ type Manager struct {
 	Dir string
 
 	// For the tests of this package; 0: the constants, and a look at the memory every second.
-	Timeout, LookEvery, HeldFor, RetryEvery time.Duration
+	Timeout, LookEvery, HeldFor, RetryEvery, GuardStart time.Duration
 
 	mu      sync.Mutex
 	tests   map[string]*test
@@ -533,6 +535,12 @@ func (m *Manager) Dismiss(worker string) {
 
 // Cancel ends the worker's test, on the worker too, and returns how it stands once nothing of it is left there.
 func (m *Manager) Cancel(worker string) workers.CapacityTest {
+	m.cancel(worker, waitLimit)
+	return m.State(worker)
+}
+
+// cancel ends the worker's test and waits, at most limit, until nothing of it is left there.
+func (m *Manager) cancel(worker string, limit time.Duration) {
 	m.mu.Lock()
 	t := m.tests[worker]
 	if t != nil {
@@ -540,14 +548,14 @@ func (m *Manager) Cancel(worker string) workers.CapacityTest {
 	}
 	m.mu.Unlock()
 	if t != nil {
-		t.wait()
+		t.wait(limit)
 	}
-	return m.State(worker)
 }
 
 // EndOn ends the worker's test and forgets it: it was removed, and one added again under its name may be another machine.
+// It waits only a little for a worker that doesn't answer: the guard there removes the test by itself once it hears nothing.
 func (m *Manager) EndOn(worker string) {
-	m.Cancel(worker)
+	m.cancel(worker, removedWait)
 	m.mu.Lock()
 	delete(m.tests, worker)
 	m.mu.Unlock()
@@ -570,14 +578,14 @@ func (m *Manager) Close() {
 	}
 	m.mu.Unlock()
 	for _, t := range all {
-		t.wait()
+		t.wait(waitLimit)
 	}
 	m.clears.Wait()
 }
 
-func (t *test) wait() {
+func (t *test) wait(limit time.Duration) {
 	select {
 	case <-t.stopped:
-	case <-time.After(waitLimit):
+	case <-time.After(limit):
 	}
 }

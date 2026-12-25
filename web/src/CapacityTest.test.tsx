@@ -5,6 +5,7 @@ import type { CapacityTest, SetupStep, Worker } from "./api";
 import { loginPoll } from "./SignIn";
 import { state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
+import { refusals } from "./test/refusals";
 
 const GB = 1024 ** 3;
 const readiness = { status: "ready", os: "linux", arch: "amd64", cpus: 8, memory: 16 * GB, checked: "2026-12-18T12:00:00Z" } as const;
@@ -103,6 +104,11 @@ describe("Test capacity", () => {
     expect(said).not.toHaveTextContent(/memory/i);
     expect(screen.getByLabelText("Output")).toHaveTextContent("address in use");
     expect(screen.getByRole("button", { name: "Use these numbers" })).toBeVisible();
+    cleanup();
+
+    fake(box(), ended({ stopped: "failed", exitCode: 137, rounds: [round(1), round(2, false)], suggested: { sessions: 1, implementers: 1 } }));
+    await openBox();
+    expect(await screen.findByText(/^A copy was killed, with exit code 137, at 2 copies at once\. box may have run out of memory/)).toBeVisible();
   });
 
   it("cancels a test, taken on again when Settings opens", async () => {
@@ -116,7 +122,7 @@ describe("Test capacity", () => {
 
   it("says why the server refused one, and that a repo or a sign-in is missing", async () => {
     const api = fake(box());
-    api.workerRefusal = { status: 409, error: "worker box is in use, so its capacity can't be tested now: gears" };
+    api.workerRefusal = refusals.capacityTestInUse;
     await openBox();
     fireEvent.click(within(await section()).getByRole("button", { name: /^Test capacity/ }));
     fireEvent.change(screen.getByLabelText("Build or test command"), { target: { value: "make" } });

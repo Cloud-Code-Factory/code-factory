@@ -22,7 +22,7 @@ import (
 
 const (
 	beatEvery  = 10 * time.Second // well inside workers.CapacitySilence
-	guardStart = 30 * time.Second // for the guard to say it is ready
+	guardStart = 30 * time.Second // for the guard to say it is there
 	guardEnd   = 30 * time.Second // for it to say all is gone
 	// heldFor is how long a worker whose test couldn't be seen to be gone is still kept from jobs: by then the guard there
 	// has heard nothing for workers.CapacitySilence and removed it.
@@ -38,7 +38,8 @@ const (
 type guard struct {
 	cancel context.CancelFunc
 	stdin  io.WriteCloser
-	ready  chan struct{} // closed once it is
+	here   chan struct{} // closed once it answered
+	ready  chan struct{} // closed once it is, with what dead tests left removed: the test's own limit bounds that
 	gone   chan struct{} // closed once its connection has ended
 	mu     sync.Mutex
 	clean  bool // it said that nothing of the test is left
@@ -47,13 +48,15 @@ type guard struct {
 // guard starts t's guard. When it is lost while the test runs, the test stops.
 func (m *Manager) guard(worker string, t *test) *guard {
 	ctx, cancel := context.WithCancel(context.Background())
-	g := &guard{cancel: cancel, ready: make(chan struct{}), gone: make(chan struct{})}
+	g := &guard{cancel: cancel, here: make(chan struct{}), ready: make(chan struct{}), gone: make(chan struct{})}
 	cmd := m.command(ctx, worker, workers.CapacityGuardScript(t.id, int(Longest/time.Second)))
 	var said tail
 	cmd.Stderr = &said
-	var ready sync.Once
+	var here, ready sync.Once
 	cmd.Stdout = &lines{each: func(l string) {
 		switch l {
+		case workers.CapacityHere:
+			here.Do(func() { close(g.here) })
 		case workers.CapacityReady:
 			ready.Do(func() { close(g.ready) })
 		case workers.CapacityClean:
@@ -72,9 +75,9 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		return g
 	}
 	g.stdin = stdin
-	late := time.AfterFunc(guardStart, func() {
+	late := time.AfterFunc(or(m.GuardStart, guardStart), func() {
 		select {
-		case <-g.ready:
+		case <-g.here:
 		default:
 			m.stop(t, workers.StopError, worker+" didn't answer")
 		}
@@ -84,7 +87,7 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		late.Stop()
 		what := "the connection to " + worker + " was lost"
 		select {
-		case <-g.ready:
+		case <-g.here:
 		default:
 			if !workers.IsUnreachable(err) {
 				what = "the test's folder couldn't be made there"

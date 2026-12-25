@@ -120,11 +120,13 @@ them, **Ignore** doesn't, and you can put in others yourself: nothing changes wi
   it needs may be missing there.
 - **It fails only with more copies**: the copies probably share something, such as a port, a database or a file outside
   the clone. The output shown is that of the copy that failed.
+- **A copy was killed** (exit code 137): the machine may have run out of memory faster than the test could see.
 
 A worker that has jobs or open terminals can't be tested, and one being tested takes no jobs or terminals until the test
 ends. **Cancel the test** ends it, and it ends by itself after 30 minutes. However it ends, what your command started and the
 clones, in `~/.code-factory/capacity` on the worker, are removed; if the worker can't be reached then, Code Factory removes
-them once it can. The exception is a Docker container your command starts and leaves running: Docker runs it, not the test,
+them once it can. If they can't be removed, such as files your command made as root, the result names the folder for you to
+delete. The exception is a Docker container your command starts and leaves running: Docker runs it, not the test,
 so have the command remove its own.
 
 The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, nor for this Mac, and only the Mac's
@@ -538,8 +540,8 @@ try 3 implementers*:
 - **One fewer**, when it went over 90%, or when the worker was [memory-paused](#memory-pause-on-each-machine) while jobs
   ran.
 
-**Use 3 implementers** saves the number, and **Dismiss** hides the suggestion until you change either of the worker's
-numbers. Nothing changes until you click, and it never suggests fewer than 1 or more than 10. Only this Mac's console shows it.
+**Use 3 implementers** saves the number, and **Dismiss** hides that suggestion until you change either of the worker's
+numbers; the opposite one still shows if later jobs call for it. Nothing changes until you click, and it never suggests fewer than 1 or more than 10. Only this Mac's console shows it.
 
 Code Factory reads the memory in the same pass that checks each worker's memory pressure, so it opens no connection of its own
 and never wakes an asleep Fly Sprite. Changing either number, in the console or with the CLI, starts the count again:

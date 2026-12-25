@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -422,7 +423,7 @@ func TestTheGuardEndsATestTheMacWentQuietOn(t *testing.T) {
 	}
 	defer stdin.Close()
 	out, err := cmd.Output()
-	if err != nil || string(out) != "ready\nclean\n" || len(r.folders()) != 0 {
+	if err != nil || string(out) != "here\nready\nclean\n" || len(r.folders()) != 0 {
 		t.Errorf("%v %q, left %q", err, out, r.folders())
 	}
 }
@@ -459,6 +460,59 @@ func TestATestRemovesWhatADeadOneLeftAndNotALiveOnes(t *testing.T) {
 	}
 	_ = stdin.Close()
 	_ = other.Wait()
+}
+
+// Removing what a dead test left may take longer than the worker has to answer.
+func TestASlowCleanupOfADeadTestIsNotAWorkerThatDoesntAnswer(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.GuardStart = time.Second
+	dead := filepath.Join(r.home, workers.CapacityDir, "dead1")
+	if err := os.MkdirAll(dead, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dead, "guard"), []byte("999999999\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Its process ignores being asked to end, so it takes 2 seconds.
+	left := exec.Command("/bin/sh", "-c", "trap '' TERM; while :; do sleep 0.1; done", "cf-capacity-test-dead1")
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = left.Wait() }()
+	defer func() { _ = left.Process.Kill() }()
+	r.start(t, "exit 1")
+	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopFailed || r.has(workers.CapacityDir+"/dead1") {
+		t.Errorf("%+v, left %q", st, r.folders())
+	}
+}
+
+// A worker removed while it doesn't answer isn't waited for long, and its guard still removes the test.
+func TestRemovingAWorkerThatDoesntAnswerIsntHeldUp(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.start(t, "touch ~/runs; sleep 300")
+	r.wait(t, "its command", func(workers.CapacityTest) bool { return r.has("runs") })
+	r.mu.Lock()
+	guard := r.commands[0].Process
+	r.mu.Unlock()
+	if err := guard.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	r.EndOn("box")
+	took := time.Since(began)
+	if err := guard.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	if took > 15*time.Second || r.State("box").Phase != "" {
+		t.Errorf("it took %s: %+v", took, r.State("box"))
+	}
+	for deadline := time.Now().Add(20 * time.Second); len(r.folders()) > 0 || r.isHeld(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("left %q, held %v", r.folders(), r.isHeld())
+		}
+	}
 }
 
 // The command is only ever the script's input, and works whatever is in it; the repo's name is one quoted word.

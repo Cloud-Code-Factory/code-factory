@@ -98,7 +98,8 @@ clean() {
 `
 
 // CapacityGuardScript is the guard of the capacity test id (letters and digits), run over a connection with no terminal
-// (Cmd). It prints CapacityReady once the test has its folder, and then reads lines: any says the Mac is still there,
+// (Cmd). It prints CapacityHere once the test has its folder, CapacityReady once what dead tests left is removed, which may
+// take a while, and then reads lines: any says the Mac is still there,
 // and CapacityKill that its processes are to be killed at once, once it ends. When its input ends, when none came for
 // CapacitySilence, or after limit seconds, it cleans up and prints CapacityClean, or CapacityLeft if any of it is left.
 // What a test whose guard died with the worker left is removed first; another Mac's running test isn't touched.
@@ -108,6 +109,7 @@ func CapacityGuardScript(id string, limit int) string {
 umask 077
 mkdir -p "$root" && mkdir "$root/$id" || exit 97
 echo $$ >"$root/$id/guard" || exit 97
+echo ` + CapacityHere + `
 for o in "$root"/*; do
 	[ -d "$o" ] && [ ! -L "$o" ] || continue
 	was=${o##*/}
@@ -145,6 +147,7 @@ exit 0
 
 // What the guard prints and reads, a line each.
 const (
+	CapacityHere  = "here"
 	CapacityReady = "ready"
 	CapacityClean = "clean"
 	CapacityLeft  = "left"
