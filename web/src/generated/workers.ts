@@ -37,6 +37,10 @@ export interface Readiness {
   os?: string; // darwin or linux
   arch?: string; // amd64 or arm64
   cpus?: number /* int */;
+  /**
+   * Memory is its total memory in bytes, or its container's own limit where that is lower; 0 when it couldn't be read.
+   */
+  memory?: number /* int64 */;
   checked: string;
   /**
    * LastStatus is, while Asleep, what its last check found; "" when none ran.
@@ -121,6 +125,18 @@ export interface SetupStep {
    * Accounts are, on the accounts step, each account of the repos that may run on workers.
    */
   accounts?: SetupAccount[];
+  /**
+   * Suggested is, on the capacity step, the two numbers suggested from the machine's CPUs and memory (Suggest); nil until
+   * a check has read them.
+   */
+  suggested?: Numbers;
+}
+/**
+ * Numbers are a machine's sessions at once and implementers at once.
+ */
+export interface Numbers {
+  sessions: number /* int */;
+  implementers: number /* int */;
 }
 /**
  * InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page

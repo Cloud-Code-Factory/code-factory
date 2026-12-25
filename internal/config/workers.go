@@ -30,8 +30,11 @@ type Worker struct {
 	// config from this; nil for one reached by an alias from ~/.ssh/config, and for a cloud worker.
 	Address *WorkerAddress `json:"address,omitempty"`
 	// SettingUp marks a worker added in the console until the operator presses Finish in its setup checklist: it takes no
-	// jobs or terminals until then. It is all that is saved of a setup: each step's state comes from the readiness check.
+	// jobs or terminals until then. But for SuggestNumbers it is all that is saved of a setup: each step's state comes from the readiness check.
 	SettingUp bool `json:"settingUp,omitempty"`
+	// SuggestNumbers marks a worker added with neither number given: the first check that reads the machine sets both
+	// (SetSuggested) and ends it, as does a change by the operator.
+	SuggestNumbers bool `json:"suggestNumbers,omitempty"`
 	// Added is when it was added (AddWorker), which tells it from one removed since that had the same alias; "" for one
 	// added before this was kept.
 	Added string `json:"added,omitempty"`
@@ -82,8 +85,6 @@ type CloudWorker struct {
 	// Creating is set until Code Factory Cloud has it ready and how it is reached, its host keys too, is saved: until
 	// then it isn't connected to, across a restart as well.
 	Creating bool `json:"creating,omitempty"`
-	// SuggestSessions is, with Creating, that its sessions at once are to follow its CPUs once it is checked.
-	SuggestSessions bool `json:"suggestSessions,omitempty"`
 }
 
 // HostKey is line, a host's public SSH key as an authorized_keys line with no options, as it goes in a known-hosts
@@ -303,7 +304,24 @@ func (c *Config) SetWorker(w Worker) error {
 		}
 		was := next.Workers[i]
 		w.Added, w.SettingUp, w.Cloud, w.Address = was.Added, was.SettingUp, was.Cloud, was.Address
+		w.SuggestNumbers = false // these are the operator's
 		next.Workers[i] = w
+		return nil
+	})
+}
+
+// SetSuggested sets the worker's sessions at once and implementers at once to those suggested for its machine, once, when
+// it was added with neither (SuggestNumbers). Nothing changes for any other worker, nor for an alias the config doesn't have.
+func (c *Config) SetSuggested(alias string, sessions, implementers int) error {
+	if w, ok := c.Worker(alias); !ok || !w.SuggestNumbers {
+		return nil
+	}
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
+		if i >= 0 && next.Workers[i].SuggestNumbers { // as the file has it now: the CLI may have set them
+			w := &next.Workers[i]
+			w.SessionsAtOnce, w.ImplementersAtOnce, w.SuggestNumbers = sessions, implementers, false
+		}
 		return nil
 	})
 }

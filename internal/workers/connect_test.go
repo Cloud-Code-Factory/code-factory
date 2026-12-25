@@ -110,7 +110,7 @@ exit 255
 	c := workers.Connector{Dir: dir, SSH: workers.SSH{Bin: filepath.Join(bin, "ssh")}}
 	commands := func() []string {
 		t.Helper()
-		_, err := c.Try(context.Background(), "pi", config.WorkerAddress{Host: "192.168.1.20", User: "me", HostKey: aHostKey})
+		err := c.Try(context.Background(), "pi", config.WorkerAddress{Host: "192.168.1.20", User: "me", HostKey: aHostKey})
 		ce, ok := err.(workers.ConnectError)
 		if !ok || ce.Problem != workers.KeyRefused {
 			t.Fatalf("connecting: %v", err)

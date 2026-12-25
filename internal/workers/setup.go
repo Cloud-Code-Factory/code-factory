@@ -87,6 +87,9 @@ func (s Setup) Steps() []SetupStep {
 			step = s.accounts()
 		case StepCapacity:
 			step = SetupStep{Step: StepCapacity, State: StepDone} // its two numbers always have a value
+			if connect.State == StepDone {
+				step.Suggested = s.Last.Suggested()
+			}
 		}
 		if connect.State != StepDone {
 			step.State, step.WaitsFor, step.Blocks = StepWaiting, StepConnect, false

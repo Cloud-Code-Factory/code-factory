@@ -133,31 +133,29 @@ func (c Connector) Done(name string) error {
 // connectScript prints what Try reads.
 const connectScript = `echo "os $(uname -s)"
 echo "arch $(uname -m)"
-echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
 `
 
 // connectTimeout bounds the first connection.
 const connectTimeout = 30 * time.Second
 
 // Try connects to the machine at a as the worker name would be, held to a's host key, with the operator's own keys and
-// agent and no prompt, over a connection of its own that nothing else shares. It answers the OS, CPU and CPUs found; an
-// error the operator can do something about is a ConnectError. name and a were checked (config.CheckWorkerName,
-// CheckTarget).
-func (c Connector) Try(ctx context.Context, name string, a config.WorkerAddress) (Readiness, error) {
+// agent and no prompt, over a connection of its own that nothing else shares. An error the
+// operator can do something about, such as a machine Code Factory doesn't run on, is a ConnectError. name and a were
+// checked (config.CheckWorkerName, CheckTarget).
+func (c Connector) Try(ctx context.Context, name string, a config.WorkerAddress) error {
 	dir := filepath.Join(c.Dir, connectingDir, name)
 	entry, _ := hostEntry(config.Worker{Alias: name, Address: &a}, dir)
 	path, err := WriteSSHConfig(dir, c.Include, entry)
 	if err != nil {
-		return Readiness{}, err
+		return err
 	}
 	s := SSH{Bin: c.SSH.Bin, Path: c.SSH.Path, Config: path}
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
 	out, err := s.run(ctx, name, nil, func(ctx context.Context) *exec.Cmd { return s.cmd(ctx, name, connectScript, false, "") })
 	if err != nil {
-		return Readiness{}, s.connectError(ctx, name, a, err)
+		return s.connectError(ctx, name, a, err)
 	}
-	var r Readiness
 	var osName, arch string
 	for line := range strings.Lines(string(out)) {
 		key, val, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -166,17 +164,15 @@ func (c Connector) Try(ctx context.Context, name string, a config.WorkerAddress)
 			osName = val
 		case "arch":
 			arch = val
-		case "cpus":
-			r.CPUs, _ = strconv.Atoi(val)
 		}
 	}
-	if r.OS = goOS(osName); r.OS == "" {
-		return r, ConnectError{Problem: Unsupported, Msg: fmt.Sprintf("%s runs %s. Workers run macOS or Linux, so it wasn't added.", a.Host, orUnknown(osName))}
+	if goOS(osName) == "" {
+		return ConnectError{Problem: Unsupported, Msg: fmt.Sprintf("%s runs %s. Workers run macOS or Linux, so it wasn't added.", a.Host, orUnknown(osName))}
 	}
-	if r.Arch = goArch(arch); r.Arch == "" {
-		return r, ConnectError{Problem: Unsupported, Msg: fmt.Sprintf("%s has the CPU %s. Workers have an amd64 or arm64 CPU, so it wasn't added.", a.Host, orUnknown(arch))}
+	if goArch(arch) == "" {
+		return ConnectError{Problem: Unsupported, Msg: fmt.Sprintf("%s has the CPU %s. Workers have an amd64 or arm64 CPU, so it wasn't added.", a.Host, orUnknown(arch))}
 	}
-	return r, nil
+	return nil
 }
 
 // connectError is err, from the first connection to a, as a ConnectError.

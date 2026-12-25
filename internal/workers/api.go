@@ -23,11 +23,13 @@ type Readiness struct {
 	Accounts []AccountCheck `json:"accounts,omitempty"`
 	// GitHubLogin is the GitHub login gh is signed in as there: the Mac's console only. "" when it isn't signed in to
 	// github.com, and on a cloud worker, whose jobs reach GitHub through a grant.
-	GitHubLogin string    `json:"githubLogin,omitempty"`
-	OS          string    `json:"os,omitempty"`   // darwin or linux
-	Arch        string    `json:"arch,omitempty"` // amd64 or arm64
-	CPUs        int       `json:"cpus,omitempty"`
-	Checked     time.Time `json:"checked"`
+	GitHubLogin string `json:"githubLogin,omitempty"`
+	OS          string `json:"os,omitempty"`   // darwin or linux
+	Arch        string `json:"arch,omitempty"` // amd64 or arm64
+	CPUs        int    `json:"cpus,omitempty"`
+	// Memory is its total memory in bytes, or its container's own limit where that is lower; 0 when it couldn't be read.
+	Memory  int64     `json:"memory,omitempty"`
+	Checked time.Time `json:"checked"`
 	// Home is the worker's home folder, as the check found it; not shown.
 	Home string `json:"-"`
 	// LastStatus is, while Asleep, what its last check found; "" when none ran.
@@ -105,6 +107,15 @@ type SetupStep struct {
 	DockerPlan *InstallPlan `json:"dockerPlan,omitempty"`
 	// Accounts are, on the accounts step, each account of the repos that may run on workers.
 	Accounts []SetupAccount `json:"accounts,omitempty"`
+	// Suggested is, on the capacity step, the two numbers suggested from the machine's CPUs and memory (Suggest); nil until
+	// a check has read them.
+	Suggested *Numbers `json:"suggested,omitempty"`
+}
+
+// Numbers are a machine's sessions at once and implementers at once.
+type Numbers struct {
+	Sessions     int `json:"sessions"`
+	Implementers int `json:"implementers"`
 }
 
 // InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page

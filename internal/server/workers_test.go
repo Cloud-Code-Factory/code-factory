@@ -104,8 +104,8 @@ func startWorkers(t *testing.T, body string) *workersRig {
 		t.Fatal(err)
 	}
 	rig.checker = &fakeChecker{results: map[string]workers.Readiness{
-		"mini": {Status: workers.Ready, OS: "darwin", Arch: "arm64", CPUs: 10},
-		"box":  {Status: workers.NotReady, Missing: []string{"tmux", "gh sign-in"}, CPUs: 4},
+		"mini": {Status: workers.Ready, OS: "darwin", Arch: "arm64", CPUs: 10, Memory: 16 << 30},
+		"box":  {Status: workers.NotReady, Missing: []string{"tmux", "gh sign-in"}, CPUs: 4, Memory: 8 << 30},
 	}}
 	rig.h = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
 	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store}
@@ -220,18 +220,65 @@ func TestWorkerAddTestChangeRemove(t *testing.T) {
 	}
 }
 
-// A check before adding gives the worker's CPUs, for the suggested sessions at once; one that isn't ready still
-// shows every missing item, and an unreachable one says so.
+// A worker added with neither number gets both from its machine, and its Capacity step says what is suggested; the
+// operator's own change stays, whatever a later check finds, and so do an existing worker's numbers and the Mac's.
+func TestAWorkersNumbersAreSuggested(t *testing.T) {
+	testharness.Parallel(t)
+	rig := startWorkers(t, `{"repos": [], "workers": [{"alias": "nas", "sessionsAtOnce": 4}]}`)
+	rig.checker.results["nas"] = workers.Readiness{Status: workers.Ready, CPUs: 2, Memory: 4 << 30}
+	numbers := func(alias string) (got workers.Numbers, suggested *workers.Numbers) {
+		t.Helper()
+		var v server.Workers
+		if err := json.NewDecoder(rig.do("GET", "/api/workers", "").Body).Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		if v.MachineSessionsAtOnce != 0 || v.MachineImplementersAtOnce != 5 {
+			t.Errorf("the Mac's numbers: %d, %d", v.MachineSessionsAtOnce, v.MachineImplementersAtOnce)
+		}
+		i := slices.IndexFunc(v.Workers, func(w server.WorkerView) bool { return w.Alias == alias })
+		w := v.Workers[i]
+		return workers.Numbers{Sessions: w.SessionsAtOnce, Implementers: w.ImplementersAtOnce}, w.Setup[len(w.Setup)-1].Suggested
+	}
+	post := func(path, body string) {
+		t.Helper()
+		if resp := rig.do("POST", path, body); resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST %s %s: %d", path, body, resp.StatusCode)
+		}
+	}
+	want := func(alias string, own workers.Numbers, suggested *workers.Numbers) {
+		t.Helper()
+		if got, s := numbers(alias); got != own || (s == nil) != (suggested == nil) || s != nil && *s != *suggested {
+			t.Errorf("%s: %+v, suggested %+v; want %+v and %+v", alias, got, s, own, suggested)
+		}
+	}
+	fits := workers.Numbers{Sessions: 1, Implementers: 4}
+	post("/api/workers", `{"alias": "box"}`)
+	want("box", fits, &fits)
+	own := workers.Numbers{Sessions: 2, Implementers: 1}
+	post("/api/worker", `{"alias": "box", "sessionsAtOnce": 2, "implementersAtOnce": 1}`)
+	post("/api/worker/check", `{"alias": "box"}`)
+	want("box", own, &fits)
+	post("/api/worker/check", `{"alias": "nas"}`)
+	want("nas", workers.Numbers{Sessions: 4, Implementers: 5}, &workers.Numbers{Sessions: 1, Implementers: 2})
+
+	// Not reached when it was added: the least, until a check reads it.
+	post("/api/workers", `{"alias": "late"}`)
+	want("late", workers.Numbers{Sessions: 1, Implementers: 1}, nil)
+	rig.checker.mu.Lock()
+	rig.checker.results["late"] = rig.checker.results["mini"]
+	rig.checker.mu.Unlock()
+	post("/api/worker/check", `{"alias": "late"}`)
+	want("late", workers.Numbers{Sessions: 3, Implementers: 3}, &workers.Numbers{Sessions: 3, Implementers: 3})
+}
+
+// A check before adding a worker that isn't ready still shows every missing item, and an unreachable one says so.
 func TestWorkerCheckBeforeAdding(t *testing.T) {
 	testharness.Parallel(t)
 	rig := startWorkers(t, `{"repos": []}`)
 	resp := rig.do("POST", "/api/worker/check", `{"alias": "box"}`)
-	var r struct {
-		workers.Readiness
-		Suggested int `json:"suggestedSessionsAtOnce"`
-	}
+	var r workers.Readiness
 	_ = json.NewDecoder(resp.Body).Decode(&r)
-	if resp.StatusCode != http.StatusOK || r.Status != workers.NotReady || len(r.Missing) != 2 || r.Suggested != 2 {
+	if resp.StatusCode != http.StatusOK || r.Status != workers.NotReady || len(r.Missing) != 2 {
 		t.Errorf("box: %d %+v", resp.StatusCode, r)
 	}
 	resp = rig.do("POST", "/api/worker/check", `{"alias": "down"}`)
