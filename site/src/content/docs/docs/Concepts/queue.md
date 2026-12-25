@@ -16,7 +16,7 @@ second. Hover over the icon to see when GitHub was last read, such as **Read fro
 **Not read from GitHub yet** before the first read ends. A repo whose queue couldn't be read shows the error in its
 card, as after any refresh.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened, each issue with Start triage; and Open pull requests opened under its All and Mine switch, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -205,6 +205,14 @@ issue also labelled ready or in progress, or a ticket under a spec, is listed to
 out of the queue; a plain issue with both the triage and ready labels can still go in a group. The section is read with
 the queue, so an issue that loses the triage label leaves it at the next read.
 
+At the top of the open section, **All** and **Mine** switch between every issue in the triage queue and yours. **Mine**
+is each one that you opened or that is assigned to you; being mentioned on one doesn't count. You are the account `gh` is
+signed in as on the Mac. While that account can't be read, no issue counts as yours. While **Mine** is on, the heading
+counts yours out of them all, such as **Triage (2 of 14)**, and the panel's filter searches only yours. The switch starts
+on **All**, and each browser remembers your choice for each repo. It is separate from the one on
+[Open pull requests](#open-pull-requests), and has nothing to do with the repo's **Only assigned to me** setting, which
+is about which issues jobs pick.
+
 Each row links its issue on GitHub. **Start triage** opens a **triage terminal** for it: a Claude Code session in the
 repo's folder, on the repo's account, whose first prompt is `/triage` and the issue's number. It is a
 [blank terminal](/docs/concepts/jobs/#blank-terminals), so it holds no slot and claims nothing. While it is open the row
@@ -212,7 +220,7 @@ offers **Open its terminal** instead, so an issue has one at a time, and says **
 a question there, in a dialog or at the end of Claude's last message, waits for your answer (see
 [When a Claude terminal needs you](/docs/concepts/jobs/#when-a-claude-terminal-needs-you)). It stays open after the issue leaves the
 triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
-triage terminal is open, by number only, with **Open its terminal**.
+triage terminal is open, by number only, with **Open its terminal**, under **Mine** too.
 
 `/triage` comes from the `mattpocock-skills` plugin, installed on this Mac in the repo's account (the Guide, under the
 header's `?`, shows which accounts have it). On a [worker](/docs/workers/), Code Factory brings that plugin along. If the
@@ -235,7 +243,7 @@ review is requested from you, by name or through a team you're in. You are the a
 When that sign-in can't read your teams, a review requested only from a team isn't counted, and the rest still are.
 While **Mine** is on, the heading counts yours out of them all, such as **Open pull requests (2 of 14)**, and the
 panel's filter searches only yours. The switch starts on **All**, and each browser remembers your choice for each repo.
-It has nothing to do with the repo's **Only assigned to me** setting, which is about issues.
+It has nothing to do with the repo's **Only assigned to me** setting, which is about which issues jobs pick.
 
 Each row has the pull request's number, which links to it on GitHub, its title and its author, then a mark for each of
 these that applies:

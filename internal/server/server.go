@@ -373,10 +373,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 }
 
 // triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.
-func triageView(repo string, issues []tracker.Issue, terms []state.Terminal) []TriageIssue {
+func triageView(repo string, issues []tracker.TriageIssue, terms []state.Terminal) []TriageIssue {
 	out := make([]TriageIssue, len(issues))
 	for i, is := range issues {
-		out[i] = TriageIssue{Number: is.Number, Title: is.Title}
+		out[i] = TriageIssue{Number: is.Number, Title: is.Title, Mine: is.Mine}
 		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == is.Number }); j >= 0 {
 			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
 		}

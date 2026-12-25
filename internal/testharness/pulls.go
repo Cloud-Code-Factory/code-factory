@@ -70,6 +70,12 @@ func (s *Server) FailGh(repo, msg string) {
 	})
 }
 
+// SetMe changes the login the fake gh is signed in as, as Options.Me sets it from the start; "" makes gh api user fail.
+func (s *Server) SetMe(login string) {
+	s.t.Helper()
+	s.editWorld("me", func(json.RawMessage) any { return login })
+}
+
 // editWorld replaces one key of the fake gh's world with what change makes of it, whole (the fake may be reading).
 func (s *Server) editWorld(key string, change func(json.RawMessage) any) {
 	s.t.Helper()

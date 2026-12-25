@@ -26,6 +26,7 @@ type Issue struct {
 	Title     string   `json:"title"`
 	State     string   `json:"state"` // OPEN or CLOSED
 	Labels    []string `json:"labels"`
+	Author    string   `json:"author,omitempty"` // its login; none for a deleted account
 	Assignees []string `json:"assignees,omitempty"`
 	Body      string   `json:"body,omitempty"`
 	BlockedBy []int    `json:"blockedBy,omitempty"` // native dependencies, served by gh api .../dependencies/blocked_by
@@ -546,12 +547,16 @@ func issuesREST(w World, m []string, paginate bool) {
 		for _, a := range is.Assignees {
 			assignees = append(assignees, map[string]string{"login": a})
 		}
+		var user any // null for a deleted account
+		if is.Author != "" {
+			user = map[string]string{"login": is.Author}
+		}
 		var body any
 		if is.Body != "" {
 			body = is.Body
 		}
 		item := map[string]any{"number": is.Number, "title": is.Title, "state": "open", "labels": labels,
-			"assignees": assignees, "body": body, "comments": len(is.Comments), "created_at": createdAt(is)}
+			"user": user, "assignees": assignees, "body": body, "comments": len(is.Comments), "created_at": createdAt(is)}
 		if is.pr {
 			item["pull_request"] = map[string]string{"url": fmt.Sprintf("https://api.github.com/repos/%s/pulls/%d", repo, is.Number)}
 		}

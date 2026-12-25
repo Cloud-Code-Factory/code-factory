@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os/exec"
 	"slices"
 	"strings"
@@ -65,7 +66,7 @@ type Queue struct {
 	MissingLabels []MissingLabel
 	// Triage is its triage queue: every open issue with its triage label, oldest first, whatever other labels it has.
 	// None of it is work left, and Auto never starts any of it.
-	Triage []Issue
+	Triage []TriageIssue
 	// Pulls are its open pull requests, newest first, read on the same pass. None of it is work left, and Auto never
 	// starts any of it. PullsErr is why they couldn't be read (Pulls is empty then): it says nothing of the rest of the
 	// queue, and a queue that couldn't be read still has its Pulls.
@@ -73,6 +74,13 @@ type Queue struct {
 	PullsErr error
 	// Started is when the read began: what it says of GitHub is no older than that.
 	Started time.Time
+}
+
+// TriageIssue is one issue of the triage queue. Mine: the login gh is signed in as on the Mac opened it or is assigned
+// to it; false for every issue when that login couldn't be read.
+type TriageIssue struct {
+	Issue
+	Mine bool
 }
 
 // Kinds of queue item.
@@ -85,6 +93,7 @@ type ghIssue struct {
 	Number    int       `json:"number"`
 	Title     string    `json:"title"`
 	Labels    []ghLabel `json:"labels"`
+	Author    ghUser    `json:"user"` // zero for a deleted account, which GitHub answers as null
 	Assignees []ghUser  `json:"assignees"`
 	Body      string    `json:"body"`
 	Comments  int       `json:"comments"` // how many
@@ -102,6 +111,13 @@ type ghUser struct {
 }
 
 func (is ghIssue) has(label string) bool { return slices.Contains(is.Labels, ghLabel{label}) }
+
+func (is ghIssue) assignedTo(login string) bool { return slices.Contains(is.Assignees, ghUser{login}) }
+
+// isFor says whether login opened it or is assigned to it.
+func (is ghIssue) isFor(login string) bool {
+	return login != "" && (is.Author.Login == login || is.assignedTo(login))
+}
 
 // Read is the repo's queue, with its open pull requests, read side by side: one failing doesn't fail the other, so the
 // queue answered with an error still has its Pulls and PullsErr. skipped is as for readQueue.
@@ -135,13 +151,18 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		userErr, listErr, labelErr error
 	)
 	var wg sync.WaitGroup
-	if r.OnlyAssignedToMe {
-		wg.Go(func() {
-			var u ghUser
-			userErr = gh(ctx, &u, "api", "user")
-			me = u.Login
-		})
-	}
+	wg.Go(func() {
+		// Every read waits for it, though most only need it for Mine: a stalled one fails rather than hold Auto up.
+		timeout := mineTimeout
+		if r.OnlyAssignedToMe {
+			timeout = callTimeout
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		var u ghUser
+		userErr = gh(ctx, &u, "api", "user")
+		me = u.Login
+	})
 	wg.Go(func() {
 		list, listErr = openIssues(ctx, r.Name)
 	})
@@ -150,7 +171,11 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	wg.Go(func() { missing, labelErr = MissingLabels(ctx, r) })
 	wg.Wait()
 	if userErr != nil {
-		return Queue{}, userErr
+		if r.OnlyAssignedToMe {
+			return Queue{}, userErr
+		}
+		// It only says which triage issues are Mine: none is, until a later read.
+		slog.Warn("reading gh's login, which says which triage issues are yours", "repo", r.Name, "error", userErr)
 	}
 	if listErr != nil {
 		return Queue{}, listErr
@@ -163,7 +188,10 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	slices.SortFunc(list, func(a, b ghIssue) int { return a.Number - b.Number })
 	// The REST list pages by offset: an issue opened or closed while it pages can shift another onto two pages.
 	list = slices.CompactFunc(list, func(a, b ghIssue) bool { return a.Number == b.Number })
-	t := &tracker{ctx: ctx, repo: r, me: me, skipped: skipped, open: map[int]ghIssue{}, tree: tree, blockers: map[int][]int{}}
+	t := &tracker{ctx: ctx, repo: r, skipped: skipped, open: map[int]ghIssue{}, tree: tree, blockers: map[int][]int{}}
+	if r.OnlyAssignedToMe {
+		t.assignee = me
+	}
 	for _, is := range list {
 		t.open[is.Number] = is
 	}
@@ -171,7 +199,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	q := Queue{Started: started}
 	for _, is := range list {
 		if is.has(r.Labels.Triage) {
-			q.Triage = append(q.Triage, Issue{Number: is.Number, Title: is.Title})
+			q.Triage = append(q.Triage, TriageIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me)})
 		}
 	}
 	tickets := map[int][]int{} // each spec's open sub-issues, oldest first
@@ -278,6 +306,9 @@ var readSlots = make(chan struct{}, readsAtOnce)
 // callTimeout is the longest one of fanOut's calls may hold its slot: a gh call stuck on a stalled network fails
 // rather than hold up every other read.
 const callTimeout = 2 * time.Minute
+
+// mineTimeout is the longest a read waits for gh's login when only Mine needs it.
+const mineTimeout = 15 * time.Second
 
 // fanOut runs f for 0..n-1, each in one of the readSlots. The first to fail cancels the rest, and its error is the
 // answer. f never calls fanOut, so a slot is never held while waiting for another.
@@ -462,7 +493,7 @@ func (t *tracker) comments(numbers ...int) map[int]int {
 type tracker struct {
 	ctx      context.Context
 	repo     config.Repo
-	me       string
+	assignee string // only issues assigned to this login can be picked; "" for anyone's
 	skipped  []int
 	open     map[int]ghIssue  // every open issue, by number
 	tree     map[int]treeNode // every open issue's place among sub-issues, as GitHub says it
@@ -484,7 +515,7 @@ func (t *tracker) unavailable(is ghIssue) string {
 			return "has the skip label " + s
 		}
 	}
-	if t.me != "" && !slices.Contains(is.Assignees, ghUser{t.me}) {
+	if t.assignee != "" && !is.assignedTo(t.assignee) {
 		return "isn't assigned to you"
 	}
 	return ""

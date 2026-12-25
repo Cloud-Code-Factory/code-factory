@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -18,6 +19,7 @@ type triageIssue struct {
 	Number   int    `json:"number"`
 	Title    string `json:"title"`
 	Terminal string `json:"terminal"`
+	Mine     bool   `json:"mine"`
 }
 
 type triageTerminal struct {
@@ -299,5 +301,70 @@ func TestTriageTerminalsOfTheSameNameAreToldApart(t *testing.T) {
 	}
 	if ws := windowNames(t, s, false); !slices.Contains(ws, b.Name) {
 		t.Errorf("windows after closing the first: %q", ws)
+	}
+}
+
+// mineServer is acme/widgets with issues waiting for triage that alex opened, is assigned to, or has nothing to do with
+// (one of a deleted account's among them), and a ready issue assigned to nobody. It is read again only when asked.
+func mineServer(t *testing.T, me string, onlyAssigned bool) *testharness.Server {
+	t.Helper()
+	return testharness.Start(t, testharness.Options{Me: me, Refresh: time.Hour,
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), OnlyAssignedToMe: onlyAssigned}},
+		Issues: map[string][]testharness.Issue{"acme/widgets": {
+			{Number: 1, Title: "Opened by you", Author: "alex", Labels: []string{"needs-triage"}},
+			{Number: 2, Title: "Assigned to you", Author: "sam", Assignees: []string{"robin", "alex"}, Labels: []string{"needs-triage"}},
+			{Number: 3, Title: "Neither", Author: "sam", Assignees: []string{"robin"}, Body: "@alex, look", Labels: []string{"needs-triage"}},
+			{Number: 4, Title: "From a deleted account", Labels: []string{"needs-triage"}},
+			{Number: 5, Title: "Ready", Author: "sam", Labels: []string{"ready-for-agent"}},
+		}}})
+}
+
+// triageMine are the triage issues marked Mine.
+func triageMine(is []triageIssue) []int {
+	return numbersOf(slices.DeleteFunc(slices.Clone(is), func(i triageIssue) bool { return !i.Mine }))
+}
+
+// Mine is a triage issue the Mac's gh login opened or is assigned to; a mention doesn't count. "Only assigned to me"
+// doesn't change it, and Mine doesn't narrow the queue as that does.
+func TestMineIsATriageIssueYouOpenedOrAreAssigned(t *testing.T) {
+	testharness.Parallel(t)
+	for _, c := range []struct {
+		onlyAssigned bool
+		queued       int
+	}{{false, 1}, {true, 0}} {
+		s := mineServer(t, "alex", c.onlyAssigned)
+		r := triageNow(t, s).Repos[0]
+		if got := numbersOf(r.Triage); !slices.Equal(got, []int{1, 2, 3, 4}) {
+			t.Errorf("only assigned %v: triage queue %v, want [1 2 3 4]", c.onlyAssigned, got)
+		}
+		if got := triageMine(r.Triage); !slices.Equal(got, []int{1, 2}) {
+			t.Errorf("only assigned %v: Mine %v, want [1 2]", c.onlyAssigned, got)
+		}
+		if len(r.Queue) != c.queued {
+			t.Errorf("only assigned %v: queue %+v, want %d items", c.onlyAssigned, r.Queue, c.queued)
+		}
+	}
+}
+
+// While gh's login can't be read, the queue and the triage queue load with no error and nothing is Mine, until a later
+// read; with "only assigned to me" on, which needs the login, the queue fails.
+func TestAnUnreadLoginLeavesTheTriageQueueWithNothingMine(t *testing.T) {
+	testharness.Parallel(t)
+	s := mineServer(t, "", false)
+	r := triageNow(t, s).Repos[0]
+	if r.Error != "" || len(r.Queue) != 1 || !slices.Equal(numbersOf(r.Triage), []int{1, 2, 3, 4}) {
+		t.Errorf("error %q, queue %+v, triage %+v: want them as ever", r.Error, r.Queue, r.Triage)
+	}
+	if got := triageMine(r.Triage); len(got) != 0 {
+		t.Errorf("Mine %v, want none", got)
+	}
+	s.SetMe("alex")
+	refreshNow(t, s)
+	if got := triageMine(triageNow(t, s).Repos[0].Triage); !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("Mine once the login is read %v, want [1 2]", got)
+	}
+
+	if r := triageNow(t, mineServer(t, "", true)).Repos[0]; r.Error == "" {
+		t.Error("only assigned to me: no error, want the login's")
 	}
 }
