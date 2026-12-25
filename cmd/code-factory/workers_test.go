@@ -15,7 +15,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs and an outdated key exchange, box lacks tmux,
+// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs, 16 GB of memory and an outdated key exchange, box lacks tmux,
 // blocked is on the local network with no route to it, and anything else is down.
 func fakeSSHBin(t *testing.T) string {
 	t.Helper()
@@ -34,7 +34,7 @@ done
 [ -n "$V" ] && printf 'debug1: kex: algorithm: diffie-hellman-group14-sha256\r\n' >&2
 if [ -n "$G" ]; then [ "$alias" = blocked ] && alias=192.168.1.20 || alias="$alias.lan"; echo "hostname $alias"; exit 0; fi
 case "$alias" in
-  mini) printf 'os Linux\narch x86_64\ncpus 8\nhas tmux\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
+  mini) printf 'os Linux\narch x86_64\ncpus 8\nmemory-kb 16252928\nhas tmux\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
   box) printf 'os Linux\narch x86_64\ncpus 4\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
   blocked) echo "ssh: connect to host blocked port 22: No route to host" >&2; exit 255 ;;
   *) echo "ssh: connect to host $alias port 22: Connection refused" >&2; exit 255 ;;
@@ -53,18 +53,18 @@ func runWorkers(t *testing.T, dir string, args ...string) (code int, stdout, std
 	return code, out.String(), errOut.String()
 }
 
-// The CLI adds a worker (checking it, and suggesting sessions at once from its CPUs), lists, tests, changes and
+// The CLI adds a worker (checking it, and suggesting both its numbers from its CPUs and memory), lists, tests, changes and
 // removes it, as the Mac's console does.
 func TestWorkersCommand(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, dir, `{"repos": []}`)
 	code, out, errOut := runWorkers(t, dir, "add", "mini")
-	if code != 0 || !strings.Contains(out, "Ready") {
+	if code != 0 || !strings.Contains(out, "Ready") || !strings.Contains(out, "Suggested from its 8 CPUs and 16 GB of memory.") {
 		t.Fatalf("add: %d %q %q", code, out, errOut)
 	}
 	cfg, _ := config.Load(filepath.Join(dir, "config.json"))
-	if w, ok := cfg.Worker("mini"); !ok || w.SessionsAtOnce != 4 || w.SettingUp {
-		t.Errorf("mini: %+v %v (sessions at once suggested from 8 CPUs)", w, ok)
+	if w, ok := cfg.Worker("mini"); !ok || w.SessionsAtOnce != 2 || w.ImplementersAtOnce != 4 || w.SettingUp || w.SuggestNumbers {
+		t.Errorf("mini: %+v %v (want 2 sessions with 4 implementers)", w, ok)
 	}
 	if code, out, _ := runWorkers(t, dir, "add", "box", "-sessions", "2"); code != 0 || !strings.Contains(out, "Not ready") || !strings.Contains(out, "tmux") {
 		t.Errorf("add box: %d %q", code, out)
@@ -91,6 +91,67 @@ func TestWorkersCommand(t *testing.T) {
 	cfg, _ = config.Load(filepath.Join(dir, "config.json"))
 	if len(cfg.WorkerList()) != 1 {
 		t.Errorf("after remove: %+v", cfg.WorkerList())
+	}
+}
+
+// With one number given, add fits the other to the machine; a number given is kept as it is. mini is suggested 2 sessions
+// with 4 implementers.
+func TestWorkersCommandFitsTheNumberLeftOut(t *testing.T) {
+	for args, want := range map[string]workers.Numbers{
+		"-sessions 4":                  {Sessions: 4, Implementers: 2},
+		"-sessions 1":                  {Sessions: 1, Implementers: 5},
+		"-sessions 20":                 {Sessions: 20, Implementers: 1},
+		"-implementers 2":              {Sessions: 4, Implementers: 2},
+		"-implementers 10":             {Sessions: 1, Implementers: 10},
+		"-sessions 6 -implementers 10": {Sessions: 6, Implementers: 10},
+	} {
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"repos": []}`)
+		if code, out, errOut := runWorkers(t, dir, append([]string{"add", "mini"}, strings.Fields(args)...)...); code != 0 {
+			t.Errorf("%s: %d %q %q", args, code, out, errOut)
+		}
+		cfg, _ := config.Load(filepath.Join(dir, "config.json"))
+		if w, _ := cfg.Worker("mini"); w.SessionsAtOnce != want.Sessions || w.Implementers() != want.Implementers {
+			t.Errorf("%s: %+v, want %+v", args, w, want)
+		}
+	}
+}
+
+// A worker added while it can't be reached starts with 1 session and 1 implementer, and the running code-factory gives it
+// the suggested numbers once a check reads its machine. A worker with numbers of its own keeps them.
+func TestWatchWorkersSetsTheSuggestedNumbers(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "box", "sessionsAtOnce": 7}]}`)
+	code, out, errOut := runWorkers(t, dir, "add", "down")
+	if code != 0 || !strings.Contains(out, "Unreachable") || !strings.Contains(out, "1 sessions at once, 1 implementers at once") {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// down answers from now on, as mini does.
+	bin := fakeSSHBin(t)
+	script, _ := os.ReadFile(bin)
+	if err := os.WriteFile(bin, []byte(strings.Replace(string(script), "  mini)", "  down)", 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: bin, ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, nil, 10*time.Millisecond, time.Hour) }()
+	defer func() { cancel(); <-done }()
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		w, _ := cfg.Worker("down")
+		if _, checked := m.Last("box"); checked && w.SessionsAtOnce == 2 && w.ImplementersAtOnce == 4 && !w.SuggestNumbers {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("still %+v", w)
+		}
+	}
+	if w, _ := cfg.Worker("box"); w.SessionsAtOnce != 7 || w.Implementers() != 5 {
+		t.Errorf("box: %+v, want its own numbers", w)
 	}
 }
 

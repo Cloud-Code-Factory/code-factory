@@ -38,7 +38,7 @@ type Machines struct {
 	Reach *workers.Reach
 	// WorkerBin finds code-factory's binary for a worker's OS and CPU (nil: workerbin.Path).
 	WorkerBin func(goos, goarch string) (string, error)
-	// Starts counts the jobs' starts under way on each worker.
+	// Starts counts the starts under way on each worker, and keeps them off one that is held.
 	Starts *Starts
 	// Tmux is the Mac's tmux server, and WorkerSocket the one (tmux -L) the windows are on on a worker.
 	Tmux         *tmux.Tmux

@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "./App";
-import type { Readiness } from "./api";
+import type { Readiness, Worker } from "./api";
 import { loginPoll } from "./SignIn";
 import {
   FAKE_GITHUB_CODE,
@@ -85,7 +85,7 @@ describe("Workers settings", () => {
     expect(window.location.hash).toBe("#/settings/workers");
   });
 
-  it("adds a worker: an alias from ~/.ssh/config, checked, with sessions at once suggested from its CPUs", async () => {
+  it("adds a worker: an alias from ~/.ssh/config, checked, its numbers left to the server", async () => {
     const api = installFakeApi(noRepos);
     api.workers.aliases = ["box", "mini"];
     api.readiness.mini = ready;
@@ -99,7 +99,6 @@ describe("Workers settings", () => {
     expect(
       await within(section).findByText("Ready: macOS, arm64, 10 CPUs"),
     ).toBeInTheDocument();
-    expect(within(section).getByLabelText("Sessions at once")).toHaveValue(5);
     fireEvent.click(
       within(section).getByRole("button", { name: "Add worker" }),
     );
@@ -110,10 +109,7 @@ describe("Workers settings", () => {
     expect(lineOf(section, "mini")).toHaveAttribute("aria-expanded", "true");
     expect(within(mini).getByText("Added mini.")).toBeInTheDocument();
     expect(within(section).queryByRole("form", { name: "Add worker" })).not.toBeInTheDocument();
-    expect(posts(api, "/api/workers").at(-1)?.body).toEqual({
-      alias: "mini",
-      sessionsAtOnce: 5,
-    });
+    expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "mini" });
   });
 
   describe("a machine added by its address", () => {
@@ -212,7 +208,7 @@ describe("Workers settings", () => {
       expect(within(section).getByLabelText("SSH alias")).toHaveValue("pi");
       await press(section, "Add worker");
       await within(section).findByText("Added pi.");
-      expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "pi", sessionsAtOnce: 1 });
+      expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "pi" });
     });
 
     it("says why an address is refused, keeping what was typed", async () => {
@@ -678,6 +674,69 @@ describe("Workers settings", () => {
     expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", sessionsAtOnce: 6, implementersAtOnce: 3 }]);
     expect(save()).not.toBeInTheDocument();
     expect(lineOf(section, "mini")).toHaveTextContent("6 at once");
+  });
+
+  it("saves only the worker's number that was changed, keeping one the server has set since", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 1, implementersAtOnce: 1 })];
+    const mini = openMachine(await openWorkers(), "mini");
+    api.workers.workers = [worker({ alias: "mini", sessionsAtOnce: 3, implementersAtOnce: 3 })]; // suggested by a check meanwhile
+    fireEvent.change(within(mini).getByLabelText("Implementers at once for mini"), { target: { value: "4" } });
+    fireEvent.click(within(mini).getByRole("button", { name: "Save" }));
+    await within(mini).findByText("Saved.");
+    expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", implementersAtOnce: 4 }]);
+    expect(within(mini).getByLabelText("Sessions at once for mini")).toHaveValue(3);
+  });
+
+  describe("a change its jobs suggest", () => {
+    const suggesting = (afterJobs: Worker["afterJobs"]) => worker({ alias: "mini", sessionsAtOnce: 2, implementersAtOnce: 2, afterJobs });
+
+    it("is saved once accepted, its sessions kept", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting({ implementers: 3, peak: 55 })];
+      const mini = openMachine(await openWorkers(), "mini");
+      expect(within(mini).getByText("Memory peaked at 55%: try 3 implementers.")).toBeVisible();
+      expect(posts(api, "/api/worker")).toEqual([]);
+      const accept = within(mini).getByRole("button", { name: "Use 3 implementers" });
+      accept.focus();
+      fireEvent.click(accept);
+      await within(mini).findByText("Saved.");
+      expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", implementersAtOnce: 3 }]);
+      expect(within(mini).queryByText(/Memory peaked/)).not.toBeInTheDocument();
+      expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveValue(3);
+      expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveFocus();
+      expect(within(mini).getByLabelText("Sessions at once for mini")).toHaveValue(2);
+    });
+
+    it("goes once dismissed, with nothing changed", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting({ implementers: 1, peak: 95 })];
+      const mini = openMachine(await openWorkers(), "mini");
+      expect(within(mini).getByText("Memory peaked at 95%: try 1 implementer.")).toBeVisible();
+      fireEvent.click(within(mini).getByRole("button", { name: "Dismiss" }));
+      await within(mini).findByText("Dismissed until its numbers change.");
+      expect(posts(api, "/api/worker/suggestion/dismiss").map((c) => c.body)).toEqual([{ alias: "mini", implementers: 1 }]);
+      expect(posts(api, "/api/worker")).toEqual([]);
+      expect(within(mini).queryByText(/Memory peaked/)).not.toBeInTheDocument();
+      expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveValue(2);
+    });
+
+    it("stays, with why, when it is refused", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting({ implementers: 1, peak: 70, memoryPaused: true })];
+      api.workerRefusal = refusals.workerImplementersOutOfRange;
+      const mini = openMachine(await openWorkers(), "mini");
+      fireEvent.click(within(mini).getByRole("button", { name: "Use 1 implementer" }));
+      expect(await within(mini).findByRole("alert")).toHaveTextContent(refusals.workerImplementersOutOfRange.error);
+      expect(within(mini).getByText("It was memory-paused while jobs ran: try 1 implementer.")).toBeVisible();
+    });
+
+    it("isn't there without one", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting(undefined)];
+      const mini = openMachine(await openWorkers(), "mini");
+      expect(within(mini).queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+    });
   });
 
   it("saves the Mac's numbers the same way, sending only what changed, empty as no cap and as the default", async () => {

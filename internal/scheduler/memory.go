@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -38,10 +39,11 @@ func (s *Scheduler) memoryPauseReason() string {
 
 // checkAllMemory reads every machine's memory pressure: this machine's, and each ready worker's over its connection
 // (at once). A worker being set up, or whose machine isn't ready, takes no job anyway, so it isn't read, and isn't paused; nor is an asleep Fly
-// Sprite: reading it would keep it awake.
+// Sprite: reading it would keep it awake. The same reading is noted for the suggestion after real jobs (noteJobsMemory).
 func (s *Scheduler) checkAllMemory(ctx context.Context) {
 	if s.WorkerPressure != nil && s.Cfg != nil {
 		ws := s.Cfg.WorkerList()
+		s.forgetRemoved()
 		got := make([]bool, len(ws))
 		var wg sync.WaitGroup
 		for i, w := range ws {
@@ -51,8 +53,12 @@ func (s *Scheduler) checkAllMemory(ctx context.Context) {
 			wg.Go(func() {
 				ctx, cancel := context.WithTimeout(ctx, workerPressureTimeout)
 				defer cancel()
-				p, err := s.WorkerPressure(ctx, w.Alias)
-				got[i] = s.noteWorkerPressure(w.Alias, p, err)
+				jobs := s.Store.Jobs() // before the reading: those that ran while it was taken
+				r, err := s.WorkerPressure(ctx, w.Alias)
+				got[i] = s.noteWorkerPressure(w.Alias, r.Pressure, err)
+				if err == nil {
+					s.noteJobsMemory(w, jobs, r)
+				}
 			})
 		}
 		wg.Wait()
@@ -70,6 +76,30 @@ func (s *Scheduler) checkAllMemory(ctx context.Context) {
 		s.memMu.Unlock()
 	}
 	s.checkMemory()
+}
+
+// noteJobsMemory notes r, a reading of the worker w's memory while jobs ran, at the numbers w has by now
+// (workers.NoteMemory): nothing for one removed meanwhile, even when another was added under its alias.
+func (s *Scheduler) noteJobsMemory(w config.Worker, jobs []state.Job, r resources.Reading) {
+	now, ok := s.Cfg.Worker(w.Alias)
+	if !ok || now.Added != w.Added {
+		return
+	}
+	used := 0.0
+	if r.MemoryTotal > 0 {
+		used = float64(r.MemoryUsed) / float64(r.MemoryTotal)
+	}
+	if err := workers.NoteMemory(s.Store, now, jobs, used, r.Pressure == resources.PressureCritical); err != nil {
+		slog.Warn("Auto: saving a worker's memory use", "worker", w.Alias, "error", err)
+	}
+}
+
+// forgetRemoved drops what is kept of the memory of workers the config no longer has, as one the CLI removed while
+// code-factory wasn't running.
+func (s *Scheduler) forgetRemoved() {
+	if err := s.Store.DropWorkerMemory(func(alias string) bool { _, ok := s.Cfg.Worker(alias); return !ok }); err != nil {
+		slog.Warn("Auto: forgetting a removed worker's memory use", "error", err)
+	}
 }
 
 // asleep says whether the worker is an asleep Fly Sprite, as its last readiness says.

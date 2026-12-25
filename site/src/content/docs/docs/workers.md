@@ -63,14 +63,74 @@ step that needs you is open, and the next opens once that one is done. Click any
 - **GitHub**: [signs the worker in to GitHub](#github-on-a-worker).
 - **Claude accounts**: a row for each [account](#accounts-on-a-worker) those repos use, with **Sign in**, then **First
   run**, until it is **Ready**.
-- **Capacity**: its **sessions at once**, set from its CPU count (half its CPUs), and its **implementers at once**. Change
-  them if you like.
+- **Capacity**: its **sessions at once** and **implementers at once**, filled in with the pair
+  [suggested](#the-suggested-numbers) from its memory and CPUs, which the step names. Change them if you like.
 
 **Finish** shows once the worker is [Ready](#readiness), even if a step still needs you for something that holds back only
 some repos, such as one more account. From then on the worker takes jobs.
 
 You can stop halfway: close Settings, or quit Code Factory, and the checklist is where you left it, as each step is checked
 on the machine again. **Remove** takes out a machine you don't want to finish.
+
+#### The suggested numbers
+
+A new worker starts with the sessions and implementers at once that fit its machine together, so a small one isn't
+overloaded:
+
+- **CPUs**: no more implementers working at once, over all its sessions, than it has CPUs.
+- **Memory**: 1 GB set aside for each session and 1 GB for the builds and tests of each implementer, with a quarter of
+  the machine's memory left to its system. In a container with a memory limit, the limit counts, not the machine's
+  memory.
+
+A session gets about 3 implementers before the worker gets another session. The least is 1 session with 1 implementer.
+
+| Machine | Sessions at once | Implementers at once |
+| --- | --- | --- |
+| 2 CPUs, 4 GB | 1 | 1 |
+| 4 CPUs, 8 GB | 1 | 4 |
+| 8 CPUs, 16 GB | 2 | 4 |
+| 10 CPUs, 32 GB | 3 | 3 |
+| 16 CPUs, 64 GB | 5 | 3 |
+
+It is a starting point: how much a build takes differs by repo. Code Factory sets the numbers once, when it first reads the
+machine, and never changes them afterwards by itself. Workers you already have keep theirs, and so does this Mac. Once jobs
+have run there, the worker's details may [suggest a change](#a-suggestion-after-real-jobs).
+
+#### Test capacity
+
+To see what a worker really keeps up with, press **Test capacity** in the **Capacity** step, or in the worker's details
+later. You can skip it. Pick a repo whose jobs may run on workers and give the command that builds or tests it, such as
+`make test`. The test needs the worker signed in to GitHub, and uses no Claude usage.
+
+Code Factory clones the repo's default branch on the worker and runs your command there: once to warm up, which isn't
+counted, then as one copy, two copies at once, and so on up to 10, each in a clone of its own. The time and the memory in
+use show for each number of copies. It stops at the first of these:
+
+- Less than 15% of the machine's memory would be left available, after 1 GB is set aside for each session.
+- The machine comes under memory pressure.
+- A copy fails.
+- The copies take over twice as long as one alone.
+
+![A finished capacity test in a worker's details in the console: the time and memory of one to seven copies at once, that it stopped at 7 copies as they took over twice as long as one alone, and the suggested numbers with Use these numbers and Ignore](../../../assets/shots/workers-capacity.png)
+
+It then suggests sessions and implementers at once from the last number of copies that passed. **Use these numbers** saves
+them, **Ignore** doesn't, and you can put in others yourself: nothing changes without a click.
+
+- **Your command fails on its own**: nothing is suggested, and its output shows why. Try it on the worker yourself: a tool
+  it needs may be missing there.
+- **It fails only with more copies**: the copies probably share something, such as a port, a database or a file outside
+  the clone. The output shown is that of the copy that failed.
+- **A copy was killed** (exit code 137): the machine may have run out of memory faster than the test could see.
+
+A worker that has jobs or open terminals can't be tested, and one being tested takes no jobs or terminals until the test
+ends. **Cancel the test** ends it, and it ends by itself after 30 minutes. However it ends, what your command started and the
+clones, in `~/.code-factory/capacity` on the worker, are removed; if the worker can't be reached then, Code Factory removes
+them once it can. If they can't be removed, such as files your command made as root, the result names the folder for you to
+delete. The exception is a Docker container your command starts and leaves running: Docker runs it, not the test,
+so have the command remove its own.
+
+The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, nor for this Mac, and only the Mac's
+own console can run one.
 
 When a worker stops being ready later, its details name the step that needs you, with a button that opens the checklist
 there. **Open the setup checklist** opens it at any other time.
@@ -133,10 +193,8 @@ Check first that `ssh <alias> true` returns without asking for anything. Then, i
 alias instead**:
 
 1. Type or pick the **SSH alias** (the list offers the `Host`s in your `~/.ssh/config`) and click **Check**. Code
-   Factory connects, reads the worker's OS and CPU, and suggests its **sessions at once** from its CPU count (half its
-   CPUs).
-2. Set **Sessions at once**: how many jobs, across every repo, may hold a slot on the worker at once.
-3. Click **Add worker**. The readiness check runs again, and the new worker opens in the list, with its
+   Factory connects, and says what the worker has and what it lacks.
+2. Click **Add worker**. The readiness check runs again, and the new worker opens in the list, with its
    [setup checklist](#the-setup-checklist).
 
 Only the console on this Mac can add, change or remove a worker, because adding one lets Code Factory run commands on
@@ -464,15 +522,31 @@ shows its [checklist](#the-setup-checklist). Any other worker's details start wi
 
 - **Sessions at once** and **Implementers at once**, with one **Save**, which shows once you change either. **Sessions
   at once** is how many jobs hold a slot on the machine, across every repo. **Implementers at once** is how many
-  implementer subagents a job on that machine runs together, 1 to 10; 5 unless you change it, and a new worker starts at
-  5. The **?** beside each says what it means.
+  implementer subagents a job on that machine runs together, 1 to 10. A new worker starts with the numbers [suggested](#the-suggested-numbers) for its machine. The **?** beside each says what it means.
 - **Check again** runs the readiness check now.
 - **Remove**, apart from the rest, takes the worker out. It is refused while the worker still has jobs or open
   terminals, naming them: stop or finish the jobs and close the terminals first. A terminal you closed while the worker
   couldn't be reached doesn't hold it: it is forgotten with the worker, and its window there is left as it is.
 
 This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is
-the default. A repo's own sessions at once still caps its jobs across every machine.
+the default; its **Implementers at once** is 5 unless you change it. A repo's own sessions at once still caps its jobs across every machine.
+
+### A suggestion after real jobs
+
+Once 3 jobs have run on a worker at its current numbers and ended, its details may suggest a change, such as *Memory peaked at 55%:
+try 3 implementers*:
+
+- **One more** implementer at once, when the most memory in use while jobs ran there stayed under 60% of the worker's.
+- **One fewer**, when it went over 90%, or when the worker was [memory-paused](#memory-pause-on-each-machine) while jobs
+  ran.
+
+**Use 3 implementers** saves the number, and **Dismiss** hides that suggestion until you change either of the worker's
+numbers; the opposite one still shows if later jobs call for it. Nothing changes until you click, and it never suggests fewer than 1 or more than 10. Only this Mac's console shows it.
+
+Code Factory reads the memory in the same pass that checks each worker's memory pressure, so it opens no connection of its own
+and never wakes an asleep Fly Sprite. Changing either number, in the console or with the CLI, starts the count again:
+a job that started before the change doesn't count, nor does the memory in use while it works. What it has counted
+survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion.
 
 ### Problems and warnings
 
@@ -495,8 +569,8 @@ gh's sign-in and an account's have a **Sign in** button, and an account's unfini
 ### From the CLI
 
 ```sh
-code-factory workers add mini            # an alias in ~/.ssh/config; sessions at once: half its CPUs
-code-factory workers add box -sessions 2
+code-factory workers add mini            # an alias in ~/.ssh/config; both numbers suggested from its memory and CPUs
+code-factory workers add box -sessions 2 # implementers at once then fit 2 sessions there
 code-factory workers list                # each worker, checked now
 code-factory workers test mini
 code-factory workers set mini -sessions 6
@@ -728,7 +802,7 @@ A job holds a slot on its repo and a slot on its machine, for as long as the
 - **A worker's sessions at once** caps the jobs on it across every repo.
 - **The Mac's sessions at once** does the same for this Mac, when you set it. It is no cap by default.
 - **Implementers at once**, on each machine, isn't a slot: it caps how many implementer subagents one job on that
-  machine runs together (5 by default). The job is told its machine's value when it starts.
+  machine runs together. The job is told its machine's value when it starts.
 
 ### Where Auto puts a job
 

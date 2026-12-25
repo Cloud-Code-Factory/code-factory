@@ -771,15 +771,14 @@ export interface WorkerView {
   settingUp?: boolean;
   canFinish?: boolean;
   /**
+   * AfterJobs is the change of its implementers at once that the jobs run there suggest, to accept (POST /api/worker) or
+   * dismiss: the Mac's console only, and never for a cloud worker.
+   */
+  afterJobs?: workers.JobSuggestion;
+  /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
   setup: workers.SetupStep[];
-}
-/**
- * WorkerCheck is a readiness check's answer, with the sessions at once it suggests for the worker.
- */
-export interface WorkerCheck extends workers.Readiness {
-  suggestedSessionsAtOnce: number /* int */;
 }
 /**
  * WorkerConnect is POST /api/worker/connect's answer, for a machine added by its address. The request without a host key
@@ -804,7 +803,7 @@ export interface WorkerConnect {
    * Commands are what the operator runs in a terminal on the Mac, in order, to put their key on the machine: key-refused.
    */
   commands?: string[];
-  check?: WorkerCheck;
+  check?: workers.Readiness;
 }
 /**
  * Passkey is a passkey as the console lists it: never its credential.

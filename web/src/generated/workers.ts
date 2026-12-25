@@ -37,6 +37,10 @@ export interface Readiness {
   os?: string; // darwin or linux
   arch?: string; // amd64 or arm64
   cpus?: number /* int */;
+  /**
+   * Memory is its total memory in bytes, or its container's own limit where that is lower; 0 when it couldn't be read.
+   */
+  memory?: number /* int64 */;
   checked: string;
   /**
    * LastStatus is, while Asleep, what its last check found; "" when none ran.
@@ -121,6 +125,32 @@ export interface SetupStep {
    * Accounts are, on the accounts step, each account of the repos that may run on workers.
    */
   accounts?: SetupAccount[];
+  /**
+   * Suggested is, on the capacity step, the two numbers suggested from the machine's CPUs and memory (Suggest); nil until
+   * a check has read them.
+   */
+  suggested?: Numbers;
+}
+/**
+ * Numbers are a machine's sessions at once and implementers at once.
+ */
+export interface Numbers {
+  sessions: number /* int */;
+  implementers: number /* int */;
+}
+/**
+ * JobSuggestion is a change of a worker's implementers at once that the jobs run there suggest (AfterJobs).
+ */
+export interface JobSuggestion {
+  implementers: number /* int */; // one more than it has, or one fewer
+  /**
+   * Peak is the most of its memory in use while jobs ran there at its numbers, in percent; 0 when it couldn't be read.
+   */
+  peak: number /* int */;
+  /**
+   * MemoryPaused says it was memory-paused while they ran.
+   */
+  memoryPaused?: boolean;
 }
 /**
  * InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
@@ -250,4 +280,63 @@ export interface AccountCheck {
    * first-run setup there; while the account is signed in but hasn't finished it.
    */
   setup?: string;
+}
+/**
+ * CapacityPhase is where a capacity test stands.
+ */
+export type CapacityPhase = string;
+export const CapacityStarting: CapacityPhase = "starting"; // the worker is held from jobs and checked
+export const CapacityCloning: CapacityPhase = "cloning";
+export const CapacityWarming: CapacityPhase = "warming"; // the first run, which isn't counted
+export const CapacityRunning: CapacityPhase = "running";
+export const CapacityEnding: CapacityPhase = "ending"; // what it left on the worker is being removed
+export const CapacityDone: CapacityPhase = "done";
+/**
+ * CapacityStop is why a capacity test ended.
+ */
+export type CapacityStop = string;
+export const StopMost: CapacityStop = "most"; // the most copies it tries passed
+export const StopMemory: CapacityStop = "memory"; // too little memory was available
+export const StopPressure: CapacityStop = "pressure"; // the worker came under memory pressure
+export const StopFailed: CapacityStop = "failed"; // a copy failed: Output is what it printed
+export const StopSlow: CapacityStop = "slow"; // the copies took too long beside one alone
+export const StopTime: CapacityStop = "time"; // the test's own time was up
+export const StopCanceled: CapacityStop = "canceled";
+export const StopError: CapacityStop = "error"; // it couldn't be run, or go on: Error says why
+/**
+ * CapacityTest is a worker's capacity test, running or the last one that ran.
+ */
+export interface CapacityTest {
+  phase: '' | 'starting' | 'cloning' | 'warming' | 'running' | 'ending' | 'done';
+  repo?: string;
+  command?: string;
+  /**
+   * Rounds are the numbers of copies it ran, from 1 up; the first run isn't one. The last may be running, or be the one
+   * it stopped at.
+   */
+  rounds: CapacityRound[];
+  stopped?: 'most' | 'memory' | 'pressure' | 'failed' | 'slow' | 'time' | 'canceled' | 'error';
+  error?: string;
+  exitCode?: number /* int */; // the failed copy's
+  output?: string; // the end of what the failed copy printed, as plain text
+  /**
+   * Suggested are the two numbers it suggests: the last number of copies that passed, split between them. nil when none
+   * did, or it was canceled or couldn't go on.
+   */
+  suggested?: Numbers;
+  /**
+   * Left is the folder on the worker that couldn't be removed yet: Code Factory tries again.
+   */
+  left?: string;
+}
+/**
+ * CapacityRound is one number of copies run at once: how long the slowest took, and the most of the machine's memory in
+ * use meanwhile, by everything on it.
+ */
+export interface CapacityRound {
+  copies: number /* int */;
+  seconds: number /* float64 */; // so far, while it runs
+  memoryUsed?: number /* int64 */;
+  memoryTotal?: number /* int64 */;
+  passed?: boolean;
 }

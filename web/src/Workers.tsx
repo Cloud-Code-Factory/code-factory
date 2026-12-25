@@ -3,17 +3,21 @@ import {
   addCloudWorker,
   addWorker,
   checkWorker,
+  dismissSuggestion,
   editRepo,
   editWorker,
   finishWorker,
   getWorkers,
   removeWorker,
   setMachineSessions,
+  setWorkerImplementers,
   type Worker,
   type WorkerRepo,
   type Workers,
 } from "./api";
 import { AddMachine } from "./AddMachine";
+import { CapacityTest } from "./CapacityTest";
+import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { errorMessage, PendingButton } from "./Pending";
@@ -158,7 +162,7 @@ export function WorkersSettings() {
             sessions={view.machineSessionsAtOnce}
             implementers={view.machineImplementersAtOnce}
             readOnly={readOnly}
-            save={(c) => act(MAC, () => setMachineSessions(macChange(c)), "Saved.")}
+            save={(c) => act(MAC, () => setMachineSessions(numbersChange(c)), "Saved.")}
           />
           {says(MAC)}
         </MachineRow>
@@ -188,7 +192,7 @@ export function WorkersSettings() {
                 open={open === NEW}
                 aliases={view.aliases}
                 cloud={view.cloud}
-                onAdd={(alias, n) => add(alias, () => addWorker(alias, n), `Added ${alias}.`)}
+                onAdd={(alias) => add(alias, () => addWorker(alias), `Added ${alias}.`)}
                 onConnected={(name) => add(name, async () => {}, `Added ${name}.`)}
                 onAddCloud={(name) => add(name, () => addCloudWorker(name), `Adding ${name}.`)}
               />
@@ -202,9 +206,9 @@ export function WorkersSettings() {
   );
 }
 
-// macChange is a change to the Mac's numbers as the server takes it, only what was changed: empty sessions are no cap,
-// and empty implementers the default, both 0.
-function macChange(c: MachineChange) {
+// numbersChange is a change to a machine's numbers as the server takes it, only what was changed: empty sessions, on the
+// Mac alone, are no cap, and empty implementers the default, both 0.
+function numbersChange(c: MachineChange) {
   return {
     ...(c.sessions !== undefined && { sessionsAtOnce: Number(c.sessions) }),
     ...(c.implementers !== undefined && { implementersAtOnce: Number(c.implementers) }),
@@ -228,7 +232,7 @@ function cloudStateText(w: Worker): string {
   return "";
 }
 
-// WorkerDetails is an open worker: what needs the operator, its accounts, its jobs, its two numbers, then Check again
+// WorkerDetails is an open worker: what needs the operator, its accounts, its jobs, what they suggest, its two numbers, then Check again
 // and, apart from it, Remove. While it is being set up it is the setup checklist in place of all but those two; for any
 // other worker the same checklist opens there on a click, to repair it, at the step that keeps it from being ready.
 function WorkerDetails({
@@ -249,22 +253,22 @@ function WorkerDetails({
   const { alias } = worker;
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
+  const implementers = useRef<HTMLInputElement>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
+  const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
   const numbers = (
-    <MachineNumbers
-      machine={alias}
-      sessions={worker.sessionsAtOnce}
-      implementers={worker.implementersAtOnce}
-      readOnly={readOnly}
-      save={(c) =>
-        act(
-          at,
-          // The server takes a worker's sessions at once with every change; 0 implementers is the default.
-          () => editWorker(alias, Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce)),
-          "Saved.",
-        )
-      }
-    />
+    <>
+      <MachineNumbers
+        machine={alias}
+        sessions={worker.sessionsAtOnce}
+        implementers={worker.implementersAtOnce}
+        implementersRef={implementers}
+        readOnly={readOnly}
+        // Only what was changed: the server may have set the other since this was read. 0 implementers is the default.
+        save={(c) => saveNumbers(numbersChange(c))}
+      />
+      {!readOnly && !worker.state && <CapacityTest worker={worker} repos={repos} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
+    </>
   );
   const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>
     act(
@@ -311,6 +315,15 @@ function WorkerDetails({
           )}
           {!worker.state && worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} readOnly={readOnly} />}
           <Jobs names={worker.jobs} />
+          {worker.afterJobs && !readOnly && (
+            <JobsSuggestion
+              machine={alias}
+              suggestion={worker.afterJobs}
+              onAccept={(n) => act(at, () => setWorkerImplementers(alias, n), "Saved.")}
+              onDismiss={(n) => act(at, () => dismissSuggestion(alias, n), "Dismissed until its numbers change.")}
+              onGone={() => implementers.current?.focus()}
+            />
+          )}
           {numbers}
         </>
       )}

@@ -29,5 +29,9 @@ func (s *Server) firstRun(w http.ResponseWriter, r *http.Request) {
 		term.Gone(w, r, "no account of a repo that may run on workers has that config folder on "+worker)
 		return
 	}
+	if s.Capacity != nil && s.Capacity.On(worker) {
+		term.CantOpen(w, r, "a capacity test is running on the worker: open this once it has ended")
+		return
+	}
 	s.FirstRuns.Serve(w, r, firstrun.Target{Worker: worker, ConfigDir: folder})
 }

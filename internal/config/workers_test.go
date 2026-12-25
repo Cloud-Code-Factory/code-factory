@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
@@ -325,5 +326,113 @@ func TestFinishWorker(t *testing.T) {
 	}
 	if err := c.FinishWorker("nobody"); !errors.As(err, new(config.NotFound)) {
 		t.Errorf("one that isn't there: %v", err)
+	}
+}
+
+// A change of either number, by the operator or to those first suggested, is dated; saving the same numbers isn't, nor
+// is any other change.
+func TestAChangeOfAWorkersNumbersIsDated(t *testing.T) {
+	path := writeConfig(t, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 2}, {"alias": "new", "sessionsAtOnce": 1, "implementersAtOnce": 1, "suggestNumbers": true}]}`)
+	c, _ := config.Load(path)
+	dated := func(alias string) string {
+		t.Helper()
+		again, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := again.Worker(alias)
+		return w.NumbersChanged
+	}
+	set := func(sessions, implementers int) {
+		t.Helper()
+		if err := c.SetWorker(config.Worker{Alias: "mini", SessionsAtOnce: sessions, ImplementersAtOnce: implementers}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(2, 5) // the default, now written out
+	if got := dated("mini"); got != "" {
+		t.Errorf("the same numbers saved: dated %q", got)
+	}
+	set(2, 4)
+	first := dated("mini")
+	if _, err := time.Parse(time.RFC3339Nano, first); err != nil {
+		t.Errorf("fewer implementers: %v", err)
+	}
+	if err := c.FinishWorker("mini"); err != nil {
+		t.Fatal(err)
+	}
+	set(2, 4)
+	if got := dated("mini"); got != first {
+		t.Errorf("the same numbers saved again: dated %q, was %q", got, first)
+	}
+	set(3, 4)
+	if got := dated("mini"); got == first || got == "" {
+		t.Errorf("more sessions: dated %q, was %q", got, first)
+	}
+	if err := c.SetSuggested("new", "another's", 6, 3); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("new"); w.SessionsAtOnce != 1 || !w.SuggestNumbers {
+		t.Errorf("a check of the worker that had its alias before set its numbers: %+v", w)
+	}
+	if err := c.SetSuggested("new", "", 2, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := dated("new"); got == "" {
+		t.Error("the first suggested numbers aren't dated")
+	}
+}
+
+// A cloud worker that was still being made when Code Factory was updated from 0.7 keeps its number left to its machine.
+func TestACloudWorkerFromAnEarlierVersionStillGetsSuggestedNumbers(t *testing.T) {
+	path := writeConfig(t, `{"repos": [], "workers": [{"alias": "forge", "sessionsAtOnce": 1,
+		"cloud": {"id": "w1", "host": "h.sprites.dev", "user": "u", "creating": true, "suggestSessions": true}}]}`)
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("forge"); !w.SuggestNumbers || w.Cloud.SuggestSessions || !w.Cloud.Creating {
+		t.Errorf("loaded as %+v, cloud %+v", w, w.Cloud)
+	}
+}
+
+// One whose numbers the operator changed while it was being made keeps them.
+func TestACloudWorkerFromAnEarlierVersionKeepsTheOperatorsNumbers(t *testing.T) {
+	for _, numbers := range []string{`"sessionsAtOnce": 1, "implementersAtOnce": 2`, `"sessionsAtOnce": 3`} {
+		c, err := config.Load(writeConfig(t, `{"repos": [], "workers": [{"alias": "forge", `+numbers+`,
+			"cloud": {"id": "w1", "host": "h.sprites.dev", "user": "u", "creating": true, "suggestSessions": true}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, _ := c.Worker("forge"); w.SuggestNumbers || w.Cloud.SuggestSessions {
+			t.Errorf("%s: loaded as %+v, cloud %+v", numbers, w, w.Cloud)
+		}
+	}
+}
+
+// One number changed alone keeps the other as the config file has it, not as it was last read here.
+func TestOneNumberChangedKeepsTheOtherInTheFile(t *testing.T) {
+	path := writeConfig(t, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1, "implementersAtOnce": 1, "suggestNumbers": true}]}`)
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, implementers := 6, 4
+	if err := cli.SetWorkerNumbers("mini", &sessions, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetWorkerNumbers("mini", nil, &implementers); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("mini"); w.SessionsAtOnce != 6 || w.ImplementersAtOnce != 4 || w.SuggestNumbers || w.NumbersChanged == "" {
+		t.Errorf("mini: %+v", w)
+	}
+	var nf config.NotFound
+	if err := c.SetWorkerNumbers("nope", &sessions, nil); !errors.As(err, &nf) {
+		t.Errorf("nope: %v", err)
 	}
 }

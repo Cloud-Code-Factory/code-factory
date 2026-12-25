@@ -63,7 +63,7 @@ func startCloudWorkers(t *testing.T, account testharness.CloudAccount) *cloudWor
 		t.Fatal(err)
 	}
 	rig.checker = &fakeChecker{results: map[string]workers.Readiness{
-		"forge": {Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 8},
+		"forge": {Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 8, Memory: 16 << 30},
 	}}
 	rig.h = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
 	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store}
@@ -639,12 +639,15 @@ func TestACloudWorkerStillBeingMadeIsTakenUpAfterARestart(t *testing.T) {
 	if wk.Cloud == nil || wk.Cloud.Creating || len(wk.Cloud.HostKeys) != 1 || wk.Cloud.HostKeys[0] != key {
 		t.Errorf("saved as %+v, want its host key and no longer creating", wk.Cloud)
 	}
-	// Added with no sessions at once, it still gets those its CPUs suggest.
+	// Added with no sessions at once, it still gets the numbers suggested for its machine.
 	for deadline := time.Now().Add(15 * time.Second); wk.SessionsAtOnce == 1; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("its sessions at once never followed its CPUs")
+			t.Fatal("its numbers never followed its machine")
 		}
 		wk, _ = cfg.Worker("forge")
+	}
+	if wk.SessionsAtOnce != 2 || wk.ImplementersAtOnce != 4 {
+		t.Errorf("%d sessions, %d implementers at once, want 2 and 4", wk.SessionsAtOnce, wk.ImplementersAtOnce)
 	}
 }
 

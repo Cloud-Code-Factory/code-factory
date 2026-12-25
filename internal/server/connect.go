@@ -64,9 +64,9 @@ func (s *Server) connectWorker(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, WorkerConnect{Outcome: "confirm", HostKey: key, KeyType: keyType(key), Fingerprint: fingerprint})
 		return
 	}
-	found, err := s.Connect.Try(r.Context(), req.Name, a)
+	err = s.Connect.Try(r.Context(), req.Name, a)
 	if err == nil {
-		err = s.addAddressed(config.Worker{Alias: req.Name, SessionsAtOnce: found.SuggestedSessions(), Address: &a, SettingUp: true})
+		err = s.addAddressed(unnumbered(config.Worker{Alias: req.Name, Address: &a, SettingUp: true}))
 	}
 	logAction("add worker by its address", err, "worker", req.Name)
 	if err != nil {

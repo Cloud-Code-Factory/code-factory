@@ -585,11 +585,6 @@ func toolsOf(needs []RepoTools) []string {
 	return out
 }
 
-// SuggestedSessions is the sessions at once offered for a worker with these CPUs: half of them, at least 1.
-func (r Readiness) SuggestedSessions() int {
-	return max(1, r.CPUs/2)
-}
-
 // Check is the readiness check: ssh gets through with no prompt; the worker runs macOS or Linux on amd64 or arm64;
 // tmux, git and gh are there and gh is signed in; node is there, at least the plugin's engines.node; claude is
 // there. On a Mac whose login Keychain is locked, no account's sign-in can be read: it is "Keychain locked". Each of
@@ -684,7 +679,7 @@ echo "home $HOME"
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
-for t in tmux git gh claude curl bash; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+` + memoryProbe + `for t in tmux git gh claude curl bash; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
 case "$(uname -s) $(uname -m)" in "Linux aarch64"|"Linux arm64")
 	for f in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib64 /lib64 /usr/lib /lib; do [ -e "$f/libatomic.so.1" ] && echo "has libatomic" && break; done ;;
 esac
@@ -791,6 +786,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			arch = strings.TrimSpace(val)
 		case "cpus":
 			r.CPUs, _ = strconv.Atoi(strings.TrimSpace(val))
+		case "memory", "memory-kb", "memory-limit":
+			r.readMemory(key, val)
 		case "root":
 			r.system.root = true
 		case "has":

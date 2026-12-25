@@ -189,7 +189,7 @@ function Runs({ install }: { install: Install }) {
 }
 
 // Output is a command's output, kept scrolled to its end as more comes.
-function Output({ text }: { text: string }) {
+export function Output({ text }: { text: string }) {
   const box = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;

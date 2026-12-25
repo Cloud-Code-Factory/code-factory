@@ -15,6 +15,7 @@ type_mappings:
   tracker.MissingLabel: tracker.MissingLabel
   tracker.PullRequest: tracker.PullRequest
   update.Upgrade: update.Upgrade
+  workers.JobSuggestion: workers.JobSuggestion
   workers.Readiness: workers.Readiness
   workers.SetupStep: workers.SetupStep
 packages:

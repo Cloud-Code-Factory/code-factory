@@ -120,7 +120,7 @@ func cloudRefusal(w http.ResponseWriter, err error) {
 
 type cloudWorkerRequest struct {
 	Name string `json:"name"`
-	// SessionsAtOnce is its sessions at once; 0: suggested from its CPUs once checked.
+	// SessionsAtOnce is its sessions at once; 0: both its numbers are those suggested for its machine once checked.
 	SessionsAtOnce int `json:"sessionsAtOnce,omitempty"`
 }
 
@@ -163,11 +163,12 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		cloudRefusal(w, err)
 		return
 	}
-	sessions := max(req.SessionsAtOnce, 1)
-	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions, SettingUp: true,
+	wk := config.Worker{Alias: req.Name, SessionsAtOnce: req.SessionsAtOnce, SettingUp: true,
 		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: cw.HostKeys,
-			Creating:        cw.State != cloud.WorkerReady,
-			SuggestSessions: cw.State != cloud.WorkerReady && req.SessionsAtOnce == 0}}
+			Creating: cw.State != cloud.WorkerReady}}
+	if req.SessionsAtOnce == 0 {
+		wk = unnumbered(wk)
+	}
 	if err := s.cfg.AddWorker(wk); err != nil {
 		// Not kept here, so not kept there either: the operator would pay for a worker the Mac doesn't know.
 		if derr := c.DeleteWorker(context.WithoutCancel(ctx), cw.ID); derr != nil {
@@ -185,7 +186,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		// Held: without its entry, the alias is whatever the operator's own ssh config makes of it.
 		s.setCloudWorker(req.Name, cloudWorkerState{State: "failed", Error: "writing its alias in Code Factory's ssh config: " + err.Error(), Hold: true})
 	} else {
-		go s.finishCloudWorker(c, req.Name, cw, req.SessionsAtOnce == 0)
+		go s.finishCloudWorker(c, req.Name, cw)
 	}
 	v := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: []string{},
 		Cloud: true, SettingUp: true}
@@ -211,14 +212,13 @@ func (s *Server) ResumeCloudWorkers() {
 			continue
 		}
 		s.setCloudWorker(wk.Alias, cloudWorkerState{State: "creating", Hold: true})
-		go s.finishCloudWorker(c, wk.Alias, cloud.Worker{ID: wk.Cloud.ID, State: cloud.WorkerCreating}, wk.Cloud.SuggestSessions)
+		go s.finishCloudWorker(c, wk.Alias, cloud.Worker{ID: wk.Cloud.ID, State: cloud.WorkerCreating})
 	}
 }
 
-// finishCloudWorker waits for Code Factory Cloud to have the worker ready, then runs its readiness check: with
-// suggest, its sessions at once then follow its CPUs. A worker removed meanwhile is left alone, as is another added
-// since under the same alias: only the worker with this ID is this wait's.
-func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worker, suggest bool) {
+// finishCloudWorker waits for Code Factory Cloud to have the worker ready, then runs its readiness check. A worker
+// removed meanwhile is left alone, as is another added since under the same alias: only the worker with this ID is this wait's.
+func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worker) {
 	ctx, cancel := context.WithTimeout(context.Background(), cloudWorkerWait)
 	defer cancel()
 	mine := func() bool {
@@ -282,13 +282,9 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 		// (workers.SSH).
 	}
 	set(cloudWorkerState{State: "checking"})
-	rd := s.checkWorker(ctx, alias)
+	s.checkWorker(ctx, alias)
 	if !mine() {
 		return
-	}
-	if wk, ok := s.cfg.Worker(alias); ok && suggest && rd.SuggestedSessionsAtOnce > 0 {
-		wk.SessionsAtOnce = rd.SuggestedSessionsAtOnce
-		_ = s.cfg.SetWorker(wk)
 	}
 	s.forgetCloudWorker(alias)
 	s.kick()

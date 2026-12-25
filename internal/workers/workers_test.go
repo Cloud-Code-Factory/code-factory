@@ -24,7 +24,7 @@ import (
 // home and PATH (fake tools only), and logs every call's arguments. A worker is a folder under dir: unreachable in it
 // makes ssh fail with what the file says, or as a refused connection does when it is empty (exit 255), hostname is what ssh -G reports, proxy its line on
 // a proxy, and kex is what ssh -v prints
-// on a connection of its own; kex-exit is ssh's exit code for that one, and kex-wait makes it hang.
+// on a connection of its own; root, when there, has its /proc and /sys/fs/cgroup; kex-exit is ssh's exit code for that one, and kex-wait makes it hang.
 type fakeSSH struct {
 	t   *testing.T
 	dir string
@@ -61,7 +61,9 @@ if [ -n "$V" ] && [ -n "$own" ]; then
   [ -f "$w/kex" ] && cat "$w/kex" >&2
   [ -f "$w/kex-exit" ] && exit "$(cat "$w/kex-exit")"
 fi
-exec /usr/bin/env -i HOME="$w/home" PATH="$w/home/.local/bin" /bin/sh -c "$*"
+cmd="$*"
+[ -d "$w/root" ] && cmd=$(printf '%%s\n' "$cmd" | sed "s#/proc/#$w/root/proc/#g; s#/sys/fs/cgroup/#$w/root/sys/fs/cgroup/#g")
+exec /usr/bin/env -i HOME="$w/home" PATH="$w/home/.local/bin" /bin/sh -c "$cmd"
 `
 
 func newFakeSSH(t *testing.T) *fakeSSH {
@@ -412,15 +414,6 @@ func TestRestClosesAnAsleepSpritesConnection(t *testing.T) {
 	for _, c := range f.calls() {
 		if strings.Contains(c, "-O stop") && (!strings.Contains(c, "ControlPath=") || !strings.HasSuffix(c, "-- sprite")) {
 			t.Errorf("exit %q", c)
-		}
-	}
-}
-
-// Suggested sessions at once is half the worker's CPUs, at least 1.
-func TestSuggestedSessions(t *testing.T) {
-	for cpus, want := range map[int]int{0: 1, 1: 1, 2: 1, 8: 4, 10: 5} {
-		if got := (workers.Readiness{CPUs: cpus}).SuggestedSessions(); got != want {
-			t.Errorf("%d CPUs: %d, want %d", cpus, got, want)
 		}
 	}
 }

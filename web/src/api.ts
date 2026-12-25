@@ -43,7 +43,6 @@ export type {
   UsageWindow,
   VersionInfo,
   Window,
-  WorkerCheck,
   WorkerConnect,
   WorkerMachine,
   WorkerRepo,
@@ -56,7 +55,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Install, InstallCommand, InstallPlan, Login, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, CapacityTest, Install, InstallCommand, InstallPlan, JobSuggestion, Login, Numbers, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
 
 import type {
   Account,
@@ -78,7 +77,6 @@ import type {
   Setup,
   State,
   VersionInfo,
-  WorkerCheck,
   WorkerView as Worker,
   WorkerConnect,
   Workers,
@@ -86,7 +84,7 @@ import type {
 import type { ClaudeFolder } from "./generated/config";
 import type { State as LoginState } from "./generated/login";
 import type { Item } from "./generated/tracker";
-import type { Install, Readiness } from "./generated/workers";
+import type { CapacityTest, Install, Readiness } from "./generated/workers";
 
 // Why an estimate has no finish: no job merged since Auto was turned on (not-yet), Auto is paused, or no work is left;
 // with Auto off, no job ever merged to learn a job length from (no-history) or no jobs running (no-jobs).
@@ -213,24 +211,23 @@ export async function getWorkers(): Promise<Workers> {
   return call("/api/workers", {});
 }
 
-// checkWorker runs a worker's readiness check: Test, or the check before adding one, which suggests its sessions at
-// once from its CPUs.
+// checkWorker runs a worker's readiness check: Check again, or the check before adding one.
 export async function checkWorker(
   alias: string,
-): Promise<Readiness & { suggestedSessionsAtOnce: number }> {
+): Promise<Readiness> {
   return call("/api/worker/check", {
     method: "POST",
     body: JSON.stringify({ alias }),
   });
 }
 
+// addWorker adds a worker by its SSH alias; its two numbers are those suggested for its machine.
 export async function addWorker(
   alias: string,
-  sessionsAtOnce: number,
 ): Promise<Readiness> {
   return call("/api/workers", {
     method: "POST",
-    body: JSON.stringify({ alias, sessionsAtOnce }),
+    body: JSON.stringify({ alias }),
   });
 }
 
@@ -258,14 +255,30 @@ export async function addCloudWorker(name: string): Promise<Worker> {
   });
 }
 
+// editWorker changes a worker's two numbers: one left out keeps the one the server has, which may be newer than the page's.
 export async function editWorker(
   alias: string,
-  sessionsAtOnce: number,
-  implementersAtOnce?: number,
+  change: { sessionsAtOnce?: number; implementersAtOnce?: number },
 ): Promise<void> {
   await call("/api/worker", {
     method: "POST",
-    body: JSON.stringify({ alias, sessionsAtOnce, implementersAtOnce }),
+    body: JSON.stringify({ alias, ...change }),
+  });
+}
+
+// setWorkerImplementers sets a worker's implementers at once alone, keeping its sessions at once: a suggestion accepted.
+export async function setWorkerImplementers(alias: string, implementersAtOnce: number): Promise<void> {
+  await call("/api/worker", {
+    method: "POST",
+    body: JSON.stringify({ alias, implementersAtOnce }),
+  });
+}
+
+// dismissSuggestion hides the implementers at once suggested after a worker's jobs, until either of its numbers changes.
+export async function dismissSuggestion(alias: string, implementers: number): Promise<void> {
+  await call("/api/worker/suggestion/dismiss", {
+    method: "POST",
+    body: JSON.stringify({ alias, implementers }),
   });
 }
 
@@ -526,6 +539,30 @@ export async function getInstall(alias: string): Promise<Install> {
 export async function cancelInstall(alias: string): Promise<Install> {
   const r = await call<{ install: Install }>("/api/worker/install/cancel", { method: "POST", body: JSON.stringify({ alias }) });
   return r.install;
+}
+
+// startCapacityTest runs copies of command in clones of the repo on the worker (POST /api/worker/capacity), or rejoins the
+// test under way there: the Mac's console only. Refused while the worker has jobs.
+export async function startCapacityTest(alias: string, repo: string, command: string): Promise<CapacityTest> {
+  const r = await call<{ test: CapacityTest }>("/api/worker/capacity", { method: "POST", body: JSON.stringify({ alias, repo, command }) });
+  return r.test;
+}
+
+// getCapacityTest is the worker's capacity test as it stands now, or the last one that ran.
+export async function getCapacityTest(alias: string): Promise<CapacityTest> {
+  const r = await call<{ test: CapacityTest }>(`/api/worker/capacity?alias=${encodeURIComponent(alias)}`, {});
+  return r.test;
+}
+
+// cancelCapacityTest ends the worker's capacity test, and removes what it left there.
+export async function cancelCapacityTest(alias: string): Promise<CapacityTest> {
+  const r = await call<{ test: CapacityTest }>("/api/worker/capacity/cancel", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.test;
+}
+
+// dismissCapacityTest forgets the worker's last capacity test, with what it suggests.
+export async function dismissCapacityTest(alias: string): Promise<void> {
+  await call("/api/worker/capacity/dismiss", { method: "POST", body: JSON.stringify({ alias }) });
 }
 
 // removeAccount takes a named account out; while repos use it, that throws naming them.

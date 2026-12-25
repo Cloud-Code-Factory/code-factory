@@ -27,6 +27,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
+	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -53,12 +54,14 @@ type Scheduler struct {
 	// Pressure reads the Mac's memory pressure (resources.Pressure): critical is a memory pause. nil: no
 	// memory pause.
 	Pressure func() (string, error)
-	// WorkerPressure reads a worker's memory pressure over its connection (resources.Remotes.Pressure); nil: no
-	// worker is ever memory-paused.
-	WorkerPressure func(ctx context.Context, alias string) (string, error)
+	// WorkerPressure reads a worker's memory pressure and figures over its connection (resources.Remotes.Pressure);
+	// nil: no worker is ever memory-paused.
+	WorkerPressure func(ctx context.Context, alias string) (resources.Reading, error)
 	// Readiness is a worker's last readiness check (workers.Monitor.Last), for placement (placement.go); nil: no
 	// worker is ready.
 	Readiness func(alias string) (workers.Readiness, bool)
+	// Testing says whether the worker is running a capacity test, and takes no job (jobs.Manager.WorkerHeld); nil: none is.
+	Testing func(alias string) bool
 	// CheckWorker runs a worker's readiness check now (workers.Monitor.Check), for an account no check has looked at
 	// (startOnAMachine); nil: the start's own check is the only one.
 	CheckWorker func(ctx context.Context, alias string)
