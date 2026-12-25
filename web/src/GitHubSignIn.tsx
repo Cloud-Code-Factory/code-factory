@@ -14,6 +14,7 @@ export function GitHubSignIn({ worker, onSignedIn }: { worker: string; onSignedI
     worker,
     { start: () => startGitHubSignIn(worker), read: () => getGitHubSignIn(worker), cancel: () => cancelGitHubSignIn(worker) },
     async () => void (await onSignedIn()),
+    true,
   );
   if (login?.phase === "done" || login?.phase === "checking") {
     return (

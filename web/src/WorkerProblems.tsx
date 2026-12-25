@@ -79,15 +79,17 @@ const HELP: Partial<Record<Problem["kind"], string>> = {
 
 // problemKey keeps a problem's row, and a sign-in under way in it, while the server's answer changes: an account's
 // sign-in is the same row whether it is signed out or signed in to another login, and GitHub's whichever repos it can't
-// push to.
+// push to. Which repos an account holds back changes with their settings, so they aren't in its key.
 function problemKey(p: Problem): string {
   if (p.kind === "github-push") return p.kind;
-  const kind = p.kind === "other-login" ? "sign-in" : p.kind;
-  return [kind, p.account, ...(p.repos ?? []), ...(p.tools ?? [])].join(" ");
+  if (p.kind === "sign-in" || p.kind === "other-login") return `sign-in ${p.account ?? ""}`;
+  if (p.kind === "first-run") return `first-run ${p.account ?? ""}`;
+  return [p.kind, ...(p.repos ?? []), ...(p.tools ?? [])].join(" ");
 }
 
 // WorkerProblems is what needs the operator on a worker, each problem once with what fixes it: first those that stop its
-// jobs, under a line that says so, then the others, each marked Warning. onSignedIn reads the workers again once a
+// jobs, under a line that says so, then the others, each marked Warning. They are one list, so a row that goes from one kind
+// to the other, as when another account becomes usable, keeps the sign-in or first-run terminal open in it. onSignedIn reads the workers again once a
 // sign-in ends; without it (a machine checked before it is added) there is no Sign in. readOnly: a remote device, which signs
 // no worker in to GitHub.
 export function WorkerProblems({
@@ -120,18 +122,13 @@ export function WorkerProblems({
   return (
     <>
       {blocking.length > 0 && (
-        <>
-          <p id={heading} className="worker-blocked">
-            Takes no jobs until {until} fixed:
-          </p>
-          <ul aria-labelledby={heading} className="worker-problems">
-            {blocking.map(row)}
-          </ul>
-        </>
+        <p id={heading} className="worker-blocked">
+          Takes no jobs until {until} fixed:
+        </p>
       )}
-      {warnings.length > 0 && (
-        <ul aria-label={`Warnings on ${alias}`} className="worker-problems">
-          {warnings.map(row)}
+      {problems.length > 0 && (
+        <ul aria-label={`Problems on ${alias}`} aria-describedby={blocking.length > 0 ? heading : undefined} className="worker-problems">
+          {[...blocking, ...warnings].map(row)}
         </ul>
       )}
     </>

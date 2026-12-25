@@ -671,12 +671,10 @@ scenes.push({
       ],
     }),
     "/api/worker/github": boxSignIn,
-    "POST /api/worker/github": boxSignIn,
   },
   then: async (page) => {
     await page.getByRole("button", { name: /^box/ }).click();
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByRole("link", { name: "Open GitHub's sign-in page" }).waitFor();
+    await page.getByRole("link", { name: "Open GitHub's sign-in page" }).waitFor(); // it is under way already
   },
 });
 
@@ -697,6 +695,7 @@ scenes.push({
         }),
       ],
     }),
+    "/api/worker/github": { login: { worker: "box", configDir: "", phase: "" } },
   },
   then: async (page) => {
     await page.getByRole("button", { name: /^box/ }).click();

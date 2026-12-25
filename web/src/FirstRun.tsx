@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { checkWorker } from "./api";
 import { JobTerminal } from "./Terminal";
 
 // FirstRun finishes an account's first-run setup on a worker, on the Mac's console: claude runs there in a terminal in
@@ -15,6 +16,11 @@ export function FirstRun({ worker, dir, account, onEnded }: { worker: string; di
     setOpen(false);
     await onEnded();
     setUnfinished(true);
+  };
+  // Closed here, no end is heard from the server, and the setup may be finished already: the worker is checked for it.
+  const close = () => {
+    setOpen(false);
+    checkWorker(worker).then(onEnded).catch(() => {}); // Check again says why it couldn't be
   };
   if (!open) {
     return (
@@ -36,7 +42,7 @@ export function FirstRun({ worker, dir, account, onEnded }: { worker: string; di
         focusTick={1}
         onEnded={() => void ended()}
       />
-      <button type="button" onClick={() => setOpen(false)}>
+      <button type="button" onClick={close}>
         Close terminal
       </button>
     </div>

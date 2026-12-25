@@ -1037,7 +1037,7 @@ func TestGitHubLoginScriptKillsGhWhenItsInputEnds(t *testing.T) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 		t.Error("gh still runs after the script's input ended")
 	}
-	if b, _ := os.ReadFile(filepath.Join(home, "calls")); strings.TrimSpace(string(b)) != "auth login --hostname github.com --web" {
+	if b, _ := os.ReadFile(filepath.Join(home, "calls")); strings.TrimSpace(string(b)) != "auth login --hostname github.com --web --scopes workflow" {
 		t.Errorf("gh ran as %q", b)
 	}
 }

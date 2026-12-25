@@ -7,6 +7,7 @@ import (
 	"runtime"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -172,6 +173,10 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.FirstRuns != nil {
 		s.FirstRuns.EndOn(req.Alias)
+	}
+	if s.GitHubLogins != nil {
+		// Its one-time code would still sign the removed machine in, and one added again under the alias would rejoin it.
+		s.GitHubLogins.CancelAt(login.Target{Worker: req.Alias})
 	}
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)

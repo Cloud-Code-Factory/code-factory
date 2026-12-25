@@ -417,10 +417,11 @@ exit "$rc"
 // the code and waits, asking nothing and opening no browser; a gh from before 2.5 opens one all the same, so the browser
 // it would open is `true`. Its debug output, which can hold the token, is off. gh reads nothing, and like LoginScript's
 // claude it is killed once the script's own input ends. Signed in, git on the worker is set to use gh for GitHub, and gh
-// to clone over HTTPS: with no terminal, gh auth login itself leaves git alone.
+// to clone over HTTPS: with no terminal, gh auth login itself leaves git alone. Nor does it ask for the workflow scope then,
+// as it does in a terminal, and without it GitHub refuses a push that changes .github/workflows.
 func GitHubLoginScript() string {
 	return gitHubLoginStart + `exec 3<&0
-gh auth login --hostname github.com --web </dev/null &
+gh auth login --hostname github.com --web --scopes workflow </dev/null &
 pid=$!
 (while IFS= read -r l <&3; do :; done; kill "$pid" 2>/dev/null) &
 watch=$!

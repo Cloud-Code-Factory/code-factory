@@ -138,6 +138,16 @@ func (s *Scheduler) otherLogin(alias, account string) bool {
 	return ok && r.OtherLogin(account)
 }
 
+// accountUnchecked says whether no readiness check of the worker has looked at the account, so otherLogin can't tell.
+func (s *Scheduler) accountUnchecked(alias, account string) bool {
+	if alias == "" || s.Readiness == nil || s.CheckWorker == nil {
+		return false
+	}
+	r, _ := s.Readiness(alias)
+	_, looked := r.Account(account)
+	return !looked
+}
+
 // otherLoginWhy is why a worker signed in to another login for the repo's account takes none of its jobs from Auto.
 func otherLoginWhy(account string) string {
 	label := "the default account"

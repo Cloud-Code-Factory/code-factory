@@ -172,6 +172,19 @@ func TestAWorkersGitHubSignInThatFailsSaysWhy(t *testing.T) {
 	}
 }
 
+// A worker removed while its code waits ends the sign-in there: the code would still sign in a machine that is no longer
+// a worker, and with the worker gone the page has no Cancel for it.
+func TestRemovingAWorkerEndsItsGitHubSignIn(t *testing.T) {
+	testharness.Parallel(t)
+	s := gitHubWorker(t, testharness.Options{WorkerGhSignedOut: true})
+	startGitHubSignIn(t, s)
+	waitGitHubSignIn(t, s, "waiting")
+	if code, out := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusOK {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	s.WaitFor("gh auth login to be gone", func() bool { _, live := s.GitHubLogins(); return live == 0 })
+}
+
 // Only the Mac's console signs a worker in to GitHub: a remote device is refused at both levels, even with the live
 // terminal allowed.
 func TestARemoteDeviceSignsNoWorkerInToGitHub(t *testing.T) {

@@ -156,6 +156,35 @@ func TestAutoSkipsAWorkerSignedInToAnotherLoginForTheAccount(t *testing.T) {
 	}
 }
 
+// Auto starts nothing on a worker no check has looked at for the repo's account until one has: only that check can tell
+// that the account is signed in to another login there. One is enough, whatever it finds.
+func TestAutoChecksAnAccountNoCheckHasLookedAt(t *testing.T) {
+	for name, c := range map[string]struct {
+		found workers.AccountCheck
+		want  string
+	}{
+		"another login":   {workers.AccountCheck{Name: "work", SignedIn: true, Login: "a@x.com", Differs: "b@x.com"}, "acme/widgets#1@"},
+		"the same login":  {workers.AccountCheck{Name: "work", SignedIn: true, Login: "a@x.com"}, "acme/widgets#1@sprite"},
+		"still unchecked": {workers.AccountCheck{Name: "work", Unchecked: true}, "acme/widgets#1@sprite"},
+	} {
+		widgets := repo("acme/widgets", 1, true)
+		widgets.Account = "work"
+		w := newPlaceWorld(t, []config.Repo{widgets}, []config.Worker{{Alias: "sprite", SessionsAtOnce: 8}}, 0)
+		asleep := workers.Readiness{Status: workers.Asleep, LastStatus: workers.Ready, Accounts: []workers.AccountCheck{{Name: "work", Unchecked: true}}}
+		w.ready["sprite"] = asleep
+		checks := 0
+		w.s.CheckWorker = func(_ context.Context, alias string) {
+			checks++
+			asleep.Accounts = []workers.AccountCheck{c.found}
+			w.ready[alias] = asleep
+		}
+		w.pass()
+		if !slices.Equal(w.started, []string{c.want}) || checks != 1 {
+			t.Errorf("%s: started %v after %d checks, want %s after 1", name, w.started, checks, c.want)
+		}
+	}
+}
+
 // A worker whose problems are its accounts takes the jobs of the repos on any other, whether it is ready, not ready for
 // having no usable account, or asleep; the repo an account holds back is told which account.
 func TestAutoPlacesByTheRepoAccount(t *testing.T) {

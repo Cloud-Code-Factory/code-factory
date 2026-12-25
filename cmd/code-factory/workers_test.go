@@ -335,6 +335,21 @@ func TestReadinessLineKeepsTheSignInCommand(t *testing.T) {
 	}
 }
 
+// A machine that lacks something of its own still says which account holds back only its own repos: printNotes leaves
+// that to this line.
+func TestReadinessLineNotReadyNamesTheAccountsHeldBack(t *testing.T) {
+	r := workers.Readiness{
+		Status: workers.NotReady,
+		Problems: []workers.Problem{{Kind: workers.ProblemTool, Blocks: true, Tools: []string{"tmux"}, Text: "tmux"},
+			{Kind: workers.ProblemSignIn, Account: "work", Repos: []string{"acme/api"}, Text: "claude sign-in for the work account"}},
+		Accounts: []workers.AccountCheck{{Name: "work", Dir: "~/.claude-work", SignIn: "ssh -t mini claude auth login"}},
+	}
+	want := "Not ready: missing tmux; also missing claude sign-in for the work account (~/.claude-work on mini; sign in there with: ssh -t mini claude auth login), which holds back acme/api"
+	if got := readinessLine("mini", r); got != want {
+		t.Errorf("readinessLine = %q, want %q", got, want)
+	}
+}
+
 // The CLI reaches workers with code-factory's own ssh config file in its folder, owner-only, never writing
 // ~/.ssh/config.
 func TestWorkersCommandUsesItsOwnSSHConfig(t *testing.T) {

@@ -134,7 +134,7 @@ describe("Workers settings", () => {
     ];
     const section = await openWorkers();
     const box = openMachine(section, "box");
-    const items = within(within(box).getByRole("list", { name: "Takes no jobs until these are fixed:" })).getAllByRole("listitem");
+    const items = within(within(box).getByRole("list", { name: "Problems on box" })).getAllByRole("listitem");
     expect(items.map((li) => li.firstElementChild?.textContent?.trim())).toEqual([
       "tmux isn't installed",
       "gh isn't signed in to GitHub",
@@ -164,15 +164,16 @@ describe("Workers settings", () => {
     expect(lineOf(section, "box")).toHaveTextContent("1 problem stops its jobs · 1 warning");
     const mini = openMachine(section, "mini");
     expect(mini).not.toHaveTextContent("Takes no jobs");
-    const list = within(mini).getByRole("list", { name: "Warnings on mini" });
+    const list = within(mini).getByRole("list", { name: "Problems on mini" });
     expect(rows(list)).toEqual([
       "Warning acme/api needs go and make: none of its jobs run here until they are installed",
       "Warning The SSH connection uses an outdated key exchange (diffie-hellman-group14-sha256) and cipher (aes128-cbc)How to fix it",
     ]);
     expect(within(list).getByRole("link", { name: "How to fix it" })).toHaveAttribute("href", "https://codefactory.cloud/docs/workers/#outdated-encryption");
     const box = openMachine(section, "box");
-    expect(rows(within(box).getByRole("list", { name: "Takes no jobs until this is fixed:" }))).toEqual(["git isn't installed"]);
-    expect(rows(within(box).getByRole("list", { name: "Warnings on box" }))).toHaveLength(1);
+    const both = within(box).getByRole("list", { name: "Problems on box" });
+    expect(both).toHaveAccessibleDescription("Takes no jobs until this is fixed:");
+    expect(rows(both)).toEqual(["git isn't installed", expect.stringMatching(/^Warning acme\/api needs go and make/)]);
   });
 
   it("shows a kind of problem it doesn't know as the server's own text", async () => {
@@ -222,7 +223,7 @@ describe("Workers settings", () => {
       ];
       const row = openMachine(await openWorkers(), "cf-linux");
       expect(within(row).queryByRole("list", { name: "Accounts on cf-linux" })).not.toBeInTheDocument();
-      const [work, first] = within(within(row).getByRole("list", { name: /^Takes no jobs/ })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+      const [work, first] = within(within(row).getByRole("list", { name: "Problems on cf-linux" })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
       expect(row).toHaveTextContent("Takes no jobs until one of these is fixed:");
       expect(work).toHaveTextContent("work: not signed in");
       expect(within(work).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
@@ -257,7 +258,7 @@ describe("Workers settings", () => {
       expect(lineOf(section, "cf-linux")).toHaveTextContent("2 warnings");
       const row = openMachine(section, "cf-linux");
       expect(row).not.toHaveTextContent("Takes no jobs");
-      const [work, first] = within(within(row).getByRole("list", { name: "Warnings on cf-linux" })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
+      const [work, first] = within(within(row).getByRole("list", { name: "Problems on cf-linux" })).getAllByRole("listitem") as [HTMLElement, HTMLElement];
       expect(work).toHaveTextContent("work: not signed in, which holds back acme/api and acme/web");
       expect(within(work).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
       expect(first).toHaveTextContent("Default account: Claude's first-run setup isn't finished, which holds back acme/docs");
@@ -292,9 +293,35 @@ describe("Workers settings", () => {
         expect(within(section).queryByText(/first-run setup/)).not.toBeInTheDocument();
       });
 
+      it("checks the worker when it is closed, as the setup may be finished", async () => {
+        const api = installFakeApi(noRepos);
+        api.workers.workers = [unfinished];
+        const section = await openWorkers();
+        const row = openMachine(section, "cf-linux");
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        api.readiness = { "cf-linux": ready };
+        fireEvent.click(within(row).getByRole("button", { name: "Close terminal" }));
+        await waitFor(() => expect(lineOf(section, "cf-linux")).toHaveTextContent("Ready"));
+        expect(posts(api, "/api/worker/check").map((p) => p.body)).toEqual([{ alias: "cf-linux" }]);
+      });
+
+      it("stays open when its account no longer stops the worker's jobs", async () => {
+        const api = installFakeApi(noRepos);
+        api.workers.workers = [unfinished];
+        const row = openMachine(await openWorkers(), "cf-linux");
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        api.readiness = {
+          "cf-linux": { ...firstRun, status: "ready", problems: firstRun.problems!.map((p) => ({ ...p, blocks: false })) },
+        };
+        fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+        await waitFor(() => expect(lineOf(row.parentElement!, "cf-linux")).toHaveTextContent("1 warning"));
+        expect(within(row).getByRole("button", { name: "Close terminal" })).toBeInTheDocument();
+      });
+
       it("ends when it is closed, and opens again", async () => {
         const api = installFakeApi(noRepos);
         api.workers.workers = [unfinished];
+        api.readiness = { "cf-linux": firstRun };
         const row = openMachine(await openWorkers(), "cf-linux");
         fireEvent.click(within(row).getByRole("button", { name: "First run" }));
         fireEvent.click(within(row).getByRole("button", { name: "Close terminal" }));
@@ -371,7 +398,7 @@ describe("Workers settings", () => {
         }),
       ];
       const row = openMachine(await openWorkers(), "cf-linux");
-      const list = within(row).getByRole("list", { name: "Warnings on cf-linux" });
+      const list = within(row).getByRole("list", { name: "Problems on cf-linux" });
       expect(within(list).getByText(text)).toBeInTheDocument();
       expect(within(list).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
       expect(within(row).queryByRole("list", { name: "Accounts on cf-linux" })).not.toBeInTheDocument();
@@ -695,6 +722,27 @@ describe("Workers settings", () => {
       api.githubApproves = "octocat";
       expect(await within(row).findByText("GitHub: signed in as octocat")).toBeVisible();
       expect(within(row).queryByText(text)).not.toBeInTheDocument();
+    });
+
+    it("offers the sign-in again after a login that can't push either", async () => {
+      const api = installFakeApi(noRepos);
+      const readiness: Readiness = { ...signedOut, status: "ready", problems: [problem("github-push", { blocks: false, repos: ["acme/api"] })] };
+      const box = worker({ alias: "box", readiness });
+      api.workers.workers = [box];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+      await within(row).findByRole("button", { name: "Cancel sign-in" });
+      api.githubSignIns = { box: { worker: "box", configDir: "", phase: "done" } }; // the readiness stays as it was
+      expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
+      expect(within(row).getByText(/can't push to acme\/api/)).toBeVisible();
+    });
+
+    it("shows a sign-in already under way", async () => {
+      const api = installFakeApi(noRepos);
+      api.githubSignIns = { box: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "ABCD-1234" } };
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      expect(await within(row).findByText("ABCD-1234")).toBeVisible();
     });
 
     it("sends a remote device to the Mac's console", async () => {

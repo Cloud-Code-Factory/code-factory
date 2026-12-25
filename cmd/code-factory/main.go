@@ -571,6 +571,7 @@ func start(o options) (*started, error) {
 	h.MacName = cloud.MacName
 	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
 		WorkerPressure: remotes.Pressure, Readiness: monitor.Last, CloudWhy: h.CloudWhy,
+		CheckWorker: func(ctx context.Context, alias string) { monitor.Check(ctx, alias) },
 		// A repo runs on cloud workers only where the Code Factory GitHub App is installed.
 		GitHubApp: h.GitHubAppWhy}
 	// Sign in: claude auth login per config folder, with the jobs' clean environment. Signed in, the account is checked

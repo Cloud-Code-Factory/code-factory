@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// authLogin is `gh auth login --web --hostname github.com` as gh 2.108 runs it with no terminal: it prints a one-time
+// authLogin is `gh auth login --web --scopes workflow --hostname github.com` as gh 2.108 runs it with no terminal: it prints a one-time
 // code and GitHub's page for it on stderr, opens no browser, and waits until GitHub says the code was entered: until
 // $FAKE_GH_DIR/github-device says "approve <login>" or "deny". Approved, gh on the worker is signed in as that login. As
 // the real one does, it leaves git alone. With a token in the environment it signs nothing in. It keeps its pid in
@@ -41,6 +41,8 @@ func authLogin(dir string, w World, args []string) {
 			web = true
 		case args[i] == "--with-token":
 			withToken = true
+		case args[i] == "--scopes" && i+1 < len(args) && args[i+1] == "workflow":
+			i++
 		case args[i] == "--hostname" && i+1 < len(args):
 			i++
 			host = args[i]

@@ -227,8 +227,8 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 }
 
 // readinessLine is a readiness check as the CLI prints it: Ready, Not ready with each missing item, Unreachable
-// with what ssh said, or Asleep. Ready has the accounts that hold back only their own repos there, and says when no
-// repo may run on workers. A missing sign-in has the command that signs the account in on the worker
+// with what ssh said, or Asleep. Ready and Not ready have the accounts that hold back only their own repos there, and
+// Ready says when no repo may run on workers. A missing sign-in has the command that signs the account in on the worker
 // alias.
 func readinessLine(alias string, r workers.Readiness) string {
 	switch r.Status {
@@ -247,7 +247,11 @@ func readinessLine(alias string, r workers.Readiness) string {
 		}
 		return line
 	case workers.NotReady:
-		return "Not ready: missing " + strings.Join(r.MissingWithSignIn(alias), ", ")
+		line := "Not ready: missing " + strings.Join(r.MissingWithSignIn(alias), ", ")
+		if held := r.HeldBackWithSignIn(alias); len(held) > 0 {
+			line += "; also missing " + strings.Join(held, ", ")
+		}
+		return line
 	case workers.Asleep:
 		return "Asleep: a Fly Sprite with no jobs, checked when one starts"
 	}

@@ -29,11 +29,28 @@ export interface LoginCalls {
 
 // useLogin is a sign-in the server runs, which is read again until it ends; onSignedIn runs once it ends signed in.
 // problem is why it failed, or a call did. follow takes on the sign-in another call starts. key says which sign-in it is.
-export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Promise<void> | void) {
+// onWorker says it is beside a problem on a worker, which its row goes with once it is fixed. So one under way is taken on
+// again when the row is made anew (the problem moved between those that stop jobs and the warnings), and a row that is still
+// there after onSignedIn (a login that can't push either, say) offers the sign-in again.
+export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Promise<void> | void, onWorker = false) {
   const [login, setLogin] = useState<LoginState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const latest = useRef({ calls, onSignedIn });
   latest.current = { calls, onSignedIn };
+
+  useEffect(() => {
+    if (!onWorker) return;
+    let stop = false;
+    latest.current.calls.read().then(
+      (l) => {
+        if (!stop && polled(l)) setLogin((cur) => cur ?? l);
+      },
+      () => {}, // Sign in still starts or rejoins it
+    );
+    return () => {
+      stop = true;
+    };
+  }, [onWorker, key]);
 
   const poll = polled(login);
   useEffect(() => {
@@ -44,7 +61,12 @@ export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Prom
         (l) => {
           if (stop) return;
           setLogin(l);
-          if (l.phase === "done") void latest.current.onSignedIn?.();
+          if (l.phase !== "done") return;
+          const read = Promise.resolve(latest.current.onSignedIn?.());
+          if (onWorker) {
+            const again = () => setLogin((cur) => (cur === l ? null : cur));
+            read.then(again, again);
+          }
         },
         (err: unknown) => !stop && setProblem(errorMessage(err)),
       );
@@ -53,7 +75,7 @@ export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Prom
       stop = true;
       window.clearInterval(tick);
     };
-  }, [poll, key]);
+  }, [poll, key, onWorker]);
 
   const follow = async (call: () => Promise<LoginState>) => {
     setProblem(null);
@@ -101,6 +123,7 @@ function SignInHere({
       cancel: () => cancelLogin(configDir, worker),
     },
     onSignedIn,
+    worker !== undefined,
   );
   const started = useRef(false);
   useEffect(() => {
