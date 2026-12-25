@@ -104,9 +104,9 @@ _Avoid_: triage session, triage job
 A repo's pull requests that are open on GitHub, whoever opened them: drafts, forks', bots' and jobs' own among them. None of it is work left, and Auto never starts any of it.
 _Avoid_: pending PRs, PR queue
 
-**Mine** (of an open pull request):
-One you opened, are assigned to, or are asked to review (by name or through a team), you being the GitHub login gh is signed in as on the Mac. A job's own pull request is yours, as jobs act as you. Wider than a repo's "only assigned to me", which is about issues and means their assignee alone.
-_Avoid_: assigned to me (for pull requests)
+**Mine** (of a triage issue or an open pull request):
+One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
+_Avoid_: assigned to me
 
 **Review terminal**:
 A blank terminal opened by hand for one open pull request, whose Claude Code session starts by reviewing it. Review reports what it finds in the terminal and changes nothing; Review & fix also pushes fixes to the pull request's branch. It works on the pull request's own branch, except for a fork's, which it reads only as a diff from the default branch, with no Review & fix and no Merge. While the pull request is open and its session is idle, its window has Merge, which takes it through the merge gate as a job's does. A pull request has at most one open, on any machine, and none while a running job has it. It stays open after the merge, until you close it.

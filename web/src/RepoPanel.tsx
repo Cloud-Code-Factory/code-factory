@@ -4,7 +4,8 @@ import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./statusWords";
-import { OpenPullRequestsSection, underMine, useMine } from "./OpenPullRequests";
+import { MineSwitch, noneShown, underMine, useMine } from "./Mine";
+import { OpenPullRequestsSection } from "./OpenPullRequests";
 import { PendingButton } from "./Pending";
 import { PopoverIcon } from "./PopoverIcon";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
@@ -420,8 +421,11 @@ function Sections({
   const skipped = unread ? [] : repo.skipped;
   const triage = repo.triage;
   const pulls = repo.pullRequests;
-  const [mine, setMine] = useMine(repo.name);
-  const listed = mine ? pulls.filter(underMine) : pulls; // what the All / Mine switch leaves
+  // What each section's own All / Mine switch leaves.
+  const [triageMine, setTriageMine] = useMine("triage", repo.name);
+  const triageListed = triageMine ? triage.filter(underMine) : triage;
+  const [pullsMine, setPullsMine] = useMine("pulls", repo.name);
+  const pullsListed = pullsMine ? pulls.filter(underMine) : pulls;
   const [pullsOpen, setPullsOpen] = useShown(repo.name, "pulls");
   const [triageOpen, setTriageOpen] = useShown(repo.name, "triage");
   const [queueOpen, setQueueOpen] = useShown(repo.name, "queue");
@@ -444,14 +448,14 @@ function Sections({
     if (!queueOpen && items.some((it) => itemMatches(it, next))) setQueueOpen(true);
     if (!heldOpen && held.some((is) => next(is.number, is.title))) setHeldOpen(true);
     if (!skippedOpen && skipped.some((it) => itemMatches(it, next))) setSkippedOpen(true);
-    if (!triageOpen && triage.some((is) => next(is.number, is.title))) setTriageOpen(true);
-    if (!pullsOpen && listed.some((pr) => next(pr.number, pr.title))) setPullsOpen(true);
+    if (!triageOpen && triageListed.some((is) => next(is.number, is.title))) setTriageOpen(true);
+    if (!pullsOpen && pullsListed.some((pr) => next(pr.number, pr.title))) setPullsOpen(true);
   };
   const queue = m ? items.filter((it) => itemMatches(it, m)) : items;
   const heldShown = m ? held.filter((is) => m(is.number, is.title)) : held;
   const skippedShown = m ? skipped.filter((it) => itemMatches(it, m)) : skipped;
-  const triageShown = m ? triage.filter((is) => m(is.number, is.title)) : triage;
-  const pullsShown = m ? listed.filter((pr) => m(pr.number, pr.title)) : listed;
+  const triageShown = m ? triageListed.filter((is) => m(is.number, is.title)) : triageListed;
+  const pullsShown = m ? pullsListed.filter((pr) => m(pr.number, pr.title)) : pullsListed;
   const rows = !m && !all ? queue.slice(0, HEAD) : queue;
   return (
     <>
@@ -562,6 +566,8 @@ function Sections({
         open={triageOpen}
         onToggle={() => setTriageOpen(!triageOpen)}
         filtering={m !== null}
+        mine={triageMine}
+        onMine={setTriageMine}
         onTriage={onTriage}
         onShowTerminal={onShowTerminal}
       />
@@ -576,16 +582,16 @@ function Sections({
         filtering={m !== null}
         onReview={onReview}
         onShowTerminal={onShowTerminal}
-        mine={mine}
-        onMine={setMine}
+        mine={pullsMine}
+        onMine={setPullsMine}
         onShowJob={onShowJob}
       />
     </>
   );
 }
 
-// TriageSection is a repo's triage queue under its collapsible heading, shown (the filter's matches) of triage; nothing
-// when triage is empty.
+// TriageSection is a repo's triage queue under its collapsible heading, with the All / Mine switch, shown (those the
+// switch and the filter leave) of triage; nothing when triage is empty.
 function TriageSection({
   repo,
   id,
@@ -594,6 +600,8 @@ function TriageSection({
   open,
   onToggle,
   filtering,
+  mine,
+  onMine,
   onTriage,
   onShowTerminal,
 }: {
@@ -603,17 +611,20 @@ function TriageSection({
   shown: TriageIssue[];
   open: boolean;
   onToggle: () => void;
-  filtering: boolean;
+  filtering: boolean; // by the panel's filter
+  mine: boolean; // only Mine
+  onMine: (mine: boolean) => void;
   onTriage: (repo: string, issue: number) => Promise<void>;
   onShowTerminal: (id: string) => void;
 }) {
   if (triage.length === 0) return null;
   return (
     <>
-      <SectionHeading id={`${id}-triage`} name="Triage" open={open} onToggle={onToggle} shown={shown.length} total={triage.length} filtering={filtering} />
+      <SectionHeading id={`${id}-triage`} name="Triage" open={open} onToggle={onToggle} shown={shown.length} total={triage.length} filtering={filtering || mine} />
+      {open && <MineSwitch label="Which triage issues" mine={mine} onMine={onMine} />}
       {open &&
         (shown.length === 0 ? (
-          <p id={`${id}-triage`}>No match.</p>
+          <p id={`${id}-triage`}>{noneShown(mine, triage)}</p>
         ) : (
           <ul aria-label="Triage" id={`${id}-triage`} className="section-scroll">
             {shown.map((is) => (

@@ -183,6 +183,10 @@ export interface TriageIssue {
   title: string;
   terminal?: string;
   needsYou?: boolean;
+  /**
+   * Mine: the login gh is signed in as on the Mac opened it or is assigned to it.
+   */
+  mine?: boolean;
 }
 /**
  * OpenPullRequest is one of a repo's open pull requests, the id of the running job that has it, if any, and the id of its

@@ -110,11 +110,11 @@ const busy: Scene = {
 
 // The queue page: one repo's card, its filter, the queue's first 10 items (a spec and issue groups, one Auto waits on
 // for a change) with Show all,
-// Held out opened to show why, Skipped collapsed under its count, Triage opened, each issue with Start triage,
+// Held out opened to show why, Skipped collapsed under its count, Triage opened, each issue with Start triage, one of them yours,
 // and Open pull requests opened: one a running job has, a draft, a fork's and a bot's.
 const queue: Scene = {
   name: "queue",
-  viewport: { width: 1100, height: 2240 },
+  viewport: { width: 1100, height: 2350 },
   state: state({
     repos: [
       repo("storefront", {
@@ -140,7 +140,7 @@ const queue: Scene = {
         skipped: [issues([218, "Move the footer links into a menu"])],
         triage: [
           { number: 244, title: "Checkout button does nothing on Safari 17" },
-          { number: 246, title: "Support Apple Pay?" },
+          { number: 246, title: "Support Apple Pay?", mine: true },
         ],
         pullRequests: [
           { number: 248, title: "Gift cards at checkout", author: "alex", branch: "code-factory/storefront-issues-212", checks: "running", mine: true, job: "j1" },

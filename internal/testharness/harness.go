@@ -38,6 +38,7 @@ type Issue struct {
 	Title     string   `json:"title"`
 	State     string   `json:"state"` // OPEN (the default) or CLOSED
 	Labels    []string `json:"labels"`
+	Author    string   `json:"author,omitempty"` // its login; none for a deleted account
 	Assignees []string `json:"assignees,omitempty"`
 	Body      string   `json:"body,omitempty"`
 	BlockedBy []int    `json:"blockedBy,omitempty"` // GitHub's native dependencies: the issues blocking this one

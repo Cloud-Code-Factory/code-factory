@@ -677,22 +677,22 @@ ul[aria-label="Held out"] > li > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* the open pull requests' All / Mine switch: two joined buttons, the one in force filled in */
-.repo-body > .pr-switch {
+/* the All / Mine switch of the triage queue and the open pull requests: two joined buttons, the one in force filled in */
+.repo-body > .mine-switch {
   flex-basis: 100%;
   gap: 0;
 }
-.pr-switch > button {
+.mine-switch > button {
   font-size: 12px;
 }
-.pr-switch > button:first-child {
+.mine-switch > button:first-child {
   border-radius: 6px 0 0 6px;
 }
-.pr-switch > button:last-child {
+.mine-switch > button:last-child {
   margin-left: -1px;
   border-radius: 0 6px 6px 0;
 }
-.pr-switch > button[aria-pressed="true"] {
+.mine-switch > button[aria-pressed="true"] {
   position: relative; /* its border over its neighbour's */
   border-color: var(--accent);
   background: var(--off-bg);

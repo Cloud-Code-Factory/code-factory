@@ -1,40 +1,10 @@
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { type OpenPullRequest, pullUrl } from "./api";
+import { MineSwitch, noneShown } from "./Mine";
 import { statusWord } from "./statusWords";
 import { PendingButton } from "./Pending";
 import { SectionHeading } from "./QueueSections";
 import { TerminalAllowed } from "./Terminal";
-
-// The repos whose list shows only Mine, kept in this browser under one versioned key, as the repos toggled by hand are
-// (RepoPanel); a repo left out shows All. A browser that keeps nothing switches for the visit only.
-const KEY = "code-factory.pulls-mine.v1";
-
-function loadMine(): Record<string, boolean> {
-  try {
-    const v: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "{}");
-    return v && typeof v === "object" ? (v as Record<string, boolean>) : {};
-  } catch {
-    return {};
-  }
-}
-
-// useMine is whether a repo's list shows only Mine, with its setter.
-export function useMine(repo: string): [boolean, (v: boolean) => void] {
-  const [mine, setMine] = useState(() => loadMine()[repo] === true);
-  const set = (next: boolean) => {
-    setMine(next);
-    try {
-      window.localStorage.setItem(KEY, JSON.stringify({ ...loadMine(), [repo]: next }));
-    } catch {
-      /* not kept: this visit's choice still holds */
-    }
-  };
-  return [mine, set];
-}
-
-// underMine is whether Mine lists pr: it is yours, or it is listed only for its open review terminal while the list isn't
-// read (it has no title then), so that whose it is isn't known and its terminal must stay in reach.
-export const underMine = (pr: OpenPullRequest): boolean => pr.mine === true || !pr.title;
 
 // OpenPullRequestsSection is a repo's open pull requests under their collapsible heading, with the All / Mine switch,
 // shown (those the switch and the filter leave) of prs, and why they couldn't be read, if they couldn't; nothing when
@@ -74,20 +44,11 @@ export function OpenPullRequestsSection({
       {prs.length > 0 && (
         <SectionHeading id={`${id}-pulls`} name="Open pull requests" open={open} onToggle={onToggle} shown={shown.length} total={prs.length} filtering={filtering || mine} />
       )}
-      {prs.length > 0 && open && (
-        <div role="group" aria-label="Which pull requests" className="pr-switch">
-          <button type="button" aria-pressed={!mine} onClick={() => onMine(false)}>
-            All
-          </button>
-          <button type="button" aria-pressed={mine} onClick={() => onMine(true)}>
-            Mine
-          </button>
-        </div>
-      )}
+      {prs.length > 0 && open && <MineSwitch label="Which pull requests" mine={mine} onMine={onMine} />}
       {prs.length > 0 &&
         open &&
         (shown.length === 0 ? (
-          <p id={`${id}-pulls`}>{mine && !prs.some(underMine) ? "None of these are yours." : "No match."}</p>
+          <p id={`${id}-pulls`}>{noneShown(mine, prs)}</p>
         ) : (
           <ul aria-label="Open pull requests" id={`${id}-pulls`} className="section-scroll">
             {shown.map((pr) => (
