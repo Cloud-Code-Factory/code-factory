@@ -216,7 +216,7 @@ export function blankWindow(
 ): DeskItem {
   return {
     key: blankKey(t),
-    // The taskbar names the worker, as the Terminals list does.
+    // The window's accessible name has the worker; its taskbar button takes name and worker apart.
     label: t.worker ? `${t.name} on ${t.worker}` : t.name,
     name: t.name,
     repo: t.repo,

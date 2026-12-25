@@ -69,6 +69,10 @@ The taskbar lists the desktop's windows in alphabetical order, ignoring case, an
 opens, closes, is minimized or comes back, and when the browser window changes size. A window you moved or resized by hand
 stays there while only **Needs you** comes or goes.
 
+With [workers](/docs/workers/), the taskbar button of a job, a blank terminal or a tmux window Code Factory doesn't own
+has the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for
+both in full. A window on this Mac has no tag.
+
 ## On a phone
 
 On a screen 900 pixels wide or narrower (a phone, or a tablet held upright), the console has no desktop. A tab bar
@@ -517,7 +521,7 @@ picked stays picked when its sessions at once fill up, and still opens terminals
 - **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
   do **Review** and **Review & fix** for a pull request.
 
-The **Terminals** view and the taskbar name the worker a terminal runs on, and its row shows its share of that
+The **Terminals** view and [the taskbar](#the-desktops-windows) name the worker a terminal runs on, as they do a job's, and its row shows its share of that
 worker's machine. If the worker can't be reached, the terminal stays listed, marked **worker unreachable**, and its
 window connects again once the worker is back. **Close** on it takes it off the list at once; its window on the
 worker is closed, and its worktree seen to, once the worker is back.
