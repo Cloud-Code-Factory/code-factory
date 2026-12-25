@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -270,6 +271,41 @@ func TestADisplayTokenChangeAppliesWhatAnotherProcessWrote(t *testing.T) {
 		if listening(rig.lanPort) || listening(next.LAN.Port) == c.lanOff {
 			t.Errorf("%s: the listener isn't as the file says (LAN off: %t)", c.path, c.lanOff)
 		}
+	}
+}
+
+// A level that is down (its port taken) doesn't hold up a change to the display token: Sync tries it again, not this.
+func TestADisplayTokenChangeDoesNotWaitOnALevelThatIsDown(t *testing.T) {
+	testharness.Parallel(t)
+	rig := startSettings(t, `{"lan": {"port": LANPORT}}`)
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	next := rig.sw.Cfg.RemoteAccess()
+	next.LAN.Enabled, next.LAN.Port = true, taken.Addr().(*net.TCPAddr).Port
+	rig.l.BindRetry = 10 * time.Millisecond
+	if err := rig.sw.SetRemote(next); err == nil {
+		t.Fatal("the LAN level started on a taken port")
+	}
+	rig.l.BindRetry = 20 * time.Second
+	start := time.Now()
+	ch, err := rig.sw.ProposeDisplayToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.sw.Confirm(ch.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.sw.RevokeDisplayToken(); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("the changes took %v", d)
+	}
+	if rig.l.Err() == "" {
+		t.Error("the listener forgot that the LAN level is down")
 	}
 }
 

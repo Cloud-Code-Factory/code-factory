@@ -105,8 +105,12 @@ func (s RemoteSwitch) ProposeDisplayToken() (RemoteChange, error) {
 }
 
 // applyRead has the listener take the remote block EditRemote just read from the file: one another process wrote is held
-// from then on, so Sync no longer sees it as changed.
+// from then on, so Sync no longer sees it as changed. A block the listener was given already is left alone: applying it
+// again would wait on a level that is down (a port taken, the relay unreachable), which Sync tries again anyway.
 func (s RemoteSwitch) applyRead() {
+	if s.Listener == nil || s.Listener.given(s.Cfg.RemoteAccess()) {
+		return
+	}
 	if err := s.apply(); err != nil {
 		slog.Error("remote access", "error", cloud.LogText(err))
 	}

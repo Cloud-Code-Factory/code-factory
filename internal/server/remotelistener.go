@@ -126,6 +126,13 @@ func (l *RemoteListener) Apply(r config.Remote) error {
 	return err
 }
 
+// given is whether r is the block last applied, whether or not its levels all started.
+func (l *RemoteListener) given(r config.Remote) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return reflect.DeepEqual(r, l.want)
+}
+
 // Retry starts again the levels of the block last applied that didn't start, one try at each port, leaving a level
 // that is up alone. It logs only when the reason changes or the level comes up, so a port that stays taken isn't
 // logged on every try. RemoteSwitch.Sync calls it on each Watch tick while Err isn't empty.
