@@ -13,8 +13,9 @@ import { TerminalAllowed } from "./Terminal";
 import { OpenTerminal } from "./Terminals";
 
 type Act = (repo: string, it: QueueItem) => Promise<void>;
-// StartAct is Start by hand: worker is the machine picked ("" this machine), left out when there is no choice.
-type StartAct = (repo: string, it: QueueItem, worker?: string) => Promise<void>;
+// StartAct is Start by hand: worker is the machine picked ("" this machine), left out when there is no choice; anyway
+// is Start anyway, of a spec with no tickets yet that is held out.
+type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean) => Promise<void>;
 
 // A repo's panel: its queue (specs, then issue groups) with Start and Skip, the issues held out and why, and what
 // the operator skipped, with Unskip, its triage queue, with Start triage, and its open pull requests, each a collapsible
@@ -140,6 +141,7 @@ export function RepoPanel({
           starting={saving !== null}
           startWhy={startWhy}
           onStart={(name, it) => onStart(name, it, worker)}
+          onStartAnyway={(name, it) => onStart(name, it, worker, true)}
           onSkip={onSkip}
           onUnskip={onUnskip}
           onTriage={triage}
@@ -213,11 +215,12 @@ function MachineSelect({
   );
 }
 
-// Summary is a collapsed repo's header line: its queue (the items Auto waits on for a change counted apart) and live
+// Summary is a collapsed repo's header line: its queue (the items Auto waits on counted apart) and live
 // jobs (each left out at zero), the needs-you dot while one of its jobs waits on you, and Auto on or off.
 function Summary({ repo, jobs }: { repo: RepoState; jobs: Job[] }) {
   const waiting = repo.queue.filter((it) => it.waitsForChange).length;
-  const ready = repo.queue.length - waiting;
+  const settling = repo.queue.filter((it) => it.settling && !it.waitsForChange).length;
+  const ready = repo.queue.length - waiting - settling;
   const live = jobs.filter((j) => j.live).length;
   const needsYou = jobs.some((j) => j.waitsOnYou);
   return (
@@ -225,6 +228,7 @@ function Summary({ repo, jobs }: { repo: RepoState; jobs: Job[] }) {
       {needsYou && <span className="needs-dot" role="img" aria-label="Needs you" title="Needs you" />}
       {ready > 0 && <span>{ready} ready</span>}
       {waiting > 0 && <span>{waiting} waiting for a change</span>}
+      {settling > 0 && <span>{settling} waiting for tickets to settle</span>}
       {live > 0 && <span>{live} live</span>}
       <span>Auto {repo.auto ? "on" : "off"}</span>
     </span>
@@ -257,21 +261,36 @@ function saveOpen(repo: string, open: boolean) {
   }
 }
 
-// WaitsForChange marks an item Auto won't start again until something on it changes, and says why and how to get it
-// going: its title is the tooltip, and its label what a screen reader (or a touch) gets.
-function WaitsForChange({ job }: { job: string }) {
-  const why =
-    `Auto won't start this again until something on it changes: its last job, ${job}, ended with no pull request. ` +
-    "Click Start to run it now, or change the issue (a label, a comment) and Auto will try again.";
+// AutoWaits marks an item Auto leaves alone for now, and says why and how to get it going: its title is the tooltip, and
+// its label what a screen reader (or a touch) gets.
+function AutoWaits({ badge, why }: { badge: string; why: string }) {
   return (
-    <span className="waits-for-change" role="img" aria-label={why} title={why} tabIndex={0}>
-      waiting for a change
+    <span className="auto-waits" role="img" aria-label={why} title={why} tabIndex={0}>
+      {badge}
     </span>
   );
 }
 
+// WaitsForChange marks an item Auto won't start again until something on it changes.
+function WaitsForChange({ job }: { job: string }) {
+  const why =
+    `Auto won't start this again until something on it changes: its last job, ${job}, ended with no pull request. ` +
+    "Click Start to run it now, or change the issue (a label, a comment) and Auto will try again.";
+  return <AutoWaits badge="waiting for a change" why={why} />;
+}
+
+// SETTLING is why Auto leaves a spec alone while its tickets settle (its settling).
+const SETTLING =
+  "Auto won't start this spec until 5 minutes after its newest ticket was created, as more tickets may be on the way. " +
+  "Click Start to run it now.";
+
 function Item({ repo, item }: { repo: string; item: QueueItem }) {
-  const waits = item.waitsForChange ? <WaitsForChange job={item.waitsForChange} /> : null;
+  const waits = (
+    <>
+      {item.waitsForChange && <WaitsForChange job={item.waitsForChange} />}
+      {item.settling && <AutoWaits badge="waiting for its tickets to settle" why={SETTLING} />}
+    </>
+  );
   if (item.kind === "spec") {
     return (
       <div>
@@ -344,6 +363,7 @@ function Sections({
   starting,
   startWhy,
   onStart,
+  onStartAnyway,
   onSkip,
   onUnskip,
   onTriage,
@@ -356,6 +376,7 @@ function Sections({
   starting: boolean; // a Start on account is being saved: Start waits for it
   startWhy?: string; // why the Machine picked can't take a job now: Start waits for another pick
   onStart: Act;
+  onStartAnyway: Act; // a spec with no tickets yet, held out, as an issue job of its own
   onSkip: Act;
   onUnskip: Act;
   onTriage: (repo: string, issue: number) => Promise<void>;
@@ -449,11 +470,28 @@ function Sections({
               <p id={`${id}-held`}>No match.</p>
             ) : (
               <ul aria-label="Held out" id={`${id}-held`} className="section-scroll">
-                {heldShown.map((is) => (
-                  <li key={is.number}>
-                    <IssueLink repo={repo.name} number={is.number} /> {is.title}: {is.reason}
-                  </li>
-                ))}
+                {heldShown.map((is) =>
+                  is.startAnyway ? (
+                    <li key={is.number}>
+                      <div>
+                        <IssueLink repo={repo.name} number={is.number} /> {is.title}: {is.reason}
+                      </div>
+                      <PendingButton
+                        aria-label={`Start anyway #${is.number}`}
+                        busyLabel="Starting…"
+                        disabled={starting || !!startWhy}
+                        title={startWhy ?? "Build the whole spec in one job, without tickets"}
+                        onClick={() => onStartAnyway(repo.name, { kind: "issues", issues: [{ number: is.number, title: is.title }] })}
+                      >
+                        Start anyway
+                      </PendingButton>
+                    </li>
+                  ) : (
+                    <li key={is.number}>
+                      <IssueLink repo={repo.name} number={is.number} /> {is.title}: {is.reason}
+                    </li>
+                  ),
+                )}
               </ul>
             ))}
         </>

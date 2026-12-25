@@ -118,6 +118,9 @@ type AppMissing struct {
 type QueueItem struct {
 	tracker.Item   `tstype:",extends"`
 	WaitsForChange string `json:"waitsForChange,omitempty"`
+	// Settling: it is a spec whose newest open ticket was created under 5 minutes ago (tracker.Item.Settling), so more
+	// may be on the way. Auto leaves it alone until then; Start by hand doesn't wait.
+	Settling bool `json:"settling,omitempty"`
 }
 
 // TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open, with whether

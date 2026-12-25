@@ -42,6 +42,8 @@ type Issue struct {
 	Body      string   `json:"body,omitempty"`
 	BlockedBy []int    `json:"blockedBy,omitempty"` // GitHub's native dependencies: the issues blocking this one
 	SubIssues []int    `json:"subIssues,omitempty"`
+	// Created is when it was created; zero is long ago.
+	Created time.Time `json:"created,omitzero"`
 	// RefuseComments makes every gh issue comment on it fail.
 	RefuseComments bool `json:"refuseComments,omitempty"`
 	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit (Server.Refuse sets them).

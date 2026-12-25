@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -235,5 +236,18 @@ func TestAutoLeavesAnIssueItsLiveJobStillHas(t *testing.T) {
 	w.pass()
 	if got := w.startedNow(); len(got) != 1 {
 		t.Errorf("once it ended: started %v, want the group", got)
+	}
+}
+
+// Auto passes over a spec whose tickets are settling, without holding up the items after it.
+func TestAutoPassesOverASettlingSpec(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.repos = w.repos[:1]
+	fresh := tracker.Item{Kind: tracker.Spec, Number: 3, NewestTicket: time.Now().Add(-4 * time.Minute)}
+	settled := tracker.Item{Kind: tracker.Spec, Number: 5, NewestTicket: time.Now().Add(-5 * time.Minute)}
+	w.q = tracker.Queue{Items: []tracker.Item{fresh, settled}, Started: time.Now()}
+	w.pass()
+	if got := w.startedNow(); !slices.Equal(got, []string{"acme/widgets#5"}) {
+		t.Errorf("started %v, want #5 alone", got)
 	}
 }

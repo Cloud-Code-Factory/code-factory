@@ -95,7 +95,7 @@ type Scheduler struct {
 	// item a trusted author commented on since they failed (noteComments). Under stamps too, as failedStamps.
 	failedComments map[string]map[int]int
 	trustedSince   map[string]bool
-	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartItemOn. Tests fake it.
+	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartForAuto. Tests fake it.
 	startItem func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error)
 	// readQueue reads repo's queue from GitHub; nil: Jobs.RefreshQueue. Tests fake it.
 	readQueue func(ctx context.Context, repo config.Repo) (tracker.Queue, error)
@@ -238,7 +238,7 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		if free <= 0 || ctx.Err() != nil || !s.canStart(repo.Name) {
 			return nil
 		}
-		if s.stillHeld(repo.Name, it) || s.waitsForChange(repo.Name, it, q.Started) {
+		if s.stillHeld(repo.Name, it) || s.waitsForChange(repo.Name, it, q.Started) || it.Settling(time.Now()) {
 			continue
 		}
 		ok, err := s.startOnAMachine(ctx, repo, it, refusedBy)
@@ -518,7 +518,7 @@ func (s *Scheduler) start(ctx context.Context, repo, kind string, numbers []int,
 	if s.startItem != nil {
 		return s.startItem(ctx, repo, kind, numbers, worker)
 	}
-	return s.Jobs.StartItemOn(ctx, repo, kind, numbers, nil, worker)
+	return s.Jobs.StartForAuto(ctx, repo, kind, numbers, worker)
 }
 
 // holdReason is why Auto, on in repo, starts nothing there now, or "": the global Pause, a memory pause, the repo's pauses, a

@@ -135,6 +135,23 @@ func (s *Server) SetIssueLabels(repo string, number int, labels ...string) {
 	})
 }
 
+// SetSubIssues replaces the sub-issues of one of repo's issues in the fake gh, as splitting it into tickets would.
+func (s *Server) SetSubIssues(repo string, number int, subs ...int) {
+	s.t.Helper()
+	s.editWorld("issues", func(raw json.RawMessage) any {
+		var issues map[string][]map[string]any
+		if err := json.Unmarshal(raw, &issues); err != nil {
+			s.t.Fatal(err)
+		}
+		for _, is := range issues[repo] {
+			if is["number"] == float64(number) {
+				is["subIssues"] = subs
+			}
+		}
+		return issues
+	})
+}
+
 // Pulls are the pull requests the fake gh serves for repo now, those made with gh pr create among them.
 func (s *Server) Pulls(repo string) []PR {
 	s.t.Helper()
