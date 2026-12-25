@@ -40,6 +40,8 @@ const (
 	DefaultLinkTimeout = time.Minute
 	// DefaultGitHubTimeout ends a GitHub sign-in just before GitHub's one-time code expires, at 15 minutes.
 	DefaultGitHubTimeout = 14 * time.Minute
+	// DefaultTokenTimeout is how long a GitHub sign-in with a token may run: nobody has to do anything meanwhile.
+	DefaultTokenTimeout = time.Minute
 )
 
 // GitHubDeviceURL is where GitHub's one-time code is entered. It is fixed here, never read from what the worker says: a
@@ -68,6 +70,12 @@ var ErrClosed = errors.New("Code Factory is shutting down")
 // ErrNoWorkers is a Start on a worker by a Manager that has no Remote.
 var ErrNoWorkers = errors.New("this server signs nothing in on workers")
 
+// ErrUnderWay is a StartWithToken while another sign-in runs there.
+var ErrUnderWay = errors.New("a sign-in is under way there: cancel it first")
+
+// ErrBadToken is a token that can't be one.
+var ErrBadToken = errors.New("that isn't a GitHub token")
+
 // Manager runs the logins, one per config folder.
 type Manager struct {
 	// GitHub says these are workers' GitHub sign-ins: Remote runs `gh auth login`, for a Target with no ConfigDir, and
@@ -84,6 +92,8 @@ type Manager struct {
 	// connection (workers.SSH.Cmd), the folder made there when missing, its stdin and output claude's. nil: no login
 	// runs on a worker.
 	Remote func(ctx context.Context, worker, configDir string) *exec.Cmd
+	// RemoteToken is Remote for a GitHub sign-in with a token, which the command reads as its input's first line.
+	RemoteToken func(ctx context.Context, worker string) *exec.Cmd
 	// OnWorkerSignedIn is OnSignedIn for a login on a worker: the worker's readiness check.
 	OnWorkerSignedIn func(worker, configDir string)
 
@@ -96,6 +106,7 @@ type run struct {
 	st     State
 	stdin  io.WriteCloser
 	out    []byte
+	token  string // the token it signs in with, until it ends: never in st or an error
 	why    string // set before the kill: canceled, no link, shutting down
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -107,13 +118,31 @@ func (m *Manager) Start(configDir string) (State, error) {
 }
 
 // StartAt is Start for a login on this machine or on a worker (t.Worker), through Remote.
-func (m *Manager) StartAt(t Target) (State, error) {
+func (m *Manager) StartAt(t Target) (State, error) { return m.start(t, "") }
+
+// StartWithToken starts a worker's GitHub sign-in with a token in place of the one-time code. The token goes only to the
+// command's input, and is forgotten once the sign-in ends.
+func (m *Manager) StartWithToken(t Target, token string) (State, error) {
+	token = strings.TrimSpace(token)
+	if token == "" || len(token) > 1000 || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return State{}, ErrBadToken
+	}
+	if !m.GitHub || m.RemoteToken == nil || t.Worker == "" {
+		return State{}, ErrNoWorkers
+	}
+	return m.start(t, token)
+}
+
+func (m *Manager) start(t Target, token string) (State, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return State{}, ErrClosed
 	}
 	if r, ok := m.logins[t]; ok && !r.st.ended() {
+		if token != "" {
+			return State{}, ErrUnderWay
+		}
 		return r.st, nil
 	}
 	if t.Worker != "" && m.Remote == nil {
@@ -130,19 +159,24 @@ func (m *Manager) StartAt(t Target) (State, error) {
 		if m.GitHub {
 			timeout = DefaultGitHubTimeout
 		}
+		if token != "" {
+			timeout = DefaultTokenTimeout
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	var cmd *exec.Cmd
 	if t.Worker == "" {
 		cmd = exec.CommandContext(ctx, m.Claude(), "auth", "login")
 		cmd.Env, cmd.Dir = sessions.CleanEnv(m.Env, t.ConfigDir), m.Dir
+	} else if token != "" {
+		cmd = m.RemoteToken(ctx, t.Worker)
 	} else {
 		cmd = m.Remote(ctx, t.Worker, t.ConfigDir) // ssh, killed with its group as claude is
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
-	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting}, cancel: cancel, done: make(chan struct{})}
+	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, done: make(chan struct{})}
 	w := &output{m: m, r: r}
 	cmd.Stdout, cmd.Stderr = w, w
 	stdin, err := cmd.StdinPipe()
@@ -166,7 +200,7 @@ func (m *Manager) StartAt(t Target) (State, error) {
 	noLink := time.AfterFunc(link, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if r.st.Phase == Starting {
+		if r.st.Phase == Starting && r.token == "" { // a token's sign-in has no link to wait for
 			r.why = fmt.Sprintf("claude gave no sign-in link within %s", link)
 			if m.GitHub {
 				r.why = fmt.Sprintf("gh gave no one-time code within %s", link)
@@ -174,6 +208,9 @@ func (m *Manager) StartAt(t Target) (State, error) {
 			r.cancel()
 		}
 	})
+	if token != "" {
+		_, _ = io.WriteString(stdin, token+"\n") // a command that is gone already says why itself
+	}
 	go m.wait(cmd, ctx, r, noLink)
 	return r.st, nil
 }
@@ -193,10 +230,18 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 	}
 	why = failure(m.command(), err, cmd.ProcessState, why)
 	r.st.Code = "" // of no more use
+	token := r.token
+	r.token = ""
 	if why != "" {
 		out := Strip(string(r.out))
 		if m.GitHub {
 			out = ghPrompt.ReplaceAllString(out, "")
+		}
+		if token != "" {
+			out = strings.ReplaceAll(out, token, "[token]")
+			if strings.Contains(out, "HTTP 401") {
+				why = "GitHub refused the token"
+			}
 		}
 		if last := lastLines(out); last != "" {
 			why += ": " + last

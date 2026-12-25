@@ -181,6 +181,7 @@ func TestARemoteDeviceSignsNoWorkerInToGitHub(t *testing.T) {
 		rig.h.GitHubLogins = &login.Manager{GitHub: true}
 		for _, c := range []struct{ method, path, body string }{
 			{"POST", "/api/worker/github", `{"alias":"mini"}`},
+			{"POST", "/api/worker/github/token", `{"alias":"mini","token":"made-up"}`},
 			{"GET", "/api/worker/github?alias=mini", ""},
 			{"POST", "/api/worker/github/cancel", `{"alias":"mini"}`},
 		} {
@@ -201,6 +202,9 @@ func TestACloudWorkerSignsInToNoGitHub(t *testing.T) {
 	rig.signIn(t)
 	if code, b := rig.addCloud("forge"); code != http.StatusOK {
 		t.Fatalf("add: %d %s", code, b)
+	}
+	if resp := rig.do("POST", "/api/worker/github/token", `{"alias":"forge","token":"made-up"}`); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("sign in to GitHub with a token on a cloud worker: %d, want 403", resp.StatusCode)
 	}
 	if resp := rig.do("POST", "/api/worker/github", `{"alias":"forge"}`); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("sign in to GitHub on a cloud worker: %d, want 403", resp.StatusCode)

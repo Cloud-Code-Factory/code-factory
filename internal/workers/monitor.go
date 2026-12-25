@@ -253,7 +253,7 @@ func (m *Monitor) Rest(ctx context.Context, alias string) bool {
 }
 
 // Stale says whether the worker's last check ran with other accounts than now, other logins for them here, or other
-// repos' tools a worker needs: one that ran before this machine's logins were known couldn't tell a worker
+// repos' tools a worker needs, or without a repo that may run on workers now, which GitHub wasn't asked about: one that ran before this machine's logins were known couldn't tell a worker
 // signed in as another. False when no check ran yet.
 func (m *Monitor) Stale(alias string) bool {
 	m.mu.Lock()
@@ -270,6 +270,14 @@ func (m *Monitor) Stale(alias string) bool {
 	var toolsNow []RepoTools
 	if m.Tools != nil {
 		toolsNow = m.Tools()
+	}
+	if !m.SSH.cloud(alias) {
+		asked := reposOf(with)
+		for _, repo := range reposOf(now) {
+			if !slices.Contains(asked, repo) {
+				return true
+			}
+		}
 	}
 	return !slices.EqualFunc(with, now, Account.sameCheck) || !slices.EqualFunc(tools, toolsNow, func(a, b RepoTools) bool {
 		return a.Repo == b.Repo && slices.Equal(a.Tools, b.Tools)

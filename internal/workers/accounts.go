@@ -24,6 +24,7 @@ type findings struct {
 	claudePath     string // where, "" for PATH
 	keychainLocked bool
 	accounts       map[string]accountFound // by config folder there (Account.Dir)
+	cantPush       map[string]bool         // the repos the GitHub sign-in can't push to
 }
 
 // accountFound is what was read of one account, with the account as it was asked for.
@@ -55,6 +56,7 @@ func (r Readiness) forAccounts(accounts []Account) Readiness {
 	if f.claude {
 		r.addAccounts(accounts)
 	}
+	r.addPush(accounts)
 	r.blockingFirst()
 	r.Status = Ready
 	if len(r.Missing) > 0 {
@@ -186,6 +188,11 @@ func (r Readiness) HoldsBack(repo config.Repo, what Starting) string {
 		}
 		return "claude's first-run setup isn't finished for " + accountLabel(p.Account) + dir +
 			", which this repo uses: finish it there, then press Check again in Settings › Workers"
+	}
+	if what == StartsJob && slices.ContainsFunc(r.Problems, func(p Problem) bool {
+		return p.Kind == ProblemGitHubPush && slices.Contains(p.Repos, repo.Name)
+	}) {
+		return "its GitHub sign-in can't push to this repo: use Sign in beside it in Settings › Workers, as a login or with a token that can"
 	}
 	if lacks := r.Lacks(repo.WorkerTools); what == StartsJob && len(lacks) > 0 {
 		return "it lacks " + strings.Join(lacks, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): install " +

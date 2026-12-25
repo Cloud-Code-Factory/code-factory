@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -105,4 +106,34 @@ func prCreate(dir string, w World, args []string) {
 	w.Pulls[repo] = append(slices.Clone(w.Pulls[repo]), pr)
 	save(dir, w)
 	fmt.Println(pr.URL)
+}
+
+var permissionOf = regexp.MustCompile(`(\w+):repository\(owner:"([^"]*)",name:"([^"]*)"\)`)
+
+// permissions answers what the sign-in may do in each repo the query names. As GitHub does, a repo it can't see is null
+// with a NOT_FOUND error beside the others' answers, and gh prints them all and exits 1.
+func permissions(w World, me, query string) {
+	data, errs := map[string]any{}, []map[string]any{}
+	for _, m := range permissionOf.FindAllStringSubmatch(query, -1) {
+		repo := m[2] + "/" + m[3]
+		p, ok := w.Permissions[me][repo]
+		if !ok {
+			p = "WRITE"
+		}
+		if p == "" {
+			data[m[1]] = nil
+			errs = append(errs, map[string]any{"type": "NOT_FOUND", "path": []string{m[1]},
+				"message": "Could not resolve to a Repository with the name '" + repo + "'."})
+			continue
+		}
+		data[m[1]] = map[string]string{"viewerPermission": p}
+	}
+	answer := map[string]any{"data": data}
+	if len(errs) > 0 {
+		answer["errors"] = errs
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(answer)
+	if len(errs) > 0 {
+		fail(fmt.Sprint("gh: ", errs[0]["message"]))
+	}
 }

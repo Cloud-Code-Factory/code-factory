@@ -217,7 +217,7 @@ describe("the Settings modal's layout", () => {
     });
     expect(phone.get("dialog.modal")!.padding).toContain("env(safe-area-inset-bottom)");
     expect(phone.get("dialog.modal[open] > .modal-actions")).toMatchObject({ "margin-top": "auto" });
-    expect(phone.get('dialog.modal :is(input[type="text"], input[type="number"], select, textarea)')).toMatchObject({ "font-size": "16px" });
+    expect(phone.get('dialog.modal :is(input[type="text"], input[type="password"], input[type="number"], select, textarea)')).toMatchObject({ "font-size": "16px" });
     expect(phone.get("dialog.modal :is(.actions, .account-actions)")).toMatchObject({ "flex-direction": "column" });
     expect(phone.get("dialog.modal :is(.actions, .account-actions) > button")).toMatchObject({ width: "100%" });
   });

@@ -575,6 +575,68 @@ describe("Workers settings", () => {
       expect(within(row).getByRole("button", { name: "Sign in" })).toBeEnabled();
     });
 
+    it("signs in with a pasted token, which it shows and keeps nowhere", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const section = await openWorkers();
+      const row = openMachine(section, "box");
+      expect(within(row).queryByLabelText("Token")).not.toBeInTheDocument();
+      const open = within(line(row)).getByRole("button", { name: "Use a token instead", expanded: false });
+      fireEvent.click(open);
+      expect(open).toHaveAttribute("aria-expanded", "true");
+      const box = within(line(row)).getByLabelText("Token");
+      expect(box).toHaveAttribute("type", "password");
+      expect(within(line(row)).getByRole("link", { name: "Which permissions it needs" })).toHaveAttribute(
+        "href",
+        "https://codefactory.cloud/docs/workers/#sign-in-with-a-token",
+      );
+      const send = within(line(row)).getByRole("button", { name: "Sign in with the token" });
+      expect(send).toBeDisabled();
+      fireEvent.change(box, { target: { value: " made-up-token " } });
+      fireEvent.click(send);
+
+      expect(await within(line(row)).findByText("Signing in with the token…")).toBeVisible();
+      expect(posts(api, "/api/worker/github/token").map((p) => p.body)).toEqual([{ alias: "box", token: "made-up-token" }]);
+      expect(document.body.innerHTML).not.toContain("made-up-token");
+      api.githubApproves = "octocat";
+      expect(await within(row).findByText("GitHub: signed in as octocat")).toBeVisible();
+      expect(lineOf(section, "box")).toHaveTextContent("Ready");
+    });
+
+    it("says why GitHub refused a token, and takes another", async () => {
+      const api = installFakeApi(noRepos);
+      api.githubRefuses = "GitHub refused the token: error validating token: HTTP 401: Bad credentials";
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Use a token instead" }));
+      fireEvent.change(within(row).getByLabelText("Token"), { target: { value: "made-up-token" } });
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in with the token" }));
+      expect(await within(row).findByRole("alert")).toHaveTextContent("GitHub refused the token");
+      expect(within(row).getByLabelText("Token")).toHaveValue("");
+      expect(within(row).getByRole("button", { name: "Sign in" })).toBeEnabled();
+    });
+
+    it("names the repos it can't push to, with the same sign-in, until one that can", async () => {
+      const api = installFakeApi(noRepos);
+      const readiness: Readiness = {
+        ...signedOut,
+        status: "ready",
+        githubLogin: "narrow",
+        problems: [problem("github-push", { blocks: false, repos: ["acme/api", "acme/web"] })],
+      };
+      api.workers.workers = [worker({ alias: "box", readiness })];
+      const section = await openWorkers();
+      expect(lineOf(section, "box")).toHaveTextContent("1 warning");
+      const row = openMachine(section, "box");
+      const text = "The GitHub sign-in can't push to acme/api or acme/web: none of their jobs run here";
+      const held = within(row).getByText(text).closest("li")!;
+      expect(held).toHaveTextContent("Warning");
+      fireEvent.click(within(held).getByRole("button", { name: "Sign in" }));
+      api.githubApproves = "octocat";
+      expect(await within(row).findByText("GitHub: signed in as octocat")).toBeVisible();
+      expect(within(row).queryByText(text)).not.toBeInTheDocument();
+    });
+
     it("sends a remote device to the Mac's console", async () => {
       const api = installFakeApi(noRepos);
       api.workers = workers({ canEdit: false, workers: [worker({ alias: "box", readiness: signedOut })] });

@@ -591,6 +591,8 @@ func start(o options) (*started, error) {
 	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
 	h.GitHubLogins = &login.Manager{GitHub: true, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
+	}, RemoteToken: func(ctx context.Context, worker string) *exec.Cmd {
+		return ssh.Cmd(ctx, worker, workers.GitHubTokenScript(), false)
 	}, OnWorkerSignedIn: checkSignedIn}
 	h.Jobs.OnChange = h.Sched.OnChange
 	// What waits for a config: the restart check (jobs whose window is gone fail and release their claims; live ones
