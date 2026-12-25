@@ -395,3 +395,44 @@ func TestACloudWorkerFromAnEarlierVersionStillGetsSuggestedNumbers(t *testing.T)
 		t.Errorf("loaded as %+v, cloud %+v", w, w.Cloud)
 	}
 }
+
+// One whose numbers the operator changed while it was being made keeps them.
+func TestACloudWorkerFromAnEarlierVersionKeepsTheOperatorsNumbers(t *testing.T) {
+	for _, numbers := range []string{`"sessionsAtOnce": 1, "implementersAtOnce": 2`, `"sessionsAtOnce": 3`} {
+		c, err := config.Load(writeConfig(t, `{"repos": [], "workers": [{"alias": "forge", `+numbers+`,
+			"cloud": {"id": "w1", "host": "h.sprites.dev", "user": "u", "creating": true, "suggestSessions": true}}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, _ := c.Worker("forge"); w.SuggestNumbers || w.Cloud.SuggestSessions {
+			t.Errorf("%s: loaded as %+v, cloud %+v", numbers, w, w.Cloud)
+		}
+	}
+}
+
+// One number changed alone keeps the other as the config file has it, not as it was last read here.
+func TestOneNumberChangedKeepsTheOtherInTheFile(t *testing.T) {
+	path := writeConfig(t, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1, "implementersAtOnce": 1, "suggestNumbers": true}]}`)
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, implementers := 6, 4
+	if err := cli.SetWorkerNumbers("mini", &sessions, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetWorkerNumbers("mini", nil, &implementers); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := c.Worker("mini"); w.SessionsAtOnce != 6 || w.ImplementersAtOnce != 4 || w.SuggestNumbers || w.NumbersChanged == "" {
+		t.Errorf("mini: %+v", w)
+	}
+	var nf config.NotFound
+	if err := c.SetWorkerNumbers("nope", &sessions, nil); !errors.As(err, &nf) {
+		t.Errorf("nope: %v", err)
+	}
+}

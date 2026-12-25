@@ -90,9 +90,9 @@ type workerRequest struct {
 	ImplementersAtOnce *int `json:"implementersAtOnce,omitempty"`
 }
 
-// worker is the worker req asks for: a number left out is was's.
-func (req workerRequest) worker(was config.Worker) config.Worker {
-	w := config.Worker{Alias: req.Alias, SessionsAtOnce: was.SessionsAtOnce, ImplementersAtOnce: was.ImplementersAtOnce, Cloud: was.Cloud, Address: was.Address}
+// worker is the worker req asks to add.
+func (req workerRequest) worker() config.Worker {
+	w := config.Worker{Alias: req.Alias}
 	if req.SessionsAtOnce != nil {
 		w.SessionsAtOnce = *req.SessionsAtOnce
 	}
@@ -153,7 +153,7 @@ func (s *Server) addWorker(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	wk := req.worker(config.Worker{})
+	wk := req.worker()
 	if req.SessionsAtOnce == nil && req.ImplementersAtOnce == nil {
 		wk = unnumbered(wk)
 	}
@@ -197,14 +197,13 @@ func (s *Server) checkWorker(ctx context.Context, alias string) workers.Readines
 	return rd
 }
 
-// editWorker is a worker's sessions at once changed.
+// editWorker is a worker's sessions at once, its implementers at once or both changed: one left out stays.
 func (s *Server) editWorker(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
 	if !decode(w, r, &req) {
 		return
 	}
-	was, _ := s.cfg.Worker(req.Alias)
-	err := s.cfg.SetWorker(req.worker(was))
+	err := s.cfg.SetWorkerNumbers(req.Alias, req.SessionsAtOnce, req.ImplementersAtOnce)
 	logAction("change worker", err, "worker", req.Alias)
 	if err != nil {
 		configError(w, err)

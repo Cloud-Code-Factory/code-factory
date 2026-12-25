@@ -204,7 +204,8 @@ func (c *Config) normalizeWorkers() error {
 		if w.Cloud != nil && w.Cloud.SuggestSessions {
 			cw := *w.Cloud
 			cw.SuggestSessions = false
-			w.Cloud, w.SuggestNumbers = &cw, true
+			// Numbers other than those it was added with are the operator's, and stay.
+			w.Cloud, w.SuggestNumbers = &cw, w.SessionsAtOnce == 1 && w.ImplementersAtOnce == 0
 			c.Workers[i] = w
 		}
 		if err := w.check(); err != nil {
@@ -319,6 +320,29 @@ func (c *Config) SetWorker(w Worker) error {
 		w.SuggestNumbers = false // these are the operator's
 		w.NumbersChanged = numbersChanged(was, w)
 		next.Workers[i] = w
+		return nil
+	})
+}
+
+// SetWorkerNumbers sets the worker's sessions at once and its implementers at once (0: the default), each unless nil: one
+// left out keeps the one the config file has, which the CLI or SetSuggested may have changed since it was last read. An
+// alias the config doesn't have is NotFound.
+func (c *Config) SetWorkerNumbers(alias string, sessions, implementers *int) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
+		if i < 0 {
+			return NotFound{"no worker " + alias + " in the config"}
+		}
+		w := &next.Workers[i]
+		was := *w
+		if sessions != nil {
+			w.SessionsAtOnce = *sessions
+		}
+		if implementers != nil {
+			w.ImplementersAtOnce = *implementers
+		}
+		w.SuggestNumbers = false // these are the operator's
+		w.NumbersChanged = numbersChanged(was, *w)
 		return nil
 	})
 }
