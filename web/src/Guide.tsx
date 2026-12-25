@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { accountLabel } from "./Accounts";
 import { createLabel, type Guide as GuideState, getGuide } from "./api";
+import { DOCS } from "./docs";
 import { MissingLabels } from "./RepoPanel";
 
 // Guide is the getting-started guide: one screen in place of the console, shown once after Finish setup and from the
@@ -37,6 +38,9 @@ export function Guide({ onDone }: { onDone: () => void }) {
           Matt Pocock's skills
         </a>{" "}
         (the mattpocock-skills plugin), which you run by hand in each repo. This list shows what is ready and what is left.
+      </p>
+      <p>
+        The <DocsLink>Code Factory docs</DocsLink> explain the queue, jobs, merging, accounts and more in full.
       </p>
       {problem && <p role="alert">{problem}</p>}
       <h3>Checklist</h3>
@@ -99,7 +103,8 @@ export function Guide({ onDone }: { onDone: () => void }) {
           Code Factory: no label says so. A spec is the lowest level with sub-issues, so an issue over several specs (a
           PRD) is never run itself. Code Factory queues a spec once one of its sub-issues is labelled ready and not
           blocked, whether or not the spec itself is labelled, unless the spec still has the triage label. It runs each
-          spec with its sub-issues as one job, and keeps those sub-issues out of issue groups.
+          spec with its sub-issues as <DocsLink page="concepts/jobs/">one job</DocsLink>, and keeps those sub-issues out
+          of issue groups.
         </li>
         <li>
           <strong>One-off issues and bugs:</strong> <code>/triage</code> moves issues to <code>ready-for-agent</code>.
@@ -107,9 +112,11 @@ export function Guide({ onDone }: { onDone: () => void }) {
           change it in the repo's settings.
         </li>
         <li>
-          <strong>Then in Code Factory:</strong> each repo's queue lists its queue items, specs first, then issue groups.
-          Start one by hand, or turn Auto on to start them as slots free up. Use Skip to hold a queue item back. Merge is
-          Ask (a Merge button per job) until you set it to Auto.
+          <strong>Then in Code Factory:</strong> each repo's <DocsLink page="concepts/queue/">queue</DocsLink> lists its
+          queue items, specs first, then issue groups. Start one by hand, or turn Auto on to start them as slots free up.
+          Auto pauses while the <DocsLink page="concepts/accounts-and-usage/">account's usage</DocsLink> is at its usage cap.
+          Use Skip to hold a queue item back. <DocsLink page="concepts/merging/">Merge</DocsLink> is Ask (a Merge button
+          per job) until you set it to Auto.
         </li>
       </ol>
       <p>
@@ -124,6 +131,15 @@ export function Guide({ onDone }: { onDone: () => void }) {
 // accountName is how the guide names an account: the default account, or the work account.
 function accountName(name: string): string {
   return name === "" ? accountLabel(name) : `${accountLabel(name)} account`;
+}
+
+// DocsLink links to a page of the docs site, or to its home without one, in a new tab.
+function DocsLink({ page = "", children }: { page?: string; children: ReactNode }) {
+  return (
+    <a href={DOCS + page} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
 }
 
 function Item({ label, done, children }: { label: string; done: boolean; children: ReactNode }) {

@@ -32,6 +32,15 @@ function item(g: HTMLElement, name: string) {
   return within(g).getByRole("listitem", { name });
 }
 
+// expectDocsLink finds the docs link by its text and checks its address and that it opens in a new tab.
+function expectDocsLink(container: HTMLElement, name: string, href: string) {
+  const link = within(container).getByRole("link", { name });
+  expect(link).toHaveAttribute("href", href);
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  return link;
+}
+
 describe("The getting-started guide", () => {
   it("shows after Finish setup instead of the console, and Go to the console marks it seen", async () => {
     const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: accounts.slice(0, 1), guideSeen: false });
@@ -180,5 +189,45 @@ describe("The getting-started guide", () => {
     expect(at("/to-spec")).toBeLessThan(at("/to-tickets"));
     expect(at("/to-tickets")).toBeLessThan(at("/triage"));
     expect(at("/triage")).toBeLessThan(at("Auto"));
+  });
+
+  it("links the docs home above the checklist, while it loads and once it has", async () => {
+    const api = installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    let answer = () => {};
+    api.holdGuide = new Promise((resolve) => (answer = resolve));
+    openLink("/guide");
+    render(<App />);
+    const g = await guide();
+    expect(g).toHaveTextContent("Checking…");
+    expectDocsLink(g, "Code Factory docs", "https://codefactory.cloud/docs/");
+
+    answer();
+    const checklist = await within(g).findByRole("list", { name: "Checklist" });
+    const link = expectDocsLink(g, "Code Factory docs", "https://codefactory.cloud/docs/");
+    expect(link.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("links the docs home when the checklist fails to load", async () => {
+    const api = installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    api.guideRefusal = { status: 500, error: "couldn't read the plugins" };
+    openLink("/guide");
+    render(<App />);
+    const g = await guide();
+    expect(await within(g).findByRole("alert")).toHaveTextContent("couldn't read the plugins");
+    expectDocsLink(g, "Code Factory docs", "https://codefactory.cloud/docs/");
+  });
+
+  it("links each topic of the workflow to its docs page, once each", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const steps = within(await guide()).getByRole("list", { name: "The workflow" });
+    const concepts = "https://codefactory.cloud/docs/concepts/";
+    expectDocsLink(steps, "one job", `${concepts}jobs/`);
+    expectDocsLink(steps, "queue", `${concepts}queue/`);
+    expectDocsLink(steps, "Merge", `${concepts}merging/`);
+    expectDocsLink(steps, "account's usage", `${concepts}accounts-and-usage/`);
+    expect(within(steps).getAllByRole("link")).toHaveLength(4);
+    expect(steps).toHaveTextContent("Auto pauses while the account's usage is at its usage cap.");
   });
 });
