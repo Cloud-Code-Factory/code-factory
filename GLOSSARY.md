@@ -49,7 +49,7 @@ The macOS machine where code-factory is installed and runs its queue, dispatcher
 _Avoid_: this machine, local, host, local machine
 
 **Worker**:
-Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
+Another machine that runs sessions for the Mac's code-factory, reached over SSH by an alias from the operator's `~/.ssh/config` or by the address and user the operator gave and the host key they confirmed. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
 _Avoid_: host, node, remote machine
 
 **Where jobs run**:

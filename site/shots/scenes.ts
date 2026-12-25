@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State } from "../../web/src/api";
+import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -743,6 +743,39 @@ scenes.push({
     await page.getByRole("button", { name: /^box/ }).click();
     await page.getByRole("button", { name: "First run" }).click();
     await page.getByRole("button", { name: "Close terminal" }).scrollIntoViewIfNeeded();
+  },
+});
+
+// Adding a machine by its address (Workers, "Add a worker"): the machine has answered, and its host key's fingerprint waits
+// to be confirmed.
+scenes.push({
+  name: "workers-connect",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/workers",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": workers({}),
+    "POST /api/worker/connect": {
+      outcome: "confirm",
+      hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3KhXdTwQp0kCRZrWXHwH9sBLhGRYhUfBCtbdNTPR4P",
+      keyType: "ED25519",
+      fingerprint: "SHA256:C3GNc+9pVzFjQjBokKIJ4mmI0IUDXh0f/bZpspj5V5k",
+    } satisfies WorkerConnect,
+    "/api/remote-access": {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: "Add a machine" }).click();
+    await page.getByLabel("Name").fill("mini");
+    await page.getByLabel("Address").fill("mini.local");
+    await page.getByLabel("User").fill("sam");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, connect" }).scrollIntoViewIfNeeded();
   },
 });
 

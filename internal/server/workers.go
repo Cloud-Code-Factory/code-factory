@@ -81,7 +81,7 @@ type workerRequest struct {
 
 // worker is the worker req asks for: its implementers at once left out are was's.
 func (req workerRequest) worker(was config.Worker) config.Worker {
-	w := config.Worker{Alias: req.Alias, SessionsAtOnce: req.SessionsAtOnce, ImplementersAtOnce: was.ImplementersAtOnce, Cloud: was.Cloud}
+	w := config.Worker{Alias: req.Alias, SessionsAtOnce: req.SessionsAtOnce, ImplementersAtOnce: was.ImplementersAtOnce, Cloud: was.Cloud, Address: was.Address}
 	if req.ImplementersAtOnce != nil {
 		w.ImplementersAtOnce = *req.ImplementersAtOnce
 	}
@@ -177,10 +177,15 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	if s.Jobs != nil && s.Jobs.Store != nil {
 		s.Jobs.DropClosedTerminals(req.Alias)
 	}
-	if wk.Cloud != nil {
+	if wk.Address != nil && s.CloseWorker != nil {
+		// While its entry is still there, which says where its connection is: one added at the same address later mustn't
+		// share it, as it may have another host key.
+		s.CloseWorker(context.WithoutCancel(r.Context()), req.Alias)
+	}
+	if wk.Cloud != nil || wk.Address != nil {
 		s.forgetCloudWorker(req.Alias)
 		if err := s.writeSSHConfig(); err != nil {
-			slog.Error("removing a cloud worker's alias from Code Factory's ssh config", "worker", req.Alias, "error", err.Error())
+			slog.Error("removing a worker's alias from Code Factory's ssh config", "worker", req.Alias, "error", err.Error())
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})

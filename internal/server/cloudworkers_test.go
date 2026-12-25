@@ -70,7 +70,7 @@ func startCloudWorkers(t *testing.T, account testharness.CloudAccount) *cloudWor
 	rig.h.Workers = rig.checker
 	rig.h.CloudDir = rig.dir
 	rig.h.WriteSSHConfig = func() error {
-		_, err := workers.WriteSSHConfig(rig.dir, rig.sshHome, workers.CloudHostsOf(cfg, rig.dir)...)
+		_, err := workers.WriteSSHConfig(rig.dir, rig.sshHome, workers.HostEntriesOf(cfg, rig.dir)...)
 		return err
 	}
 	rig.remote = startRemote(t, true)
@@ -583,13 +583,13 @@ func TestACloudWorkerIsHeldUntilItsHostKeysAreSaved(t *testing.T) {
 	if code, body := rig.addCloud("forge"); code != http.StatusOK {
 		t.Fatalf("add: %d %s", code, body)
 	}
-	if !rig.h.HoldsCloudWorker("forge") {
+	if !rig.h.HoldsWorker("forge") {
 		t.Error("not held while it is made")
 	}
 	rig.fake.NameHostKeys("forge", []string{key})
 	rig.fake.HoldWorkersCreating(false)
 	rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "" && w.Readiness != nil })
-	if rig.h.HoldsCloudWorker("forge") {
+	if rig.h.HoldsWorker("forge") {
 		t.Error("still held once ready")
 	}
 	select {
@@ -635,12 +635,12 @@ func TestACloudWorkerStillBeingMadeIsTakenUpAfterARestart(t *testing.T) {
 	next.CloudDir = rig.dir
 	next.WriteSSHConfig = func() error { return nil }
 	next.ResumeCloudWorkers()
-	if !next.HoldsCloudWorker("forge") {
+	if !next.HoldsWorker("forge") {
 		t.Error("not held after the restart")
 	}
 	rig.fake.NameHostKeys("forge", []string{key})
 	rig.fake.HoldWorkersCreating(false)
-	for deadline := time.Now().Add(15 * time.Second); next.HoldsCloudWorker("forge"); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); next.HoldsWorker("forge"); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("still held once ready")
 		}
@@ -673,8 +673,8 @@ func TestABrokenHostKeyNamedLaterFailsTheCard(t *testing.T) {
 	rig.fake.NameHostKeys("forge", []string{"hello"})
 	rig.fake.HoldWorkersCreating(false)
 	w := rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "failed" })
-	if !strings.Contains(w.Error, "no usable host key") || !rig.h.HoldsCloudWorker("forge") {
-		t.Errorf("the card says %q, held %v", w.Error, rig.h.HoldsCloudWorker("forge"))
+	if !strings.Contains(w.Error, "no usable host key") || !rig.h.HoldsWorker("forge") {
+		t.Errorf("the card says %q, held %v", w.Error, rig.h.HoldsWorker("forge"))
 	}
 }
 
@@ -686,7 +686,7 @@ func TestACloudWorkerWithNoSSHEntryIsHeld(t *testing.T) {
 	if code, body := rig.addCloud("forge"); code != http.StatusOK || !strings.Contains(body, "disk full") {
 		t.Fatalf("add: %d %s", code, body)
 	}
-	if !rig.h.HoldsCloudWorker("forge") {
+	if !rig.h.HoldsWorker("forge") {
 		t.Error("not held")
 	}
 }

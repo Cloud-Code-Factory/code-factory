@@ -1,13 +1,13 @@
 ---
 title: Workers
-description: Add another Mac or Linux machine as a worker, reached by an SSH alias, or a cloud worker that Code Factory Cloud runs for you, to run jobs' sessions on its compute.
+description: Add another Mac or Linux machine as a worker, reached over SSH by its address, or a cloud worker that Code Factory Cloud runs for you, to run jobs' sessions on its compute.
 ---
 
 A **worker** is another machine that runs jobs' sessions for the Mac: a spare Mac mini, a Linux server, a box behind
 Tailscale, a hosted sandbox such as a Fly Sprite, or a [cloud worker](#cloud-workers) that Code Factory Cloud runs
 for you. This Mac keeps the queue, Auto and the console; the worker only
-runs sessions. Code Factory reaches a worker over plain SSH, by an alias from your `~/.ssh/config`, and installs
-nothing there: it copies what a job or a terminal needs each time it opens one, and no daemon runs on the worker (a Fly Sprite's
+runs sessions. Code Factory reaches a worker over plain SSH, by its address and user or by an alias from your
+`~/.ssh/config`, and installs nothing there: it copies what a job or a terminal needs each time it opens one, and no daemon runs on the worker (a Fly Sprite's
 [keep-awake loop](#a-sprite-stays-awake-while-it-has-jobs) runs only while it has jobs).
 
 With no workers, nothing changes: every job runs on this Mac, as before. With workers, each repo chooses whether its
@@ -15,10 +15,12 @@ jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-work
 
 ## What a worker needs
 
-- **An SSH alias that connects with a key and no prompt.** Add a `Host` to `~/.ssh/config` on this Mac, and check that
-  `ssh <alias> true` returns without asking for anything. Code Factory connects with `BatchMode=yes`, so an alias that
-  needs a password or a passphrase typed in never connects: load the key in your SSH agent (or the macOS Keychain)
-  first. How the alias reaches the machine (your LAN, Tailscale, a forwarded port) is up to SSH.
+- **SSH turned on, with your key and no prompt.** You give Code Factory the machine's address and user, and it connects
+  with your own SSH keys and agent. When the machine doesn't have your key yet, the console shows the command that puts
+  it there. Code Factory connects with `BatchMode=yes`, so a key whose passphrase has to be typed in never connects:
+  load it in your SSH agent (or the macOS Keychain) first. The address can be on your LAN, on Tailscale or a forwarded
+  port. A machine that needs more of SSH, such as a jump host, is added by
+  [an alias](#use-an-ssh-alias-instead) from your `~/.ssh/config`.
 - **macOS or Linux, on amd64 (Intel) or arm64 (Apple silicon, Graviton, Ampere).**
 - **tmux, git and gh**, with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
   [cloud worker](#cloud-workers) needs no gh sign-in: its jobs and terminals reach GitHub through the Code Factory
@@ -127,7 +129,9 @@ Nothing is copied: each folder is signed in on the worker on its own. The simple
 beside a signed-out account in **Settings › Workers** (below). To do it by hand instead, sign in the default account
 with `claude auth login` over `ssh -t`, and a named one with its folder set. Code Factory searches the extra folders
 above itself, but a command you run over ssh doesn't, so give claude's full path: an SSH session's `PATH` often leaves
-out `~/.local/bin`, where claude's installer puts it.
+out `~/.local/bin`, where claude's installer puts it. These commands name an alias from your `~/.ssh/config`; for a worker
+added [by its address](#add-a-worker), start them with `ssh -F ~/.config/code-factory/ssh_config`, as those the console
+shows do.
 
 ```sh
 ssh -t mini '~/.local/bin/claude auth login'                                  # the default account, ~/.claude
@@ -200,7 +204,9 @@ the jobs need:
   connections to a worker never forward anything, whatever the alias says: each turns off agent and X11 forwarding
   and clears the alias's port forwardings on its own command line. A plain `ssh <alias>` of your own still follows the
   alias.
-- **`StrictHostKeyChecking accept-new` trusts the first host key the alias shows.** Code Factory connects with
+- **Check the host key you confirm.** Adding a machine [by its address](#add-a-worker) shows its host key's fingerprint
+  before anything is sent to it, and from then on Code Factory connects only to a machine with that key.
+- **For an alias, `StrictHostKeyChecking accept-new` trusts the first host key it shows.** Code Factory connects with
   `BatchMode=yes`, so it can't answer the prompt to accept a new host key. With `accept-new`, the first connection
   takes whatever key the host shows and later ones refuse a different key; without it, connect once by hand in a
   terminal and check the key before you add the worker.
@@ -222,37 +228,28 @@ From a fresh machine to one Code Factory can use, in order. The examples call th
 
   Other distros name the package and the service a little differently (often `sshd`).
 
-### 2. Create a key and install it
+### 2. Add it in the console
 
-On this Mac, make a key (skip this if you already have one in `~/.ssh`) and copy it to the worker. `ssh-copy-id`
-asks for the worker's password this once.
+[Add the worker](#add-a-worker) by its address and user. If it doesn't have your SSH key yet, the console shows the
+command to run in a terminal on this Mac: `ssh-copy-id`, which asks for the worker's password this once, after
+`ssh-keygen` when you have no key. The worker then shows what it still needs, which the next steps install.
 
-```sh
-ssh-keygen -t ed25519
-ssh-copy-id me@mini.local
-```
-
-### 3. Add an alias on this Mac
-
-Add a `Host` to `~/.ssh/config` on this Mac:
-
-```
-Host mini
-  HostName mini.local
-  User me
-  IdentityFile ~/.ssh/id_ed25519
-  AddKeysToAgent yes
-  UseKeychain yes
-```
-
-`AddKeysToAgent` and `UseKeychain` let a key with a passphrase load from the macOS Keychain, so Code Factory's
-`BatchMode=yes` connects without a prompt. Store the passphrase in the Keychain once:
+If your key has a passphrase, store it in the macOS Keychain once, so Code Factory's `BatchMode=yes` connects without a
+prompt:
 
 ```sh
 ssh-add --apple-use-keychain ~/.ssh/id_ed25519
 ```
 
-### 4. Install the tools on the worker
+and have ssh load it from there, in `~/.ssh/config` on this Mac:
+
+```
+Host *
+  AddKeysToAgent yes
+  UseKeychain yes
+```
+
+### 3. Install the tools on the worker
 
 On the worker, install tmux, git, gh and Node:
 
@@ -279,52 +276,74 @@ curl -fsSL https://claude.ai/install.sh | bash
 Code Factory finds the tools in the folders [What a worker needs](#what-a-worker-needs) lists, so an SSH session whose
 `PATH` leaves them out is fine.
 
-### 5. Sign in on the worker
+### 4. Sign in on the worker
 
-You can leave the sign-ins for later: once you have [added the worker](#add-a-worker), its details have a **Sign in**
-button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker) it needs, and a **First run**
+The worker's details in the console have a **Sign in** button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker) it needs, and a **First run**
 button for Claude Code's first-run setup.
 
 To sign in by hand instead, sign gh in, then Claude Code for the account of each repo that may run on workers: the default
 account, and each named one with its config folder set, the same folder as on this Mac (see
 [Accounts on a worker](#accounts-on-a-worker)). For gh, choose GitHub.com, HTTPS and to authenticate Git with your GitHub
-credentials. From this Mac:
+credentials. Run these on the worker:
 
 ```sh
-ssh -t mini gh auth login
-ssh -t mini '~/.local/bin/claude auth login'                                  # the default account, ~/.claude
-ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login' # a named account, ~/.claude-work
+gh auth login
+~/.local/bin/claude auth login                                  # the default account, ~/.claude
+CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login # a named account, ~/.claude-work
 ```
 
 Then finish Claude Code's first-run setup for each account: run `claude` once in a terminal with the same folder,
 go through the theme and login method, and type `/exit`.
 
 ```sh
-ssh -t mini '~/.local/bin/claude'
-ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude'
+~/.local/bin/claude
+CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude
 ```
 
 On a macOS worker, claude's sign-in lives in the login Keychain, which is often locked over SSH: see
 [Keychain locked](#keychain-locked-macos-workers).
 
-### 6. Check from this Mac
+### 5. Check it
 
-```sh
-ssh mini true                                                         # returns at once, asking for nothing
-ssh mini gh auth status
-ssh mini node --version                                                # v26.15.1 or later
-ssh mini '~/.local/bin/claude auth status'
-ssh mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth status'
-```
-
-If ssh says `command not found`, the tool is in a folder the SSH session's `PATH` leaves out: give its full path, such
-as `/opt/homebrew/bin/gh` on a Mac. Then [add the worker](#add-a-worker): its **Check** (or
-`code-factory workers test mini`) is the readiness check that counts.
+Open the worker in **Settings › Workers** and click **Check again**, or run `code-factory workers test mini` on this
+Mac. It is ready when nothing is left that [stops its jobs](#problems-and-warnings).
 
 ## Add a worker
 
 In the console on this Mac, open **Settings › Workers** (the gear at the top right, then the **Workers** tab) and click
 **Add a machine**:
+
+1. Give it a **Name** (lowercase letters, digits and hyphens, such as `mini`), its **Address** (a host name or an IP
+   address), the **User** you sign in to it as, and its **Port** if that isn't 22. Click **Connect**.
+2. Code Factory reads the machine's SSH host key, before it sends anything else, and shows its fingerprint. To check it,
+   run the command under it on the machine itself: the two should be the same. Then click **Yes, connect**.
+3. Code Factory connects with your own SSH keys and agent, never a password, and checks the machine. It opens in the
+   list, with what it still needs, and its **sessions at once** set from its CPU count (half its CPUs).
+
+![Add a machine in the console: a name, an address and a user filled in, and under them the machine's ED25519 host key fingerprint to confirm, with Yes, connect and Cancel](../../../assets/shots/workers-connect.png)
+
+When it can't be added, the form says why, and nothing is saved:
+
+- **It didn't answer**: check the address and the port, and that SSH is on there.
+- **It refused your key**: run the command shown in a terminal on this Mac, then click **Try again**. It is an
+  `ssh-copy-id`, which asks for the machine's password there, after an `ssh-keygen` when you have no key yet.
+- **Its host key isn't the one you confirmed**: another machine may be answering at that address. **Try again** shows
+  the key it has now.
+- **An OS or CPU Code Factory doesn't run on.**
+- **The name is already a `Host` in your `~/.ssh/config`**: use that alias, or another name.
+
+Code Factory keeps the worker's address, user, port and host key, and writes its entry in its own SSH config
+(`~/.config/code-factory/ssh_config`), which includes your `~/.ssh/config`. Yours is never written. The entry connects straight to
+the address; the rest of your `Host *` settings, such as which keys to use, still apply. The commands the console and the
+CLI show for such a worker name that file with `-F`. If the worker's host key changes later, as when you reinstall the
+machine, it shows **Unreachable** and says so: remove it and add it again. Removing a worker removes its entry and its
+saved host key.
+
+### Use an SSH alias instead
+
+A machine your `~/.ssh/config` already names, or one that needs a jump host or other SSH settings, is added by its alias.
+Check first that `ssh <alias> true` returns without asking for anything. Then, in **Add a machine**, click **Use an SSH
+alias instead**:
 
 1. Type or pick the **SSH alias** (the list offers the `Host`s in your `~/.ssh/config`) and click **Check**. Code
    Factory connects, reads the worker's OS and CPU, and suggests its **sessions at once** from its CPU count (half its
@@ -388,7 +407,7 @@ gh's sign-in and an account's have a **Sign in** button, and an account's unfini
 ### From the CLI
 
 ```sh
-code-factory workers add mini            # sessions at once: half its CPUs
+code-factory workers add mini            # an alias in ~/.ssh/config; sessions at once: half its CPUs
 code-factory workers add box -sessions 2
 code-factory workers list                # each worker, checked now
 code-factory workers test mini
@@ -506,7 +525,7 @@ with an **Install the Code Factory GitHub App on it** link. Your own workers kee
 
 | | A cloud worker | A worker of your own |
 | --- | --- | --- |
-| **Setting up** | A name and a click, then each account's sign-in | A machine, an SSH alias and key, and its tools ([Set up a worker](#set-up-a-worker)) |
+| **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Set up a worker](#set-up-a-worker)) |
 | **Cost** | Billed by use to Code Factory Cloud, up to your spend cap | Your own machine, or what your host charges |
 | **GitHub** | The Code Factory GitHub App, per job or terminal, ending with it | gh's own sign-in on the worker, for as long as it lasts |
 | **Repos it can reach** | Only those the App is installed on | Whatever its gh sign-in reaches |
@@ -702,6 +721,8 @@ account. Then, over the worker's SSH connection:
 The job's row in the console says **on** and the worker's alias (see
 [Jobs on a worker](/docs/concepts/jobs/#jobs-on-a-worker)). Its window streams the worker's session, and you type into it
 as into any other. To watch it from a terminal instead: `ssh -t <alias> tmux -L code-factory attach`.
+For a worker added by its address, whose name is only in Code Factory's own SSH config, that is
+`ssh -F ~/.config/code-factory/ssh_config -t <name> tmux -L code-factory attach`.
 
 ## When a worker can't be reached
 
@@ -736,7 +757,7 @@ carries on. The jobs on a worker it can't reach are left as they are, and gone o
 ### A worker you can reach from a terminal
 
 A worker on your local network can show **Unreachable** with `No route to host`, such as
-`ssh: connect to host mini.local port 22: No route to host`, while `ssh <alias> true` works in a terminal on the same
+`ssh: connect to host mini.local port 22: No route to host`, while ssh reaches it from a terminal on the same
 Mac. macOS decides app by app which may connect to devices on the local network, so it can block Code Factory and still
 let your terminal through.
 
@@ -765,7 +786,7 @@ Code Factory checks each worker when it is added, when you click **Check again**
   `code-factory workers list` and `test` print the same items in words of their own, such as `gh sign-in` and
   `node >=26.15.1 (this is v20.11.1)`, and an account's with its folder on the worker and the command that fixes it, such as
   `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'`.
-- **Unreachable**: SSH didn't connect, or the alias needs a prompt. Its details show what ssh said. A worker that stops
+- **Unreachable**: SSH didn't connect, the key needs a prompt, or the host key isn't the one you confirmed. Its details show what ssh said. A worker that stops
   answering a job's commands shows it at once, and is checked again until it answers (see
   [When a worker can't be reached](#when-a-worker-cant-be-reached)).
 - **Asleep**: a [Fly Sprite](#fly-sprites) with no jobs. It isn't checked, so it can suspend; it is checked when a job

@@ -2551,6 +2551,20 @@ dialog.modal .machine-numbers {
 .worker-by-hand > p {
   margin: var(--s1) 0;
 }
+/* Connecting a machine by its address (ConnectMachine.tsx): its host key to confirm, or the commands for a refused key. */
+.connect-answer {
+  margin-top: var(--s3);
+}
+.connect-answer > p {
+  margin: var(--s1) 0;
+}
+.connect-commands {
+  margin: var(--s1) 0;
+  padding-left: 1.5em;
+}
+.connect-commands > li {
+  padding: var(--s1) 0;
+}
 .worker-command {
   user-select: all;
   overflow-wrap: anywhere;

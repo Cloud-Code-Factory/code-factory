@@ -1,27 +1,48 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { type CloudWorkers, checkWorker, type Readiness } from "./api";
+import { ConnectMachine } from "./ConnectMachine";
 import { Actions, Field } from "./Field";
 import { errorMessage } from "./Pending";
 import { WorkerReadiness } from "./WorkerReadiness";
 
-// AddMachine is what Add a machine opens: a worker by its SSH alias and, where the Code Factory Cloud account includes
+// AddMachine is what Add a machine opens: a worker by its address and user, or by an SSH alias instead, and, where the Code Factory Cloud account includes
 // them, a cloud worker by its name. Each add resolves true once it is added; refused, what was typed stays.
 export function AddMachine({
   open,
   aliases,
   cloud,
   onAdd,
+  onConnected,
   onAddCloud,
 }: {
   open: boolean;
   aliases: string[];
   cloud?: CloudWorkers;
   onAdd: (alias: string, sessions: number) => Promise<boolean>;
+  onConnected: (name: string) => Promise<unknown>;
   onAddCloud: (name: string) => Promise<boolean>;
 }) {
+  const [byAlias, setByAlias] = useState(false);
+  const [alias, setAlias] = useState("");
   return (
     <>
-      <AddWorker open={open} aliases={aliases} onAdd={onAdd} />
+      {byAlias ? (
+        <AddWorker open={open} aliases={aliases} alias={alias} setAlias={setAlias} onAdd={onAdd} />
+      ) : (
+        <ConnectMachine
+          open={open}
+          onConnected={onConnected}
+          onUseAlias={(a) => {
+            setAlias(a);
+            setByAlias(true);
+          }}
+        />
+      )}
+      <p>
+        <button type="button" onClick={() => setByAlias(!byAlias)}>
+          {byAlias ? "Use an address instead" : "Use an SSH alias instead"}
+        </button>
+      </p>
       {cloud?.error && <p role="note">Code Factory Cloud didn't answer about cloud workers: {cloud.error}</p>}
       {cloud?.included && <AddCloudWorker limit={cloud.limit} onAdd={onAddCloud} />}
     </>
@@ -33,13 +54,16 @@ export function AddMachine({
 function AddWorker({
   open,
   aliases,
+  alias,
+  setAlias,
   onAdd,
 }: {
   open: boolean;
   aliases: string[];
+  alias: string;
+  setAlias: (alias: string) => void;
   onAdd: (alias: string, sessions: number) => Promise<boolean>;
 }) {
-  const [alias, setAlias] = useState("");
   const [sessions, setSessions] = useState("");
   const [found, setFound] = useState<Readiness | null>(null);
   const [checking, setChecking] = useState(false);

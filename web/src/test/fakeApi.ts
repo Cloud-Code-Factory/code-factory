@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -95,6 +95,9 @@ export interface FakeApi {
   // an alias it hasn't got.
   workers: Workers;
   readiness: Record<string, Readiness>;
+  // What POST /api/worker/connect answers once the host key it showed (FAKE_HOST_KEY) is confirmed, until left out: the
+  // machine becomes a worker. A name in workers.aliases answers alias.
+  connects?: WorkerConnect;
   // Where a request with no token is sent to sign in, as the Internet level answers one with no passkey session.
   signIn?: string;
   // The Sign in logins, by config folder ("" the default account), as GET /api/login answers them; a worker's by
@@ -840,7 +843,15 @@ function proposeRemote(api: FakeApi, req: RemoteSettings): Response {
   return json(200, { applied: false, pending });
 }
 
-type WorkerReq = { alias?: string; sessionsAtOnce?: number; implementersAtOnce?: number };
+// FAKE_HOST_KEY is the host key every machine added by its address shows.
+export const FAKE_HOST_KEY = {
+  outcome: "confirm",
+  hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3KhXdTwQp0kCRZrWXHwH9sBLhGRYhUfBCtbdNTPR4P",
+  keyType: "ED25519",
+  fingerprint: "SHA256:C3GNc+9pVzFjQjBokKIJ4mmI0IUDXh0f/bZpspj5V5k",
+} satisfies WorkerConnect;
+
+type WorkerReq = { name?: string; hostKey?: string; alias?: string; sessionsAtOnce?: number; implementersAtOnce?: number };
 
 // workerCall is a Workers POST: implementers at once 0 or left out is 5 on add, kept on a change. A check is never
 // refused; the others answer workerRefusal when the test gives one.
@@ -867,6 +878,16 @@ function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
       const r = check();
       api.workers = { ...w, workers: [...w.workers, { alias, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl || 5, readiness: r, jobs: [] }] };
       return json(200, r);
+    }
+    case "/api/worker/connect": {
+      const name = req.name ?? "";
+      if (w.aliases.includes(name)) return json(200, { outcome: "alias", text: `${name} is already a Host in your ~/.ssh/config.` } satisfies WorkerConnect);
+      if (!req.hostKey) return json(200, FAKE_HOST_KEY);
+      if (api.connects) return json(200, api.connects);
+      const r = api.readiness[name] ?? { status: "ready", checked: "2026-12-18T12:00:00Z" };
+      const suggested = Math.max(1, Math.floor((r.cpus ?? 0) / 2));
+      api.workers = { ...w, workers: [...w.workers, { alias: name, sessionsAtOnce: suggested, implementersAtOnce: 5, readiness: r, jobs: [] }] };
+      return json(200, { outcome: "connected", check: { ...r, suggestedSessionsAtOnce: suggested } } satisfies WorkerConnect);
     }
     case "/api/worker":
       api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl === undefined ? x.implementersAtOnce : impl || 5 } : x)) };

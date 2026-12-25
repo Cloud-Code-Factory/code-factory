@@ -177,6 +177,7 @@ export function WorkersSettings() {
                 aliases={view.aliases}
                 cloud={view.cloud}
                 onAdd={(alias, n) => add(alias, () => addWorker(alias, n), `Added ${alias}.`)}
+                onConnected={(name) => add(name, async () => {}, `Added ${name}.`)}
                 onAddCloud={(name) => add(name, () => addCloudWorker(name), `Adding ${name}.`)}
               />
               {says(NEW)}

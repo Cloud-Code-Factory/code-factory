@@ -247,7 +247,8 @@ the **Terminals** view, and its window's title bar, say **on** and the worker's 
 this Mac. Its window on the desktop works as any other: it streams the worker's session and what you type reaches it,
 over the worker's SSH connection. Its worktree is on the worker, in the repo's clone there, and Stop, the pull
 request step and the merge's worktree clean-up all happen there. To look at it from a terminal, run
-`ssh -t <alias> tmux -L code-factory attach` (with `tmux` on that machine's `PATH`).
+`ssh -t <alias> tmux -L code-factory attach` (with `tmux` on that machine's `PATH`); for a worker
+added by its address, `ssh -F ~/.config/code-factory/ssh_config -t <name> tmux -L code-factory attach`.
 
 When the worker can't be reached, the job's row and title bar also say **worker unreachable**. The job keeps its
 status and its slot, and catches up once the worker is back (see

@@ -32,10 +32,17 @@ type cloudWorkerState struct {
 	Hold bool
 }
 
-// HoldsCloudWorker is whether alias is a cloud worker not to be connected to yet, as saved (config.CloudWorker.Creating)
-// or as its card's state has it (cloudWorkerState.Hold): a connection made before its host keys are known would take any
+// HoldsWorker is whether alias is a worker not to be connected to yet: one whose Host entry isn't written yet
+// (connectWorker), or a cloud worker still being made, as saved (config.CloudWorker.Creating) or as its card's state has
+// it (cloudWorkerState.Hold): a connection made before its host keys are known would take any
 // host's key, and stay open for later commands to share.
-func (s *Server) HoldsCloudWorker(alias string) bool {
+func (s *Server) HoldsWorker(alias string) bool {
+	s.cloudMu.Lock()
+	unwritten := s.unwritten[alias]
+	s.cloudMu.Unlock()
+	if unwritten {
+		return true
+	}
 	wk, ok := s.cfg.Worker(alias)
 	if !ok || wk.Cloud == nil {
 		return false

@@ -588,6 +588,24 @@ type WorkerCheck struct {
 	SuggestedSessionsAtOnce int `json:"suggestedSessionsAtOnce"`
 }
 
+// WorkerConnect is POST /api/worker/connect's answer, for a machine added by its address. The request without a host key
+// reads it: confirm, with HostKey to send back once the operator has confirmed its Fingerprint. With it, the machine is
+// connected to and becomes a worker: connected, with its readiness check. Any other outcome adds nothing, and Text says
+// why.
+type WorkerConnect struct {
+	// Outcome is alias when the name is a Host in the operator's ~/.ssh/config, which can be added as it is, and otherwise
+	// as workers.ConnectProblem has it.
+	Outcome string `json:"outcome" tstype:"'confirm' | 'connected' | 'alias' | 'no-answer' | 'key-refused' | 'host-key-changed' | 'unsupported' | 'failed'"`
+	Text    string `json:"text,omitempty"`
+	HostKey string `json:"hostKey,omitempty"`
+	// KeyType is the host key's type as ssh-keygen names it, such as ED25519.
+	KeyType     string `json:"keyType,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// Commands are what the operator runs in a terminal on the Mac, in order, to put their key on the machine: key-refused.
+	Commands []string     `json:"commands,omitempty"`
+	Check    *WorkerCheck `json:"check,omitempty"`
+}
+
 // Passkey is a passkey as the console lists it: never its credential.
 type Passkey struct {
 	ID       string       `json:"id"`

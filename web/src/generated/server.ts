@@ -758,6 +758,31 @@ export interface WorkerCheck extends workers.Readiness {
   suggestedSessionsAtOnce: number /* int */;
 }
 /**
+ * WorkerConnect is POST /api/worker/connect's answer, for a machine added by its address. The request without a host key
+ * reads it: confirm, with HostKey to send back once the operator has confirmed its Fingerprint. With it, the machine is
+ * connected to and becomes a worker: connected, with its readiness check. Any other outcome adds nothing, and Text says
+ * why.
+ */
+export interface WorkerConnect {
+  /**
+   * Outcome is alias when the name is a Host in the operator's ~/.ssh/config, which can be added as it is, and otherwise
+   * as workers.ConnectProblem has it.
+   */
+  outcome: 'confirm' | 'connected' | 'alias' | 'no-answer' | 'key-refused' | 'host-key-changed' | 'unsupported' | 'failed';
+  text?: string;
+  hostKey?: string;
+  /**
+   * KeyType is the host key's type as ssh-keygen names it, such as ED25519.
+   */
+  keyType?: string;
+  fingerprint?: string;
+  /**
+   * Commands are what the operator runs in a terminal on the Mac, in order, to put their key on the machine: key-refused.
+   */
+  commands?: string[];
+  check?: WorkerCheck;
+}
+/**
  * Passkey is a passkey as the console lists it: never its credential.
  */
 export interface Passkey {
