@@ -26,7 +26,7 @@ export interface Readiness {
    */
   problems?: Problem[];
   /**
-   * Accounts is each account the repos use, as found on the worker; none when claude isn't there.
+   * Accounts is each account of the repos that may run on workers, as found on the worker; none when claude isn't there.
    */
   accounts?: AccountCheck[];
   /**
@@ -55,7 +55,7 @@ export interface Readiness {
 export interface Problem {
   kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption';
   /**
-   * Blocks says the worker takes no jobs until it is fixed; without, it is a warning.
+   * Blocks says the worker takes no jobs because of it; without, it is a warning.
    */
   blocks: boolean;
   text: string; // as the CLI prints it: the item of Missing or of Warnings
@@ -70,7 +70,8 @@ export interface Problem {
   login?: Login;
   macLogin?: Login;
   /**
-   * Repos are the repos whose jobs don't run on the worker because of it, when it doesn't stop every job.
+   * Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
+   * sign-in, first-run or repo-tools.
    */
   repos?: string[];
   tools?: string[]; // the commands that aren't there
@@ -94,6 +95,10 @@ export interface AccountCheck {
   name: string; // "" the default account
   dir: string; // its config folder on the worker: ~/.claude for the default account
   signedIn: boolean; // signed in to claude.ai there
+  /**
+   * Unchecked says no check has looked at the account there yet: a repo's settings changed since the last one.
+   */
+  unchecked?: boolean;
   login?: string;
   /**
    * Differs is the Mac's login for the account, when the worker's is a different one.

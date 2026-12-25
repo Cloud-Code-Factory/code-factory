@@ -39,7 +39,7 @@ export function WorkerReadiness({
         </p>
       ))}
       {r.githubLogin && <p className="machine-text">GitHub: signed in as {r.githubLogin}</p>}
-      <WorkerAccounts alias={alias} accounts={(r.accounts ?? []).filter((a) => isFine(a, problems))} />
+      <WorkerAccounts alias={alias} accounts={(r.accounts ?? []).filter((a) => a.unchecked || isFine(a, problems))} />
     </>
   );
 }
@@ -51,14 +51,14 @@ function isFine(a: WorkerAccount, problems: Problem[]): boolean {
   return a.signedIn && !problems.some((p) => about.includes(p.kind) && (p.account ?? "") === a.name);
 }
 
-// WorkerAccounts is a line for each account that is fine. A remote device isn't told the login.
+// WorkerAccounts is a line for each account that is fine, or that no check has looked at since a repo needs it. A remote device isn't told the login.
 function WorkerAccounts({ alias, accounts }: { alias: string; accounts: WorkerAccount[] }) {
   if (accounts.length === 0) return null;
   return (
     <ul aria-label={`Accounts on ${alias}`} className="worker-accounts">
       {accounts.map((a) => (
         <li key={a.name}>
-          {accountName(a.name)}: signed in{a.login && ` as ${a.login}`}
+          {accountName(a.name)}: {a.unchecked ? "not checked yet" : `signed in${a.login ? ` as ${a.login}` : ""}`}
         </li>
       ))}
     </ul>

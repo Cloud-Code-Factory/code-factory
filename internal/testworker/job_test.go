@@ -108,6 +108,21 @@ func TestABlankClaudeTerminalOpensAndEndsOnTheWorker(t *testing.T) {
 	}
 }
 
+// An account that isn't signed in on the worker holds back only its own repo there: the other repo's job starts.
+func TestASignedOutAccountOnTheWorkerHoldsBackOnlyItsRepo(t *testing.T) {
+	w := Start(t)
+	s := serveOnWith(t, w, testharness.Options{SSHConfig: w.Config,
+		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
+		Repos:    []testharness.Repo{{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", MayRunOnWorkers: true}}})
+	code, b := s.Post("/api/terminal", `{"repo":"acme/gadgets","kind":"claude","worker":"`+w.Alias+`"}`)
+	if code != http.StatusConflict || !strings.Contains(string(b), "isn't ready for acme/gadgets") || !strings.Contains(string(b), "the work account") {
+		t.Errorf("a Claude terminal on the signed-out account: %d %s", code, b)
+	}
+	if code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"`+w.Alias+`"}`); code != http.StatusOK {
+		t.Errorf("the other repo's job: %d %s", code, b)
+	}
+}
+
 // serveOn sets up a repo for the worker's fake gh to clone, and starts a code-factory on the Mac with the worker,
 // reached through w.Config (-ssh-config).
 func serveOn(t *testing.T, w Worker) *testharness.Server {
@@ -115,7 +130,7 @@ func serveOn(t *testing.T, w Worker) *testharness.Server {
 	return serveOnWith(t, w, testharness.Options{SSHConfig: w.Config})
 }
 
-// serveOnWith is serveOn with o's HOME, ssh config and workers in place of w.Config and w.
+// serveOnWith is serveOn with o's HOME, ssh config and workers in place of w.Config and w, and o's repos beside acme/widgets.
 func serveOnWith(t *testing.T, w Worker, o testharness.Options) *testharness.Server {
 	t.Helper()
 	setup := `set -e
@@ -126,7 +141,7 @@ printf '{"me":"worker","clones":{"acme/widgets":"/home/cf/src/widgets"}}' > ~/.f
 	if out, err := w.Command(setup).CombinedOutput(); err != nil {
 		t.Fatalf("setting up the worker's repo: %v\n%s", err, out)
 	}
-	o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true}}
+	o.Repos = append(o.Repos, testharness.Repo{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true})
 	o.Issues = map[string][]testharness.Issue{"acme/widgets": {
 		{Number: 3, Title: "Spec: gears", Labels: []string{"ready-for-agent"}, SubIssues: []int{4}},
 		{Number: 4, Title: "Ticket of #3", Labels: []string{"ready-for-agent"}},

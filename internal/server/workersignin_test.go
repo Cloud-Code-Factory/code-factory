@@ -89,10 +89,11 @@ func signedOutWorker(t *testing.T) *testharness.Server {
 	t.Helper()
 	home := t.TempDir()
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Home: home, WorkerAuth: signedOut,
-		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}},
+		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}, {Name: "off", ConfigDir: filepath.Join(home, ".claude-off")}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)},
-			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work"}}})
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true},
+			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", MayRunOnWorkers: true},
+			{Name: "acme/private", Folder: testharness.GitRepo(t), Account: "off"}}})
 }
 
 // Each account signs in on the worker, with its folder there as CLAUDE_CONFIG_DIR (unset for the default account);
@@ -174,7 +175,7 @@ func TestASignInHereAndOnAWorkerRunSideBySide(t *testing.T) {
 	s := testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", WorkerAuth: signedOut, Auth: signedOut,
 		Accounts: []testharness.Account{{Name: "shared", ConfigDir: shared}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared"}}})
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared", MayRunOnWorkers: true}}})
 
 	if code, st, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"configDir": shared}); code != http.StatusOK || st.Worker != "" {
 		t.Fatalf("sign in here: %d %+v %q", code, st, msg)
@@ -210,7 +211,7 @@ func TestSignInOnAnUnreachableWorkerFails(t *testing.T) {
 	}
 }
 
-// Only a worker in the config, and the folder there of an account the repos use, signs in.
+// Only a worker in the config, and the folder there of an account of a repo that may run on workers, signs in.
 func TestSignInOnAWorkerTakesOnlyItsAccounts(t *testing.T) {
 	testharness.Parallel(t)
 	s := signedOutWorker(t)
@@ -220,6 +221,7 @@ func TestSignInOnAWorkerTakesOnlyItsAccounts(t *testing.T) {
 	}{
 		{map[string]string{"worker": "elsewhere", "configDir": "~/.claude-work"}, http.StatusNotFound},
 		{map[string]string{"worker": "cf-test", "configDir": "~/.claude-other"}, http.StatusForbidden},
+		{map[string]string{"worker": "cf-test", "configDir": "~/.claude-off"}, http.StatusForbidden},
 		{map[string]string{"worker": "cf-test", "configDir": "/etc"}, http.StatusForbidden},
 	} {
 		if code, _, msg := postWorkerLogin(t, s, "/api/login", c.body); code != c.want {

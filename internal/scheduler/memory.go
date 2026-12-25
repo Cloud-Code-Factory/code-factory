@@ -37,7 +37,7 @@ func (s *Scheduler) memoryPauseReason() string {
 }
 
 // checkAllMemory reads every machine's memory pressure: this machine's, and each ready worker's over its connection
-// (at once). A worker that isn't ready takes no job anyway, so it isn't read, and isn't paused; nor is an asleep Fly
+// (at once). A worker whose machine isn't ready takes no job anyway, so it isn't read, and isn't paused; nor is an asleep Fly
 // Sprite: reading it would keep it awake.
 func (s *Scheduler) checkAllMemory(ctx context.Context) {
 	if s.WorkerPressure != nil && s.Cfg != nil {

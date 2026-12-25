@@ -21,6 +21,9 @@ const macLoginText = ({ email, organization }: Login) => (email && organization 
 
 const and = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
+// holdsBack is the repos an account that isn't ready keeps off the worker, after what is wrong with it.
+const holdsBack = ({ repos = [] }: Problem) => (repos.length > 0 ? `, which holds back ${and(repos)}` : "");
+
 const TOOL_NAMES: Record<string, string> = { claude: "Claude Code" };
 
 // problemText is a worker's problem as one short sentence, written from its kind and parts. A kind this page doesn't
@@ -46,9 +49,9 @@ export function problemText(p: Problem): string {
     case "keychain":
       return "The login Keychain is locked, so Claude's sign-ins can't be read";
     case "sign-in":
-      return `${account}: not signed in`;
+      return `${account}: not signed in${holdsBack(p)}`;
     case "first-run":
-      return `${account}: Claude's first-run setup isn't finished`;
+      return `${account}: Claude's first-run setup isn't finished${holdsBack(p)}`;
     case "other-login":
       // A remote device isn't told either login.
       if (!p.login || !p.macLogin) return `${account}: signed in to another login than on the Mac`;
@@ -102,12 +105,15 @@ export function WorkerProblems({
   );
   const blocking = problems.filter((p) => p.blocks);
   const warnings = problems.filter((p) => !p.blocks);
+  // With no usable account the worker takes no jobs, and any one of them fixed is enough for its repos' jobs.
+  const anyOne = blocking.every((p) => p.kind === "sign-in" || p.kind === "first-run");
+  const until = blocking.length < 2 ? "this is" : anyOne ? "one of these is" : "these are";
   return (
     <>
       {blocking.length > 0 && (
         <>
           <p id={heading} className="worker-blocked">
-            Takes no jobs until {blocking.length > 1 ? "these are" : "this is"} fixed:
+            Takes no jobs until {until} fixed:
           </p>
           <ul aria-labelledby={heading} className="worker-problems">
             {blocking.map(row)}
