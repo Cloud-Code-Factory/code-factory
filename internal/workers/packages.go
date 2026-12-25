@@ -69,9 +69,12 @@ var packageManagers = map[string]packageManager{
 			if r.keyring == "" {
 				key += fileOf(r.aptKey)
 			}
+			// One apt can't read, such as Docker's for a release it has no packages for yet, is taken out again: with it there
+			// every later apt-get update on the machine fails.
+			list := "/etc/apt/sources.list.d/" + r.name + ".list"
 			return as + "install -D -m 644 " + fileOf(r.aptKey) + " " + key +
-				` && echo "deb [arch=$(dpkg --print-architecture) signed-by=` + key + "] " + r.apt + `" | ` + as + "tee /etc/apt/sources.list.d/" + r.name + ".list" +
-				" && " + as + "apt-get update"
+				` && echo "deb [arch=$(dpkg --print-architecture) signed-by=` + key + "] " + r.apt + `" | ` + as + "tee " + list +
+				" && " + as + "apt-get update || { " + as + "rm -f " + list + "; false; }"
 		}},
 	"dnf": {root: true, install: "dnf install -y", byHand: "dnf install -y",
 		has: "dnf -yq repoquery %s 2>/dev/null | grep -q .",

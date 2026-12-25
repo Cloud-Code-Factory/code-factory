@@ -105,6 +105,8 @@ which Node needs on arm64 Linux, when they are missing:
 | macOS with **Homebrew** | `brew`, never with sudo |
 | Linux with another package manager, macOS without Homebrew | you install them |
 
+On a Linux without glibc, such as Alpine, Node is yours to install too: nodejs.org's builds don't run there.
+
 Where the distro has no gh package, gh's own repository (cli.github.com) is added first.
 
 Code Factory never asks for your password. Install runs sudo only where it asks for none, as on most cloud servers. Where

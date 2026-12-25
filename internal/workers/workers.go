@@ -673,6 +673,7 @@ for t in tmux git gh claude curl; do command -v "$t" >/dev/null 2>&1 && echo "ha
 case "$(uname -s) $(uname -m)" in "Linux aarch64"|"Linux arm64")
 	for f in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib64 /lib64 /usr/lib /lib; do [ -e "$f/libatomic.so.1" ] && echo "has libatomic" && break; done ;;
 esac
+for f in /lib/ld-musl-*; do [ -e "$f" ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1 && echo "has musl" && break; done
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
 if command -v gh >/dev/null 2>&1; then
 if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
@@ -831,6 +832,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 		missing(p)
 	}
 	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
+	r.musl = has["musl"]
 	hasTool["docker"] = docker == dockerAnswers
 	r.readTools(alias, needs, hasTool)
 	r.readDocker(alias, docker, needs)

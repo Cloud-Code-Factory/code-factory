@@ -1,8 +1,11 @@
 package server
 
 import (
+	"context"
 	"net"
 	"sync"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
 // SetLoopbackBind swaps the addresses the Internet level listens on with trustForwardedFor, for a test that needs one
@@ -46,3 +49,9 @@ func StaleGitHubApp(s *Server) {
 	defer s.app.mu.Unlock()
 	s.app.at = s.app.at.Add(-2 * appFresh)
 }
+
+// AddAddressed and WriteSSHConfigNow are how a worker added by its address is saved, and how the ssh config is written.
+func (s *Server) AddAddressed(ctx context.Context, wk config.Worker) error {
+	return s.addAddressed(ctx, wk)
+}
+func (s *Server) WriteSSHConfigNow() error { return s.writeSSHConfig() }

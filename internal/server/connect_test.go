@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -380,5 +382,64 @@ func TestAMachineWhoseEntryCantBeWrittenIsntAdded(t *testing.T) {
 	}
 	if l := rig.workerList(t); len(l) != 0 {
 		t.Errorf("kept: %+v", l)
+	}
+}
+
+// Two adds at once under one name: the one refused, as the name is taken, doesn't let anything connect to the other's worker
+// before its entry is written.
+func TestARefusedAddDoesntEndAnothersHold(t *testing.T) {
+	rig, m := startConnect(t), startMachine(t)
+	m.lets[string(rig.signer.PublicKey().Marshal())] = true
+	write := rig.h.WriteSSHConfig
+	var first atomic.Bool
+	first.Store(true)
+	writing, refused := make(chan struct{}), make(chan struct{})
+	held := false
+	rig.h.WriteSSHConfig = func() error {
+		if first.CompareAndSwap(true, false) {
+			close(writing)
+			<-refused
+			held = rig.h.HoldsWorker("pi")
+		}
+		return write()
+	}
+	wk := func() config.Worker {
+		return config.Worker{Alias: "pi", SessionsAtOnce: 1, Address: &config.WorkerAddress{Host: "127.0.0.1", User: "me", Port: m.port,
+			HostKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(m.key.PublicKey())))}}
+	}
+	done := make(chan error, 1)
+	go func() { done <- rig.h.AddAddressed(context.Background(), wk()) }()
+	<-writing
+	if err := rig.h.AddAddressed(context.Background(), wk()); err == nil {
+		t.Error("a second worker was added under the name")
+	}
+	close(refused)
+	if err := <-done; err != nil || !held {
+		t.Errorf("the first add: %v, still held %v", err, held)
+	}
+	if rig.h.HoldsWorker("pi") {
+		t.Error("held once its entry is written")
+	}
+}
+
+// The ssh config is written one at a time: a slower write from an older read would take out a worker added meanwhile.
+func TestTheSSHConfigIsWrittenOneAtATime(t *testing.T) {
+	rig := startConnect(t)
+	var now, most atomic.Int32
+	rig.h.WriteSSHConfig = func() error {
+		if n := now.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		time.Sleep(20 * time.Millisecond)
+		now.Add(-1)
+		return nil
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { _ = rig.h.WriteSSHConfigNow() })
+	}
+	wg.Wait()
+	if most.Load() != 1 {
+		t.Errorf("%d writes at once", most.Load())
 	}
 }

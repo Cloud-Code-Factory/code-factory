@@ -322,6 +322,7 @@ func TestRemoveCloudWorkerLeavesTheConfigFirstAndComesBackIfTheDeleteFails(t *te
 		cfg, _ := config.Load(rig.path)
 		_, ok := cfg.Worker("forge")
 		inConfigAtDelete = append(inConfigAtDelete, ok)
+		_ = rig.h.WriteSSHConfigNow() // as adding another worker meanwhile does
 		return errors.New("the control plane is having a moment")
 	})
 	resp := rig.do("POST", "/api/worker/remove", `{"alias": "forge"}`)
@@ -338,6 +339,9 @@ func TestRemoveCloudWorkerLeavesTheConfigFirstAndComesBackIfTheDeleteFails(t *te
 	}
 	if len(rig.fake.CloudWorkers()) != 1 {
 		t.Error("gone at the fake")
+	}
+	if entry, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName)); !strings.Contains(string(entry), "Host forge\n") {
+		t.Errorf("put back with no entry in the ssh config:\n%s", entry)
 	}
 
 	rig.fake.OnDeleteWorker(func(string) error {

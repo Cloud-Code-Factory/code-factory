@@ -43,8 +43,8 @@ type Readiness struct {
 	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
 	localNetwork bool
 	// noCurl: it has no curl, which an install downloads with. noLibatomic: it is an arm64 Linux without the library Node's
-	// build for it needs.
-	noCurl, noLibatomic bool
+	// build for it needs. musl: it is a Linux without glibc, such as Alpine, which nodejs.org's builds don't run on.
+	noCurl, noLibatomic, musl bool
 	// system is how packages can be installed on it; read only when one is missing.
 	system system
 	// goNeed is the Go its repos need; nil when none lists go.

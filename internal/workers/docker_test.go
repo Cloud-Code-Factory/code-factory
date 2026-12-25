@@ -139,7 +139,7 @@ func aptRepository(distro string) (gets, adds string) {
 	return "apt-cache show docker-ce >/dev/null 2>&1 || curl --proto '=https' -f#LO " + site + "/gpg",
 		"[ ! -f gpg ] || { sudo -n install -D -m 644 gpg /etc/apt/keyrings/docker.asc && " +
 			`echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] ` + site + ` $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | ` +
-			"sudo -n tee /etc/apt/sources.list.d/docker.list && sudo -n apt-get update; }"
+			"sudo -n tee /etc/apt/sources.list.d/docker.list && sudo -n apt-get update || { sudo -n rm -f /etc/apt/sources.list.d/docker.list; false; }; }"
 }
 
 // Docker is in no plan unless the operator chose it, and then in the one for the machine: Docker's own signed packages and

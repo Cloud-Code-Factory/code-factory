@@ -126,15 +126,17 @@ func (s *Server) addAddressed(ctx context.Context, wk config.Worker) error {
 	return nil
 }
 
+// holdUnwritten holds the worker (HoldsWorker), or ends one hold: two adds at once under one name each have their own, so the
+// one refused doesn't end the other's.
 func (s *Server) holdUnwritten(alias string, hold bool) {
 	s.cloudMu.Lock()
 	defer s.cloudMu.Unlock()
 	if s.unwritten == nil {
-		s.unwritten = map[string]bool{}
+		s.unwritten = map[string]int{}
 	}
 	if hold {
-		s.unwritten[alias] = true
-	} else {
+		s.unwritten[alias]++
+	} else if s.unwritten[alias]--; s.unwritten[alias] <= 0 {
 		delete(s.unwritten, alias)
 	}
 }

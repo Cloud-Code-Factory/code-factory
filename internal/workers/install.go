@@ -77,6 +77,10 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		return false
 	})
 	plan := &InstallPlan{Root: s.Last.system.root}
+	nodeByHand := node != nil && s.Last.musl
+	if nodeByHand {
+		node = nil // nodejs.org's build would be linked first on the PATH and never run
+	}
 	if node != nil && s.Last.noLibatomic {
 		system = append(system, "libatomic")
 		if node.Broken {
@@ -96,6 +100,9 @@ func (s Setup) plan(docker bool) *InstallPlan {
 	}
 	if node != nil {
 		plan.Commands = append(plan.Commands, installNode(node.Need, s.Last.OS, s.Last.Arch)...)
+	}
+	if nodeByHand {
+		plan.Commands = append(plan.Commands, InstallCommand{Tools: []string{"node"}, ByOperator: true, Guide: "https://nodejs.org/en/download"})
 	}
 	if claude {
 		for _, c := range []string{download + "o claude-install.sh https://claude.ai/install.sh", "bash claude-install.sh"} {

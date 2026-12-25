@@ -128,8 +128,11 @@ type Server struct {
 	CloseWorker func(ctx context.Context, alias string)
 	// Connect makes the first connection to a machine added by its address (connect.go); nil: none can be.
 	Connect *workers.Connector
-	// unwritten are the workers whose Host entry isn't in the ssh config yet, held until it is (HoldsWorker), under cloudMu.
-	unwritten map[string]bool
+	// unwritten counts the adds under way of each worker whose Host entry isn't in the ssh config yet, held until it is
+	// (HoldsWorker), under cloudMu.
+	unwritten map[string]int
+	// sshConfigMu is held while the ssh config is written (writeSSHConfig).
+	sshConfigMu sync.Mutex
 	// cloudWorkers are the cloud workers being made or checked after Add cloud worker, by alias (cloudworkers.go).
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.

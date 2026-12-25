@@ -38,7 +38,7 @@ type cloudWorkerState struct {
 // host's key, and stay open for later commands to share.
 func (s *Server) HoldsWorker(alias string) bool {
 	s.cloudMu.Lock()
-	unwritten := s.unwritten[alias]
+	unwritten := s.unwritten[alias] > 0
 	s.cloudMu.Unlock()
 	if unwritten {
 		return true
@@ -92,10 +92,14 @@ func (s *Server) cloudWorkersAllowed(ctx context.Context) *CloudWorkers {
 	return &CloudWorkers{Included: a.Workers, Limit: a.WorkerLimit}
 }
 
+// writeSSHConfig writes Code Factory's ssh config from the config as it is now. One at a time: a slower write, from an older
+// read, would otherwise take out the entry and host key of a worker added meanwhile.
 func (s *Server) writeSSHConfig() error {
 	if s.WriteSSHConfig == nil {
 		return errors.New("no ssh config of Code Factory's own here")
 	}
+	s.sshConfigMu.Lock()
+	defer s.sshConfigMu.Unlock()
 	return s.WriteSSHConfig()
 }
 
@@ -310,12 +314,18 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	if err := c.DeleteWorker(ctx, wk.Cloud.ID); err != nil {
+		// Its entry may have gone from the ssh config, had another worker been added or removed meanwhile.
+		s.holdUnwritten(wk.Alias, true)
+		defer s.holdUnwritten(wk.Alias, false)
 		if aerr := s.cfg.AddWorker(wk); aerr != nil {
 			slog.Error("putting back a cloud worker Code Factory Cloud didn't delete", "worker", wk.Alias, "error", aerr.Error())
 		} else if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "failed" {
 			// Its wait (finishCloudWorker) may have found it gone meanwhile and ended: its card says so rather than
 			// staying Creating or Checking. A wait still going sets it again.
 			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't delete it: remove it again.", Hold: st.Hold})
+		}
+		if werr := s.writeSSHConfig(); werr != nil {
+			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "writing its alias in Code Factory's ssh config: " + werr.Error(), Hold: true})
 		}
 		return err
 	}

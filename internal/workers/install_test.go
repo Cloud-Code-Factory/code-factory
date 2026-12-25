@@ -77,7 +77,7 @@ func TestInstallPlan(t *testing.T) {
 	aptAdds := func(as string) string {
 		return "[ ! -f " + key + " ] || { " + as + "install -D -m 644 " + key + " " + keyring +
 			` && echo "deb [arch=$(dpkg --print-architecture) signed-by=` + keyring + `] https://cli.github.com/packages stable main" | ` +
-			as + "tee /etc/apt/sources.list.d/github-cli.list && " + as + "apt-get update; }"
+			as + "tee /etc/apt/sources.list.d/github-cli.list && " + as + "apt-get update || { " + as + "rm -f /etc/apt/sources.list.d/github-cli.list; false; }; }"
 	}
 	const aptInstall = "env DEBIAN_FRONTEND=noninteractive apt-get install -y "
 	apt := func(tools, packages string) []string {
@@ -124,6 +124,7 @@ func TestInstallPlan(t *testing.T) {
 		}, nodeFor("linux-x64", "sha256sum"), claude, yours)},
 		"sudo with a password, no curl": {workers.System{Manager: "dnf", NoCurl: true}, "linux", "amd64", missing[2:3], []string{"you sudo curl: sudo dnf install -y curl"}},
 		"neither apt nor dnf":           {workers.System{NoLibatomic: true}, "linux", "arm64", missing, join([]string{"you tmux gh libatomic: "}, nodeFor("linux-arm64", "sha256sum"), claude, yours)},
+		"musl":                          {workers.System{NoLibatomic: true, Musl: true}, "linux", "arm64", []workers.Problem{node, tool("claude")}, join([]string{"you node: "}, claude)},
 		"macOS on Intel":                {brew, "darwin", "amd64", missing, join([]string{"tmux gh: brew install tmux gh"}, nodeFor("darwin-x64", "shasum -a 256"), claude, yours)},
 		"macOS":                         {brew, "darwin", "arm64", missing, join([]string{"tmux gh: brew install tmux gh"}, nodeFor("darwin-arm64", "shasum -a 256"), claude, yours)},
 		"Homebrew is another user's":    {workers.System{Manager: "brew"}, "darwin", "arm64", gh, []string{"you gh: brew install gh"}},
