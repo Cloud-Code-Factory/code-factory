@@ -457,7 +457,7 @@ func (s *Server) newEnrollment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	svg, err := qrSVG(link)
+	svg, err := qrSVG(link, "QR code of the enrollment link")
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return

@@ -36,7 +36,7 @@ func (s *Server) remoteLinkPage(w http.ResponseWriter, r *http.Request) {
 	}
 	var body strings.Builder
 	for _, l := range links {
-		svg, err := qrSVG(l.URL)
+		svg, err := qrSVG(l.URL, "QR code of the remote link")
 		if err != nil {
 			httpError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -61,16 +61,22 @@ func (s *Server) remoteLinkPage(w http.ResponseWriter, r *http.Request) {
 <p class="link" style="word-break: break-all"><a href="%s">%s</a></p>
 `, where, signIn, svg, html.EscapeString(l.URL), html.EscapeString(l.URL))
 	}
+	s.linkPage(w, "Code Factory: remote link", "Remote access is on: "+html.EscapeString(s.remoteLevel()), body.String())
+}
+
+// linkPage answers with a link page (the remote link's, the display link's): title and heading as HTML, then body. It
+// links the console's built stylesheet.
+func (s *Server) linkPage(w http.ResponseWriter, title, heading, body string) {
 	var style string
 	if href := s.consoleStylesheet(); href != "" {
 		style = fmt.Sprintf(`<link rel="stylesheet" href="%s">`+"\n", html.EscapeString(href))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Code Factory: remote link</title>
+<title>%s</title>
 %s<body class="remote-link" style="max-width: 32rem; margin: 2rem auto; padding: 0 1rem">
-<h1>Remote access is on: %s</h1>
-%s</body>`, style, html.EscapeString(s.remoteLevel()), body.String())
+<h1>%s</h1>
+%s</body>`, title, style, heading, body)
 }
 
 var stylesheetHref = regexp.MustCompile(`<link\b[^>]*\brel="stylesheet"[^>]*\bhref="/assets/([^"]+\.css)"`)
@@ -96,8 +102,8 @@ func (s *Server) consoleStylesheet() string {
 	return "/assets/" + string(m[1])
 }
 
-// qrSVG is text's QR code as an inline SVG, its modules black on white with the quiet zone round them.
-func qrSVG(text string) (string, error) {
+// qrSVG is text's QR code as an inline SVG named label, its modules black on white with the quiet zone round them.
+func qrSVG(text, label string) (string, error) {
 	c, err := qr.Encode(text, qr.M)
 	if err != nil {
 		return "", err
@@ -105,7 +111,7 @@ func qrSVG(text string) (string, error) {
 	const quiet = 4
 	n := c.Size + 2*quiet
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" shape-rendering="crispEdges" role="img" aria-label="QR code of the remote link"><rect width="%d" height="%d" fill="#fff"/><path fill="#000" d="`, n, n, n, n)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" shape-rendering="crispEdges" role="img" aria-label="%s"><rect width="%d" height="%d" fill="#fff"/><path fill="#000" d="`, n, n, label, n, n)
 	for y := range c.Size {
 		for x := range c.Size {
 			if c.Black(x, y) {

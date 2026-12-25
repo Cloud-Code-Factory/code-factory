@@ -32,6 +32,30 @@ func (it Item) Numbers() []int {
 // blocker outside the spec, or on a ticket that can't start itself.
 const NoTicketCanStart = "no ready ticket can start: "
 
+// Heading is the spec's title, or the title of the group's first issue.
+func (it Item) Heading() string {
+	if it.Kind != Spec && len(it.Issues) > 0 {
+		return it.Issues[0].Title
+	}
+	return it.Title
+}
+
+// Title is the title of the item of kind with numbers, or of the held spec a start by hand starts whole (StartAnyway);
+// "" when q has neither.
+func (q Queue) Title(kind string, numbers []int) string {
+	for _, it := range q.Items {
+		if it.Kind == kind && slices.Equal(it.Numbers(), numbers) {
+			return it.Heading()
+		}
+	}
+	for _, h := range q.Held {
+		if slices.Equal([]int{h.Number}, numbers) {
+			return h.Title
+		}
+	}
+	return ""
+}
+
 // Queue is a repo's queue: its specs (oldest first), then its issue groups, the issues held out, and the labels it
 // is missing.
 type Queue struct {

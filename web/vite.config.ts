@@ -29,6 +29,8 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: "assets",
     rolldownOptions: {
+      // The console, and the wall display (GET /display): a page of its own, with none of the terminal's code.
+      input: { index: join(here, "index.html"), display: join(here, "display.html") },
       // Everything flat in assets/, each name starting with a letter or digit (the server's
       // /assets/{file} route) and hashed (served as immutable).
       output: {

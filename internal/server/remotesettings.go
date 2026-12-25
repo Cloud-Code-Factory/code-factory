@@ -213,6 +213,9 @@ func (c RemoteChange) Describe() string {
 			fmt.Fprintf(&b, "%s: %s → %s\n", what, from, to)
 		}
 	}
+	if c.Display != "" {
+		return c.describeDisplay()
+	}
 	none := func(s string) string {
 		if s == "" {
 			return "(none)"
@@ -361,10 +364,11 @@ func (s *Server) remoteAccess(w http.ResponseWriter, r *http.Request) {
 		Error: sw.Listener.Err(), Notice: sw.Listener.Notice(), Internet: sw.Listener.PublicHost() != "",
 		Passkeys: passkeysFor(sw.Passkeys, cur.Internet.Hostname), Relay: sw.Listener.RelayStatus()}
 	if v.Relay.State != "" && v.Relay.Hostname != "" {
-		if svg, err := qrSVG("https://" + v.Relay.Hostname); err == nil {
+		if svg, err := qrSVG("https://"+v.Relay.Hostname, "QR code of the relay link"); err == nil {
 			v.RelayQR = svg
 		}
 	}
+	v.DisplayTokenMade = displayTokenMade(sw.dir())
 	// The approved passkeys that sign in at the public level: the relay hostname's while the Relay level is up.
 	public := sw.Listener.PublicHostname()
 	if public == "" {
@@ -512,8 +516,17 @@ func (s RemoteSwitch) Confirm(id string) error {
 			return cur, false, err
 		}
 		var err error
+		if waiting.Display != "" {
+			if err := s.displayStillCurrent(waiting); err != nil {
+				return cur, false, err
+			}
+		}
 		if ch, err = s.Pending.Take(id); err != nil {
 			return cur, false, err
+		}
+		if ch.Display != "" {
+			_, err := writeTokenFile(s.dir(), displayTokenFile)
+			return cur, false, err // the remote block stays as it is
 		}
 		return ch.Remote, true, nil
 	})
@@ -522,6 +535,10 @@ func (s RemoteSwitch) Confirm(id string) error {
 			_ = s.apply() // the newer block another process wrote
 		}
 		return err
+	}
+	if ch.Display != "" {
+		slog.Info("remote access: a display token was confirmed on the Mac", "id", id, "change", ch.Display)
+		return nil
 	}
 	slog.Info("remote access: a change was confirmed on the Mac", "id", id, "level", ch.Remote.Level())
 	return s.apply()

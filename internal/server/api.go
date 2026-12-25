@@ -456,6 +456,9 @@ type RemoteChange struct {
 	// FirstSetup: `code-factory remote setup`'s first Internet hostname, which also turns on LAN + Internet. A change from
 	// the console has the level chosen there.
 	FirstSetup bool `json:"-"`
+	// Display is a change to the display token, the settings staying as they are: DisplayCreate or DisplayReplace; ""
+	// for a change of the settings.
+	Display string `json:"display,omitempty" tstype:"'create' | 'replace'"`
 	// PasskeyWarning says how many passkeys stop signing in ("" when none do): the hostname or the port changes.
 	PasskeyWarning string    `json:"passkeyWarning,omitempty"`
 	Expires        time.Time `json:"expires,omitzero"`
@@ -482,6 +485,9 @@ type RemoteAccess struct {
 	// certificate Code Factory makes, with {hostname} and {port} (the port on the Mac) for the console to fill in. It
 	// names a path, so only this machine's console gets it.
 	TunnelIngress string `json:"tunnelIngress,omitempty"`
+	// DisplayTokenMade is when the display token was made, none while there isn't one. The token itself is never here:
+	// only the display link's page has it (display.go).
+	DisplayTokenMade time.Time `json:"displayTokenMade,omitzero"`
 	// Relay is the Relay level's status: its State is "" while the level is off.
 	Relay RelayStatus `json:"relay"`
 	// RelayQR is the QR code, as SVG, of the relay link (https://<Relay.Hostname>), while the Relay level has a relay
@@ -692,4 +698,87 @@ type CloudSignIn struct {
 	UserCode        string `json:"userCode,omitempty"`
 	VerificationURI string `json:"verificationUri,omitempty"`
 	Error           string `json:"error,omitempty"`
+}
+
+// Display is GET /api/display: everything the wall display shows, and nothing it doesn't (display.go). Each list holds
+// only the rows there is room for, its count all there are. While NeedsYou has an entry it takes the screen over, so the
+// other lists are empty then and only their counts go out. It never carries a session's text, an id, a folder, a
+// branch, an account's plan or email, an error or a token.
+type Display struct {
+	// AnsweredAt is the Mac's own time, with its zone, so a display whose clock or zone is off still says when.
+	AnsweredAt string `json:"answeredAt"`
+	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
+	// changes, after an update.
+	Page          string           `json:"page"`
+	NeedsYou      []DisplayWait    `json:"needsYou"` // the longest waiting first
+	NeedsYouCount int              `json:"needsYouCount"`
+	Running       []DisplayJob     `json:"running"` // the running jobs that don't wait on you
+	RunningCount  int              `json:"runningCount"`
+	Failed        []DisplayFailure `json:"failed"` // the failed jobs not in Needs you and not dismissed, the newest first
+	FailedCount   int              `json:"failedCount"`
+	// UpNext is the next item of each repo that has one, those with Auto on first.
+	UpNext      []DisplayNext `json:"upNext"`
+	UpNextCount int           `json:"upNextCount"`
+	// AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+	AutoPaused   bool             `json:"autoPaused"`
+	Accounts     []DisplayAccount `json:"accounts"`
+	AccountCount int              `json:"accountCount"`
+	Workers      []DisplayWorker  `json:"workers"`
+	WorkerCount  int              `json:"workerCount"`
+}
+
+// DisplayWait is one entry of Needs you on the wall display.
+type DisplayWait struct {
+	Repo        string `json:"repo"`
+	Numbers     []int  `json:"numbers"` // its spec or issues; empty for a terminal opened for none
+	PullRequest int    `json:"pullRequest,omitempty"`
+	Title       string `json:"title"`
+	// Wait is what kind of wait it is: the display has its own words for each, never the session's.
+	Wait    string `json:"wait" tstype:"'permission' | 'question' | 'input' | 'screen' | 'trust' | 'setup' | 'merge' | 'merge-stuck' | 'stalled' | 'nothing-to-build' | 'other'"`
+	Seconds int64  `json:"seconds"` // how long it has waited
+}
+
+// DisplayJob is a running job on the wall display.
+type DisplayJob struct {
+	Repo        string `json:"repo"`
+	Numbers     []int  `json:"numbers"`
+	Title       string `json:"title"`
+	Worker      string `json:"worker,omitempty"` // the worker it runs on; none for the Mac
+	Status      string `json:"status"`           // state.Status, which the display words as the console does
+	Seconds     int64  `json:"seconds"`          // since it started
+	Unreachable bool   `json:"unreachable,omitempty"`
+}
+
+// DisplayFailure is a failed job on the wall display: never why.
+type DisplayFailure struct {
+	Repo  string `json:"repo"`
+	Title string `json:"title"`
+}
+
+// DisplayNext is a repo's next queue item on the wall display.
+type DisplayNext struct {
+	Repo    string `json:"repo"`
+	Numbers []int  `json:"numbers"`
+	Title   string `json:"title"`
+	Auto    string `json:"auto" tstype:"'on' | 'off' | 'paused'"`
+}
+
+// DisplayAccount is an account on the wall display: its name ("" the default account) and what is left of each usage
+// window, in percent; no windows while its usage isn't known.
+type DisplayAccount struct {
+	Name string        `json:"name"`
+	Left []DisplayLeft `json:"left"`
+}
+
+// DisplayLeft is what is left of one usage window: five_hour or seven_day.
+type DisplayLeft struct {
+	Window  string `json:"window"`
+	Percent int    `json:"percent"`
+}
+
+// DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, and checking until its first
+// readiness check ends.
+type DisplayWorker struct {
+	Name   string `json:"name"`
+	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking'"`
 }

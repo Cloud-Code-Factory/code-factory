@@ -1,0 +1,54 @@
+/* The colours and the font the console and the wall display share, light and dark from prefers-color-scheme. */
+:root {
+  color-scheme: light dark;
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --text: #1d2129;
+  --muted: #5f6673;
+  --border: #d9dce1;
+  --row: #f7f8fa;
+  --accent: #2f6fde;
+  --accent-text: #ffffff;
+  --control: #ffffff;
+
+  --warn-bg: #fff4d6;
+  --warn-border: #e8b53a;
+  --warn-text: #6b4a00;
+  --bad-bg: #fde4e2;
+  --bad-text: #9b1c14;
+  --done-bg: #ddf3e3;
+  --done-text: #1d6b35;
+  --off-bg: #e7e9ec;
+  --off-text: #4b515b;
+  --busy-bg: #e1ebfc;
+  --busy-text: #1f4fa3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171b;
+    --panel: #1e2126;
+    --text: #e5e7eb;
+    --muted: #9aa1ad;
+    --border: #343941;
+    --row: #24282e;
+    --accent: #5b8ff0;
+    --accent-text: #0d1117;
+    --control: #262a30;
+
+    --warn-bg: #3d3214;
+    --warn-border: #b38a26;
+    --warn-text: #f5d27a;
+    --bad-bg: #44201d;
+    --bad-text: #ffaaa3;
+    --done-bg: #1b3a25;
+    --done-text: #8fdca6;
+    --off-bg: #30343a;
+    --off-text: #b9bec7;
+    --busy-bg: #1d2d4a;
+    --busy-text: #9fc0ff;
+  }
+}

@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type CloudStatus, getRemoteAccess, type PendingElsewhere, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, saveRemoteAccess } from "./api";
+import { type CloudStatus, getRemoteAccess, type PendingElsewhere, proposeDisplayToken, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, revokeDisplayToken, saveRemoteAccess } from "./api";
 import { CopyButton } from "./CopyButton";
 import { Cost } from "./Cost";
 import { Actions, CheckField, Field } from "./Field";
@@ -7,6 +7,7 @@ import { Modal } from "./Modal";
 import { errorMessage } from "./Pending";
 import { Passkeys } from "./Remote";
 import { SettingsTabLink } from "./SettingsTabLink";
+import { token } from "./token";
 import { TunnelIngress } from "./TunnelIngress";
 
 const POLL_MS = 2000; // how often a pending change is checked on while it waits
@@ -154,8 +155,56 @@ function listenName(s: RemoteSettings): string {
   return s.listenPort && s.listenPort !== s.port ? String(s.listenPort) : `${s.port} (the same)`;
 }
 
+// DISPLAY_CHANGES say what a change to the display token does, as the menu bar and the CLI ask to confirm it.
+const DISPLAY_CHANGES = {
+  create: "Create a display token, which opens the wall display and nothing else.",
+  replace: "Replace the display token: every wall display stops until it is opened with the new display link.",
+};
+const DISPLAY_SHOWS =
+  "A wall display shows what Code Factory is doing, private repos' titles included, to anyone who sees the screen. The LAN level sends the token and the titles unencrypted. It can't change anything.";
+
+// WallDisplay is the wall display's part of Remote access settings, on the Mac's console only: its display link, on a
+// page of the Mac's own, and the display token's making, replacing and revoking. It works only while the LAN level is
+// on (lan). change makes a call and reads the settings again.
+function WallDisplay({ lan, made, busy, change }: { lan: boolean; made: boolean; busy: boolean; change: (what: "propose" | "revoke") => void }) {
+  return (
+    <section aria-labelledby="settings-display" className="wall-display">
+      <h4 id="settings-display">Wall display</h4>
+      <p className="field-hint">
+        A screen on this network that shows what needs you, what is running and what is up next, and can't change anything.{" "}
+        <a href="https://codefactory.cloud/docs/remote-access/#a-wall-display" target="_blank" rel="noopener noreferrer">
+          Learn more about the wall display
+        </a>
+      </p>
+      {!lan && <p>It needs On this network: turn that on and save it first.</p>}
+      {lan && made && (
+        <p>
+          <a href={`/display-link?token=${token() ?? ""}`} target="_blank" rel="noopener noreferrer">
+            Show the display link and its QR code
+          </a>
+        </p>
+      )}
+      {(lan || made) && (
+        <Actions>
+          {lan && (
+            <button type="button" disabled={busy} onClick={() => change("propose")}>
+              {made ? "Replace the display link" : "Create a display link"}
+            </button>
+          )}
+          {made && (
+            <button type="button" disabled={busy} onClick={() => change("revoke")}>
+              Revoke the display link
+            </button>
+          )}
+        </Actions>
+      )}
+    </section>
+  );
+}
+
 // changeLines are a pending change's settings that change, as the menu bar's confirmation lists them.
 function changeLines(c: RemoteChange): string[] {
+  if (c.display) return [DISPLAY_CHANGES[c.display]];
   const out: string[] = [];
   const line = (what: string, from: string, to: string) => {
     if (from !== to) out.push(`${what}: ${from} → ${to}`);
@@ -233,6 +282,7 @@ export function RemoteAccessSettings({
   const [saving, setSaving] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   const waitingFor = useRef<RemoteChange | null>(null);
+  const madeBefore = useRef<string | undefined>(undefined); // displayTokenMade while a change to the display token waits
   const adopted = useRef<RemoteAccess | null>(null); // the settings the form last started from
   const lanHint = useId();
 
@@ -251,8 +301,8 @@ export function RemoteAccessSettings({
     if (waited && now !== waited.id) {
       waitingFor.current = null;
       const s = v.settings;
-      const confirmed = s.level === waited.to.level && s.allowTerminal === waited.to.allowTerminal && INTERNET_FIELDS.every((k) => s[k] === waited.to[k]);
-      setNote(confirmed ? "Confirmed on the Mac: applied." : "Not confirmed (declined, replaced or lapsed): nothing changed.");
+      const confirmed = waited.display ? v.displayTokenMade !== madeBefore.current : s.level === waited.to.level && s.allowTerminal === waited.to.allowTerminal && INTERNET_FIELDS.every((k) => s[k] === waited.to[k]);
+      setNote(confirmed ? (waited.display ? "Confirmed on the Mac: the display link is ready." : "Confirmed on the Mac: applied.") : "Not confirmed (declined, replaced or lapsed): nothing changed.");
       if (!reset) take();
     }
   }, []);
@@ -273,10 +323,13 @@ export function RemoteAccessSettings({
   const pending = view?.pending ?? null;
   useEffect(() => {
     if (!pending) return;
-    if (isChange(pending)) waitingFor.current = pending;
+    if (isChange(pending)) {
+      if (waitingFor.current?.id !== pending.id) madeBefore.current = view?.displayTokenMade;
+      waitingFor.current = pending;
+    }
     const t = setInterval(() => load(false).catch(() => {}), POLL_MS);
     return () => clearInterval(t);
-  }, [pending, load]);
+  }, [pending, view?.displayTokenMade, load]);
 
   if (!view || !form) {
     return (
@@ -341,6 +394,25 @@ export function RemoteAccessSettings({
       } else {
         await load(false);
       }
+    } catch (err: unknown) {
+      setProblem(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const changeDisplay = async (what: "propose" | "revoke") => {
+    setProblem("");
+    setNote("");
+    setSaving(true);
+    try {
+      if (what === "propose") {
+        await proposeDisplayToken();
+      } else {
+        await revokeDisplayToken();
+        if (waitingFor.current?.display) waitingFor.current = null; // the revoke dropped it
+        setNote("Revoked: wall displays no longer work with the display link.");
+      }
+      await load(false);
     } catch (err: unknown) {
       setProblem(errorMessage(err));
     } finally {
@@ -492,7 +564,8 @@ export function RemoteAccessSettings({
                   ))}
                 </ul>
                 {pending.passkeyWarning && <p>{pending.passkeyWarning}.</p>}
-                {hasLAN(pending.to.level) && pending.to.allowTerminal && <p>{LAN_TERMINAL_WARNING}</p>}
+                {pending.display && <p>{DISPLAY_SHOWS}</p>}
+                {!pending.display && hasLAN(pending.to.level) && pending.to.allowTerminal && <p>{LAN_TERMINAL_WARNING}</p>}
               </>
             )}
           </div>
@@ -511,6 +584,7 @@ export function RemoteAccessSettings({
           </Actions>
         )}
       </form>
+      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} busy={saving} change={changeDisplay} />}
       <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
         <Passkeys cloudAvailable={cloudAvailable} onClose={() => setPasskeys(false)} />
       </Modal>

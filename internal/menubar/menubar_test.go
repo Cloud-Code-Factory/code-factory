@@ -360,8 +360,12 @@ func TestRotateAsksFirst(t *testing.T) {
 	f := &fakeRemote{}
 	asked := 0
 	answer := false
-	a := App{Confirm: func(title, msg string) bool { asked++; return answer }}
+	said := ""
+	a := App{Confirm: func(title, msg string) bool { asked++; said = msg; return answer }}
 	a.rotate(f.hooks())
+	if !strings.Contains(said, "Wall displays stay connected") {
+		t.Errorf("the confirmation doesn't say what stays: %q", said)
+	}
 	if asked != 1 || f.rotated != 0 {
 		t.Fatalf("declined: asked %d, rotated %d", asked, f.rotated)
 	}

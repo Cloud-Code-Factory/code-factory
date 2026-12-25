@@ -6,7 +6,7 @@ import { IssueLinks } from "./IssueLink";
 import { JobMachine } from "./JobMachine";
 import { MergeButton, PullRequestLink } from "./Merge";
 import { OpenInClaude } from "./OpenInClaude";
-import { statusWord } from "./NeedsYou";
+import { statusWord } from "./statusWords";
 import { NothingToBuildButtons } from "./NothingToBuild";
 import { UseFigures } from "./Resources";
 import { StopButton } from "./Stop";

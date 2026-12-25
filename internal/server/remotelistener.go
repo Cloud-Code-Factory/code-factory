@@ -542,6 +542,16 @@ func (l *RemoteListener) Level() string {
 	return l.applied.Level()
 }
 
+// lanLinkHost is the host a LAN link names: this machine's first LAN IPv4 address, else its .local name.
+func lanLinkHost() string {
+	for _, ip := range LANAddrs() {
+		if ip.Is4() {
+			return ip.String()
+		}
+	}
+	return LocalHostName() + ".local"
+}
+
 // RemoteLink is one level's remote link: Level is config.LevelLAN, config.LevelInternet or config.LevelRelay.
 type RemoteLink struct {
 	Level string
@@ -569,15 +579,8 @@ func (l *RemoteListener) Links() ([]RemoteLink, error) {
 		if err != nil {
 			return nil, err
 		}
-		host := LocalHostName() + ".local"
-		for _, ip := range LANAddrs() {
-			if ip.Is4() {
-				host = ip.String()
-				break
-			}
-		}
 		links = append(links, RemoteLink{Level: config.LevelLAN,
-			URL: fmt.Sprintf("http://%s/#token=%s", net.JoinHostPort(host, strconv.Itoa(applied.LAN.Port)), token)})
+			URL: fmt.Sprintf("http://%s/#token=%s", net.JoinHostPort(lanLinkHost(), strconv.Itoa(applied.LAN.Port)), token)})
 	}
 	if applied.Internet.Enabled {
 		links = append(links, RemoteLink{Level: config.LevelInternet, URL: "https://" + PublicAddress(applied)})

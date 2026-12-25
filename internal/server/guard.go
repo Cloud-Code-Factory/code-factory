@@ -40,10 +40,13 @@ func (g *Guard) Admit(r *http.Request) (int, string) {
 	if origin != "" && !g.ownOrigin(origin) {
 		return http.StatusForbidden, "only Code Factory's own page may use this"
 	}
-	if r.URL.Path == "/remote-link" {
-		// Opened in a new tab by the console's Remote chip, so the token can only come in the query.
+	if r.URL.Path == "/remote-link" || r.URL.Path == "/display-link" {
+		// Opened in a new tab from the console, so the token can only come in the query.
 		if g.matches(r.URL.Query().Get("token")) {
 			return 0, ""
+		}
+		if r.URL.Path == "/display-link" {
+			return http.StatusUnauthorized, "no token, or the wrong one: open the display link from the console's Settings › Remote access"
 		}
 		return http.StatusUnauthorized, "no token, or the wrong one: open the remote link from the console's Remote chip"
 	}
@@ -148,6 +151,11 @@ func readTokenFile(dir, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseToken(path, data)
+}
+
+// parseToken is the token data, read from path, holds; an error when it isn't one.
+func parseToken(path string, data []byte) ([]byte, error) {
 	token := []byte(strings.TrimSpace(string(data)))
 	if !tokenText.Match(token) {
 		return nil, fmt.Errorf("%s isn't a token: remove the file and start Code Factory again", path)

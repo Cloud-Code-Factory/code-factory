@@ -614,3 +614,71 @@ describe("Remote access settings", () => {
     });
   });
 });
+
+describe("the wall display in Remote access settings", () => {
+  const lanOn = (api: FakeApi, displayTokenMade?: string) => {
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }), displayTokenMade };
+  };
+  const display = (section: HTMLElement) => within(section).getByRole("region", { name: "Wall display" });
+  const press = (section: HTMLElement, name: string) => fireEvent.click(within(display(section)).getByRole("button", { name }));
+  const poll = () => act(() => new Promise((r) => setTimeout(r, 2100)));
+
+  it("needs the LAN level, though a token there can still be revoked", async () => {
+    const api = installFakeApi(noRepos);
+    let section = await openRemoteSettings();
+    expect(display(section)).toHaveTextContent("It needs On this network: turn that on and save it first.");
+    expect(within(display(section)).queryByRole("button")).not.toBeInTheDocument();
+    cleanup();
+    api.remoteAccess = { ...api.remoteAccess, displayTokenMade: "2026-12-18T12:00:00Z" };
+    section = await openRemoteSettings();
+    expect(within(display(section)).getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke the display link"]);
+    expect(within(display(section)).queryByRole("link", { name: /Show the display link/ })).not.toBeInTheDocument();
+  });
+
+  it("creates the display link once the Mac confirms it, and then opens its page", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api);
+    const section = await openRemoteSettings();
+    press(section, "Create a display link");
+    const waiting = await within(section).findByRole("status");
+    expect(waiting).toHaveTextContent(/Waiting for confirmation/);
+    expect(waiting).toHaveTextContent(/Create a display token.*private repos' titles included.*unencrypted/);
+    expect(within(section).queryByRole("link", { name: /Show the display link/ })).not.toBeInTheDocument();
+    api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: "2026-12-18T12:00:00Z" };
+    await poll();
+    expect(await within(section).findByText("Confirmed on the Mac: the display link is ready.")).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: /Show the display link/ })).toHaveAttribute("href", `/display-link?token=${FAKE_TOKEN}`);
+  });
+
+  it("says a replacement that was declined changed nothing", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api, "2026-12-18T12:00:00Z");
+    const section = await openRemoteSettings();
+    press(section, "Replace the display link");
+    expect(await within(section).findByRole("status")).toHaveTextContent(/every wall display stops/);
+    api.remoteAccess = { ...api.remoteAccess, pending: null };
+    await poll();
+    expect(await within(section).findByText(/Not confirmed/)).toBeInTheDocument();
+  });
+
+  it("revokes at once, a waiting replacement with it", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api, "2026-12-18T12:00:00Z");
+    const section = await openRemoteSettings();
+    press(section, "Replace the display link");
+    await within(section).findByText(/Waiting for confirmation/);
+    press(section, "Revoke the display link");
+    expect(await within(section).findByText(/^Revoked:/)).toBeInTheDocument();
+    expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument();
+    expect(within(display(section)).getByRole("button", { name: "Create a display link" })).toBeInTheDocument();
+    expect(api.calls.at(-2)).toMatchObject({ method: "POST", path: "/api/display-token/revoke" });
+  });
+
+  it("isn't there on a remote device", async () => {
+    const api = installFakeApi(state({ accounts: [], remote: remoteOf({ level: "LAN", remote: true }) }));
+    lanOn(api);
+    api.remoteAccess = { ...api.remoteAccess, canEdit: false };
+    const section = await openRemoteSettings();
+    expect(within(section).queryByRole("region", { name: "Wall display" })).not.toBeInTheDocument();
+  });
+});

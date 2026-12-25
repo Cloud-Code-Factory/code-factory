@@ -55,13 +55,20 @@ const (
 	// that proves who holds the address (addrproof.go). At the LAN level refused before
 	// the token, at the Internet level once signed in.
 	macPage
+	// displayPage is the wall display's page (display.go), which holds nothing until its token admits it: at the LAN
+	// level before the token, as the console's; never at a public level.
+	displayPage
+	// displaySummary is what the wall display shows: at the LAN level for the display token alone, which no other rule
+	// takes; never at a public level.
+	displaySummary
 )
 
 var ruleNames = map[rule]string{noRoute: "no route", anyDevice: "any device", macOnly: "the Mac only",
 	terminalOnly: "only with the live terminal allowed", macForFolder: "the Mac only for a folder",
 	consolePage: "the console page", consoleAsset: "the console's assets", installFile: "the install files",
 	serviceWorker: "the service worker", enrollPage: "the enroll page", enrollCall: "enrollment",
-	signInPage: "the sign-in page", signInCall: "passkey sign-in", macPage: "the Mac's page"}
+	signInPage: "the sign-in page", signInCall: "passkey sign-in", macPage: "the Mac's page",
+	displayPage: "the wall display", displaySummary: "the wall display's summary"}
 
 func (rl rule) String() string { return ruleNames[rl] }
 
