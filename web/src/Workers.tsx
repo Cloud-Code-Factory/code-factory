@@ -14,6 +14,7 @@ import {
   type Workers,
 } from "./api";
 import { AddMachine } from "./AddMachine";
+import { CapacityTest } from "./CapacityTest";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { errorMessage, PendingButton } from "./Pending";
@@ -250,21 +251,19 @@ function WorkerDetails({
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
+  const saveNumbers = (sessions: number, implementers: number) => act(at, () => editWorker(alias, sessions, implementers), "Saved.");
   const numbers = (
-    <MachineNumbers
-      machine={alias}
-      sessions={worker.sessionsAtOnce}
-      implementers={worker.implementersAtOnce}
-      readOnly={readOnly}
-      save={(c) =>
-        act(
-          at,
-          // The server takes a worker's sessions at once with every change; 0 implementers is the default.
-          () => editWorker(alias, Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce)),
-          "Saved.",
-        )
-      }
-    />
+    <>
+      <MachineNumbers
+        machine={alias}
+        sessions={worker.sessionsAtOnce}
+        implementers={worker.implementersAtOnce}
+        readOnly={readOnly}
+        // The server takes a worker's sessions at once with every change; 0 implementers is the default.
+        save={(c) => saveNumbers(Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce))}
+      />
+      {!readOnly && !worker.state && <CapacityTest worker={worker} repos={repos} save={(n) => saveNumbers(n.sessions, n.implementers)} />}
+    </>
   );
   const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>
     act(

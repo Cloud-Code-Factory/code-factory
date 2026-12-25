@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { InstallCommand, Numbers, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
+import type { InstallCommand, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
+import { numbersText } from "./CapacityTest";
 import { CopyButton } from "./CopyButton";
 import { InstallTools } from "./InstallTools";
 import { MachinePanel, platformText, stepName } from "./MachineRow";
@@ -34,7 +35,7 @@ export function SetupChecklist({
   repos: WorkerRepo[];
   start?: StepName;
   readOnly: boolean;
-  numbers: ReactNode; // its two numbers, for the Capacity step
+  numbers: ReactNode; // its two numbers and Test capacity, for the Capacity step
   reload: () => Promise<unknown>;
   setWhereJobsRun: (repo: string, where: WhereJobsRun) => Promise<unknown>;
   onFinish: () => Promise<boolean>;
@@ -118,9 +119,6 @@ function summary(step: StepName, w: Worker): string {
   }
   return "";
 }
-
-const numbersText = ({ sessions, implementers }: Numbers) =>
-  `${sessions} ${sessions === 1 ? "session" : "sessions"}, ${implementers} ${implementers === 1 ? "implementer" : "implementers"}`;
 
 function Step({
   step,
