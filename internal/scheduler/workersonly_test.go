@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
@@ -104,9 +105,18 @@ func TestWorkersOnlyStaysOffTheMacWhenAWorkerRefusesTheStart(t *testing.T) {
 		if worker == "" {
 			t.Error("started on the Mac")
 		}
-		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini is unreachable"}
+		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini can't reach GitHub for this job"}
 	}
 	w.pass()
+	// mini still passes its readiness check, so only the refusal says why the jobs wait.
+	if got, want := w.waiting(0), "Waiting for a worker: mini can't reach GitHub for this job"; got != want {
+		t.Errorf("says %q, want %q", got, want)
+	}
+	w.s.startItem = func(context.Context, string, string, []int, string) (state.Job, error) { return state.Job{}, nil }
+	w.pass()
+	if got := w.waiting(0); got != "" {
+		t.Errorf("once mini takes them it still says %q", got)
+	}
 }
 
 // Every worker is named with its own why; the Mac isn't, and Auto has no pick.
@@ -151,6 +161,10 @@ func TestWorkersOnlySaysNothingWhenItsJobsDontWaitForAWorker(t *testing.T) {
 		"Auto paused":      func(w *placeWorld) error { return w.s.Pause("acme/widgets", PauseLogin, "signed out") },
 		"the global Pause": func(w *placeWorld) error { return w.s.SetPaused(true) },
 		"an empty queue":   func(w *placeWorld) error { w.q = tracker.Queue{}; return nil },
+		"only a spec whose tickets are settling": func(w *placeWorld) error {
+			w.q = tracker.Queue{Items: []tracker.Item{{Kind: tracker.Spec, Number: 3, NewestTicket: time.Now()}}}
+			return nil
+		},
 		"its own slots held": func(w *placeWorld) error {
 			return w.store.Put(state.Job{ID: "a", Repo: "acme/widgets", Numbers: []int{50}, Status: state.Working})
 		},

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -198,7 +199,8 @@ func pick(ms []Machine) (Machine, bool) {
 // WaitingForWorker is what the console says of a repo that runs on workers only while its jobs wait for a worker: each
 // worker and why it can't take one. With no workers, that nothing can start, whatever its Auto and queue. "" when a
 // worker can take a job, or none waits for one: Auto off or paused, the repo's own slots held, or nothing in the queue
-// that Auto would start. ms are its Machines, and q its queue as last read.
+// that Auto would start now. A worker that refused its start in the last pass counts as unable to take one. ms are its
+// Machines, and q its queue as last read.
 func (s *Scheduler) WaitingForWorker(repo config.Repo, ms []Machine, q tracker.Queue) string {
 	if !repo.OnlyOnWorkers() {
 		return ""
@@ -206,17 +208,43 @@ func (s *Scheduler) WaitingForWorker(repo config.Repo, ms []Machine, q tracker.Q
 	if !slices.ContainsFunc(ms, func(m Machine) bool { return m.Worker != "" }) {
 		return noWorkers
 	}
+	ms = s.withRefusals(repo.Name, ms)
 	a := s.Store.AutoOf(repo.Name)
 	if _, ok := pick(ms); ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || q.Missing(repo.Labels.InProgress) ||
 		SlotsHeld(s.Store.Jobs(), repo.Name) >= repo.SessionsAtOnce {
 		return ""
 	}
 	if !slices.ContainsFunc(q.Items, func(it tracker.Item) bool {
-		return !s.stillHeld(repo.Name, it) && s.WaitsOn(repo.Name, it) == ""
+		return !s.stillHeld(repo.Name, it) && s.WaitsOn(repo.Name, it) == "" && !it.Settling(time.Now())
 	}) {
 		return ""
 	}
 	return waitingWhy(ms)
+}
+
+// noteRefusals keeps which workers refused repo's start in the pass that just ended for want of a machine, and why; nil
+// when it didn't end so.
+func (s *Scheduler) noteRefusals(repo string, refusedBy map[string]string) {
+	s.refusals.Lock()
+	defer s.refusals.Unlock()
+	if s.refusedStarts == nil {
+		s.refusedStarts = map[string]map[string]string{}
+	}
+	s.refusedStarts[repo] = maps.Clone(refusedBy)
+}
+
+// withRefusals is ms with the why of each worker that refused repo's start in the last pass (noteRefusals), where its
+// Machine gives none: a cloud worker that can't reach GitHub, say, still passes its readiness check.
+func (s *Scheduler) withRefusals(repo string, ms []Machine) []Machine {
+	s.refusals.Lock()
+	defer s.refusals.Unlock()
+	ms = slices.Clone(ms)
+	for i := range ms {
+		if ms[i].Worker != "" && ms[i].Why == "" {
+			ms[i].Why = s.refusedStarts[repo][ms[i].Worker]
+		}
+	}
+	return ms
 }
 
 // waitingWhy names each worker of ms with why it can't take a job, such as "Waiting for a worker: mini's 1 session at
@@ -231,6 +259,8 @@ func waitingWhy(ms []Machine) string {
 			whys = append(whys, m.Worker+"'s "+rest)
 		} else if rest, ok := strings.CutPrefix(m.Why, "it "); ok {
 			whys = append(whys, m.Worker+" "+rest)
+		} else if rest, ok := strings.CutPrefix(m.Why, "worker "+m.Worker); ok { // a refused start's (jobs.WorkerNotReady)
+			whys = append(whys, m.Worker+rest)
 		} else {
 			whys = append(whys, m.Worker+": "+m.Why)
 		}

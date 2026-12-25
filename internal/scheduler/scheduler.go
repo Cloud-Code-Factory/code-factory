@@ -95,6 +95,10 @@ type Scheduler struct {
 	// item a trusted author commented on since they failed (noteComments). Under stamps too, as failedStamps.
 	failedComments map[string]map[int]int
 	trustedSince   map[string]bool
+	// refusedStarts is, for each repo whose last pass ended for want of a machine, the workers that refused its start in
+	// it, and why (noteRefusals). Under refusals.
+	refusals      sync.Mutex
+	refusedStarts map[string]map[string]string
 	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartForAuto. Tests fake it.
 	startItem func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error)
 	// readQueue reads repo's queue from GitHub; nil: Jobs.RefreshQueue. Tests fake it.
@@ -218,6 +222,8 @@ func (s *Scheduler) pass(ctx context.Context) {
 }
 
 func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Queue) error {
+	var refusals map[string]string // refusedBy, once no machine is left
+	defer func() { s.noteRefusals(repo.Name, refusals) }()
 	if err := s.checkFailed(repo.Name); err != nil {
 		return err
 	}
@@ -243,6 +249,7 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		}
 		ok, err := s.startOnAMachine(ctx, repo, it, refusedBy)
 		if !ok {
+			refusals = refusedBy
 			return nil
 		}
 		var refused jobs.Refused
