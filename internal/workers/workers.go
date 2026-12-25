@@ -419,11 +419,7 @@ exit "$rc"
 // claude it is killed once the script's own input ends. Signed in, git on the worker is set to use gh for GitHub, and gh
 // to clone over HTTPS: with no terminal, gh auth login itself leaves git alone.
 func GitHubLoginScript() string {
-	return `command -v git >/dev/null 2>&1 || { echo "git isn't installed there: install it, then sign in" >&2; exit 1; }
-unset GH_DEBUG DEBUG GH_FORCE_TTY
-GH_PROMPT_DISABLED=1 GH_BROWSER=true BROWSER=true
-export GH_PROMPT_DISABLED GH_BROWSER BROWSER
-exec 3<&0
+	return gitHubLoginStart + `exec 3<&0
 gh auth login --hostname github.com --web </dev/null &
 pid=$!
 (while IFS= read -r l <&3; do :; done; kill "$pid" 2>/dev/null) &
@@ -432,11 +428,50 @@ wait "$pid"
 rc=$?
 kill "$watch" 2>/dev/null
 [ "$rc" -eq 0 ] || exit "$rc"
-gh config set --host github.com git_protocol https && gh auth setup-git --hostname github.com && exit 0
+` + gitHubLoginEnd
+}
+
+// GitHubTokenScript is GitHubLoginScript for a token, the first line the script reads. Only gh's standard input and the
+// shell's own memory ever hold it: read and printf are the shell's own, so it is in no command line. A token GitHub
+// refuses leaves the sign-in there as it was. gh asks GitHub about a token before it keeps it (as of 2.108), and should
+// one keep it first, in its hosts.yml, that file is put back.
+func GitHubTokenScript() string {
+	return gitHubLoginStart + `umask 077
+d=$(mktemp -d) || exit 1
+trap 'rm -rf "$d"' EXIT
+mkfifo "$d/in" || exit 1
+hosts="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}/hosts.yml"
+[ ! -f "$hosts" ] || cat "$hosts" >"$d/hosts" || exit 1
+IFS= read -r t && [ -n "$t" ] || { echo "no token came" >&2; exit 1; }
+exec 3<&0
+gh auth login --hostname github.com --with-token <"$d/in" &
+pid=$!
+(printf '%s\n' "$t" >"$d/in"; while IFS= read -r l <&3; do :; done; kill "$pid" 2>/dev/null) &
+watch=$!
+wait "$pid"
+rc=$?
+kill "$watch" 2>/dev/null
+if [ "$rc" -ne 0 ]; then
+	if [ -f "$hosts" ]; then
+		case "$(cat "$hosts")" in *"$t"*) if [ -f "$d/hosts" ]; then cat "$d/hosts" >"$hosts"; else rm -f "$hosts"; fi ;; esac
+	fi
+	exit "$rc"
+fi
+` + gitHubLoginEnd
+}
+
+// What GitHubLoginScript and GitHubTokenScript share: before gh auth login, and once it has signed in.
+const (
+	gitHubLoginStart = `command -v git >/dev/null 2>&1 || { echo "git isn't installed there: install it, then sign in" >&2; exit 1; }
+unset GH_DEBUG DEBUG GH_FORCE_TTY
+GH_PROMPT_DISABLED=1 GH_BROWSER=true BROWSER=true
+export GH_PROMPT_DISABLED GH_BROWSER BROWSER
+`
+	gitHubLoginEnd = `gh config set --host github.com git_protocol https && gh auth setup-git --hostname github.com && exit 0
 echo "gh is signed in, but git there couldn't be set to use it" >&2
 exit 1
 `
-}
+)
 
 // plainPath says whether s needs no quoting for the shell: letters, digits and ._-/, with a ~ only as a leading ~/.
 func plainPath(s string) bool {
@@ -521,7 +556,8 @@ func (r Readiness) SuggestedSessions() int {
 // accounts is signed in to claude.ai and has finished claude's first-run setup: one that hasn't holds back only its own
 // repos' jobs (HoldsBack), with a warning, unless none is usable, which makes the worker Not ready; none asked for is
 // a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
-// the worker (Lacks), with a warning naming the repo and the tool.
+// the worker (Lacks), with a warning naming the repo and the tool. And it asks GitHub whether the sign-in there can push
+// to each of accounts' repos: one it can't push to holds back only its own jobs, with a warning (push.go).
 // Nothing is installed or changed on the worker.
 func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -529,7 +565,11 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 	r := Readiness{Checked: time.Now()}
 	host, user := s.target(ctx, alias)
 	r.Sprite = IsSprite(host)
-	script := s.probe(accounts, toolsOf(needs))
+	var repos []string
+	if !s.cloud(alias) { // a cloud worker's jobs push with a grant
+		repos = reposOf(accounts)
+	}
+	script := s.probe(accounts, repos, toolsOf(needs))
 	if r.Sprite {
 		script = strings.Replace(script, "export PATH\n", "export PATH\n"+spriteProbe, 1)
 	}
@@ -563,8 +603,8 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 // between claude-begin and claude-end lines. An account whose .claude.json says its first-run setup is finished
 // (hasCompletedOnboarding true) gets an onboarded line: the file itself is never printed, as it holds the account's
 // details. The default account's is ~/.claude.json, a named account's <its folder>/.claude.json. It is read by the
-// shell alone, so a worker needs no grep.
-func (s SSH) probe(accounts []Account, tools []string) string {
+// shell alone, so a worker needs no grep. repos are those the GitHub sign-in is asked whether it can push to.
+func (s SSH) probe(accounts []Account, repos, tools []string) string {
 	path := s.Path
 	if path == "" {
 		path = DefaultPath
@@ -585,7 +625,7 @@ for t in tmux git gh claude; do command -v "$t" >/dev/null 2>&1 && echo "has $t"
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
 if command -v gh >/dev/null 2>&1; then
 if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
-else gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
+` + pushProbe(repos) + `else gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
 fi
 if [ "$(uname -s)" = Darwin ]; then security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || echo "keychain locked"; fi
 if command -v claude >/dev/null 2>&1; then
@@ -649,7 +689,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	hasTool := map[string]bool{}
 	auths := map[int]string{}
 	onboarded := map[int]bool{}
-	cur, inClaude := 0, false
+	cur, inClaude, inPush := 0, false, false
+	push := ""
 	var body strings.Builder
 	sc := bufio.NewScanner(bytes.NewReader(out))
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
@@ -664,8 +705,19 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			body.WriteString(line)
 			continue
 		}
+		if inPush {
+			if line == "push-end" {
+				push, inPush = body.String(), false
+				body.Reset()
+				continue
+			}
+			body.WriteString(line)
+			continue
+		}
 		key, val, _ := strings.Cut(line, " ")
 		switch key {
+		case "push-begin":
+			inPush = true
 		case "os":
 			osName = strings.TrimSpace(val)
 		case "arch":
@@ -737,7 +789,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
 	}
-	r.found = &findings{alias: alias, problems: r.Problems, claude: has["claude"], keychainLocked: r.OS == "darwin" && keychainLocked}
+	r.found = &findings{alias: alias, problems: r.Problems, claude: has["claude"], keychainLocked: r.OS == "darwin" && keychainLocked,
+		cantPush: cantPush(push, reposOf(accounts))}
 	if !has["claude"] {
 		return
 	}

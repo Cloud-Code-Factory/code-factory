@@ -9,6 +9,8 @@ A worker with no usable account among those it needs is Not ready, as it can tak
 
 Whether a worker takes a job or a terminal is therefore asked for the repo, in one place (`workers.Readiness.HoldsBack`): what the repo's account lacks there, then its tools. Auto's placement asks it of the last check. The gate before every start (Auto's, a start by hand, a Claude terminal) asks it of a fresh check of that account alone, and names the account when it refuses. A shell needs no account. A later reason to hold back one repo on one worker goes in the same place.
 
+One such reason is the GitHub sign-in: a repo it can't push to is held back there, for jobs only. The check asks GitHub about every repo that may run on workers in one query (`internal/workers/push.go`), for the sign-in's permission in each. It holds a repo back only when GitHub says the sign-in may read or triage there, or can't see the repo; no answer, or any other, holds nothing back. GitHub answers with what the token's owner may do, not the token, so a fine-grained token with too few permissions, or one that leaves out a public repo, isn't noticed. Cloud workers push with a grant, so they aren't asked.
+
 The last check keeps what it read of each account, and which accounts are needed is worked out from the config each time it is shown. So a repo moved to another account, or allowed on workers, changes what every worker needs at once, without a connection: an asleep Fly Sprite isn't woken. An account no check has looked at yet shows as not checked, and holds nothing back, since the start checks it. An awake worker is checked for it within seconds.
 
 It applies to cloud workers too ([ADR 0013](0013-cloud-workers-are-ordinary-workers.md)), and amends [ADR 0007](0007-workers-over-plain-ssh.md).

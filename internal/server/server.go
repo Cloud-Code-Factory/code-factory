@@ -207,6 +207,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/check", macOnly, s.configured(s.checkWorkerReq))
 	s.handle("POST /api/worker/remove", macOnly, s.configured(s.removeWorker))
 	s.handle("POST /api/worker/github", macOnly, s.configured(s.startGitHubSignIn))
+	s.handle("POST /api/worker/github/token", macOnly, s.configured(s.startGitHubTokenSignIn))
 	s.handle("GET /api/worker/github", macOnly, s.configured(s.gitHubSignInState))
 	s.handle("POST /api/worker/github/cancel", macOnly, s.configured(s.cancelGitHubSignIn))
 	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))

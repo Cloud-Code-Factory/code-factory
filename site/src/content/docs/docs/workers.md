@@ -48,8 +48,8 @@ expired or been revoked, the worker's details in **Settings › Workers** say **
 
 ![A worker's details in the console while it signs in to GitHub: what the sign-in gives the worker, the one-time code with Copy, the link to GitHub's sign-in page, and Cancel sign-in](../../../assets/shots/workers-github.png)
 
-This gives the worker everything your GitHub account can reach. To give it less, sign gh in by hand instead (see
-[What a worker holds](#what-a-worker-holds)).
+This gives the worker everything your GitHub account can reach. To give it less, [paste a
+token](#sign-in-with-a-token) instead.
 
 **Cancel sign-in** stops it, on the worker too. A worker has one sign-in under way at a time. One you don't finish ends by
 itself after 14 minutes, just before GitHub's code expires, and one that fails says why, such as what ssh said of a worker
@@ -59,6 +59,54 @@ until you take it out.
 Once it is signed in, the worker's details show the login: **GitHub: signed in as** your login. Only the console on this
 Mac offers the sign-in or shows the login; a remote device does neither. A [cloud worker](#cloud-workers) needs no
 sign-in, so it has no button.
+
+#### Sign in with a token
+
+A fine-grained personal access token lets the worker reach only the repos you choose. Make one in GitHub's
+[**Fine-grained tokens**](https://github.com/settings/personal-access-tokens) settings:
+
+- **Resource owner**: the account or organization that owns the repos. A token covers one owner, and an organization may
+  have to approve it before it works.
+- **Repository access**: **Only select repositories**, with the repos that may run on workers.
+- **Repository permissions**:
+
+  | Permission | Access | What a job does with it |
+  | --- | --- | --- |
+  | **Contents** | Read and write | Clones, pushes its branch, merges and deletes the branch |
+  | **Pull requests** | Read and write | Opens, updates, comments on and merges its pull request |
+  | **Issues** | Read and write | Reads the issues it builds, and comments |
+  | **Actions** | Read and write | Reads a failed run's log, and runs it again |
+  | **Commit statuses** | Read-only | Reads the pull request's checks |
+  | **Workflows** | Read and write | Only for jobs that change files in `.github/workflows` |
+
+  GitHub adds **Metadata** (Read-only) itself.
+
+Then click **Use a token instead** beside **Sign in**, paste the token and click **Sign in with the token**. The token goes
+to gh's standard input on the worker, which keeps it as its sign-in there. Code Factory never shows it again, writes it to
+a log or keeps it on this Mac. A token GitHub refuses says so, and leaves the sign-in the worker had as it was.
+
+![A worker's details in the console: a warning that the GitHub sign-in can't push to acme/api, with Sign in, and under Use a token instead the box to paste a token in](../../../assets/shots/workers-token.png)
+
+:::caution[Fine-grained tokens and checks]
+GitHub [doesn't let a fine-grained token use its Checks
+API](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#fine-grained-personal-access-tokens-limitations),
+where GitHub Actions reports its results. A job may then be unable to read its pull request's checks, and so to merge. If
+that happens, sign in with the code, or with a classic token, which needs the `repo` and `read:org` scopes, and `workflow`
+for jobs that change workflows. Both reach every repo the account does, so use an account that reaches only the repos the
+worker needs.
+:::
+
+#### Repos it can't push to
+
+The [readiness check](#readiness) asks GitHub whether the worker's sign-in can push to each repo that may run on workers.
+One it can't push to is a **warning** that names the repo, such as **The GitHub sign-in can't push to acme/api: none of its
+jobs run here**, with the same **Sign in** button. It holds back that repo's jobs on that worker, and nothing else: the
+worker takes the other repos' jobs, and terminals still open there.
+
+When GitHub doesn't answer, or doesn't say, nothing is held back. GitHub also doesn't say what a fine-grained token itself
+may do in a repo, only what its owner may. So a token with **Contents** set to **Read-only**, or one that leaves out a
+public repo you can push to, isn't noticed: a job finds out when it pushes. Cloud workers aren't checked, as their jobs use
+the Code Factory GitHub App.
 
 ### Accounts on a worker
 
@@ -145,8 +193,8 @@ the jobs need:
 
 - **Scope the GitHub sign-in to the repos that may run on workers.** The console's
   [**Sign in**](#github-on-a-worker) gives the worker everything the GitHub account you approve it with can reach. For
-  less, approve it as an account that reaches only those repos, or sign gh in by hand with a fine-grained token that
-  does.
+  less, approve it as an account that reaches only those repos, or [paste a fine-grained
+  token](#sign-in-with-a-token) that does.
 - **Keep agent forwarding off for the alias.** Leave `ForwardAgent` out of its `Host` in `~/.ssh/config` (it is off
   unless set). A forwarded agent lets the worker use your SSH keys while you're connected. Code Factory's own
   connections to a worker never forward anything, whatever the alias says: each turns off agent and X11 forwarding
@@ -328,7 +376,8 @@ there is one:
 - Under **Takes no jobs until this is fixed**: what keeps every job off the worker, such as **tmux isn't installed**, or
   its accounts when none of them is usable. The worker's state is **Needs you**.
 - Marked **Warning**: what doesn't, such as **work: not signed in, which holds back acme/api**, an account signed in as
-  another login than on this Mac, or a repo's tool that isn't there. The worker stays **Ready** and takes other jobs.
+  another login than on this Mac, a repo the GitHub sign-in [can't push to](#repos-it-cant-push-to), or a repo's tool that
+  isn't there. The worker stays **Ready** and takes other jobs.
 
 gh's sign-in and an account's have a **Sign in** button, and an account's unfinished first-run setup has **First run**.
 
@@ -552,7 +601,8 @@ A worker whose pressure can't be read isn't paused, and the log says so once.
 
 With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac** and each worker. It starts on
 the machine Auto would pick, until you pick another. A machine that can't take a job now says why: its sessions at
-once are in use, it is unreachable or not ready, the repo's account isn't ready there, or the repo may not run on workers (it names the repo's **May run on
+once are in use, it is unreachable or not ready, the repo's account isn't ready there, the GitHub sign-in there can't push to
+the repo, or the repo may not run on workers (it names the repo's **May run on
 workers** setting, off by default). An unreachable worker is greyed out, and so is every worker of a repo that may
 not run on workers: no terminal opens on either. You can still pick any other, as terminals open there, but **Start**
 waits until the machine picked can take the job. **Start** then starts the job on the machine picked. A start by hand
@@ -659,7 +709,8 @@ carries on. The jobs on a worker it can't reach are left as they are, and gone o
 Code Factory checks each worker when it is added, when you click **Check again**, and every few minutes. A worker is:
 
 - **Ready**: SSH connects, the tools and the GitHub sign-in are there, and so is at least one account it needs. An account
-  that isn't ready is a warning that names the repos it holds back, and `code-factory workers list` and `test` name them
+  that isn't ready, or a GitHub sign-in that [can't push](#repos-it-cant-push-to) to a repo, is a warning that names the
+  repos it holds back, and `code-factory workers list` and `test` name them
   after **Ready**.
 - **Not ready**: SSH connects, but something is missing. Its line shows **Needs you**, and its details name every
   [problem](#problems-and-warnings): `tmux`, `git`, `gh` or Claude Code isn't installed; gh isn't signed in to GitHub, or its sign-in has expired; Node

@@ -28,7 +28,7 @@ export interface LoginCalls {
 }
 
 // useLogin is a sign-in the server runs, which is read again until it ends; onSignedIn runs once it ends signed in.
-// problem is why it failed, or a call did. key says which sign-in it is.
+// problem is why it failed, or a call did. follow takes on the sign-in another call starts. key says which sign-in it is.
 export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Promise<void> | void) {
   const [login, setLogin] = useState<LoginState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -55,16 +55,17 @@ export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Prom
     };
   }, [poll, key]);
 
-  const run = (what: "start" | "cancel") => async () => {
+  const follow = async (call: () => Promise<LoginState>) => {
     setProblem(null);
     try {
-      setLogin(await latest.current.calls[what]());
+      setLogin(await call());
     } catch (err: unknown) {
       setProblem(errorMessage(err));
     }
   };
+  const run = (what: "start" | "cancel") => () => follow(latest.current.calls[what]);
   const failed = login?.phase === "failed" ? login.error : null;
-  return { login, live: running(login), problem: problem ?? failed, setProblem, start: run("start"), cancel: run("cancel") };
+  return { login, live: running(login), problem: problem ?? failed, setProblem, start: run("start"), cancel: run("cancel"), follow };
 }
 
 // SignIn is an account's Sign in: it runs claude auth login for configDir ("" or ~/.claude: the default account) on

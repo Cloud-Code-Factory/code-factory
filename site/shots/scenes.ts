@@ -680,6 +680,30 @@ scenes.push({
   },
 });
 
+// A worker whose GitHub sign-in can't push to one of the repos that may run there (Workers, "Sign in with a token"): the box
+// open, with the box to paste a token in.
+scenes.push({
+  ...scenes.at(-1)!,
+  name: "workers-token",
+  api: {
+    ...scenes.at(-1)!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2,
+          readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
+            problems: [problem("github-push", { blocks: false, repos: ["acme/api"] })],
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+      ],
+    }),
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "Use a token instead" }).click();
+  },
+});
+
 // An account's first-run setup being finished in its row (Workers, "Accounts on a worker"): the box open, with claude's
 // theme picker in the terminal.
 scenes.push({

@@ -22,6 +22,8 @@ const macLoginText = ({ email, organization }: Login) => (email && organization 
 
 const and = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
+const or = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
+
 // holdsBack is the repos an account that isn't ready keeps off the worker, after what is wrong with it.
 const holdsBack = ({ repos = [] }: Problem) => (repos.length > 0 ? `, which holds back ${and(repos)}` : "");
 
@@ -47,6 +49,10 @@ export function problemText(p: Problem): string {
       return p.found ? `Node is ${p.found}: jobs need ${p.need} or later` : `Node isn't installed: jobs need ${p.need} or later`;
     case "github-sign-in":
       return "gh isn't signed in to GitHub";
+    case "github-push": {
+      const repos = p.repos ?? [];
+      return `The GitHub sign-in can't push to ${or(repos)}: none of ${repos.length > 1 ? "their" : "its"} jobs run here`;
+    }
     case "keychain":
       return "The login Keychain is locked, so Claude's sign-ins can't be read";
     case "sign-in":
@@ -72,8 +78,10 @@ const HELP: Partial<Record<Problem["kind"], string>> = {
 };
 
 // problemKey keeps a problem's row, and a sign-in under way in it, while the server's answer changes: an account's
-// sign-in is the same row whether it is signed out or signed in to another login.
+// sign-in is the same row whether it is signed out or signed in to another login, and GitHub's whichever repos it can't
+// push to.
 function problemKey(p: Problem): string {
+  if (p.kind === "github-push") return p.kind;
   const kind = p.kind === "other-login" ? "sign-in" : p.kind;
   return [kind, p.account, ...(p.repos ?? []), ...(p.tools ?? [])].join(" ");
 }
@@ -156,6 +164,7 @@ function Fix({
         </>
       );
     case "github-sign-in":
+    case "github-push":
       if (!onSignedIn) return null;
       return readOnly ? <p className="sign-in">Sign in from the Mac's console.</p> : <GitHubSignIn worker={alias} onSignedIn={onSignedIn} />;
     case "first-run":

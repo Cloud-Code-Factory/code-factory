@@ -50,7 +50,7 @@ type Readiness struct {
 // Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
 // sentence.
 type Problem struct {
-	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption'"`
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption'"`
 	// Blocks says the worker takes no jobs because of it; without, it is a warning.
 	Blocks bool   `json:"blocks"`
 	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
@@ -61,7 +61,7 @@ type Problem struct {
 	Login    *Login `json:"login,omitempty"`
 	MacLogin *Login `json:"macLogin,omitempty"`
 	// Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-	// sign-in, first-run or repo-tools.
+	// sign-in, first-run, github-push or repo-tools.
 	Repos    []string `json:"repos,omitempty"`
 	Tools    []string `json:"tools,omitempty"`    // the commands that aren't there
 	Need     string   `json:"need,omitempty"`     // the least version of node that will do

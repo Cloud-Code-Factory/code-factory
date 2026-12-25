@@ -53,7 +53,7 @@ export interface Readiness {
  * sentence.
  */
 export interface Problem {
-  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption';
+  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption';
   /**
    * Blocks says the worker takes no jobs because of it; without, it is a warning.
    */
@@ -71,7 +71,7 @@ export interface Problem {
   macLogin?: Login;
   /**
    * Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-   * sign-in, first-run or repo-tools.
+   * sign-in, first-run, github-push or repo-tools.
    */
   repos?: string[];
   tools?: string[]; // the commands that aren't there

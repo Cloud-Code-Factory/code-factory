@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,10 @@ import (
 // even with no terminal waits for Enter, then opens a browser: $BROWSER, or else the machine's own, which it notes in
 // github-browser.txt.
 //
+// With --with-token in place of --web it reads a token from its input and signs in as the login the world's WorkerTokens
+// gives it; GitHub refuses any other, which leaves gh signed in as it was. As the real one does, it takes a token from no
+// argument.
+//
 // In a terminal the real one asks questions and opens a browser there. Code Factory must never run it so: it fails.
 func authLogin(dir string, w World, args []string) {
 	for _, env := range []string{"GH_TOKEN", "GITHUB_TOKEN"} {
@@ -29,11 +34,13 @@ func authLogin(dir string, w World, args []string) {
 				"To have GitHub CLI store credentials instead, first clear the value from the environment.")
 		}
 	}
-	web, host := false, "github.com"
+	web, withToken, host := false, false, "github.com"
 	for i := 0; i < len(args); i++ {
 		switch {
 		case args[i] == "--web":
 			web = true
+		case args[i] == "--with-token":
+			withToken = true
 		case args[i] == "--hostname" && i+1 < len(args):
 			i++
 			host = args[i]
@@ -43,6 +50,10 @@ func authLogin(dir string, w World, args []string) {
 	}
 	if host != "github.com" {
 		fail("fake gh signs in only to github.com")
+	}
+	if withToken {
+		tokenLogin(dir, w)
+		return
 	}
 	if !web {
 		fail("--web or --with-token required when not running interactively")
@@ -87,6 +98,20 @@ func authLogin(dir string, w World, args []string) {
 		_ = os.Remove(answer)
 		fail("failed to authenticate via web browser: The authorization request was denied. (access_denied)")
 	}
+}
+
+// tokenLogin is authLogin with a token.
+func tokenLogin(dir string, w World) {
+	b, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		fail(err.Error())
+	}
+	login, ok := w.WorkerTokens[strings.TrimSpace(string(b))]
+	if !ok {
+		fail("error validating token: HTTP 401: Bad credentials (https://api.github.com/)\nTry authenticating with:  gh auth login")
+	}
+	w.WorkerSignedOut, w.WorkerExpired, w.WorkerLogin = false, false, login
+	save(dir, w)
 }
 
 // terminal says whether f is a terminal: a character device other than /dev/null.

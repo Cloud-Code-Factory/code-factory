@@ -50,7 +50,11 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	}
 	var accts []workers.Account
 	if wh.Kind != Shell {
-		accts = []workers.Account{workers.AccountFor(wh.Account, w.macHome)}
+		acct := workers.AccountFor(wh.Account, w.macHome)
+		if wh.Kind == Job {
+			acct.Repos = []string{wh.Repo.Name} // which the GitHub sign-in must be able to push to
+		}
+		accts = []workers.Account{acct}
 	}
 	var needs []workers.RepoTools
 	if wh.Kind == Job && len(wh.Repo.WorkerTools) > 0 {

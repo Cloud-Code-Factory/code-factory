@@ -593,6 +593,8 @@ func start(o options) (*started, error) {
 	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
 	h.GitHubLogins = &login.Manager{GitHub: true, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
+	}, RemoteToken: func(ctx context.Context, worker string) *exec.Cmd {
+		return ssh.Cmd(ctx, worker, workers.GitHubTokenScript(), false)
 	}, OnWorkerSignedIn: checkSignedIn}
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
 	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}

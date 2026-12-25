@@ -3,6 +3,7 @@ package testworker
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -50,13 +51,23 @@ func TestAWorkerSignsInToGitHubOverSSH(t *testing.T) {
 	}
 	wait("done")
 	waitFor(t, w, "git config --global --get-all credential.https://github.com.helper; [ ! -e ~/.fake-gh/github-browser.txt ] && echo no browser", "fakegh auth git-credential\nno browser")
+
+	// A token in place of the code reaches gh there, and nothing of the sign-in is left behind.
+	if out, err := w.Command(`printf '{"workerSignedOut": true, "workerTokens": {"made-up-token": "hubot"}}' > ~/.fake-gh/issues.json`).CombinedOutput(); err != nil {
+		t.Fatalf("signing gh out: %v\n%s", err, out)
+	}
+	if code, b := s.Post("/api/worker/github/token", `{"alias":"`+w.Alias+`","token":"made-up-token"}`); code != http.StatusOK || strings.Contains(string(b), "made-up-token") {
+		t.Fatalf("sign in with a token: %d %s", code, b)
+	}
+	wait("done")
+	waitFor(t, w, "ls -d /tmp/tmp.* 2>/dev/null; pgrep -f '[g]h auth login' || echo gone", "gone")
 	var v struct {
 		Workers []struct {
 			Readiness struct{ GitHubLogin string }
 		}
 	}
 	s.GetJSON("/api/workers", &v)
-	if len(v.Workers) != 1 || v.Workers[0].Readiness.GitHubLogin != "octocat" {
-		t.Errorf("the worker's GitHub login: %+v, want octocat", v)
+	if len(v.Workers) != 1 || v.Workers[0].Readiness.GitHubLogin != "hubot" {
+		t.Errorf("the worker's GitHub login: %+v, want hubot", v)
 	}
 }

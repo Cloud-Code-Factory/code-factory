@@ -209,6 +209,7 @@ button.primary:focus-visible {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="number"],
 select {
   padding: var(--s1) var(--s2);
@@ -1915,7 +1916,7 @@ button.terminal-live {
   dialog.modal[open] > .modal-actions {
     margin-top: auto;
   }
-  dialog.modal :is(input[type="text"], input[type="number"], select, textarea) {
+  dialog.modal :is(input[type="text"], input[type="password"], input[type="number"], select, textarea) {
     font-size: 16px;
   }
   dialog.modal .field {

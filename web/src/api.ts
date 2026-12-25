@@ -456,6 +456,13 @@ export async function startGitHubSignIn(alias: string): Promise<LoginState> {
   return r.login;
 }
 
+// startGitHubTokenSignIn signs the worker in to GitHub with a token in place of the code. The server gives it to gh there
+// and keeps it nowhere.
+export async function startGitHubTokenSignIn(alias: string, token: string): Promise<LoginState> {
+  const r = await call<{ login: LoginState }>("/api/worker/github/token", { method: "POST", body: JSON.stringify({ alias, token }) });
+  return r.login;
+}
+
 // getGitHubSignIn is the worker's GitHub sign-in as it stands now.
 export async function getGitHubSignIn(alias: string): Promise<LoginState> {
   const r = await call<{ login: LoginState }>(`/api/worker/github?alias=${encodeURIComponent(alias)}`, {});

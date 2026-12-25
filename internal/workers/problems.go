@@ -15,6 +15,7 @@ const (
 	ProblemTool         ProblemKind = "tool"           // a command every worker needs isn't there: Tools, the one
 	ProblemNode         ProblemKind = "node"           // node isn't there, is too old or doesn't run: Need, Found, Broken
 	ProblemGitHubSignIn ProblemKind = "github-sign-in" // gh isn't signed in
+	ProblemGitHubPush   ProblemKind = "github-push"    // gh's sign-in can't push to Repos
 	ProblemKeychain     ProblemKind = "keychain"       // macOS's login Keychain is locked, so no account's sign-in can be read
 	ProblemSignIn       ProblemKind = "sign-in"        // Account isn't signed in
 	ProblemFirstRun     ProblemKind = "first-run"      // Account is signed in, with claude's first-run setup not finished

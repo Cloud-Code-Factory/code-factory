@@ -237,6 +237,11 @@ func readinessLine(alias string, r workers.Readiness) string {
 		if held := r.HeldBackWithSignIn(alias); len(held) > 0 {
 			line += ", but missing " + strings.Join(held, ", ")
 		}
+		for _, p := range r.Problems {
+			if p.Kind == workers.ProblemGitHubPush {
+				line += ", but " + p.Text
+			}
+		}
 		if slices.Contains(r.Notes, workers.NoReposNote) {
 			line += ", but no repo may run on workers"
 		}
