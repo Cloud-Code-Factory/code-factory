@@ -36,7 +36,7 @@ makes an issue a spec: its sub-issues do. A spec is the lowest level of a tree o
   whatever its labels. Its specs are picked one by one.
 - A spec's open tickets belong to the spec: they never go in an issue group of their own. Neither does an issue
   that sits under an issue over specs.
-- An issue whose sub-issues are all closed, or a spec with no tickets yet, is a plain issue.
+- An issue whose sub-issues are all closed is a plain issue.
 
 One job does the spec's tickets on one branch, and ends in one pull request. It builds only the tickets with the
 ready label: one that still needs information (labelled `needs-info`, say) is left open for later, and so is the spec
@@ -70,6 +70,26 @@ A spec with the repo's triage label is neither queued nor held, even if it has t
 Code Factory reads the sub-issues from GitHub with each refresh. When it can't (a token or GitHub version without
 sub-issues), the card shows the error and nothing in that repo is picked, since nothing would say which issues are
 specs.
+
+#### A spec with no tickets yet
+
+A spec you've written but not yet split into tickets has no sub-issues to tell it by, so Code Factory goes by its text.
+A ready issue that never had a sub-issue, and whose body has both a **User Stories** and an **Implementation Decisions**
+heading (as `/to-spec` writes them), goes in no issue group. It's listed under **Held out** as
+`a spec with no tickets yet: split it with /to-tickets`, and an issue it blocks is held out too. The headings can be of
+any level; ones inside a code block, a quote or an HTML comment don't count. A spec written without them is taken for a plain issue, so
+leave the ready label off it until it has tickets.
+
+Once it has a sub-issue, its tickets decide, as for any spec. If it's small enough to build whole, click
+**Start anyway** on its row: one job builds it as an issue of its own. Auto never does that. While an open issue
+blocks the spec, the row names that issue instead of offering the button.
+
+#### Waiting for its tickets to settle
+
+Tickets are usually created one at a time, so a spec's first ticket can be ready before the rest exist. Auto therefore
+doesn't start a spec until 5 minutes after its newest open ticket was created on GitHub. Until then the spec stays in
+the queue with a **waiting for its tickets to settle** badge, and Auto starts the items after it. **Start** by hand
+doesn't wait. A collapsed repo's header counts such a spec apart from the ready ones.
 
 ### Issue groups
 
@@ -112,6 +132,7 @@ An open issue isn't picked, as a spec or in a group, when:
 - you skipped it;
 - it has one of the repo's **Skip labels**, set in the repo's settings (`waiting`, say);
 - the repo is set to **Only assigned to me**, and it isn't assigned to you (the account `gh` is signed in as);
+- it's [a spec with no tickets yet](#a-spec-with-no-tickets-yet);
 - one of its blockers is kept out for any of these reasons;
 - for a spec, none of its ready tickets can start, since each waits on an open blocker outside the spec, or on a
   ticket that can't start ("no ready ticket can start: …", see [Specs](#specs)).
@@ -160,7 +181,7 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 
 - **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Start on**
   picks the account it runs on. With [workers](/docs/workers/), **Machine** picks the machine it runs on: Auto's pick
-  until you pick another (see [Start by hand](/docs/workers/#start-by-hand)).
+  until you pick another. Auto doesn't follow it (see [Start by hand](/docs/workers/#start-by-hand)).
 - **Skip** a queue item to hold it: it leaves the queue, and neither you nor Auto can start it, until you click
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
@@ -171,9 +192,10 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
   [Jobs and sessions](/docs/concepts/jobs/).
 - **Issues per group**, in the repo's settings, sets how many of the oldest ready issues an issue group starts from,
   1 to 10 (5 by default); a group holds at most twice that with their blockers. A change reads the queue again.
-- **May run on workers**, in the repo's settings, lets its jobs run on [workers](/docs/workers/). Off by default: its
-  jobs then always run on this Mac. On, Auto puts each job on a ready worker with a free slot first, and on this Mac
-  only when no worker can take it (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+- **Where jobs run**, in the repo's settings once you have [workers](/docs/workers/), says where Auto starts its jobs.
+  **The Mac only** is the default. **Workers first, then the Mac** puts each job on a ready worker with a free slot, and
+  on this Mac only when no worker can take it. **Workers only** never uses this Mac: a job no worker can take waits in the
+  queue, and the repo's card says why (see [Which jobs run on a worker](/docs/workers/#which-jobs-run-on-a-worker)).
 
 ## The triage queue
 

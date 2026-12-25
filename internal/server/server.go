@@ -214,11 +214,12 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	return s
 }
 
-// queueView is a repo's queue items as the page shows them, each with what Auto waits on for it.
+// queueView is a repo's queue items as the page shows them, each with what Auto waits on for it, and whether it waits
+// for its tickets to settle.
 func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
 	out := make([]QueueItem, len(items))
 	for i, it := range items {
-		out[i] = QueueItem{Item: it}
+		out[i] = QueueItem{Item: it, Settling: it.Settling(time.Now())}
 		if s.Sched != nil {
 			out[i].WaitsForChange = s.Sched.WaitsOn(repo, it)
 		}
@@ -313,6 +314,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				rs.Held = append(rs.Held, q.Held...)
 				rs.MissingLabels = append(rs.MissingLabels, q.MissingLabels...)
 				rs.Triage = triageView(repo.Name, q.Triage, terms)
+			}
+			if s.Sched != nil {
+				rs.WaitingForWorker = s.Sched.WaitingForWorker(repo, rs.Machines, q)
 			}
 			// On their own: a queue that couldn't be read still has them (tracker.Read).
 			switch {
@@ -450,8 +454,10 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		// Account picks the account for this job alone ("" is the default account); left out, the repo's.
 		Account *string `json:"account,omitempty"`
 		// Worker runs the job's session on the worker with this alias (ADR 0007); left out, on the Mac. The
-		// repo must be allowed on workers, and the machine must have a free slot of its own.
+		// repo must be allowed on workers (Where jobs run), and the machine must have a free slot of its own.
 		Worker string `json:"worker,omitempty"`
+		// Anyway starts a spec with no tickets yet, held out of the queue, whole, as an issue job of its own.
+		Anyway bool `json:"anyway,omitempty"`
 	}
 	if !decode(w, r, &req) || !s.needJobs(w) {
 		return
@@ -466,7 +472,11 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	// The start goes on if the page goes away: the fetch before its worktree may take a while, and a start cut short
 	// there would be a failed job.
-	j, err := s.Jobs.StartItemOn(context.WithoutCancel(r.Context()), req.Repo, kind, numbers, req.Account, req.Worker)
+	startItem := s.Jobs.StartItemOn
+	if req.Anyway {
+		startItem = s.Jobs.StartAnyway
+	}
+	j, err := startItem(context.WithoutCancel(r.Context()), req.Repo, kind, numbers, req.Account, req.Worker)
 	args := []any{"repo", req.Repo, "kind", kind, "numbers", fmt.Sprint(numbers), "account", s.startAccount(req.Repo, req.Account, j)}
 	if j.ID != "" {
 		args = append(args, "job", j.Name)

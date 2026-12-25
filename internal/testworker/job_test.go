@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -126,7 +127,7 @@ printf '{"me":"worker","clones":{"acme/widgets":"/home/cf/src/widgets"}}' > ~/.f
 	if out, err := w.Command(setup).CombinedOutput(); err != nil {
 		t.Fatalf("setting up the worker's repo: %v\n%s", err, out)
 	}
-	o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true}}
+	o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}
 	o.Issues = map[string][]testharness.Issue{"acme/widgets": {
 		{Number: 3, Title: "Spec: gears", Labels: []string{"ready-for-agent"}, SubIssues: []int{4}},
 		{Number: 4, Title: "Ticket of #3", Labels: []string{"ready-for-agent"}},

@@ -56,9 +56,10 @@ type Repo struct {
 	// IssuesPerGroup is how many of its oldest available issues an issue group starts from, 1 to MaxIssuesPerGroup;
 	// a group holds at most twice that with their blockers. 0 (not set) is DefaultIssuesPerGroup.
 	IssuesPerGroup int `json:"issuesPerGroup,omitempty"`
-	// MayRunOnWorkers lets its jobs run on workers (ADR 0007): Auto then puts them on a worker first. Off (the
-	// default), they always run on this machine.
-	MayRunOnWorkers bool `json:"mayRunOnWorkers,omitempty"`
+	// WhereJobsRun is where Auto puts its jobs (ADR 0007): MacOnly (the default), WorkersFirst or WorkersOnly. A file
+	// with the older mayRunOnWorkers loads as WorkersFirst (UnmarshalJSON). Read it through MayRunOnWorkers and
+	// OnlyOnWorkers.
+	WhereJobsRun string `json:"whereJobsRun"`
 	// WorkerTools are the commands a worker needs on its PATH, beyond the ones every worker has, to run its jobs (such as
 	// go and make): a worker lacking one runs none of its jobs. Code Factory installs nothing; empty asks for
 	// nothing more.
@@ -69,6 +70,40 @@ type Repo struct {
 	// Model pins the model its sessions start with, ModelOpus or ModelSonnet; empty (the default) follows the
 	// config's DefaultModel. Read it through Config.ModelFor.
 	Model string `json:"model,omitempty"`
+}
+
+// Where a repo's jobs run (Repo.WhereJobsRun).
+const (
+	MacOnly      = "mac"           // The Mac only
+	WorkersFirst = "workers-first" // Workers first, then the Mac: Auto uses the Mac when no worker can take a job
+	WorkersOnly  = "workers-only"  // Workers only: Auto never uses the Mac, and waits for a worker
+)
+
+// MayRunOnWorkers says whether the repo's jobs and terminals may go to workers: WorkersFirst or WorkersOnly.
+func (r Repo) MayRunOnWorkers() bool {
+	return r.WhereJobsRun == WorkersFirst || r.WhereJobsRun == WorkersOnly
+}
+
+// OnlyOnWorkers says whether Auto keeps the repo's jobs off the Mac.
+func (r Repo) OnlyOnWorkers() bool { return r.WhereJobsRun == WorkersOnly }
+
+// UnmarshalJSON reads a repo, taking the setting WhereJobsRun replaced, mayRunOnWorkers, for it when the file has no
+// whereJobsRun: true is WorkersFirst, false the default. The next save writes whereJobsRun alone.
+func (r *Repo) UnmarshalJSON(b []byte) error {
+	type plain Repo
+	if err := json.Unmarshal(b, (*plain)(r)); err != nil {
+		return err
+	}
+	var old struct {
+		MayRunOnWorkers bool `json:"mayRunOnWorkers"`
+	}
+	if err := json.Unmarshal(b, &old); err != nil {
+		return err
+	}
+	if r.WhereJobsRun == "" && old.MayRunOnWorkers {
+		r.WhereJobsRun = WorkersFirst
+	}
+	return nil
 }
 
 // Merge settings.
@@ -501,6 +536,13 @@ func (c *Config) normalize() error {
 		case MergeAsk, MergeAuto:
 		default:
 			return Invalid{fmt.Sprintf("repo %s: merge is %q, not ask or auto", r.Name, r.Merge)}
+		}
+		switch r.WhereJobsRun {
+		case "":
+			r.WhereJobsRun = MacOnly
+		case MacOnly, WorkersFirst, WorkersOnly:
+		default:
+			return Invalid{fmt.Sprintf("repo %s: whereJobsRun is %q, not %s, %s or %s", r.Name, r.WhereJobsRun, MacOnly, WorkersFirst, WorkersOnly)}
 		}
 		if err := checkModel(r.Model, "repo "+r.Name+": model"); err != nil {
 			return err

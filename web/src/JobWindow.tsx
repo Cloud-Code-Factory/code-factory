@@ -62,6 +62,7 @@ export function unownedWindow(w: Window, p: { focusTick: number; onFocused: () =
   return {
     key: unownedKey(w),
     label: w.name,
+    taskWorker: w.worker,
     status: "tmux window",
     heading: (
       <span className="win-name" title={`${w.name}${w.worker ? ` on ${w.worker}` : ""}: a tmux window Code Factory doesn't own`}>

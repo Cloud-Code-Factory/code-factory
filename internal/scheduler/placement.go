@@ -4,11 +4,14 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -16,7 +19,7 @@ import (
 // across every machine) and on its machine (the machine's sessions at once, across every repo: a worker's is set when
 // it is added; this machine's is none unless you set one). A memory-paused machine (memory.go) takes no Auto job. Auto puts a job on a worker first: the ready worker with
 // free slots, most free slots first, then by alias. It uses this machine only when no worker can take it, or the repo
-// may not run on workers. Start by hand may pick any machine that can take the job now.
+// may not run on workers, and never when the repo runs on workers only: its jobs then wait in the queue for a worker. Start by hand may pick any machine that can take the job now.
 
 // free is how many more jobs the machine can take: unlimited without a cap.
 func (m Machine) free() int {
@@ -33,7 +36,14 @@ const notCheckedYet = "its readiness check hasn't finished yet"
 const unreachableWhy = "it is unreachable"
 
 // offWorkers is why a worker can't take a job of a repo that may not run on workers: it names the setting.
-const offWorkers = "this repo may not run on workers (May run on workers, in its settings, is off)"
+const offWorkers = "this repo may not run on workers (Where jobs run, in its settings, is The Mac only)"
+
+// offTheMac is why Auto puts no job of a repo that runs on workers only on this machine. A start by hand still may.
+const offTheMac = "Auto starts this repo's jobs on workers only"
+
+// noWorkers is what a repo that runs on workers only says when the config has none.
+const noWorkers = "Nothing can start: this repo's jobs run on workers only, and there are no workers. Add one in Settings › Workers, " +
+	"change Where jobs run in the repo's settings, or pick the Mac under Machine to start a job there by hand."
 
 // Machines are the machines a job of repo could start on, this machine first, then the workers in the config's
 // order, each with why it can't take one now, and Auto's pick marked.
@@ -49,12 +59,15 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	if s.memoryPaused("") {
 		here.Why = memoryWhy
 	}
+	if repo.OnlyOnWorkers() && fullWhy(here) == "" { // full slots stop a start by hand too, so they are named first
+		here.Why = offTheMac
+	}
 	ms := []Machine{here}
 	for _, w := range ws {
 		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias)}
 		m.Unreachable = s.readyWhy(w.Alias) == unreachableWhy
 		switch {
-		case !repo.MayRunOnWorkers:
+		case !repo.MayRunOnWorkers():
 			m.Why = offWorkers
 		default:
 			m.Why = s.readyWhy(w.Alias)
@@ -153,6 +166,9 @@ func fullWhy(m Machine) string {
 	if m.free() > 0 {
 		return ""
 	}
+	if m.SessionsAtOnce == 1 {
+		return "its 1 session at once is in use"
+	}
 	return fmt.Sprintf("its %d sessions at once are in use", m.SessionsAtOnce)
 }
 
@@ -180,8 +196,87 @@ func pick(ms []Machine) (Machine, bool) {
 	return Machine{}, false
 }
 
-// noMachine is why Auto starts nothing more in a repo for want of a machine: each machine and its why.
-func noMachine(ms []Machine) string {
+// WaitingForWorker is what the console says of a repo that runs on workers only while its jobs wait for a worker: each
+// worker and why it can't take one. With no workers, that nothing can start, whatever its Auto and queue. "" when a
+// worker can take a job, or none waits for one: Auto off or paused, the repo's own slots held, or nothing in the queue
+// that Auto would start now. A worker that refused its start in the last pass counts as unable to take one. ms are its
+// Machines, and q its queue as last read.
+func (s *Scheduler) WaitingForWorker(repo config.Repo, ms []Machine, q tracker.Queue) string {
+	if !repo.OnlyOnWorkers() {
+		return ""
+	}
+	if !slices.ContainsFunc(ms, func(m Machine) bool { return m.Worker != "" }) {
+		return noWorkers
+	}
+	ms = s.withRefusals(repo.Name, ms)
+	a := s.Store.AutoOf(repo.Name)
+	if _, ok := pick(ms); ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || q.Missing(repo.Labels.InProgress) ||
+		SlotsHeld(s.Store.Jobs(), repo.Name) >= repo.SessionsAtOnce {
+		return ""
+	}
+	if !slices.ContainsFunc(q.Items, func(it tracker.Item) bool {
+		return !s.stillHeld(repo.Name, it) && s.WaitsOn(repo.Name, it) == "" && !it.Settling(time.Now())
+	}) {
+		return ""
+	}
+	return waitingWhy(ms)
+}
+
+// noteRefusals keeps which workers refused repo's start in the pass that just ended for want of a machine, and why; nil
+// when it didn't end so.
+func (s *Scheduler) noteRefusals(repo string, refusedBy map[string]string) {
+	s.refusals.Lock()
+	defer s.refusals.Unlock()
+	if s.refusedStarts == nil {
+		s.refusedStarts = map[string]map[string]string{}
+	}
+	s.refusedStarts[repo] = maps.Clone(refusedBy)
+}
+
+// withRefusals is ms with the why of each worker that refused repo's start in the last pass (noteRefusals), where its
+// Machine gives none: a cloud worker that can't reach GitHub, say, still passes its readiness check.
+func (s *Scheduler) withRefusals(repo string, ms []Machine) []Machine {
+	s.refusals.Lock()
+	defer s.refusals.Unlock()
+	ms = slices.Clone(ms)
+	for i := range ms {
+		if ms[i].Worker != "" && ms[i].Why == "" {
+			ms[i].Why = s.refusedStarts[repo][ms[i].Worker]
+		}
+	}
+	return ms
+}
+
+// waitingWhy names each worker of ms with why it can't take a job, such as "Waiting for a worker: mini's 1 session at
+// once is in use; max is unreachable".
+func waitingWhy(ms []Machine) string {
+	var whys []string
+	for _, m := range ms {
+		if m.Worker == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(m.Why, "its "); ok {
+			whys = append(whys, m.Worker+"'s "+rest)
+		} else if rest, ok := strings.CutPrefix(m.Why, "it "); ok {
+			whys = append(whys, m.Worker+" "+rest)
+		} else if rest, ok := strings.CutPrefix(m.Why, "worker "+m.Worker); ok { // a refused start's (jobs.WorkerNotReady)
+			whys = append(whys, m.Worker+rest)
+		} else {
+			whys = append(whys, m.Worker+": "+m.Why)
+		}
+	}
+	return "Waiting for a worker: " + strings.Join(whys, "; ")
+}
+
+// noMachine is why Auto starts nothing more in a repo for want of a machine: each machine and its why; for a repo on
+// workers only, what WaitingForWorker says.
+func noMachine(repo config.Repo, ms []Machine) string {
+	if repo.OnlyOnWorkers() {
+		if len(ms) == 1 {
+			return noWorkers
+		}
+		return waitingWhy(ms)
+	}
 	var whys []string
 	for _, m := range ms {
 		name := m.Worker
@@ -202,15 +297,15 @@ func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 			continue
 		}
 		why := m.Why
-		if worker == "" || repo.MayRunOnWorkers {
+		if worker == "" || repo.MayRunOnWorkers() {
 			why = fullWhy(m)
 		}
-		if why == "" && repo.MayRunOnWorkers {
+		if why == "" && repo.MayRunOnWorkers() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			why = s.cloudRefuses(ctx, worker)
 			cancel()
 		}
-		if wk, ok := s.worker(worker); ok && why == "" && repo.MayRunOnWorkers {
+		if wk, ok := s.worker(worker); ok && why == "" && repo.MayRunOnWorkers() {
 			why = s.appWhy(wk, repo)
 		}
 		if why == "" {

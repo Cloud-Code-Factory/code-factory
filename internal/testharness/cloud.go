@@ -67,6 +67,7 @@ type Cloud struct {
 	clock     time.Duration
 	tokenLife time.Duration
 	lapsed    bool
+	noGrants  string // why every grant is refused (RefuseGrants); empty: none is
 	ghDirs    []string
 	ghWriters []func([]byte) error
 	// exchangeAt is the address grants are exchanged at, when not the fake's own (ListenForWorkers).

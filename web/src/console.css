@@ -433,6 +433,15 @@ main > p {
   color: var(--warn-text);
 }
 
+/* a repo's jobs waiting for a worker */
+.worker-wait {
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  overflow-wrap: anywhere;
+}
+
 /* every block of the page is a panel */
 main > section,
 .side-body > section {
@@ -673,8 +682,9 @@ ol[aria-label="Queue"] > li > div > span:first-child + span,
 ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child + span {
   margin-left: var(--s2);
 }
-/* an item Auto waits on for a change: a small badge after its number, like a stopped job's; its title says why */
-.waits-for-change {
+/* an item Auto waits on, for a change or for its tickets to settle: a small badge after its number, like a stopped
+   job's; its title says why */
+.auto-waits {
   display: inline-block;
   margin-left: var(--s2);
   padding: 1px var(--s2);
@@ -709,6 +719,12 @@ ul[aria-label="Open pull requests"] {
 }
 ul[aria-label="Held out"] > li {
   color: var(--muted);
+}
+/* a spec with no tickets yet: its text, then Start anyway */
+ul[aria-label="Held out"] > li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* the open pull requests' All / Mine switch: two joined buttons, the one in force filled in */
 .repo-body > .pr-switch {
@@ -1697,6 +1713,21 @@ body:has(.win-full) main {
 }
 .task-label {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The worker a window runs on, after its name: the name is cut short before it, and a very long alias is cut at a
+   width that leaves the name some of the button. */
+.task-worker {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  max-width: 110px;
+  padding: 0 var(--s1);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--off-bg);
+  color: var(--off-text);
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

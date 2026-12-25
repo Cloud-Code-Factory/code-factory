@@ -9,7 +9,7 @@ One spec, or one issue group, waiting in a repo's queue to be started.
 _Avoid_: task, work item
 
 **Spec**:
-The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue.
+The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue. A ready issue that never had a sub-issue, but whose body has both a `User Stories` and an `Implementation Decisions` heading, is a spec with no tickets yet: it is held out of the queue, and only Start anyway, by hand, starts it, whole, as an issue job of its own. Auto starts a spec only once its tickets have settled: 5 minutes after its newest open ticket was created.
 _Avoid_: epic, PRD
 
 **Container**:
@@ -51,6 +51,10 @@ _Avoid_: this machine, local, host, local machine
 **Worker**:
 Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; the repo's account and gh are signed in there.
 _Avoid_: host, node, remote machine
+
+**Where jobs run**:
+A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. A repo that "may run on workers" has either of the last two. The Machine picker on the repo's card is apart: it is for Start by hand and terminals, and Auto doesn't follow it.
+_Avoid_: May run on workers (the box it replaced), placement setting
 
 **Cloud worker**:
 A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file and a key of code-factory's own; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).

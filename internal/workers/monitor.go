@@ -405,7 +405,7 @@ func InUse(jobs []state.Job, terminals []state.Terminal, alias string) []string 
 func ToolsOf(cfg *config.Config) []RepoTools {
 	var out []RepoTools
 	for _, r := range cfg.RepoList() {
-		if r.MayRunOnWorkers && len(r.WorkerTools) > 0 {
+		if r.MayRunOnWorkers() && len(r.WorkerTools) > 0 {
 			out = append(out, RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools)})
 		}
 	}

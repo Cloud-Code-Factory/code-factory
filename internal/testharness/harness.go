@@ -42,6 +42,8 @@ type Issue struct {
 	Body      string   `json:"body,omitempty"`
 	BlockedBy []int    `json:"blockedBy,omitempty"` // GitHub's native dependencies: the issues blocking this one
 	SubIssues []int    `json:"subIssues,omitempty"`
+	// Created is when it was created; zero is long ago.
+	Created time.Time `json:"created,omitzero"`
 	// RefuseComments makes every gh issue comment on it fail.
 	RefuseComments bool `json:"refuseComments,omitempty"`
 	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit (Server.Refuse sets them).
@@ -89,8 +91,8 @@ type Repo struct {
 	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"` // 0: the default
 	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
 	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
-	MayRunOnWorkers  bool     `json:"mayRunOnWorkers,omitempty"`
-	Model            string   `json:"model,omitempty"` // opus or sonnet; empty: the default model
+	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`   // config.MacOnly (the default), WorkersFirst or WorkersOnly
+	Model            string   `json:"model,omitempty"`          // opus or sonnet; empty: the default model
 }
 
 // Account is an account the config names.

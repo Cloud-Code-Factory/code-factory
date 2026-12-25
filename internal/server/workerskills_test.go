@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -174,7 +175,7 @@ func TestTheSkillsOnAWorkerAreTheSessionsAccounts(t *testing.T) {
 	named := t.TempDir()
 	s, _ := onWorker(t, testharness.Options{
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: named}},
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), MayRunOnWorkers: true, Account: "work"}}})
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst, Account: "work"}}})
 	installSkills(t, filepath.Join(s.Home, ".claude"), "the default account's")
 	code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","issue":9,"worker":"cf-test"}`)
 	if code != http.StatusConflict || !strings.Contains(string(b), "account work") {

@@ -382,9 +382,10 @@ export function App() {
     }
     await refresh();
   };
-  // start is Start by hand, on the machine picked (worker "" is this machine; left out, this machine).
-  const start = (repo: string, it: QueueItem, worker?: string) =>
-    run(() => startJob(repo, it, { worker }));
+  // start is Start by hand, on the machine picked (worker "" is this machine; left out, this machine); anyway, of a
+  // spec with no tickets yet.
+  const start = (repo: string, it: QueueItem, worker?: string, anyway?: boolean) =>
+    run(() => startJob(repo, it, { worker, anyway }));
   const auto = (repo: string, on: boolean) => run(() => setAuto(repo, on));
   const pause = (on: boolean) => run(() => setPaused(on));
   const label = (repo: string, name: string) =>
@@ -751,7 +752,7 @@ export function App() {
                   )}
                 closed={(unowned ?? [])
                   .filter((w) => !layout.opened.includes(unownedKey(w)))
-                  .map((w) => ({ key: unownedKey(w), label: w.name }))}
+                  .map((w) => ({ key: unownedKey(w), label: w.name, worker: w.worker }))}
                 onOpen={openWindow}
                 onClose={closeWindow}
                 layout={layout}

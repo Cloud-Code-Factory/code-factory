@@ -182,12 +182,12 @@ func TestRemoteStillEditsTheOtherFields(t *testing.T) {
 		rig := startFolders(t, false)
 		if code, msg := rig.post(where, "/api/repo", `{"name": "acme/widgets", "account": "work", "sessionsAtOnce": 3,
 			"issuesPerGroup": 4, "onlyAssignedToMe": true, "labels": {"ready": "go", "inProgress": "doing", "triage": "look"},
-			"skipLabels": ["blocked"], "merge": "auto", "mayRunOnWorkers": true, "workerTools": ["make"], "model": "sonnet"}`); code != http.StatusOK {
+			"skipLabels": ["blocked"], "merge": "auto", "whereJobsRun": "workers-first", "workerTools": ["make"], "model": "sonnet"}`); code != http.StatusOK {
 			t.Fatalf("%s: editing the repo: %d %s", where, code, msg)
 		}
 		r, _ := rig.config(t).Repo("acme/widgets")
 		if r.Folder != "/tmp" || r.Account != "work" || r.SessionsAtOnce != 3 || r.GroupSize() != 4 || !r.OnlyAssignedToMe ||
-			r.Labels.Ready != "go" || len(r.SkipLabels) != 1 || r.Merge != config.MergeAuto || !r.MayRunOnWorkers || len(r.WorkerTools) != 1 || r.Model != config.ModelSonnet {
+			r.Labels.Ready != "go" || len(r.SkipLabels) != 1 || r.Merge != config.MergeAuto || r.WhereJobsRun != config.WorkersFirst || len(r.WorkerTools) != 1 || r.Model != config.ModelSonnet {
 			t.Errorf("%s: the repo as saved: %+v", where, r)
 		}
 		if code, msg := rig.post(where, "/api/default-model", `{"model": "sonnet"}`); code != http.StatusOK || rig.config(t).GlobalModel() != config.ModelSonnet {
