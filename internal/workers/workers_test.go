@@ -22,7 +22,8 @@ import (
 
 // fakeSSH is an ssh that runs the command it is given on the Mac, as the worker would, with the worker's own
 // home and PATH (fake tools only), and logs every call's arguments. A worker is a folder under dir: unreachable in it
-// makes ssh fail as a refused connection does (exit 255), hostname is what ssh -G reports, and kex is what ssh -v prints
+// makes ssh fail with what the file says, or as a refused connection does when it is empty (exit 255), hostname is what ssh -G reports, proxy its line on
+// a proxy, and kex is what ssh -v prints
 // on a connection of its own; kex-exit is ssh's exit code for that one, and kex-wait makes it hang.
 type fakeSSH struct {
 	t   *testing.T
@@ -49,9 +50,10 @@ w="$dir/$alias"
 if [ -n "$G" ]; then
   h="$alias"; [ -f "$w/hostname" ] && h=$(cat "$w/hostname")
   u=me; [ -f "$w/user" ] && u=$(cat "$w/user")
-  echo "hostname $h"; echo "user $u"; exit 0
+  echo "hostname $h"; echo "user $u"; [ -f "$w/proxy" ] && cat "$w/proxy"; exit 0
 fi
 if [ ! -d "$w" ] || [ -f "$w/unreachable" ]; then
+  if [ -s "$w/unreachable" ]; then cat "$w/unreachable" >&2; exit 255; fi
   echo "ssh: connect to host $alias port 22: Connection refused" >&2; exit 255
 fi
 if [ -n "$V" ] && [ -n "$own" ]; then
@@ -645,9 +647,9 @@ fi`)
 	}
 }
 
-// A remote device's readiness (WithoutLogins) swaps only each account's different-login warning for one naming no
+// A remote device's readiness (ForRemote) swaps only each account's different-login warning for one naming no
 // login: any other warning reaches it as it is, in its place.
-func TestWithoutLoginsKeepsOtherWarnings(t *testing.T) {
+func TestForRemoteKeepsOtherWarnings(t *testing.T) {
 	f := newFakeSSH(t)
 	f.worker("cf-linux", "Linux", "x86_64", 4)
 	f.tool("cf-linux", "claude", `echo '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "a@x.com", "orgName": "X"}'`)
@@ -659,13 +661,13 @@ func TestWithoutLoginsKeepsOtherWarnings(t *testing.T) {
 	}
 	other := "the worker's clock is 5 minutes off"
 	r.Warnings = []string{other, r.Warnings[0]}
-	remote := r.WithoutLogins("cf-linux")
+	remote := r.ForRemote("cf-linux")
 	want := []string{other, "the work account is signed in to another login on cf-linux than on the Mac: its jobs there run, and count usage, as that login"}
 	if !slices.Equal(remote.Warnings, want) {
 		t.Errorf("remote warnings %q, want %q", remote.Warnings, want)
 	}
 	if r.Warnings[1] == want[1] || r.Accounts[1].Login == "" {
-		t.Errorf("WithoutLogins changed the readiness it was given: %+v", r)
+		t.Errorf("ForRemote changed the readiness it was given: %+v", r)
 	}
 	if remote.Accounts[1].Login != "" || remote.Accounts[1].Differs != "another login" || !remote.Accounts[1].SignedIn {
 		t.Errorf("remote work account %+v", remote.Accounts[1])
@@ -1052,7 +1054,7 @@ func TestTheCheckNamesTheGitHubLogin(t *testing.T) {
 	if r.Status != workers.Ready || r.GitHubLogin != "octocat" {
 		t.Errorf("readiness %+v, want ready, signed in to GitHub as octocat", r)
 	}
-	if got := r.WithoutLogins("box").GitHubLogin; got != "" {
+	if got := r.ForRemote("box").GitHubLogin; got != "" {
 		t.Errorf("a remote device was told the GitHub login %q", got)
 	}
 	s := f.ssh()

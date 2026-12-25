@@ -110,7 +110,7 @@ describe("Workers settings", () => {
     });
   });
 
-  it("says each problem that stops a worker's jobs once, in a sentence, Unreachable with what ssh said, and the Sprite note", async () => {
+  it("says each problem that stops a worker's jobs once, in a sentence, Unreachable with what ssh said and its note, and the Sprite note", async () => {
     const api = installFakeApi(noRepos);
     api.workers.workers = [
       worker({
@@ -126,7 +126,7 @@ describe("Workers settings", () => {
           checked,
         },
       }),
-      worker({ alias: "down", readiness: { status: "unreachable", error: "ssh down: Connection refused", checked } }),
+      worker({ alias: "down", readiness: { status: "unreachable", error: "ssh down: Connection refused", notes: ["macOS may be blocking Code Factory"], checked } }),
       worker({
         alias: "sprite",
         readiness: { ...ready, notes: ["This worker is a Fly Sprite that can't hold itself awake while it has jobs."] },
@@ -143,7 +143,9 @@ describe("Workers settings", () => {
     ]);
     expect(lineOf(section, "box")).toHaveTextContent("Needs you");
     expect(lineOf(section, "box")).toHaveTextContent("4 problems stop its jobs");
-    expect(openMachine(section, "down")).toHaveTextContent("Unreachable: ssh down: Connection refused");
+    const down = openMachine(section, "down");
+    expect(down).toHaveTextContent("Unreachable: ssh down: Connection refused");
+    expect(within(down).getByText("macOS may be blocking Code Factory")).toBeVisible();
     expect(openMachine(section, "sprite")).toHaveTextContent("can't hold itself awake");
   });
 

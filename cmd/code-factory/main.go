@@ -556,8 +556,9 @@ func start(o options) (*started, error) {
 	// A Fly Sprite with no jobs and no first-run terminal open is asleep: not checked, so it can suspend, until a job
 	// starts on it.
 	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
-		Busy:     func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) },
-		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), h.Accounts.Last()) },
+		Busy:             func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) },
+		LocalNetworkHint: runtime.GOOS == "darwin",
+		Accounts:         func() []workers.Account { return withLogins(workers.AccountsOf(cfg), h.Accounts.Last()) },
 		Running: func(alias string) []workers.Account {
 			return withLogins(workers.RunningOn(cfg, store.Jobs(), alias), h.Accounts.Last())
 		},

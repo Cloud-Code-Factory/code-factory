@@ -10,7 +10,7 @@ type Readiness struct {
 	Status  Status   `json:"status" tstype:"'ready' | 'not-ready' | 'unreachable' | 'asleep'"`
 	Missing []string `json:"missing,omitempty"` // Not ready: each missing item, named
 	Error   string   `json:"error,omitempty"`   // Unreachable: what ssh said
-	Notes   []string `json:"notes,omitempty"`   // advice that isn't a failure, such as a Fly Sprite that can't hold itself awake
+	Notes   []string `json:"notes,omitempty"`   // advice that isn't a failure, such as a Fly Sprite that can't hold itself awake, or LocalNetworkNote
 	// Sprite says the worker's SSH host is a Fly Sprite, which sleeps while it has no jobs.
 	Sprite bool `json:"sprite,omitempty"`
 	// Warnings are problems that don't keep the worker from taking jobs, such as an account signed in there as
@@ -40,6 +40,8 @@ type Readiness struct {
 	past []AccountCheck
 	// found is what the check read, which forAccounts makes the rest of; nil when it read nothing.
 	found *findings
+	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
+	localNetwork bool
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
 	// sshConfig: the ssh config file a cloud worker's alias is in, which its sign-in and setup commands name

@@ -10,7 +10,7 @@ export interface Readiness {
   status: 'ready' | 'not-ready' | 'unreachable' | 'asleep';
   missing?: string[]; // Not ready: each missing item, named
   error?: string; // Unreachable: what ssh said
-  notes?: string[]; // advice that isn't a failure, such as a Fly Sprite that can't hold itself awake
+  notes?: string[]; // advice that isn't a failure, such as a Fly Sprite that can't hold itself awake, or LocalNetworkNote
   /**
    * Sprite says the worker's SSH host is a Fly Sprite, which sleeps while it has no jobs.
    */

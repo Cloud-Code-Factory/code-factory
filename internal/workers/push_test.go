@@ -227,7 +227,7 @@ func TestARemoteDeviceSeesThePushProblem(t *testing.T) {
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "gh", ghAnswering(`{"data":{"r0":{"viewerPermission":"READ"}}}`, "0"))
-	r := f.ssh().Check(context.Background(), "box", needed()).WithoutLogins("box")
+	r := f.ssh().Check(context.Background(), "box", needed()).ForRemote("box")
 	b, _ := json.Marshal(r)
 	if len(r.Problems) != 1 || !slices.Equal(r.Problems[0].Repos, []string{"o/a"}) || strings.Contains(string(b), "octocat") {
 		t.Errorf("a remote device sees %s", b)

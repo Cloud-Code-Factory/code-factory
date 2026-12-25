@@ -15,7 +15,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs and an outdated key exchange, box lacks tmux, and anything else is down.
+// fakeSSHBin is an ssh for which mini is a ready Linux worker with 8 CPUs and an outdated key exchange, box lacks tmux,
+// blocked is on the local network with no route to it, and anything else is down.
 func fakeSSHBin(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "ssh")
@@ -31,10 +32,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$V" ] && printf 'debug1: kex: algorithm: diffie-hellman-group14-sha256\r\n' >&2
-if [ -n "$G" ]; then echo "hostname $alias.lan"; exit 0; fi
+if [ -n "$G" ]; then [ "$alias" = blocked ] && alias=192.168.1.20 || alias="$alias.lan"; echo "hostname $alias"; exit 0; fi
 case "$alias" in
   mini) printf 'os Linux\narch x86_64\ncpus 8\nhas tmux\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
   box) printf 'os Linux\narch x86_64\ncpus 4\nhas git\nhas gh\ngh-auth ok\nnode v999.0.0\nhas claude\n' ;;
+  blocked) echo "ssh: connect to host blocked port 22: No route to host" >&2; exit 255 ;;
   *) echo "ssh: connect to host $alias port 22: Connection refused" >&2; exit 255 ;;
 esac
 `
@@ -101,6 +103,20 @@ func TestWorkersCommandWarnsOfOutdatedAlgorithms(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "Ready (") ||
 			!strings.Contains(out, "Warning: The SSH connection to mini uses an outdated key exchange (diffie-hellman-group14-sha256).") {
 			t.Errorf("%s: %d %q %q", cmd, code, out, errOut)
+		}
+	}
+}
+
+// The CLI says what ssh said of a worker on the local network it finds no route to, and never that macOS may be blocking
+// Code Factory: its own ssh runs from a terminal.
+func TestWorkersCommandHasNoLocalNetworkHint(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": []}`)
+	for _, args := range [][]string{{"add", "blocked"}, {"test", "blocked"}, {"list"}} {
+		_, out, errOut := runWorkers(t, dir, args...)
+		if !strings.Contains(out, "Unreachable: ssh blocked: ssh: connect to host blocked port 22: No route to host") ||
+			strings.Contains(out+errOut, "Local Network") {
+			t.Errorf("%s: %q %q", args[0], out, errOut)
 		}
 	}
 }

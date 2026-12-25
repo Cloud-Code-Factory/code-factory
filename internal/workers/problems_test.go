@@ -161,7 +161,7 @@ func TestOutdatedEncryptionIsAProblem(t *testing.T) {
 }
 
 // A remote device gets each problem, but no login and no command.
-func TestWithoutLoginsKeepsProblemsWithoutLoginsOrCommands(t *testing.T) {
+func TestForRemoteKeepsProblemsWithoutLoginsOrCommands(t *testing.T) {
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.file("box", "home/.claude-work/.claude.json", notOnboarded)
@@ -170,7 +170,7 @@ func TestWithoutLoginsKeepsProblemsWithoutLoginsOrCommands(t *testing.T) {
 	accs[1].Local = workers.Identity{Email: "b@y.com", OrgName: "Globex"}
 	r := f.ssh().Check(context.Background(), "box", accs)
 	before, _ := json.Marshal(r)
-	remote := r.WithoutLogins("box")
+	remote := r.ForRemote("box")
 	wantProblems(t, remote,
 		workers.Problem{Kind: workers.ProblemSignIn, Blocks: true},
 		workers.Problem{Kind: workers.ProblemFirstRun, Blocks: true, Account: "work"},
@@ -185,6 +185,6 @@ func TestWithoutLoginsKeepsProblemsWithoutLoginsOrCommands(t *testing.T) {
 		}
 	}
 	if after, _ := json.Marshal(r); string(after) != string(before) {
-		t.Errorf("WithoutLogins changed the readiness it was given: %s", after)
+		t.Errorf("ForRemote changed the readiness it was given: %s", after)
 	}
 }

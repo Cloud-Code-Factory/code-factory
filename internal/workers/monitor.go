@@ -31,6 +31,10 @@ type Monitor struct {
 	// Busy says whether the worker has jobs, or one starting: a Fly Sprite without is Asleep. nil: every worker
 	// has, so none sleeps.
 	Busy func(alias string) bool
+	// LocalNetworkHint has an unreachable worker on the local network noted as one macOS may be keeping this process
+	// from (LocalNetworkNote): the app on a Mac sets it. The CLI doesn't, as its ssh runs from a terminal, with that
+	// app's permission.
+	LocalNetworkHint bool
 	// Now is the clock the last read of each worker's algorithms is aged by; nil: time.Now.
 	Now func() time.Time
 
@@ -84,7 +88,7 @@ func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.withAlgorithms(alias, r)
+	return m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
 }
 
 // readAlgorithms reads what the connection to the worker, just checked, negotiates, and keeps the warning it gives:
@@ -143,9 +147,20 @@ func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
 	return r
 }
 
-// checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning, which
-// Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps nothing of it: one added again
-// under the alias may be another machine.
+// withLocalNetwork is r with LocalNetworkNote when macOS may be what keeps the worker from being reached. It is worked
+// out from r's own error each time and never kept, so it goes with that error. Where the worker is comes from its last
+// check, so this starts no ssh.
+func (m *Monitor) withLocalNetwork(alias string, r Readiness) Readiness {
+	if m.LocalNetworkHint && r.Status == Unreachable && r.localNetwork && strings.Contains(r.Error, noRoute) &&
+		!m.SSH.cloud(alias) {
+		r.Notes = append(slices.Clone(r.Notes), LocalNetworkNote)
+	}
+	return r
+}
+
+// checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning and the
+// local network note, which Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps
+// nothing of it: one added again under the alias may be another machine.
 func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Readiness {
 	accounts, probed := m.toCheck(alias)
 	var tools []RepoTools
@@ -302,7 +317,7 @@ func (m *Monitor) Stale(alias string) bool {
 }
 
 // Last is the worker's last readiness check, by the accounts needed now; false when none ran yet. A worker that couldn't
-// be reached since (Reach) is Unreachable, with what ssh said. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
+// be reached since (Reach) is Unreachable, with what ssh said, and LocalNetworkNote where it applies. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
 // what its last check found in LastStatus, and the rest of that check kept; one never checked is Asleep too, so it
 // can take a job, whose start checks it.
 func (m *Monitor) Last(alias string) (Readiness, bool) {
@@ -320,7 +335,7 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 		}
 	}
 	m.mu.Lock()
-	r = m.withAlgorithms(alias, r)
+	r = m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
 	m.mu.Unlock()
 	if (!ok || r.Status != Unreachable) && m.asleep(alias) {
 		r.LastStatus, r.Status, ok = r.Status, Asleep, true

@@ -147,8 +147,14 @@ Code Factory. See [Billing, usage and the spend cap](/docs/workers/#billing-usag
 
 Code Factory can't reach the [worker](/docs/workers/) the job runs on: the network went, or the worker or this Mac slept.
 The job isn't failed and keeps its slot, and its session carries on on the worker. Code Factory keeps trying, and once
-the worker answers it catches up on what the session did meanwhile, and the badge goes. Check that `ssh <alias> true`
-works from this Mac. To give up on the job, click **Stop**: its claims are released at once, and its window on the
+the worker answers it catches up on what the session did meanwhile, and the badge goes. Check that the worker is
+on, and that `ssh <alias> true` works from a terminal on this Mac.
+
+If that works and the worker still shows **Unreachable** in **Settings › Workers** with `No route to host`, macOS may be
+blocking Code Factory and not your terminal: check **System Settings › Privacy & Security › Local Network › Code
+Factory**. See [A worker you can reach from a terminal](/docs/workers/#a-worker-you-can-reach-from-a-terminal).
+
+To give up on the job, click **Stop**: its claims are released at once, and its window on the
 worker is closed once the worker is back. See [When a worker can't be reached](/docs/workers/#when-a-worker-cant-be-reached).
 
 ## A worker needs node, or a repo's tool
