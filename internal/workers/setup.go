@@ -50,7 +50,7 @@ type Setup struct {
 
 // stepOf is the step that fixes each kind of problem. One it doesn't name, a new one, is the connect step's.
 var stepOf = map[ProblemKind]StepName{
-	ProblemTool: StepTools, ProblemNode: StepTools, ProblemRepoTools: StepTools,
+	ProblemTool: StepTools, ProblemNode: StepTools, ProblemRepoTools: StepTools, ProblemRepoGo: StepTools,
 	ProblemGitHubSignIn: StepGitHub, ProblemGitHubPush: StepGitHub,
 	ProblemKeychain: StepAccounts, ProblemSignIn: StepAccounts, ProblemFirstRun: StepAccounts, ProblemOtherLogin: StepAccounts,
 }

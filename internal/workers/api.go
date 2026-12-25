@@ -47,6 +47,8 @@ type Readiness struct {
 	noCurl, noLibatomic bool
 	// system is how packages can be installed on it; read only when one is missing.
 	system system
+	// goNeed is the Go its repos need; nil when none lists go.
+	goNeed *InstallGo
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
 	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
@@ -57,7 +59,7 @@ type Readiness struct {
 // Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
 // sentence.
 type Problem struct {
-	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption'"`
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'encryption'"`
 	// Blocks says the worker takes no jobs because of it; without, it is a warning.
 	Blocks bool   `json:"blocks"`
 	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
@@ -68,11 +70,11 @@ type Problem struct {
 	Login    *Login `json:"login,omitempty"`
 	MacLogin *Login `json:"macLogin,omitempty"`
 	// Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-	// sign-in, first-run, github-push or repo-tools.
+	// sign-in, first-run, github-push or repo-tools. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
 	Repos    []string `json:"repos,omitempty"`
 	Tools    []string `json:"tools,omitempty"`    // the commands that aren't there
-	Need     string   `json:"need,omitempty"`     // the least version of node that will do
-	Found    string   `json:"found,omitempty"`    // what is there instead: an OS, a CPU or node's version
+	Need     string   `json:"need,omitempty"`     // the least version of node, or of Go, that will do
+	Found    string   `json:"found,omitempty"`    // what is there instead: an OS, a CPU, or node's or Go's version
 	Broken   bool     `json:"broken,omitempty"`   // node is there and doesn't run
 	Outdated []string `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
 	Error    string   `json:"error,omitempty"`    // why the check failed
@@ -105,14 +107,24 @@ type InstallPlan struct {
 	Commands []InstallCommand `json:"commands"`
 	// Root says the worker's user is root, so every command runs as root, with no sudo.
 	Root bool `json:"root,omitempty"`
-	// NeedsCurl says Node and Claude Code are left out until the operator has installed curl, which downloads them.
+	// Go is the version of Go it installs, and why that one; nil when it installs none.
+	Go *InstallGo `json:"go,omitempty"`
+	// NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
 	NeedsCurl bool `json:"needsCurl,omitempty"`
+}
+
+// InstallGo is the version of Go the repos that may run on workers need: the highest their go.mod files ask for.
+type InstallGo struct {
+	Version string   `json:"version"`
+	Repos   []string `json:"repos,omitempty"`  // those whose go.mod asks for it; none when none could be read
+	Unread  []string `json:"unread,omitempty"` // those that need Go, with no version that could be read in a go.mod
 }
 
 // InstallCommand is one command of an install plan.
 type InstallCommand struct {
-	Tools []string `json:"tools"` // what it is for
-	// Command is what to run on the worker; "" for a repo's tool, which Code Factory doesn't know, and for packages on a
+	Tools []string `json:"tools"`           // what it is for
+	Repos []string `json:"repos,omitempty"` // those that need it, for repos' tools
+	// Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know, and for packages on a
 	// machine whose package manager it doesn't: they are left to the operator.
 	Command string `json:"command,omitempty"`
 	Sudo    bool   `json:"sudo,omitempty"` // it, or part of it, runs as root through sudo

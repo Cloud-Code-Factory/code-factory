@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { cancelInstall, getInstall, type Install, type InstallCommand, type InstallPlan, startInstall } from "./api";
 import { errorMessage, PendingButton } from "./Pending";
 import { loginPoll } from "./SignIn";
+import { and } from "./WorkerProblems";
 
 const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
 
@@ -97,7 +98,7 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
           <Runs install={install} />
         </>
       )}
-      {plan?.needsCurl && <p>Node and Claude Code are downloaded with curl, which isn't there: install it, then press Check again.</p>}
+      {plan?.needsCurl && <p>Node, Claude Code and Go are downloaded with curl, which isn't there: install it, then press Check again.</p>}
       {planID && (
         <>
           {shown && !open && !problem && <p role="status">What {worker} needs has changed: look at the commands again.</p>}
@@ -105,7 +106,7 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
             {install?.phase === "failed" ? "Install again" : "Install"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
           </button>
           <div id={id} hidden={!open}>
-            {open && <Commands worker={worker} root={plan!.root} commands={plan!.commands.filter((c) => !c.byOperator)} onRun={() => run(planID)} />}
+            {open && <Commands worker={worker} root={plan!.root} go={plan!.go} commands={plan!.commands.filter((c) => !c.byOperator)} onRun={() => run(planID)} />}
           </div>
         </>
       )}
@@ -114,8 +115,15 @@ export function InstallTools({ worker, plan, reload }: { worker: string; plan?: 
   );
 }
 
+// goText says which version of Go an install installs, and why that one.
+function goText({ version, repos = [], unread = [] }: NonNullable<InstallPlan["go"]>): string {
+  const none = unread.length > 0 ? `no version could be read in a go.mod of ${and(unread)}` : "";
+  if (repos.length === 0) return `Go is version ${version}: ${none}.`;
+  return `Go is version ${version}, the highest your repos ask for, in the go.mod of ${and(repos)}${none && `; ${none}`}.`;
+}
+
 // Commands are what an install would run, before anything does.
-function Commands({ worker, root, commands, onRun }: { worker: string; root?: boolean; commands: InstallCommand[]; onRun: () => Promise<void> }) {
+function Commands({ worker, root, go, commands, onRun }: { worker: string; root?: boolean; go?: InstallPlan["go"]; commands: InstallCommand[]; onRun: () => Promise<void> }) {
   return (
     <>
       <p>
@@ -123,6 +131,7 @@ function Commands({ worker, root, commands, onRun }: { worker: string; root?: bo
         removed afterwards.{" "}
         {root ? "You sign in there as root, so all of them run as root." : commands.some((c) => c.sudo) ? "Those marked sudo run as root." : "None runs as root."}
       </p>
+      {go && <p>{goText(go)}</p>}
       <ol aria-label="Commands to run" className="install-runs">
         {commands.map((c) => (
           <li key={c.command}>

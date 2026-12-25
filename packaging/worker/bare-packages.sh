@@ -1,7 +1,7 @@
 #!/bin/sh
 # The package repositories of the bare worker (packaging/worker/Dockerfile), made in the folder $1 while its image is
 # built, so apt itself is tested without the network:
-#   distro          tmux, git, curl and libatomic1, as a distro with no gh package has them
+#   distro          tmux, git, curl, make and libatomic1, as a distro with no gh package has them
 #   distro-gh       a gh of the distro's own, beside those
 #   cli.github.com  gh's own repository, signed, as fakedownloads serves it under that name
 # Each package has one empty command, or for libatomic1 the library, of no use but to be found.
@@ -24,6 +24,7 @@ cd "$out/distro"
 package tmux 3.5 usr/bin/tmux
 package git 1:2.47 usr/bin/git
 package curl 8.14 usr/bin/curl
+package make 4.4 usr/bin/make
 package libatomic1 14.2 usr/lib/aarch64-linux-gnu/libatomic.so.1
 apt-ftparchive packages . >Packages
 cd "$out/distro-gh"

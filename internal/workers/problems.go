@@ -21,6 +21,7 @@ const (
 	ProblemFirstRun     ProblemKind = "first-run"      // Account is signed in, with claude's first-run setup not finished
 	ProblemOtherLogin   ProblemKind = "other-login"    // Account is signed in to another login than on the Mac: Login, MacLogin
 	ProblemRepoTools    ProblemKind = "repo-tools"     // commands the repo's jobs need aren't there: Repos, Tools
+	ProblemRepoGo       ProblemKind = "repo-go"        // go is older than the repos' go.mod files ask for: Repos, Need, Found
 	ProblemEncryption   ProblemKind = "encryption"     // the SSH connection uses outdated encryption: Outdated
 )
 

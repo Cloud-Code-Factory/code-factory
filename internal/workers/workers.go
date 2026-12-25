@@ -528,6 +528,8 @@ const (
 type RepoTools struct {
 	Repo  string
 	Tools []string
+	// Go is the version of Go its go.mod asks for (goModVersion); "" when it doesn't list go, or none could be read.
+	Go string
 }
 
 // Lacks are the tools of tools the check found missing on the worker, in their order. A tool it didn't look for isn't
@@ -647,6 +649,10 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 			fmt.Fprintf(&b, "command -v %s >/dev/null 2>&1 && echo %s\n", shellQuote(t), shellQuote("tool "+t))
 		}
 	}
+	if slices.Contains(tools, "go") {
+		// Its own version, not one a go.mod in the home folder would have it fetch.
+		b.WriteString(`command -v go >/dev/null 2>&1 && echo "go-version $(GOTOOLCHAIN=local go version 2>/dev/null </dev/null)"` + "\n")
+	}
 	b.WriteString(`echo "home $HOME"
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
@@ -718,7 +724,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	has := map[string]bool{}
 	var osName, arch, claudePath, home string
 	ghAuth, keychainLocked := false, false
-	nodeFound, nodeVersion := false, ""
+	nodeFound, nodeVersion, goVersion := false, "", ""
 	hasTool := map[string]bool{}
 	auths := map[int]string{}
 	onboarded := map[int]bool{}
@@ -761,6 +767,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			has[val] = true
 		case "node":
 			nodeFound, nodeVersion = true, strings.TrimSpace(val)
+		case "go-version":
+			goVersion = val
 		case "tool":
 			hasTool[val] = true
 		case "gh-auth":
@@ -810,6 +818,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	}
 	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
 	r.readTools(alias, needs, hasTool)
+	r.readGo(alias, goVersion, needs)
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
 	}

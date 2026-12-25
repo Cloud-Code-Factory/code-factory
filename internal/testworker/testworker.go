@@ -96,10 +96,26 @@ func Start(t testing.TB, dockerArgs ...string) Worker {
 func StartBare(t testing.TB, dockerArgs ...string) Worker {
 	t.Helper()
 	args := dockerArgs
-	for _, host := range []string{"nodejs.org", "claude.ai", "cli.github.com"} {
+	for _, host := range []string{"nodejs.org", "claude.ai", "cli.github.com", goDownloads} {
 		args = append(args, "--add-host", host+":127.0.0.1")
 	}
 	return start(t, &bare, BareImage, args)
+}
+
+// goDownloads is where Go's builds are.
+const goDownloads = "dl.google.com"
+
+// StartWithoutGo is Start for a worker that can download Go, which it lacks, from the stand-in for its site.
+func StartWithoutGo(t testing.TB) Worker {
+	t.Helper()
+	w := start(t, &stub, Image, []string{"--add-host", goDownloads + ":127.0.0.1"})
+	for _, args := range [][]string{{"-d", w.Container, "/usr/local/lib/code-factory-stub/fakedownloads"},
+		{w.Container, "sh", "-c", "for i in $(seq 100); do [ -e /run/fakedownloads.ready ] && exit 0; sleep 0.1; done; exit 1"}} {
+		if out, err := exec.Command("docker", append([]string{"exec"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("starting the stand-in for the download sites: %v\n%s", err, out)
+		}
+	}
+	return w
 }
 
 // Passwordless gives a bare worker (StartBare) a sudo that asks for no password.
