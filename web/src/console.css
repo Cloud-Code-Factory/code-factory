@@ -2483,6 +2483,12 @@ dialog.modal .machine-numbers {
   font-size: 0.85em;
 }
 /* Check again, and at the row's other end Remove, out of its way. */
+.jobs-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
 .machine-controls {
   display: flex;
   flex-wrap: wrap;

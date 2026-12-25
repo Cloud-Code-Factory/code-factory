@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "./App";
-import type { Readiness } from "./api";
+import type { Readiness, Worker } from "./api";
 import { loginPoll } from "./SignIn";
 import {
   FAKE_GITHUB_CODE,
@@ -674,6 +674,57 @@ describe("Workers settings", () => {
     expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", sessionsAtOnce: 6, implementersAtOnce: 3 }]);
     expect(save()).not.toBeInTheDocument();
     expect(lineOf(section, "mini")).toHaveTextContent("6 at once");
+  });
+
+  describe("a change its jobs suggest", () => {
+    const suggesting = (afterJobs: Worker["afterJobs"]) => worker({ alias: "mini", sessionsAtOnce: 2, implementersAtOnce: 2, afterJobs });
+
+    it("is saved once accepted, its sessions kept", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting({ implementers: 3, peak: 55 })];
+      const mini = openMachine(await openWorkers(), "mini");
+      expect(within(mini).getByText("Memory peaked at 55%: try 3 implementers.")).toBeVisible();
+      expect(posts(api, "/api/worker")).toEqual([]);
+      const accept = within(mini).getByRole("button", { name: "Use 3 implementers" });
+      accept.focus();
+      fireEvent.click(accept);
+      await within(mini).findByText("Saved.");
+      expect(posts(api, "/api/worker").map((c) => c.body)).toEqual([{ alias: "mini", implementersAtOnce: 3 }]);
+      expect(within(mini).queryByText(/Memory peaked/)).not.toBeInTheDocument();
+      expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveValue(3);
+      expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveFocus();
+      expect(within(mini).getByLabelText("Sessions at once for mini")).toHaveValue(2);
+    });
+
+    it("goes once dismissed, with nothing changed", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting({ implementers: 1, peak: 95 })];
+      const mini = openMachine(await openWorkers(), "mini");
+      expect(within(mini).getByText("Memory peaked at 95%: try 1 implementer.")).toBeVisible();
+      fireEvent.click(within(mini).getByRole("button", { name: "Dismiss" }));
+      await within(mini).findByText("Dismissed until its numbers change.");
+      expect(posts(api, "/api/worker/suggestion/dismiss").map((c) => c.body)).toEqual([{ alias: "mini", implementers: 1 }]);
+      expect(posts(api, "/api/worker")).toEqual([]);
+      expect(within(mini).queryByText(/Memory peaked/)).not.toBeInTheDocument();
+      expect(within(mini).getByLabelText("Implementers at once for mini")).toHaveValue(2);
+    });
+
+    it("stays, with why, when it is refused", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting({ implementers: 1, peak: 70, memoryPaused: true })];
+      api.workerRefusal = refusals.workerImplementersOutOfRange;
+      const mini = openMachine(await openWorkers(), "mini");
+      fireEvent.click(within(mini).getByRole("button", { name: "Use 1 implementer" }));
+      expect(await within(mini).findByRole("alert")).toHaveTextContent(refusals.workerImplementersOutOfRange.error);
+      expect(within(mini).getByText("It was memory-paused while jobs ran: try 1 implementer.")).toBeVisible();
+    });
+
+    it("isn't there without one", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [suggesting(undefined)];
+      const mini = openMachine(await openWorkers(), "mini");
+      expect(within(mini).queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+    });
   });
 
   it("saves the Mac's numbers the same way, sending only what changed, empty as no cap and as the default", async () => {

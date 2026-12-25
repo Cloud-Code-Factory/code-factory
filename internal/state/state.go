@@ -190,6 +190,8 @@ type File struct {
 	Auto  []Auto `json:"auto,omitempty"` // each repo's Auto switch and its pauses (auto.go)
 	// Terminals are the blank terminals open now (terminals.go): not jobs.
 	Terminals []Terminal `json:"terminals,omitempty"`
+	// WorkerMemory is what is kept of each worker's memory while jobs ran there (workermemory.go).
+	WorkerMemory []WorkerMemory `json:"workerMemory,omitempty"`
 	// Paused is the global Pause: nothing starts by itself while it is on.
 	Paused bool `json:"paused,omitempty"`
 	// GuideSeen: the getting-started guide was seen, so the page no longer opens on it (guide.go).

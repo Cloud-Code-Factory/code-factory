@@ -34,8 +34,8 @@ func TestAWorkerWithItsMemoryFilledIsCritical(t *testing.T) {
 	if r := ssh.Check(ctx, w.Alias, nil); r.Memory != 256<<20 {
 		t.Errorf("the readiness check read %d bytes of memory, want its 256 MiB limit", r.Memory)
 	}
-	if p, err := resources.RemotePressure(ctx, run); err != nil || p == resources.PressureCritical {
-		t.Fatalf("pressure before filling: %q, %v", p, err)
+	if p, err := resources.RemotePressure(ctx, run); err != nil || p.Pressure == resources.PressureCritical {
+		t.Fatalf("pressure before filling: %q, %v", p.Pressure, err)
 	}
 	out, _ := run(ctx, "echo ps\nps -A -o pid=,ppid=,time=,rss=")
 	if len(resources.ParseListing(string(out))) == 0 {
@@ -47,8 +47,8 @@ dd if=/dev/zero of=/fill/f bs=1M count=$(( (max * 97 / 100 - cur) / 1048576 )) 2
 	if out, err := run(ctx, fill); err != nil {
 		t.Fatalf("filling the memory: %v\n%s", err, out)
 	}
-	if p, err := resources.RemotePressure(ctx, run); err != nil || p != resources.PressureCritical {
-		t.Errorf("pressure once filled: %q, %v; want critical", p, err)
+	if p, err := resources.RemotePressure(ctx, run); err != nil || p.Pressure != resources.PressureCritical {
+		t.Errorf("pressure once filled: %q, %v; want critical", p.Pressure, err)
 	}
 	r := &resources.Remotes{Run: func(ctx context.Context, _, script string) ([]byte, error) { return run(ctx, script) }}
 	if m, _ := r.Sample(ctx, w.Alias, nil); m == nil || m.MemoryTotal != 256<<20 || m.Level != resources.LevelCritical {

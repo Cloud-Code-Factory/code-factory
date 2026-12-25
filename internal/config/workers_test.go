@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
@@ -325,5 +326,53 @@ func TestFinishWorker(t *testing.T) {
 	}
 	if err := c.FinishWorker("nobody"); !errors.As(err, new(config.NotFound)) {
 		t.Errorf("one that isn't there: %v", err)
+	}
+}
+
+// A change of either number, by the operator or to those first suggested, is dated; saving the same numbers isn't, nor
+// is any other change.
+func TestAChangeOfAWorkersNumbersIsDated(t *testing.T) {
+	path := writeConfig(t, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 2}, {"alias": "new", "sessionsAtOnce": 1, "implementersAtOnce": 1, "suggestNumbers": true}]}`)
+	c, _ := config.Load(path)
+	dated := func(alias string) string {
+		t.Helper()
+		again, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, _ := again.Worker(alias)
+		return w.NumbersChanged
+	}
+	set := func(sessions, implementers int) {
+		t.Helper()
+		if err := c.SetWorker(config.Worker{Alias: "mini", SessionsAtOnce: sessions, ImplementersAtOnce: implementers}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(2, 5) // the default, now written out
+	if got := dated("mini"); got != "" {
+		t.Errorf("the same numbers saved: dated %q", got)
+	}
+	set(2, 4)
+	first := dated("mini")
+	if _, err := time.Parse(time.RFC3339Nano, first); err != nil {
+		t.Errorf("fewer implementers: %v", err)
+	}
+	if err := c.FinishWorker("mini"); err != nil {
+		t.Fatal(err)
+	}
+	set(2, 4)
+	if got := dated("mini"); got != first {
+		t.Errorf("the same numbers saved again: dated %q, was %q", got, first)
+	}
+	set(3, 4)
+	if got := dated("mini"); got == first || got == "" {
+		t.Errorf("more sessions: dated %q, was %q", got, first)
+	}
+	if err := c.SetSuggested("new", 2, 3); err != nil {
+		t.Fatal(err)
+	}
+	if got := dated("new"); got == "" {
+		t.Error("the first suggested numbers aren't dated")
 	}
 }

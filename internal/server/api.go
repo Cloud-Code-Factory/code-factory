@@ -591,6 +591,9 @@ type WorkerView struct {
 	// SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
 	SettingUp bool `json:"settingUp,omitempty"`
 	CanFinish bool `json:"canFinish,omitempty"`
+	// AfterJobs is the change of its implementers at once that the jobs run there suggest, to accept (POST /api/worker) or
+	// dismiss: the Mac's console only, and never for a cloud worker.
+	AfterJobs *workers.JobSuggestion `json:"afterJobs,omitempty"`
 	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
 	Setup []workers.SetupStep `json:"setup"`
 }

@@ -767,6 +767,11 @@ export interface WorkerView {
   settingUp?: boolean;
   canFinish?: boolean;
   /**
+   * AfterJobs is the change of its implementers at once that the jobs run there suggest, to accept (POST /api/worker) or
+   * dismiss: the Mac's console only, and never for a cloud worker.
+   */
+  afterJobs?: workers.JobSuggestion;
+  /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
   setup: workers.SetupStep[];

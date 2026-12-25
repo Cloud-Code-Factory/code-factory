@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, type Ref, useId, useRef, useState } from "react";
 import { PendingButton, usePending } from "./Pending";
 import { Tip } from "./Tip";
 
@@ -24,6 +24,7 @@ export function MachineNumbers({
   implementers,
   noCap = false,
   readOnly,
+  implementersRef,
   save,
 }: {
   machine: string; // as a sentence names it: "mini", "the Mac"
@@ -31,6 +32,7 @@ export function MachineNumbers({
   implementers: number;
   noCap?: boolean;
   readOnly: boolean;
+  implementersRef?: Ref<HTMLInputElement>;
   save: (change: MachineChange) => Promise<boolean>;
 }) {
   const [edit, setEdit] = useState<MachineChange>({});
@@ -87,6 +89,7 @@ export function MachineNumbers({
       >
         {(id) => (
           <input
+            ref={implementersRef}
             id={id}
             type="number"
             min={1}

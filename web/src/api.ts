@@ -55,7 +55,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, Install, InstallCommand, InstallPlan, Login, Numbers, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, Install, InstallCommand, InstallPlan, JobSuggestion, Login, Numbers, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
 
 import type {
   Account,
@@ -263,6 +263,22 @@ export async function editWorker(
   await call("/api/worker", {
     method: "POST",
     body: JSON.stringify({ alias, sessionsAtOnce, implementersAtOnce }),
+  });
+}
+
+// setWorkerImplementers sets a worker's implementers at once alone, keeping its sessions at once: a suggestion accepted.
+export async function setWorkerImplementers(alias: string, implementersAtOnce: number): Promise<void> {
+  await call("/api/worker", {
+    method: "POST",
+    body: JSON.stringify({ alias, implementersAtOnce }),
+  });
+}
+
+// dismissSuggestion hides the implementers at once suggested after a worker's jobs, until either of its numbers changes.
+export async function dismissSuggestion(alias: string, implementers: number): Promise<void> {
+  await call("/api/worker/suggestion/dismiss", {
+    method: "POST",
+    body: JSON.stringify({ alias, implementers }),
   });
 }
 
