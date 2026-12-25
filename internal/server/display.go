@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
@@ -95,11 +96,20 @@ func (s RemoteSwitch) ProposeDisplayToken() (RemoteChange, error) {
 		ch, err = s.Pending.Put(ch)
 		return cur, false, err
 	})
+	s.applyRead() // refused too: another process may have turned the LAN level off
 	if err != nil {
 		return RemoteChange{}, err
 	}
 	slog.Info("remote access: a display token waits for confirmation in the menu bar or the CLI", "id", ch.ID, "change", ch.Display)
 	return ch, nil
+}
+
+// applyRead has the listener take the remote block EditRemote just read from the file: one another process wrote is held
+// from then on, so Sync no longer sees it as changed.
+func (s RemoteSwitch) applyRead() {
+	if err := s.apply(); err != nil {
+		slog.Error("remote access", "error", cloud.LogText(err))
+	}
 }
 
 // displayChange is what making a display token now would be.
@@ -120,8 +130,35 @@ func (s RemoteSwitch) displayStillCurrent(c RemoteChange) error {
 }
 
 // RevokeDisplayToken removes the display token at once, as it narrows access, and drops a waiting change to it: every
-// wall display's next request is refused. Without a token it does nothing.
+// wall display's next request is refused. Without a token it does nothing. It holds the config file's lock, as Confirm
+// does, so a confirm under way can't write a token after it; a config file that doesn't load doesn't stop it.
 func (s RemoteSwitch) RevokeDisplayToken() error {
+	ran := false
+	var err error
+	if s.Cfg != nil {
+		lockErr := s.Cfg.EditRemote(func(cur config.Remote) (config.Remote, bool, error) {
+			ran = true
+			err = s.removeDisplayToken()
+			return cur, false, nil
+		})
+		if ran {
+			s.applyRead()
+		} else {
+			slog.Warn("remote access: revoking the display token without the config file's lock", "error", lockErr.Error())
+		}
+	}
+	if !ran {
+		err = s.removeDisplayToken()
+	}
+	if err != nil {
+		return err
+	}
+	slog.Info("remote access: the display token was revoked")
+	return nil
+}
+
+// removeDisplayToken drops a waiting change to the display token, then the token's file.
+func (s RemoteSwitch) removeDisplayToken() error {
 	if ch, ok := s.PendingChange(); ok && ch.Display != "" {
 		if err := s.Decline(ch.ID); err != nil && !errors.Is(err, ErrNoPendingChange) {
 			return err
@@ -130,7 +167,6 @@ func (s RemoteSwitch) RevokeDisplayToken() error {
 	if err := os.Remove(filepath.Join(s.dir(), displayTokenFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	slog.Info("remote access: the display token was revoked")
 	return nil
 }
 

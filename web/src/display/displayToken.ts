@@ -18,12 +18,13 @@ export function takeDisplayToken(): string | null {
   return found;
 }
 
-// dropDisplayToken forgets a token the Mac refused, so a reload doesn't send it again.
-export function dropDisplayToken(): void {
+// dropDisplayToken forgets token, which the Mac refused, so a reload doesn't send it again. A newer one, stored by a new
+// display link opened in another tab, stays.
+export function dropDisplayToken(token: string): void {
   try {
-    window.localStorage.removeItem(KEY);
+    if (window.localStorage.getItem(KEY) === token) window.localStorage.removeItem(KEY);
   } catch {
     // Storage is off: there is nothing stored.
   }
-  if (LINK.test(window.location.hash)) window.history.replaceState(null, "", window.location.pathname);
+  if (LINK.exec(window.location.hash)?.[1] === token) window.history.replaceState(null, "", window.location.pathname);
 }

@@ -101,6 +101,17 @@ describe("the wall display's token", () => {
     expect(asked.at(-1)).toBe(NEW_TOKEN);
     expect(screen.getByText("Gift cards")).toBeInTheDocument();
   });
+
+  it("keeps a new display link's token, opened in another tab, when its own is refused", async () => {
+    await open(running);
+    window.localStorage.setItem("code-factory.display-token", NEW_TOKEN);
+    answer = () => Response.json({ error: "no" }, { status: 401 });
+    await pass(POLL_MS);
+    expect(screen.getByRole("heading", { name: "This display link no longer works" })).toBeInTheDocument();
+    cleanup();
+    await open(running);
+    expect(asked.at(-1)).toBe(NEW_TOKEN);
+  });
 });
 
 describe("Needs you on the wall display", () => {

@@ -64,7 +64,7 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
       if (stopped) return;
       if (res.status === 401) {
         stopped = true;
-        dropDisplayToken();
+        dropDisplayToken(token);
         show({ kind: "refused" });
         return;
       }

@@ -235,6 +235,68 @@ func TestDisplayTokenNeedsTheLANLevel(t *testing.T) {
 	}
 }
 
+// A change to the display token reads the config file's remote block: one another process (the CLI) wrote meanwhile is
+// applied too, as Sync no longer sees it as changed.
+func TestADisplayTokenChangeAppliesWhatAnotherProcessWrote(t *testing.T) {
+	testharness.Parallel(t)
+	for _, c := range []struct {
+		path   string
+		lanOff bool // else the LAN port changes
+		code   int
+	}{
+		{"/api/display-token", true, http.StatusBadRequest},
+		{"/api/display-token", false, http.StatusOK},
+		{"/api/display-token/revoke", true, http.StatusOK},
+		{"/api/display-token/revoke", false, http.StatusOK},
+	} {
+		rig := startSettings(t, `{"lan": {"enabled": true, "port": LANPORT}}`)
+		cli, err := config.Load(rig.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := cli.RemoteAccess()
+		if c.lanOff {
+			next.LAN.Enabled = false
+		} else {
+			next.LAN.Port = freePort(t)
+		}
+		if err := cli.SetRemote(next); err != nil {
+			t.Fatal(err)
+		}
+		if w := serve(rig.h, rig.post(c.path, "")); w.Code != c.code {
+			t.Errorf("%s: %d %s", c.path, w.Code, w.Body)
+		}
+		rig.sw.Sync()
+		if listening(rig.lanPort) || listening(next.LAN.Port) == c.lanOff {
+			t.Errorf("%s: the listener isn't as the file says (LAN off: %t)", c.path, c.lanOff)
+		}
+	}
+}
+
+// A config file that doesn't load doesn't stop a revoke.
+func TestADisplayTokenIsRevokedWithABrokenConfigFile(t *testing.T) {
+	testharness.Parallel(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	displayToken(t, dir)
+	if err := os.WriteFile(path, []byte(`{`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (server.RemoteSwitch{Cfg: cfg, Dir: dir}).RevokeDisplayToken(); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := server.ReadDisplayToken(dir); err != nil || token != nil {
+		t.Errorf("after a revoke: %q %v", token, err)
+	}
+}
+
 // Revoking the display token refuses the display's next request and leaves the consoles signed in; rotating the remote
 // token leaves the displays.
 func TestTheTwoTokensEndApart(t *testing.T) {

@@ -537,6 +537,7 @@ func (s RemoteSwitch) Confirm(id string) error {
 		return err
 	}
 	if ch.Display != "" {
+		s.applyRead()
 		slog.Info("remote access: a display token was confirmed on the Mac", "id", id, "change", ch.Display)
 		return nil
 	}
