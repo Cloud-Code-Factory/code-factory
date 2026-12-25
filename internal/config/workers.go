@@ -38,6 +38,9 @@ type Worker struct {
 	// Added is when it was added (AddWorker), which tells it from one removed since that had the same alias; "" for one
 	// added before this was kept.
 	Added string `json:"added,omitempty"`
+	// NumbersChanged is when either number last changed, by the console, the CLI or SetSuggested, which starts the count
+	// of the jobs run at them again (workers.NoteMemory); "" when neither has since this was kept.
+	NumbersChanged string `json:"numbersChanged,omitempty"`
 }
 
 // WorkerAddress is how a worker added by its address is reached over SSH: its host name or IP address, the user, the
@@ -305,9 +308,18 @@ func (c *Config) SetWorker(w Worker) error {
 		was := next.Workers[i]
 		w.Added, w.SettingUp, w.Cloud, w.Address = was.Added, was.SettingUp, was.Cloud, was.Address
 		w.SuggestNumbers = false // these are the operator's
+		w.NumbersChanged = numbersChanged(was, w)
 		next.Workers[i] = w
 		return nil
 	})
+}
+
+// numbersChanged is now's NumbersChanged after a change from was: the time, when either number differs.
+func numbersChanged(was, now Worker) string {
+	if was.SessionsAtOnce == now.SessionsAtOnce && was.Implementers() == now.Implementers() {
+		return was.NumbersChanged
+	}
+	return time.Now().UTC().Format(time.RFC3339Nano)
 }
 
 // SetSuggested sets the worker's sessions at once and implementers at once to those suggested for its machine, once, when
@@ -320,7 +332,9 @@ func (c *Config) SetSuggested(alias string, sessions, implementers int) error {
 		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
 		if i >= 0 && next.Workers[i].SuggestNumbers { // as the file has it now: the CLI may have set them
 			w := &next.Workers[i]
+			was := *w
 			w.SessionsAtOnce, w.ImplementersAtOnce, w.SuggestNumbers = sessions, implementers, false
+			w.NumbersChanged = numbersChanged(was, *w)
 		}
 		return nil
 	})

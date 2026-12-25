@@ -64,6 +64,9 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 				wv.Readiness = &rd
 			}
 		}
+		if local && s.Jobs != nil && s.Jobs.Store != nil {
+			wv.AfterJobs = workers.AfterJobs(s.Jobs.Store, wk)
+		}
 		setup := s.setupOf(wk, wv.Readiness, !local)
 		wv.Setup, wv.CanFinish = setup.Steps(), wk.SettingUp && setup.Ready()
 		v.Workers = append(v.Workers, wv)
@@ -210,6 +213,31 @@ func (s *Server) editWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, req)
 }
 
+// dismissSuggestion hides the implementers at once suggested after a worker's jobs until either of its numbers changes.
+func (s *Server) dismissSuggestion(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Alias        string `json:"alias"`
+		Implementers int    `json:"implementers"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	wk, ok := s.cfg.Worker(req.Alias)
+	if !ok {
+		configError(w, config.NotFound{Msg: "no worker " + req.Alias + " in the config"})
+		return
+	}
+	if s.Jobs != nil && s.Jobs.Store != nil {
+		err := workers.DismissAfterJobs(s.Jobs.Store, wk, req.Implementers)
+		logAction("dismiss a worker's suggested implementers", err, "worker", req.Alias, "implementers", req.Implementers)
+		if err != nil {
+			configError(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"dismissed": req.Alias})
+}
+
 // removeWorker takes a worker out, unless it still has jobs or open blank terminals. The records of its terminals
 // closed while it couldn't be reached go with it (jobs.DropClosedTerminals).
 func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
@@ -254,9 +282,14 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
 }
 
-// EndOn ends what the page runs on a worker that was removed, here or by the CLI: its first-run terminals, its
+// EndOn forgets what the jobs on a worker that was removed, here or by the CLI, said of its memory, and ends what the page runs there: its first-run terminals, its
 // install, its capacity test and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
 func (s *Server) EndOn(alias string) {
+	if s.Jobs != nil && s.Jobs.Store != nil {
+		if err := s.Jobs.Store.DropWorkerMemory(func(a string) bool { return a == alias }); err != nil {
+			slog.Error("forgetting a removed worker's memory use", "worker", alias, "error", err.Error())
+		}
+	}
 	if s.FirstRuns != nil {
 		s.FirstRuns.EndOn(alias)
 	}

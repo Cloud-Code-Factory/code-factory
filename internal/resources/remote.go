@@ -202,14 +202,9 @@ func linuxPressure(psi []string, avail float64) string {
 	return p
 }
 
-// RemotePressure reads a worker's memory pressure alone, running the script with run (over its connection).
-func RemotePressure(ctx context.Context, run func(ctx context.Context, script string) ([]byte, error)) (string, error) {
-	r, err := RemoteReading(ctx, run)
-	return r.Pressure, err
-}
-
-// RemoteReading reads a worker's figures once, without its processes, running the script with run (over its connection).
-func RemoteReading(ctx context.Context, run func(ctx context.Context, script string) ([]byte, error)) (Reading, error) {
+// RemotePressure reads a worker's memory pressure, with the figures the same run of the script prints (its processes
+// aside), running it with run (over its connection).
+func RemotePressure(ctx context.Context, run func(ctx context.Context, script string) ([]byte, error)) (Reading, error) {
 	out, err := run(ctx, pressureScript)
 	if err != nil {
 		return Reading{}, err
@@ -286,12 +281,7 @@ func (rs *Remotes) Sample(ctx context.Context, alias string, roots map[string]in
 	return s.Sample(ctx, roots)
 }
 
-// Pressure reads the worker alias's memory pressure alone.
-func (rs *Remotes) Pressure(ctx context.Context, alias string) (string, error) {
+// Pressure reads the worker alias's memory pressure and figures (RemotePressure).
+func (rs *Remotes) Pressure(ctx context.Context, alias string) (Reading, error) {
 	return RemotePressure(ctx, func(ctx context.Context, script string) ([]byte, error) { return rs.Run(ctx, alias, script) })
-}
-
-// Read reads the worker alias's figures once.
-func (rs *Remotes) Read(ctx context.Context, alias string) (Reading, error) {
-	return RemoteReading(ctx, func(ctx context.Context, script string) ([]byte, error) { return rs.Run(ctx, alias, script) })
 }

@@ -57,7 +57,7 @@ var ErrClosed = errors.New("Code Factory is shutting down")
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
-	// Read reads the worker's memory (resources.Remotes.Read).
+	// Read reads the worker's memory (resources.Remotes.Pressure).
 	Read func(ctx context.Context, worker string) (resources.Reading, error)
 	// Hold keeps jobs and terminals off the worker until release is called, or says why it can't: it has some
 	// (jobs.Manager.HoldWorker).

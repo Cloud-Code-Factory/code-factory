@@ -3,18 +3,21 @@ import {
   addCloudWorker,
   addWorker,
   checkWorker,
+  dismissSuggestion,
   editRepo,
   editWorker,
   finishWorker,
   getWorkers,
   removeWorker,
   setMachineSessions,
+  setWorkerImplementers,
   type Worker,
   type WorkerRepo,
   type Workers,
 } from "./api";
 import { AddMachine } from "./AddMachine";
 import { CapacityTest } from "./CapacityTest";
+import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { errorMessage, PendingButton } from "./Pending";
@@ -229,7 +232,7 @@ function cloudStateText(w: Worker): string {
   return "";
 }
 
-// WorkerDetails is an open worker: what needs the operator, its accounts, its jobs, its two numbers, then Check again
+// WorkerDetails is an open worker: what needs the operator, its accounts, its jobs, what they suggest, its two numbers, then Check again
 // and, apart from it, Remove. While it is being set up it is the setup checklist in place of all but those two; for any
 // other worker the same checklist opens there on a click, to repair it, at the step that keeps it from being ready.
 function WorkerDetails({
@@ -250,6 +253,7 @@ function WorkerDetails({
   const { alias } = worker;
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
+  const implementers = useRef<HTMLInputElement>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
   const saveNumbers = (sessions: number, implementers: number) => act(at, () => editWorker(alias, sessions, implementers), "Saved.");
   const numbers = (
@@ -258,6 +262,7 @@ function WorkerDetails({
         machine={alias}
         sessions={worker.sessionsAtOnce}
         implementers={worker.implementersAtOnce}
+        implementersRef={implementers}
         readOnly={readOnly}
         // The server takes a worker's sessions at once with every change; 0 implementers is the default.
         save={(c) => saveNumbers(Number(c.sessions ?? worker.sessionsAtOnce), Number(c.implementers ?? worker.implementersAtOnce))}
@@ -310,6 +315,15 @@ function WorkerDetails({
           )}
           {!worker.state && worker.readiness && <WorkerReadiness r={worker.readiness} alias={alias} onSignedIn={reload} readOnly={readOnly} />}
           <Jobs names={worker.jobs} />
+          {worker.afterJobs && !readOnly && (
+            <JobsSuggestion
+              machine={alias}
+              suggestion={worker.afterJobs}
+              onAccept={(n) => act(at, () => setWorkerImplementers(alias, n), "Saved.")}
+              onDismiss={(n) => act(at, () => dismissSuggestion(alias, n), "Dismissed until its numbers change.")}
+              onGone={() => implementers.current?.focus()}
+            />
+          )}
           {numbers}
         </>
       )}

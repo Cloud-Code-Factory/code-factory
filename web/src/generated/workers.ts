@@ -139,6 +139,20 @@ export interface Numbers {
   implementers: number /* int */;
 }
 /**
+ * JobSuggestion is a change of a worker's implementers at once that the jobs run there suggest (AfterJobs).
+ */
+export interface JobSuggestion {
+  implementers: number /* int */; // one more than it has, or one fewer
+  /**
+   * Peak is the most of its memory in use while jobs ran there at its numbers, in percent; 0 when it couldn't be read.
+   */
+  peak: number /* int */;
+  /**
+   * MemoryPaused says it was memory-paused while they ran.
+   */
+  memoryPaused?: boolean;
+}
+/**
  * InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
  * shows them, and has them run by the plan's ID.
  */

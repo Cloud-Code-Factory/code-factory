@@ -171,8 +171,8 @@ ps
 	if m == nil || m.CPUPercent == nil || math.Abs(*m.CPUPercent-50) > 1e-9 {
 		t.Fatalf("lin's second reading %+v", m)
 	}
-	if p, err := rs.Pressure(context.Background(), "mac"); err != nil || p != PressureCritical {
-		t.Errorf("mac's pressure %q, %v", p, err)
+	if p, err := rs.Pressure(context.Background(), "mac"); err != nil || p.Pressure != PressureCritical {
+		t.Errorf("mac's pressure %q, %v", p.Pressure, err)
 	}
 }
 
@@ -207,8 +207,11 @@ func TestALinuxContainerWithoutPressureFallsBackToAvailableMemory(t *testing.T) 
 	if err != nil {
 		t.Fatalf("pressure: %v", err)
 	}
-	if p != PressureCritical {
-		t.Errorf("pressure %q with 1%% of the limit available, want critical", p)
+	if p.Pressure != PressureCritical {
+		t.Errorf("pressure %q with 1%% of the limit available, want critical", p.Pressure)
+	}
+	if p.MemoryTotal != 1073741824 || p.MemoryUsed != 1063741824 {
+		t.Errorf("%d of %d bytes used, want the container's", p.MemoryUsed, p.MemoryTotal)
 	}
 }
 

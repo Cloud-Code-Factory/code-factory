@@ -964,8 +964,11 @@ function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
       return json(200, { outcome: "connected", check: r } satisfies WorkerConnect);
     }
     case "/api/worker":
-      api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl === undefined ? x.implementersAtOnce : impl || 5 } : x)) };
+      api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, sessionsAtOnce: req.sessionsAtOnce ?? x.sessionsAtOnce, implementersAtOnce: impl === undefined ? x.implementersAtOnce : impl || 5, afterJobs: undefined } : x)) };
       return json(200, req);
+    case "/api/worker/suggestion/dismiss":
+      api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, afterJobs: undefined } : x)) };
+      return json(200, { dismissed: alias });
     case "/api/workers/cloud": {
       const name = (req as { name?: string }).name ?? "";
       const added = { alias: name, sessionsAtOnce: 1, implementersAtOnce: 1, jobs: [], cloud: true, state: "creating" as const, settingUp: true, setup: [] };

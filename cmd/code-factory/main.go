@@ -618,7 +618,7 @@ func start(o options) (*started, error) {
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
 	h.Installs = &install.Manager{Cmd: ssh.Cmd, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
 	// A repo's own command is run there to see how many builds the worker keeps up with. It takes no job meanwhile.
-	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Read, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
+	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Sched.Testing = h.Jobs.WorkerHeld
 	h.Jobs.OnChange = h.Sched.OnChange
