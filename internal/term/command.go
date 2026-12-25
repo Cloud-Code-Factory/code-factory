@@ -1,0 +1,103 @@
+package term
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/creack/pty"
+)
+
+// lastDraw is how long a command that has exited has for its last output to be read.
+const lastDraw = 500 * time.Millisecond
+
+// Command is a terminal on a command of its own, on a pty, rather than on a tmux pane: it lives exactly as long as its
+// socket does.
+type Command struct {
+	Cmd *exec.Cmd // not started yet
+	// End ends the terminal once it is closed: the command is killed, as when the browser goes away. nil: never.
+	End <-chan struct{}
+	// Ended runs once the command has exited or been killed, however that came about, and answers the code and reason the
+	// socket closes with. say shows text on the terminal's screen, while a browser is there to see it.
+	Ended func(state *os.ProcessState, say func(string)) (websocket.StatusCode, string)
+}
+
+// ServeCommand opens a terminal on c, at the size the query's cols and rows ask for, and returns once its command is
+// gone and c.Ended has answered. The caller has checked the token, Host and Origin.
+func (t *Terminals) ServeCommand(w http.ResponseWriter, r *http.Request, c Command) {
+	select {
+	case t.slots <- struct{}{}:
+		defer func() { <-t.slots }()
+	default:
+		jsonError(w, http.StatusTooManyRequests, "too many terminals open: close one")
+		return
+	}
+	ws, err := accept(w, r)
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+	ws.SetReadLimit(readLimit)
+	q := r.URL.Query()
+	cols, rows := clampSize(atoi(q.Get("cols")), atoi(q.Get("rows")))
+	f, err := pty.StartWithSize(c.Cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		slog.Warn("terminal: couldn't start its command", "err", err)
+		_ = ws.Close(CloseSetup, "couldn't start it")
+		return
+	}
+
+	s := &session{c: ws, pty: f, cmd: c.Cmd}
+	// The context outlives the request's: a server that is stopping still ends the command and says why.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	exited := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() { s.keepalive(ctx) })
+	wg.Go(func() { // the browser gone, or its socket dead: the command goes too
+		s.input(ctx)
+		_ = c.Cmd.Process.Kill()
+	})
+	wg.Go(func() {
+		select {
+		case <-c.End:
+			_ = c.Cmd.Process.Kill()
+		case <-exited:
+		}
+	})
+	// What it draws is read until it ends, whether or not a browser still takes it, so the command never blocks on it.
+	drawn := make(chan struct{})
+	go func() {
+		defer close(drawn)
+		buf := make([]byte, screenChunk)
+		for {
+			n, err := f.Read(buf)
+			if n > 0 {
+				_ = ws.Write(ctx, websocket.MessageBinary, buf[:n])
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	_ = c.Cmd.Wait()
+	s.ending.Store(true) // what is still typed is dropped
+	close(exited)
+	select { // the last of what it drew, unless something it left behind (an ssh master) holds its terminal open
+	case <-drawn:
+	case <-time.After(lastDraw):
+	}
+	_ = f.Close()
+	<-drawn
+	code, why := c.Ended(c.Cmd.ProcessState, func(text string) {
+		_ = ws.Write(ctx, websocket.MessageBinary, []byte(text))
+	})
+	_ = ws.Close(code, why)
+	cancel()
+	ws.CloseNow()
+	wg.Wait()
+}

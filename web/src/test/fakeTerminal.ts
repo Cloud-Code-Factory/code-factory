@@ -8,7 +8,7 @@ import { vi } from "vitest";
 export const terms: FakeTerm[] = [];
 
 // sockets is every terminal socket the page opened, in order: a job's (job), a tmux window's code-factory doesn't own
-// (window, on worker or none for the Mac's) or a blank terminal's (terminal), with the size it asked for and the URL the real one would open.
+// (window, on worker or none for the Mac's), a blank terminal's (terminal) or a first run's (worker alone), with the size it asked for and the URL the real one would open.
 export const sockets: {
   job: string;
   window?: string;
@@ -170,6 +170,13 @@ export function openFakeBlankSocket(terminal: string, cols: number, rows: number
     url: `/api/term?terminal=${terminal}&cols=${cols}&rows=${rows}`,
     socket,
   });
+  return socket;
+}
+
+// openFakeFirstRunSocket stands for the terminal that finishes an account's first-run setup on a worker.
+export function openFakeFirstRunSocket(worker: string, configDir: string, cols: number, rows: number): FakeSocket {
+  const socket = new FakeSocket();
+  sockets.push({ job: "", worker, cols, rows, url: `/api/term/first-run?worker=${worker}&configDir=${configDir}&cols=${cols}&rows=${rows}`, socket });
   return socket;
 }
 

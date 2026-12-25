@@ -590,32 +590,43 @@ fi
 if [ "$(uname -s)" = Darwin ]; then security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || echo "keychain locked"; fi
 if command -v claude >/dev/null 2>&1; then
 echo "claude-path $(command -v claude)"
-onboarded() {
-	while IFS= read -r l || [ -n "$l" ]; do
-		case "$l" in *'"hasCompletedOnboarding": true'*|*'"hasCompletedOnboarding":true'*) return 0 ;; esac
-	done <"$1"
-	return 1
-}
-`)
+` + onboardedFunc)
 	// Each sign-in check runs as the job's session will: without the forbidden variables (CLAUDE_CONFIG_DIR among
 	// them), from the one list every window uses.
 	unset := sessions.UnsetForbidden()
 	for i, a := range accounts {
 		fmt.Fprintf(&b, "echo claude-begin %d\n", i)
-		// Claude Code reads its older .config.json in the config folder in place of .claude.json when it is there.
-		file, legacy := `"$HOME/.claude.json"`, `"$HOME/.claude/.config.json"`
 		if a.Dir == "" {
 			b.WriteString("(" + unset + "claude auth status --json 2>/dev/null)\n")
 		} else {
 			fmt.Fprintf(&b, "(%sCLAUDE_CONFIG_DIR=%s; export CLAUDE_CONFIG_DIR; claude auth status --json 2>/dev/null)\n", unset, remotePath(a.Dir))
-			file = remotePath(strings.TrimSuffix(a.Dir, "/") + "/.claude.json")
-			legacy = remotePath(strings.TrimSuffix(a.Dir, "/") + "/.config.json")
 		}
 		b.WriteString("echo; echo claude-end\n")
-		fmt.Fprintf(&b, "f=%s; [ -f \"$f\" ] || f=%s; onboarded \"$f\" 2>/dev/null && echo onboarded %d\n", legacy, file, i)
+		fmt.Fprintf(&b, "%s && echo onboarded %d\n", onboarded(a.Dir), i)
 	}
 	b.WriteString("fi\nexit 0\n")
 	return b.String()
+}
+
+// onboardedFunc is the shell function onboarded: whether a .claude.json says claude's first-run setup is finished.
+const onboardedFunc = `onboarded() {
+	while IFS= read -r l || [ -n "$l" ]; do
+		case "$l" in *'"hasCompletedOnboarding": true'*|*'"hasCompletedOnboarding":true'*) return 0 ;; esac
+	done <"$1"
+	return 1
+}
+`
+
+// onboarded is the shell command that says whether the account whose config folder is dir ("" the default account) has
+// finished claude's first-run setup, once onboardedFunc is defined. Claude Code reads its older .config.json in the
+// config folder in place of .claude.json when it is there.
+func onboarded(dir string) string {
+	file, legacy := `"$HOME/.claude.json"`, `"$HOME/.claude/.config.json"`
+	if dir != "" {
+		file = remotePath(strings.TrimSuffix(dir, "/") + "/.claude.json")
+		legacy = remotePath(strings.TrimSuffix(dir, "/") + "/.config.json")
+	}
+	return fmt.Sprintf(`f=%s; [ -f "$f" ] || f=%s; onboarded "$f" 2>/dev/null`, legacy, file)
 }
 
 // remotePath is dir quoted for the worker's shell, a leading ~/ as the worker's home.

@@ -256,8 +256,8 @@ func refuse(w http.ResponseWriter, r *http.Request, code websocket.StatusCode, w
 // session is one open terminal.
 type session struct {
 	c    *websocket.Conn
-	tm   *tmux.Tmux
-	pane string // the job's own pane, which keys go to
+	tm   *tmux.Tmux // nil for a terminal on a command of its own (ServeCommand)
+	pane string     // the job's own pane, which keys go to
 	pty  *os.File
 	cmd  *exec.Cmd
 
@@ -414,10 +414,16 @@ func (s *session) input(ctx context.Context) {
 			// Always: tmux counts a client's resize as using it, which takes the window back.
 			_ = s.cmd.Process.Signal(syscall.SIGWINCH)
 		case "scroll":
+			if s.tm == nil {
+				continue // no history to scroll
+			}
 			if err := s.tm.Scroll(ctx, s.pane, m.Lines); err != nil {
 				slog.Warn("terminal: scroll", "pane", s.pane, "err", err)
 			}
 		case "leave":
+			if s.tm == nil {
+				continue
+			}
 			if err := s.tm.LeaveCopyMode(ctx, s.pane); err != nil {
 				slog.Warn("terminal: leave copy mode", "pane", s.pane, "err", err)
 			}
@@ -430,9 +436,9 @@ func (s *session) input(ctx context.Context) {
 }
 
 // keys handles a binary frame: a terminal's reply goes to the pty, anything else is typed into the pane. It is false
-// when the terminal should end.
+// when the terminal should end. With no pane, everything goes to the pty.
 func (s *session) keys(ctx context.Context, data []byte) bool {
-	if isReply(data) {
+	if s.tm == nil || isReply(data) {
 		_, err := s.pty.Write(data)
 		return err == nil
 	}

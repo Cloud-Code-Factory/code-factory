@@ -1,4 +1,6 @@
 import {
+  act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -17,6 +19,7 @@ import {
   installFakeApi,
 } from "./test/fakeApi";
 import { problem, state, worker, workers } from "./test/builders";
+import { sockets, terms } from "./test/fakeTerminal";
 import { refusals } from "./test/refusals";
 
 const noRepos = state({ accounts: [] });
@@ -259,6 +262,63 @@ describe("Workers settings", () => {
       expect(within(work).getByRole("button", { name: "Sign in" })).toBeInTheDocument();
       expect(first).toHaveTextContent("Default account: Claude's first-run setup isn't finished, which holds back acme/docs");
       expect(rows(within(row).getByRole("list", { name: "Accounts on cf-linux" }))).toEqual(["ok: signed in as ok@y.com", "ci: not checked yet"]);
+    });
+
+    describe("Claude's first-run setup", () => {
+      const firstRun: Readiness = {
+        status: "not-ready",
+        problems: [problem("first-run", { account: "new" })],
+        accounts: [{ name: "new", dir: "~/.claude-new", signedIn: true, setup }],
+        checked,
+      };
+      const unfinished = worker({ alias: "cf-linux", readiness: firstRun });
+
+      it("runs in a terminal in the account's row, which goes once the setup is finished", async () => {
+        const api = installFakeApi(noRepos);
+        api.workers.workers = [unfinished];
+        const section = await openWorkers();
+        const row = openMachine(section, "cf-linux");
+        expect(sockets).toHaveLength(0);
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        expect(sockets.map((s) => s.url)).toEqual(["/api/term/first-run?worker=cf-linux&configDir=~/.claude-new&cols=100&rows=30"]);
+        expect(within(row).getByRole("region", { name: "Terminal: Claude's setup, new on cf-linux" })).toBeInTheDocument();
+        expect(within(row).queryByRole("button", { name: "First run" })).not.toBeInTheDocument();
+        expect(terms[0]?.focused).toBeGreaterThan(0);
+
+        api.workers.workers = [worker({ alias: "cf-linux", readiness: ready })];
+        act(() => sockets[0]?.socket.onclose?.({ code: 4000 }));
+        await waitFor(() => expect(lineOf(section, "cf-linux")).toHaveTextContent("Ready"));
+        expect(within(section).queryByRole("region", { name: /^Terminal/ })).not.toBeInTheDocument();
+        expect(within(section).queryByText(/first-run setup/)).not.toBeInTheDocument();
+      });
+
+      it("ends when it is closed, and opens again", async () => {
+        const api = installFakeApi(noRepos);
+        api.workers.workers = [unfinished];
+        const row = openMachine(await openWorkers(), "cf-linux");
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        fireEvent.click(within(row).getByRole("button", { name: "Close terminal" }));
+        expect(sockets[0]?.socket.closed).toBe(true);
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        expect(sockets).toHaveLength(2);
+        // Claude quit before it was finished: the button is back, and says so.
+        act(() => sockets[1]?.socket.onclose?.({ code: 4000 }));
+        expect(await within(row).findByText("The terminal ended before the setup was finished.")).toBeInTheDocument();
+        expect(within(row).getByRole("button", { name: "First run" })).toBeInTheDocument();
+        fireEvent.click(within(row).getByRole("button", { name: "First run" }));
+        cleanup(); // Settings closed
+        expect(sockets[2]?.socket.closed).toBe(true);
+      });
+
+      it("isn't offered on a remote device", async () => {
+        const api = installFakeApi(noRepos);
+        const readiness: Readiness = { ...firstRun, accounts: [{ name: "new", dir: "~/.claude-new", signedIn: true }] };
+        api.workers = workers({ canEdit: false, workers: [worker({ alias: "cf-linux", readiness })] });
+        const row = openMachine(await openWorkers(), "cf-linux");
+        expect(row).toHaveTextContent("Finish it from the Mac's console.");
+        expect(within(row).queryByRole("button", { name: "First run" })).not.toBeInTheDocument();
+        expect(within(row).queryByRole("button", { name: /Show command/ })).not.toBeInTheDocument();
+      });
     });
 
     it("keeps an account's folder and command behind Show command, with a button that copies it", async () => {

@@ -170,6 +170,9 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if s.FirstRuns != nil {
+		s.FirstRuns.EndOn(req.Alias)
+	}
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)
 	}

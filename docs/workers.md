@@ -51,7 +51,7 @@ docker exec -it -u cf -e CLAUDE_CONFIG_DIR=/home/cf/.claude-work code-factory-wo
 ssh -t cf-linux 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'
 ```
 
-Then run `claude` once interactively for each account, finish its first-run setup (theme, login method) and `/exit`. `claude auth login` leaves that setup undone (no `hasCompletedOnboarding` in the account's `.claude.json`), and until it is done every interactive session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check reads `~/.claude.json` (the default account) or `<folder>/.claude.json` (a named one) for each signed-in account, without printing it, and reports `claude setup not finished for <account>` with the command, until it is done. Code Factory never writes that file.
+Then finish claude's first-run setup (theme, login method) for each account: with First run in Settings, or by running `claude` once interactively and typing `/exit`. `claude auth login` leaves that setup undone (no `hasCompletedOnboarding` in the account's `.claude.json`), and until it is done every interactive session in the folder opens on the welcome screen, so a job's prompt never runs. The readiness check reads `~/.claude.json` (the default account) or `<folder>/.claude.json` (a named one) for each signed-in account, without printing it, and reports `claude setup not finished for <account>` with the command, until it is done. Code Factory never writes that file.
 
 ```sh
 docker exec -it -u cf code-factory-worker claude
@@ -60,6 +60,8 @@ docker exec -it -u cf -e CLAUDE_CONFIG_DIR=/home/cf/.claude-work code-factory-wo
 ```
 
 A missing sign-in in Settings is one of the worker's problems (`workers.Problem`, a kind and its parts beside the text the CLI prints; the page writes the sentence, `web/src/WorkerProblems.tsx`). Its folder and this command, with claude's path as the check found it (an ssh command's PATH may lack `~/.local/bin`), are behind Show command; an account that is fine has a line with its login. A signed-out account's problem has a Sign in button: `login.Manager` runs `workers.LoginScript` over the worker's connection (`SSH.Cmd`, no tty), the link and code going through the console as for a local sign-in.
+
+An unfinished first-run setup has a First run button: a terminal in the account's row (`GET /api/term/first-run`, `internal/firstrun`), on claude run over the worker's connection with a tty (`workers.FirstRunScript`), in no tmux. It lives as long as the page's socket. Every few seconds code-factory reads the account's `.claude.json` there, and ends the terminal and checks the worker again once claude has marked the setup finished. A watchdog beside claude ends it and removes its folder (`~/.code-factory/first-run/<id>`) when its connection goes, when code-factory asks, or when code-factory hasn't been heard from for a minute.
 
 Check it with `ssh cf-linux 'tmux -V && gh auth status && claude auth status'`.
 

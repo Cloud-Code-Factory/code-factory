@@ -28,6 +28,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/addrproof"
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
 	"github.com/Cloud-Code-Factory/code-factory/internal/grant"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
@@ -552,9 +553,10 @@ func start(o options) (*started, error) {
 	}
 	// Workers' readiness is checked on add, on Test and every few minutes.
 	// Its checks and the jobs' own commands share whether each worker can be reached.
-	// A Fly Sprite with no jobs is asleep: not checked, so it can suspend, until a job starts on it.
+	// A Fly Sprite with no jobs and no first-run terminal open is asleep: not checked, so it can suspend, until a job
+	// starts on it.
 	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
-		Busy:     h.Jobs.Busy,
+		Busy:     func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) },
 		Accounts: func() []workers.Account { return workerAccounts(cfg, h.Accounts.Last()) },
 		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
 	h.Workers = monitor
@@ -592,6 +594,8 @@ func start(o options) (*started, error) {
 	h.GitHubLogins = &login.Manager{GitHub: true, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
 	}, OnWorkerSignedIn: checkSignedIn}
+	// An account's first-run setup on a worker is finished in a terminal in Settings.
+	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	h.Jobs.OnChange = h.Sched.OnChange
 	// What waits for a config: the restart check (jobs whose window is gone fail and release their claims; live ones
 	// carry on), then, once serving, the screen watch and the scheduler (Auto, the account checks, the queue reads).
@@ -645,6 +649,7 @@ func start(o options) (*started, error) {
 		defer bg.wait()
 		defer h.Logins.Close()       // no claude auth login outlives code-factory
 		defer h.GitHubLogins.Close() // nor a worker's gh auth login
+		defer h.FirstRuns.Close()    // nor a first-run terminal's claude on a worker
 		defer remote.Close()
 		defer stop()
 		bg.serving(ctx)

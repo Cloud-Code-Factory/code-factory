@@ -76,6 +76,10 @@ _Avoid_: scratch session, ad-hoc job
 Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; its open terminals close when the access that opened them ends. A remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
 _Avoid_: shell access, remote terminal
 
+**First-run terminal**:
+Claude Code run on a worker in a terminal inside Settings, so the operator finishes an account's first-run setup there. It belongs to no repo, isn't a window and isn't a blank terminal: it is open only while its row shows it, and ends by itself once claude has marked the setup finished, which code-factory only reads. Only the Mac's console opens one.
+_Avoid_: setup terminal, onboarding session
+
 **Triage queue**:
 A repo's open issues that carry its triage label (`needs-triage` by default), whatever other labels they have, oldest first. Nothing in it is started by Auto, and none of it is work left.
 _Avoid_: inbox, backlog

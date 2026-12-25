@@ -19,6 +19,7 @@ export type TerminalProps = {
   tmuxWindow?: string;
   tmuxWorker?: string; // the worker tmuxWindow is on; none for the Mac's
   blankTerminal?: string;
+  firstRun?: { worker: string; dir: string }; // claude on worker, for the account whose config folder there is dir (FirstRun.tsx)
   copyNotice?: boolean; // say what each copy came to: for a shell, since Claude Code says so itself in its own windows
   claude?: boolean; // Claude Code runs in it: on a touch screen, two quick spaces type a full stop (doubleSpace.ts)
 };

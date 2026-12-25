@@ -41,7 +41,23 @@ func (s *Server) LoginCodes() []string {
 
 // LiveLogins is how many `claude auth login` processes the server started are still running.
 func (s *Server) LiveLogins() int {
-	b, _ := os.ReadFile(filepath.Join(s.claudeDir, "login-pids.txt"))
+	return s.live("login-pids.txt")
+}
+
+// LiveFirstRuns is how many claudes on their first-run setup are still running.
+func (s *Server) LiveFirstRuns() int { return s.live("first-run-pids.txt") }
+
+// StubbornFirstRuns has the claudes started from now on ignore a hang-up and a polite kill during their first-run setup.
+func (s *Server) StubbornFirstRuns() {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.claudeDir, "first-run-stubborn"), nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// live is how many of the processes in the fake claude's file of pids are still running.
+func (s *Server) live(file string) int {
+	b, _ := os.ReadFile(filepath.Join(s.claudeDir, file))
 	n := 0
 	for _, f := range strings.Fields(string(b)) {
 		pid, err := strconv.Atoi(f)

@@ -51,13 +51,18 @@ func (g *Guard) Admit(r *http.Request) (int, string) {
 		return 0, ""
 	}
 	// A browser always sends an Origin with a change or a WebSocket; a request without one isn't from the page.
-	if origin == "" && (r.Method != http.MethodGet || r.URL.Path == "/api/term") {
+	if origin == "" && (r.Method != http.MethodGet || opensTerminal(r)) {
 		return http.StatusForbidden, "only Code Factory's own page may use this"
 	}
 	if !g.matches(bearer(r)) {
 		return http.StatusUnauthorized, "no token, or the wrong one: open the link Code Factory printed when it started"
 	}
 	return 0, ""
+}
+
+// opensTerminal is whether r asks for a terminal's WebSocket, which a browser sends with an Origin though it is a GET.
+func opensTerminal(r *http.Request) bool {
+	return r.URL.Path == "/api/term" || r.URL.Path == firstRunPath
 }
 
 // loopbackNames are the names a request may address the loopback listener by, before ":<port>".

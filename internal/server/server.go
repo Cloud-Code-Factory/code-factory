@@ -23,6 +23,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/cloud"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
+	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/passkey"
@@ -60,6 +61,8 @@ type Server struct {
 	Logins *login.Manager
 	// GitHubLogins signs workers in to GitHub from the page (githubsignin.go), one at a time each; nil: no Sign in.
 	GitHubLogins *login.Manager
+	// FirstRuns are the terminals that finish an account's first-run setup on a worker (firstrun.go); nil: none.
+	FirstRuns *firstrun.Manager
 	// Resources samples resource use on each state read (resources.go); nil: no figures.
 	Resources *resources.Sampler
 	// WorkerResources samples each ready worker's resource use, over its connection, in the background
@@ -140,6 +143,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/config/reload", anyDevice, s.reloadConfig)
 	s.handle("POST /api/start", anyDevice, s.configured(s.start))
 	s.handle("GET /api/term", terminalOnly, s.terminal)
+	s.handle("GET "+firstRunPath, macOnly, s.configured(s.firstRun))
 	s.handle("GET /api/term/access", terminalOnly, s.terminalAccess)
 	s.handle("POST /api/terminal", terminalOnly, s.openTerminal)
 	// Closing a blank terminal goes with opening one, and Open in Claude's Remote Control link isn't the terminal:
