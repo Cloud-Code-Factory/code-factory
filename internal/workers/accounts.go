@@ -1,6 +1,6 @@
 package workers
 
-// What a worker's accounts mean for its readiness (ADR 0017): it needs only the accounts of the repos that may run on
+// What a worker's accounts mean for its readiness (ADR 0018): it needs only the accounts of the repos that may run on
 // workers, and one that isn't usable there holds back only its own repos' jobs.
 
 import (

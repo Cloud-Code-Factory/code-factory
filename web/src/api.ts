@@ -182,6 +182,16 @@ export async function saveRemoteAccess(
   });
 }
 
+// The wall display's token: making or replacing it waits for the Mac to confirm it, revoking it applies at once. The
+// token itself is only on the display link's page, never in an answer.
+export async function proposeDisplayToken(): Promise<{ pending: RemoteChange }> {
+  return call("/api/display-token", { method: "POST" });
+}
+
+export async function revokeDisplayToken(): Promise<void> {
+  await call("/api/display-token/revoke", { method: "POST" });
+}
+
 // The Mac's Cloud tab in Settings: the account this Mac is signed in to, a sign-in with GitHub's device flow
 // (its code and page, then polled here until it ends), and sign out. Never on a remote device.
 export async function getCloud(): Promise<CloudStatus> {

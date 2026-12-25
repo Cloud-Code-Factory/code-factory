@@ -46,6 +46,14 @@ func (c *Cache) Get(ctx context.Context, r config.Repo, skipped []int) (Queue, e
 	return c.Refresh(ctx, r, skipped)
 }
 
+// Last is repo's last queue read, and false when there is none: it never reads, nor starts a read.
+func (c *Cache) Last(repo string) (Queue, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.last[repo]
+	return e.q, ok
+}
+
 // Peek is repo's last queue read, without waiting on GitHub: read is false when there is none yet, and a read is
 // then under way, this call's or one already started (which this call doesn't start again). The read Peek starts
 // isn't tied to ctx's end, only to its values.

@@ -615,6 +615,16 @@ func (s *Server) Workers(args ...string) (int, string) {
 	return 0, string(out)
 }
 
+// Confirm confirms the remote access change that waits, as you would with `code-factory remote confirm`.
+func (s *Server) Confirm() {
+	s.t.Helper()
+	cmd := exec.Command(s.argv[0], "remote", "confirm", "-dir", s.Dir, "-config", s.ConfigPath)
+	cmd.Env, cmd.Stdin = s.env, strings.NewReader("y\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		s.t.Fatalf("code-factory remote confirm: %v\n%s", err, out)
+	}
+}
+
 // fakeSSH is the fake worker's ssh (Options.FakeWorker): it takes ssh's options, refuses forwarding of any kind (an
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While

@@ -7,6 +7,8 @@
 > Partly superseded by [ADR 0006](0006-console-proposes-remote-access-changes.md): the console may propose remote access changes, and any change that widens access applies only after this machine confirms it outside the console.
 >
 > Amended by [ADR 0015](0015-a-local-ca-behind-a-tunnel.md): behind a tunnel, without certificate files, Code Factory signs the Internet level's certificate itself.
+>
+> Amended by [ADR 0017](0017-a-weaker-token-for-wall-displays.md): the LAN level takes a second, weaker token, which opens the wall display and nothing else.
 
 The plan kept the console on `127.0.0.1` only, because the page drives sessions that can push and merge; the phone gets sessions through Remote Control instead. That left no way to reach the console itself (the queue, Start, Merge, Auto, accounts) from a tablet or another computer short of an SSH tunnel. We now allow remote access, off by default, at two levels: the LAN level (private and link-local peers, plain HTTP) and the Internet level (a router port, any peer, TLS required).
 

@@ -6,7 +6,7 @@ A **worker** is another machine, named by an alias in `~/.ssh/config`, that runs
 - a **macOS worker** as a second user on this Mac;
 - a **Fly Sprite**, a remote Linux worker on the Internet.
 
-A worker needs `tmux`, `git`, `gh` signed in and `claude` signed in, with its first-run setup finished, for the account of each repo that may run on workers. An account that isn't ready holds back only its own repos' jobs ([ADR 0017](adr/0017-an-account-holds-back-only-its-own-repos.md)). code-factory copies its own binary, plugin and settings, and for a Claude session the Mac's `mattpocock-skills` plugin, there before each start, so it needs nothing of code-factory's installed.
+A worker needs `tmux`, `git`, `gh` signed in and `claude` signed in, with its first-run setup finished, for the account of each repo that may run on workers. An account that isn't ready holds back only its own repos' jobs ([ADR 0018](adr/0018-an-account-holds-back-only-its-own-repos.md)). code-factory copies its own binary, plugin and settings, and for a Claude session the Mac's `mattpocock-skills` plugin, there before each start, so it needs nothing of code-factory's installed.
 
 ## A Linux worker in a container
 

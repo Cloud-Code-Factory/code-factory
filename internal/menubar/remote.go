@@ -165,7 +165,8 @@ func (a App) rotate(r *Remote) {
 		return
 	}
 	if !a.Confirm("Rotate the remote token?",
-		"Every remote device is signed out and needs the new remote link to sign in again.") {
+		"Every remote device is signed out and needs the new remote link to sign in again. Wall displays stay "+
+			"connected.") {
 		return
 	}
 	if err := r.Rotate(); err != nil {

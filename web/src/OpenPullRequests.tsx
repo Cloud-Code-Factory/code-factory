@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import { type OpenPullRequest, pullUrl } from "./api";
-import { statusWord } from "./NeedsYou";
+import { statusWord } from "./statusWords";
 import { PendingButton } from "./Pending";
 import { SectionHeading } from "./QueueSections";
 import { TerminalAllowed } from "./Terminal";

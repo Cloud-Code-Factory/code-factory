@@ -55,6 +55,8 @@ const (
 //     (never the local one), as the loopback Guard takes the local token; at the Internet level, a passkey session
 //     in its place (passkeys.go), never either token, and while no passkey exists only enrollment answers (404 for
 //     the rest);
+//   - or, for the wall display's summary alone, it carries the display token (display.go), at the LAN level only; that
+//     token on any other route is refused, and not counted as a wrong one;
 //   - the terminal (the live terminal, typing into a session, opening or closing a blank terminal) and Sign in only
 //     when AllowTerminal, and never the folder picker or setup, which work this machine itself. Open in Claude's
 //     Remote Control link (/api/remote-control) isn't the terminal: any admitted device gets it, and it works
@@ -149,13 +151,30 @@ func (g *RemoteGuard) admit(r *http.Request, rl rule, stylesheet func() string) 
 		return g.admitInternet(r, rl, client, stylesheet)
 	}
 	switch rl {
-	case consolePage, consoleAsset, installFile:
+	case consolePage, consoleAsset, installFile, displayPage:
 		return 0, ""
 	case serviceWorker, enrollPage, signInPage, macPage:
 		return http.StatusForbidden, "only from the Mac"
 	}
 	if (r.Method != http.MethodGet || opensTerminal(r)) && r.Header.Get("Origin") == "" {
 		return http.StatusForbidden, "only Code Factory's own page may use this"
+	}
+	display, err := g.isDisplayToken(bearer(r))
+	if err != nil {
+		slog.Error("remote access: reading the display token", "error", err.Error())
+	}
+	if rl == displaySummary {
+		switch {
+		case err != nil:
+			return http.StatusInternalServerError, "the display token can't be read"
+		case display: // not a console's sign-in: the address's first one still posts the notice
+			return 0, ""
+		}
+		g.signIns().badToken(client, now)
+		return http.StatusUnauthorized, "no display token or the wrong one: open the display link the console on the Mac shows"
+	}
+	if display {
+		return http.StatusForbidden, "the display token opens only the wall display" // a token that is good, so not a wrong one
 	}
 	token, err := ReadRemoteToken(g.Dir)
 	if err != nil {
@@ -177,6 +196,8 @@ func (g *RemoteGuard) signedIn(rl rule) (int, string) {
 	switch rl {
 	case macOnly, macPage:
 		return http.StatusForbidden, "only from the Mac"
+	case displayPage, displaySummary: // a public level: the LAN level answered them before
+		return http.StatusForbidden, "the wall display is for the Mac's local network only"
 	case terminalOnly:
 		if !g.AllowTerminal {
 			return http.StatusForbidden, "the live terminal isn't allowed from another device (remote.allowTerminal)"

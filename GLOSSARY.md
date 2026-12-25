@@ -49,7 +49,7 @@ The macOS machine where code-factory is installed and runs its queue, dispatcher
 _Avoid_: this machine, local, host, local machine
 
 **Worker**:
-Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0017).
+Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
 _Avoid_: host, node, remote machine
 
 **Where jobs run**:
@@ -161,7 +161,7 @@ The folder holding one account's Claude Code sign-in (its `CLAUDE_CONFIG_DIR`); 
 _Avoid_: config dir, profile
 
 **Sign in**:
-Signing an account in from the console: Claude Code's own sign-in (`claude auth login`) run in the background for the account's config folder, with its claude.ai link, and a box for the code claude.ai shows when it is finished on another device, in the page. One runs per config folder at a time. A remote device signs in only with the live terminal allowed, and only a configured account's folder (ADR 0009).
+Signing an account in from the console: Claude Code's own sign-in (`claude auth login`) run in the background for the account's config folder, with its claude.ai link, and a box for the code claude.ai shows when it is finished on another device, in the page. One runs per config folder at a time. A remote device signs in only with the live terminal allowed, and only a configured account's folder (ADR 0009). A worker's accounts sign in there the same way, and a worker signs in to GitHub with a one-time code or a token (`gh auth login`), which a remote device can't start (ADR 0007).
 _Avoid_: login flow, auth
 
 **Auto rate**:
@@ -239,8 +239,20 @@ Code Factory's hosted service, and the account with it the Mac signs in to with 
 _Avoid_: the cloud, SaaS, backend
 
 **Remote token**:
-The token a device signs in with at the LAN level, apart from the one the Mac's link carries. Rotating it signs out every device that used it; passkey sessions stay.
+The token a device signs in with at the LAN level, apart from the one the Mac's link carries. Rotating it signs out every device that used it; passkey sessions and wall displays stay.
 _Avoid_: remote password, device key
+
+**Wall display**:
+A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone.
+_Avoid_: dashboard, kiosk, status page
+
+**Display token**:
+The read-only token a wall display uses at the LAN level: one for every display, apart from the remote token, and none until the Mac confirms making it. It opens the wall display and nothing else. Replacing or revoking it ends every display and no console; rotating the remote token ends no display.
+_Avoid_: remote token, kiosk token, API key
+
+**Display link**:
+The link a wall display is opened with: the Mac's LAN address and `/display`, with the display token in its fragment. Only a page of the Mac's own shows it, with its QR code.
+_Avoid_: remote link, share link
 
 **Passkey**:
 A device's sign-in at the Internet level, bound to its hostname: added only through an enrollment link the Mac approves, and revoked from the Mac. The Mac approves it by matching its ID (8 hex characters), which the device shows once it has made the passkey, with the ID the menu bar, the notification and the CLI show beside the device's short name; one whose ID doesn't match is someone else's, and is denied. It requires user verification (a fingerprint, a face or a PIN), both when it is made and at every sign-in, so a security key with no PIN can't be one. Changing the hostname means enrolling again.

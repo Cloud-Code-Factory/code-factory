@@ -582,6 +582,11 @@ export interface RemoteChange {
   from: RemoteSettings;
   to: RemoteSettings;
   /**
+   * Display is a change to the display token, the settings staying as they are: DisplayCreate or DisplayReplace; ""
+   * for a change of the settings.
+   */
+  display?: 'create' | 'replace';
+  /**
    * PasskeyWarning says how many passkeys stop signing in ("" when none do): the hostname or the port changes.
    */
   passkeyWarning?: string;
@@ -616,6 +621,11 @@ export interface RemoteAccess {
    * names a path, so only this machine's console gets it.
    */
   tunnelIngress?: string;
+  /**
+   * DisplayTokenMade is when the display token was made, none while there isn't one. The token itself is never here:
+   * only the display link's page has it (display.go).
+   */
+  displayTokenMade?: string;
   /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
@@ -896,4 +906,105 @@ export interface CloudSignIn {
   userCode?: string;
   verificationUri?: string;
   error?: string;
+}
+/**
+ * Display is GET /api/display: everything the wall display shows, and nothing it doesn't (display.go). Each list holds
+ * only the rows there is room for, its count all there are. While NeedsYou has an entry it takes the screen over, so the
+ * other lists are empty then and only their counts go out. It never carries a session's text, an id, a folder, a
+ * branch, an account's plan or email, an error or a token.
+ */
+export interface Display {
+  /**
+   * AnsweredAt is the Mac's own time, with its zone, so a display whose clock or zone is off still says when.
+   */
+  answeredAt: string;
+  /**
+   * Page names the built display page this Code Factory serves: a display left open loads itself again when it
+   * changes, after an update.
+   */
+  page: string;
+  needsYou: DisplayWait[]; // the longest waiting first
+  needsYouCount: number /* int */;
+  running: DisplayJob[]; // the running jobs that don't wait on you
+  runningCount: number /* int */;
+  failed: DisplayFailure[]; // the failed jobs not in Needs you and not dismissed, the newest first
+  failedCount: number /* int */;
+  /**
+   * UpNext is the next item of each repo that has one, those with Auto on first.
+   */
+  upNext: DisplayNext[];
+  upNextCount: number /* int */;
+  /**
+   * AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+   */
+  autoPaused: boolean;
+  accounts: DisplayAccount[];
+  accountCount: number /* int */;
+  workers: DisplayWorker[];
+  workerCount: number /* int */;
+}
+/**
+ * DisplayWait is one entry of Needs you on the wall display.
+ */
+export interface DisplayWait {
+  repo: string;
+  numbers: number /* int */[]; // its spec or issues; empty for a terminal opened for none
+  pullRequest?: number /* int */;
+  title: string;
+  /**
+   * Wait is what kind of wait it is: the display has its own words for each, never the session's.
+   */
+  wait: 'permission' | 'question' | 'input' | 'screen' | 'trust' | 'setup' | 'merge' | 'merge-stuck' | 'stalled' | 'nothing-to-build' | 'other';
+  seconds: number /* int64 */; // how long it has waited
+}
+/**
+ * DisplayJob is a running job on the wall display.
+ */
+export interface DisplayJob {
+  repo: string;
+  numbers: number /* int */[];
+  title: string;
+  worker?: string; // the worker it runs on; none for the Mac
+  status: string; // state.Status, which the display words as the console does
+  seconds: number /* int64 */; // since it started
+  unreachable?: boolean;
+}
+/**
+ * DisplayFailure is a failed job on the wall display: never why.
+ */
+export interface DisplayFailure {
+  repo: string;
+  title: string;
+}
+/**
+ * DisplayNext is a repo's next queue item on the wall display.
+ */
+export interface DisplayNext {
+  repo: string;
+  numbers: number /* int */[];
+  title: string;
+  auto: 'on' | 'off' | 'paused';
+}
+/**
+ * DisplayAccount is an account on the wall display: its name ("" the default account) and what is left of each usage
+ * window, in percent; no windows while its usage isn't known.
+ */
+export interface DisplayAccount {
+  name: string;
+  left: DisplayLeft[];
+}
+/**
+ * DisplayLeft is what is left of one usage window: five_hour or seven_day.
+ */
+export interface DisplayLeft {
+  window: string;
+  percent: number /* int */;
+}
+/**
+ * DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, and checking until its first
+ * readiness check ends.
+ */
+export interface DisplayWorker {
+  name: string;
+  health: 'ok' | 'problem' | 'checking';
 }

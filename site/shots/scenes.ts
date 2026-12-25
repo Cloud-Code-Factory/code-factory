@@ -2,6 +2,7 @@
 // the page is. make site-shots shoots every scene into src/assets/shots/<name>.png. To add a screenshot, add fixture
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
+import type { Display } from "../../web/src/generated/server";
 import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
@@ -10,6 +11,7 @@ export interface Scene {
   state: State; // GET /api/state
   terminals?: Record<string, string>; // what each job's terminal shows (by job id): text with ANSI escapes
   firstRun?: string; // what an account's first-run terminal shows
+  page?: string; // the page's path; left out: / (the console)
   route?: string; // the page's route after the token, such as /settings; left out: the desktop
   viewport?: { width: number; height: number }; // left out: 1600 × 1000
   colorScheme?: "light" | "dark"; // left out: dark
@@ -901,5 +903,43 @@ scenes.push({
   api: {
     ...scene("workers-settings").api,
     "/api/workers": workers({ canEdit: false }),
+  },
+});
+
+// The wall display (Remote access, "A wall display"), at the size it is made for: two jobs at work, one failed, and
+// what is up next.
+scenes.push({
+  name: "wall-display",
+  page: "/display",
+  viewport: { width: 800, height: 480 },
+  state: state({ repos: [] }),
+  api: {
+    "/api/display": {
+      answeredAt: "2026-03-10T14:30:00Z",
+      page: "shot",
+      needsYou: [],
+      needsYouCount: 0,
+      running: [
+        { repo: `${ORG}/storefront`, numbers: [212, 214], title: "Gift cards at checkout", status: "working", seconds: 18 * 60 },
+        { repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", status: "merging", seconds: 101 * 60 },
+      ],
+      runningCount: 2,
+      failed: [{ repo: `${ORG}/docs-site`, title: "Dark mode for code blocks" }],
+      failedCount: 1,
+      upNext: [
+        { repo: `${ORG}/storefront`, numbers: [205], title: "Saved carts", auto: "on" },
+        { repo: `${ORG}/billing-api`, numbers: [61], title: "Retry failed webhooks with backoff", auto: "off" },
+        { repo: `${ORG}/docs-site`, numbers: [18], title: "Search the docs by version", auto: "off" },
+      ],
+      upNextCount: 3,
+      autoPaused: false,
+      accounts: [
+        { name: "", left: [{ window: "five_hour", percent: 62 }, { window: "seven_day", percent: 48 }] },
+        { name: "work", left: [{ window: "five_hour", percent: 79 }, { window: "seven_day", percent: 56 }] },
+      ],
+      accountCount: 2,
+      workers: [{ name: "forge", health: "ok" }],
+      workerCount: 1,
+    } satisfies Display,
   },
 });

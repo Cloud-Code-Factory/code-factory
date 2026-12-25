@@ -277,6 +277,17 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       }
       if (method === "GET" && url.pathname === "/api/version") return json(200, api.state.update);
       if (method === "GET" && url.pathname === "/api/remote-access") return json(200, api.remoteAccess);
+      if (method === "POST" && url.pathname === "/api/display-token") {
+        const { settings, displayTokenMade } = api.remoteAccess;
+        const pending = { id: `c${api.calls.length}`, from: settings, to: settings, display: displayTokenMade ? ("replace" as const) : ("create" as const) };
+        api.remoteAccess = { ...api.remoteAccess, pending };
+        return json(200, { pending });
+      }
+      if (method === "POST" && url.pathname === "/api/display-token/revoke") {
+        const { pending } = api.remoteAccess;
+        api.remoteAccess = { ...api.remoteAccess, displayTokenMade: undefined, pending: pending && "display" in pending ? null : pending };
+        return json(200, {});
+      }
       if (method === "POST" && url.pathname === "/api/remote-access") return proposeRemote(api, body as RemoteSettings);
       if (method === "GET" && url.pathname === "/api/workers") return json(200, api.workers);
       if (method === "POST" && (url.pathname.startsWith("/api/worker") || url.pathname === "/api/machine"))
