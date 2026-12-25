@@ -1,34 +1,166 @@
 ---
 title: Workers
-description: Add another Mac or Linux machine as a worker, reached by an SSH alias, or a cloud worker that Code Factory Cloud runs for you, to run jobs' sessions on its compute.
+description: Add another Mac or Linux machine as a worker, reached over SSH by its address, or a cloud worker that Code Factory Cloud runs for you, to run jobs' sessions on its compute.
 ---
 
 A **worker** is another machine that runs jobs' sessions for the Mac: a spare Mac mini, a Linux server, a box behind
 Tailscale, a hosted sandbox such as a Fly Sprite, or a [cloud worker](#cloud-workers) that Code Factory Cloud runs
 for you. This Mac keeps the queue, Auto and the console; the worker only
-runs sessions. Code Factory reaches a worker over plain SSH, by an alias from your `~/.ssh/config`, and installs
-nothing there: it copies what a job or a terminal needs each time it opens one, and no daemon runs on the worker (a Fly Sprite's
+runs sessions. Code Factory reaches a worker over plain SSH, by its address and user or by an alias from your
+`~/.ssh/config`. It copies what a job or a terminal needs each time it opens one, installs a tool there only when you
+[click **Install**](#install-the-tools), and runs no daemon on the worker (a Fly Sprite's
 [keep-awake loop](#a-sprite-stays-awake-while-it-has-jobs) runs only while it has jobs).
 
 With no workers, nothing changes: every job runs on this Mac, as before. With workers, each repo chooses whether its
 jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-worker)).
 
+## Add a worker
+
+In the console on this Mac, open **Settings › Workers** (the gear at the top right, then the **Workers** tab) and click
+**Add a machine**:
+
+1. Give it a **Name** (lowercase letters, digits and hyphens, such as `mini`), its **Address** (a host name or an IP
+   address), the **User** you sign in to it as, and its **Port** if that isn't 22. Click **Connect**.
+2. Code Factory reads the machine's SSH host key, before it sends anything else, and shows its fingerprint. To check it,
+   run the command under it on the machine itself: the two should be the same. Then click **Yes, connect**.
+3. Code Factory connects with your own SSH keys and agent, never a password, and checks the machine. It opens in the
+   list as **Setting up**, with its [setup checklist](#the-setup-checklist).
+4. Go through the steps that need you, then click **Finish**. Until then it takes no jobs and opens no terminals.
+
+![Add a machine in the console: a name, an address and a user filled in, and under them the machine's ED25519 host key fingerprint to confirm, with Yes, connect and Cancel](../../../assets/shots/workers-connect.png)
+
+When it can't be added, the form says why, and nothing is saved:
+
+- **It didn't answer**: check the address and the port, and that SSH is on there.
+- **It refused your key**: run the command shown in a terminal on this Mac, then click **Try again**. It is an
+  `ssh-copy-id`, which asks for the machine's password there, after an `ssh-keygen` when you have no key yet.
+- **Its host key isn't the one you confirmed**: another machine may be answering at that address. **Try again** shows
+  the key it has now.
+- **An OS or CPU Code Factory doesn't run on.**
+- **The name is already a `Host` in your `~/.ssh/config`**: use that alias, or another name.
+
+Code Factory keeps the worker's address, user, port and host key, and writes its entry in its own SSH config
+(`~/.config/code-factory/ssh_config`), which includes your `~/.ssh/config`. Yours is never written. The entry connects straight to
+the address; the rest of your `Host *` settings, such as which keys to use, still apply. The commands the console and the
+CLI show for such a worker name that file with `-F`. If the worker's host key changes later, as when you reinstall the
+machine, it shows **Unreachable** and says so: remove it and add it again. Removing a worker removes its entry and its
+saved host key.
+
+### The setup checklist
+
+A new worker's details are a checklist. Each step is **Done**, **Needs you**, or **Waiting** for an earlier one, as the
+last [readiness check](#readiness) found it: what the machine already has is done without asking you anything. The first
+step that needs you is open, and the next opens once that one is done. Click any step to open or close it.
+
+![A new worker's setup checklist in the console: Connect and Repos done, Tools open with tmux, git and Claude Code missing and the commands Install would run, those that use sudo marked, and GitHub and Claude accounts waiting for Tools](../../../assets/shots/workers-setup.png)
+
+- **Connect**: Code Factory reaches the machine over SSH, and its OS and CPU are ones it runs on. If not, it says why.
+- **Repos**: each repo's [**Where jobs run**](#which-jobs-run-on-a-worker), the same setting as in the repo's own
+  settings. It decides which tools and accounts a worker needs, and covers every worker, not only this one.
+- **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included. **Install**
+  [installs them](#install-the-tools). What it can't is listed for you to install on the machine yourself: click
+  **Check again** once you have.
+- **GitHub**: [signs the worker in to GitHub](#github-on-a-worker).
+- **Claude accounts**: a row for each [account](#accounts-on-a-worker) those repos use, with **Sign in**, then **First
+  run**, until it is **Ready**.
+- **Capacity**: its **sessions at once**, set from its CPU count (half its CPUs), and its **implementers at once**. Change
+  them if you like.
+
+**Finish** shows once the worker is [Ready](#readiness), even if a step still needs you for something that holds back only
+some repos, such as one more account. From then on the worker takes jobs.
+
+You can stop halfway: close Settings, or quit Code Factory, and the checklist is where you left it, as each step is checked
+on the machine again. **Remove** takes out a machine you don't want to finish.
+
+When a worker stops being ready later, its details name the step that needs you, with a button that opens the checklist
+there. **Open the setup checklist** opens it at any other time.
+
+A worker added [with the CLI](#from-the-cli) has no setup to finish: it takes jobs as soon as it is ready.
+
+### Install the tools
+
+The **Tools** step's **Install** button installs what the machine lacks: what Code Factory itself needs (tmux, git, gh, Node,
+also when it is too old, and Claude Code), and [your repos' own tools](#tools-a-repo-needs) that it knows, such as Go and
+`make`.
+
+1. Click **Install**. It shows the exact commands, and nothing has run yet. Those that use sudo, and so run as root, are
+   marked.
+2. Click **Run these commands**. Code Factory checks the machine again, runs them there one after the other, and shows
+   their output as it comes.
+3. When they have ended, the machine is checked again, and the next step opens.
+
+Node and Claude Code go under `~/.local` in your user's home on the worker, without root. Node is the version Code Factory
+needs, for the machine's OS and CPU, from [nodejs.org](https://nodejs.org/en/download), and is checked against the checksums
+published there: a download that doesn't match installs nothing. Claude Code comes through its own installer, from
+claude.ai. Go goes under `~/.local` too, from [go.dev](https://go.dev/dl/), checked against the checksum published with it.
+The machine needs a way out to those sites (Go's downloads come from dl.google.com). A tool that is already good enough isn't touched.
+
+tmux, git and gh come from the machine's package manager, and so do `curl`, which the downloads use, and `libatomic1`,
+which Node needs on arm64 Linux, when they are missing:
+
+| The machine | Installs with |
+| --- | --- |
+| Debian, Ubuntu and others with **apt** | `sudo apt-get` |
+| Fedora, RHEL, AlmaLinux, Rocky Linux and others with **dnf** | `sudo dnf` |
+| macOS with **Homebrew** | `brew`, never with sudo |
+| Linux with another package manager, macOS without Homebrew | you install them |
+
+On a Linux without glibc, such as Alpine, Node is yours to install too: nodejs.org's builds don't run there. So is
+Claude Code while the machine has no `bash`, which its installer runs in.
+
+Where the distro has no gh package, gh's own repository (cli.github.com) is added first.
+
+Code Factory never asks for your password. Install runs sudo only where it asks for none, as on most cloud servers. Where
+sudo needs a password, or Homebrew belongs to another user of the Mac, those commands are listed under **Install by hand**
+to copy and run in a terminal on the machine, and **Install** still does the rest. When `curl` is among them, run them
+first, then click **Check again**. When you sign in to the machine as root, the commands need no sudo, and all of them run
+as root.
+
+- **Cancel the install** ends it on the worker too. So does quitting Code Factory.
+- **When a command fails**, the step names it and shows its output, until a check finds what it was installing there. **Install
+  again** has only what is still missing.
+- **When the machine has changed** since the commands were shown, nothing runs, and you get the new commands to look at.
+
+Docker is never among them unless you tick **Install Docker too**, which is [a choice of its own](#docker-on-a-worker).
+
+A repo's tool that Code Factory doesn't know is listed under **Install by hand** too, with the repo that needs it. Only the console on this Mac can
+install on a worker.
+
+### Use an SSH alias instead
+
+A machine your `~/.ssh/config` already names, or one that needs a jump host or other SSH settings, is added by its alias.
+Check first that `ssh <alias> true` returns without asking for anything. Then, in **Add a machine**, click **Use an SSH
+alias instead**:
+
+1. Type or pick the **SSH alias** (the list offers the `Host`s in your `~/.ssh/config`) and click **Check**. Code
+   Factory connects, reads the worker's OS and CPU, and suggests its **sessions at once** from its CPU count (half its
+   CPUs).
+2. Set **Sessions at once**: how many jobs, across every repo, may hold a slot on the worker at once.
+3. Click **Add worker**. The readiness check runs again, and the new worker opens in the list, with its
+   [setup checklist](#the-setup-checklist).
+
+Only the console on this Mac can add, change or remove a worker, because adding one lets Code Factory run commands on
+another machine. A console opened through [remote access](/docs/remote-access/) shows the machines, their details and
+each setup step's state, but can't change them.
+
 ## What a worker needs
 
-- **An SSH alias that connects with a key and no prompt.** Add a `Host` to `~/.ssh/config` on this Mac, and check that
-  `ssh <alias> true` returns without asking for anything. Code Factory connects with `BatchMode=yes`, so an alias that
-  needs a password or a passphrase typed in never connects: load the key in your SSH agent (or the macOS Keychain)
-  first. How the alias reaches the machine (your LAN, Tailscale, a forwarded port) is up to SSH.
+- **SSH turned on, with your key and no prompt.** You give Code Factory the machine's address and user, and it connects
+  with your own SSH keys and agent. When the machine doesn't have your key yet, the console shows the command that puts
+  it there. Code Factory connects with `BatchMode=yes`, so a key whose passphrase has to be typed in never connects:
+  load it in your SSH agent (or the macOS Keychain) first. The address can be on your LAN, on Tailscale or a forwarded
+  port. A machine that needs more of SSH, such as a jump host, is added by
+  [an alias](#use-an-ssh-alias-instead) from your `~/.ssh/config`.
 - **macOS or Linux, on amd64 (Intel) or arm64 (Apple silicon, Graviton, Ampere).**
-- **tmux, git and gh**, with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
+- **tmux, git and gh**, which the console can [install](#install-the-tools), with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
   [cloud worker](#cloud-workers) needs no gh sign-in: its jobs and terminals reach GitHub through the Code Factory
   GitHub App.
-- **Node 26.15.1 or later**: `node --version` runs on the worker. A job's skills run their scripts (placing issues,
+- **Node 26.15.1 or later**, which the console can [install](#install-the-tools): `node --version` runs on the worker. A job's skills run their scripts (placing issues,
   requesting the Claude review, waiting for checks, merging) with it, and stop when it is missing or too old.
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
-  worker** (see [Tools a repo needs](#tools-a-repo-needs)). That setting is a check: Code Factory installs nothing, so
-  install them on each worker yourself.
-- **Claude Code**, signed in for the account of each repo that [may run on workers](#which-jobs-run-on-a-worker):
+  worker** (see [Tools a repo needs](#tools-a-repo-needs)). The console can [install](#install-the-tools) Go and the
+  common ones; the others are yours to install.
+- **Claude Code**, which the console can [install](#install-the-tools) too, signed in for the account of each repo that [may run on workers](#which-jobs-run-on-a-worker):
   `claude auth status` reports a claude.ai sign-in. The accounts of other repos aren't needed. See
   [Accounts on a worker](#accounts-on-a-worker).
 
@@ -127,7 +259,9 @@ Nothing is copied: each folder is signed in on the worker on its own. The simple
 beside a signed-out account in **Settings › Workers** (below). To do it by hand instead, sign in the default account
 with `claude auth login` over `ssh -t`, and a named one with its folder set. Code Factory searches the extra folders
 above itself, but a command you run over ssh doesn't, so give claude's full path: an SSH session's `PATH` often leaves
-out `~/.local/bin`, where claude's installer puts it.
+out `~/.local/bin`, where claude's installer puts it. These commands name an alias from your `~/.ssh/config`; for a worker
+added [by its address](#add-a-worker), start them with `ssh -F ~/.config/code-factory/ssh_config`, as those the console
+shows do.
 
 ```sh
 ssh -t mini '~/.local/bin/claude auth login'                                  # the default account, ~/.claude
@@ -200,14 +334,17 @@ the jobs need:
   connections to a worker never forward anything, whatever the alias says: each turns off agent and X11 forwarding
   and clears the alias's port forwardings on its own command line. A plain `ssh <alias>` of your own still follows the
   alias.
-- **`StrictHostKeyChecking accept-new` trusts the first host key the alias shows.** Code Factory connects with
+- **Check the host key you confirm.** Adding a machine [by its address](#add-a-worker) shows its host key's fingerprint
+  before anything is sent to it, and from then on Code Factory connects only to a machine with that key.
+- **For an alias, `StrictHostKeyChecking accept-new` trusts the first host key it shows.** Code Factory connects with
   `BatchMode=yes`, so it can't answer the prompt to accept a new host key. With `accept-new`, the first connection
   takes whatever key the host shows and later ones refuse a different key; without it, connect once by hand in a
   terminal and check the key before you add the worker.
 
-## Set up a worker
+## Set up a worker by hand
 
-From a fresh machine to one Code Factory can use, in order. The examples call the worker `mini`, reached as the user
+The [setup checklist](#the-setup-checklist) takes you through this in the console. Here is all of it, from a fresh machine
+to one Code Factory can use, in order, with the commands to do each step yourself. The examples call the worker `mini`, reached as the user
 `me` at `mini.local`; use your own names.
 
 ### 1. Turn on SSH on the worker
@@ -222,39 +359,31 @@ From a fresh machine to one Code Factory can use, in order. The examples call th
 
   Other distros name the package and the service a little differently (often `sshd`).
 
-### 2. Create a key and install it
+### 2. Add it in the console
 
-On this Mac, make a key (skip this if you already have one in `~/.ssh`) and copy it to the worker. `ssh-copy-id`
-asks for the worker's password this once.
+[Add the worker](#add-a-worker) by its address and user. If it doesn't have your SSH key yet, the console shows the
+command to run in a terminal on this Mac: `ssh-copy-id`, which asks for the worker's password this once, after
+`ssh-keygen` when you have no key. The worker's checklist then shows what it still needs, which the next steps install.
 
-```sh
-ssh-keygen -t ed25519
-ssh-copy-id me@mini.local
-```
-
-### 3. Add an alias on this Mac
-
-Add a `Host` to `~/.ssh/config` on this Mac:
-
-```
-Host mini
-  HostName mini.local
-  User me
-  IdentityFile ~/.ssh/id_ed25519
-  AddKeysToAgent yes
-  UseKeychain yes
-```
-
-`AddKeysToAgent` and `UseKeychain` let a key with a passphrase load from the macOS Keychain, so Code Factory's
-`BatchMode=yes` connects without a prompt. Store the passphrase in the Keychain once:
+If your key has a passphrase, store it in the macOS Keychain once, so Code Factory's `BatchMode=yes` connects without a
+prompt:
 
 ```sh
 ssh-add --apple-use-keychain ~/.ssh/id_ed25519
 ```
 
-### 4. Install the tools on the worker
+and have ssh load it from there, in `~/.ssh/config` on this Mac:
 
-On the worker, install tmux, git, gh and Node:
+```
+Host *
+  AddKeysToAgent yes
+  UseKeychain yes
+```
+
+### 3. Install the tools on the worker
+
+The checklist's **Install** button [puts these there for you](#install-the-tools). To do it all by hand, install
+tmux, git, gh and Node on the worker:
 
 - **macOS**: with [Homebrew](https://brew.sh), `brew install tmux git gh node`.
 - **Linux**: with the distro's package manager, such as `sudo apt install tmux git gh`. Where the distro has no `gh`
@@ -268,7 +397,7 @@ On the worker, install tmux, git, gh and Node:
   ```
 
 Install the commands your repos list under **Commands its jobs need on a worker** too (see
-[Tools a repo needs](#tools-a-repo-needs)): the setting only checks for them.
+[Tools a repo needs](#tools-a-repo-needs)).
 
 Then install Claude Code with its installer, which puts `claude` in `~/.local/bin`:
 
@@ -279,64 +408,40 @@ curl -fsSL https://claude.ai/install.sh | bash
 Code Factory finds the tools in the folders [What a worker needs](#what-a-worker-needs) lists, so an SSH session whose
 `PATH` leaves them out is fine.
 
-### 5. Sign in on the worker
+### 4. Sign in on the worker
 
-You can leave the sign-ins for later: once you have [added the worker](#add-a-worker), its details have a **Sign in**
-button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker) it needs, and a **First run**
-button for Claude Code's first-run setup.
+The checklist's **GitHub** step has a **Sign in** button for [GitHub](#github-on-a-worker), and its **Claude accounts**
+step one for each [account](#accounts-on-a-worker) the worker needs, then a **First run** button for Claude Code's
+first-run setup.
 
 To sign in by hand instead, sign gh in, then Claude Code for the account of each repo that may run on workers: the default
 account, and each named one with its config folder set, the same folder as on this Mac (see
 [Accounts on a worker](#accounts-on-a-worker)). For gh, choose GitHub.com, HTTPS and to authenticate Git with your GitHub
-credentials. From this Mac:
+credentials. Run these on the worker:
 
 ```sh
-ssh -t mini gh auth login
-ssh -t mini '~/.local/bin/claude auth login'                                  # the default account, ~/.claude
-ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login' # a named account, ~/.claude-work
+gh auth login
+~/.local/bin/claude auth login                                  # the default account, ~/.claude
+CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login # a named account, ~/.claude-work
 ```
 
 Then finish Claude Code's first-run setup for each account: run `claude` once in a terminal with the same folder,
 go through the theme and login method, and type `/exit`.
 
 ```sh
-ssh -t mini '~/.local/bin/claude'
-ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude'
+~/.local/bin/claude
+CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude
 ```
 
 On a macOS worker, claude's sign-in lives in the login Keychain, which is often locked over SSH: see
 [Keychain locked](#keychain-locked-macos-workers).
 
-### 6. Check from this Mac
+### 5. Check it and finish
 
-```sh
-ssh mini true                                                         # returns at once, asking for nothing
-ssh mini gh auth status
-ssh mini node --version                                                # v26.15.1 or later
-ssh mini '~/.local/bin/claude auth status'
-ssh mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth status'
-```
+Open the worker in **Settings › Workers** and click **Check again**, or run `code-factory workers test mini` on this
+Mac. It is ready when nothing is left that [stops its jobs](#problems-and-warnings). Then click **Finish**.
 
-If ssh says `command not found`, the tool is in a folder the SSH session's `PATH` leaves out: give its full path, such
-as `/opt/homebrew/bin/gh` on a Mac. Then [add the worker](#add-a-worker): its **Check** (or
-`code-factory workers test mini`) is the readiness check that counts.
-
-## Add a worker
-
-In the console on this Mac, open **Settings › Workers** (the gear at the top right, then the **Workers** tab) and click
-**Add a machine**:
-
-1. Type or pick the **SSH alias** (the list offers the `Host`s in your `~/.ssh/config`) and click **Check**. Code
-   Factory connects, reads the worker's OS and CPU, and suggests its **sessions at once** from its CPU count (half its
-   CPUs).
-2. Set **Sessions at once**: how many jobs, across every repo, may hold a slot on the worker at once.
-3. Click **Add worker**. The readiness check runs again, and the new worker opens in the list, with what it still needs.
-
-Only the console on this Mac can add, change or remove a worker, because adding one lets Code Factory run commands on
-another machine. A console opened through [remote access](/docs/remote-access/) shows the machines and their details but
-can't change them.
-
-### The list of machines
+## The list of machines
 
 **Settings › Workers** lists this Mac first, as **The Mac**, then your workers, a line each: the machine's name, its
 state, its OS and CPU, and its jobs beside its sessions at once, such as **1 job, 5 at once**. A
@@ -346,15 +451,16 @@ on its line: **2 problems stop its jobs**, or **1 warning** for one that doesn't
 - **Ready**: it can take jobs.
 - **Needs you**: it takes no jobs until you do something. Open it to see what. It is
   [Not ready](#readiness), or a cloud worker that couldn't be made or [takes no jobs](#billing-usage-and-the-spend-cap).
-- **Setting up**: a cloud worker being made or checked for the first time.
+- **Setting up**: a worker whose [setup](#the-setup-checklist) isn't finished, with the step that needs you on its line, or
+  **Ready to finish**. It takes no jobs. Also a cloud worker being made or checked for the first time.
 - **Unreachable**: SSH doesn't connect (see [When a worker can't be reached](#when-a-worker-cant-be-reached)).
 - **Asleep**: a [Fly Sprite](#fly-sprites) with no jobs.
 - **Not checked yet**: its first check since Code Factory started hasn't finished.
 
 ![The console's Workers settings: the Mac, a ready Mac mini open with its account, its job and its two numbers, a Linux box that needs you, and an asleep Fly Sprite](../../../assets/shots/workers-settings.png)
 
-Click a line to open the machine's details, and again to close them; one machine is open at a time. A worker's details
-start with [what needs you](#problems-and-warnings), then show its GitHub login, its accounts and its jobs, then:
+Click a line to open the machine's details, and again to close them; one machine is open at a time. A worker being set up
+shows its [checklist](#the-setup-checklist). Any other worker's details start with [what needs you](#problems-and-warnings), then show its GitHub login, its accounts and its jobs, then:
 
 - **Sessions at once** and **Implementers at once**, with one **Save**, which shows once you change either. **Sessions
   at once** is how many jobs hold a slot on the machine, across every repo. **Implementers at once** is how many
@@ -374,7 +480,8 @@ A worker's details start with what needs you, each problem once, in a short sent
 there is one:
 
 - Under **Takes no jobs until this is fixed**: what keeps every job off the worker, such as **tmux isn't installed**, or
-  its accounts when none of them is usable. The worker's state is **Needs you**.
+  its accounts when none of them is usable. The worker's state is **Needs you**, and above it is the step of the
+  [setup checklist](#the-setup-checklist) that needs you, with a button that opens it.
 - Marked **Warning**: what doesn't, such as **work: not signed in, which holds back acme/api**, an account signed in as
   another login than on this Mac, a repo the GitHub sign-in [can't push to](#repos-it-cant-push-to), or a repo's tool that
   isn't there. The worker stays **Ready** and takes other jobs.
@@ -388,7 +495,7 @@ gh's sign-in and an account's have a **Sign in** button, and an account's unfini
 ### From the CLI
 
 ```sh
-code-factory workers add mini            # sessions at once: half its CPUs
+code-factory workers add mini            # an alias in ~/.ssh/config; sessions at once: half its CPUs
 code-factory workers add box -sessions 2
 code-factory workers list                # each worker, checked now
 code-factory workers test mini
@@ -431,13 +538,15 @@ Then, in **Settings › Workers** on this Mac:
    its alias in the console, the taskbar and job titles.
 2. Click **Add cloud worker**. It opens in the list as **Setting up**, with **Creating** in its details while Code
    Factory Cloud makes it, then **Checking** while the usual [readiness check](#readiness) runs, then its readiness.
-   Until it is made, nothing connects to it: **Check again** and a terminal there are refused. If Code Factory restarts meanwhile, it carries on waiting for it.
+   Until it is made, nothing connects to it: **Check again** is refused. If Code Factory restarts meanwhile, it carries on waiting for it.
+   Its [setup checklist](#the-setup-checklist) is the same as any worker's, without **GitHub**, as it needs no gh sign-in.
 3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any worker (see
    [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
    each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check
    asks, with its **First run** button. The command behind its **Show command** does the same in a terminal on this Mac
    (it names Code Factory's own SSH config with `-F`, since the cloud worker isn't in your `~/.ssh/config`).
 4. Install the [Code Factory GitHub App](#the-code-factory-github-app) on the repos that may run there.
+5. Click **Finish**. Until then it takes no jobs.
 
 ![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
 
@@ -506,7 +615,7 @@ with an **Install the Code Factory GitHub App on it** link. Your own workers kee
 
 | | A cloud worker | A worker of your own |
 | --- | --- | --- |
-| **Setting up** | A name and a click, then each account's sign-in | A machine, an SSH alias and key, and its tools ([Set up a worker](#set-up-a-worker)) |
+| **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Set up a worker by hand](#set-up-a-worker-by-hand)) |
 | **Cost** | Billed by use to Code Factory Cloud, up to your spend cap | Your own machine, or what your host charges |
 | **GitHub** | The Code Factory GitHub App, per job or terminal, ending with it | gh's own sign-in on the worker, for as long as it lasts |
 | **Repos it can reach** | Only those the App is installed on | Whatever its gh sign-in reaches |
@@ -549,15 +658,65 @@ first, then the Mac**, and one that had it off to **The Mac only**, so its jobs 
 ### Tools a repo needs
 
 A repo whose jobs need more than every worker has (its build and test commands, such as `go` and `make`) lists them
-in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas. The
-setting is a check, not an install: Code Factory sends the repo's jobs only to workers that have all of them, and you
-install them on each worker yourself. Each worker is checked for them as for its other tools. A worker that lacks
+in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas.
+Code Factory sends the repo's jobs only to workers that have all of them. Each worker is checked for them as for its other tools. A worker that lacks
 one runs none of that repo's jobs, and says so: the worker's details in **Settings › Workers** warn that the repo needs
 the tool there, and the repo's **Machine** menu says which tool that worker lacks. The worker still takes other repos'
-jobs. Install the tool on the worker, then click **Check again**. Leave the list empty, the default, when the jobs need
-nothing else: it then asks for nothing more. Code Factory never installs anything on a worker.
+jobs. Leave the list empty, the default, when the jobs need nothing else: it then asks for nothing more.
 
-![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that the setting checks and installs nothing](../../../assets/shots/repo-settings.png)
+Saving the list installs nothing. The **Tools** step of a worker's [setup checklist](#the-setup-checklist) does, when you
+click **Install**, for the repos that [may run on workers](#which-jobs-run-on-a-worker):
+
+- **`go`** is installed at the version in the repo's `go.mod` (its `toolchain` line, when that is newer), as this Mac's
+  checkout of the repo has it. When repos ask for different versions, the highest is installed, and when none can be read,
+  a recent one. The step says which, and why. A Go that is already new enough isn't touched. An older one is a warning that
+  keeps no job off the worker, and **Install** puts the newer one in `~/.local`, which jobs find first.
+- **Common commands** come from the machine's package manager: `cmake`, `curl`, `g++`, `gcc`, `git-lfs`, `jq`, `make`, `ninja`,
+  `pip3`, `pkg-config`, `psql`, `python3`, `rg`, `rsync`, `shellcheck`, `sqlite3`, `tree`, `unzip`, `wget`, `xz`, `zip` and
+  `zstd`. On a Mac, `make`, `gcc` and `g++` come with Apple's command line tools (`xcode-select --install`), and `psql`,
+  `sqlite3`, `unzip` and `zip` aren't installed for you either.
+- **`docker`** is there only while its daemon answers, and is installed only if you choose it: see
+  [Docker on a worker](#docker-on-a-worker).
+- **Any other command** is listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where
+  it comes from. Install it on the worker, then click **Check again**.
+
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
+
+### Docker on a worker
+
+A repo whose build or tests use Docker lists `docker` among those commands. A worker then counts as having it only when
+`docker version` works there over SSH, for the user Code Factory connects as: a `docker` whose daemon is stopped, refuses
+that user or doesn't answer within 10 seconds isn't enough, and the warning says which it is. As with any other command, only
+the jobs of repos that list it are held back. When no repo that [may run on workers](#which-jobs-run-on-a-worker) lists
+`docker`, Code Factory neither looks for it nor offers it.
+
+**What it lets jobs do.** With Docker, a job can build and run any container, with nobody watching: programs from the
+internet that can read, change and delete what your user can on that machine, use its network, and keep running after the
+job. The usual Docker daemon runs as root, so using it amounts to being root there. Code Factory installs none like that, and
+never adds your user to the `docker` group.
+
+When a worker has no Docker, its **Tools** step shows the commands for it under **Install by hand**. Where Code Factory can
+run them itself, there is also a box, **Install Docker too**, off until you tick it. Ticked, Docker's commands join the others:
+**Install** shows them first, with those that use sudo marked. The choice is for that worker and that install only.
+
+| The machine | What is installed |
+| --- | --- |
+| Debian, Ubuntu, Fedora, CentOS or RHEL, with systemd | Docker Engine in [rootless mode](https://docs.docker.com/engine/security/rootless/), with buildx, from Docker's own signed packages. The daemon and its containers run as your user, not as root. It keeps running with nobody signed in, and starts with the machine |
+| macOS with Homebrew | [Colima](https://github.com/abiosoft/colima), a Linux virtual machine for Docker, with Docker's command line and buildx. It starts again when you sign in to the Mac |
+
+It is yours to install by hand where sudo needs a password, on another distro, when you sign in to the machine as root (which
+rootless mode refuses), and on a [cloud worker](#cloud-workers).
+
+On Linux, Docker's packages also bring the usual daemon. Code Factory turns it off before they go in, by masking `docker.service`,
+`docker.socket` and `containerd.service`, so it never runs, even when the install is canceled halfway. If you want that daemon
+on the machine later, first run `sudo systemctl unmask docker.service docker.socket containerd.service` there.
+
+A Docker that is already on the machine, or part of one such as `containerd`, is never replaced or changed. When its daemon can't be used,
+the step shows the command that should fix it, such as `brew services restart colima`, or a link to the guide. Run it on the worker, then click
+**Check again**.
+
+In rootless mode, limits on a container's memory and CPU need cgroup v2 and systemd, and memory limits need the kernel's memory cgroup,
+which some systems, such as Raspberry Pi OS, leave off. Builds and containers without limits work all the same.
 
 ### Slots on each machine
 
@@ -620,10 +779,10 @@ With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac**
 the machine Auto would pick, until you pick another. The menu is only for **Start** by hand and terminals: Auto doesn't
 follow it, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo it shows a worker even
 when Auto can use none, or **No worker: terminals open on the Mac** when there are none; pick **The Mac** to start a job there all the same. A machine that can't take a job now says why: its sessions at
-once are in use, it is unreachable or not ready, the repo's account isn't ready there, the GitHub sign-in there can't push to
+once are in use, it is still [being set up](#the-setup-checklist), it is unreachable or not ready, the repo's account isn't ready there, the GitHub sign-in there can't push to
 the repo, or the repo may not run on workers (it names the repo's **Where
-jobs run** setting, **The Mac only** by default). An unreachable worker is greyed out, and so is every worker of a repo that may
-not run on workers: no terminal opens on either. You can still pick any other, as terminals open there, but **Start**
+jobs run** setting, **The Mac only** by default). A worker that is unreachable or being set up is greyed out, and so is every worker
+of a repo that may not run on workers: no terminal opens on any of them. You can still pick any other, as terminals open there, but **Start**
 waits until the machine picked can take the job. **Start** then starts the job on the machine picked. A start by hand
 isn't held to the repo's sessions at once, but it is held to the machine's.
 
@@ -665,7 +824,7 @@ account. Then, over the worker's SSH connection:
   from the repo's default branch, at `.claude/worktrees/<job>` as on this Mac. A first clone that fails fails the
   job, with the end of what `gh` and `git` said as its reason.
 - **Code Factory's own files.** Its binary, built for the worker's OS and CPU at this Mac's version, and its plugin go
-  to `~/.code-factory` on the worker, each copied once per version. Nothing is installed elsewhere.
+  to `~/.code-factory` on the worker, each copied once per version. A job's start installs nothing.
 - **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage or review terminal) also gets
   the `mattpocock-skills` plugin installed on this Mac in the session's account. Its skills are copied to
   `~/.code-factory` on the worker, once per version, and loaded for that session only: nothing is installed in the
@@ -702,6 +861,8 @@ account. Then, over the worker's SSH connection:
 The job's row in the console says **on** and the worker's alias (see
 [Jobs on a worker](/docs/concepts/jobs/#jobs-on-a-worker)). Its window streams the worker's session, and you type into it
 as into any other. To watch it from a terminal instead: `ssh -t <alias> tmux -L code-factory attach`.
+For a worker added by its address, whose name is only in Code Factory's own SSH config, that is
+`ssh -F ~/.config/code-factory/ssh_config -t <name> tmux -L code-factory attach`.
 
 ## When a worker can't be reached
 
@@ -736,7 +897,7 @@ carries on. The jobs on a worker it can't reach are left as they are, and gone o
 ### A worker you can reach from a terminal
 
 A worker on your local network can show **Unreachable** with `No route to host`, such as
-`ssh: connect to host mini.local port 22: No route to host`, while `ssh <alias> true` works in a terminal on the same
+`ssh: connect to host mini.local port 22: No route to host`, while ssh reaches it from a terminal on the same
 Mac. macOS decides app by app which may connect to devices on the local network, so it can block Code Factory and still
 let your terminal through.
 
@@ -765,7 +926,7 @@ Code Factory checks each worker when it is added, when you click **Check again**
   `code-factory workers list` and `test` print the same items in words of their own, such as `gh sign-in` and
   `node >=26.15.1 (this is v20.11.1)`, and an account's with its folder on the worker and the command that fixes it, such as
   `ssh -t mini 'CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude auth login'`.
-- **Unreachable**: SSH didn't connect, or the alias needs a prompt. Its details show what ssh said. A worker that stops
+- **Unreachable**: SSH didn't connect, the key needs a prompt, or the host key isn't the one you confirmed. Its details show what ssh said. A worker that stops
   answering a job's commands shows it at once, and is checked again until it answers (see
   [When a worker can't be reached](#when-a-worker-cant-be-reached)).
 - **Asleep**: a [Fly Sprite](#fly-sprites) with no jobs. It isn't checked, so it can suspend; it is checked when a job
@@ -931,7 +1092,8 @@ names.
 
    It goes in `~/.fly/bin`, where Code Factory looks. You don't sign in to fly there: Code Factory gives the Sprite its
    own token. Sign in to fly on this Mac instead (`fly auth login`), if you haven't.
-10. **[Add the worker](#add-a-worker)**: in **Settings › Workers**, or `code-factory workers add cf-sprite`.
+10. **[Add the worker](#use-an-ssh-alias-instead)** by its alias: in **Settings › Workers**, then **Finish** its setup, or
+    `code-factory workers add cf-sprite`.
 
 The first job in each repo on the Sprite asks Claude Code's **Trust this folder?** once; it shows in **Needs you**.
 

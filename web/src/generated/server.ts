@@ -701,6 +701,17 @@ export interface Workers {
    * while it is signed in. Add cloud worker is offered with it.
    */
   cloud?: CloudWorkers;
+  /**
+   * Repos are every repo with where its jobs run, which a setup's Repos step edits (POST /api/repo): it covers every worker.
+   */
+  repos: WorkerRepo[];
+}
+/**
+ * WorkerRepo is a repo in a worker's setup.
+ */
+export interface WorkerRepo {
+  name: string;
+  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
 }
 /**
  * MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
@@ -750,12 +761,46 @@ export interface WorkerView {
    * console only.
    */
   usageCents?: number /* int64 */;
+  /**
+   * SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
+   */
+  settingUp?: boolean;
+  canFinish?: boolean;
+  /**
+   * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
+   */
+  setup: workers.SetupStep[];
 }
 /**
  * WorkerCheck is a readiness check's answer, with the sessions at once it suggests for the worker.
  */
 export interface WorkerCheck extends workers.Readiness {
   suggestedSessionsAtOnce: number /* int */;
+}
+/**
+ * WorkerConnect is POST /api/worker/connect's answer, for a machine added by its address. The request without a host key
+ * reads it: confirm, with HostKey to send back once the operator has confirmed its Fingerprint. With it, the machine is
+ * connected to and becomes a worker: connected, with its readiness check. Any other outcome adds nothing, and Text says
+ * why.
+ */
+export interface WorkerConnect {
+  /**
+   * Outcome is alias when the name is a Host in the operator's ~/.ssh/config, which can be added as it is, and otherwise
+   * as workers.ConnectProblem has it.
+   */
+  outcome: 'confirm' | 'connected' | 'alias' | 'no-answer' | 'key-refused' | 'host-key-changed' | 'unsupported' | 'failed';
+  text?: string;
+  hostKey?: string;
+  /**
+   * KeyType is the host key's type as ssh-keygen names it, such as ED25519.
+   */
+  keyType?: string;
+  fingerprint?: string;
+  /**
+   * Commands are what the operator runs in a terminal on the Mac, in order, to put their key on the machine: key-refused.
+   */
+  commands?: string[];
+  check?: WorkerCheck;
 }
 /**
  * Passkey is a passkey as the console lists it: never its credential.
@@ -1001,10 +1046,10 @@ export interface DisplayLeft {
   percent: number /* int */;
 }
 /**
- * DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, and checking until its first
- * readiness check ends.
+ * DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, checking until its first
+ * readiness check ends, and setting-up until its setup is finished.
  */
 export interface DisplayWorker {
   name: string;
-  health: 'ok' | 'problem' | 'checking';
+  health: 'ok' | 'problem' | 'checking' | 'setting-up';
 }

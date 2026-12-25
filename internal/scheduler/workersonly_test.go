@@ -50,6 +50,8 @@ func TestWorkersOnlyWaitsHoweverAWorkerIsUnavailable(t *testing.T) {
 			"Waiting for a worker: mini's readiness check hasn't finished yet"},
 		{"memory-paused", func(w *placeWorld) { w.s.mem = map[string]bool{"mini": true} }, func(w *placeWorld) { w.s.mem = nil },
 			"Waiting for a worker: mini's memory pressure is critical"},
+		{"being set up", func(w *placeWorld) { w.cfg.Workers[0].SettingUp = true }, func(w *placeWorld) { _ = w.cfg.FinishWorker("mini") },
+			"Waiting for a worker: mini is being set up: press Finish"},
 		{"missing a tool", ready("mini", workers.Readiness{Status: workers.Ready, Tools: map[string]bool{"go": false}}), nil,
 			"Waiting for a worker: mini lacks go"},
 		{"signed in to another login", ready("mini", workers.Readiness{Status: workers.Ready, Accounts: []workers.AccountCheck{

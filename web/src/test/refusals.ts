@@ -34,6 +34,7 @@ import startBeingStarted from "./refusals/startBeingStarted.json";
 import startSignedOut from "./refusals/startSignedOut.json";
 import stopNotRunning from "./refusals/stopNotRunning.json";
 import terminalFolderMissing from "./refusals/terminalFolderMissing.json";
+import workerAddressInvalid from "./refusals/workerAddressInvalid.json";
 import workerImplementersOutOfRange from "./refusals/workerImplementersOutOfRange.json";
 import workerRemoveWithJobs from "./refusals/workerRemoveWithJobs.json";
 
@@ -71,6 +72,7 @@ export const refusals = {
   startSignedOut,
   stopNotRunning,
   terminalFolderMissing,
+  workerAddressInvalid,
   workerImplementersOutOfRange,
   workerRemoveWithJobs,
 } satisfies Record<string, Refusal>;

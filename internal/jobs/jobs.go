@@ -228,11 +228,20 @@ func inQueue(q tracker.Queue, repo, kind string, numbers []int) (tracker.Item, e
 	return q.Items[i], nil
 }
 
+// settingUp is why nothing starts on a worker whose setup isn't finished.
+func settingUp(worker string) string {
+	return fmt.Sprintf("worker %s is being set up: press Finish in Settings › Workers once it is ready", worker)
+}
+
 // startItem is StartItemOn for whatever may lets start, given the queue as read just before.
 func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string, may startable) (state.Job, error) {
 	if worker != "" {
-		if _, ok := m.Cfg.Worker(worker); !ok {
+		wk, ok := m.Cfg.Worker(worker)
+		if !ok {
 			return state.Job{}, Refused{fmt.Sprintf("no worker named %q in the config", worker)}
+		}
+		if wk.SettingUp {
+			return state.Job{}, WorkerNotReady{Worker: worker, Msg: settingUp(worker)}
 		}
 		if m.Workers == nil {
 			return state.Job{}, Refused{errNoWorkers.Error()}

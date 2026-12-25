@@ -743,6 +743,15 @@ func TestAWorkerWithAProblemIsNeverLeftOut(t *testing.T) {
 	}
 }
 
+// A worker being set up says so, whatever its checks find.
+func TestTheSummarySaysAWorkerIsBeingSetUp(t *testing.T) {
+	testharness.Parallel(t)
+	w := startWallWith(t, &config.Config{Workers: []config.Worker{{Alias: "box", SettingUp: true}}})
+	if d, body := w.summary(t); len(d.Workers) != 1 || d.Workers[0].Health != "setting-up" {
+		t.Errorf("workers: %s", body)
+	}
+}
+
 // The page is served with its own name in it, the one the summary gives.
 func TestTheDisplayPageNamesItself(t *testing.T) {
 	testharness.Parallel(t)

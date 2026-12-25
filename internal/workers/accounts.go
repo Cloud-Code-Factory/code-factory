@@ -195,8 +195,11 @@ func (r Readiness) HoldsBack(repo config.Repo, what Starting) string {
 		return "its GitHub sign-in can't push to this repo: use Sign in beside it in Settings › Workers, as a login or with a token that can"
 	}
 	if lacks := r.Lacks(repo.WorkerTools); what == StartsJob && len(lacks) > 0 {
-		return "it lacks " + strings.Join(lacks, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): install " +
-			map[bool]string{true: "it", false: "them"}[len(lacks) == 1] + " there, then press Check again in Settings › Workers"
+		if i := slices.Index(lacks, "docker"); i >= 0 && r.docker.state != "" && r.docker.state != DockerMissing {
+			lacks[i] = "a docker it can use (" + dockerWhy[r.docker.state] + ")"
+		}
+		return "it lacks " + strings.Join(lacks, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup checklist, in Settings › Workers, installs " +
+			map[bool]string{true: "it", false: "them"}[len(lacks) == 1] + " or says what you have to install"
 	}
 	return ""
 }

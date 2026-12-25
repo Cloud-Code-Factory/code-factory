@@ -185,7 +185,7 @@ function RunningJob({ j }: { j: DisplayJob }) {
 }
 
 const windowNames: Record<string, string> = { five_hour: "5 h", seven_day: "7 d" };
-const healthWords = { ok: "OK", problem: "problem", checking: "checking" };
+const healthWords = { ok: "OK", problem: "problem", checking: "checking", "setting-up": "being set up" };
 
 function Footer({ d }: { d: Display }) {
   return (

@@ -49,8 +49,16 @@ The macOS machine where code-factory is installed and runs its queue, dispatcher
 _Avoid_: this machine, local, host, local machine
 
 **Worker**:
-Another machine that runs sessions for the Mac's code-factory, reached by an SSH alias. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
+Another machine that runs sessions for the Mac's code-factory, reached over SSH by an alias from the operator's `~/.ssh/config` or by the address and user the operator gave and the host key they confirmed. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
 _Avoid_: host, node, remote machine
+
+**Worker setup**:
+The steps that get a worker added in the console ready for jobs, shown as a checklist in its details: Connect, Repos, Tools, GitHub, Claude accounts and Capacity (a cloud worker has no GitHub step). Each step is done, needs the operator, or waits for an earlier one, decided from the worker's last readiness check and never saved. The worker is marked as being set up until the operator presses Finish, offered once it is ready; until then it takes no job, by Auto or by hand, and no terminal. The same checklist repairs a worker that stops being ready. A worker the CLI adds isn't marked.
+_Avoid_: wizard, onboarding, provisioning
+
+**Install plan**:
+The ordered commands that install what a worker's last readiness check found missing, made by code-factory for its OS, CPU and package manager and shown in the Tools step. **Install** shows them, and a second click runs them on the worker, by the plan's ID: it is refused when the machine changed since. Node, Claude Code and Go, at the highest version the `go.mod` files of repos that may run on workers ask for, go under `~/.local`, without root; tmux, git, gh, curl, the library Node needs and the common commands those repos list come from apt or dnf with sudo, or from Homebrew without it. A command that uses sudo is marked, and one is left to the operator, who then runs it on the worker, when sudo would ask for a password or the package manager is another; so is a repo's command code-factory doesn't know, named with the repo. Docker, for a repo that lists `docker`, is in the plan only when the operator ticks **Install Docker too** for that install; otherwise it is left to them. Only the Mac's console sees or runs one (ADR 0019).
+_Avoid_: install script, provisioning, bootstrap
 
 **Where jobs run**:
 A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. A repo that "may run on workers" has either of the last two. The Machine picker on the repo's card is apart: it is for Start by hand and terminals, and Auto doesn't follow it.

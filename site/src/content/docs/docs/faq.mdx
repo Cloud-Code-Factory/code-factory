@@ -148,7 +148,8 @@ Code Factory. See [Billing, usage and the spend cap](/docs/workers/#billing-usag
 Code Factory can't reach the [worker](/docs/workers/) the job runs on: the network went, or the worker or this Mac slept.
 The job isn't failed and keeps its slot, and its session carries on on the worker. Code Factory keeps trying, and once
 the worker answers it catches up on what the session did meanwhile, and the badge goes. Check that the worker is
-on, and that `ssh <alias> true` works from a terminal on this Mac.
+on, and that ssh reaches it from a terminal on this Mac: `ssh <alias> true`, or for a worker added by its address
+`ssh -F ~/.config/code-factory/ssh_config <name> true`.
 
 If that works and the worker still shows **Unreachable** in **Settings › Workers** with `No route to host`, macOS may be
 blocking Code Factory and not your terminal: check **System Settings › Privacy & Security › Local Network › Code
@@ -162,15 +163,23 @@ worker is closed once the worker is back. See [When a worker can't be reached](/
 A worker's readiness check asks for Node 26.15.1 or later, which a job's skills run their scripts with. **Node isn't
 installed** in the worker's details means the worker has no `node` its SSH session finds; **Node is v20.11.1**, that its
 `node` is too old; and **Node is installed but doesn't run**, that `node` is there but fails to start, as Node's arm64
-build does without the `libatomic1` package. Install or update Node on the worker (see
-[Install the tools on the worker](/docs/workers/#4-install-the-tools-on-the-worker)), then click **Check again** in
-**Settings › Workers**. A job that reached a machine without a good enough `node` stops with a **NEEDS NODE** line
+build does without the `libatomic1` package. In **Settings › Workers**, the worker's **Tools** step
+[installs Node for you](/docs/workers/#install-the-tools): click **Install**. It installs `libatomic1` too, unless sudo asks for a password there. To install Node by hand, see
+[Install the tools on the worker](/docs/workers/#3-install-the-tools-on-the-worker), then click **Check again**. A job that reached a machine without a good enough `node` stops with a **NEEDS NODE** line
 rather than work around it.
 
 A warning such as **acme/api needs go** means that repo lists `go` under **Commands its jobs need on a
 worker** and the worker hasn't got it on its `PATH`: none of that repo's jobs run there, though other repos' jobs still
-do. That setting only checks: Code Factory installs nothing. Install the tool on the worker and click **Check again**, or take
+do. The worker's **Tools** step [installs Go and the common ones](/docs/workers/#tools-a-repo-needs): click **Install**. Any
+other is listed there for you to install on the worker: click **Check again** once you have. Or take
 it off the repo's list (see [Tools a repo needs](/docs/workers/#tools-a-repo-needs)).
+
+**acme/api needs docker, and its daemon doesn't answer** means the `docker` command is there but can't be used: a worker has
+Docker only while its daemon answers. The **Tools** step shows what to run, and when there is no Docker at all it can install it
+if you choose that: see [Docker on a worker](/docs/workers/#docker-on-a-worker).
+
+**Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** means the worker's Go is older than that repo wants. Its jobs still
+run there, but its builds may fail. **Install** in the same step puts the newer Go in `~/.local`.
 
 ## Copying text from the console's terminal
 

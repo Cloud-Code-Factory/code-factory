@@ -92,6 +92,7 @@ type Repo struct {
 	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
 	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
 	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`   // config.MacOnly (the default), WorkersFirst or WorkersOnly
+	WorkerTools      []string `json:"workerTools,omitempty"`    // the commands its jobs need on a worker
 	Model            string   `json:"model,omitempty"`          // opus or sonnet; empty: the default model
 }
 
@@ -543,6 +544,10 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		// fly, here and on the worker, is a fake, never this machine's own: it is signed in, mints
 		// fm2_harness, and logs its token and arguments to <WorkerHome>/../fly.log (Server.FlyLog).
 		if err := os.WriteFile(filepath.Join(bin, "fly"), []byte(fakeFly), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// So is sudo, which always needs a password there: nothing on the fake worker runs as this machine's root.
+		if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}

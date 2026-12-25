@@ -124,7 +124,7 @@ export function remote(more: Partial<RemoteStatus> = {}): RemoteStatus {
 // worker is a worker as Settings lists it, named gpu-box unless aliased: one session at once, the default
 // implementers, no jobs, and no readiness check finished yet.
 export function worker(more: Partial<Worker> = {}): Worker {
-  return { alias: "gpu-box", sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], ...more };
+  return { alias: "gpu-box", sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], setup: [], ...more };
 }
 
 // problem is a worker's problem that stops its jobs, its text (the CLI's) its kind unless given.
@@ -142,6 +142,7 @@ export function workers(more: Partial<Workers> = {}): Workers {
     mac: { os: "darwin", arch: "arm64", cpus: 12, jobs: [] },
     workers: [],
     aliases: [],
+    repos: [],
     ...more,
   };
 }

@@ -92,8 +92,12 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		return state.Terminal{}, BadReview{PullRequest: o.PullRequest, Issue: issue, Kind: kind, Fix: o.Fix}
 	}
 	if worker != "" {
-		if _, ok := m.Cfg.Worker(worker); !ok {
+		wk, ok := m.Cfg.Worker(worker)
+		if !ok {
 			return state.Terminal{}, Refused{fmt.Sprintf("no worker named %q in the config", worker)}
+		}
+		if wk.SettingUp {
+			return state.Terminal{}, Refused{settingUp(worker)}
 		}
 		if m.Workers == nil {
 			return state.Terminal{}, Refused{errNoWorkers.Error()}

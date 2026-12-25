@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State } from "../../web/src/api";
+import type { CloudStatus, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -632,7 +632,7 @@ scenes.push({
     "/api/workers": workers({
       workers: [
         worker({
-          alias: "box", sessionsAtOnce: 2,
+          alias: "box", sessionsAtOnce: 2, setup: [{ step: "tools", state: "needs-you", blocks: true }],
           readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, githubLogin: "sam-dev",
             problems: [
               problem("tool", { tools: ["tmux"] }),
@@ -666,7 +666,7 @@ scenes.push({
     "/api/workers": workers({
       workers: [
         worker({
-          alias: "box", sessionsAtOnce: 2,
+          alias: "box", sessionsAtOnce: 2, setup: [{ step: "github", state: "needs-you", blocks: true }],
           readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt, problems: [problem("github-sign-in")],
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
@@ -743,6 +743,90 @@ scenes.push({
     await page.getByRole("button", { name: /^box/ }).click();
     await page.getByRole("button", { name: "First run" }).click();
     await page.getByRole("button", { name: "Close terminal" }).scrollIntoViewIfNeeded();
+  },
+});
+
+// A new worker's setup checklist (Workers, "Add a worker"): connected and its repos chosen, with Tools open on what the
+// machine lacks and the commands Install would run, those that use sudo marked, and GitHub and the accounts waiting for it.
+scenes.push({
+  name: "workers-setup",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/workers",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": workers({
+      repos: [{ name: `${ORG}/storefront`, whereJobsRun: "workers-first" }, { name: `${ORG}/billing-api`, whereJobsRun: "mac" }],
+      workers: [
+        worker({
+          alias: "box", sessionsAtOnce: 2, settingUp: true,
+          readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked: checkedAt },
+          setup: [
+            { step: "connect", state: "done" },
+            { step: "repos", state: "done" },
+            {
+              step: "tools", state: "needs-you", blocks: true,
+              problems: [problem("tool", { tools: ["tmux"] }), problem("tool", { tools: ["git"] }), problem("tool", { tools: ["claude"] })],
+              plan: {
+                id: "plan",
+                commands: [
+                  { tools: ["tmux", "git"], command: "sudo -n apt-get update", sudo: true },
+                  { tools: ["tmux", "git"], command: "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y tmux git", sudo: true },
+                  { tools: ["claude"], command: "curl --proto '=https' -f#Lo claude-install.sh https://claude.ai/install.sh" },
+                  { tools: ["claude"], command: "bash claude-install.sh" },
+                ],
+              },
+            },
+            { step: "github", state: "waiting", waitsFor: "tools" },
+            { step: "accounts", state: "waiting", waitsFor: "tools", accounts: [{ name: "", repos: [`${ORG}/storefront`], state: "waiting" }] },
+            { step: "capacity", state: "done" },
+          ],
+        }),
+      ],
+    }),
+    "/api/remote-access": {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^box/ }).click();
+    await page.getByRole("button", { name: "Install", exact: false }).first().click();
+  },
+});
+
+// Adding a machine by its address (Workers, "Add a worker"): the machine has answered, and its host key's fingerprint waits
+// to be confirmed.
+scenes.push({
+  name: "workers-connect",
+  viewport: { width: 1400, height: 1000 },
+  route: "/settings/workers",
+  state: state({
+    repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
+    accounts: [account("", 38, 52)],
+  }),
+  api: {
+    "/api/workers": workers({}),
+    "POST /api/worker/connect": {
+      outcome: "confirm",
+      hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3KhXdTwQp0kCRZrWXHwH9sBLhGRYhUfBCtbdNTPR4P",
+      keyType: "ED25519",
+      fingerprint: "SHA256:C3GNc+9pVzFjQjBokKIJ4mmI0IUDXh0f/bZpspj5V5k",
+    } satisfies WorkerConnect,
+    "/api/remote-access": {
+      settings: { level: "", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+    } satisfies RemoteAccess,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: "Add a machine" }).click();
+    await page.getByLabel("Name").fill("mini");
+    await page.getByLabel("Address").fill("mini.local");
+    await page.getByLabel("User").fill("sam");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("button", { name: "Yes, connect" }).scrollIntoViewIfNeeded();
   },
 });
 

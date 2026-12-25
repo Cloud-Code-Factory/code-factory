@@ -36,6 +36,11 @@ func cloudWorkerServer(t *testing.T) (*testharness.Server, *testharness.Cloud) {
 		t.Fatalf("add cloud worker: %d %s", code, b)
 	}
 	s.WaitFor("the cloud worker to be ready, with no gh sign-in there", func() bool { return workerStatus(t, s, "cf-test") == "ready" })
+	// Its check can be in a moment before Code Factory has marked it made.
+	s.WaitFor("its setup to be finished", func() bool {
+		code, _ := s.Post("/api/worker/finish", `{"alias":"cf-test"}`)
+		return code == http.StatusOK
+	})
 	return s, fake
 }
 

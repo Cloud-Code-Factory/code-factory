@@ -44,8 +44,11 @@ type SSH struct {
 	// Cloud says whether alias is a cloud worker (ADR 0013), whose jobs reach GitHub through a grant, never a
 	// gh sign-in there: its readiness doesn't ask for one. nil: none is.
 	Cloud func(alias string) bool
+	// Addressed says whether alias is a worker added by its address, whose Host entry is in Config itself, as a cloud
+	// worker's is. nil: none is.
+	Addressed func(alias string) bool
 	// Held says whether alias is a worker not to be connected to yet: a cloud worker still being made, whose host keys
-	// aren't known. Every command to it fails as unreachable, with no connection made. nil: none is.
+	// aren't known, or one whose Host entry isn't written yet. Every command to it fails as unreachable, with no connection made. nil: none is.
 	Held func(alias string) bool
 }
 
@@ -56,6 +59,9 @@ func (s SSH) held(alias string) bool { return s.Held != nil && s.Held(alias) }
 
 // cloud says whether alias is a cloud worker.
 func (s SSH) cloud(alias string) bool { return s.Cloud != nil && s.Cloud(alias) }
+
+// addressed says whether alias is a worker added by its address.
+func (s SSH) addressed(alias string) bool { return s.Addressed != nil && s.Addressed(alias) }
 
 // DefaultPath is where tmux, git, gh and claude usually are on a macOS or Linux worker.
 const DefaultPath = "$HOME/.local/bin:$HOME/bin:/opt/homebrew/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin"
@@ -77,7 +83,7 @@ func (s SSH) controlDir() string {
 	if dir == "" {
 		dir = filepath.Join(os.TempDir(), fmt.Sprintf("code-factory-ssh-%d", os.Getuid()))
 	}
-	// A socket's path can't be longer than 103 bytes (macOS; Linux allows 107). ssh's %C is 40, and the master
+	// A socket's path can't be longer than 103 bytes (macOS; Linux allows 107). Its name (controlPath) is 40, and the master
 	// first listens on the path plus a temporary "." and 16 random characters: a folder too deep for that has a
 	// short stand-in, named for it, under the temporary folder (per user on macOS) when that is short enough, else
 	// under /tmp.
@@ -90,6 +96,19 @@ func (s SSH) controlDir() string {
 		}
 	}
 	return dir
+}
+
+// controlPath is the socket in ctl of the worker's shared connection. ssh's %C is of the host, user and port alone, so two
+// aliases of one place share a connection, and only the one that opened it had the host key checked. A worker whose Host
+// entry is code-factory's own (HostEntry) has a connection of its own, named as long as %C is by that entry, which has its
+// host keys: held to another key, it is another connection.
+func (s SSH) controlPath(alias, ctl string) string {
+	name := "%C"
+	if e := ownEntry(s.Config, alias); e != "" {
+		sum := sha256.Sum256([]byte(e))
+		name = fmt.Sprintf("%x", sum[:20])
+	}
+	return filepath.Join(ctl, name)
 }
 
 // readyControlDir makes the control folder, private to this user, and returns it; "" when it isn't safe to keep
@@ -132,7 +151,7 @@ func (s SSH) args(alias, ctl string) []string {
 	} else {
 		a = append(a,
 			"-o", "ControlMaster=auto",
-			"-o", "ControlPath="+filepath.Join(ctl, "%C"),
+			"-o", "ControlPath="+s.controlPath(alias, ctl),
 			"-o", "ControlPersist=10m",
 		)
 	}
@@ -155,8 +174,13 @@ func (s SSH) Cmd(ctx context.Context, alias, script string, tty bool) *exec.Cmd 
 	if s.held(alias) {
 		return exec.CommandContext(ctx, "/bin/sh", "-c", `echo "$1" >&2; exit 255`, "sh", heldMsg)
 	}
+	return s.cmd(ctx, alias, script, tty, s.readyControlDir())
+}
+
+// cmd is Cmd over the shared connection whose socket is in ctl, or with ctl "" over one of its own.
+func (s SSH) cmd(ctx context.Context, alias, script string, tty bool, ctl string) *exec.Cmd {
 	script = "PATH=\"" + s.SearchPath() + ":$PATH\"; export PATH\n" + script
-	args := s.args(alias, s.readyControlDir())
+	args := s.args(alias, ctl)
 	if tty {
 		args = append([]string{"-t"}, args...)
 	}
@@ -218,9 +242,14 @@ func (c *capped) Write(p []byte) (int, error) {
 // UnreachableError too. Output past OutputCap stops the script and fails the call, naming the worker and the cap: the
 // worker answered, so it isn't an UnreachableError.
 func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader) ([]byte, error) {
+	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, script, false) })
+}
+
+// run is RunWith for the command make gives.
+func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(ctx context.Context) *exec.Cmd) ([]byte, error) {
 	cctx, stop := context.WithCancel(ctx)
 	defer stop()
-	cmd := s.Cmd(cctx, alias, script, false)
+	cmd := make(cctx)
 	stderr := &firstPart{n: 64 << 10}
 	stdout := &capped{stop: stop}
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = stdout, stderr, stdin
@@ -248,6 +277,10 @@ func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader)
 		if msg == "" {
 			msg = err.Error()
 		}
+		if s.addressed(alias) && hostKeyChanged(msg) {
+			msg = "its host key isn't the one you confirmed" + nowShows(msg) + ". Another machine may be answering at its " +
+				"address. If you reinstalled it, remove this worker and add it again"
+		}
 		return out, UnreachableError{fmt.Sprintf("ssh %s: %s", alias, msg)}
 	}
 	return out, nil
@@ -256,7 +289,8 @@ func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader)
 // Close ends the worker's shared connection, if one is open, rather than leave it open for ControlPersist: an asleep
 // Fly Sprite suspends only once nothing is connected. It is ssh -O stop, not exit: the connection takes no new
 // sessions and ends once those still running (a start's check just begun, a job's last reads) are done, rather than
-// cutting them off. It talks to the connection here only, never to the worker; one that isn't open is no error.
+// cutting them off. A worker whose Host entry is code-factory's own is closed while that is still written, as the entry
+// names its connection (controlPath). It talks to the connection here only, never to the worker; one that isn't open is no error.
 func (s SSH) Close(ctx context.Context, alias string) {
 	ctl := s.readyControlDir()
 	if ctl == "" {
@@ -266,7 +300,7 @@ func (s SSH) Close(ctx context.Context, alias string) {
 	if s.Config != "" {
 		args = append(args, "-F", s.Config)
 	}
-	args = append(args, "-o", "ControlPath="+filepath.Join(ctl, "%C"), "-O", "stop", "--", alias)
+	args = append(args, "-o", "ControlPath="+s.controlPath(alias, ctl), "-O", "stop", "--", alias)
 	_ = exec.CommandContext(ctx, s.bin(), args...).Run()
 }
 
@@ -353,8 +387,8 @@ func SetupCommand(alias, claude, dir string) string {
 }
 
 // claudeCommand is ssh -t alias running claude with args (each with a leading space) and the config folder dir. config
-// is the ssh config file the alias is in (ssh -F), as for a cloud worker, whose alias is in code-factory's own
-// file and never in ~/.ssh/config; "" is ssh's own.
+// is the ssh config file the alias is in (ssh -F), as for a cloud worker or one added by its address, whose alias is in
+// code-factory's own file and never in ~/.ssh/config; "" is ssh's own.
 func claudeCommand(config, alias, claude, dir, args string) string {
 	if claude == "" {
 		claude = "claude"
@@ -369,15 +403,10 @@ func claudeCommand(config, alias, claude, dir, args string) string {
 		}
 		remote = "CLAUDE_CONFIG_DIR=" + d + " " + remote
 	}
-	if !plainPath(alias) {
-		alias = shellQuote(alias)
-	}
+	alias = shellWord(alias)
 	ssh := "ssh"
 	if config != "" {
-		if !plainPath(config) {
-			config = shellQuote(config)
-		}
-		ssh += " -F " + config
+		ssh += " -F " + shellWord(config)
 	}
 	return ssh + " -t " + alias + " " + shellQuote(remote)
 }
@@ -474,6 +503,14 @@ exit 1
 `
 )
 
+// shellWord is s as one word of a shell command, quoted when it needs it.
+func shellWord(s string) string {
+	if plainPath(s) {
+		return s
+	}
+	return shellQuote(s)
+}
+
 // plainPath says whether s needs no quoting for the shell: letters, digits and ._-/, with a ~ only as a leading ~/.
 func plainPath(s string) bool {
 	rest, _ := strings.CutPrefix(s, "~/")
@@ -505,6 +542,8 @@ const (
 type RepoTools struct {
 	Repo  string
 	Tools []string
+	// Go is the version of Go its go.mod asks for (goModVersion); "" when it doesn't list go, or none could be read.
+	Go string
 }
 
 // Lacks are the tools of tools the check found missing on the worker, in their order. A tool it didn't look for isn't
@@ -557,9 +596,10 @@ func (r Readiness) SuggestedSessions() int {
 // accounts is signed in to claude.ai and has finished claude's first-run setup: one that hasn't holds back only its own
 // repos' jobs (HoldsBack), with a warning, unless none is usable, which makes the worker Not ready; none asked for is
 // a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
-// the worker (Lacks), with a warning naming the repo and the tool. And it asks GitHub whether the sign-in there can push
+// the worker (Lacks), with a warning naming the repo and the tool. docker is there only when its daemon answers
+// (docker.go). And it asks GitHub whether the sign-in there can push
 // to each of accounts' repos: one it can't push to holds back only its own jobs, with a warning (push.go).
-// Nothing is installed or changed on the worker.
+// The check itself installs and changes nothing on the worker: an install is a click of its own (internal/install).
 func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs ...RepoTools) Readiness {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
@@ -586,10 +626,24 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 		return r
 	}
 	r.noGhSignIn = s.cloud(alias)
-	if s.cloud(alias) {
+	if s.cloud(alias) || s.addressed(alias) {
 		r.sshConfig = s.Config
 	}
 	r.read(out, alias, accounts, needs)
+	// Not read, it is a machine whose packages, and Docker, the operator installs.
+	more := ""
+	if r.docker.state != "" {
+		more = dockerProbe
+	}
+	if r.lacksPackages() {
+		more += systemProbe
+	}
+	if more != "" {
+		if out, err := s.Run(ctx, alias, more+"exit 0\n"); err == nil {
+			r.system = readSystem(r.OS, r.system.root, out)
+			r.docker.read(out)
+		}
+	}
 	if r.Sprite {
 		lines := strings.Split(string(out), "\n")
 		if !s.canHold(ctx, alias, user, slices.Contains(lines, "has fly"), slices.Contains(lines, "sprite-token"),
@@ -614,15 +668,27 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 	fmt.Fprintf(&b, "PATH=\"%s:$PATH\"; export PATH\n", path)
 	// Each repo tool, looked for as the built-in ones are; a name that can't be a command's is never sent (ValidToolName).
 	for _, t := range tools {
-		if ValidToolName(t) {
+		if ValidToolName(t) && t != "docker" {
 			fmt.Fprintf(&b, "command -v %s >/dev/null 2>&1 && echo %s\n", shellQuote(t), shellQuote("tool "+t))
 		}
 	}
-	b.WriteString(`echo "home $HOME"
+	if slices.Contains(tools, "go") {
+		// Its own version, not one a go.mod in the home folder would have it fetch.
+		b.WriteString(`command -v go >/dev/null 2>&1 && echo "go-version $(GOTOOLCHAIN=local go version 2>/dev/null </dev/null)"` + "\n")
+	}
+	if slices.Contains(tools, "docker") {
+		b.WriteString(dockerCheck())
+	}
+	b.WriteString(`[ "$(id -u 2>/dev/null)" = 0 ] && echo root
+echo "home $HOME"
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
-for t in tmux git gh claude; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+for t in tmux git gh claude curl bash; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+case "$(uname -s) $(uname -m)" in "Linux aarch64"|"Linux arm64")
+	for f in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib64 /lib64 /usr/lib /lib; do [ -e "$f/libatomic.so.1" ] && echo "has libatomic" && break; done ;;
+esac
+for f in /lib/ld-musl-*; do [ -e "$f" ] && ! getconf GNU_LIBC_VERSION >/dev/null 2>&1 && echo "has musl" && break; done
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
 if command -v gh >/dev/null 2>&1; then
 if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
@@ -686,8 +752,8 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	has := map[string]bool{}
 	var osName, arch, claudePath, home string
 	ghAuth, keychainLocked := false, false
-	nodeFound, nodeVersion := false, ""
-	hasTool := map[string]bool{}
+	nodeFound, nodeVersion, goVersion := false, "", ""
+	hasTool, docker := map[string]bool{}, DockerMissing
 	auths := map[int]string{}
 	onboarded := map[int]bool{}
 	cur, inClaude, inPush := 0, false, false
@@ -725,12 +791,18 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			arch = strings.TrimSpace(val)
 		case "cpus":
 			r.CPUs, _ = strconv.Atoi(strings.TrimSpace(val))
+		case "root":
+			r.system.root = true
 		case "has":
 			has[val] = true
 		case "node":
 			nodeFound, nodeVersion = true, strings.TrimSpace(val)
+		case "go-version":
+			goVersion = val
 		case "tool":
 			hasTool[val] = true
+		case "docker":
+			docker = DockerState(strings.TrimSpace(val))
 		case "gh-auth":
 			ghAuth = true
 		case "gh-login":
@@ -759,20 +831,10 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 		p.Blocks = true
 		r.add(p)
 	}
-	switch osName {
-	case "Darwin":
-		r.OS = "darwin"
-	case "Linux":
-		r.OS = "linux"
-	default:
+	if r.OS = goOS(osName); r.OS == "" {
 		missing(Problem{Kind: ProblemOS, Found: orUnknown(osName), Text: fmt.Sprintf("macOS or Linux (this is %s)", orUnknown(osName))})
 	}
-	switch arch {
-	case "x86_64", "amd64":
-		r.Arch = "amd64"
-	case "arm64", "aarch64":
-		r.Arch = "arm64"
-	default:
+	if r.Arch = goArch(arch); r.Arch == "" {
 		missing(Problem{Kind: ProblemCPU, Found: orUnknown(arch), Text: fmt.Sprintf("an amd64 or arm64 CPU (this is %s)", orUnknown(arch))})
 	}
 	for _, t := range []string{"tmux", "git", "gh"} {
@@ -786,7 +848,12 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	if p, ok := nodeProblem(nodeFound, nodeVersion); ok {
 		missing(p)
 	}
+	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
+	r.musl, r.noBash = has["musl"], has["musl"] && !has["bash"]
+	hasTool["docker"] = docker == dockerAnswers
 	r.readTools(alias, needs, hasTool)
+	r.readDocker(alias, docker, needs)
+	r.readGo(alias, goVersion, needs)
 	if !has["claude"] {
 		missing(Problem{Kind: ProblemTool, Tools: []string{"claude"}, Text: "claude"})
 	}
@@ -805,6 +872,28 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 		in, id := signedIn(auths[i])
 		r.found.accounts[a.Dir] = accountFound{Account: a, signedIn: in, login: id, onboarded: onboarded[i]}
 	}
+}
+
+// goOS is the OS uname -s names, as Go names it; "" for one code-factory doesn't run on.
+func goOS(uname string) string {
+	switch uname {
+	case "Darwin":
+		return "darwin"
+	case "Linux":
+		return "linux"
+	}
+	return ""
+}
+
+// goArch is the CPU uname -m names, as Go names it; "" for one code-factory doesn't run on.
+func goArch(uname string) string {
+	switch uname {
+	case "x86_64", "amd64":
+		return "amd64"
+	case "arm64", "aarch64":
+		return "arm64"
+	}
+	return ""
 }
 
 // signedIn says whether claude auth status's JSON reports a claude.ai login on Anthropic's own service, and which.
@@ -874,14 +963,18 @@ func readAliases(path, base string, seen map[string]bool, depth int) {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		key, rest, _ := strings.Cut(line, " ")
-		if k, v, ok := strings.Cut(key, "="); ok {
-			key, rest = k, v+" "+rest
+		// A keyword and its arguments, parted by spaces, tabs or one =.
+		key, rest := line, ""
+		if i := strings.IndexAny(line, " \t="); i >= 0 {
+			key, rest = line[:i], strings.TrimLeft(line[i:], " \t=")
 		}
-		rest = strings.TrimLeft(strings.TrimSpace(rest), "= ")
 		switch strings.ToLower(key) {
 		case "host":
 			for _, h := range strings.Fields(rest) {
+				if strings.HasPrefix(h, "#") {
+					break // a comment ends the line
+				}
+				h = strings.Trim(h, `"`)
 				if !strings.ContainsAny(h, "*?!") {
 					seen[h] = true
 				}
@@ -976,7 +1069,8 @@ func (r *Readiness) readTools(alias string, needs []RepoTools, hasTool map[strin
 		r.Tools[t] = hasTool[t] && ValidToolName(t)
 	}
 	for _, n := range needs {
-		if lacks := r.Lacks(n.Tools); len(lacks) > 0 {
+		lacks := slices.DeleteFunc(r.Lacks(n.Tools), func(t string) bool { return t == "docker" }) // readDocker says why
+		if len(lacks) > 0 {
 			r.add(Problem{Kind: ProblemRepoTools, Repos: []string{n.Repo}, Tools: lacks, Text: LacksWarning(n.Repo, alias, lacks)})
 		}
 	}

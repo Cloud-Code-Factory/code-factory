@@ -36,6 +36,10 @@ func TestACloudWorkerHoldsItselfAwakeWithATokenFromCodeFactoryCloud(t *testing.T
 		t.Fatalf("add cloud worker: %d %s", code, b)
 	}
 	s.WaitFor("the cloud worker", func() bool { return workerStatus(t, s, "cf-test") != "" })
+	s.WaitFor("its setup to be finished", func() bool {
+		code, _ := s.Post("/api/worker/finish", `{"alias":"cf-test"}`)
+		return code == http.StatusOK
+	})
 
 	j := startOnWorker(t, s)
 	if j.Status != "working" {

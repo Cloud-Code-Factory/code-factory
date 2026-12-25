@@ -1,0 +1,450 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { App } from "./App";
+import type { InstallPlan, SetupStep, Worker } from "./api";
+import { loginPoll } from "./SignIn";
+import { problem, state, worker, workers } from "./test/builders";
+import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
+
+type InstallGo = NonNullable<InstallPlan["go"]>;
+const checked = "2026-12-18T12:00:00Z";
+const NAMES = { connect: "Connect", repos: "Repos", tools: "Tools", github: "GitHub", accounts: "Claude accounts", capacity: "Capacity" };
+
+// steps are a checklist whose steps are done, but for those given.
+const steps = (more: Partial<Record<SetupStep["step"], Partial<SetupStep>>> = {}): SetupStep[] =>
+  (Object.keys(NAMES) as SetupStep["step"][]).map((step) => ({ step, state: "done", ...more[step] }));
+
+const box = (more: Partial<Worker> = {}): Worker =>
+  worker({ alias: "box", settingUp: true, setup: steps(), readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 4, checked }, ...more });
+
+const tmux = problem("tool", { tools: ["tmux"] });
+const noTmux: Partial<SetupStep> = {
+  state: "needs-you",
+  blocks: true,
+  problems: [tmux],
+  plan: {
+    commands: [
+      { tools: ["tmux", "gh"], command: "sudo apt-get install -y tmux gh", sudo: true, byOperator: true, guide: "https://github.com/cli/cli#installation" },
+      { tools: ["go"], byOperator: true },
+    ],
+  },
+};
+
+function fake(w: Worker, more: Partial<FakeApi["workers"]> = {}) {
+  const api = installFakeApi(state({ accounts: [] }));
+  api.workers = workers({ workers: [w], repos: [{ name: "acme/web", whereJobsRun: "mac" }], ...more });
+  return api;
+}
+
+async function openBox() {
+  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/workers`);
+  render(<App />);
+  const line = await screen.findByRole("button", { name: /^box/ });
+  fireEvent.click(line);
+  return screen.getByRole("listitem", { name: "box" });
+}
+
+const step = (row: HTMLElement, name: string) => within(row).getByRole("listitem", { name });
+const stepLine = (row: HTMLElement, name: string) => within(step(row, name)).getByRole("button", { name: new RegExp(`^${name} (Done|Needs you|Waiting)`) });
+const posts = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
+
+beforeEach(() => {
+  window.localStorage.clear();
+  loginPoll.ms = 10;
+});
+
+describe("A worker's setup checklist", () => {
+  it("shows each step's state as the server decided it, and opens the first that needs the operator", async () => {
+    fake(
+      box({
+        readiness: { status: "not-ready", os: "linux", arch: "amd64", cpus: 4, checked },
+        setup: steps({ tools: noTmux, github: { state: "waiting", waitsFor: "tools" }, accounts: { state: "waiting", waitsFor: "tools" } }),
+      }),
+    );
+    const row = await openBox();
+    expect(within(row).getByRole("button", { name: /^box/ })).toHaveTextContent("Setting up");
+    expect(within(row).getByRole("button", { name: /^box/ })).toHaveTextContent("Tools needs you");
+    const list = within(row).getByRole("list", { name: "Setup of box" });
+    expect(Object.values(NAMES).map((n) => stepLine(list, n).textContent?.replace(/[▸▾]/, "").trim())).toEqual([
+      "Connect Done Linux, amd64, 4 CPUs",
+      "Repos Done",
+      "Tools Needs you",
+      "GitHub Waiting for Tools",
+      "Claude accounts Waiting for Tools",
+      "Capacity Done 1 session, 5 implementers at once",
+    ]);
+    expect(within(list).getAllByRole("button", { expanded: true })).toEqual([stepLine(list, "Tools")]);
+    // What is missing, and how to install it by hand.
+    const tools = step(list, "Tools");
+    expect(within(tools).getByRole("list", { name: "Tools problems on box" })).toHaveTextContent("tmux isn't installed");
+    const hand = within(within(tools).getByRole("list", { name: "Install by hand" })).getAllByRole("listitem");
+    expect(hand[0]).toHaveTextContent("sudo apt-get install -y tmux gh");
+    expect(within(hand[0]!).getByRole("button", { name: "Copy" })).toBeVisible();
+    expect(within(hand[0]!).getByRole("link", { name: "Install guide" })).toBeVisible();
+    expect(tools).toHaveTextContent("sudo needs you there, so its commands are yours to run.");
+    expect(hand[1]).toHaveTextContent("Install it where a command run over SSH finds it");
+    expect(within(tools).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument(); // nothing it installs itself
+    expect(row).toHaveTextContent("It takes no jobs until its setup is finished.");
+    expect(within(row).queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
+  });
+
+  it("opens the next step once the one before is done, and is at the same place when Settings opens again", async () => {
+    const api = fake(box({ setup: steps({ tools: noTmux, github: { state: "waiting", waitsFor: "tools" } }) }));
+    let row = await openBox();
+    api.workers = { ...api.workers, workers: [box({ setup: steps({ github: { state: "needs-you", blocks: true, problems: [problem("github-sign-in")] } }) })] };
+    api.readiness.box = { status: "not-ready", checked };
+    fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(stepLine(row, "GitHub")).toHaveAttribute("aria-expanded", "true"));
+    expect(within(step(row, "GitHub")).getByRole("button", { name: "Sign in" })).toBeVisible();
+    cleanup();
+    row = await openBox();
+    expect(stepLine(row, "GitHub")).toHaveAttribute("aria-expanded", "true");
+    expect(stepLine(row, "Tools")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("sets where each repo's jobs run, says it covers every worker, and checks the worker again", async () => {
+    const api = fake(box({ setup: steps({ repos: { state: "needs-you" } }) }));
+    api.readiness.box = { status: "ready", checked };
+    const row = await openBox();
+    const repos = step(row, "Repos");
+    expect(repos).toHaveTextContent("covers every worker, not only this one");
+    fireEvent.change(within(repos).getByLabelText("acme/web"), { target: { value: "workers-first" } });
+    expect(await within(row).findByText("Saved.")).toBeInTheDocument();
+    expect(posts(api, "/api/repo")).toEqual([{ name: "acme/web", whereJobsRun: "workers-first" }]);
+    expect(posts(api, "/api/worker/check")).toEqual([{ alias: "box" }]);
+    expect(within(repos).getByLabelText("acme/web")).toHaveValue("workers-first");
+  });
+
+  it("has a row for each account, with what it needs next: Sign in, First run, Ready", async () => {
+    fake(
+      box({
+        readiness: {
+          status: "ready",
+          checked,
+          accounts: [
+            { name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" },
+            { name: "work", dir: "~/.claude-work", signedIn: false },
+            { name: "ci", dir: "~/.claude-ci", signedIn: true },
+          ],
+        },
+        setup: steps({
+          accounts: {
+            state: "needs-you",
+            problems: [problem("sign-in", { account: "work", blocks: false }), problem("first-run", { account: "ci", blocks: false })],
+            accounts: [
+              { name: "", repos: ["acme/web"], state: "ready" },
+              { name: "work", repos: ["acme/api", "acme/infra"], state: "sign-in" },
+              { name: "ci", repos: ["acme/ci"], state: "first-run" },
+              { name: "new", repos: ["acme/new"], state: "waiting" },
+            ],
+          },
+        }),
+      }),
+    );
+    const row = await openBox();
+    const list = within(row).getByRole("list", { name: "Accounts for box" });
+    const account = (name: string) => within(list).getByRole("listitem", { name });
+    expect(account("Default account")).toHaveTextContent("Default account: signed in as sam@example.comReadyfor acme/web");
+    expect(within(account("work")).getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(account("work")).toHaveTextContent("for acme/api and acme/infra");
+    expect(within(account("ci")).getByRole("button", { name: "First run" })).toBeVisible();
+    expect(account("new")).toHaveTextContent("Waiting");
+  });
+
+  it("holds the two numbers, and Finish once it is ready, after which its details show", async () => {
+    const api = fake(box({ canFinish: true }));
+    const row = await openBox();
+    expect(within(row).getByRole("button", { name: /^box/ })).toHaveTextContent("Ready to finish");
+    fireEvent.click(stepLine(row, "Capacity"));
+    fireEvent.change(within(row).getByLabelText("Sessions at once for box"), { target: { value: "3" } });
+    fireEvent.click(within(row).getByRole("button", { name: "Save" }));
+    expect(await within(row).findByText("Saved.")).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Finish" }));
+    expect(await within(row).findByText("box is set up, and takes jobs now.")).toBeInTheDocument();
+    expect(posts(api, "/api/worker/finish")).toEqual([{ alias: "box" }]);
+    expect(within(row).queryByRole("list", { name: "Setup of box" })).not.toBeInTheDocument();
+    const line = within(row).getByRole("button", { name: /^box/ });
+    expect(line).toHaveTextContent("box Ready");
+    expect(line).toHaveFocus();
+  });
+
+  it("removes a half-finished machine", async () => {
+    const api = fake(box({ setup: steps({ tools: noTmux }) }));
+    const row = await openBox();
+    fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Removed box.")).toBeInTheDocument();
+    expect(posts(api, "/api/worker/remove")).toEqual([{ alias: "box" }]);
+  });
+
+  it("repairs a worker that isn't ready from the step it names, and closes again", async () => {
+    fake(
+      box({
+        settingUp: undefined,
+        readiness: { status: "not-ready", problems: [tmux], checked },
+        // The step that keeps it from being ready, not the first that needs the operator.
+        setup: steps({ repos: { state: "needs-you" }, tools: noTmux }),
+      }),
+    );
+    const row = await openBox();
+    expect(within(row).getByRole("button", { name: /^box/ })).toHaveTextContent("Needs you");
+    expect(row).toHaveTextContent("Its setup needs you at Tools.");
+    fireEvent.click(within(row).getByRole("button", { name: "Open Tools" }));
+    expect(stepLine(row, "Tools")).toHaveFocus();
+    expect(stepLine(row, "Tools")).toHaveAttribute("aria-expanded", "true");
+    expect(within(row).getAllByText("tmux isn't installed")).toHaveLength(1);
+    expect(within(row).queryByRole("button", { name: "Finish" })).not.toBeInTheDocument();
+    fireEvent.click(within(row).getByRole("button", { name: "Close the setup checklist" }));
+    expect(within(row).queryByRole("list", { name: "Setup of box" })).not.toBeInTheDocument();
+    expect(row).toHaveTextContent("Takes no jobs until this is fixed");
+  });
+
+  it("opens the same checklist for a worker that is ready", async () => {
+    fake(box({ settingUp: undefined }));
+    const row = await openBox();
+    expect(row).not.toHaveTextContent("Its setup needs you");
+    fireEvent.click(within(row).getByRole("button", { name: "Open the setup checklist" }));
+    expect(within(within(row).getByRole("list", { name: "Setup of box" })).queryAllByRole("button", { expanded: true })).toEqual([]);
+  });
+
+  it("shows a remote device each step's state, with nothing to change", async () => {
+    fake(box({ canFinish: true, setup: steps({ repos: { state: "needs-you" }, tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
+    const row = await openBox();
+    expect(stepLine(row, "Tools")).toHaveTextContent("Needs you");
+    expect(within(row).getByLabelText("acme/web")).toBeDisabled();
+    fireEvent.click(stepLine(row, "Capacity"));
+    expect(row).toHaveTextContent("1 sessions at once, 5 implementers at once");
+    for (const name of ["Finish", "Remove", "Check again", "Save"]) expect(within(row).queryByRole("button", { name })).not.toBeInTheDocument();
+  });
+
+  it("follows a worker with no check yet until its check is in", async () => {
+    const api = fake(box({ readiness: undefined, setup: steps({ connect: { state: "waiting" }, tools: { state: "waiting", waitsFor: "connect" } }) }));
+    const row = await openBox();
+    expect(stepLine(row, "Connect")).toHaveTextContent("Connect Waiting");
+    api.workers = { ...api.workers, workers: [box()] };
+    await waitFor(() => expect(stepLine(row, "Connect")).toHaveTextContent("Connect Done"), { timeout: 3000 });
+  });
+});
+
+describe("Installing a worker's tools", () => {
+  const download = "curl -O https://nodejs.org/node.tar.gz";
+  const claude = "bash claude-install.sh";
+  const lacking = (id: string, commands = [download, claude]): Partial<SetupStep> => ({
+    ...noTmux,
+    plan: { id, commands: [...noTmux.plan!.commands, ...commands.map((command) => ({ tools: ["node"], command }))] },
+  });
+  const tools = (row: HTMLElement) => within(step(row, "Tools"));
+  const put = (api: FakeApi, more: Partial<SetupStep>) => {
+    api.workers = { ...api.workers, workers: [box({ setup: steps({ tools: more }) })] };
+  };
+
+  it("shows the commands first, runs the plan by its ID, shows the output as it comes, and reads the worker again", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    const shown = tools(row).getByRole("list", { name: "Commands to run" });
+    expect(within(shown).getAllByRole("listitem").map((li) => li.textContent?.trim())).toEqual([download, claude]);
+    expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("sudo apt-get install -y tmux gh");
+    expect(posts(api, "/api/worker/install")).toEqual([]);
+
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    expect(posts(api, "/api/worker/install")).toEqual([{ alias: "box", plan: "p1" }]);
+    api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "running", output: "### 40%" }, { tools: ["node"], command: claude, state: "waiting" }] };
+    expect(await tools(row).findByLabelText("Output")).toHaveTextContent("### 40%");
+    api.installs.box = { phase: "checking", runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "done" }] };
+    expect(await tools(row).findByText("Checking box again…")).toBeInTheDocument();
+    expect(tools(row).queryByRole("button", { name: "Cancel the install" })).not.toBeInTheDocument();
+    put(api, { state: "done" });
+    api.installs.box = { ...api.installs.box, phase: "done" };
+    expect(await tools(row).findByText("Everything its jobs need is installed.")).toBeInTheDocument();
+    expect(tools(row).queryByRole("list", { name: "Install" })).not.toBeInTheDocument();
+  });
+
+  it("marks the commands that use sudo before anything runs, and says when every one runs as root", async () => {
+    const packages = "sudo -n apt-get install -y tmux";
+    const plan = { id: "p1", commands: [{ tools: ["tmux"], command: packages, sudo: true }, { tools: ["claude"], command: claude }] };
+    fake(box({ setup: steps({ tools: { ...noTmux, plan } }) }));
+    let row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    const shown = within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem");
+    expect(shown.map((li) => within(li).queryByText("sudo") !== null)).toEqual([true, false]);
+    expect(step(row, "Tools")).toHaveTextContent("Those marked sudo run as root.");
+    expect(tools(row).queryByRole("list", { name: "Install by hand" })).not.toBeInTheDocument();
+    cleanup();
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: { ...plan, root: true, commands: [{ tools: ["claude"], command: claude }] } } }) }));
+    row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    expect(step(row, "Tools")).toHaveTextContent("You sign in there as root, so all of them run as root.");
+  });
+
+  it("says which Go it installs and why, and names the repos of the tools left to the operator", async () => {
+    const plan = (go: InstallGo) => ({ id: "p1", go, commands: [{ tools: ["go"], command: download }, { tools: ["cargo"], repos: ["acme/api", "acme/web"], byOperator: true }] });
+    const old = problem("repo-go", { blocks: false, repos: ["acme/api"], found: "1.22.4", need: "1.25.3" });
+    const said = async (go: InstallGo) => {
+      cleanup();
+      fake(box({ setup: steps({ tools: { state: "needs-you", problems: [old], plan: plan(go) } }) }));
+      const row = await openBox();
+      fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+      return step(row, "Tools");
+    };
+    let shown = await said({ version: "1.25.3", repos: ["acme/api"], unread: ["acme/web"] });
+    expect(shown).toHaveTextContent("Go is 1.22.4: the go.mod of acme/api asks for 1.25.3");
+    expect(shown).toHaveTextContent("Go is version 1.25.3, the highest your repos ask for, in the go.mod of acme/api; no version could be read in a go.mod of acme/web.");
+    expect(within(shown).getByRole("list", { name: "Install by hand" })).toHaveTextContent("cargo, for acme/api and acme/web");
+    shown = await said({ version: "1.27.5", unread: ["acme/web"] });
+    expect(shown).toHaveTextContent("Go is version 1.27.5: no version could be read in a go.mod of acme/web.");
+  });
+
+  it("says which command failed, with its output, and then plans only what is still missing", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "running" }] };
+    let row = await openBox(); // under way already, from another page
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    put(api, lacking("p2", [claude]));
+    api.installs.box = {
+      phase: "failed",
+      error: `${claude} failed (exit 1)`,
+      runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "failed", output: "no space left" }],
+    };
+    expect(await tools(row).findByRole("alert")).toHaveTextContent(`${claude} failed (exit 1)`);
+    expect(tools(row).getByLabelText("Output")).toHaveTextContent("no space left");
+    // Still said when Settings opens again.
+    cleanup();
+    row = await openBox();
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("failed (exit 1)");
+    fireEvent.click(tools(row).getByRole("button", { name: "Install again" }));
+    expect(within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("no longer shows a failed install once what failed is there, whatever else is left", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    api.installs.box = {
+      phase: "failed",
+      error: `${download} failed (exit 22)`,
+      runs: [{ tools: ["node"], command: download, state: "failed", output: "no route" }, { tools: ["claude"], command: claude, state: "waiting" }],
+    };
+    const row = await openBox();
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("failed (exit 22)");
+    // Node is installed by hand; tmux and gh are still the operator's, and Claude Code is still planned.
+    put(api, { ...noTmux, plan: { id: "p2", commands: [...noTmux.plan!.commands, { tools: ["claude"], command: claude }] } });
+    fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(tools(row).queryByRole("alert")).not.toBeInTheDocument());
+    expect(tools(row).queryByRole("list", { name: "Install" })).not.toBeInTheDocument();
+    expect(tools(row).getByRole("button", { name: "Install" })).toBeVisible();
+  });
+
+  it("cancels an install", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    fireEvent.click(await tools(row).findByRole("button", { name: "Cancel the install" }));
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("the install was canceled");
+    expect(posts(api, "/api/worker/install/cancel")).toEqual([{ alias: "box" }]);
+    expect(tools(row).getByRole("button", { name: "Install again" })).toBeVisible();
+  });
+
+  it("runs nothing the machine has changed under, and has the new commands looked at first", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    put(api, lacking("p2", [claude]));
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("nothing was run");
+    await waitFor(() => expect(tools(row).queryByRole("button", { name: "Run these commands" })).not.toBeInTheDocument());
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    expect(posts(api, "/api/worker/install").at(-1)).toEqual({ alias: "box", plan: "p2" });
+  });
+
+  describe("with Docker", () => {
+    const engine = "sudo -n apt-get install -y docker-ce";
+    const needs = problem("repo-docker", { blocks: false, repos: ["acme/api"], tools: ["docker"], docker: "missing" });
+    const byHand = { tools: ["docker"], repos: ["acme/api"], command: "(cd x && sudo apt-get install -y docker-ce)", sudo: true, byOperator: true, guide: "https://docs.docker.com/" };
+    const offered = (commands: string[] = []): Partial<SetupStep> => {
+      const others = commands.map((command) => ({ tools: ["node"], command }));
+      return {
+        state: "needs-you",
+        problems: [needs],
+        plan: { ...(commands.length > 0 && { id: "p1" }), commands: [...others, byHand] },
+        dockerPlan: { id: "p1-docker", commands: [...others, { tools: ["docker"], repos: ["acme/api"], command: engine, sudo: true }] },
+      };
+    };
+    const commands = (row: HTMLElement) =>
+      within(tools(row).getByRole("list", { name: "Commands to run" })).getAllByRole("listitem").map((li) => li.querySelector("code")?.textContent);
+
+    it("installs it only once chosen, apart from the other tools, and says what it lets jobs do", async () => {
+      const api = fake(box({ setup: steps({ tools: offered([download]) }) }));
+      const row = await openBox();
+      const choice = tools(row).getByRole("checkbox", { name: "Install Docker too" });
+      expect(choice).not.toBeChecked();
+      expect(choice).toHaveAccessibleDescription(/jobs on box can build and run any container.*read, change and delete every file the user you connect as can.*rootless mode/);
+      expect(step(row, "Tools")).toHaveTextContent("acme/api needs docker, which isn't installed: none of its jobs run here until it works");
+      const hand = tools(row).getByRole("list", { name: "Install by hand" });
+      expect(hand).toHaveTextContent("docker, as rootless Docker Engine, for acme/api");
+      expect(step(row, "Tools")).not.toHaveTextContent("sudo needs you there");
+      fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+      expect(commands(row)).toEqual([download]);
+
+      fireEvent.click(choice);
+      expect(tools(row).queryByRole("list", { name: "Commands to run" })).not.toBeInTheDocument(); // the new ones are looked at first
+      expect(step(row, "Tools")).not.toHaveTextContent("has changed");
+      expect(tools(row).queryByRole("list", { name: "Install by hand" })).not.toBeInTheDocument();
+      fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+      expect(commands(row)).toEqual([download, engine]);
+      fireEvent.click(tools(row).getByRole("button", { name: "Run these commands" }));
+      expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+      expect(posts(api, "/api/worker/install")).toEqual([{ alias: "box", plan: "p1-docker", docker: true }]);
+      // The next install has to be chosen again.
+      fireEvent.click(tools(row).getByRole("button", { name: "Cancel the install" }));
+      expect(await tools(row).findByRole("checkbox", { name: "Install Docker too" })).not.toBeChecked();
+    });
+
+    it("offers nothing to run until it is chosen, when Docker is all that is missing", async () => {
+      fake(box({ setup: steps({ tools: offered() }) }));
+      const row = await openBox();
+      expect(tools(row).queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
+      fireEvent.click(tools(row).getByRole("checkbox", { name: "Install Docker too" }));
+      expect(tools(row).getByRole("button", { name: "Install" })).toBeVisible();
+    });
+
+    it("names Colima on macOS", async () => {
+      const mac = box({ setup: steps({ tools: offered() }) });
+      fake({ ...mac, readiness: { ...mac.readiness!, os: "darwin" } });
+      const row = await openBox();
+      expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("docker, through Colima, for acme/api");
+      expect(tools(row).getByRole("checkbox", { name: "Install Docker too" })).toHaveAccessibleDescription(/your home folder there.*Colima.*starts again when you sign in/);
+    });
+
+    it("says why a docker that is there can't be used, and offers no install of it", async () => {
+      for (const [docker, why] of [
+        ["stopped", "its daemon doesn't answer"],
+        ["denied", "its daemon refuses the user"],
+        ["silent", "its daemon didn't answer within 10 seconds"],
+      ] as const) {
+        cleanup();
+        const plan = { commands: [{ tools: ["docker"], repos: ["acme/api", "acme/web"], byOperator: true }] };
+        const tool = { ...needs, docker, repos: ["acme/api", "acme/web"] };
+        const api = fake(box({ setup: steps({ tools: { state: "needs-you", problems: [tool], plan } }) }));
+        api.installs.box = { phase: "failed", error: "its setup failed (exit 1)", runs: [{ tools: ["docker"], command: engine, state: "failed", output: "no" }] };
+        const row = await openBox();
+        expect(step(row, "Tools")).toHaveTextContent(`acme/api and acme/web need docker, and ${why}`);
+        expect(step(row, "Tools")).toHaveTextContent("none of their jobs run here until it works");
+        expect(tools(row).getByRole("list", { name: "Install by hand" })).toHaveTextContent("Get docker version to work over SSH there");
+        expect(tools(row).queryByRole("checkbox")).not.toBeInTheDocument();
+        expect(await tools(row).findByRole("alert")).toHaveTextContent("its setup failed (exit 1)"); // the install that left it so
+      }
+    });
+  });
+
+  it("offers a remote device no install, and says curl comes first where it is missing", async () => {
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
+    expect(tools(await openBox()).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();
+    cleanup();
+    fake(box({ setup: steps({ tools: { ...noTmux, plan: { needsCurl: true, commands: [{ tools: ["curl"], command: "sudo apt-get install -y curl", byOperator: true }] } } }) }));
+    const row = await openBox();
+    expect(step(row, "Tools")).toHaveTextContent("downloaded with curl, which isn't there");
+    expect(tools(row).queryByRole("button", { name: /^Install/ })).not.toBeInTheDocument();
+  });
+});

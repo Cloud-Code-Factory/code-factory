@@ -5,13 +5,16 @@
 #         release it shipped with), for testing by hand: make worker-dev
 #   stub  the test harness's fakes (internal/testharness/fakeclaude, fakegh), built for Linux into stub/ in the build
 #         context: the Go integration tests (internal/testworker) build it this way
+#   bare  a machine nobody has readied: sshd, curl and sudo, and no tmux, git, gh, Node or claude, for the tests of
+#         installing them. nodejs.org, claude.ai, dl.google.com, cli.github.com and download.docker.com are a stand-in there
+#         (internal/testharness/fakedownloads), and so are the distro's packages (bare-packages.sh), on the machine itself
 # Needs BuildKit (docker buildx), which skips the stage it doesn't use.
 ARG CLAUDE=real
 
-FROM debian:trixie-slim AS base
+FROM debian:trixie-slim AS machine
 ENV LANG=C.UTF-8
 RUN apt-get update -q \
-	&& apt-get install -yq --no-install-recommends openssh-server openssh-client tmux git ca-certificates curl procps xz-utils libatomic1 \
+	&& apt-get install -yq --no-install-recommends openssh-server ca-certificates curl \
 	&& rm -rf /var/lib/apt/lists/* \
 	&& rm -f /etc/ssh/ssh_host_* \
 	&& useradd --create-home --shell /bin/bash cf \
@@ -20,6 +23,11 @@ COPY sshd_config /etc/ssh/sshd_config.d/worker.conf
 COPY entrypoint.sh /usr/local/sbin/worker-entrypoint
 EXPOSE 22
 ENTRYPOINT ["/usr/local/sbin/worker-entrypoint"]
+
+FROM machine AS base
+RUN apt-get update -q \
+	&& apt-get install -yq --no-install-recommends openssh-client tmux git procps xz-utils libatomic1 \
+	&& rm -rf /var/lib/apt/lists/*
 
 # Node, which the plugin's scripts run on: nodejs.org's official Linux build, pinned to a version that meets
 # engines.node in plugin/package.json (packaging/worker_node_test.sh checks it), each tarball checked against its
@@ -57,11 +65,32 @@ USER root
 RUN ln -s /home/cf/.local/bin/claude /usr/local/bin/claude && claude --version
 
 FROM base AS claude-stub
-COPY stub/fakeclaude stub/fakegh /usr/local/lib/code-factory-stub/
+COPY stub/fakeclaude stub/fakegh stub/fakedownloads /usr/local/lib/code-factory-stub/
 COPY stub-claude.sh /usr/local/bin/claude
 COPY stub-gh.sh /usr/local/bin/gh
 # The default account has finished claude's first-run setup, as a worker readied by hand has: the readiness
 # check reads ~/.claude.json for hasCompletedOnboarding.
 RUN printf '{"hasCompletedOnboarding": true}\n' >/home/cf/.claude.json && chown cf:cf /home/cf/.claude.json && chmod 600 /home/cf/.claude.json
+
+# The stand-in answers for the real sites' names (docker run --add-host), so what is tested is the very commands an
+# operator sees, and nothing is fetched from the network.
+FROM debian:trixie-slim AS bare-packages
+RUN apt-get update -q && apt-get install -yq --no-install-recommends apt-utils gnupg && rm -rf /var/lib/apt/lists/*
+COPY bare-packages.sh /
+RUN /bare-packages.sh /packages
+
+FROM machine AS claude-bare
+RUN apt-get update -q && apt-get install -yq --no-install-recommends sudo && rm -rf /var/lib/apt/lists/* /etc/apt/sources.list.d/*
+COPY --from=bare-packages /packages /usr/local/lib/code-factory-stub/packages
+RUN echo 'deb [trusted=yes] file:/usr/local/lib/code-factory-stub/packages/distro ./' >/etc/apt/sources.list
+COPY stub/fakeclaude stub/fakedownloads /usr/local/lib/code-factory-stub/
+COPY stub-claude.sh bare-entrypoint.sh /usr/local/lib/code-factory-stub/
+# What installing Docker asks of systemd and the kernel. Debian's image has a policy that keeps packages from starting
+# anything, which a real machine hasn't. apt has dpkg look for commands in the system's own folders only.
+COPY stub-systemd.sh /usr/bin/systemctl
+COPY stub-systemd.sh /usr/bin/loginctl
+COPY stub-systemd.sh /usr/bin/modprobe
+RUN rm -f /usr/sbin/policy-rc.d && mkdir -p /run/systemd/system && touch /var/log/stand-ins && chmod 666 /var/log/stand-ins
+ENTRYPOINT ["/usr/local/lib/code-factory-stub/bare-entrypoint.sh"]
 
 FROM claude-${CLAUDE}

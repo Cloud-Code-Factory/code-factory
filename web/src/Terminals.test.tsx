@@ -147,7 +147,7 @@ describe("blank terminals on a worker", () => {
     );
   });
 
-  it("opens one on a worker kept from jobs, where Start waits for another pick; never on an unreachable one", async () => {
+  it("opens one on a worker kept from jobs, where Start waits for another pick; never on one that is unreachable or being set up", async () => {
     const full = {
       ...placed,
       queue: [{ kind: "spec" as const, number: 3, title: "Spec: gears" }],
@@ -155,6 +155,7 @@ describe("blank terminals on a worker", () => {
         { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
         { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use" },
         { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", unreachable: true },
+        { worker: "box", sessionsAtOnce: 1, slotsHeld: 0, why: "it is being set up", settingUp: true },
       ],
     };
     const api = installFakeApi({ repos: [full] });
@@ -165,6 +166,7 @@ describe("blank terminals on a worker", () => {
     const options = within(machine).getAllByRole("option");
     expect(options[1]).not.toBeDisabled();
     expect(options[2]).toBeDisabled();
+    expect(options[3]).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Start #3" })).not.toBeDisabled();
     fireEvent.change(machine, { target: { value: "mini" } });
     const start = within(panel).getByRole("button", { name: "Start #3" });

@@ -32,10 +32,17 @@ type cloudWorkerState struct {
 	Hold bool
 }
 
-// HoldsCloudWorker is whether alias is a cloud worker not to be connected to yet, as saved (config.CloudWorker.Creating)
-// or as its card's state has it (cloudWorkerState.Hold): a connection made before its host keys are known would take any
+// HoldsWorker is whether alias is a worker not to be connected to yet: one whose Host entry isn't written yet
+// (connectWorker), or a cloud worker still being made, as saved (config.CloudWorker.Creating) or as its card's state has
+// it (cloudWorkerState.Hold): a connection made before its host keys are known would take any
 // host's key, and stay open for later commands to share.
-func (s *Server) HoldsCloudWorker(alias string) bool {
+func (s *Server) HoldsWorker(alias string) bool {
+	s.cloudMu.Lock()
+	unwritten := s.unwritten[alias] > 0
+	s.cloudMu.Unlock()
+	if unwritten {
+		return true
+	}
 	wk, ok := s.cfg.Worker(alias)
 	if !ok || wk.Cloud == nil {
 		return false
@@ -85,10 +92,14 @@ func (s *Server) cloudWorkersAllowed(ctx context.Context) *CloudWorkers {
 	return &CloudWorkers{Included: a.Workers, Limit: a.WorkerLimit}
 }
 
+// writeSSHConfig writes Code Factory's ssh config from the config as it is now. One at a time: a slower write, from an older
+// read, would otherwise take out the entry and host key of a worker added meanwhile.
 func (s *Server) writeSSHConfig() error {
 	if s.WriteSSHConfig == nil {
 		return errors.New("no ssh config of Code Factory's own here")
 	}
+	s.sshConfigMu.Lock()
+	defer s.sshConfigMu.Unlock()
 	return s.WriteSSHConfig()
 }
 
@@ -153,7 +164,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		return
 	}
 	sessions := max(req.SessionsAtOnce, 1)
-	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions,
+	wk := config.Worker{Alias: req.Name, SessionsAtOnce: sessions, SettingUp: true,
 		Cloud: &config.CloudWorker{ID: cw.ID, Host: cw.Host, User: cw.User, Port: cw.Port, HostKeys: cw.HostKeys,
 			Creating:        cw.State != cloud.WorkerReady,
 			SuggestSessions: cw.State != cloud.WorkerReady && req.SessionsAtOnce == 0}}
@@ -177,7 +188,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		go s.finishCloudWorker(c, req.Name, cw, req.SessionsAtOnce == 0)
 	}
 	v := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: []string{},
-		Cloud: true}
+		Cloud: true, SettingUp: true}
 	v.State, v.Error = s.cloudState(req.Name)
 	writeJSON(w, http.StatusOK, v)
 }
@@ -267,10 +278,8 @@ func (s *Server) finishCloudWorker(c *cloud.Client, alias string, cw cloud.Worke
 			set(cloudWorkerState{State: "failed", Error: "saving how it is reached: " + err.Error(), Hold: true})
 			return
 		}
-		// A connection opened meanwhile was made without these keys, and ssh would share it with what follows.
-		if s.CloseWorker != nil {
-			s.CloseWorker(ctx, alias)
-		}
+		// A connection opened before was made without these keys: nothing shares it now, as the entry with them has its own
+		// (workers.SSH).
 	}
 	set(cloudWorkerState{State: "checking"})
 	rd := s.checkWorker(ctx, alias)
@@ -303,12 +312,18 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	if err := c.DeleteWorker(ctx, wk.Cloud.ID); err != nil {
+		// Its entry may have gone from the ssh config, had another worker been added or removed meanwhile.
+		s.holdUnwritten(wk.Alias, true)
+		defer s.holdUnwritten(wk.Alias, false)
 		if aerr := s.cfg.AddWorker(wk); aerr != nil {
 			slog.Error("putting back a cloud worker Code Factory Cloud didn't delete", "worker", wk.Alias, "error", aerr.Error())
 		} else if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "failed" {
 			// Its wait (finishCloudWorker) may have found it gone meanwhile and ended: its card says so rather than
 			// staying Creating or Checking. A wait still going sets it again.
 			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "Code Factory Cloud couldn't delete it: remove it again.", Hold: st.Hold})
+		}
+		if werr := s.writeSSHConfig(); werr != nil {
+			s.setCloudWorker(wk.Alias, cloudWorkerState{State: "failed", Error: "writing its alias in Code Factory's ssh config: " + werr.Error(), Hold: true})
 		}
 		return err
 	}

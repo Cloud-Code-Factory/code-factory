@@ -53,7 +53,7 @@ export interface Readiness {
  * sentence.
  */
 export interface Problem {
-  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption';
+  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption';
   /**
    * Blocks says the worker takes no jobs because of it; without, it is a warning.
    */
@@ -71,15 +71,151 @@ export interface Problem {
   macLogin?: Login;
   /**
    * Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-   * sign-in, first-run, github-push or repo-tools.
+   * sign-in, first-run, github-push, repo-tools or repo-docker. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
    */
   repos?: string[];
   tools?: string[]; // the commands that aren't there
-  need?: string; // the least version of node that will do
-  found?: string; // what is there instead: an OS, a CPU or node's version
+  need?: string; // the least version of node, or of Go, that will do
+  found?: string; // what is there instead: an OS, a CPU, or node's or Go's version
   broken?: boolean; // node is there and doesn't run
+  /**
+   * Docker is, for a repo-docker, why docker can't be used there.
+   */
+  docker?: 'missing' | 'stopped' | 'denied' | 'silent';
   outdated?: string[]; // what is outdated on the SSH connection: "key exchange (<its name>)"
   error?: string; // why the check failed
+}
+/**
+ * SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows
+ * it.
+ */
+export interface SetupStep {
+  step: 'connect' | 'repos' | 'tools' | 'github' | 'accounts' | 'capacity';
+  state: 'done' | 'needs-you' | 'waiting';
+  /**
+   * WaitsFor is the earlier step it waits for; "" while waiting is for the machine itself, to be made or checked.
+   */
+  waitsFor?: 'connect' | 'repos' | 'tools';
+  /**
+   * Blocks says that, needing the operator, it keeps the worker from being ready.
+   */
+  blocks?: boolean;
+  /**
+   * Problems are those of the readiness check this step fixes: each is in one step.
+   */
+  problems?: Problem[];
+  /**
+   * Notes are the check's, on the connect step.
+   */
+  notes?: string[];
+  /**
+   * Plan is what installs what the tools step lacks: the Mac's console only.
+   */
+  plan?: InstallPlan;
+  /**
+   * DockerPlan is Plan with Docker in it too, for an operator who chooses to have Code Factory install it: it is never
+   * part of Plan. nil where a repo doesn't need it, or it is the operator's to set up.
+   */
+  dockerPlan?: InstallPlan;
+  /**
+   * Accounts are, on the accounts step, each account of the repos that may run on workers.
+   */
+  accounts?: SetupAccount[];
+}
+/**
+ * InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
+ * shows them, and has them run by the plan's ID.
+ */
+export interface InstallPlan {
+  /**
+   * ID names the plan by what is in it; "" when every command is left to the operator.
+   */
+  id?: string;
+  commands: InstallCommand[];
+  /**
+   * Root says the worker's user is root, so every command runs as root, with no sudo.
+   */
+  root?: boolean;
+  /**
+   * Go is the version of Go it installs, and why that one; nil when it installs none.
+   */
+  go?: InstallGo;
+  /**
+   * NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
+   */
+  needsCurl?: boolean;
+}
+/**
+ * InstallGo is the version of Go the repos that may run on workers need: the highest their go.mod files ask for.
+ */
+export interface InstallGo {
+  version: string;
+  repos?: string[]; // those whose go.mod asks for it; none when none could be read
+  unread?: string[]; // those that need Go, with no version that could be read in a go.mod
+}
+/**
+ * InstallCommand is one command of an install plan.
+ */
+export interface InstallCommand {
+  tools: string[]; // what it is for
+  repos?: string[]; // those that need it, for repos' tools
+  /**
+   * Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know, and for packages on a
+   * machine whose package manager it doesn't: they are left to the operator.
+   */
+  command?: string;
+  sudo?: boolean; // it, or part of it, runs as root through sudo
+  /**
+   * ByOperator says Code Factory doesn't run it: the operator does, on the worker.
+   */
+  byOperator?: boolean;
+  /**
+   * Guide is the publisher's own install guide, for a machine the command doesn't suit.
+   */
+  guide?: string;
+}
+/**
+ * InstallPhase is where an install stands.
+ */
+export type InstallPhase = string;
+export const InstallStarting: InstallPhase = "starting"; // the worker is checked again, to see that the plan still fits it
+export const InstallRunning: InstallPhase = "running";
+export const InstallChecking: InstallPhase = "checking"; // its commands have ended: the worker is checked again
+export const InstallDone: InstallPhase = "done";
+export const InstallFailed: InstallPhase = "failed"; // a command failed, or it was canceled; Error says which
+/**
+ * Install is a worker's install, running or the last one that ran.
+ */
+export interface Install {
+  plan?: string; // its plan's ID
+  phase: '' | 'starting' | 'running' | 'checking' | 'done' | 'failed';
+  runs: InstallRun[]; // the commands it runs, in order
+  error?: string;
+}
+/**
+ * InstallRunState is how far one command of an install is.
+ */
+export type InstallRunState = string;
+export const RunWaiting: InstallRunState = "waiting";
+export const RunRunning: InstallRunState = "running";
+export const RunDone: InstallRunState = "done";
+export const RunFailed: InstallRunState = "failed"; // it failed, or was stopped
+/**
+ * InstallRun is one command of an install and what it said.
+ */
+export interface InstallRun {
+  tools: string[]; // what it is part of installing (InstallCommand)
+  command: string;
+  state: 'waiting' | 'running' | 'done' | 'failed';
+  output?: string; // the end of it, as plain text
+}
+/**
+ * SetupAccount is an account's row in the accounts step: what it needs next there.
+ */
+export interface SetupAccount {
+  name: string; // "" the default account
+  repos: string[];
+  state: 'waiting' | 'sign-in' | 'first-run' | 'ready';
 }
 /**
  * Login is a claude.ai login, or the part of one that differs from another.

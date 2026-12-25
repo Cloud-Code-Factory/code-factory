@@ -4,7 +4,7 @@ import { accountName, WorkerProblems } from "./WorkerProblems";
 
 // statusText is what a check's status adds to its problems: why an asleep Fly Sprite isn't checked, and what ssh said of
 // a worker that can't be reached. "" for the rest, which the machine's line and the problems say.
-function statusText(r: Readiness): string {
+export function statusText(r: Readiness): string {
   if (r.status === "unreachable") return r.error ? `Unreachable: ${r.error}` : "Unreachable";
   if (r.status !== "asleep") return "";
   const asleep = "Asleep: no jobs, so it isn't checked until one starts.";

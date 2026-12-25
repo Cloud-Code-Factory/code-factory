@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Install, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -99,6 +99,9 @@ export interface FakeApi {
   // an alias it hasn't got.
   workers: Workers;
   readiness: Record<string, Readiness>;
+  // What POST /api/worker/connect answers once the host key it showed (FAKE_HOST_KEY) is confirmed, until left out: the
+  // machine becomes a worker. A name in workers.aliases answers alias.
+  connects?: WorkerConnect;
   // Where a request with no token is sent to sign in, as the Internet level answers one with no passkey session.
   signIn?: string;
   // The Sign in logins, by config folder ("" the default account), as GET /api/login answers them; a worker's by
@@ -116,6 +119,9 @@ export interface FakeApi {
   // finishes it, and the worker's readiness has the login.
   githubSignIns: Record<string, LoginState>;
   githubApproves?: string;
+  // Workers' installs, by alias, as GET /api/worker/install answers them: a test sets how far one is. POST
+  // /api/worker/install starts one of the plan named, unless it isn't the one the worker's tools step has now.
+  installs: Record<string, Install>;
   // githubRefuses is why a sign-in with a token fails; left out, it waits for githubApproves.
   githubRefuses?: string;
   // The config folders claude is signed in to already, as GET /api/login/check finds them; a login signed in
@@ -153,6 +159,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     hold: {},
     logins: {},
     githubSignIns: {},
+    installs: {},
     loginRuns: 0,
     guide: { installed: {}, setUp: {} },
     passkeys: [],
@@ -238,6 +245,10 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/worker/github/token") return startGitHubTokenSignIn(api, body as { alias: string; token: string });
       if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
       if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
+      if (method === "POST" && url.pathname === "/api/worker/install") return startInstall(api, body as { alias: string; plan: string; docker?: boolean });
+      if (method === "GET" && url.pathname === "/api/worker/install")
+        return json(200, { install: api.installs[url.searchParams.get("alias") ?? ""] ?? { phase: "", runs: [] } });
+      if (method === "POST" && url.pathname === "/api/worker/install/cancel") return cancelInstall(api, body as { alias: string });
       if (method === "GET" && url.pathname === "/api/guide" && api.guideRefusal) return refused(api.guideRefusal);
       if (method === "GET" && url.pathname === "/api/guide") return json(200, guide(api));
       if (method === "POST" && url.pathname === "/api/guide/seen") {
@@ -509,6 +520,8 @@ function endNothing(api: FakeApi, req: { id: string }, closed: number[]): Respon
 // editRepo changes a repo's config.
 function editRepo(api: FakeApi, req: RepoEdit & { name: string }): Response {
   if (api.repoRefusal) return refused(api.repoRefusal);
+  const where = req.whereJobsRun;
+  if (where) api.workers = { ...api.workers, repos: api.workers.repos.map((r) => (r.name === req.name ? { ...r, whereJobsRun: where } : r)) };
   const repo = api.state.repos.find((r) => r.name === req.name);
   if (!repo) return json(200, {});
   const { name: _name, ...edit } = req;
@@ -767,6 +780,28 @@ function cancelGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Respons
   return json(200, { login });
 }
 
+function startInstall(api: FakeApi, { alias, plan, docker }: { alias: string; plan: string; docker?: boolean }): Response {
+  const step = api.workers.workers.find((w) => w.alias === alias)?.setup.find((s) => s.step === "tools");
+  const now = docker ? step?.dockerPlan : step?.plan;
+  if (now?.id !== plan) return json(409, { error: "what this machine needs has changed since these commands were shown, so nothing was run: look at them again" });
+  const runs = now.commands.filter((c) => !c.byOperator).map((c, i) => ({ tools: c.tools, command: c.command ?? "", state: i === 0 ? ("running" as const) : ("waiting" as const) }));
+  const install: Install = { plan, phase: "running", runs };
+  api.installs = { ...api.installs, [alias]: install };
+  return json(200, { install });
+}
+
+function cancelInstall(api: FakeApi, { alias }: { alias: string }): Response {
+  const cur = api.installs[alias] ?? { phase: "", runs: [] };
+  const install: Install = {
+    ...cur,
+    phase: "failed",
+    error: "the install was canceled",
+    runs: cur.runs.map((r) => (r.state === "running" ? { ...r, state: "failed" } : r)),
+  };
+  api.installs = { ...api.installs, [alias]: install };
+  return json(200, { install });
+}
+
 // folderSignedIn is GET /api/login/check: claude is signed in to the folder already, or a login here signed it in.
 function folderSignedIn(api: FakeApi, dir: string): boolean {
   const d = loginFolder(dir);
@@ -846,7 +881,19 @@ function proposeRemote(api: FakeApi, req: RemoteSettings): Response {
   return json(200, { applied: false, pending });
 }
 
-type WorkerReq = { alias?: string; sessionsAtOnce?: number; implementersAtOnce?: number };
+// FAKE_HOST_KEY is the host key every machine added by its address shows.
+export const FAKE_HOST_KEY = {
+  outcome: "confirm",
+  hostKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ3KhXdTwQp0kCRZrWXHwH9sBLhGRYhUfBCtbdNTPR4P",
+  keyType: "ED25519",
+  fingerprint: "SHA256:C3GNc+9pVzFjQjBokKIJ4mmI0IUDXh0f/bZpspj5V5k",
+} satisfies WorkerConnect;
+
+type WorkerReq = { name?: string; hostKey?: string; alias?: string; sessionsAtOnce?: number; implementersAtOnce?: number };
+
+// settingUp is what an added worker has until its setup is finished. The server decides its steps: a test that needs them
+// changes api.workers.
+const settingUp = (r: Readiness) => ({ settingUp: true, setup: [], ...(r.status === "ready" && { canFinish: true }) });
 
 // workerCall is a Workers POST: implementers at once 0 or left out is 5 on add, kept on a change. A check is never
 // refused; the others answer workerRefusal when the test gives one.
@@ -871,18 +918,31 @@ function workerCall(api: FakeApi, path: string, req: WorkerReq): Response {
     }
     case "/api/workers": {
       const r = check();
-      api.workers = { ...w, workers: [...w.workers, { alias, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl || 5, readiness: r, jobs: [] }] };
+      api.workers = { ...w, workers: [...w.workers, { alias, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl || 5, readiness: r, jobs: [], ...settingUp(r) }] };
       return json(200, r);
+    }
+    case "/api/worker/connect": {
+      const name = req.name ?? "";
+      if (w.aliases.includes(name)) return json(200, { outcome: "alias", text: `${name} is already a Host in your ~/.ssh/config.` } satisfies WorkerConnect);
+      if (!req.hostKey) return json(200, FAKE_HOST_KEY);
+      if (api.connects) return json(200, api.connects);
+      const r = api.readiness[name] ?? { status: "ready", checked: "2026-12-18T12:00:00Z" };
+      const suggested = Math.max(1, Math.floor((r.cpus ?? 0) / 2));
+      api.workers = { ...w, workers: [...w.workers, { alias: name, sessionsAtOnce: suggested, implementersAtOnce: 5, readiness: r, jobs: [], ...settingUp(r) }] };
+      return json(200, { outcome: "connected", check: { ...r, suggestedSessionsAtOnce: suggested } } satisfies WorkerConnect);
     }
     case "/api/worker":
       api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, sessionsAtOnce: req.sessionsAtOnce ?? 1, implementersAtOnce: impl === undefined ? x.implementersAtOnce : impl || 5 } : x)) };
       return json(200, req);
     case "/api/workers/cloud": {
       const name = (req as { name?: string }).name ?? "";
-      const added = { alias: name, sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], cloud: true, state: "creating" as const };
+      const added = { alias: name, sessionsAtOnce: 1, implementersAtOnce: 5, jobs: [], cloud: true, state: "creating" as const, settingUp: true, setup: [] };
       api.workers = { ...w, workers: [...w.workers, added] };
       return json(200, added);
     }
+    case "/api/worker/finish":
+      api.workers = { ...w, workers: w.workers.map((x) => (x.alias === alias ? { ...x, settingUp: undefined, canFinish: undefined } : x)) };
+      return json(200, { finished: alias });
     case "/api/worker/remove":
       api.workers = { ...w, workers: w.workers.filter((y) => y.alias !== alias) };
       return json(200, { removed: alias });

@@ -12,8 +12,6 @@ import (
 	"sync"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
 // Cloud workers (ADR 0013): workers Code Factory Cloud runs for the operator, reached over SSH like any other
@@ -86,81 +84,4 @@ func CloudKey(dir string) (string, error) {
 		return "", err
 	}
 	return line, nil
-}
-
-// CloudHost is a cloud worker's Host entry in code-factory's ssh config file.
-type CloudHost struct {
-	Alias, HostName, User string
-	Port                  int    // 0: 22
-	Key                   string // the cloud-worker key's path
-	KnownHosts            string // its known hosts file's path
-	// HostKeys are the only keys its host may have, each as config.HostKey gives it: WriteSSHConfig writes them to
-	// KnownHosts. None: the first connection takes its key.
-	HostKeys []string
-}
-
-// CloudHostsOf are the config's cloud workers' Host entries, with the cloud-worker key and known hosts in dir.
-func CloudHostsOf(cfg *config.Config, dir string) []CloudHost {
-	var out []CloudHost
-	for _, w := range cfg.WorkerList() {
-		if c := w.Cloud; c != nil {
-			known := cloudKnownHosts
-			if len(c.HostKeys) > 0 {
-				known += "." + w.Alias
-			}
-			out = append(out, CloudHost{Alias: w.Alias, HostName: c.Host, User: c.User, Port: c.Port,
-				Key: filepath.Join(dir, CloudKeyName), KnownHosts: filepath.Join(dir, known), HostKeys: c.HostKeys})
-		}
-	}
-	return out
-}
-
-// entry is h's Host block. Its words were checked when the config took them (config.CheckCloudWorkerName and its
-// host and user); the paths are checked as an Include's are.
-func (h CloudHost) entry() (string, error) {
-	for _, p := range []string{h.Key, h.KnownHosts} {
-		if err := checkInclude(p); err != nil {
-			return "", err
-		}
-	}
-	if strings.ContainsAny(h.Alias+h.HostName+h.User, " \t\r\n\"*?!") {
-		return "", fmt.Errorf("can't write cloud worker %q in an ssh config", h.Alias)
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Host %s\n  HostName %s\n  User %s\n", h.Alias, h.HostName, h.User)
-	// Always given: an included Host * Port would otherwise apply.
-	port := h.Port
-	if port == 0 {
-		port = 22
-	}
-	fmt.Fprintf(&b, "  Port %d\n", port)
-	fmt.Fprintf(&b, "  IdentityFile \"%s\"\n  IdentitiesOnly yes\n  UserKnownHostsFile \"%s\"\n", h.Key, h.KnownHosts)
-	if len(h.HostKeys) == 0 {
-		b.WriteString("  StrictHostKeyChecking accept-new\n")
-		return b.String(), nil
-	}
-	// Its own file is the only word on its keys: not the system's file, a command, DNS, or the host itself, which could
-	// add keys to the file once connected (UpdateHostKeys). Each is given, or an included Host * could turn it on.
-	fmt.Fprintf(&b, "  HostKeyAlias %s\n  GlobalKnownHostsFile none\n  KnownHostsCommand none\n  VerifyHostKeyDNS no\n"+
-		"  UpdateHostKeys no\n  StrictHostKeyChecking yes\n", h.hostKeyAlias())
-	return b.String(), nil
-}
-
-// hostKeyAlias is the name h's host keys are kept under: the worker's, whatever its host and port are.
-func (h CloudHost) hostKeyAlias() string { return "code-factory-" + h.Alias }
-
-// writeHostKeys writes the known hosts file of a worker whose host keys are named.
-func (h CloudHost) writeHostKeys() error {
-	if len(h.HostKeys) == 0 {
-		return nil
-	}
-	var b strings.Builder
-	for _, k := range h.HostKeys {
-		key, err := config.HostKey(k)
-		if err != nil {
-			return fmt.Errorf("cloud worker %s: %w", h.Alias, err)
-		}
-		fmt.Fprintf(&b, "%s %s\n", h.hostKeyAlias(), key)
-	}
-	return replaceFile(h.KnownHosts, b.String())
 }

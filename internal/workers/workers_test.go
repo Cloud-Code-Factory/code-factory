@@ -431,7 +431,7 @@ func TestAliases(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "conf.d"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := "Include conf.d/*\nHost mini box\n  HostName 10.0.0.2\nHost *.example.net !x\nhost   sprite\nMatch all\n"
+	cfg := "Include conf.d/*\nHost mini box # the # two\nHost\ttab\nHost = \"quoted\"\n  HostName 10.0.0.2\nHost *.example.net !x\nhost   sprite\nMatch all\n"
 	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func TestAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := workers.Aliases(filepath.Join(dir, "config"))
-	if want := []string{"box", "mini", "nas", "sprite"}; !slices.Equal(got, want) {
+	if want := []string{"box", "mini", "nas", "quoted", "sprite", "tab"}; !slices.Equal(got, want) {
 		t.Errorf("aliases %q, want %q", got, want)
 	}
 	if got := workers.Aliases(filepath.Join(dir, "none")); len(got) != 0 {

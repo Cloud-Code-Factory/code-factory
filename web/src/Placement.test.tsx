@@ -272,7 +272,7 @@ describe("Commands its jobs need on a worker", () => {
     );
   });
 
-  it("says it is a check, not an install, and that an empty list is fine", async () => {
+  it("says that a worker's checklist installs what it knows on a click, and that an empty list is fine", async () => {
     installFakeApi({ repos: [repo] });
     openLink();
     render(<App />);
@@ -280,8 +280,8 @@ describe("Commands its jobs need on a worker", () => {
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     const hint = within(form).getByText(/beyond tmux, git, gh, node and claude/);
     expect(hint).toHaveTextContent(/only to workers that have all of them/);
-    expect(hint).toHaveTextContent(/installs nothing/);
-    expect(hint).toHaveTextContent(/install them on each worker yourself/);
+    expect(hint).toHaveTextContent(/installs Go and the common ones when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers/);
+    expect(hint).not.toHaveTextContent(/installs nothing/);
     expect(hint).toHaveTextContent(/Leave it empty when its jobs need nothing else/);
   });
 

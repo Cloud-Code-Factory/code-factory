@@ -13,6 +13,7 @@ import type { Readiness } from "./api";
 import { loginPoll } from "./SignIn";
 import {
   FAKE_GITHUB_CODE,
+  FAKE_HOST_KEY,
   FAKE_LOGIN_URL,
   FAKE_TOKEN,
   type FakeApi,
@@ -66,6 +67,11 @@ function openMachine(section: HTMLElement, name: string) {
 const openAdd = (section: HTMLElement) =>
   fireEvent.click(within(section).getByRole("button", { name: "Add a machine" }));
 
+const openAddByAlias = (section: HTMLElement) => {
+  openAdd(section);
+  fireEvent.click(within(section).getByRole("button", { name: "Use an SSH alias instead" }));
+};
+
 // rows are a list's items, each as its text.
 const rows = (list: HTMLElement) => within(list).getAllByRole("listitem").map((li) => li.textContent?.trim());
 
@@ -84,7 +90,7 @@ describe("Workers settings", () => {
     api.workers.aliases = ["box", "mini"];
     api.readiness.mini = ready;
     const section = await openWorkers();
-    openAdd(section);
+    openAddByAlias(section);
     expect(within(section).getByLabelText("SSH alias")).toHaveFocus();
     fireEvent.change(within(section).getByLabelText("SSH alias"), {
       target: { value: "mini" },
@@ -107,6 +113,117 @@ describe("Workers settings", () => {
     expect(posts(api, "/api/workers").at(-1)?.body).toEqual({
       alias: "mini",
       sessionsAtOnce: 5,
+    });
+  });
+
+  describe("a machine added by its address", () => {
+    const type = (section: HTMLElement, values: Record<string, string>) => {
+      for (const [label, value] of Object.entries(values))
+        fireEvent.change(within(section).getByLabelText(label), { target: { value } });
+    };
+    const press = async (section: HTMLElement, name: string) => {
+      const button = await within(section).findByRole("button", { name });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+    };
+    const machine = { Name: "pi", Address: "pi.local", User: "me" };
+    const target = { name: "pi", address: "pi.local", user: "me" };
+
+    it("shows its host key to confirm, then connects and opens the new worker", async () => {
+      const api = installFakeApi(noRepos);
+      api.readiness.pi = ready;
+      const section = await openWorkers();
+      openAdd(section);
+      expect(within(section).getByLabelText("Name")).toHaveFocus();
+      expect(within(section).getByRole("button", { name: "Connect" })).toBeDisabled();
+      expect(within(section).queryByLabelText(/password/i)).not.toBeInTheDocument();
+      type(section, { ...machine, Port: "2222" });
+      await press(section, "Connect");
+      const confirm = await within(section).findByRole("group", { name: "Confirm its host key" });
+      expect(confirm).toHaveTextContent(FAKE_HOST_KEY.fingerprint);
+      expect(posts(api, "/api/worker/connect").map((c) => c.body)).toEqual([{ ...target, port: 2222 }]);
+
+      await press(section, "Yes, connect");
+      await waitFor(() => expect(lineOf(section, "pi")).toHaveFocus());
+      expect(lineOf(section, "pi")).toHaveAttribute("aria-expanded", "true");
+      expect(within(section).getByText("Added pi.")).toBeInTheDocument();
+      expect(posts(api, "/api/worker/connect").at(-1)?.body).toEqual({ ...target, port: 2222, hostKey: FAKE_HOST_KEY.hostKey });
+      openAdd(section);
+      expect(within(section).getByLabelText("Name")).toHaveValue("");
+    });
+
+    it("sends nothing more when the host key isn't confirmed, and asks again once the address changes", async () => {
+      const api = installFakeApi(noRepos);
+      const section = await openWorkers();
+      openAdd(section);
+      type(section, machine);
+      await press(section, "Connect");
+      await press(section, "Cancel");
+      expect(within(section).queryByRole("group", { name: "Confirm its host key" })).not.toBeInTheDocument();
+      await press(section, "Connect");
+      await within(section).findByRole("group", { name: "Confirm its host key" });
+      type(section, { Address: "other.local" });
+      expect(within(section).queryByRole("group", { name: "Confirm its host key" })).not.toBeInTheDocument();
+      await press(section, "Connect");
+      await within(section).findByRole("group", { name: "Confirm its host key" });
+      expect(posts(api, "/api/worker/connect").some((c) => "hostKey" in (c.body as object))).toBe(false);
+    });
+
+    it("shows the commands for a refused key, and tries again with the host key already confirmed", async () => {
+      const api = installFakeApi(noRepos);
+      const commands = ["ssh-keygen -t ed25519", "ssh-copy-id -F /x/ssh_config pi"];
+      api.connects = { outcome: "key-refused", text: "pi.local refused your SSH key for the user me.", commands };
+      const section = await openWorkers();
+      openAdd(section);
+      type(section, machine);
+      await press(section, "Connect");
+      await press(section, "Yes, connect");
+      expect(await within(section).findByRole("alert")).toHaveTextContent("refused your SSH key");
+      for (const c of commands) expect(within(section).getByText(c)).toBeVisible();
+      expect(within(section).getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+      api.connects = undefined;
+      await press(section, "Try again");
+      await within(section).findByText("Added pi.");
+      expect(posts(api, "/api/worker/connect").at(-1)?.body).toEqual({ ...target, hostKey: FAKE_HOST_KEY.hostKey });
+    });
+
+    it("shows the host key again after it changed", async () => {
+      const api = installFakeApi(noRepos);
+      api.connects = { outcome: "host-key-changed", text: "The host key isn't the one you confirmed." };
+      const section = await openWorkers();
+      openAdd(section);
+      type(section, machine);
+      await press(section, "Connect");
+      await press(section, "Yes, connect");
+      expect(await within(section).findByRole("alert")).toHaveTextContent("isn't the one you confirmed");
+      await press(section, "Try again");
+      await within(section).findByRole("group", { name: "Confirm its host key" });
+      expect(posts(api, "/api/worker/connect").at(-1)?.body).toEqual(target);
+    });
+
+    it("offers the alias when the name is one in ~/.ssh/config", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.aliases = ["pi"];
+      const section = await openWorkers();
+      openAdd(section);
+      type(section, machine);
+      await press(section, "Connect");
+      await press(section, "Use the alias pi");
+      expect(within(section).getByLabelText("SSH alias")).toHaveValue("pi");
+      await press(section, "Add worker");
+      await within(section).findByText("Added pi.");
+      expect(posts(api, "/api/workers").at(-1)?.body).toEqual({ alias: "pi", sessionsAtOnce: 1 });
+    });
+
+    it("says why an address is refused, keeping what was typed", async () => {
+      const api = installFakeApi(noRepos);
+      api.workerRefusal = refusals.workerAddressInvalid;
+      const section = await openWorkers();
+      openAdd(section);
+      type(section, { ...machine, Address: "me@mini.local" });
+      await press(section, "Connect");
+      expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.workerAddressInvalid.error);
+      expect(within(section).getByLabelText("Address")).toHaveValue("me@mini.local");
     });
   });
 
@@ -480,7 +597,7 @@ describe("Workers settings", () => {
     expect(section).toHaveTextContent(sentence);
     expect(within(section).getByRole("link", { name: "How workers work" })).toHaveAttribute("href", "https://codefactory.cloud/docs/workers/");
     api.readiness.mini = ready;
-    openAdd(section);
+    openAddByAlias(section);
     fireEvent.change(within(section).getByLabelText("SSH alias"), { target: { value: "mini" } });
     fireEvent.click(within(section).getByRole("button", { name: "Add worker" }));
     await within(section).findByText("Added mini.");
@@ -491,7 +608,7 @@ describe("Workers settings", () => {
     const api = installFakeApi(noRepos);
     api.workerRefusal = refusals.workerImplementersOutOfRange;
     const section = await openWorkers();
-    openAdd(section);
+    openAddByAlias(section);
     fireEvent.change(within(section).getByLabelText("SSH alias"), { target: { value: "mini" } });
     fireEvent.click(within(section).getByRole("button", { name: "Add worker" }));
     expect(await within(section).findByRole("alert")).toHaveTextContent(refusals.workerImplementersOutOfRange.error);
@@ -903,7 +1020,7 @@ describe("Workers settings", () => {
         within(row).queryByRole("button", { name: "Sign in" }),
       ).not.toBeInTheDocument();
 
-      openAdd(section);
+      openAddByAlias(section);
       fireEvent.change(within(section).getByLabelText("SSH alias"), {
         target: { value: "cf-linux" },
       });

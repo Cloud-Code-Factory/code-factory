@@ -61,8 +61,8 @@ type Repo struct {
 	// OnlyOnWorkers.
 	WhereJobsRun string `json:"whereJobsRun"`
 	// WorkerTools are the commands a worker needs on its PATH, beyond the ones every worker has, to run its jobs (such as
-	// go and make): a worker lacking one runs none of its jobs. Code Factory installs nothing; empty asks for
-	// nothing more.
+	// go and make): a worker lacking one runs none of its jobs. The worker's setup checklist installs Go
+	// and the common ones on a click (ADR 0019); empty asks for nothing more.
 	WorkerTools []string `json:"workerTools,omitempty"`
 	// Merge is "ask" (the default: a job's pull request waits for your Merge click) or "auto" (the job types
 	// /code-factory:merge itself once its pull request is open).

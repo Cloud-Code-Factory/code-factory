@@ -255,6 +255,7 @@ describe("Settings tabs", () => {
     installFakeApi(twoRepos);
     const dialog = await open("/settings/workers");
     fireEvent.click(await within(dialog).findByRole("button", { name: "Add a machine" }));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Use an SSH alias instead" }));
     const addWorker = await within(dialog).findByRole("form", { name: "Add worker" });
     fireEvent.change(within(addWorker).getByLabelText("SSH alias"), { target: { value: "cf-half-typed" } });
 

@@ -191,11 +191,11 @@ describe("the wall display with nothing waiting", () => {
     await open({
       accounts: [{ name: "", left: [{ window: "five_hour", percent: 62 }, { window: "seven_day", percent: 48 }] }, { name: "work", left: [] }],
       accountCount: 2,
-      workers: [{ name: "forge", health: "ok" }, { name: "anvil", health: "problem" }],
-      workerCount: 2,
+      workers: [{ name: "forge", health: "ok" }, { name: "anvil", health: "problem" }, { name: "box", health: "setting-up" }],
+      workerCount: 3,
     });
     expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
-    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OKanvil problemThe Mac answered at 14:30");
+    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OKanvil problembox being set upThe Mac answered at 14:30");
     expect(document.querySelectorAll("a, button, input, select, [tabindex]")).toHaveLength(0);
   });
 });

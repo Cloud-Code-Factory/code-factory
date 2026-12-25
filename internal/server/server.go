@@ -24,6 +24,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
+	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/passkey"
@@ -37,6 +38,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // Server answers the page's API calls and serves the page. Every request passes the Guard first.
@@ -61,6 +63,8 @@ type Server struct {
 	Logins *login.Manager
 	// GitHubLogins signs workers in to GitHub from the page (githubsignin.go), one at a time each; nil: no Sign in.
 	GitHubLogins *login.Manager
+	// Installs runs workers' install plans (install.go), one at a time each; nil: none.
+	Installs *install.Manager
 	// FirstRuns are the terminals that finish an account's first-run setup on a worker (firstrun.go); nil: none.
 	FirstRuns *firstrun.Manager
 	// Resources samples resource use on each state read (resources.go); nil: no figures.
@@ -117,11 +121,18 @@ type Server struct {
 	quitting    atomic.Bool
 	cloudMu     sync.Mutex
 	cloudSignIn cloudSignIns
-	// WriteSSHConfig writes code-factory's own ssh config file again, with the config's cloud workers' Host entries:
-	// after a cloud worker is added or removed. nil: no file (a cloud worker can't be added).
+	// WriteSSHConfig writes code-factory's own ssh config file again, with the Host entries of the config's cloud workers
+	// and of those added by their address: after one is added or removed. nil: no file (neither can be added).
 	WriteSSHConfig func() error
 	// CloseWorker ends the shared SSH connection to a worker, if one is open (workers.SSH.Close).
 	CloseWorker func(ctx context.Context, alias string)
+	// Connect makes the first connection to a machine added by its address (connect.go); nil: none can be.
+	Connect *workers.Connector
+	// unwritten counts the adds under way of each worker whose Host entry isn't in the ssh config yet, held until it is
+	// (HoldsWorker), under cloudMu.
+	unwritten map[string]int
+	// sshConfigMu is held while the ssh config is written (writeSSHConfig).
+	sshConfigMu sync.Mutex
 	// cloudWorkers are the cloud workers being made or checked after Add cloud worker, by alias (cloudworkers.go).
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
@@ -207,14 +218,19 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/display-token/revoke", macOnly, s.revokeDisplayToken)
 	s.handle("GET /api/workers", anyDevice, s.configured(s.listWorkers))
 	s.handle("POST /api/workers", macOnly, s.configured(s.addWorker))
+	s.handle("POST /api/worker/connect", macOnly, s.configured(s.connectWorker))
 	s.handle("POST /api/workers/cloud", macOnly, s.configured(s.withCloud(s.addCloudWorker)))
 	s.handle("POST /api/worker", macOnly, s.configured(s.editWorker))
+	s.handle("POST /api/worker/finish", macOnly, s.configured(s.finishWorker))
 	s.handle("POST /api/worker/check", macOnly, s.configured(s.checkWorkerReq))
 	s.handle("POST /api/worker/remove", macOnly, s.configured(s.removeWorker))
 	s.handle("POST /api/worker/github", macOnly, s.configured(s.startGitHubSignIn))
 	s.handle("POST /api/worker/github/token", macOnly, s.configured(s.startGitHubTokenSignIn))
 	s.handle("GET /api/worker/github", macOnly, s.configured(s.gitHubSignInState))
 	s.handle("POST /api/worker/github/cancel", macOnly, s.configured(s.cancelGitHubSignIn))
+	s.handle("POST /api/worker/install", macOnly, s.configured(s.startInstall))
+	s.handle("GET /api/worker/install", macOnly, s.configured(s.installState))
+	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
 	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))
 	s.handle("GET /manifest.webmanifest", installFile, s.manifest)
 	s.handle("GET /icons/{file}", installFile, s.icon)

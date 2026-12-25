@@ -42,17 +42,27 @@ type Readiness struct {
 	found *findings
 	// localNetwork: its SSH host is on the local network, and this machine connects to it itself, through no proxy.
 	localNetwork bool
+	// noCurl: it has no curl, which an install downloads with. noLibatomic: it is an arm64 Linux without the library Node's
+	// build for it needs. musl: it is a Linux without glibc, such as Alpine, which nodejs.org's builds don't run on.
+	// noBash: it is one of those and has no bash, which Claude Code's installer runs in.
+	noCurl, noLibatomic, musl, noBash bool
+	// system is how packages can be installed on it; but for root, read only when one is missing.
+	system system
+	// goNeed is the Go its repos need; nil when none lists go.
+	goNeed *InstallGo
+	// docker is what was found of Docker; only when a repo needs it.
+	docker dockerFound
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
-	// sshConfig: the ssh config file a cloud worker's alias is in, which its sign-in and setup commands name
-	// with -F; "" for a self-run worker, whose alias is in ~/.ssh/config.
+	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
+	// sign-in and setup commands name with -F; "" for a worker whose alias is in ~/.ssh/config.
 	sshConfig string
 }
 
 // Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
 // sentence.
 type Problem struct {
-	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'encryption'"`
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption'"`
 	// Blocks says the worker takes no jobs because of it; without, it is a warning.
 	Blocks bool   `json:"blocks"`
 	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
@@ -63,14 +73,117 @@ type Problem struct {
 	Login    *Login `json:"login,omitempty"`
 	MacLogin *Login `json:"macLogin,omitempty"`
 	// Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-	// sign-in, first-run, github-push or repo-tools.
-	Repos    []string `json:"repos,omitempty"`
-	Tools    []string `json:"tools,omitempty"`    // the commands that aren't there
-	Need     string   `json:"need,omitempty"`     // the least version of node that will do
-	Found    string   `json:"found,omitempty"`    // what is there instead: an OS, a CPU or node's version
-	Broken   bool     `json:"broken,omitempty"`   // node is there and doesn't run
-	Outdated []string `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
-	Error    string   `json:"error,omitempty"`    // why the check failed
+	// sign-in, first-run, github-push, repo-tools or repo-docker. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
+	Repos  []string `json:"repos,omitempty"`
+	Tools  []string `json:"tools,omitempty"`  // the commands that aren't there
+	Need   string   `json:"need,omitempty"`   // the least version of node, or of Go, that will do
+	Found  string   `json:"found,omitempty"`  // what is there instead: an OS, a CPU, or node's or Go's version
+	Broken bool     `json:"broken,omitempty"` // node is there and doesn't run
+	// Docker is, for a repo-docker, why docker can't be used there.
+	Docker   DockerState `json:"docker,omitempty" tstype:"'missing' | 'stopped' | 'denied' | 'silent'"`
+	Outdated []string    `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
+	Error    string      `json:"error,omitempty"`    // why the check failed
+}
+
+// SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows
+// it.
+type SetupStep struct {
+	Step  StepName  `json:"step" tstype:"'connect' | 'repos' | 'tools' | 'github' | 'accounts' | 'capacity'"`
+	State StepState `json:"state" tstype:"'done' | 'needs-you' | 'waiting'"`
+	// WaitsFor is the earlier step it waits for; "" while waiting is for the machine itself, to be made or checked.
+	WaitsFor StepName `json:"waitsFor,omitempty" tstype:"'connect' | 'repos' | 'tools'"`
+	// Blocks says that, needing the operator, it keeps the worker from being ready.
+	Blocks bool `json:"blocks,omitempty"`
+	// Problems are those of the readiness check this step fixes: each is in one step.
+	Problems []Problem `json:"problems,omitempty"`
+	// Notes are the check's, on the connect step.
+	Notes []string `json:"notes,omitempty"`
+	// Plan is what installs what the tools step lacks: the Mac's console only.
+	Plan *InstallPlan `json:"plan,omitempty"`
+	// DockerPlan is Plan with Docker in it too, for an operator who chooses to have Code Factory install it: it is never
+	// part of Plan. nil where a repo doesn't need it, or it is the operator's to set up.
+	DockerPlan *InstallPlan `json:"dockerPlan,omitempty"`
+	// Accounts are, on the accounts step, each account of the repos that may run on workers.
+	Accounts []SetupAccount `json:"accounts,omitempty"`
+}
+
+// InstallPlan is what installs what a worker's last check found missing: ordered commands, made by the server. The page
+// shows them, and has them run by the plan's ID.
+type InstallPlan struct {
+	// ID names the plan by what is in it; "" when every command is left to the operator.
+	ID       string           `json:"id,omitempty"`
+	Commands []InstallCommand `json:"commands"`
+	// Root says the worker's user is root, so every command runs as root, with no sudo.
+	Root bool `json:"root,omitempty"`
+	// Go is the version of Go it installs, and why that one; nil when it installs none.
+	Go *InstallGo `json:"go,omitempty"`
+	// NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
+	NeedsCurl bool `json:"needsCurl,omitempty"`
+}
+
+// InstallGo is the version of Go the repos that may run on workers need: the highest their go.mod files ask for.
+type InstallGo struct {
+	Version string   `json:"version"`
+	Repos   []string `json:"repos,omitempty"`  // those whose go.mod asks for it; none when none could be read
+	Unread  []string `json:"unread,omitempty"` // those that need Go, with no version that could be read in a go.mod
+}
+
+// InstallCommand is one command of an install plan.
+type InstallCommand struct {
+	Tools []string `json:"tools"`           // what it is for
+	Repos []string `json:"repos,omitempty"` // those that need it, for repos' tools
+	// Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know, and for packages on a
+	// machine whose package manager it doesn't: they are left to the operator.
+	Command string `json:"command,omitempty"`
+	Sudo    bool   `json:"sudo,omitempty"` // it, or part of it, runs as root through sudo
+	// ByOperator says Code Factory doesn't run it: the operator does, on the worker.
+	ByOperator bool `json:"byOperator,omitempty"`
+	// Guide is the publisher's own install guide, for a machine the command doesn't suit.
+	Guide string `json:"guide,omitempty"`
+}
+
+// InstallPhase is where an install stands.
+type InstallPhase string
+
+const (
+	InstallStarting InstallPhase = "starting" // the worker is checked again, to see that the plan still fits it
+	InstallRunning  InstallPhase = "running"
+	InstallChecking InstallPhase = "checking" // its commands have ended: the worker is checked again
+	InstallDone     InstallPhase = "done"
+	InstallFailed   InstallPhase = "failed" // a command failed, or it was canceled; Error says which
+)
+
+// Install is a worker's install, running or the last one that ran.
+type Install struct {
+	Plan  string       `json:"plan,omitempty"` // its plan's ID
+	Phase InstallPhase `json:"phase" tstype:"'' | 'starting' | 'running' | 'checking' | 'done' | 'failed'"`
+	Runs  []InstallRun `json:"runs"` // the commands it runs, in order
+	Error string       `json:"error,omitempty"`
+}
+
+// InstallRunState is how far one command of an install is.
+type InstallRunState string
+
+const (
+	RunWaiting InstallRunState = "waiting"
+	RunRunning InstallRunState = "running"
+	RunDone    InstallRunState = "done"
+	RunFailed  InstallRunState = "failed" // it failed, or was stopped
+)
+
+// InstallRun is one command of an install and what it said.
+type InstallRun struct {
+	Tools   []string        `json:"tools"` // what it is part of installing (InstallCommand)
+	Command string          `json:"command"`
+	State   InstallRunState `json:"state" tstype:"'waiting' | 'running' | 'done' | 'failed'"`
+	Output  string          `json:"output,omitempty"` // the end of it, as plain text
+}
+
+// SetupAccount is an account's row in the accounts step: what it needs next there.
+type SetupAccount struct {
+	Name  string           `json:"name"` // "" the default account
+	Repos []string         `json:"repos"`
+	State SetupAccountStep `json:"state" tstype:"'waiting' | 'sign-in' | 'first-run' | 'ready'"`
 }
 
 // Login is a claude.ai login, or the part of one that differs from another.

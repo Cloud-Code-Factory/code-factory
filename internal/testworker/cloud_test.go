@@ -96,6 +96,11 @@ func TestACloudWorkerIsAddedRunsAJobAndIsRemoved(t *testing.T) {
 		t.Errorf("the cloud-worker key: %v %v", fi, err)
 	}
 
+	// Its check can be in a moment before Code Factory has marked it made.
+	s.WaitFor("its setup to be finished", func() bool {
+		code, _ := s.Post("/api/worker/finish", `{"alias":"forge"}`)
+		return code == http.StatusOK
+	})
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"forge"}`)
 	var out struct {
 		Job startedJob `json:"job"`

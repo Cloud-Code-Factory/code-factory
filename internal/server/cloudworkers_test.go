@@ -70,7 +70,7 @@ func startCloudWorkers(t *testing.T, account testharness.CloudAccount) *cloudWor
 	rig.h.Workers = rig.checker
 	rig.h.CloudDir = rig.dir
 	rig.h.WriteSSHConfig = func() error {
-		_, err := workers.WriteSSHConfig(rig.dir, rig.sshHome, workers.CloudHostsOf(cfg, rig.dir)...)
+		_, err := workers.WriteSSHConfig(rig.dir, rig.sshHome, workers.HostEntriesOf(cfg, rig.dir)...)
 		return err
 	}
 	rig.remote = startRemote(t, true)
@@ -322,6 +322,7 @@ func TestRemoveCloudWorkerLeavesTheConfigFirstAndComesBackIfTheDeleteFails(t *te
 		cfg, _ := config.Load(rig.path)
 		_, ok := cfg.Worker("forge")
 		inConfigAtDelete = append(inConfigAtDelete, ok)
+		_ = rig.h.WriteSSHConfigNow() // as adding another worker meanwhile does
 		return errors.New("the control plane is having a moment")
 	})
 	resp := rig.do("POST", "/api/worker/remove", `{"alias": "forge"}`)
@@ -338,6 +339,9 @@ func TestRemoveCloudWorkerLeavesTheConfigFirstAndComesBackIfTheDeleteFails(t *te
 	}
 	if len(rig.fake.CloudWorkers()) != 1 {
 		t.Error("gone at the fake")
+	}
+	if entry, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName)); !strings.Contains(string(entry), "Host forge\n") {
+		t.Errorf("put back with no entry in the ssh config:\n%s", entry)
 	}
 
 	rig.fake.OnDeleteWorker(func(string) error {
@@ -562,19 +566,10 @@ func TestACloudWorkersNamedHostKeyIsPinned(t *testing.T) {
 	}
 }
 
-// While a cloud worker is made it is held, and a connection opened to it before its host keys were named is closed once
-// they are, so none carries on unchecked.
+// While a cloud worker is made it is held, until its host keys are in the ssh config.
 func TestACloudWorkerIsHeldUntilItsHostKeysAreSaved(t *testing.T) {
 	_, key := sshHost(t)
 	rig := startCloudWorkers(t, cloudWithWorkers)
-	closed := make(chan string, 10)
-	rig.h.CloseWorker = func(_ context.Context, alias string) {
-		b, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName))
-		if !strings.Contains(string(b), "StrictHostKeyChecking yes") {
-			t.Error("closed before its keys were in the ssh config")
-		}
-		closed <- alias
-	}
 	rig.signIn(t)
 	rig.fake.Provision(func(name, _ string) (testharness.CloudWorkerHost, func(), error) {
 		return testharness.CloudWorkerHost{Host: "sprites.dev", User: name}, nil, nil
@@ -583,22 +578,17 @@ func TestACloudWorkerIsHeldUntilItsHostKeysAreSaved(t *testing.T) {
 	if code, body := rig.addCloud("forge"); code != http.StatusOK {
 		t.Fatalf("add: %d %s", code, body)
 	}
-	if !rig.h.HoldsCloudWorker("forge") {
+	if !rig.h.HoldsWorker("forge") {
 		t.Error("not held while it is made")
 	}
 	rig.fake.NameHostKeys("forge", []string{key})
 	rig.fake.HoldWorkersCreating(false)
 	rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "" && w.Readiness != nil })
-	if rig.h.HoldsCloudWorker("forge") {
+	if rig.h.HoldsWorker("forge") {
 		t.Error("still held once ready")
 	}
-	select {
-	case alias := <-closed:
-		if alias != "forge" {
-			t.Errorf("closed %q", alias)
-		}
-	default:
-		t.Error("its earlier connection wasn't closed")
+	if b, _ := os.ReadFile(filepath.Join(rig.dir, workers.SSHConfigName)); !strings.Contains(string(b), "StrictHostKeyChecking yes") {
+		t.Errorf("not held to its keys:\n%s", b)
 	}
 }
 
@@ -635,12 +625,12 @@ func TestACloudWorkerStillBeingMadeIsTakenUpAfterARestart(t *testing.T) {
 	next.CloudDir = rig.dir
 	next.WriteSSHConfig = func() error { return nil }
 	next.ResumeCloudWorkers()
-	if !next.HoldsCloudWorker("forge") {
+	if !next.HoldsWorker("forge") {
 		t.Error("not held after the restart")
 	}
 	rig.fake.NameHostKeys("forge", []string{key})
 	rig.fake.HoldWorkersCreating(false)
-	for deadline := time.Now().Add(15 * time.Second); next.HoldsCloudWorker("forge"); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); next.HoldsWorker("forge"); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("still held once ready")
 		}
@@ -673,8 +663,8 @@ func TestABrokenHostKeyNamedLaterFailsTheCard(t *testing.T) {
 	rig.fake.NameHostKeys("forge", []string{"hello"})
 	rig.fake.HoldWorkersCreating(false)
 	w := rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "failed" })
-	if !strings.Contains(w.Error, "no usable host key") || !rig.h.HoldsCloudWorker("forge") {
-		t.Errorf("the card says %q, held %v", w.Error, rig.h.HoldsCloudWorker("forge"))
+	if !strings.Contains(w.Error, "no usable host key") || !rig.h.HoldsWorker("forge") {
+		t.Errorf("the card says %q, held %v", w.Error, rig.h.HoldsWorker("forge"))
 	}
 }
 
@@ -686,7 +676,7 @@ func TestACloudWorkerWithNoSSHEntryIsHeld(t *testing.T) {
 	if code, body := rig.addCloud("forge"); code != http.StatusOK || !strings.Contains(body, "disk full") {
 		t.Fatalf("add: %d %s", code, body)
 	}
-	if !rig.h.HoldsCloudWorker("forge") {
+	if !rig.h.HoldsWorker("forge") {
 		t.Error("not held")
 	}
 }

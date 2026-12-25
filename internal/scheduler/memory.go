@@ -37,7 +37,7 @@ func (s *Scheduler) memoryPauseReason() string {
 }
 
 // checkAllMemory reads every machine's memory pressure: this machine's, and each ready worker's over its connection
-// (at once). A worker whose machine isn't ready takes no job anyway, so it isn't read, and isn't paused; nor is an asleep Fly
+// (at once). A worker being set up, or whose machine isn't ready, takes no job anyway, so it isn't read, and isn't paused; nor is an asleep Fly
 // Sprite: reading it would keep it awake.
 func (s *Scheduler) checkAllMemory(ctx context.Context) {
 	if s.WorkerPressure != nil && s.Cfg != nil {
@@ -45,7 +45,7 @@ func (s *Scheduler) checkAllMemory(ctx context.Context) {
 		got := make([]bool, len(ws))
 		var wg sync.WaitGroup
 		for i, w := range ws {
-			if s.readyWhy(w.Alias) != "" || s.asleep(w.Alias) {
+			if w.SettingUp || s.readyWhy(w.Alias) != "" || s.asleep(w.Alias) {
 				continue
 			}
 			wg.Go(func() {
@@ -132,7 +132,7 @@ func (s *Scheduler) checkMemory() bool {
 	all := on
 	if s.Cfg != nil {
 		for _, w := range s.Cfg.WorkerList() {
-			all = all && s.mem[w.Alias]
+			all = all && (w.SettingUp || s.mem[w.Alias]) // one being set up takes no jobs anyway
 		}
 	}
 	s.memMu.Unlock()
