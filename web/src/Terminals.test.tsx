@@ -186,6 +186,9 @@ describe("blank terminals on a worker", () => {
     expect(item).toHaveTextContent("on mini");
     expect(item).toHaveTextContent("worker unreachable");
     const bar = await screen.findByRole("toolbar", { name: "Windows" });
-    expect(within(bar).getByRole("button", { name: new RegExp(`^${shell.name} on mini`) })).toBeInTheDocument();
+    const button = within(bar).getByRole("button", { name: `${shell.name} on mini` });
+    // once: in the tag after the name, not in the name too
+    expect(button.querySelector(".task-label")?.textContent).toBe(shell.name);
+    expect(button.querySelector(".task-worker")?.textContent).toBe("mini");
   });
 });
