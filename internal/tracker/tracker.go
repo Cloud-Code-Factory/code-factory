@@ -151,6 +151,9 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	)
 	var wg sync.WaitGroup
 	wg.Go(func() {
+		// Every read waits for it, though most only need it for Mine: a stalled one fails rather than hold Auto up.
+		ctx, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
 		var u ghUser
 		userErr = gh(ctx, &u, "api", "user")
 		me = u.Login
