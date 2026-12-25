@@ -42,8 +42,9 @@ var (
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
-	// Plan checks the worker now and makes its install plan: nil when nothing is missing.
-	Plan func(ctx context.Context, worker string) (*workers.InstallPlan, error)
+	// Plan checks the worker now and makes its install plan, with Docker in it when docker is set: nil when nothing is
+	// missing, or Docker isn't Code Factory's to install there.
+	Plan func(ctx context.Context, worker string, docker bool) (*workers.InstallPlan, error)
 	// OnEnded checks the worker again: its commands have ended.
 	OnEnded func(worker string)
 	// Timeout is how long an install's commands may run in all; 0: DefaultTimeout.
@@ -68,8 +69,9 @@ func live(p workers.InstallPhase) bool {
 }
 
 // Start runs the worker's plan with this ID, or returns the install under way there. It answers once the worker was
-// checked: ErrChanged when the plan it needs now is another.
-func (m *Manager) Start(worker, planID string) (workers.Install, error) {
+// checked: ErrChanged when the plan it needs now is another. docker says the operator chose to have Docker installed: the
+// plan is then the one with Docker in it.
+func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -88,7 +90,7 @@ func (m *Manager) Start(worker, planID string) (workers.Install, error) {
 	m.mu.Unlock()
 
 	// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
-	plan, err := m.Plan(context.Background(), worker)
+	plan, err := m.Plan(context.Background(), worker, docker)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	runs := plan.Runs()

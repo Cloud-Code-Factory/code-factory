@@ -2617,6 +2617,10 @@ dialog.modal .machine-numbers {
   flex: 0 1 16em;
   overflow-wrap: anywhere;
 }
+.setup-docker > p {
+  margin: var(--s1) 0 var(--s2);
+  max-width: 44em;
+}
 .install {
   align-self: stretch;
 }

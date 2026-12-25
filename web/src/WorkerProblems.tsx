@@ -32,6 +32,13 @@ const TOOL_NAMES: Record<string, string> = { claude: "Claude Code", node: "Node"
 // toolName is a command as a sentence names it.
 export const toolName = (tool: string) => TOOL_NAMES[tool] ?? tool;
 
+const DOCKER_WHY = {
+  missing: ", which isn't installed",
+  stopped: ", and its daemon doesn't answer: it isn't running, or docker looks for it elsewhere",
+  denied: ", and its daemon refuses the user Code Factory connects as",
+  silent: ", and its daemon didn't answer within 10 seconds",
+};
+
 // problemText is a worker's problem as one short sentence, written from its kind and parts. A kind this page doesn't
 // know, from a newer server, is the server's own text.
 export function problemText(p: Problem): string {
@@ -70,6 +77,10 @@ export function problemText(p: Problem): string {
       return `${and(p.repos ?? [])} needs ${and(tools)}: none of its jobs run here until ${tools.length > 1 ? "they" : "it"} ${are} installed`;
     case "repo-go":
       return `Go is ${p.found}: the go.mod of ${and(p.repos ?? [])} asks for ${p.need}`;
+    case "repo-docker": {
+      const repos = p.repos ?? [];
+      return `${and(repos)} ${repos.length > 1 ? "need" : "needs"} docker${DOCKER_WHY[p.docker ?? "stopped"]}: none of ${repos.length > 1 ? "their" : "its"} jobs run here until it works`;
+    }
     case "encryption":
       return `The SSH connection uses an outdated ${and(p.outdated ?? [])}`;
   }
@@ -89,6 +100,7 @@ function problemKey(p: Problem): string {
   if (p.kind === "github-push") return p.kind;
   if (p.kind === "sign-in" || p.kind === "other-login") return `sign-in ${p.account ?? ""}`;
   if (p.kind === "first-run") return `first-run ${p.account ?? ""}`;
+  if (p.kind === "repo-docker") return p.kind;
   return [p.kind, ...(p.repos ?? []), ...(p.tools ?? [])].join(" ");
 }
 

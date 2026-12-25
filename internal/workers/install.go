@@ -12,7 +12,7 @@ import (
 // runs (internal/install), and one with another ID means the machine changed since the operator read the commands.
 // Nothing the worker said goes into a command: they are made from the OS, CPU and package manager Code Factory knows, the
 // node version its plugin needs, the Go version in a repo's go.mod (goPattern) and Code Factory's own names for a repo's
-// tools (commonPackages): any other tool is only named, with no command.
+// tools (commonPackages) and for the distros Docker has packages for: any other tool is only named, with no command.
 
 // InstallDir is the folder on a worker, under its home, that an install's commands run in: empty when it starts, and
 // gone when it ends.
@@ -21,19 +21,33 @@ const InstallDir = ".code-factory/install"
 // download is curl fetching over HTTPS alone, redirects too, with a progress bar and failing on an HTTP error.
 const download = "curl --proto '=https' -f#L"
 
-// Plan is the install plan for what the last check found missing; nil when nothing is, and for a remote device.
-func (s Setup) Plan() *InstallPlan {
+// Plan is the install plan for what the last check found missing; nil when nothing is, and for a remote device. Docker
+// is the operator's in it.
+func (s Setup) Plan() *InstallPlan { return s.plan(false) }
+
+// DockerPlan is Plan with the commands that install Docker, for an operator who chose that; nil when it isn't Code
+// Factory's to install there.
+func (s Setup) DockerPlan() *InstallPlan {
+	if s.Last == nil || s.Cloud || !s.Last.system.installsDocker(s.Last.OS, s.Last.docker) {
+		return nil
+	}
+	return s.plan(true)
+}
+
+func (s Setup) plan(docker bool) *InstallPlan {
 	if s.Remote || s.Last == nil || s.Last.OS == "" || s.Last.Arch == "" {
 		return nil
 	}
 	var system []string
-	node, claude, oldGo := (*Problem)(nil), false, false
+	node, claude, oldGo, dockerFor := (*Problem)(nil), false, false, []string(nil)
 	for _, p := range s.Last.Problems {
 		switch p.Kind {
 		case ProblemNode:
 			node = &p
 		case ProblemRepoGo:
 			oldGo = true
+		case ProblemRepoDocker:
+			dockerFor = p.Repos
 		case ProblemTool:
 			for _, t := range p.Tools {
 				if t == "claude" {
@@ -93,12 +107,27 @@ func (s Setup) Plan() *InstallPlan {
 		plan.Commands = append(plan.Commands, installGo(golang.Version, s.Last.OS, s.Last.Arch)...)
 	}
 	// Last: a distro may lack one of these packages, which holds back nothing else then.
-	plan.Commands = append(plan.Commands, s.Last.system.installRepoTools(s.Last.OS, repo, len(system) > 0)...)
+	tools := s.Last.system.installRepoTools(s.Last.OS, repo, len(system) > 0)
+	plan.Commands = append(plan.Commands, tools...)
+	if len(dockerFor) > 0 {
+		var cmds []InstallCommand
+		noCurl := s.Last.noCurl && !slices.Contains(system, "curl")
+		if docker {
+			refreshed := len(system) > 0 || slices.ContainsFunc(tools, func(c InstallCommand) bool { return !c.ByOperator })
+			cmds = s.Last.system.installDocker(s.Last.OS, s.Last.docker, refreshed, noCurl)
+		} else {
+			cmds = []InstallCommand{s.Last.system.dockerByHand(s.Last.OS, s.Last.docker, noCurl, s.Cloud)}
+		}
+		for i := range cmds {
+			cmds[i].Tools, cmds[i].Repos = []string{"docker"}, dockerFor
+		}
+		plan.Commands = append(plan.Commands, cmds...)
+	}
 	if len(plan.Commands) == 0 {
 		return nil
 	}
 	if len(plan.Runs()) > 0 {
-		b, _ := json.Marshal([]any{s.Last.OS, s.Last.Arch, plan.Commands})
+		b, _ := json.Marshal([]any{s.Last.OS, s.Last.Arch, plan.Commands, docker})
 		sum := sha256.Sum256(b)
 		plan.ID = hex.EncodeToString(sum[:16])
 	}
@@ -127,6 +156,10 @@ func (r *Readiness) lacksPackages() bool {
 			}
 		case ProblemRepoGo:
 			if r.noCurl {
+				return true
+			}
+		case ProblemRepoDocker:
+			if p.Docker == DockerMissing {
 				return true
 			}
 		case ProblemRepoTools:

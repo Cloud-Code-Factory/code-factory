@@ -174,6 +174,10 @@ do. The worker's **Tools** step [installs Go and the common ones](/docs/workers/
 other is listed there for you to install on the worker: click **Check again** once you have. Or take
 it off the repo's list (see [Tools a repo needs](/docs/workers/#tools-a-repo-needs)).
 
+**acme/api needs docker, and its daemon doesn't answer** means the `docker` command is there but can't be used: a worker has
+Docker only while its daemon answers. The **Tools** step shows what to run, and when there is no Docker at all it can install it
+if you choose that: see [Docker on a worker](/docs/workers/#docker-on-a-worker).
+
 **Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** means the worker's Go is older than that repo wants. Its jobs still
 run there, but its builds may fail. **Install** in the same step puts the newer Go in `~/.local`.
 

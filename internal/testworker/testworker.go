@@ -96,7 +96,7 @@ func Start(t testing.TB, dockerArgs ...string) Worker {
 func StartBare(t testing.TB, dockerArgs ...string) Worker {
 	t.Helper()
 	args := dockerArgs
-	for _, host := range []string{"nodejs.org", "claude.ai", "cli.github.com", goDownloads} {
+	for _, host := range []string{"nodejs.org", "claude.ai", "cli.github.com", "download.docker.com", goDownloads} {
 		args = append(args, "--add-host", host+":127.0.0.1")
 	}
 	return start(t, &bare, BareImage, args)

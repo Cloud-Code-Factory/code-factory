@@ -83,7 +83,7 @@ func TestInstallPlanForReposTools(t *testing.T) {
 	tmux := workers.Problem{Kind: workers.ProblemTool, Tools: []string{"tmux"}}
 	node := workers.Problem{Kind: workers.ProblemNode, Need: "26.15.1"}
 	const aptInstall = "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "
-	some := []workers.Problem{lacks("acme/api", "make", "ninja", "cargo"), lacks("acme/web", "make", "g++", "docker", "cargo")}
+	some := []workers.Problem{lacks("acme/api", "make", "ninja", "cargo"), lacks("acme/web", "make", "g++", "terraform", "cargo")}
 	for name, c := range map[string]struct {
 		on       workers.System
 		os, arch string
@@ -107,9 +107,9 @@ func TestInstallPlanForReposTools(t *testing.T) {
 		"a Go that will do": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go")}, nil, nil, nil},
 
 		"apt": {apt, "linux", "amd64", nil, some, []string{"sudo make ninja g++: sudo -n apt-get update",
-			"sudo make ninja g++: " + aptInstall + "make ninja-build g++", "you cargo: ", "you docker: "}, nil},
-		"dnf":  {dnf, "linux", "amd64", nil, some, []string{"sudo make ninja g++: sudo -n dnf install -y make ninja-build gcc-c++", "you cargo: ", "you docker: "}, nil},
-		"brew": {brew, "darwin", "arm64", nil, some, []string{"ninja: brew install ninja", "you make: ", "you cargo: ", "you g++: ", "you docker: "}, nil},
+			"sudo make ninja g++: " + aptInstall + "make ninja-build g++", "you cargo: ", "you terraform: "}, nil},
+		"dnf":  {dnf, "linux", "amd64", nil, some, []string{"sudo make ninja g++: sudo -n dnf install -y make ninja-build gcc-c++", "you cargo: ", "you terraform: "}, nil},
+		"brew": {brew, "darwin", "arm64", nil, some, []string{"ninja: brew install ninja", "you make: ", "you cargo: ", "you g++: ", "you terraform: "}, nil},
 		"macOS without Homebrew": {workers.System{}, "darwin", "arm64", nil, []workers.Problem{lacks("acme/a", "rg", "pkg-config")},
 			[]string{"you rg pkg-config: brew install ripgrep pkgconf"}, nil},
 		"another package manager": {workers.System{}, "linux", "amd64", nil, []workers.Problem{lacks("acme/a", "make", "jq")}, []string{"you make: ", "you jq: "}, nil},
@@ -133,7 +133,7 @@ func TestInstallPlanForReposTools(t *testing.T) {
 			t.Errorf("%s: its Go is %+v, want %+v", name, p.Go, c.golang)
 		}
 		for _, cmd := range p.Commands {
-			if cmd.Tools[0] == "cargo" && !slices.Equal(cmd.Repos, []string{"acme/api", "acme/web"}) || cmd.Tools[0] == "docker" && !slices.Equal(cmd.Repos, []string{"acme/web"}) {
+			if cmd.Tools[0] == "cargo" && !slices.Equal(cmd.Repos, []string{"acme/api", "acme/web"}) || cmd.Tools[0] == "terraform" && !slices.Equal(cmd.Repos, []string{"acme/web"}) {
 				t.Errorf("%s: %s is for %q", name, cmd.Tools[0], cmd.Repos)
 			}
 		}

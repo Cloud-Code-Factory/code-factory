@@ -404,3 +404,76 @@ PATH=$(tr '\0' '\n' <"/proc/$p/environ" | sed -n 's/^PATH=//p'); export PATH; go
 		t.Errorf("in the session: %s", got)
 	}
 }
+
+// Docker is installed only by a call that carries the operator's choice, with the plan that was shown for it: the engine from
+// Docker's own signed repository, and a daemon of the user's own that any session finds with nothing set. The user is in no
+// new group. Once it is there it is left alone, whatever becomes of its daemon. What the commands ask of systemd is only
+// noted (packaging/worker/stub-systemd.sh), and the packages are stand-ins.
+func TestInstallingDocker(t *testing.T) {
+	w := StartBare(t, Passwordless)
+	s := installOn(t, w, testharness.Repo{Name: "acme/images", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"docker"}})
+	post := func(plan string, docker bool) (int, string) {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"alias": w.Alias, "plan": plan, "docker": docker})
+		code, out := s.Post("/api/worker/install", string(b))
+		return code, string(out)
+	}
+	step := s.tools()
+	if step.Plan == nil || step.DockerPlan == nil || step.Plan.ID == step.DockerPlan.ID {
+		t.Fatalf("the plans: %+v, %+v", step.Plan, step.DockerPlan)
+	}
+	for _, c := range step.Plan.Runs() {
+		if slices.Contains(c.Tools, "docker") || strings.Contains(c.Command, "docker") {
+			t.Errorf("Docker is in the plan nobody chose it for: %+v", c)
+		}
+	}
+	if code, b := post(step.DockerPlan.ID, false); code != http.StatusConflict {
+		t.Errorf("the plan with Docker, without the choice: %d %s", code, b)
+	}
+	if code, b := post(step.Plan.ID, true); code != http.StatusConflict {
+		t.Errorf("the choice with a plan that hasn't Docker: %d %s", code, b)
+	}
+	s.run()
+	if st := s.waitFor("the other tools", ended); st.Phase != workers.InstallDone {
+		t.Fatalf("the install: %+v", st)
+	}
+	if got := s.sh("command -v docker; ls /etc/apt/keyrings; cat /var/log/stand-ins"); got != "githubcli-archive-keyring.gpg" {
+		t.Errorf("installed without the choice: %s", got)
+	}
+
+	step = s.tools()
+	if !s.lacks(workers.ProblemRepoDocker, "docker") || step.Plan.ID != "" || step.DockerPlan == nil {
+		t.Fatalf("before Docker: %+v", step)
+	}
+	if code, b := post(step.DockerPlan.ID, true); code != http.StatusOK {
+		t.Fatalf("install: %d %s", code, b)
+	}
+	if st := s.waitFor("Docker", ended); st.Phase != workers.InstallDone {
+		t.Fatalf("the install: %+v", st)
+	}
+	if step = s.tools(); len(step.Problems) != 0 || step.Plan != nil || step.DockerPlan != nil {
+		t.Errorf("after the install: %+v", step)
+	}
+	if got := s.sh("env -i HOME=$HOME PATH=/usr/bin:/bin docker version && id -nG; dpkg-query -W -f '${Version}\n' docker-ce docker-buildx-plugin uidmap"); got != "cf\n0.39\n5:29\n4.17" {
+		t.Errorf("on the machine: %s", got)
+	}
+	if got := s.sh("cat /var/log/stand-ins"); got != `root: systemctl disable --now docker.service docker.socket containerd.service
+root: modprobe -a nf_tables ip_tables
+root: loginctl enable-linger cf
+cf: systemctl --user daemon-reload
+cf: systemctl --user start dbus.socket
+cf: systemctl --user show-environment` {
+		t.Errorf("asked of systemd:\n%s", got)
+	}
+
+	// Its daemon goes: the command alone isn't enough, and the Docker there is the operator's to mend.
+	s.sh(`rm "/run/user/$(id -u)/docker.sock"`)
+	if code, b := s.Post("/api/worker/check", `{"alias":"`+w.Alias+`"}`); code != http.StatusOK {
+		t.Fatalf("check: %d %s", code, b)
+	}
+	step = s.tools()
+	if len(step.Problems) != 1 || step.Problems[0].Docker != workers.DockerStopped || step.DockerPlan != nil || step.Plan == nil || step.Plan.ID != "" ||
+		!strings.HasPrefix(step.Plan.Commands[0].Command, "dockerd-rootless-setuptool.sh install") {
+		t.Errorf("with its daemon gone: %+v, %+v", step, step.Plan)
+	}
+}

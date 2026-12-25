@@ -50,7 +50,7 @@ type Setup struct {
 
 // stepOf is the step that fixes each kind of problem. One it doesn't name, a new one, is the connect step's.
 var stepOf = map[ProblemKind]StepName{
-	ProblemTool: StepTools, ProblemNode: StepTools, ProblemRepoTools: StepTools, ProblemRepoGo: StepTools,
+	ProblemTool: StepTools, ProblemNode: StepTools, ProblemRepoTools: StepTools, ProblemRepoGo: StepTools, ProblemRepoDocker: StepTools,
 	ProblemGitHubSignIn: StepGitHub, ProblemGitHubPush: StepGitHub,
 	ProblemKeychain: StepAccounts, ProblemSignIn: StepAccounts, ProblemFirstRun: StepAccounts, ProblemOtherLogin: StepAccounts,
 }
@@ -150,7 +150,7 @@ func (s Setup) repos() SetupStep {
 
 func (s Setup) tools() SetupStep {
 	step := s.step(StepTools)
-	step.Plan = s.Plan()
+	step.Plan, step.DockerPlan = s.Plan(), s.DockerPlan()
 	return step
 }
 

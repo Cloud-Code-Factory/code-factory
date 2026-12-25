@@ -49,6 +49,8 @@ type Readiness struct {
 	system system
 	// goNeed is the Go its repos need; nil when none lists go.
 	goNeed *InstallGo
+	// docker is what was found of Docker; only when a repo needs it.
+	docker dockerFound
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
 	noGhSignIn bool
 	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
@@ -59,7 +61,7 @@ type Readiness struct {
 // Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
 // sentence.
 type Problem struct {
-	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'encryption'"`
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption'"`
 	// Blocks says the worker takes no jobs because of it; without, it is a warning.
 	Blocks bool   `json:"blocks"`
 	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
@@ -70,14 +72,16 @@ type Problem struct {
 	Login    *Login `json:"login,omitempty"`
 	MacLogin *Login `json:"macLogin,omitempty"`
 	// Repos are the repos whose jobs don't run on the worker because of it, for a problem that isn't the machine's own: a
-	// sign-in, first-run, github-push or repo-tools. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
-	Repos    []string `json:"repos,omitempty"`
-	Tools    []string `json:"tools,omitempty"`    // the commands that aren't there
-	Need     string   `json:"need,omitempty"`     // the least version of node, or of Go, that will do
-	Found    string   `json:"found,omitempty"`    // what is there instead: an OS, a CPU, or node's or Go's version
-	Broken   bool     `json:"broken,omitempty"`   // node is there and doesn't run
-	Outdated []string `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
-	Error    string   `json:"error,omitempty"`    // why the check failed
+	// sign-in, first-run, github-push, repo-tools or repo-docker. For a repo-go, those whose go.mod asks for a newer Go: it holds none back.
+	Repos  []string `json:"repos,omitempty"`
+	Tools  []string `json:"tools,omitempty"`  // the commands that aren't there
+	Need   string   `json:"need,omitempty"`   // the least version of node, or of Go, that will do
+	Found  string   `json:"found,omitempty"`  // what is there instead: an OS, a CPU, or node's or Go's version
+	Broken bool     `json:"broken,omitempty"` // node is there and doesn't run
+	// Docker is, for a repo-docker, why docker can't be used there.
+	Docker   DockerState `json:"docker,omitempty" tstype:"'missing' | 'stopped' | 'denied' | 'silent'"`
+	Outdated []string    `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
+	Error    string      `json:"error,omitempty"`    // why the check failed
 }
 
 // SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows
@@ -95,6 +99,9 @@ type SetupStep struct {
 	Notes []string `json:"notes,omitempty"`
 	// Plan is what installs what the tools step lacks: the Mac's console only.
 	Plan *InstallPlan `json:"plan,omitempty"`
+	// DockerPlan is Plan with Docker in it too, for an operator who chooses to have Code Factory install it: it is never
+	// part of Plan. nil where a repo doesn't need it, or it is the operator's to set up.
+	DockerPlan *InstallPlan `json:"dockerPlan,omitempty"`
 	// Accounts are, on the accounts step, each account of the repos that may run on workers.
 	Accounts []SetupAccount `json:"accounts,omitempty"`
 }

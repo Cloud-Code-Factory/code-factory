@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
+import type { InstallCommand, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
 import { CopyButton } from "./CopyButton";
 import { InstallTools } from "./InstallTools";
 import { MachinePanel, platformText, stepName } from "./MachineRow";
@@ -232,19 +232,33 @@ function RepoRow({ repo, readOnly, save }: { repo: WorkerRepo; readOnly: boolean
   );
 }
 
-// Tools has the one Install, for what Code Factory installs, and under it what is left to the operator.
+// Tools has the one Install, for what Code Factory installs, and under it what is left to the operator: Docker among it,
+// unless they choose to have it installed, which is for one install only.
 function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: SetupStep; readOnly: boolean; reload: () => Promise<unknown> }) {
-  const byHand = (step.plan?.commands ?? []).filter((c) => c.byOperator);
+  const [chosen, setChosen] = useState(false);
+  const docker = chosen && step.dockerPlan !== undefined;
+  const plan = docker ? step.dockerPlan : step.plan;
+  const byHand = (plan?.commands ?? []).filter((c) => c.byOperator);
+  const noDocker = step.problems?.some((p) => p.kind === "repo-docker" && p.docker === "missing");
   if (step.state === "waiting") return <Waiting step={step} />;
   return (
     <>
       {step.state === "done" && <p>Everything its jobs need is installed.</p>}
       <WorkerProblems alias={worker.alias} step="Tools" problems={step.problems ?? []} accounts={[]} />
-      {!readOnly && <InstallTools worker={worker.alias} plan={step.plan} reload={reload} />}
+      {!readOnly && (
+        <InstallTools
+          worker={worker.alias}
+          plan={plan}
+          docker={docker}
+          choice={step.dockerPlan && <DockerChoice worker={worker} chosen={docker} choose={setChosen} />}
+          onStarted={() => setChosen(false)}
+          reload={reload}
+        />
+      )}
       {byHand.length > 0 && (
         <>
           <p>
-            {byHand.some((h) => h.sudo) && "sudo needs you there, so its commands are yours to run. "}
+            {byHand.some((h) => h.sudo && !isDocker(h)) && "sudo needs you there, so its commands are yours to run. "}
             Install by hand, in a terminal on {worker.alias} itself, then press Check again:
           </p>
           <ul aria-label="Install by hand" className="setup-by-hand">
@@ -252,12 +266,17 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
               <li key={h.tools.join(" ")}>
                 <span>
                   {and(h.tools.map(toolName))}
+                  {isDocker(h) && noDocker && (worker.readiness?.os === "darwin" ? ", through Colima" : ", as rootless Docker Engine")}
                   {h.repos && `, for ${and(h.repos)}`}
                 </span>
                 {h.command ? (
                   <>
                     <code className="worker-command">{h.command}</code> <CopyButton text={h.command} />
                   </>
+                ) : isDocker(h) ? (
+                  <span className="machine-text">
+                    Get <code>docker version</code> to work over SSH there, for the user Code Factory connects as.
+                  </span>
                 ) : (
                   <span className="machine-text">Install {h.tools.length > 1 ? "them" : "it"} where a command run over SSH finds {h.tools.length > 1 ? "them" : "it"}.</span>
                 )}
@@ -272,6 +291,27 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
         </>
       )}
     </>
+  );
+}
+
+const isDocker = (c: InstallCommand) => c.tools.includes("docker");
+
+// DockerChoice is the opt-in to have Docker installed, off until ticked, with what that lets jobs do on the machine.
+function DockerChoice({ worker, chosen, choose }: { worker: Worker; chosen: boolean; choose: (docker: boolean) => void }) {
+  const id = useId();
+  return (
+    <div className="setup-docker">
+      <label>
+        <input type="checkbox" checked={chosen} aria-describedby={id} onChange={(e) => choose(e.target.checked)} /> Install Docker too
+      </label>
+      <p id={id}>
+        With Docker, jobs on {worker.alias} can build and run any container, with nobody watching: programs from the internet that
+        can read, change and delete {worker.readiness?.os === "darwin" ? "the files in your home folder there" : "every file the user you connect as can"}, use its network, and keep running after the job.{" "}
+        {worker.readiness?.os === "darwin"
+          ? "It runs in Colima, a Linux virtual machine, which starts again when you sign in there."
+          : "It is Docker Engine in rootless mode: neither it nor a container runs as root. It keeps running with nobody signed in, and starts with the machine."}
+      </p>
+    </div>
   );
 }
 

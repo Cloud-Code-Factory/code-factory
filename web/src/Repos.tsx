@@ -234,7 +234,7 @@ function SettingsForm({
           </p>
         )}
         {workers && (
-          <Field label="Commands its jobs need on a worker" hint="Commands its jobs run beyond tmux, git, gh, node and claude, such as go and make. Code Factory sends its jobs only to workers that have all of them. A worker's setup checklist, in Settings › Workers, installs Go and the common ones when you click Install, and lists the others for you to install. Leave it empty when its jobs need nothing else.">
+          <Field label="Commands its jobs need on a worker" hint="Commands its jobs run beyond tmux, git, gh, node and claude, such as go and make. Code Factory sends its jobs only to workers that have all of them. A worker's setup checklist, in Settings › Workers, installs Go and the common ones when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers. Leave it empty when its jobs need nothing else.">
             {(id) => (
               <input
                 id={id}
