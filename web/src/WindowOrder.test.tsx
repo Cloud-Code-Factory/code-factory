@@ -70,17 +70,26 @@ describe("the taskbar's order", () => {
   });
 
   it("is by the name alone, not the worker a button adds, as on a phone", async () => {
+    keep({}, { opened: ["tmux:mini:@1"] });
     const resize = screenWidth(1200);
     installFakeApi({
       repos: [],
-      jobs: [],
+      jobs: [named("j1", "c", { worker: "mini" }), named("j2", "c 2")],
       terminals: [terminal({ id: "t1", name: "b", worker: "mini" }), terminal({ id: "t2", name: "b 2" }), terminal({ id: "t3", name: "a" })],
+      unknownWindows: [
+        { id: "@1", name: "d", dead: false, worker: "mini" },
+        { id: "@2", name: "d 2", dead: false },
+        { id: "@3", name: "e", dead: false, worker: "mini" },
+      ],
     });
     open();
-    await waitFor(() => expect(tasks()).toEqual(["a", "b on mini", "b 2"]));
+    await waitFor(() => expect(tasks()).toEqual(["a", "b on mini", "b 2", "c on mini", "c 2", "d on mini", "d 2, not open", "e on mini, not open"]));
     resize(390);
     fireEvent.click(await screen.findByRole("tab", { name: /^Windows/ }));
-    await waitFor(() => expect(rowNames()).toEqual(["a", "b", "b 2"]));
+    await waitFor(() => expect(rowNames()).toEqual(["a", "b", "b 2", "c", "c 2", "d", "d 2", "e"]));
+    // The list names a job's and a terminal's worker, and a tmux window's never.
+    const rows = [...screen.getByRole("list", { name: "Windows" }).querySelectorAll(".win-row")];
+    expect(rows.filter((r) => r.textContent?.includes("on mini")).map((r) => r.querySelector(".win-row-name")?.textContent)).toEqual(["b", "c"]);
   });
 
   it("compares numbers as numbers, and orders equal names the same whatever order the server lists them in", async () => {

@@ -751,7 +751,7 @@ export function App() {
                   )}
                 closed={(unowned ?? [])
                   .filter((w) => !layout.opened.includes(unownedKey(w)))
-                  .map((w) => ({ key: unownedKey(w), label: w.name }))}
+                  .map((w) => ({ key: unownedKey(w), label: w.name, worker: w.worker }))}
                 onOpen={openWindow}
                 onClose={closeWindow}
                 layout={layout}
