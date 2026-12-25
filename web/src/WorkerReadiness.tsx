@@ -14,19 +14,31 @@ function statusText(r: Readiness): string {
 
 // WorkerReadiness is what a worker's last check found: what needs the operator, then its accounts. With onSignedIn (a
 // worker in the list), an account's problem has its Sign in, and onSignedIn reads the workers again once it ends.
-// Without, it is a machine checked before it is added, which has no line of its own: Ready is said here.
-export function WorkerReadiness({ r, alias, onSignedIn }: { r: Readiness; alias: string; onSignedIn?: () => Promise<unknown> }) {
+// Without, it is a machine checked before it is added, which has no line of its own: Ready is said here. readOnly: seen
+// from a remote device, which isn't told the GitHub login.
+export function WorkerReadiness({
+  r,
+  alias,
+  onSignedIn,
+  readOnly,
+}: {
+  r: Readiness;
+  alias: string;
+  onSignedIn?: () => Promise<unknown>;
+  readOnly?: boolean;
+}) {
   const status = !onSignedIn && r.status === "ready" ? `Ready: ${platformText(r)}` : statusText(r);
   const problems = r.problems ?? [];
   return (
     <>
       {status && <p className={`worker-${r.status}`}>{status}</p>}
-      <WorkerProblems alias={alias} problems={problems} accounts={r.accounts ?? []} onSignedIn={onSignedIn} />
+      <WorkerProblems alias={alias} problems={problems} accounts={r.accounts ?? []} onSignedIn={onSignedIn} readOnly={readOnly} />
       {(r.notes ?? []).map((n) => (
         <p key={n} className="machine-text">
           {n}
         </p>
       ))}
+      {r.githubLogin && <p className="machine-text">GitHub: signed in as {r.githubLogin}</p>}
       <WorkerAccounts alias={alias} accounts={(r.accounts ?? []).filter((a) => isFine(a, problems))} />
     </>
   );

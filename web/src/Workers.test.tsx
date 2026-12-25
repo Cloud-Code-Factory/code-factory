@@ -10,6 +10,7 @@ import { App } from "./App";
 import type { Readiness } from "./api";
 import { loginPoll } from "./SignIn";
 import {
+  FAKE_GITHUB_CODE,
   FAKE_LOGIN_URL,
   FAKE_TOKEN,
   type FakeApi,
@@ -130,7 +131,8 @@ describe("Workers settings", () => {
     ];
     const section = await openWorkers();
     const box = openMachine(section, "box");
-    expect(rows(within(box).getByRole("list", { name: "Takes no jobs until these are fixed:" }))).toEqual([
+    const items = within(within(box).getByRole("list", { name: "Takes no jobs until these are fixed:" })).getAllByRole("listitem");
+    expect(items.map((li) => li.firstElementChild?.textContent?.trim())).toEqual([
       "tmux isn't installed",
       "gh isn't signed in to GitHub",
       "Node is v20.11.1: jobs need 26.15.1 or later",
@@ -496,6 +498,58 @@ describe("Workers settings", () => {
     // The lines are its only buttons.
     expect(within(section).getAllByRole("button").map((b) => b.className)).toEqual(["machine-line", "machine-line"]);
     expect(section.querySelector("input")).toBeNull();
+  });
+
+  describe("a worker's GitHub sign-in", () => {
+    const signedOut: Readiness = { status: "not-ready", problems: [problem("github-sign-in")], os: "linux", arch: "arm64", cpus: 4, checked };
+    const line = (row: HTMLElement) => within(row).getByText("gh isn't signed in to GitHub").closest("li")!;
+
+    it("shows the code to copy, GitHub's page and what it gives the worker, then the login once GitHub approves", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+      onTestFinished(() => void vi.unstubAllGlobals());
+      const section = await openWorkers();
+      const row = openMachine(section, "box");
+      expect(within(line(row)).getByText("Signing in gives box everything your GitHub account can reach.")).toBeVisible();
+      fireEvent.click(within(line(row)).getByRole("button", { name: "Sign in" }));
+
+      expect(await within(line(row)).findByText(FAKE_GITHUB_CODE)).toBeVisible();
+      expect(within(line(row)).getByText("Signing in gives box everything your GitHub account can reach.")).toBeVisible();
+      expect(posts(api, "/api/worker/github").at(-1)?.body).toEqual({ alias: "box" });
+      const link = within(line(row)).getByRole("link", { name: "Open GitHub's sign-in page" });
+      expect(link).toHaveAttribute("href", "https://github.com/login/device");
+      expect(link).toHaveAttribute("target", "_blank");
+      fireEvent.click(within(line(row)).getByRole("button", { name: "Copy" }));
+      expect(await within(line(row)).findByText("Copied")).toBeInTheDocument();
+      expect(writeText).toHaveBeenCalledWith(FAKE_GITHUB_CODE);
+
+      api.githubApproves = "octocat";
+      expect(await within(row).findByText("GitHub: signed in as octocat")).toBeVisible();
+      expect(lineOf(section, "box")).toHaveTextContent("Ready");
+      expect(within(row).queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    });
+
+    it("cancels, says why it ended, and can start again", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+      fireEvent.click(await within(row).findByRole("button", { name: "Cancel sign-in" }));
+      expect(await within(row).findByRole("alert")).toHaveTextContent("the sign-in was canceled");
+      expect(posts(api, "/api/worker/github/cancel").at(-1)?.body).toEqual({ alias: "box" });
+      expect(within(row).queryByText(FAKE_GITHUB_CODE)).not.toBeInTheDocument();
+      expect(within(row).getByRole("button", { name: "Sign in" })).toBeEnabled();
+    });
+
+    it("sends a remote device to the Mac's console", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers = workers({ canEdit: false, workers: [worker({ alias: "box", readiness: signedOut })] });
+      const row = openMachine(await openWorkers(), "box");
+      expect(within(line(row)).getByText("Sign in from the Mac's console.")).toBeVisible();
+      expect(within(row).queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
+    });
   });
 
   describe("Sign in on a worker", () => {

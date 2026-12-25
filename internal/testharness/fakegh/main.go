@@ -72,6 +72,10 @@ type World struct {
 	Clones map[string]string `json:"clones"`
 	// WorkerSignedOut leaves gh on the fake worker signed out: it works there only with a token (signIn).
 	WorkerSignedOut bool `json:"workerSignedOut,omitempty"`
+	// WorkerExpired leaves gh on the fake worker with a sign-in GitHub no longer takes.
+	WorkerExpired bool `json:"workerExpired,omitempty"`
+	// WorkerLogin is who gh auth login signed gh on the fake worker in as; empty is Me.
+	WorkerLogin string `json:"workerLogin,omitempty"`
 	// DelayMs makes every call wait this many milliseconds before it answers, as a slow GitHub does.
 	DelayMs int `json:"delayMs"`
 }
@@ -115,10 +119,20 @@ func main() {
 		}
 	}
 	time.Sleep(time.Duration(w.DelayMs) * time.Millisecond)
+	if len(args) >= 2 && args[0] == "auth" && args[1] == "login" { // before signIn: it is for a gh that isn't
+		authLogin(dir, w, args[2:])
+		return
+	}
 	me := signIn(dir, w, args)
 	switch {
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
 		authStatus(me)
+	case len(args) >= 2 && args[0] == "auth" && args[1] == "setup-git":
+		setupGit(me, args[2:])
+	case len(args) >= 2 && args[0] == "config" && args[1] == "set":
+		configSet(args[2:])
+	case len(args) >= 2 && args[0] == "api" && args[1] == "user" && len(args) > 2:
+		userLogin(me, args[2:])
 	case len(args) >= 2 && args[0] == "pr" && args[1] == "create":
 		prCreate(dir, w, args[2:])
 	case len(args) >= 3 && args[0] == "issue" && args[1] == "edit":

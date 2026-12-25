@@ -20,7 +20,7 @@ jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-work
   needs a password or a passphrase typed in never connects: load the key in your SSH agent (or the macOS Keychain)
   first. How the alias reaches the machine (your LAN, Tailscale, a forwarded port) is up to SSH.
 - **macOS or Linux, on amd64 (Intel) or arm64 (Apple silicon, Graviton, Ampere).**
-- **tmux, git and gh**, with gh signed in: `gh auth status` passes on the worker. A
+- **tmux, git and gh**, with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
   [cloud worker](#cloud-workers) needs no gh sign-in: its jobs and terminals reach GitHub through the Code Factory
   GitHub App.
 - **Node 26.15.1 or later**: `node --version` runs on the worker. A job's skills run their scripts (placing issues,
@@ -33,6 +33,31 @@ jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-work
 
 Code Factory looks for these on the worker's `PATH`, and in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and
 Linuxbrew's folder, since an SSH session's `PATH` often leaves those out.
+
+### GitHub on a worker
+
+A job on a worker clones, pushes and opens its pull requests with the worker's own gh sign-in. When it is missing, or has
+expired or been revoked, the worker's details in **Settings › Workers** say **gh isn't signed in to GitHub**, with a
+**Sign in** button:
+
+1. Click **Sign in**. Code Factory runs `gh auth login` on the worker over its SSH connection, and shows a one-time code
+   with a **Copy** button. No browser opens on the worker.
+2. Click **Open GitHub's sign-in page**, which opens in this Mac's browser, enter the code and approve GitHub CLI.
+3. Code Factory sets git on the worker to use gh for GitHub over HTTPS, and checks the worker again.
+
+![A worker's details in the console while it signs in to GitHub: what the sign-in gives the worker, the one-time code with Copy, the link to GitHub's sign-in page, and Cancel sign-in](../../../assets/shots/workers-github.png)
+
+This gives the worker everything your GitHub account can reach. To give it less, sign gh in by hand instead (see
+[What a worker holds](#what-a-worker-holds)).
+
+**Cancel sign-in** stops it, on the worker too. A worker has one sign-in under way at a time. One you don't finish ends by
+itself after 14 minutes, just before GitHub's code expires, and one that fails says why, such as what ssh said of a worker
+it can't reach. A worker with `GH_TOKEN` or `GITHUB_TOKEN` in its environment uses that token, and gh refuses to sign in
+until you take it out.
+
+Once it is signed in, the worker's details show the login: **GitHub: signed in as** your login. Only the console on this
+Mac offers the sign-in or shows the login; a remote device does neither. A [cloud worker](#cloud-workers) needs no
+sign-in, so it has no button.
 
 ### Accounts on a worker
 
@@ -97,8 +122,10 @@ A worker holds two sign-ins: each account's **Claude sign-in** (its config folde
 (gh's). A job's session runs with both, and so does anyone who gets into the worker. Keep what they can reach to what
 the jobs need:
 
-- **Scope the GitHub sign-in to the repos that may run on workers.** Sign gh in on the worker as an account, or with a
-  fine-grained token, that reaches only those repos, rather than with your own account and everything it can reach.
+- **Scope the GitHub sign-in to the repos that may run on workers.** The console's
+  [**Sign in**](#github-on-a-worker) gives the worker everything the GitHub account you approve it with can reach. For
+  less, approve it as an account that reaches only those repos, or sign gh in by hand with a fine-grained token that
+  does.
 - **Keep agent forwarding off for the alias.** Leave `ForwardAgent` out of its `Host` in `~/.ssh/config` (it is off
   unless set). A forwarded agent lets the worker use your SSH keys while you're connected. Code Factory's own
   connections to a worker never forward anything, whatever the alias says: each turns off agent and X11 forwarding
@@ -185,8 +212,13 @@ Code Factory finds the tools in the folders [What a worker needs](#what-a-worker
 
 ### 5. Sign in on the worker
 
-Sign gh in, then Claude Code for each account the repos run on: the default account, and each named one with its
-config folder set, the same folder as on this Mac (see [Accounts on a worker](#accounts-on-a-worker)). From this Mac:
+You can leave the sign-ins for later: once you have [added the worker](#add-a-worker), its details have a **Sign in**
+button for [GitHub](#github-on-a-worker) and one for each [account](#accounts-on-a-worker). Only Claude Code's first-run
+setup, below, needs a terminal.
+
+To sign in by hand instead, sign gh in, then Claude Code for each account the repos run on: the default account, and each
+named one with its config folder set, the same folder as on this Mac. For gh, choose GitHub.com, HTTPS and to
+authenticate Git with your GitHub credentials. From this Mac:
 
 ```sh
 ssh -t mini gh auth login
@@ -252,7 +284,7 @@ on its line: **2 problems stop its jobs**, or **1 warning** for one that doesn't
 ![The console's Workers settings: the Mac, a ready Mac mini open with its account, its job and its two numbers, a Linux box that needs you, and an asleep Fly Sprite](../../../assets/shots/workers-settings.png)
 
 Click a line to open the machine's details, and again to close them; one machine is open at a time. A worker's details
-start with [what needs you](#problems-and-warnings), then show its accounts and its jobs, then:
+start with [what needs you](#problems-and-warnings), then show its GitHub login, its accounts and its jobs, then:
 
 - **Sessions at once** and **Implementers at once**, with one **Save**, which shows once you change either. **Sessions
   at once** is how many jobs hold a slot on the machine, across every repo. **Implementers at once** is how many
@@ -272,7 +304,7 @@ A worker's details start with what needs you, each problem once, in a short sent
 there is one:
 
 - Under **Takes no jobs until this is fixed**: what keeps every job off the worker, such as **tmux isn't installed** or
-  **work: not signed in**. The worker's state is **Needs you**.
+  **work: not signed in**. The worker's state is **Needs you**. gh's sign-in and an account's have a **Sign in** button.
 - Marked **Warning**: what doesn't, such as an account signed in as another login than on this Mac, or a repo's tool that
   isn't there. The worker stays **Ready** and takes other jobs.
 
@@ -604,7 +636,7 @@ Code Factory checks each worker when it is added, when you click **Check again**
 
 - **Ready**: SSH connects, and everything above is there.
 - **Not ready**: SSH connects, but something is missing. Its line shows **Needs you**, and its details name every
-  [problem](#problems-and-warnings): `tmux`, `git`, `gh` or Claude Code isn't installed; gh isn't signed in to GitHub; Node
+  [problem](#problems-and-warnings): `tmux`, `git`, `gh` or Claude Code isn't installed; gh isn't signed in to GitHub, or its sign-in has expired; Node
   isn't installed, is older than 26.15.1 (with the version found), or doesn't run, as Node's arm64 build doesn't without
   `libatomic1`; an account isn't signed in, or its first-run setup isn't finished; an OS or CPU Code Factory doesn't run
   on; or a **locked Keychain** (below). A worker missing an account's sign-in or setup takes no jobs.
@@ -735,7 +767,8 @@ names.
 4. **Approve the key once, in a terminal.** The first `ssh cf-sprite` says
    `first-time key: run "ssh myorg@sprites.dev" once to approve this key`. Run that command: it prints a code and a
    link; open the link and enter the code. You do this once for the organization, not for each Sprite.
-5. **Sign in, in a terminal.** gh first: choose GitHub.com, HTTPS and a web browser. The Sprite has no browser, so open
+5. **Sign in, in a terminal**, or leave it for the **Sign in** buttons in the worker's details once it is added
+   (step 10). gh first: choose GitHub.com, HTTPS and a web browser. The Sprite has no browser, so open
    https://github.com/login/device on this Mac and enter the code, then wait for "Logged in as …" (stopping earlier
    saves nothing). Then Claude Code, for each account the repos run on (see
    [Accounts on a worker](#accounts-on-a-worker)):

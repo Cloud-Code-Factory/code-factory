@@ -405,6 +405,32 @@ exit "$rc"
 	return b.String()
 }
 
+// GitHubLoginScript is the script that signs gh in to github.com on the worker with GitHub's one-time code, run with no
+// terminal over the worker's connection (Cmd): gh's output, the code in it, is the script's. With no terminal gh prints
+// the code and waits, asking nothing and opening no browser; a gh from before 2.5 opens one all the same, so the browser
+// it would open is `true`. Its debug output, which can hold the token, is off. gh reads nothing, and like LoginScript's
+// claude it is killed once the script's own input ends. Signed in, git on the worker is set to use gh for GitHub, and gh
+// to clone over HTTPS: with no terminal, gh auth login itself leaves git alone.
+func GitHubLoginScript() string {
+	return `command -v git >/dev/null 2>&1 || { echo "git isn't installed there: install it, then sign in" >&2; exit 1; }
+unset GH_DEBUG DEBUG GH_FORCE_TTY
+GH_PROMPT_DISABLED=1 GH_BROWSER=true BROWSER=true
+export GH_PROMPT_DISABLED GH_BROWSER BROWSER
+exec 3<&0
+gh auth login --hostname github.com --web </dev/null &
+pid=$!
+(while IFS= read -r l <&3; do :; done; kill "$pid" 2>/dev/null) &
+watch=$!
+wait "$pid"
+rc=$?
+kill "$watch" 2>/dev/null
+[ "$rc" -eq 0 ] || exit "$rc"
+gh config set --host github.com git_protocol https && gh auth setup-git --hostname github.com && exit 0
+echo "gh is signed in, but git there couldn't be set to use it" >&2
+exit 1
+`
+}
+
 // plainPath says whether s needs no quoting for the shell: letters, digits and ._-/, with a ~ only as a leading ~/.
 func plainPath(s string) bool {
 	rest, _ := strings.CutPrefix(s, "~/")
@@ -553,7 +579,10 @@ echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
 for t in tmux git gh claude; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
 if command -v node >/dev/null 2>&1; then echo "node $(node --version 2>/dev/null)"; fi
-if command -v gh >/dev/null 2>&1; then gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
+if command -v gh >/dev/null 2>&1; then
+if l=$(gh api user --hostname github.com --jq .login 2>/dev/null) && [ -n "$l" ]; then echo "gh-login $l"
+else gh auth status >/dev/null 2>&1 && echo "gh-auth ok"; fi
+fi
 if [ "$(uname -s)" = Darwin ]; then security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" >/dev/null 2>&1 || echo "keychain locked"; fi
 if command -v claude >/dev/null 2>&1; then
 echo "claude-path $(command -v claude)"
@@ -636,6 +665,12 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 			hasTool[val] = true
 		case "gh-auth":
 			ghAuth = true
+		case "gh-login":
+			// Signed in to github.com as this login, whatever gh auth status says of another account or host.
+			ghAuth = true
+			if !r.noGhSignIn {
+				r.GitHubLogin = strings.TrimSpace(val)
+			}
 		case "keychain":
 			keychainLocked = true
 		case "claude-path":
@@ -863,10 +898,11 @@ func readAliases(path, base string, seen map[string]bool, depth int) {
 }
 
 // WithoutLogins is the readiness as a remote device sees it: which accounts are signed in on the worker, and
-// that one is signed in to another login than here, but no login's email or organization, and no command to run on the
+// that one is signed in to another login than here, but no login's email or organization, no GitHub login, and no command to run on the
 // Mac: the page shows those only there. The copy shares nothing with r, which the monitor keeps.
 func (r Readiness) WithoutLogins(alias string) Readiness {
 	out := r
+	out.GitHubLogin = ""
 	out.Accounts = make([]AccountCheck, len(r.Accounts))
 	out.Warnings = slices.Clone(r.Warnings)
 	out.Problems = slices.Clone(r.Problems)

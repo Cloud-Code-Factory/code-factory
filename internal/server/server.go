@@ -58,6 +58,8 @@ type Server struct {
 	Accounts *accounts.Watcher
 	// Logins signs accounts in from the page (login.go); nil: no Sign in.
 	Logins *login.Manager
+	// GitHubLogins signs workers in to GitHub from the page (githubsignin.go), one at a time each; nil: no Sign in.
+	GitHubLogins *login.Manager
 	// Resources samples resource use on each state read (resources.go); nil: no figures.
 	Resources *resources.Sampler
 	// WorkerResources samples each ready worker's resource use, over its connection, in the background
@@ -200,6 +202,9 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker", macOnly, s.configured(s.editWorker))
 	s.handle("POST /api/worker/check", macOnly, s.configured(s.checkWorkerReq))
 	s.handle("POST /api/worker/remove", macOnly, s.configured(s.removeWorker))
+	s.handle("POST /api/worker/github", macOnly, s.configured(s.startGitHubSignIn))
+	s.handle("GET /api/worker/github", macOnly, s.configured(s.gitHubSignInState))
+	s.handle("POST /api/worker/github/cancel", macOnly, s.configured(s.cancelGitHubSignIn))
 	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))
 	s.handle("GET /manifest.webmanifest", installFile, s.manifest)
 	s.handle("GET /icons/{file}", installFile, s.icon)

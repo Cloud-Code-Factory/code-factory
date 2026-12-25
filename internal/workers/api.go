@@ -21,10 +21,13 @@ type Readiness struct {
 	Problems []Problem `json:"problems,omitempty"`
 	// Accounts is each account the repos use, as found on the worker; none when claude isn't there.
 	Accounts []AccountCheck `json:"accounts,omitempty"`
-	OS       string         `json:"os,omitempty"`   // darwin or linux
-	Arch     string         `json:"arch,omitempty"` // amd64 or arm64
-	CPUs     int            `json:"cpus,omitempty"`
-	Checked  time.Time      `json:"checked"`
+	// GitHubLogin is the GitHub login gh is signed in as there: the Mac's console only. "" when it isn't signed in to
+	// github.com, and on a cloud worker, whose jobs reach GitHub through a grant.
+	GitHubLogin string    `json:"githubLogin,omitempty"`
+	OS          string    `json:"os,omitempty"`   // darwin or linux
+	Arch        string    `json:"arch,omitempty"` // amd64 or arm64
+	CPUs        int       `json:"cpus,omitempty"`
+	Checked     time.Time `json:"checked"`
 	// Home is the worker's home folder, as the check found it; not shown.
 	Home string `json:"-"`
 	// LastStatus is, while Asleep, what its last check found; "" when none ran.

@@ -48,12 +48,13 @@ async function shoot(page: Page, scene: Scene): Promise<void> {
   await page.screenshot({ path: join(OUT, `${scene.name}.png`) });
 }
 
-// api answers the page's calls: the state, an empty guide, and an empty success for anything the page sends.
+// api answers the page's calls: the state, an empty guide, and an empty success for anything the page sends that the
+// scene has no answer for ("POST <path>").
 function api(scene: Scene, method: string, path: string): unknown {
   if (method === "GET" && path === "/api/state") return scene.state;
   if (method === "GET" && path === "/api/guide") return { accounts: [], repos: [] };
   if (method === "GET" && scene.api && path in scene.api) return scene.api[path];
-  return {};
+  return scene.api?.[`${method} ${path}`] ?? {};
 }
 
 if (!existsSync(join(DIST, "index.html"))) throw new Error("web/dist has no page: run make web first");

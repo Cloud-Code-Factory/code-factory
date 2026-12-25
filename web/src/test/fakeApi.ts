@@ -107,6 +107,11 @@ export interface FakeApi {
   // loginChecks keeps a login a good code signed in checking (claude exited signed in; the account is being checked)
   // until it is false again: the next GET /api/login then finishes it.
   loginChecks?: boolean;
+  // Workers' GitHub sign-ins, by alias, as GET /api/worker/github answers them. POST /api/worker/github starts one
+  // (waiting, with FAKE_GITHUB_CODE), and githubApproves is the login that then enters the code at GitHub: the next read
+  // finishes it, and the worker's readiness has the login.
+  githubSignIns: Record<string, LoginState>;
+  githubApproves?: string;
   // The config folders claude is signed in to already, as GET /api/login/check finds them; a login signed in
   // here counts too. Left out: none.
   signedInFolders?: string[];
@@ -121,6 +126,9 @@ export interface FakeApi {
 
 // FAKE_LOGIN_URL is the sign-in link the fake API's logins give.
 export const FAKE_LOGIN_URL = "https://claude.ai/oauth/authorize?code=true&client_id=fake";
+
+// FAKE_GITHUB_CODE is the one-time code of the fake API's GitHub sign-ins.
+export const FAKE_GITHUB_CODE = "ABCD-1234";
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -138,6 +146,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     calls: [],
     hold: {},
     logins: {},
+    githubSignIns: {},
     loginRuns: 0,
     guide: { installed: {}, setUp: {} },
     passkeys: [],
@@ -218,6 +227,9 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/login/code") return loginCode(api, body as LoginRequest & { code: string });
       if (method === "GET" && url.pathname === "/api/login/check") return json(200, { signedIn: folderSignedIn(api, url.searchParams.get("configDir") ?? "") });
       if (method === "POST" && url.pathname === "/api/login/cancel") return cancelLogin(api, body as LoginRequest);
+      if (method === "POST" && url.pathname === "/api/worker/github") return startGitHubSignIn(api, body as { alias: string });
+      if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
+      if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
       if (method === "GET" && url.pathname === "/api/guide") return json(200, guide(api));
       if (method === "POST" && url.pathname === "/api/guide/seen") {
         api.state = { ...api.state, guideSeen: true };
@@ -687,6 +699,39 @@ function signedIn(api: FakeApi, dir: string, worker = "") {
     ),
   };
   if (dir === "" && api.defaultAccount) api.defaultAccount = { ...api.defaultAccount, loggedIn: true, plan: "pro" };
+}
+
+function startGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Response {
+  const cur = api.githubSignIns[alias];
+  const login: LoginState =
+    cur && running(cur) ? cur : { worker: alias, configDir: "", phase: "waiting", url: "https://github.com/login/device", code: FAKE_GITHUB_CODE };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  return json(200, { login });
+}
+
+function gitHubSignIn(api: FakeApi, alias: string): Response {
+  const cur = api.githubSignIns[alias] ?? { worker: alias, configDir: "", phase: "" };
+  if (!running(cur) || !api.githubApproves) return json(200, { login: cur });
+  const login: LoginState = { worker: alias, configDir: "", phase: "done", url: cur.url };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  api.workers = {
+    ...api.workers,
+    workers: api.workers.workers.map((w) => {
+      if (w.alias !== alias || !w.readiness) return w;
+      const problems = (w.readiness.problems ?? []).filter((p) => p.kind !== "github-sign-in");
+      return {
+        ...w,
+        readiness: { ...w.readiness, problems, githubLogin: api.githubApproves, status: problems.some((p) => p.blocks) ? "not-ready" : "ready" },
+      };
+    }),
+  };
+  return json(200, { login });
+}
+
+function cancelGitHubSignIn(api: FakeApi, { alias }: { alias: string }): Response {
+  const login: LoginState = { worker: alias, configDir: "", phase: "failed", error: "the sign-in was canceled" };
+  api.githubSignIns = { ...api.githubSignIns, [alias]: login };
+  return json(200, { login });
 }
 
 // folderSignedIn is GET /api/login/check: claude is signed in to the folder already, or a login here signed it in.
