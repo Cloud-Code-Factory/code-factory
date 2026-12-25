@@ -64,6 +64,7 @@ type ghIssue struct {
 	Assignees []ghUser  `json:"assignees"`
 	Body      string    `json:"body"`
 	Comments  int       `json:"comments"` // how many
+	CreatedAt time.Time `json:"created_at"`
 	// PullRequest is set on the pull requests the REST issues list includes.
 	PullRequest *struct{} `json:"pull_request"`
 }
@@ -162,7 +163,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	ready := map[int][]int{} // each of specs' ready tickets, oldest first
 	var toRead []int
 	for _, is := range list {
-		if t.whyNot(is.Number) == "" {
+		if t.whyNot(is.Number) == "" || t.unsplit(is.Number) {
 			toRead = append(toRead, is.Number)
 		}
 		if t.places[is.Number].Kind != PlaceSpec || is.has(r.Labels.Triage) || t.unavailable(is) != "" {
@@ -197,8 +198,14 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 			continue
 		}
 		all := append([]int{is.Number}, tickets[is.Number]...)
+		var newest time.Time
+		for _, n := range tickets[is.Number] {
+			if at := t.open[n].CreatedAt; at.After(newest) {
+				newest = at
+			}
+		}
 		q.Items = append(q.Items, Item{Kind: Spec, Number: is.Number, Title: is.Title,
-			Stamp: t.stamp(all...), Comments: t.comments(all...)})
+			Stamp: t.stamp(all...), Comments: t.comments(all...), NewestTicket: newest})
 	}
 	groups, held, err := t.groups(list)
 	if err != nil {
@@ -292,8 +299,10 @@ func fanOut(ctx context.Context, n int, f func(ctx context.Context, i int) error
 	return first
 }
 
-// treeNode is where an open issue sits among sub-issues: how many open sub-issues it has, and its parent (or 0).
+// treeNode is where an open issue sits among sub-issues: how many it has, how many of them are open, and its parent
+// (or 0).
 type treeNode struct {
+	subIssues     int
 	openSubIssues int
 	parent        int
 }
@@ -339,7 +348,7 @@ func parseSubIssueTree(out []byte, repo string) (map[int]treeNode, error) {
 	err := graphqlPages(out, "", func(d data, _ bool) {
 		here := d.Repository.ID
 		for _, n := range d.Repository.Issues.Nodes {
-			tn := treeNode{openSubIssues: n.Summary.Total - n.Summary.Completed}
+			tn := treeNode{subIssues: n.Summary.Total, openSubIssues: n.Summary.Total - n.Summary.Completed}
 			if p := n.Parent; p != nil {
 				pr := p.Repository
 				sameRepo := pr.ID == here

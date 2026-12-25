@@ -10,7 +10,7 @@ import (
 )
 
 // groups builds the repo's issue groups from its open issues (oldest first), and says why each issue that would be
-// available is held out: a blocker that isn't ready, or one left for an earlier group. A group starts from the repo's
+// available is held out: a blocker that isn't ready, one left for an earlier group, or a spec with no tickets yet. A group starts from the repo's
 // issues per group of the oldest available issues (seeds) and holds at most twice that with their blockers (limit).
 func (t *tracker) groups(list []ghIssue) ([]Item, []Held, error) {
 	seedsPer := t.repo.GroupSize()
@@ -18,6 +18,14 @@ func (t *tracker) groups(list []ghIssue) ([]Item, []Held, error) {
 	var candidates []int
 	var held []Held
 	for _, is := range list {
+		if t.unsplit(is.Number) {
+			h, err := t.heldUnsplit(is.Number)
+			if err != nil {
+				return nil, nil, err
+			}
+			held = append(held, h)
+			continue
+		}
 		if t.whyNot(is.Number) != "" {
 			continue
 		}
@@ -89,6 +97,14 @@ func (t *tracker) groups(list []ghIssue) ([]Item, []Held, error) {
 
 // whyNot says why an open issue can't go in a group by itself, or is "".
 func (t *tracker) whyNot(n int) string {
+	if t.unsplit(n) {
+		return "is a spec with no tickets yet"
+	}
+	return t.unfit(n)
+}
+
+// unfit is whyNot, but for a spec with no tickets yet (unsplit).
+func (t *tracker) unfit(n int) string {
 	is := t.open[n]
 	l := t.repo.Labels
 	if why := t.places[n].why(); why != "" {

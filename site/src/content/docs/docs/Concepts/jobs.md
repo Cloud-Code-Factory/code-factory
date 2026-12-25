@@ -323,6 +323,9 @@ With Auto on, a repo starts nothing while:
   included. Auto waits for one of its issues to change, or, for a spec, for
   it to come back after being held out (see
   [Failed jobs](#failed-jobs)), and starts the next item instead.
+- **A spec's tickets were just created.** Auto waits until 5 minutes after the newest one (see
+  [Waiting for its tickets to settle](/docs/concepts/queue/#waiting-for-its-tickets-to-settle)), and starts the next item
+  instead.
 - **Nothing is ready.** The card says **Nothing ready**, and **Held out** (opened from its heading) lists any
   issues held out with why (see [The queue](/docs/concepts/queue/#what-keeps-an-issue-out)).
 

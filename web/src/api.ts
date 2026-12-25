@@ -286,12 +286,13 @@ export async function getState(signal?: AbortSignal): Promise<State> {
 export async function startJob(
   repo: string,
   it: QueueItem,
-  to: { account?: string; worker?: string } = {},
+  to: { account?: string; worker?: string; anyway?: boolean } = {},
 ): Promise<Job> {
   const body = {
     ...itemRequest(repo, it),
     ...(to.account === undefined ? {} : { account: to.account }),
     ...(to.worker === undefined ? {} : { worker: to.worker }),
+    ...(to.anyway ? { anyway: true } : {}),
   };
   const r = await call<{ job: Job }>("/api/start", {
     method: "POST",

@@ -673,8 +673,9 @@ ol[aria-label="Queue"] > li > div > span:first-child + span,
 ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child + span {
   margin-left: var(--s2);
 }
-/* an item Auto waits on for a change: a small badge after its number, like a stopped job's; its title says why */
-.waits-for-change {
+/* an item Auto waits on, for a change or for its tickets to settle: a small badge after its number, like a stopped
+   job's; its title says why */
+.auto-waits {
   display: inline-block;
   margin-left: var(--s2);
   padding: 1px var(--s2);
@@ -709,6 +710,12 @@ ul[aria-label="Open pull requests"] {
 }
 ul[aria-label="Held out"] > li {
   color: var(--muted);
+}
+/* a spec with no tickets yet: its text, then Start anyway */
+ul[aria-label="Held out"] > li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 /* the open pull requests' All / Mine switch: two joined buttons, the one in force filled in */
 .repo-body > .pr-switch {

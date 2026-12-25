@@ -6,7 +6,8 @@ import "fmt"
 // which has open sub-issues of its own. An issue whose open sub-issues include one with sub-issues of its own is a
 // container (a PRD over several specs): never queued, never grouped. Every open issue below a spec or a container
 // is held out of the issue groups; an issue whose sub-issues are all closed is a plain issue. No label says any of
-// this: implement-issues' place.ts reads it the same way, so the skill and the queue agree.
+// this: implement-issues' place.ts reads it the same way, so the skill and the queue agree. A spec with no tickets yet
+// is plain here too; the queue holds it out by its body (unsplit.go).
 
 // Kinds of Place.
 const (
