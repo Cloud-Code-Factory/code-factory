@@ -674,6 +674,17 @@ describe("the wall display in Remote access settings", () => {
     expect(api.calls.at(-2)).toMatchObject({ method: "POST", path: "/api/display-token/revoke" });
   });
 
+  it("doesn't say a replacement was confirmed when another tab revoked the link", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api, "2026-12-18T12:00:00Z");
+    const section = await openRemoteSettings();
+    press(section, "Replace the display link");
+    await within(section).findByText(/Waiting for confirmation/);
+    api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: undefined };
+    await poll();
+    expect(await within(section).findByText(/Not confirmed/)).toBeInTheDocument();
+  });
+
   it("isn't there on a remote device", async () => {
     const api = installFakeApi(state({ accounts: [], remote: remoteOf({ level: "LAN", remote: true }) }));
     lanOn(api);

@@ -656,13 +656,14 @@ start Code Factory again.</p></body></html>
 // index serves the page, GET / exactly.
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) { s.servePage(w, "index.html") }
 
-// servePage serves the built page file, or notBuilt.
-func (s *Server) servePage(w http.ResponseWriter, file string) {
+// servePage serves the built page file, or notBuilt, with replace (old, new pairs) replaced in it.
+func (s *Server) servePage(w http.ResponseWriter, file string, replace ...string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	body, err := fs.ReadFile(s.page, file)
 	if err != nil {
 		body = []byte(notBuilt)
 	}
+	body = []byte(strings.NewReplacer(replace...).Replace(string(body)))
 	w.WriteHeader(http.StatusOK)
 	w.Write(body)
 }

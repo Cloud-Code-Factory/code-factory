@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
@@ -425,11 +427,15 @@ type wall struct {
 
 func startWall(t *testing.T) *wall {
 	t.Helper()
+	return startWallWith(t, &config.Config{Repos: []config.Repo{{Name: "acme/widgets", Folder: "/secret/folder"}}, Workers: []config.Worker{{Alias: "forge"}}})
+}
+
+func startWallWith(t *testing.T, cfg *config.Config) *wall {
+	t.Helper()
 	store, err := cfstate.Open(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{Repos: []config.Repo{{Name: "acme/widgets", Folder: "/secret/folder"}}, Workers: []config.Worker{{Alias: "forge"}}}
 	w := &wall{store: store, reach: &workers.Reach{}}
 	w.s = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(strings.Repeat("a", 64))})
 	w.s.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Reach: w.reach}
@@ -656,7 +662,13 @@ func TestTheSummarysUpNext(t *testing.T) {
 	if code, b := s.Post("/api/start", `{"repo":"acme/a","kind":"issues","numbers":[1]}`); code != http.StatusOK {
 		t.Fatalf("start: %d %s", code, b)
 	}
+	d = server.Display{}
 	s.GetJSON("/api/display", &d)
+	for _, n := range d.UpNext {
+		if slices.Contains(n.Numbers, 1) {
+			t.Errorf("a running job's issue is up next: %+v", d.UpNext)
+		}
+	}
 	if d.NeedsYouCount != 0 || d.RunningCount != 1 || d.Running[0].Title != "First of acme/a" {
 		t.Errorf("a started job: %+v", d)
 	}
@@ -671,5 +683,77 @@ func TestTheSummaryStartsNoRead(t *testing.T) {
 	}
 	if _, ok := w.s.Jobs.LastQueue("acme/widgets"); ok {
 		t.Error("a read was started")
+	}
+}
+
+// With the real binary: a display token asked for in the console and confirmed with the CLI is on the display link's
+// page, and gone from it once revoked. The harness keeps the LAN listener on loopback, whose peers the guard refuses, so
+// what the token opens there is tested in process, above.
+func TestADisplayLinkIsMadeWithTheCLIsConfirm(t *testing.T) {
+	testharness.Parallel(t)
+	remote, _ := json.Marshal(map[string]any{"lan": map[string]any{"enabled": true, "port": freePort(t)}})
+	s, _ := widgets(t, testharness.Options{Remote: remote})
+	link := regexp.MustCompile(`/display#token=([0-9a-f]{64})`)
+	page := func() (int, []byte) {
+		r := s.Request("GET", "/display-link?token="+s.Token, nil)
+		r.Header.Set("Sec-Fetch-Dest", "document")
+		return s.Do(r)
+	}
+	s.WaitFor("the LAN level", func() bool {
+		code, _ := s.Post("/api/display-token", "")
+		return code == http.StatusOK
+	})
+	if code, b := page(); code != http.StatusNotFound {
+		t.Fatalf("the page before the confirm: %d %s", code, b)
+	}
+	s.Confirm()
+	code, b := page()
+	m := link.FindSubmatch(b)
+	if code != http.StatusOK || m == nil {
+		t.Fatalf("the display link's page: %d %s", code, b)
+	}
+	if code, b := s.Post("/api/display-token", ""); code != http.StatusOK {
+		t.Fatalf("propose a replacement: %d %s", code, b)
+	}
+	s.Confirm()
+	if _, b := page(); link.FindSubmatch(b) == nil || string(link.FindSubmatch(b)[1]) == string(m[1]) {
+		t.Errorf("the link wasn't replaced: %s", b)
+	}
+	if code, b := s.Post("/api/display-token/revoke", ""); code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", code, b)
+	}
+	if code, b := page(); code != http.StatusNotFound {
+		t.Errorf("the page after the revoke: %d %s", code, b)
+	}
+}
+
+// With more workers than fit, one with a problem is never among those left out.
+func TestAWorkerWithAProblemIsNeverLeftOut(t *testing.T) {
+	testharness.Parallel(t)
+	cfg := &config.Config{}
+	for _, alias := range []string{"a", "b", "c", "bad"} {
+		cfg.Workers = append(cfg.Workers, config.Worker{Alias: alias})
+	}
+	w := startWallWith(t, cfg)
+	w.s.Workers = &workers.Monitor{SSH: workers.SSH{Bin: "/usr/bin/false"}, Accounts: func() []workers.Account { return nil }}
+	w.s.Workers.Check(t.Context(), "bad")
+	d, body := w.summary(t)
+	if d.WorkerCount != 4 || len(d.Workers) != 3 || d.Workers[0] != (server.DisplayWorker{Name: "bad", Health: "problem"}) {
+		t.Errorf("workers: %s", body)
+	}
+}
+
+// The page is served with its own name in it, the one the summary gives.
+func TestTheDisplayPageNamesItself(t *testing.T) {
+	testharness.Parallel(t)
+	w := startWall(t)
+	built := fstest.MapFS{"display.html": {Data: []byte(`<!doctype html><meta name="display-page" content="" />`)}}
+	s := server.New(&config.Config{}, built, &server.Guard{Port: 7390, Token: []byte(strings.Repeat("a", 64))})
+	w.s = s
+	d, _ := w.summary(t)
+	r := httptestRequest("GET", "/display", "127.0.0.1:7390")
+	r.RemoteAddr = "127.0.0.1:50000"
+	if got := serve(s, r).Body.String(); d.Page == "" || !strings.Contains(got, `content="`+d.Page+`"`) {
+		t.Errorf("page %q, served %s", d.Page, got)
 	}
 }

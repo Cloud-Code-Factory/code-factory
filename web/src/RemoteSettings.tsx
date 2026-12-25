@@ -301,7 +301,7 @@ export function RemoteAccessSettings({
     if (waited && now !== waited.id) {
       waitingFor.current = null;
       const s = v.settings;
-      const confirmed = waited.display ? v.displayTokenMade !== madeBefore.current : s.level === waited.to.level && s.allowTerminal === waited.to.allowTerminal && INTERNET_FIELDS.every((k) => s[k] === waited.to[k]);
+      const confirmed = waited.display ? v.displayTokenMade !== undefined && v.displayTokenMade !== madeBefore.current : s.level === waited.to.level && s.allowTerminal === waited.to.allowTerminal && INTERNET_FIELDS.every((k) => s[k] === waited.to[k]);
       setNote(confirmed ? (waited.display ? "Confirmed on the Mac: the display link is ready." : "Confirmed on the Mac: applied.") : "Not confirmed (declined, replaced or lapsed): nothing changed.");
       if (!reset) take();
     }

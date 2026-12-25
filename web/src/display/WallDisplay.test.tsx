@@ -231,10 +231,17 @@ describe("the wall display when the Mac doesn't answer", () => {
 
 it("loads itself again once Code Factory has another version of the page", async () => {
   const again = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
+  document.head.innerHTML = '<meta name="display-page" content="abc" />'; // as summary()'s page
   await open(running);
   await pass(POLL_MS);
   expect(again).not.toHaveBeenCalled();
   answer = ok(summary({ page: "def" }));
   await pass(POLL_MS);
   expect(again).toHaveBeenCalledTimes(1);
+
+  // The very first answer may already come from another version than the page did.
+  cleanup();
+  await open();
+  expect(again).toHaveBeenCalledTimes(2);
+  document.head.innerHTML = "";
 });

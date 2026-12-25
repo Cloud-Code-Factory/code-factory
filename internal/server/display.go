@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
@@ -262,8 +263,14 @@ func (s *Server) displayLinkPage(w http.ResponseWriter, r *http.Request) {
 %s`, svg, anchor(links[0]), other))
 }
 
-// displayPage serves the wall display's page, GET /display.
-func (s *Server) displayPage(w http.ResponseWriter, _ *http.Request) { s.servePage(w, "display.html") }
+// displayPageTag is where the built display page has its own name (displayPageName), filled in as it is served.
+const displayPageTag = `<meta name="display-page" content="`
+
+// displayPage serves the wall display's page, GET /display, with its name in it, so it can tell when the server has
+// another.
+func (s *Server) displayPage(w http.ResponseWriter, _ *http.Request) {
+	s.servePage(w, "display.html", displayPageTag, displayPageTag+s.displayPageName())
+}
 
 // displayPageName names the built display page by its content, which names its script and stylesheet by theirs; "" when
 // it isn't built.
@@ -310,9 +317,26 @@ func (s *Server) display(now time.Time) Display {
 	for _, wk := range s.cfg.WorkerList() {
 		d.Workers = append(d.Workers, DisplayWorker{Name: wk.Alias, Health: s.displayHealth(wk.Alias)})
 	}
+	// When some are left out, never the ones worth knowing about: the workers with a problem, the accounts with least left.
+	if len(d.Accounts) > displayAccounts {
+		slices.SortStableFunc(d.Accounts, func(a, b DisplayAccount) int { return cmp.Compare(a.least(), b.least()) })
+	}
+	if len(d.Workers) > displayWorkers {
+		rank := map[string]int{"problem": 0, "checking": 1, "ok": 2}
+		slices.SortStableFunc(d.Workers, func(a, b DisplayWorker) int { return cmp.Compare(rank[a.Health], rank[b.Health]) })
+	}
 	d.Accounts, d.AccountCount = firstRows(d.Accounts, displayAccounts)
 	d.Workers, d.WorkerCount = firstRows(d.Workers, displayWorkers)
 	return d
+}
+
+// least is what is left of a's fuller usage window, in percent; 101, after every other, while its usage isn't known.
+func (a DisplayAccount) least() int {
+	least := 101
+	for _, w := range a.Left {
+		least = min(least, w.Percent)
+	}
+	return least
 }
 
 // firstRows is the first most of list, and how many there are in all.
@@ -383,14 +407,20 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 func (s *Server) upNext(held bool, now time.Time) []DisplayNext {
 	var on, off []DisplayNext
 	for _, repo := range s.cfg.ReposByName() {
-		q, read := s.Jobs.LastQueue(repo.Name)
-		if !read || len(q.Items) == 0 {
+		q, _ := s.Jobs.LastQueue(repo.Name)
+		// An item a live job still has can be back in the queue (a Close or End job refused halfway): it runs, so it
+		// isn't next.
+		items := slices.DeleteFunc(slices.Clone(q.Items), func(it tracker.Item) bool {
+			_, held := s.Jobs.Store.LiveJobOn(repo.Name, it.Numbers())
+			return held
+		})
+		if len(items) == 0 {
 			continue
 		}
-		i := max(0, slices.IndexFunc(q.Items, func(it tracker.Item) bool {
+		i := max(0, slices.IndexFunc(items, func(it tracker.Item) bool {
 			return !it.Settling(now) && (s.Sched == nil || s.Sched.WaitsOn(repo.Name, it) == "")
 		}))
-		v := DisplayNext{Repo: repo.Name, Numbers: q.Items[i].Numbers(), Title: q.Items[i].Heading(), Auto: "off"}
+		v := DisplayNext{Repo: repo.Name, Numbers: items[i].Numbers(), Title: items[i].Heading(), Auto: "off"}
 		a := s.Jobs.Store.AutoOf(repo.Name)
 		if !a.On {
 			off = append(off, v)

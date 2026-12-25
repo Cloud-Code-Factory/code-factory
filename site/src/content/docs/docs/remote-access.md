@@ -465,7 +465,7 @@ use the console from your network, so treat it like a password.
 A browser that opens the LAN console without the token, from a bookmark say, doesn't ask the server anything: it
 asks you for the remote link instead.
 
-The first time a new address signs in, this Mac posts a notification. An address that sends five wrong tokens, failed
+The first time a new address signs in, this Mac posts a notification (not for a [wall display](#a-wall-display)). An address that sends five wrong tokens, failed
 passkey sign-ins or bad enrollment links within a minute is blocked for 15 minutes, and the right token or passkey
 doesn't lift the block early. On IPv6 the count is by network (the address's /64) rather than by address, since one
 device can use any address in its /64: failures from several of them add up, and the block covers them all. The

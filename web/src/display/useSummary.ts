@@ -51,7 +51,8 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
   let timer: number | undefined;
   let stopped = false;
   let lastAnswer: LastAnswer | undefined;
-  let page: string | undefined;
+  // The build this page is; empty when nothing filled it in, as in development.
+  const page = document.querySelector<HTMLMetaElement>('meta[name="display-page"]')?.content;
   let ctl = new AbortController();
 
   const away = (why: "unreachable" | "blocked") => show({ kind: "away", why, lastAnswer, now: performance.now() });
@@ -69,8 +70,7 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
         return;
       }
       if (data) {
-        page ??= data.page;
-        if (data.page !== page) {
+        if (page && data.page && data.page !== page) {
           stopped = true;
           reloadPage();
           return;

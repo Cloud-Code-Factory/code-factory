@@ -43,6 +43,7 @@ describe("the built page", () => {
       if (f.endsWith(".css")) expect(files.get(f), f).not.toMatch(/@keyframes|animation|transition/);
     }
     expect(files.get("display.html")).not.toContain("splash");
+    expect(files.get("display.html")).toContain('<meta name="display-page" content="'); // the server fills it in
   });
 
   // internal/server's assetName: GET /assets/{file} answers 404 to any other name.
