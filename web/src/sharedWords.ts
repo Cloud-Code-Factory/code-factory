@@ -9,3 +9,6 @@ export function duration(seconds: number): string {
   const h = Math.floor(min / 60);
   return h < 24 ? `${h} h ${min % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
 }
+
+// What is said with nothing running, waiting on you or failed.
+export const ALL_QUIET = "All quiet: nothing is running or waiting on you";
