@@ -160,10 +160,8 @@ When the 5-hour or the weekly window reaches the cap:
 The pause lifts by itself once the window's use drops back under the cap. There's no fallback to another account:
 to keep a repo going, move it to an account with room, or raise the cap.
 
-The usage cap watches Claude usage only. A job on a [cloud worker](/docs/workers/#cloud-workers) runs on your own
-account and counts toward its usage cap like any other; the cloud worker itself is billed by use to your Code Factory
-Cloud account, up to a separate monthly spend cap (see
-[Billing, usage and the spend cap](/docs/workers/#billing-usage-and-the-spend-cap)).
+The usage cap watches Claude usage only. What [cloud workers](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)
+cost, which aren't available yet, has a cap of its own.
 
 An account whose login ended pauses Auto the same way, and the pause lifts once it's signed in again with
 **Sign in** beside it. So does an account whose [setup isn't finished](#finishing-a-new-accounts-setup), until

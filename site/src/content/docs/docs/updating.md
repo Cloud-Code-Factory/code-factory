@@ -100,9 +100,8 @@ items along with it. It leaves your settings and state, so a later install picks
 brew uninstall --cask --zap code-factory
 ```
 
-`--zap` removes `~/.config/code-factory`, the Code Factory Cloud token and the relay key with it. It doesn't revoke
-the token at Code Factory Cloud or cancel your account: run `code-factory cloud sign-out` before you uninstall to
-revoke it, and cancel on your account page.
+`--zap` removes `~/.config/code-factory`. Once Code Factory Cloud, which isn't available yet, has opened and you use it,
+[sign out of it first](/docs/code-factory-cloud/#before-you-uninstall).
 
 Stop any running jobs in the console before you uninstall: they run Code Factory's command, which the uninstall
 removes. Brew doesn't remove tmux, gh or node, which other tools may use; remove them with `brew uninstall` if you
@@ -123,8 +122,7 @@ terminal share it.
 | `token` | The token in the console's link. |
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |
 | `plugin/` | Code Factory's Claude Code plugin, written out for the version you run. |
-| `cloud-token` | This Mac's Code Factory Cloud sign-in, once you [sign in](/docs/remote-access/#signing-in-to-code-factory-cloud). |
-| `relay-key.pem`, `relay-cert.pem` | The [Relay level](/docs/remote-access/#the-relay-level)'s key, made on this Mac, and its certificate. |
+| `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. |
 | `tunnel-ca.pem`, `tunnel-ca-key.pem`, `tunnel-cert.pem`, `tunnel-key.pem` | The local CA and the certificate Code Factory makes for the [Internet level](/docs/remote-access/) behind a tunnel, with their keys. Your tunnel's config names `tunnel-ca.pem`. |
 
 Your repos' checkouts, your Claude Code sign-ins and your GitHub sign-in live outside this folder: uninstalling,

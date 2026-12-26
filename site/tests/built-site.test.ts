@@ -244,6 +244,53 @@ describe("Workers", () => {
   });
 });
 
+describe("Code Factory Cloud", () => {
+  const CLOUD = "/docs/code-factory-cloud/";
+  const main = () => page("docs/code-factory-cloud/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Code Factory Cloud");
+  });
+
+  it("covers signing in, the Relay level, cloud workers, billing and the GitHub App", () => {
+    const text = main().textContent!;
+    for (const term of ["Settings › Cloud", "code-factory cloud sign-in", "code-factory cloud sign-out", "status.codefactory.cloud", "relay hostname",
+      "relay tunnel", "code-factory remote relay on", "LAN + Relay", "relay.enabled", "Copy Relay link", "Add cloud worker", "spend cap",
+      "Takes no jobs", "Install the Code Factory GitHub App", "cloud_worker_key"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("says once, above everything else, that it isn't available yet", () => {
+    const content = main().querySelector(".sl-markdown-content")!;
+    const notes = content.querySelectorAll(".starlight-aside");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toContain("Not available yet");
+    expect(content.firstElementChild).toBe(notes[0]);
+  });
+
+  it("shows the relay's settings, the cloud workers and the Cloud settings", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["cloud-settings", "remote-relay", "workers-cloud"]);
+  });
+
+  // The page is the one place to change when it opens, so elsewhere it is only named, linked and said to be unavailable.
+  // Release notes describe their own version and stay as written.
+  it("is linked, and said not to be available yet, wherever another page names it", () => {
+    let mentions = 0;
+    for (const url of ORDER.filter((url) => url !== CLOUD && url !== "/docs/release-notes/")) {
+      for (const block of page(join(url, "index.html")).querySelectorAll(".sl-markdown-content :is(p, li:not(:has(p, li)), tr)")) {
+        const text = block.textContent!.replace(/\s+/g, " ");
+        if (!/Code Factory Cloud|Relay|cloud worker|Code Factory GitHub App|spend cap/i.test(text)) continue;
+        mentions++;
+        expect(text, url).toMatch(/available yet/);
+        expect(block.querySelector(`a[href^="${CLOUD}"]`), `${url}: ${text}`).not.toBeNull();
+      }
+    }
+    expect(mentions).toBeGreaterThan(0);
+  });
+});
+
 describe("FAQ / troubleshooting", () => {
   it("exists, under its own title", () => {
     expect(page("docs/faq/index.html").querySelector("h1")?.textContent).toContain("FAQ");
@@ -353,6 +400,7 @@ const ORDER = [
   "/docs/remote-access/",
   "/docs/wall-display/",
   "/docs/workers/",
+  "/docs/code-factory-cloud/",
   "/docs/updating/",
   "/docs/release-notes/",
   "/docs/faq/",
@@ -362,7 +410,7 @@ const ORDER = [
 const GROUPS = {
   "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
   Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
-  "Devices and machines": ["/docs/remote-access/", "/docs/wall-display/", "/docs/workers/"],
+  "Devices and machines": ["/docs/remote-access/", "/docs/wall-display/", "/docs/workers/", "/docs/code-factory-cloud/"],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
 };
 

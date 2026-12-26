@@ -19,6 +19,6 @@ export const sidebar = [
     label: "Concepts",
     items: ["docs/concepts/queue", "docs/concepts/jobs", "docs/concepts/merging", "docs/concepts/accounts-and-usage"],
   },
-  { label: "Devices and machines", items: ["docs/remote-access", "docs/wall-display", "docs/workers"] },
+  { label: "Devices and machines", items: ["docs/remote-access", "docs/wall-display", "docs/workers", "docs/code-factory-cloud"] },
   { label: "Updates and help", items: ["docs/updating", "docs/release-notes", "docs/faq"] },
 ];

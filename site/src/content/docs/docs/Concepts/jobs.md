@@ -514,8 +514,7 @@ picked stays picked when its sessions at once fill up, and still opens terminals
 - A **Shell** on a worker is your login shell there, in the repo's clone on the worker
   (`~/code-factory/<owner>/<repo>`). The repo is cloned there the first time and fetched every time after, without
   touching the clone's checked-out branch or files. It needs the worker's readiness check to pass, without any
-  account's sign-in. On a [cloud worker](/docs/workers/#cloud-workers), the repo needs the Code Factory GitHub App
-  too: a Shell or Claude terminal there reaches GitHub through it, as a job does, until you close it.
+  account's sign-in.
 - A **Claude** terminal on a worker works in a worktree and branch of its own made in that clone from the default
   branch: `.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>`, as on this Mac. It runs on the repo's account's own sign-in on the
   worker, and needs the worker's readiness check for that account to pass, as a job's start does, whatever other accounts lack there. When it ends, its
