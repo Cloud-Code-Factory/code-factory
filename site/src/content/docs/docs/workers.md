@@ -771,7 +771,7 @@ again at its next pass.
 ![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
 
 Blank, triage and review terminals open on the machine the **Machine** menu shows too, and hold no slot there (see
-[Blank terminals on a worker](/docs/concepts/jobs/#blank-terminals-on-a-worker)).
+[Terminals on a worker](/docs/concepts/terminals/#terminals-on-a-worker)).
 
 ## Jobs on a worker
 
@@ -780,7 +780,7 @@ and memory, then how many workers there are, such as `CPU 22%  15 GB / 32 GB  ·
 when any machine is at warn and red when any is at critical, and names that machine, such as `box: critical`. Click it for a
 list of every machine's figures, this Mac first, then each worker by name, each coloured by its own level; a worker
 whose figures can't be read is listed and says so. Escape or a click outside closes it (see
-[Resource use](/docs/concepts/jobs/#resource-use)). A job's row shows its share of the machine it runs on.
+[Resource use](/docs/using-the-console/#resource-use)). A job's row shows its share of the machine it runs on.
 
 On a phone, or any screen 900 pixels wide or less, the figures condense to a small chip of this Mac's CPU and memory in
 use as percents, then `+` and the number of workers, such as `22% · 46% · +2` (without workers, just `22% · 46%`). It

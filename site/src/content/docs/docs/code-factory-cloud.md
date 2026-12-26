@@ -107,7 +107,7 @@ console on this Mac and running jobs carry on.
 
 Then add a passkey for each device: `code-factory remote enroll` and the console's **Passkeys** make the enrollment link
 for your relay hostname. [Passkeys](/docs/remote-access/#passkeys-at-the-internet-level) and [push
-notifications](/docs/remote-access/#push-notifications) work as at the Internet level, but belong to the relay hostname:
+notifications](/docs/using-the-console/#push-notifications) work as at the Internet level, but belong to the relay hostname:
 passkeys made at the Internet level don't sign in there, nor the other way round. A [wall display](/docs/wall-display/)
 works at the LAN level only, never through the relay.
 

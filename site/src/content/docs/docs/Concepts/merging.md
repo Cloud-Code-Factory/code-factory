@@ -59,7 +59,7 @@ nothing in it is unsaved (otherwise it's kept, and the job says so).
 
 ## Merge from a review terminal
 
-A [review terminal](/docs/concepts/jobs/#review-terminals) can merge the pull request it was opened for, whoever wrote
+A [review terminal](/docs/concepts/terminals/#review-terminals) can merge the pull request it was opened for, whoever wrote
 it: a teammate, a bot, or an earlier job. Its window has **Merge** at the top while the pull request is open and the
 session is idle, with no permission prompt or dialog on its screen and nothing still running in the background. It works on
 a draft too, which is marked ready on the way.

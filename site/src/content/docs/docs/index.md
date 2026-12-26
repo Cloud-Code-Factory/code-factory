@@ -34,22 +34,25 @@ Factory merge it.
 
 ### Run jobs
 
+- [Find your way around the console](/docs/using-the-console/), its side panel and windows.
 - [Choose what runs next](/docs/concepts/queue/#steering-the-queue), or hold something back.
 - [Run more jobs at once](/docs/concepts/jobs/#slots-how-many-run-at-once).
 - [Find out why nothing is starting](/docs/concepts/jobs/#why-isnt-anything-starting).
 - [Choose whether merges wait for your click](/docs/concepts/merging/#ask-or-auto).
 - [Use more than one Claude account](/docs/concepts/accounts-and-usage/), and have Auto pause before one runs out.
 
-### Triage and review
+### Terminals, triage and review
 
+- [Open a shell or a Claude session](/docs/concepts/terminals/) in a repo yourself.
 - [Triage new issues](/docs/concepts/queue/#the-triage-queue).
-- [Review an open pull request](/docs/concepts/jobs/#review-terminals), a teammate's too.
+- [Review an open pull request](/docs/concepts/terminals/#review-terminals), a teammate's too.
 
 ### Use other devices and machines
 
 - [Open the console from a phone or another computer](/docs/remote-access/).
 - [Open it from anywhere without forwarding a port](/docs/cloudflare-tunnel/), through a Cloudflare Tunnel.
-- [Get push notifications on a phone](/docs/remote-access/#push-notifications).
+- [Set the console up on a phone](/docs/using-the-console/#on-a-phone).
+- [Get push notifications on a phone](/docs/using-the-console/#push-notifications).
 - [Show what's running on a wall display](/docs/wall-display/).
 - [Run jobs on another machine](/docs/workers/#add-a-worker).
 - [See what Code Factory Cloud will add](/docs/code-factory-cloud/): a relay for remote access, and workers it runs for
