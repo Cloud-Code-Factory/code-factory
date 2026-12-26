@@ -1,5 +1,6 @@
 import type { State } from "../api";
 import { NeedsYouSection } from "./NeedsYouSection";
+import { UpNextSection } from "./UpNextSection";
 
 // A phone's Overview tab: the state of the work, from the state the page already polls, laid out to scroll, with every
 // row shown. Each section is a component of its own, in a file of its own, that shows nothing when it has nothing to
@@ -8,6 +9,7 @@ import { NeedsYouSection } from "./NeedsYouSection";
 export interface OverviewActions {
   onOpen: (key: string) => void; // opens the window of that key full screen, with Overview behind it
   onRepos: () => void; // goes to the Repos tab
+  onRepo: (repo: string) => void; // goes to that repo's card in the Repos tab, open
   onProblem: (msg: string | null) => void;
   onChange: () => Promise<void>;
 }
@@ -19,6 +21,7 @@ export function Overview({ state, ...actions }: { state: State } & OverviewActio
   return (
     <div className="overview">
       <NeedsYouSection state={state} now={now} {...actions} />
+      <UpNextSection state={state} onRepo={actions.onRepo} />
     </div>
   );
 }

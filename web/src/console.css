@@ -1538,6 +1538,11 @@ body:has(.win-full) main {
 .overview .win-row-why {
   color: var(--text);
 }
+/* Auto paused in every repo, over what is up next */
+.overview-paused {
+  margin: 0 0 var(--s2);
+  color: var(--warn-text);
+}
 /* a row's buttons, over its tap area as its links are */
 .overview-actions {
   position: relative;

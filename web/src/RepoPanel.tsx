@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
@@ -35,6 +35,7 @@ type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean)
 export function RepoPanel({
   repo,
   defaultOpen = true,
+  onReveal,
   jobs = [],
   accounts = [],
   defaultModel,
@@ -54,6 +55,9 @@ export function RepoPanel({
 }: {
   repo: RepoState;
   defaultOpen?: boolean; // open unless toggled by hand
+  // Given while the card is asked for from elsewhere (a phone's Overview): the card opens if it is collapsed, as its
+  // header does it, then this is called with it, once.
+  onReveal?: (card: HTMLElement) => void;
   jobs?: Job[]; // its jobs, for the collapsed summary
   accounts?: Account[];
   defaultModel: Model; // what its Settings' Default model is now
@@ -104,8 +108,14 @@ export function RepoPanel({
     setChosen(next);
     saveOpen(repo.name, next);
   };
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!onReveal || !card.current) return;
+    if (open) onReveal(card.current);
+    else toggle(); // and once it is open, this runs again
+  });
   return (
-    <section aria-labelledby={id} data-open={open}>
+    <section ref={card} aria-labelledby={id} data-open={open}>
       <div className="repo-head">
         <h2 id={id}>
           <button type="button" className="repo-toggle" aria-expanded={open} aria-controls={`${id}-body`} onClick={toggle}>
