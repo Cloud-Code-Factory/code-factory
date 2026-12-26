@@ -422,6 +422,19 @@ test("Claude review's jobs hold a token that can only write to pull requests and
   }
 });
 
+test("Mac tests runs only nightly or by hand, reads no secret, and tests as the release's Build job does", () => {
+  const read = (name) => parseWorkflow(readFileSync(join(workflowsDir, name), "utf8"));
+  const mac = read("mac-tests.yml");
+  assert.deepEqual([...mac.events.keys()], ["schedule", "workflow_dispatch"]);
+  assert.deepEqual(mac.workflow.permissions, { contents: "read" });
+  assert.ok(!workflowReadsSecret(mac));
+  const job = (parsed, id) => new Map(parsed.jobs).get(id);
+  const step = (parsed, id) => job(parsed, id).steps.find((s) => s.name === "Test");
+  const release = read("release.yml");
+  assert.equal(job(mac, "test")["runs-on"], job(release, "build")["runs-on"]);
+  assert.deepEqual(step(mac, "test"), step(release, "build"));
+});
+
 test("Download stats runs only daily or by hand, with contents: write and nothing more", () => {
   const text = readFileSync(join(workflowsDir, "download-stats.yml"), "utf8");
   const parsed = parseWorkflow(text);

@@ -1,0 +1,58 @@
+name: Mac tests
+
+# The repo's full test suite (`make test`) on a Mac, every night on main. The Test workflow (test.yml) runs it on Linux
+# only, and Code Factory runs on a Mac: without this, a test that fails only there is first seen when a release's Build
+# job fails on it, as 0.8.0's did. It runs what that job runs before it builds the app (release.yml), on the same runner
+# and with the same settings, so keep the two alike.
+#
+# A failed run is mailed to whoever last changed the schedule below (GitHub's rule), and shows under Actions > Mac tests. To
+# try a branch on a Mac before it is merged: Run workflow there, and pick the branch.
+#
+# Not on pull requests: it takes about 15 minutes, and GitHub is at times short of Mac runners. The Docker worker tests
+# skip, as this runner has no Docker; the Test workflow runs those.
+# Trust: runs only on a schedule, from main, or by hand, which needs write access; never on a pull request or a comment.
+# It reads no secret, and its token can only read.
+on:
+  schedule:
+    # 08:41 UTC: night in the Americas, and off the hour, when GitHub is less busy.
+    - cron: "41 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time for each branch.
+concurrency:
+  group: mac-tests-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      # The whole history, as in the release's Build job.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: plugin/package.json
+          package-manager-cache: false
+
+      - name: Install tmux
+        run: command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux; tmux -V
+
+      # GO_TEST_LOAD as in release.yml: this runner is too slow for make test-go's own setting.
+      - name: Test
+        env:
+          CODE_FACTORY_REQUIRE_TMUX: "1"
+          GO_TEST_LOAD: -p 1 -parallel 3 -timeout 30m
+        run: make test
