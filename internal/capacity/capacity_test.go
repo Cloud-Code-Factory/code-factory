@@ -281,10 +281,13 @@ func TestACommandThatFailsOnlyWithMoreCopiesSaysSo(t *testing.T) {
 }
 
 // stubborn starts processes of every kind a cleanup may miss: one that ignores a polite kill, one in a session of its own
-// whose parent is gone, and one with none of the command's environment. Each writes its pid.
-const stubborn = `mkdir locked && touch locked/file && chmod 500 locked
+// whose parent is gone, and one with none of the command's environment. Each writes its pid. macOS has no setsid command.
+const stubborn = `session() {
+	if command -v setsid >/dev/null 2>&1; then setsid "$@"; else perl -MPOSIX -e 'POSIX::setsid() > 0 or die; exec @ARGV' "$@"; fi
+}
+mkdir locked && touch locked/file && chmod 500 locked
 sh -c 'trap "" TERM; echo $$ >~/ignores; while :; do sleep 1; done' &
-(setsid sh -c 'echo $$ >~/daemon; exec sleep 300' &)
+(session sh -c 'echo $$ >~/daemon; exec sleep 300' &)
 env -i HOME="$HOME" PATH="$PATH" sh -c 'echo $$ >~/clean; exec sleep 300' &
 wait`
 
