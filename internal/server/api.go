@@ -34,7 +34,7 @@ type State struct {
 	// UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
 	// items as the wall display's summary, without its limit (display.go).
 	UpNext []DisplayNext `json:"upNext"`
-	Paused         bool       `json:"paused"`   // the global Pause: nothing starts by itself
+	Paused bool          `json:"paused"` // the global Pause: nothing starts by itself
 	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
 	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
 	// works. Never a pause on a repo.

@@ -21,7 +21,7 @@ export function UpNextSection({ state, onRepo }: { state: State } & Pick<Overvie
               key={n.repo}
               title={n.title}
               where={n.repo}
-              time={AUTO_WORDS[n.auto]}
+              status={AUTO_WORDS[n.auto]}
               links={<IssueLinks repo={n.repo} numbers={n.numbers} />}
               onOpen={() => onRepo(n.repo)}
             />

@@ -1530,6 +1530,12 @@ body:has(.win-full) main {
 .overview .win-item:has(> .win-row[data-attention="true"]) {
   box-shadow: inset 3px 0 0 var(--warn-border);
 }
+.overview-quiet {
+  margin: 0;
+  padding: var(--s4);
+  color: var(--muted);
+  text-align: center;
+}
 .overview-title {
   font-size: 15px;
   font-weight: 600;

@@ -14,3 +14,6 @@ export function duration(seconds: number): string {
 
 // AUTO_WORDS says whether a repo's Auto starts what is up next there by itself.
 export const AUTO_WORDS: Record<DisplayNext["auto"], string> = { on: "Auto on", off: "Auto off", paused: "Auto paused" };
+
+// What is said with nothing running, waiting on you or failed.
+export const ALL_QUIET = "All quiet: nothing is running or waiting on you";

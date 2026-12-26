@@ -1,6 +1,6 @@
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
-import { AUTO_WORDS, duration } from "../sharedWords";
-import { statusWord } from "../statusWords";
+import { ALL_QUIET, AUTO_WORDS, duration } from "../sharedWords";
+import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
 // The wall display (GET /display): a page to look at, with nothing to press. It shows one summary at a time, whole:
@@ -115,7 +115,7 @@ function Overview({ d }: { d: Display }) {
   return (
     <main className={quiet ? "overview quiet" : "overview"}>
       {quiet ? (
-        <h1 className="all-quiet">All quiet: nothing is running or waiting on you</h1>
+        <h1 className="all-quiet">{ALL_QUIET}</h1>
       ) : (
         <section aria-labelledby="running">
           <h2 id="running">
@@ -180,7 +180,7 @@ function RunningJob({ j }: { j: DisplayJob }) {
         {j.repo} {numbers(j.numbers)} · {j.worker || "the Mac"}
       </span>
       <span className="status" data-unreachable={j.unreachable}>
-        {j.unreachable ? "worker unreachable" : statusWord(j.status)}
+        {j.unreachable ? WORKER_UNREACHABLE : statusWord(j.status)}
       </span>
     </li>
   );

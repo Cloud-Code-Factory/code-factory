@@ -1,5 +1,8 @@
 import type { State } from "../api";
+import { ALL_QUIET } from "../sharedWords";
+import { FailedSection } from "./FailedSection";
 import { NeedsYouSection } from "./NeedsYouSection";
+import { RunningSection } from "./RunningSection";
 import { UpNextSection } from "./UpNextSection";
 
 // A phone's Overview tab: the state of the work, from the state the page already polls, laid out to scroll, with every
@@ -16,11 +19,18 @@ export interface OverviewActions {
 
 export function Overview({ state, ...actions }: { state: State } & OverviewActions) {
   const now = Date.now(); // the page renders again at each poll, so times waited keep up
-  const nothingListed = state.needsYou.length === 0;
+  // A job that waits on you is in Needs you alone, so none shows twice.
+  const others = state.jobs.filter((j) => !state.needsYou.some((n) => n.job === j.id));
+  const running = others.filter((j) => j.live);
+  const failed = others.filter((j) => j.failed && !j.live).reverse(); // the state has the oldest first
+  const nothingListed = state.needsYou.length === 0 && running.length === 0 && failed.length === 0;
   if (state.repos.length === 0 && nothingListed) return <NoRepos onRepos={actions.onRepos} />;
   return (
     <div className="overview">
+      {nothingListed && <p className="overview-quiet">{ALL_QUIET}</p>}
       <NeedsYouSection state={state} now={now} {...actions} />
+      <RunningSection jobs={running} now={now} {...actions} />
+      <FailedSection jobs={failed} {...actions} />
       <UpNextSection state={state} onRepo={actions.onRepo} />
     </div>
   );
