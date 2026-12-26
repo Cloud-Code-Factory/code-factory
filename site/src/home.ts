@@ -46,7 +46,7 @@ export const also = [
   },
   {
     name: "Triage",
-    text: "Start a Claude session on an issue that isn’t ready. It checks the claim against the code, asks you what isn’t clear and recommends what to do. It needs the mattpocock-skills plugin.",
+    text: "Start a Claude session on an issue waiting for triage. It checks the claim against the code, asks you what isn’t clear and recommends what to do. It needs the mattpocock-skills plugin.",
     path: "/docs/concepts/queue/#the-triage-queue",
   },
   {
