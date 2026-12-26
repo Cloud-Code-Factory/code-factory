@@ -121,27 +121,10 @@ or tap it for the reason), and lifts by itself once usage drops back under the c
 To let Auto run further into the window, raise the account's **Usage cap** in **Settings › Accounts** (the gear at the top right). Jobs already running
 carry on; the cap only stops Auto starting new ones. See [Accounts and usage](/docs/concepts/accounts-and-usage/).
 
-## A cloud worker takes no jobs
-
-A [cloud worker](/docs/workers/#cloud-workers) whose card says **Takes no jobs** has reached your spend cap, or this Mac
-is signed out of Code Factory Cloud, or the account no longer includes cloud workers; the card says which. Jobs
-already running there finish, and new ones go to your other workers and, unless the repo's
-**Where jobs run** is **Workers only**, this Mac. Raise the spend cap, or change your
-plan, on **Your account** in **Settings › Cloud**, or sign in there again. A repo whose jobs never go to
-cloud workers at all needs the Code Factory GitHub App installed on it. See
-[Billing, usage and the spend cap](/docs/workers/#billing-usage-and-the-spend-cap) and
-[The Code Factory GitHub App](/docs/workers/#the-code-factory-github-app).
-
 ## What do cloud workers cost?
 
-Cloud workers aren't available yet: Code Factory Cloud isn't open. This is how they are billed once it is.
-
-A [cloud worker](/docs/workers/#cloud-workers) is billed by use to your Code Factory Cloud account, up to a monthly spend
-cap you set on your account page; it sleeps when it has no jobs. Each cloud worker's line in **Settings › Workers**
-shows its usage this month, and **Settings › Cloud** the total against the cap. Jobs there still run on your
-own Claude accounts, so their Claude usage counts toward those accounts' limits and
-[usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), as on this Mac. Your own workers cost nothing in
-Code Factory. See [Billing, usage and the spend cap](/docs/workers/#billing-usage-and-the-spend-cap).
+They aren't available yet; once they are, they are billed by use, up to a monthly cap you set (see [Billing, usage and
+the spend cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)). Your own workers cost nothing in Code Factory.
 
 ## A job says "worker unreachable"
 
@@ -205,8 +188,9 @@ terminal, so a program a job runs can't set it while you're working elsewhere.
 
 Remote access is off until you turn it on in the menu bar app, the CLI or the config file. See
 [Remote access](/docs/remote-access/). If you can't forward a port to this Mac (your ISP uses carrier-grade NAT, or the
-network isn't yours), use [the Relay level](/docs/remote-access/#the-relay-level): it needs a Code Factory Cloud account
-that includes the relay, and nothing on your router. Code Factory Cloud isn't available yet.
+network isn't yours), use a [Cloudflare Tunnel](/docs/remote-access/#without-port-forwarding-a-cloudflare-tunnel).
+[The Relay level](/docs/code-factory-cloud/#the-relay-level), which isn't available yet, will do it without a domain of
+your own.
 
 ## Is Code Factory open source?
 

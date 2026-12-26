@@ -37,7 +37,7 @@ and take the display link's token, which opens the wall display and nothing else
 ## Creating and opening the display link
 
 The wall display works only while **On this network** (the [LAN level](/docs/remote-access/#the-levels)) is on, never at
-the Internet or Relay level.
+the Internet level.
 
 1. In the console on this Mac, open **Settings › Remote access** and choose **Create a display link**.
 2. Confirm it in the menu bar app's dialog, or with `code-factory remote confirm`.

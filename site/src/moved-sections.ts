@@ -8,6 +8,21 @@ export const movedSections: Record<string, string> = {
   "/docs/remote-access/#replacing-and-revoking-it": "/docs/wall-display/#replacing-and-revoking-it",
   "/docs/remote-access/#on-a-worker-from-settings": "/docs/wall-display/#on-a-worker-from-settings",
   "/docs/remote-access/#on-a-raspberry-pi-by-hand": "/docs/wall-display/#on-a-raspberry-pi-by-hand",
+  "/docs/remote-access/#the-relay-level": "/docs/code-factory-cloud/#the-relay-level",
+  "/docs/remote-access/#what-it-needs": "/docs/code-factory-cloud/#what-it-needs",
+  "/docs/remote-access/#signing-in-to-code-factory-cloud": "/docs/code-factory-cloud/#signing-in-to-code-factory-cloud",
+  // The second "Turning it on" of the page; the first is still there.
+  "/docs/remote-access/#turning-it-on-1": "/docs/code-factory-cloud/#turning-it-on",
+  "/docs/remote-access/#its-status-and-its-link": "/docs/code-factory-cloud/#its-status-and-its-link",
+  "/docs/remote-access/#the-relay-cant-read-your-traffic": "/docs/code-factory-cloud/#the-relay-cant-read-your-traffic",
+  "/docs/remote-access/#compared-with-forwarding-a-port": "/docs/code-factory-cloud/#compared-with-forwarding-a-port",
+  "/docs/workers/#cloud-workers": "/docs/code-factory-cloud/#cloud-workers",
+  "/docs/workers/#add-a-cloud-worker": "/docs/code-factory-cloud/#add-a-cloud-worker",
+  "/docs/workers/#billing-usage-and-the-spend-cap": "/docs/code-factory-cloud/#billing-usage-and-the-spend-cap",
+  "/docs/workers/#the-code-factory-github-app": "/docs/code-factory-cloud/#the-code-factory-github-app",
+  "/docs/workers/#cloud-workers-and-your-own-machines": "/docs/code-factory-cloud/#cloud-workers-and-your-own-machines",
+  "/docs/workers/#how-code-factory-reaches-a-cloud-worker": "/docs/code-factory-cloud/#how-code-factory-reaches-a-cloud-worker",
+  "/docs/faq/#a-cloud-worker-takes-no-jobs": "/docs/code-factory-cloud/#a-cloud-worker-takes-no-jobs",
 };
 
 // Whether any section moved from the page at this path.

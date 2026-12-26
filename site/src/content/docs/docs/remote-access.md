@@ -1,6 +1,6 @@
 ---
 title: Remote access
-description: Open the Code Factory console from a tablet, a phone or another computer, on your own network, over the internet, or through Code Factory's relay.
+description: Open the Code Factory console from a tablet, a phone or another computer, on your own network or over the internet.
 ---
 
 The console normally answers only on this Mac. Remote access lets you open it from another device (a tablet on
@@ -16,14 +16,14 @@ turn one bad tab into an open door.
 
 ## The levels
 
-| | LAN level | Internet level | Relay level |
-| --- | --- | --- | --- |
-| Who can reach it | Devices on your own network only (private and link-local addresses) | Any address, through a port you forward on your router or a tunnel on this Mac | Any address, through Code Factory's relay, with no port opened |
-| Addressed by | This Mac's LAN address or its `.local` name | Only the hostname you set | Only your relay hostname |
-| Connection | Plain HTTP | Always TLS (HTTPS) | Always TLS (HTTPS), ended on this Mac |
-| Default port | 7391 | 443 | 443, on the relay |
-| Signs in with | The remote token, in the remote link | A passkey, added from this Mac | A passkey, added from this Mac |
-| Needs | Nothing | A public hostname, and a forwarded port or a tunnel | A [Code Factory Cloud](#the-relay-level) account that includes the relay |
+| | LAN level | Internet level |
+| --- | --- | --- |
+| Who can reach it | Devices on your own network only (private and link-local addresses) | Any address, through a port you forward on your router or a tunnel on this Mac |
+| Addressed by | This Mac's LAN address or its `.local` name | Only the hostname you set |
+| Connection | Plain HTTP | Always TLS (HTTPS) |
+| Default port | 7391 | 443 |
+| Signs in with | The remote token, in the remote link | A passkey, added from this Mac |
+| Needs | Nothing | A public hostname, and a forwarded port or a tunnel |
 
 **Use the LAN level** when the other device is on the same Wi-Fi or network as this Mac. It needs no router setup
 and no certificate.
@@ -41,13 +41,10 @@ way in to this Mac: a port forwarded from your router, which the hostname points
 tunnel running on this Mac, such as `cloudflared`. The certificate is automatic behind a tunnel or with port 443
 forwarded; otherwise you give your own certificate files. Each device signs in there with a [passkey](#passkeys-at-the-internet-level), never the remote token.
 
-**Use the Relay level** when you want the console from anywhere but can't or won't forward a port: behind
-carrier-grade NAT, on a network you don't control, or with no port open on your router at all. It needs a Code
-Factory Cloud account that includes the relay, and nothing on your router. It
-[isn't available yet](#the-relay-level).
+You can run both at once: that's the menu bar's **LAN + Internet**.
 
-You can run the LAN level beside either of the others: that's the menu bar's **LAN + Internet** and **LAN + Relay**.
-The Internet level and the Relay level are alternatives: only one of them is on at a time.
+A third level, the [Relay level](/docs/code-factory-cloud/#the-relay-level), will need no port on your router and no
+domain of your own, with a Code Factory Cloud account; it isn't available yet.
 
 With the LAN level on, a screen that's always on can also show what Code Factory is doing, through a link of its own that
 opens nothing else: see [Wall display](/docs/wall-display/).
@@ -72,8 +69,6 @@ line says that it isn't encrypted and is for a network you trust.
 **From anywhere** is one choice, each with only its own fields:
 
 - **Off**.
-- **Relay** (paid): the [Relay level](#the-relay-level), listed once Code Factory Cloud is open. While this Mac is signed
-  out, or the account doesn't include the relay, it can't be chosen, and a link beside it goes to where you fix that.
 - **Your own hostname** (free): the Internet level.
   - **Hostname**: the public name, alone (no `https://`, port or `/`), that reaches your router or your tunnel. A dynamic
     DNS name works.
@@ -97,8 +92,8 @@ line says that it isn't encrypted and is for a network you trust.
 [below](#what-a-remote-device-can-and-cant-do)).
 
 The two choices together make the levels the menu bar app and the CLI name: **On this network** with **Your own
-hostname** is LAN + Internet, for example. What you typed for your own hostname stays while you look at **Relay** or
-**Off**, and saving with either keeps the hostname, ports and files saved before.
+hostname** is LAN + Internet, for example. What you typed for your own hostname stays while you look at **Off**, and
+saving with it keeps the hostname, ports and files saved before.
 
 Before anything is proposed, Code Factory checks what it can check on this Mac: that the hostname is a hostname, the
 port is a port, and that your certificate and key both load and belong together. It doesn't check your DNS or whether
@@ -143,8 +138,6 @@ Open the menu bar app and choose **Remote access**, then a level:
 - **Off**
 - **LAN**
 - **LAN + Internet**, shown only once an Internet hostname is set up.
-- **Relay** and **LAN + Relay**, shown only once this Mac is signed in to Code Factory Cloud (see
-  [The Relay level](#the-relay-level)).
 
 While remote access is on, at either level, the robot's antenna in the menu bar shows radio waves. With it off, the
 robot has none.
@@ -229,138 +222,16 @@ Everything above is kept in the `remote` block of `~/.config/code-factory/config
     "listenPort": 8443,
     "trustForwardedFor": false
   },
-  "relay": { "enabled": false },
   "allowTerminal": false
 }
 ```
 
-`relay.enabled` is the Relay level. Turning it on in the file alone doesn't check the account: use the menu bar or
-`code-factory remote relay on`, which do. A file with both `internet.enabled` and `relay.enabled` on is refused.
-
 `internet.listenPort` is **Port on the Mac**: left out, the Internet level listens on `internet.port`.
 `lan.port` (7391 by default) is set only here. A running Code Factory applies a change to this block within seconds.
 
-## The Relay level
-
-:::note[Not available yet]
-Code Factory Cloud isn't open yet, so there is no account to sign in to and the Relay level can't be turned on. Until
-it opens, the console and the menu bar app don't show it, and `code-factory cloud` and `code-factory remote relay on`
-say that it isn't available yet. This section describes how it works once it is.
-:::
-
-The Relay level reaches the console from anywhere through **Code Factory's relay**, with no port opened on this Mac or
-your router. This Mac dials a connection out to the relay, the **relay tunnel**, and keeps it open; a device opens
-the console at your **relay hostname**, `https://<relay hostname>`, and the relay passes its connection down the
-tunnel to this Mac. Each device signs in with a [passkey](#passkeys-at-the-internet-level), as at the Internet level.
-
-![The console's Remote access settings with On this network on and Relay chosen: connected, with the relay link and its QR code shown](../../../assets/shots/remote-relay.png)
-
-### What it needs
-
-A **Code Factory Cloud** account that includes the relay. Code Factory Cloud is Code Factory's hosted service, and you
-sign this Mac in to it with GitHub. The account gets a relay hostname from your GitHub login when it first includes
-the relay, and keeps it if you rename yourself on GitHub. Until this Mac signs in, Code Factory never
-contacts Code Factory Cloud.
-
-### Signing in to Code Factory Cloud
-
-In the console on this Mac, open **Settings › Cloud**. Code Factory is free and needs no account; the tab lists what is
-paid: **Relay**, by subscription, and **Cloud workers**, billed by use. Choose **Sign in**: it shows a code and opens
-GitHub's page, where you enter it. Once signed in, the tab says whether your account includes the relay (and its relay
-hostname) and [cloud workers](/docs/workers/#cloud-workers), and shows your GitHub login, **Your account**, the account page
-where you subscribe, change your plan or cancel, and **Sign out**. With cloud workers it also shows their usage this month
-against your spend cap, and where the Code Factory GitHub App is installed. The tab shows once Code Factory Cloud is open.
-
-On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account** and the status
-page: a remote device can't sign this Mac in or out.
-
-If the relay or signing in doesn't work, the tab's last line links to **Code Factory Cloud's status**, at
-[status.codefactory.cloud](https://status.codefactory.cloud), which says whether the service is down.
-
-Signing in sends this Mac's name, the one in **System Settings › General › About** (or its hostname, when that can't be
-read), and your account keeps it, so you can tell your Macs apart. The tab says which name, above **Sign in** and
-while the code is shown. If you rename this Mac later, sign out and in again to update it.
-
-Or from the CLI:
-
-```sh
-code-factory cloud sign-in    # prints an address, a code to enter there and the name it sent, and waits
-code-factory cloud status     # the account, and whether it includes the relay
-code-factory cloud sign-out   # turns the Relay level off, and revokes and removes this Mac's token
-```
-
-### Turning it on
-
-The Relay level is turned on only from this Mac, as every level is:
-
-- **The menu bar app**: **Remote access**, then **Relay** or **LAN + Relay**. Those two show once this Mac is signed
-  in to Code Factory Cloud. If the account is refused (signed out, or it doesn't include the relay), a dialog, **The
-  Relay level didn't turn on**, says why, with **Open Settings…** to fix it: it opens
-  the **Cloud** tab when the account is why.
-- **The CLI**:
-
-  ```sh
-  code-factory remote relay on    # or off
-  code-factory remote status      # the level on, and the Relay level's status
-  ```
-
-  `remote relay on` checks the account first and refuses with Code Factory Cloud's reason when this Mac is signed out
-  or the account lacks the relay. It also refuses while the Internet level is on: turn that off first.
-- **The console's Settings**: in **Settings › Remote access**, choose **Relay** under **From anywhere** and **Save**. Like
-  any change that lets more in, it [waits for you to confirm it on this Mac](#in-the-consoles-settings), in the menu
-  bar's dialog or with `code-factory remote confirm`. While it can't be chosen, a link beside it says why: **Sign in on
-  the Cloud tab**, or **Subscribe on your account page**.
-
-A running Code Factory dials the relay within seconds; turning it off closes the relay tunnel within seconds, and the
-console on this Mac and running jobs carry on.
-
-Then add a passkey for each device, as [below](#adding-a-passkey): `code-factory remote enroll` and the console's
-**Passkeys** make the enrollment link for your relay hostname. Passkeys and push notifications belong to the relay
-hostname, so passkeys made at the Internet level don't sign in there, nor the other way round.
-
-### Its status and its link
-
-The menu bar's **Remote access** shows a status line while the Relay level is on, the same one `code-factory remote
-status` prints:
-
-- **The Relay level: connected, at https://…**: devices reach the console at the relay link.
-- **The Relay level: reconnecting. The last error: …**: the tunnel dropped or didn't open, and this Mac tries again
-  by itself. With two Macs signed in to one account, the first to turn the Relay level on keeps the relay hostname: the
-  other shows this, naming that Mac, until you turn the Relay level off there.
-- **The Relay level: down. …**: Code Factory Cloud refuses it, with the reason (signed out, the account lacks the
-  relay or its subscription lapsed, say), until you put the account right.
-
-The console's **Settings › Remote access** shows the same status under **Relay**, with the relay link,
-`https://<relay hostname>`, **Copy**, and **Show QR code**. In the menu bar app, **Copy remote link** copies it at **Relay**; at
-**LAN + Relay**, choose **Copy LAN link** or **Copy Relay link**.
-
-### The relay can't read your traffic
-
-The relay never decrypts. TLS ends on this Mac: the relay routes each connection by the hostname the device asks for
-and passes the encrypted bytes through. The relay hostname's key is made on this Mac and never leaves it (it's kept in
-`~/.config/code-factory`, readable by your user only); only a certificate request goes to Code Factory Cloud, which
-gets the certificate, and this Mac refuses one that names anything but your relay hostname. So neither the relay nor
-Code Factory Cloud can see the console or the live terminal. That's the difference from a
-[Cloudflare Tunnel](#without-port-forwarding-a-cloudflare-tunnel), whose servers decrypt the traffic.
-
-Each device's own address reaches this Mac from the relay, inside the tunnel, so the failed-sign-in block and the
-new-device notification work per device, as with port forwarding. A device can't set it with a header of its own.
-
-### Compared with forwarding a port
-
-| | Internet level (a forwarded port) | Relay level |
-| --- | --- | --- |
-| Your router | A port forwarded to this Mac, and a public address (no CGNAT) | Nothing: this Mac dials out |
-| Hostname | Yours, pointed at your router (a dynamic DNS name works) | Your relay hostname, from your Code Factory Cloud account |
-| Certificate | Let's Encrypt over the forwarded port 443, or your own files | Made for you, its key kept on this Mac |
-| Who sees the traffic | Only this Mac | Only this Mac: the relay passes it through encrypted |
-| Costs | Nothing | A Code Factory Cloud account that includes the relay |
-| Depends on | Your router and DNS | Code Factory's relay being up |
-
 ## Without port forwarding: a Cloudflare Tunnel
 
-The [Relay level](#the-relay-level) needs no port forwarding and no setup on your router. If you'd rather use your
-own domain, read on. Port forwarding needs your router to own a public address. Many ISPs put home routers behind **carrier-grade NAT
+Port forwarding needs your router to own a public address. Many ISPs put home routers behind **carrier-grade NAT
 (CGNAT)**: if your router's WAN address starts with 100.64 to 100.127, inbound connections never reach it, and no
 router setting can change that. A **Cloudflare Tunnel** gets round it: `cloudflared` on this Mac connects out to
 Cloudflare, and Cloudflare passes your hostname's requests back through that connection. It's free, and it needs a
@@ -459,8 +330,8 @@ To get the remote link:
 
 - In the console on this Mac, choose the **Remote** chip in the header, then **Show the remote link and its QR code**.
   Scan the code with a tablet or phone, or open the link on the other device.
-- In the menu bar app, choose **Copy remote link**. With two levels on, choose **Copy LAN link**, or **Copy Internet
-  link** (**Copy Relay link** at LAN + Relay) instead.
+- In the menu bar app, choose **Copy remote link**. With two levels on, choose **Copy LAN link** or **Copy Internet
+  link** instead.
 
 Only this Mac shows the remote link. A remote device never sees it in its own console. Anyone with the LAN link can
 use the console from your network, so treat it like a password.
@@ -493,8 +364,6 @@ revoking](#sessions-signing-out-and-revoking)).
 The Internet level is reachable from any address, so a leaked link must not open it. There, each device signs in with
 a **passkey** (Face ID, Touch ID, a security key or your password manager), and a passkey can only be added through a
 one-time link that **this Mac approves outside the console**.
-
-Everything in this section works the same at the [Relay level](#the-relay-level), at your relay hostname.
 
 Until the first passkey is approved, the Internet level is **locked**: it answers only the enrollment page, and
 everything else, the console included, is "not found".
@@ -577,7 +446,7 @@ Passkeys and their sessions are kept in `~/.config/code-factory/passkeys.json`, 
 
 ## Push notifications
 
-A phone or tablet that signs in at the Internet level, or the Relay level, can get **push notifications**: the same notifications this
+A phone or tablet that signs in at the Internet level can get **push notifications**: the same notifications this
 Mac shows, on the device too. They're for when a job or a Claude terminal you opened (a triage or review terminal, say) **needs
 you**, when a job **fails**, and when **a new device signs in**. Tapping one opens the console at the job's or terminal's
 window (or at the console itself, for a sign-in). If the device's passkey

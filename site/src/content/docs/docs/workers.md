@@ -1,11 +1,10 @@
 ---
 title: Workers
-description: Add another Mac or Linux machine as a worker, reached over SSH by its address, or a cloud worker that Code Factory Cloud runs for you, to run jobs' sessions on its compute.
+description: Add another Mac or Linux machine as a worker, reached over SSH by its address, to run jobs' sessions on its compute.
 ---
 
 A **worker** is another machine that runs jobs' sessions for the Mac: a spare Mac mini, a Linux server, a box behind
-Tailscale, a hosted sandbox such as a Fly Sprite, or a [cloud worker](#cloud-workers) that Code Factory Cloud runs
-for you. This Mac keeps the queue, Auto and the console; the worker only
+Tailscale, or a hosted sandbox such as a Fly Sprite. This Mac keeps the queue, Auto and the console; the worker only
 runs sessions. Code Factory reaches a worker over plain SSH, by its address and user or by an alias from your
 `~/.ssh/config`. It copies what a job or a terminal needs each time it opens one, installs a tool there only when you
 [click **Install**](#install-the-tools), and runs no daemon on the worker (a Fly Sprite's
@@ -13,6 +12,9 @@ runs sessions. Code Factory reaches a worker over plain SSH, by its address and 
 
 With no workers, nothing changes: every job runs on this Mac, as before. With workers, each repo chooses whether its
 jobs may run on them (see [Which jobs run on a worker](#which-jobs-run-on-a-worker)).
+
+Code Factory Cloud will also run workers for you, called [cloud workers](/docs/code-factory-cloud/#cloud-workers), which
+aren't available yet.
 
 ## Add a worker
 
@@ -139,7 +141,7 @@ ends. **Cancel the test** ends it. However it ends, its processes and its folder
 worker, are removed; if the worker can't be reached then, Code Factory removes them once it can. If they can't be removed,
 the result names the folder for you to delete.
 
-The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, and only the Mac's own console can run
+The test isn't offered on a Fly Sprite, which is billed by use, and only the Mac's own console can run
 one.
 
 #### Test this Mac
@@ -237,9 +239,7 @@ each setup step's state, but can't change them.
   port. A machine that needs more of SSH, such as a jump host, is added by
   [an alias](#use-an-ssh-alias-instead) from your `~/.ssh/config`.
 - **macOS or Linux, on amd64 (Intel) or arm64 (Apple silicon, Graviton, Ampere).**
-- **tmux, git and gh**, which the console can [install](#install-the-tools), with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker). A
-  [cloud worker](#cloud-workers) needs no gh sign-in: its jobs and terminals reach GitHub through the Code Factory
-  GitHub App.
+- **tmux, git and gh**, which the console can [install](#install-the-tools), with gh signed in to GitHub: the console can [do that for you](#github-on-a-worker).
 - **Node 26.15.1 or later**, which the console can [install](#install-the-tools): `node --version` runs on the worker. A job's skills run their scripts (placing issues,
   requesting the Claude review, waiting for checks, merging) with it, and stop when it is missing or too old.
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
@@ -274,8 +274,7 @@ it can't reach. A worker with `GH_TOKEN` or `GITHUB_TOKEN` in its environment us
 until you take it out.
 
 Once it is signed in, the worker's details show the login: **GitHub: signed in as** your login. Only the console on this
-Mac offers the sign-in or shows the login; a remote device does neither. A [cloud worker](#cloud-workers) needs no
-sign-in, so it has no button.
+Mac offers the sign-in or shows the login; a remote device does neither.
 
 #### Sign in with a token
 
@@ -322,8 +321,7 @@ worker takes the other repos' jobs, and terminals still open there.
 
 When GitHub doesn't answer, or doesn't say, nothing is held back. GitHub also doesn't say what a fine-grained token itself
 may do in a repo, only what its owner may. So a token with **Contents** set to **Read-only**, or one that leaves out a
-public repo you can push to, isn't noticed: a job finds out when it pushes. Cloud workers aren't checked, as their jobs use
-the Code Factory GitHub App.
+public repo you can push to, isn't noticed: a job finds out when it pushes.
 
 ### Accounts on a worker
 
@@ -532,15 +530,14 @@ Mac. It is ready when nothing is left that [stops its jobs](#problems-and-warnin
 ## The list of machines
 
 **Settings › Workers** lists this Mac first, as **The Mac**, then your workers, a line each: the machine's name, its
-state, its OS and CPU, and its jobs beside its sessions at once, such as **1 job, 5 at once**. A
-[cloud worker's](#cloud-workers) line adds its usage this month. A machine with [problems](#problems-and-warnings) says so
+state, its OS and CPU, and its jobs beside its sessions at once, such as **1 job, 5 at once**. A machine with [problems](#problems-and-warnings) says so
 on its line: **2 problems stop its jobs**, or **1 warning** for one that doesn't stop them. The state is one of:
 
 - **Ready**: it can take jobs.
 - **Needs you**: it takes no jobs until you do something. Open it to see what. It is
-  [Not ready](#readiness), or a cloud worker that couldn't be made or [takes no jobs](#billing-usage-and-the-spend-cap).
+  [Not ready](#readiness).
 - **Setting up**: a worker whose [setup](#the-setup-checklist) isn't finished, with the step that needs you on its line, or
-  **Ready to finish**. It takes no jobs. Also a cloud worker being made or checked for the first time.
+  **Ready to finish**. It takes no jobs.
 - **Unreachable**: SSH doesn't connect (see [When a worker can't be reached](#when-a-worker-cant-be-reached)).
 - **Asleep**: a [Fly Sprite](#fly-sprites) with no jobs.
 - **Not checked yet**: its first check since Code Factory started hasn't finished.
@@ -581,7 +578,7 @@ numbers; the opposite one still shows if later jobs call for it. Nothing changes
 Code Factory reads the memory in the same pass that checks each worker's memory pressure, so it opens no connection of its own
 and never wakes an asleep Fly Sprite. Changing either number, in the console or with the CLI, starts the count again:
 a job that started before the change doesn't count, nor does the memory in use while it works. What it has counted
-survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion from their jobs.
+survives a restart, and goes when you remove the worker. This Mac gets no suggestion from its jobs.
 
 ### Problems and warnings
 
@@ -615,141 +612,7 @@ code-factory workers machine -sessions 4 # this Mac's own cap; 0 for none
 code-factory workers machine -implementers 8
 ```
 
-A running Code Factory takes the CLI's changes in within seconds. A [cloud worker](#cloud-workers) is removed in
-Settings, not with `workers remove`, which refuses one: Settings deletes it at Code Factory Cloud too.
-
-## Cloud workers
-
-:::note[Not available yet]
-Code Factory Cloud isn't open yet, so there is no account to sign in to and no cloud worker to add. Until it opens, the
-console doesn't show either. This section describes how cloud workers work once it is.
-:::
-
-A **cloud worker** is a worker that Code Factory Cloud runs for you: a Fly Sprite in Code Factory Cloud's own Fly
-organization, ready for jobs. There is no machine to set up, no Fly account, no SSH key to approve, no
-`~/.ssh/config` entry and no gh sign-in on it. Once it is added, it is a worker like any other: it takes jobs of the
-repos whose **Where jobs run** allows workers, has its own sessions at once and implementers at once, shows as `@ <name>`
-in job titles, and opens terminals. Everything else on this page applies to it, except where this section says
-otherwise.
-
-Cloud workers come with a [Code Factory Cloud](/docs/remote-access/) account that includes them. Without one, nothing
-changes: Code Factory never contacts Code Factory Cloud, and your own workers work as they always have.
-
-### Add a cloud worker
-
-Sign this Mac in to Code Factory Cloud first, in **Settings › Cloud** (see [Signing in to Code Factory
-Cloud](/docs/remote-access/#signing-in-to-code-factory-cloud)). The tab then says whether your
-account includes cloud workers, and how many you may have at once.
-
-Then, in **Settings › Workers** on this Mac:
-
-1. Click **Add a machine** and, under the form for your own machines, type a **Name**: lowercase letters, digits and hyphens, such as `forge`. The name is
-   its alias in the console, the taskbar and job titles.
-2. Click **Add cloud worker**. It opens in the list as **Setting up**, with **Creating** in its details while Code
-   Factory Cloud makes it, then **Checking** while the usual [readiness check](#readiness) runs, then its readiness.
-   Until it is made, nothing connects to it: **Check again** is refused. If Code Factory restarts meanwhile, it carries on waiting for it.
-   Its [setup checklist](#the-setup-checklist) is the same as any worker's, without **GitHub**, as it needs no gh sign-in.
-3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any worker (see
-   [Accounts on a worker](#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude subscriptions, so sign
-   each one in as the same login as on this Mac. Then finish each account's first-run setup, as the readiness check
-   asks, with its **First run** button. The command behind its **Show command** does the same in a terminal on this Mac
-   (it names Code Factory's own SSH config with `-F`, since the cloud worker isn't in your `~/.ssh/config`).
-4. Install the [Code Factory GitHub App](#the-code-factory-github-app) on the repos that may run there.
-5. Click **Finish**. Until then it takes no jobs.
-
-![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
-
-A cloud worker comes with Node and the tools every job needs. A repo's own tools are checked on it as on any worker (see
-[Tools a repo needs](#tools-a-repo-needs)).
-
-Adding one is refused, with the reason, when the account doesn't include cloud workers or already has as many as it
-may. **Remove** deletes the cloud worker and its disk at Code Factory Cloud, and is refused while it has jobs or
-terminals, as for any worker. A cloud worker is removed in Settings, not with `code-factory workers remove`. Only the
-console on this Mac can add or remove one: a remote device sees cloud workers and whether they take jobs, but can't
-add, remove or change them, and doesn't see their usage.
-
-### Billing, usage and the spend cap
-
-A cloud worker is billed by use to your Code Factory Cloud account: what it uses while it runs, not a fixed price per
-worker. It sleeps when it has no jobs, so an idle cloud worker costs little, and [stays awake while it has
-jobs](#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jobs run overnight. Its keep-awake token
-comes from Code Factory Cloud, limited to that one worker, so you need no `fly` login on this Mac.
-
-This is separate from Claude usage: a job on a cloud worker runs on your own Claude account, which counts its usage
-toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
-this Mac.
-
-Each cloud worker's line in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. **Settings
-› Cloud** shows the total against your **spend cap**, the monthly
-limit on cloud worker charges (**Cloud workers used $23.15 of your $50.00 spend cap this month.**), with a link to
-**Your account**, where you change the cap, your plan, or cancel. Both are read from your account while Settings is
-open, and again before each job starts on a cloud worker.
-
-![The console's Cloud settings: what is paid, and an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
-
-Once the spend cap is reached, no new job starts on a cloud worker, by Auto or by **Start**, and each cloud
-worker shows **Needs you**, with **Takes no jobs** and the reason in its details; jobs already running there finish. Cloud workers take no jobs either
-while this Mac is signed out of Code Factory Cloud or the account doesn't include them, and their details say which.
-Jobs go to your other workers and, unless their repo is on **Workers only**, this Mac meanwhile, which none of this affects. Signing out leaves the cloud workers
-in your account, and signing back in brings them back; they are deleted only by **Remove** or by closing the account.
-
-### The Code Factory GitHub App
-
-Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
-cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage** and **Review**
-terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is refused,
-saying so. Once
-your account includes cloud workers, **Settings › Cloud** says where it is installed, with a link to install it
-(**Install the Code Factory GitHub App**) or to change its repos (**Change its repos**) on GitHub.
-
-**Install it on as few repos as you can: only the repos whose jobs should run on cloud workers.** A job's access
-reaches every repo the App is installed on, not only the job's own repo, so a repo you add widens what every job on a
-cloud worker can reach.
-
-Each job there gets GitHub access of its own when it starts, for as long as it runs, even with this Mac asleep: gh and
-git in the job use short-lived tokens the worker gets for it, so its pushes, pull requests, comments, review requests
-and merges are yours, marked as made through Code Factory, and the Claude review and your repos' rules treat them as
-yours. The access ends when the job ends, and nothing that can reach GitHub is left on the worker. If it can't be
-renewed (the App uninstalled, or its access lapsed), gh in the job fails and says why. To cut cloud workers off from
-GitHub without Code Factory, uninstall the App, or remove a repo from it, in your GitHub settings.
-
-A terminal on a cloud worker gets GitHub access of its own the same way, when it opens: its clone or worktree, and gh
-and git in it, use it, and it ends when the terminal is closed.
-
-A repo whose **Where jobs run** allows workers, but without the App, keeps its jobs off cloud workers: they still run on
-your own workers and, unless it is set to **Workers only**, on this Mac. Its settings say so beside **Where jobs run**,
-with an **Install the Code Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
-
-### Cloud workers and your own machines
-
-| | A cloud worker | A worker of your own |
-| --- | --- | --- |
-| **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Set up a worker by hand](#set-up-a-worker-by-hand)) |
-| **Cost** | Billed by use to Code Factory Cloud, up to your spend cap | Your own machine, or what your host charges |
-| **GitHub** | The Code Factory GitHub App, per job or terminal, ending with it | gh's own sign-in on the worker, for as long as it lasts |
-| **Repos it can reach** | Only those the App is installed on | Whatever its gh sign-in reaches |
-| **Claude accounts** | Your own, signed in on it | Your own, signed in on it |
-| **Asleep when idle** | Yes, and awake while it has jobs | A Fly Sprite of your own, with `fly` signed in on this Mac; other machines are always on |
-| **Needs** | A Code Factory Cloud account that includes cloud workers | Nothing beyond the machine |
-
-Choose a cloud worker for more parallel jobs, or jobs that run while this Mac is closed, without a machine to keep.
-Choose your own when you already have spare compute, need tools or access a cloud worker doesn't have, or would rather
-not pay for compute by use. Both kinds sit side by side, and Auto spreads jobs over them and this Mac alike (see
-[Where Auto puts a job](#where-auto-puts-a-job)).
-
-### How Code Factory reaches a cloud worker
-
-Over SSH, like any other worker, with a key of its own (`cloud_worker_key` in Code Factory's folder, made once,
-owner-only; only its public half is sent to Code Factory Cloud) and a `Host` entry in its own ssh config file
-(`ssh_config` in its folder), which includes your `~/.ssh/config`. Your `~/.ssh/config` is never written, and your own
-aliases keep working.
-
-When Code Factory Cloud names a new cloud worker's SSH host keys, Code Factory keeps them in a file of that worker's
-own and connects only to a host that has one of them, from the first connection on; any other is refused. When it
-names none, the first connection takes the key the host shows, and later ones refuse a different one.
-
-Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
-keep-awake note; after a refused hold, the next job's start gets a new token from Code Factory Cloud.
+A running Code Factory takes the CLI's changes in within seconds.
 
 ## Which jobs run on a worker
 
@@ -813,8 +676,8 @@ run them itself, there is also a box, **Install Docker too**, off until you tick
 | Debian, Ubuntu, Fedora, CentOS or RHEL, with systemd | Docker Engine in [rootless mode](https://docs.docker.com/engine/security/rootless/), with buildx, from Docker's own signed packages. The daemon and its containers run as your user, not as root. It keeps running with nobody signed in, and starts with the machine |
 | macOS with Homebrew | [Colima](https://github.com/abiosoft/colima), a Linux virtual machine for Docker, with Docker's command line and buildx. It starts again when you sign in to the Mac |
 
-It is yours to install by hand where sudo needs a password, on another distro, when you sign in to the machine as root (which
-rootless mode refuses), and on a [cloud worker](#cloud-workers).
+It is yours to install by hand where sudo needs a password, on another distro, and when you sign in to the machine as root (which
+rootless mode refuses).
 
 On Linux, Docker's packages also bring the usual daemon. Code Factory turns it off before they go in, by masking `docker.service`,
 `docker.socket` and `containerd.service`, so it never runs, even when the install is canceled halfway. If you want that daemon
