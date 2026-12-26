@@ -145,7 +145,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
       {!set && !polled && (
         <p className="field-hint">
           Optional. {alias}&apos;s own screen can show what needs you, what is running and what is up next.{" "}
-          <a href={`${DOCS}remote-access/#a-wall-display`} target="_blank" rel="noopener noreferrer">
+          <a href={`${DOCS}wall-display/`} target="_blank" rel="noopener noreferrer">
             Learn more about the wall display
           </a>
         </p>

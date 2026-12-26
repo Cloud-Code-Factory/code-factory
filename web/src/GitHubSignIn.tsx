@@ -3,7 +3,7 @@ import { cancelGitHubSignIn, getGitHubSignIn, startGitHubSignIn, startGitHubToke
 import { CopyButton } from "./CopyButton";
 import { PendingButton, usePendingSubmit } from "./Pending";
 import { useLogin } from "./SignIn";
-import { WORKERS_DOCS } from "./workersDocs";
+import { WORKER_SIGN_INS_DOCS } from "./workersDocs";
 
 // GitHubSignIn is a worker's sign-in to GitHub, on the Mac's console: gh auth login runs on the worker, and its one-time
 // code is entered at GitHub in this browser, or a token pasted here goes to it instead. It says first what the code gives
@@ -82,7 +82,7 @@ function TokenForm({ worker, onToken, onProblem }: { worker: string; onToken: (t
           <>
             <p className="machine-text">
               A fine-grained token lets {worker} reach only the repos you choose for it.{" "}
-              <a href={`${WORKERS_DOCS}#sign-in-with-a-token`} target="_blank" rel="noopener noreferrer">
+              <a href={`${WORKER_SIGN_INS_DOCS}#sign-in-with-a-token`} target="_blank" rel="noopener noreferrer">
                 Which permissions it needs
               </a>
             </p>

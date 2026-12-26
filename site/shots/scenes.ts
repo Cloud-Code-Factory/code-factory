@@ -371,7 +371,7 @@ scenes.push({
   terminals: { j1: busy.terminals!.j1, j2: busy.terminals!.j2 },
 });
 
-// The memory pause on each machine (Workers, "Memory pause on each machine"): two workers, the header's Machines chip
+// The memory pause on each machine (Where jobs run, "Memory pause on each machine"): two workers, the header's Machines chip
 // red and naming box, opened to each machine's figures, box's red at critical pressure; Auto places nothing new on box
 // while this Mac and mini carry on.
 scenes.push({
@@ -438,7 +438,7 @@ scenes.push({
   },
 });
 
-// A phone's own push notifications (Remote access, "Push notifications"): the console opened at the Internet level,
+// A phone's own push notifications (Using the console, "Push notifications"): the console opened at the Internet level,
 // signed in with a passkey, in Settings' Remote access tab, where it offers to turn them on for this phone.
 const internetSettings = { level: "LAN and Internet", hostname: "factory.example.com", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
 scenes.push({
@@ -499,7 +499,7 @@ scenes.push({
   },
 });
 
-// The same behind a tunnel (Remote access, "Without port forwarding"): on, with the entry for cloudflared's config.
+// The same behind a tunnel (the Cloudflare Tunnel page): on, with the entry for cloudflared's config.
 const tunnelSettings = { ...proposedTo, level: "Internet", hostname: "console.example.net", listenPort: 8443, trustForwardedFor: true };
 scenes.push({
   ...scenes.at(-1)!,
@@ -548,7 +548,7 @@ const relayQr = (() => {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><rect width="${n}" height="${n}" fill="#fff"/><path fill="#000" d="${d}"/></svg>`;
 })();
 
-// The Relay level in the console's Remote access settings (Remote access, "The Relay level"): this Mac signed in to Code
+// The Relay level in the console's Remote access settings (Code Factory Cloud, "The Relay level"): this Mac signed in to Code
 // Factory Cloud with an account that includes the relay, at LAN + Relay, the relay tunnel connected, with the relay
 // link and its QR code, shown.
 const relaySettings = { level: "LAN and Relay", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false };
@@ -583,7 +583,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Show QR code" }).click(),
 });
 
-// The console's Workers settings (Workers, "The list of machines"): the Mac, a ready Mac mini running a job, a Linux box
+// The console's Workers settings (Worker troubleshooting, "The list of machines"): the Mac, a ready Mac mini running a job, a Linux box
 // missing tmux and gh's sign-in, and an asleep Sprite. The mini is open: its account, its job, its two numbers and its
 // buttons.
 const checkedAt = ago(3);
@@ -620,7 +620,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
 });
 
-// A worker that needs the operator (Workers, "Problems"): the box open, a missing tmux stopping its jobs, and as warnings
+// A worker that needs the operator (Worker troubleshooting, "Needs you"): the box open, a missing tmux stopping its jobs, and as warnings
 // one account signed out and one whose first-run setup isn't finished, each with the repos it holds back, and a third
 // signed in to another organization than on the Mac; then the default account, which is fine. The command beside First
 // run is shown.
@@ -656,7 +656,7 @@ scenes.push({
   },
 });
 
-// A capacity test that ended (Workers, "Test capacity"): the mini open, with the numbers of copies it ran, why it stopped and
+// A capacity test that ended (Add a worker, "Test capacity"): the mini open, with the numbers of copies it ran, why it stopped and
 // what it suggests.
 scenes.push({
   ...scenes.find((s) => s.name === "workers-settings")!,
@@ -684,7 +684,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
 });
 
-// The Mac's own details (Workers, "Test this Mac"): the numbers suggested for it, and a capacity test that ended.
+// The Mac's own details (Add a worker, "Test this Mac"): the numbers suggested for it, and a capacity test that ended.
 const MAC_8_16 = { suggested: { sessions: 2, implementers: 3 }, suggestedFrom: "8 CPUs and 16 GB of memory" };
 scenes.push({
   ...scenes.find((s) => s.name === "workers-settings")!,
@@ -721,7 +721,7 @@ scenes.push({
   },
 });
 
-// A wall display about to be set up on a worker (Remote access, "On a worker, from Settings"): the Pi open, with a warning,
+// A wall display about to be set up on a worker (Wall display, "On a worker, from Settings"): the Pi open, with a warning,
 // who can read the display token, and the first of the commands.
 scenes.push({
   ...scenes.find((s) => s.name === "workers-settings")!,
@@ -756,7 +756,7 @@ scenes.push({
   },
 });
 
-// A worker being signed in to GitHub (Workers, "GitHub on a worker"): the box open, with the one-time code to enter there.
+// A worker being signed in to GitHub (Worker sign-ins and security, "GitHub on a worker"): the box open, with the one-time code to enter there.
 const boxSignIn = { login: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "8F43-6FCF" } };
 scenes.push({
   ...scenes.at(-1)!,
@@ -780,7 +780,7 @@ scenes.push({
   },
 });
 
-// A worker whose GitHub sign-in can't push to one of the repos that may run there (Workers, "Sign in with a token"): the box
+// A worker whose GitHub sign-in can't push to one of the repos that may run there (Worker sign-ins and security, "Sign in with a token"): the box
 // open, with the box to paste a token in.
 scenes.push({
   ...scenes.at(-1)!,
@@ -805,7 +805,7 @@ scenes.push({
   },
 });
 
-// An account's first-run setup being finished in its row (Workers, "Accounts on a worker"): the box open, with claude's
+// An account's first-run setup being finished in its row (Worker sign-ins and security, "Finish the first-run setup"): the box open, with claude's
 // theme picker in the terminal.
 scenes.push({
   ...scenes.at(-1)!,
@@ -846,7 +846,7 @@ scenes.push({
   },
 });
 
-// A new worker's setup checklist (Workers, "Add a worker"): connected and its repos chosen, with Tools open on what the
+// A new worker's setup checklist (Add a worker, "The setup checklist"): connected and its repos chosen, with Tools open on what the
 // machine lacks and the commands Install would run, those that use sudo marked, and GitHub and the accounts waiting for it.
 scenes.push({
   name: "workers-setup",
@@ -897,7 +897,7 @@ scenes.push({
   },
 });
 
-// Adding a machine by its address (Workers, "Add a worker"): the machine has answered, and its host key's fingerprint waits
+// Adding a machine by its address (Add a worker, "Connect the machine"): the machine has answered, and its host key's fingerprint waits
 // to be confirmed.
 scenes.push({
   name: "workers-connect",
@@ -930,7 +930,7 @@ scenes.push({
   },
 });
 
-// Cloud workers in the console's Workers settings (Workers, "Cloud workers"): this Mac signed in to Code Factory Cloud
+// Cloud workers in the console's Workers settings (Code Factory Cloud, "Add a cloud worker"): this Mac signed in to Code Factory Cloud
 // with an account that includes up to 3, one cloud worker ready, running a job, with its usage this month, one being
 // made, and Add a machine open, with Add cloud worker in it.
 scenes.push({
@@ -962,7 +962,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Add a machine" }).click(),
 });
 
-// The console's Cloud settings (Workers, "Usage and the spend cap"): an account that
+// The console's Cloud settings (Code Factory Cloud, "Signing in to Code Factory Cloud"): an account that
 // includes cloud workers, their usage this month against the spend cap, and where the Code Factory GitHub App is
 // installed.
 scenes.push({
@@ -991,7 +991,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
 });
 
-// Placement (Workers, "Start by hand"): a repo on workers first, its card's Machine menu on Auto's pick (the
+// Placement (Where jobs run, "Start by hand"): a repo on workers first, its card's Machine menu on Auto's pick (the
 // Mac mini with the most free slots), and the box that isn't ready greyed out with why.
 scenes.push({
   name: "workers-placement",
@@ -1022,7 +1022,7 @@ scenes.push({
   }),
 });
 
-// A repo's settings (Workers, "Tools a repo needs"): its form, with Issues per group and Commands its jobs need on a
+// A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group and Commands its jobs need on a
 // worker each under its hint, their labels level with the input.
 scenes.push({
   name: "repo-settings",
@@ -1090,7 +1090,7 @@ scenes.push({
   },
 });
 
-// Overview, a phone's first tab (Jobs, "On a phone"), with something in every section: a permission prompt and a pull
+// Overview, a phone's first tab (Using the console, "On a phone"), with something in every section: a permission prompt and a pull
 // request that wait on you, a job on the Mac and one on a worker, a failed job, what is up next in each repo, an account
 // at its usage cap and a busy worker. Tall enough to show it whole.
 const overviewWaits = [
@@ -1139,7 +1139,7 @@ scenes.push({
 const halfHour = (at: (i: number) => number, now: number) =>
   Array.from({ length: 60 }, (_, i) => (i === 59 ? now : i > 19 && i < 24 ? null : Math.round(at(i))));
 
-// The wall display (Remote access, "A wall display"), at the size it is made for: on the worker forge: two jobs at
+// The wall display (Wall display), at the size it is made for: on the worker forge: two jobs at
 // work, one failed, what is up next, and forge's last half hour, with a gap where it couldn't be reached.
 scenes.push({
   name: "wall-display",

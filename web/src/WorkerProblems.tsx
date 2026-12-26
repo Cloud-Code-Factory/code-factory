@@ -4,7 +4,7 @@ import { CopyButton } from "./CopyButton";
 import { FirstRun } from "./FirstRun";
 import { GitHubSignIn } from "./GitHubSignIn";
 import { SignIn } from "./SignIn";
-import { WORKERS_DOCS } from "./workersDocs";
+import { WORKER_TROUBLESHOOTING_DOCS } from "./workersDocs";
 
 // accountName is an account as a worker's details name it.
 export function accountName(name: string): string {
@@ -200,7 +200,7 @@ export function Fix({
   }
   const help = HELP[problem.kind];
   return help ? (
-    <a href={WORKERS_DOCS + help} target="_blank" rel="noopener noreferrer">
+    <a href={WORKER_TROUBLESHOOTING_DOCS + help} target="_blank" rel="noopener noreferrer">
       How to fix it
     </a>
   ) : null;
