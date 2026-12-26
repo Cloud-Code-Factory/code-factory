@@ -6,7 +6,7 @@ description: Show what Code Factory is doing on a screen that's always on, such 
 A **wall display** is a page for a screen that's always on, such as a small screen on a Raspberry Pi, a monitor or a
 TV. It shows what Code Factory is doing, and can't change anything: there is nothing on it to press.
 
-![A wall display: two running jobs, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the workers and the Mac](../../../assets/shots/wall-display.png)
+![A wall display: two running jobs, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the other worker and the Mac](../../../assets/shots/wall-display.png)
 
 ## What it shows
 
@@ -14,11 +14,13 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 - **Running now** lists each running job, the machine it runs on, for how long, and its status.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
-- At the foot are how much is left of each account's usage limits, how the workers are, and the CPU and memory each
-  machine uses now. The green dot beside **The Mac** means the display is connected to it. The figures turn amber or red when the console's do. A worker that isn't
-  ready, or has no current figures, shows only how it is.
-- **On a worker's own screen**, two graphs show that worker's CPU and memory over the last 30 minutes, with a gap for any time
-  without figures. They start empty when Code Factory starts, and are hidden while **Needs you** has the screen.
+- At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
+  machine uses now, where that is known. The figures turn amber or red when the console's do.
+- **The dot** by a machine's name says how it is. By a worker, green is OK, red is a problem, and grey is one being checked or
+  set up, with a word for anything but OK. By **The Mac**, green means the display is connected to it.
+- **On a worker's own screen**, that worker has a line of its own: its dot, and two graphs of its CPU and memory over the last
+  30 minutes, with a gap for any time without figures. The graphs start empty when Code Factory starts. While **Needs you** has
+  the screen they are hidden, and the worker is on the line with the others.
 
 The graphs show only on a [worker's](/docs/workers/) own screen, whether you set the display up from Settings or by hand. This
 Mac tells which worker it is by the address the display asks from, so there is nothing to set. A TV, a tablet or any

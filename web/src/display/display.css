@@ -320,11 +320,20 @@ footer ul:has(li:nth-child(3)) b {
   max-width: 8rem;
 }
 
+footer ul:has(li:nth-child(3)) [data-health] b {
+  max-width: 9.5rem;
+}
+
 footer b {
   color: var(--text);
 }
 
-footer [data-health="problem"] > span {
+/* A name with a dot in its box: room for the dot whatever is cut. */
+footer [data-health] b {
+  min-width: 1.5rem;
+}
+
+footer [data-health="problem"] .health {
   color: var(--bad-text);
 }
 
@@ -338,14 +347,23 @@ footer .more {
   white-space: nowrap;
 }
 
-/* The Mac answers. */
-.live {
+/* How a machine is: green (the Mac answers, a worker is OK), red (a problem), or grey (not known yet). */
+.dot {
   display: inline-block;
   width: 0.9rem;
   height: 0.9rem;
   margin-right: 0.6rem;
   border-radius: 50%;
   background: var(--done-text);
+}
+
+[data-health="problem"] .dot {
+  background: var(--bad-text);
+}
+
+[data-health="checking"] .dot,
+[data-health="setting-up"] .dot {
+  background: var(--muted);
 }
 
 /* In a takeover the Mac is on its last line, at the footer's size. */
@@ -386,6 +404,7 @@ footer .more {
   max-width: 16rem;
 }
 
+.graph .health,
 .graph .figures {
   flex: none;
 }

@@ -195,10 +195,10 @@ describe("the wall display with nothing waiting", () => {
       workerCount: 3,
     });
     expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
-    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forge OKanvil problembox being set up$/);
+    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forgeanvil problembox being set up$/);
     const mac = screen.getByText("The Mac").parentElement!;
     expect(mac).toHaveTextContent(/^The Mac$/);
-    expect(mac.querySelector(".live")).toBeInTheDocument();
+    expect(mac.querySelector(".dot")).toBeInTheDocument();
     expect(screen.queryByText(/answered/)).not.toBeInTheDocument();
     expect(document.querySelectorAll("a, button, input, select, [tabindex]")).toHaveLength(0);
   });
@@ -217,14 +217,17 @@ describe("CPU and memory on the wall display", () => {
   };
   const graph = { worker: "forge", cpu: history(10, 20, null, 40, 23), memory: history(50, 50, null, 60, 58) };
 
+  const workers = () => within(screen.getByRole("list", { name: "Workers" })).getAllByRole("listitem");
+  const graphs = () => screen.queryAllByRole("img", { name: /^(CPU|Memory)/ });
+
   it("shows every machine's current figures, a placeholder for a CPU not known yet, and its health alone without any", async () => {
     await open(machines);
-    const rows = within(screen.getByRole("list", { name: "Workers" })).getAllByRole("listitem");
-    expect(rows.map((r) => r.textContent)).toEqual(["forge OK CPU 23% mem 58%", "anvil OK CPU – mem 97%", "box problem"]);
+    const rows = workers();
+    expect(rows.map((r) => r.textContent)).toEqual(["forge CPU 23% mem 58%", "anvil CPU – mem 97%", "box problem"]);
     expect(within(rows[0]!).getByText("CPU 23% mem 58%")).toHaveAttribute("data-level", "warn");
     expect(within(rows[1]!).getByText("CPU – mem 97%")).toHaveAttribute("data-level", "critical");
     expect(screen.getByText("CPU 12% mem 41%").parentElement).toHaveTextContent("The Mac CPU 12% mem 41%");
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(graphs()).toEqual([]);
   });
 
   it("draws the last half hour of the worker it is on, with a gap where there were no figures", async () => {
@@ -234,7 +237,42 @@ describe("CPU and memory on the wall display", () => {
     expect(within(own).getByRole("img", { name: "Memory 58%" })).toBeInTheDocument();
     // Two lines: the points before the gap, and those after it, at the right edge. 100% is at the top.
     expect(cpu.querySelector("path")).toHaveAttribute("d", "M55 90L56 80M58 60L59 77");
-    expect(within(screen.getByRole("list", { name: "Workers" })).getAllByRole("listitem")[0]!.textContent).toBe("forge OK");
+  });
+
+  it.each([
+    ["ok", "", "OK"],
+    ["problem", " problem", undefined],
+    ["checking", " checking", undefined],
+    ["setting-up", " being set up", undefined],
+  ] as const)("has a dot by a worker that is %s, on the workers line and by its graphs, and says OK only to assistive technology", async (health, word, label) => {
+    const one: Partial<Display> = { workers: [{ name: "forge", health }], workerCount: 1 };
+    const check = (place: HTMLElement) => {
+      expect(place).toHaveAttribute("data-health", health);
+      expect(place.querySelectorAll(".dot")).toHaveLength(1);
+      expect(within(place).queryByRole("img", { name: "OK" }) !== null).toBe(label === "OK");
+      expect(screen.queryByText("OK")).not.toBeInTheDocument();
+    };
+    await open(one);
+    expect(workers()[0]!.textContent).toBe(`forge${word}`);
+    check(workers()[0]!);
+    cleanup();
+    await open({ ...one, graph: { worker: "forge", cpu: history(), memory: history() } }); // too few points to draw
+    const own = screen.getByRole("region", { name: /^forge/ });
+    expect(own).toHaveTextContent(`forge${word}CPU –Memory –`);
+    check(own);
+  });
+
+  it("names the worker it is on once, by its graphs, and the others on the workers line", async () => {
+    await open({ ...machines, workerCount: 5, graph });
+    expect(screen.getAllByText("forge")).toHaveLength(1);
+    expect(within(screen.getByRole("region", { name: /^forge/ })).getByText("forge")).toBeInTheDocument();
+    expect(workers().map((r) => r.textContent)).toEqual(["anvil CPU – mem 97%", "box problem", "+2 more"]);
+  });
+
+  it("has no workers line on the only worker's screen", async () => {
+    await open({ workers: machines.workers!.slice(0, 1), workerCount: 1, graph });
+    expect(screen.getByRole("region", { name: /^forge/ })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Workers" })).not.toBeInTheDocument();
   });
 
   it("shows the current figures alone with too little history, and no old figure as current", async () => {
@@ -242,7 +280,7 @@ describe("CPU and memory on the wall display", () => {
     const own = screen.getByRole("region", { name: "forge, the last 30 minutes" });
     expect(own).toHaveTextContent("CPU 23%");
     expect(own).toHaveTextContent("Memory 58%");
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(graphs()).toEqual([]);
     cleanup();
     await open({ workers: [{ name: "forge", health: "problem" }], workerCount: 1, graph });
     expect(screen.getByRole("img", { name: "CPU not known now" })).toBeInTheDocument();
@@ -251,9 +289,9 @@ describe("CPU and memory on the wall display", () => {
 
   it("hides the graph while Needs you takes the screen over, and keeps every machine's figures", async () => {
     await open({ ...machines, graph, needsYou: [wait()], needsYouCount: 1 });
-    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(graphs()).toEqual([]);
     expect(screen.queryByRole("region", { name: /^forge/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OK CPU 23% mem 58%");
+    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forge CPU 23% mem 58%anvil/);
     expect(screen.getByRole("main")).toHaveTextContent(/The Mac CPU 12% mem 41%$/);
   });
 });
