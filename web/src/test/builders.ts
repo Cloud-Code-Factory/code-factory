@@ -6,7 +6,7 @@ import type { Account, BlankTerminal, Job, Passkey, Problem, RemoteStatus, RepoS
 const ENDED = ["failed", "stopped", "merged"];
 
 // job is a job in acme/widgets, working unless status says otherwise. What follows from its id and status does unless
-// overridden: its number is the id's digits (1 without), its name the repo's short name, kind and number, it is live
+// overridden: its number is the id's digits (1 without), its name the repo's short name, kind and number, its title that name, it is live
 // until it failed, stopped or merged, failed when it failed, and it waits on you when it has a waiting.
 export function job(more: Partial<Job> = {}): Job {
   const id = more.id ?? "j1";
@@ -14,12 +14,14 @@ export function job(more: Partial<Job> = {}): Job {
   const kind = more.kind ?? "spec";
   const numbers = more.numbers ?? [Number(id.replace(/\D/g, "")) || 1];
   const status = more.status ?? "working";
+  const name = more.name ?? `${repo.split("/")[1]}-${kind}-${numbers[0]}`;
   return {
     id,
     repo,
     kind,
     numbers,
-    name: `${repo.split("/")[1]}-${kind}-${numbers[0]}`,
+    name,
+    title: name,
     account: "",
     status,
     failed: status === "failed",
@@ -105,11 +107,13 @@ export function terminal(more: Partial<BlankTerminal> = {}): BlankTerminal {
   const id = more.id ?? "t1";
   const repo = more.repo ?? "acme/widgets";
   const kind = more.kind ?? "shell";
+  const name = more.name ?? `${repo.split("/")[1]}-${more.issue ? `triage-${more.issue}` : more.pullRequest ? `review-${more.pullRequest}` : `${kind}-${id}`}`;
   return {
     id,
     repo,
     kind,
-    name: `${repo.split("/")[1]}-${more.issue ? `triage-${more.issue}` : more.pullRequest ? `review-${more.pullRequest}` : `${kind}-${id}`}`,
+    name,
+    title: name,
     created: "2026-12-17T12:00:00Z",
     ...more,
   };

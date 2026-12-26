@@ -155,6 +155,7 @@ type Job struct {
 	Kind      string `json:"kind" tstype:"'spec' | 'issues'"`
 	Numbers   []int  `json:"numbers"`
 	Name      string `json:"name"`
+	Title     string `json:"title"` // its spec's or first issue's title, or Name for a job recorded without one
 	Account   string `json:"account"`
 	Worker    string `json:"worker,omitempty"` // the worker its session runs on; empty: the Mac
 	Status    string `json:"status"`
@@ -380,10 +381,13 @@ type Window struct {
 
 // BlankTerminal is a blank terminal as the page lists it: not a job (state.Terminal, without its tmux ids).
 type BlankTerminal struct {
-	ID      string `json:"id"`
-	Repo    string `json:"repo"`
-	Kind    string `json:"kind" tstype:"'shell' | 'claude'"`
-	Name    string `json:"name"`
+	ID   string `json:"id"`
+	Repo string `json:"repo"`
+	Kind string `json:"kind" tstype:"'shell' | 'claude'"`
+	Name string `json:"name"`
+	// Title is that of the issue or pull request it is for, as its repo's queue was last read; Name when it is for none, or
+	// for one whose title isn't known.
+	Title   string `json:"title"`
 	Created string `json:"created"`
 	// Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
 	Issue int `json:"issue,omitempty"`

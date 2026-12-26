@@ -292,7 +292,7 @@ func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
 }
 
 func jobView(j state.Job) Job {
-	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Account: j.Account, Worker: j.Worker,
+	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Title: jobTitle(j), Account: j.Account, Worker: j.Worker,
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
 		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
 		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
@@ -340,7 +340,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
-			v := terminalView(t)
+			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
 			if since, down := s.Jobs.TerminalUnreachable(t); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")

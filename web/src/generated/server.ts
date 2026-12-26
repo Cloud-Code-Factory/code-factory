@@ -210,6 +210,7 @@ export interface Job {
   kind: 'spec' | 'issues';
   numbers: number /* int */[];
   name: string;
+  title: string; // its spec's or first issue's title, or Name for a job recorded without one
   account: string;
   worker?: string; // the worker its session runs on; empty: the Mac
   status: string;
@@ -496,6 +497,11 @@ export interface BlankTerminal {
   repo: string;
   kind: 'shell' | 'claude';
   name: string;
+  /**
+   * Title is that of the issue or pull request it is for, as its repo's queue was last read; Name when it is for none, or
+   * for one whose title isn't known.
+   */
+  title: string;
   created: string;
   /**
    * Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.

@@ -148,6 +148,7 @@ describe("starting a job", () => {
         kind: "spec",
         numbers: [3],
         name: "widgets-spec-3",
+        title: "widgets-spec-3",
         account: "",
         status: "failed",
         failed: true,
