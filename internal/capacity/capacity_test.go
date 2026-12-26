@@ -203,6 +203,28 @@ func TestTheNumbersOfCopiesTried(t *testing.T) {
 	}
 }
 
+// The memory is read as every copy of a round holds its own, and a read that fails then is tried again: the round doesn't
+// pass unseen.
+func TestARoundPassesOnlyOnceItsMemoryWasRead(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.LookEvery = time.Hour // so a round is read as it starts and as its copies are done
+	var reads atomic.Int32
+	r.reads(func() (resources.Reading, error) {
+		switch reads.Add(1) { // the first is before the round
+		case 1, 2:
+			return reading(2*gb, 32*gb), nil
+		case 3:
+			return resources.Reading{}, errors.New("timed out")
+		}
+		return reading(31*gb, 32*gb), nil
+	})
+	r.start(t, "sleep 0.5")
+	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopMemory || len(st.Rounds) != 1 || passed(st) != 0 || st.Suggested != nil {
+		t.Errorf("%+v", st)
+	}
+}
+
 // Each copy works in a folder of its own, and the most copies tried are the suggestion when all of them pass.
 func TestATestRunsMoreAndMoreCopies(t *testing.T) {
 	t.Parallel()

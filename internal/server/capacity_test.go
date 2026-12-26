@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -343,5 +345,56 @@ func TestTheMacsSuggestion(t *testing.T) {
 	rig.h.Capacity.Local.Memory = func(context.Context) (resources.Reading, error) { return resources.Reading{}, errors.New("no") }
 	if got := read(rig.do); got.Suggested != nil || got.SuggestedFrom != "" {
 		t.Errorf("with its memory unread: %+v", got)
+	}
+}
+
+// The real binary: the wizard is told what suits the Mac, a Mac whose memory can't be read (any other system's) is refused
+// with nothing run, and a restart removes the folder and the process an interrupted test of the Mac left, and forgets it.
+func TestTheRunningAppRecoversATestOfTheMac(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", Folder: checkout(t, "git@github.com:acme/widgets.git")}}})
+	var m struct {
+		Suggested     *workers.Numbers
+		SuggestedFrom string
+	}
+	s.GetJSON("/api/setup/machine", &m)
+	if onMac := runtime.GOOS == "darwin"; (m.Suggested != nil) != onMac || (m.SuggestedFrom != "") != onMac {
+		t.Errorf("suggested for the Mac: %+v", m)
+	}
+	if runtime.GOOS != "darwin" { // there it would run the whole workload
+		if code, out := s.Post("/api/machine/capacity", "{}"); code != http.StatusConflict {
+			t.Errorf("a test with no memory reading: %d %s", code, out)
+		}
+	}
+
+	s.Kill()
+	const id = "left1"
+	folder := filepath.Join(s.Home, workers.CapacityDir, id)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	record := filepath.Join(s.Dir, "capacity-tests.json")
+	if err := os.WriteFile(record, []byte(`{"":["`+id+`"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	left := exec.Command("sleep", "300")
+	left.Dir = folder
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = left.Wait(); close(ended) }()
+	t.Cleanup(func() { _ = left.Process.Kill() })
+
+	s.Restart()
+	s.WaitFor("the test's folder and record to go", func() bool {
+		_, err := os.Stat(folder)
+		b, _ := os.ReadFile(record)
+		return os.IsNotExist(err) && !strings.Contains(string(b), id)
+	})
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("the test's process still runs")
 	}
 }

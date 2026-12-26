@@ -59,9 +59,9 @@ export function SetupWizard({
   const [repo, setRepo] = useState<RepoAdd>({ folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false });
   const [found, setFound] = useState<Found>({ kind: "checking" });
   const [folders, setFolders] = useState<ClaudeFolder[]>([]);
-  const [suggestion, setSuggestion] = useState<MacSuggestion>({});
+  const [suggestion, setSuggestion] = useState<MacSuggestion>(); // undefined: not answered yet
   const [typed, setTyped] = useState<Partial<MacNumbers>>({}); // what was changed of the Mac's numbers
-  const { suggested } = suggestion;
+  const suggested = suggestion?.suggested;
   const numbers: MacNumbers = {
     sessions: suggested ? String(suggested.sessions) : "",
     implementers: String(suggested?.implementers ?? DEFAULT_IMPLEMENTERS),
@@ -89,7 +89,7 @@ export function SetupWizard({
     );
     getSetupMachine().then(
       (s) => live && setSuggestion(s),
-      () => {}, // the defaults
+      () => live && setSuggestion({}), // the defaults
     );
     return () => {
       live = false;
@@ -124,7 +124,7 @@ export function SetupWizard({
           repo={repo}
           onChange={setRepo}
           numbers={numbers}
-          suggestedFrom={suggestion.suggestedFrom}
+          suggestion={suggestion}
           onNumbers={(n) => setTyped({ ...typed, ...n })}
           openAtLogin={inApp ? openAtLogin : undefined}
           onOpenAtLogin={setOpenAtLogin}
@@ -344,7 +344,7 @@ function RepoStep({
   repo,
   onChange,
   numbers,
-  suggestedFrom,
+  suggestion,
   onNumbers,
   openAtLogin,
   onOpenAtLogin,
@@ -355,7 +355,7 @@ function RepoStep({
   repo: RepoAdd;
   onChange: (r: RepoAdd) => void;
   numbers: MacNumbers;
-  suggestedFrom?: string; // what the numbers suggested for the Mac are based on; undefined: none are
+  suggestion?: MacSuggestion; // what the numbers are filled in with; undefined: not known yet, and Finish setup waits
   onNumbers: (n: Partial<MacNumbers>) => void;
   openAtLogin?: boolean; // the Open at login box; undefined: not offered
   onOpenAtLogin: (on: boolean) => void;
@@ -376,9 +376,11 @@ function RepoStep({
         <legend>This Mac</legend>
         <p>
           How much runs on this Mac at once, across every repo.{" "}
-          {suggestedFrom
-            ? `Suggested from its ${suggestedFrom}, half of the memory left for your apps.`
-            : "Its CPUs and memory couldn't be read, so these are the defaults."}{" "}
+          {!suggestion
+            ? "Reading its CPUs and memory…"
+            : suggestion.suggestedFrom
+              ? `Suggested from its ${suggestion.suggestedFrom}, half of the memory left for your apps.`
+              : "Its CPUs and memory couldn't be read, so these are the defaults."}{" "}
           Leave sessions empty for no cap. Change them, or test the Mac, later in Settings › Workers.
         </p>
         <div className="machine-numbers">
@@ -405,7 +407,7 @@ function RepoStep({
         <button type="button" onClick={onBack}>
           Back
         </button>
-        <PendingButton type="submit" pending={busy} busyLabel="Finishing setup…">
+        <PendingButton type="submit" pending={busy} busyLabel="Finishing setup…" disabled={!suggestion}>
           Finish setup
         </PendingButton>
       </div>

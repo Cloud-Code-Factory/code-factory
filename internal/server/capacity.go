@@ -36,7 +36,8 @@ type capacityOf func(w http.ResponseWriter, r *http.Request) (string, bool)
 // workerInBody is the worker a POST names, and workerInQuery the one a GET does.
 func (s *Server) workerInBody(w http.ResponseWriter, r *http.Request) (string, bool) {
 	var req capacityRequest
-	return req.Alias, decode(w, r, &req) && s.capacityOn(w, req.Alias)
+	ok := decode(w, r, &req) && s.capacityOn(w, req.Alias) // before req.Alias is returned: empty, it would be the Mac
+	return req.Alias, ok
 }
 
 func (s *Server) workerInQuery(w http.ResponseWriter, r *http.Request) (string, bool) {

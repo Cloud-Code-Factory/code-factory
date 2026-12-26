@@ -294,8 +294,9 @@ sessions at once across every repo, and so does this Mac when you set one; a job
 (see [Slots on each machine](/docs/workers/#slots-on-each-machine)).
 
 Inside one job, the session runs up to its machine's **implementers at once** of implementer subagents together, one per
-issue or ticket it can build now. It is 5 on this Mac, and on a new worker [what fits its
-machine](/docs/workers/#the-suggested-numbers), unless you change it in **Settings › Workers**.
+issue or ticket it can build now. Setup fills it in with [what fits this Mac](/docs/install/#first-launch), or 5 when
+its CPUs or memory can't be read, and a new worker gets [what fits its machine](/docs/workers/#the-suggested-numbers).
+Change either in **Settings › Workers**.
 
 With **Auto** on, Code Factory starts the next queue item whenever a slot is free. A repo's slots limit Auto, not you:
 you can **Start** a queue item by hand at any time, on any machine with a free slot of its own.
@@ -307,6 +308,9 @@ With Auto on, a repo starts nothing while:
 - **Every slot is in use.** The next item starts as soon as one frees.
 - **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
   ready with a free slot (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+- **A machine's capacity is being tested.** Until the test ends, no job or terminal starts on that machine, by Auto or by
+  hand: a worker (see [Test capacity](/docs/workers/#test-capacity)) or this Mac (see
+  [Test this Mac](/docs/workers/#test-this-mac)). The others carry on.
 - **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
   says why for each (see [When jobs wait for a worker](/docs/workers/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops

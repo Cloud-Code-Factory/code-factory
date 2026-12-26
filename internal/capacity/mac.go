@@ -11,7 +11,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Mac is the worker that is the Mac itself: a test there runs the same scripts in the same rounds, with the same guard and
+// Mac is what stands in for a worker's alias when the machine tested is the Mac itself: a test there runs the same scripts in the same rounds, with the same guard and
 // record, but as local commands (Local). Its processes don't end with code-factory's as a connection's do: the guard,
 // which is in a process group of its own, sees its input end, and Recover cleans up when the guard was killed too.
 const Mac = ""

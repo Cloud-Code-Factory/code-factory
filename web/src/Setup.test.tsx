@@ -89,6 +89,24 @@ describe("The setup wizard", () => {
     expect(within(wizard).getByRole("group", { name: "This Mac" })).toHaveTextContent("these are the defaults");
   });
 
+  it("waits with Finish setup until it knows what is suggested for the Mac", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.macSuggestion = { suggested: { sessions: 2, implementers: 3 }, suggestedFrom: "8 CPUs and 16 GB of memory" };
+    let answer = () => {};
+    api.holdMacSuggestion = new Promise((resolve) => (answer = resolve));
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
+    const mac = within(wizard).getByRole("group", { name: "This Mac" });
+    expect(mac).toHaveTextContent("Reading its CPUs and memory…");
+    expect(mac).not.toHaveTextContent("couldn't be read");
+    expect(within(wizard).getByRole("button", { name: "Finish setup" })).toBeDisabled();
+    answer();
+    await waitFor(() => expect(within(wizard).getByRole("button", { name: "Finish setup" })).toBeEnabled());
+    expect(within(wizard).getByLabelText("Sessions at once for the Mac")).toHaveValue(2);
+  });
+
   it("shows a refused folder in place and stays on the wizard", async () => {
     const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: defaultAccount });
     api.setupRefusal = refusals.setupNotACheckout;

@@ -66,6 +66,8 @@ export interface FakeApi {
   holdCloud?: Promise<void>;
   // When given, GET /api/guide (the getting-started guide's checklist) waits until it resolves.
   holdGuide?: Promise<void>;
+  // GET /api/setup/machine answers once this resolves.
+  holdMacSuggestion?: Promise<void>;
   // What GET /api/guide answers instead of the checklist.
   guideRefusal?: Refusal;
   // What GitHub holds now for each repo's queue (by repo name), read into the state by POST /api/refresh, which also
@@ -212,6 +214,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname in api.hold) await api.hold[url.pathname];
       if (method === "GET" && url.pathname === "/api/state" && api.holdState) await api.holdState;
       if (method === "GET" && url.pathname === "/api/cloud" && api.holdCloud) await api.holdCloud;
+      if (method === "GET" && url.pathname === "/api/setup/machine" && api.holdMacSuggestion) await api.holdMacSuggestion;
       if (method === "GET" && url.pathname === "/api/guide" && api.holdGuide) await api.holdGuide;
       if (api.fail) return json(api.fail.status, { error: api.fail.error });
       if (method === "GET" && url.pathname === "/api/state") return json(200, api.state);

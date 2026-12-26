@@ -1,6 +1,6 @@
 // Package capacity runs capacity tests: code-factory's own workload (workers.BuiltInWork), each copy of which stands for
 // one busy implementer, run on a worker or on the Mac itself (mac.go) as 1 copy, then more and more at once (Copies), until
-// the machine stops keeping up. What is said of a worker here holds for the Mac too, which is the worker Mac.
+// the machine stops keeping up. What is said of a worker here holds for the Mac too, where its alias is Mac.
 // The last number that passed is how many implementers can work there at once, which workers.Split makes sessions and
 // implementers of.
 //
@@ -376,7 +376,9 @@ func (m *Manager) round(worker string, t *test, n int, limit time.Duration) (tim
 			t.settle()
 			m.mu.Unlock()
 			looks.Go(func() {
-				m.look(worker, t, n, true, new(int)) // once more, as all of them hold their memory
+				// Once more, as all of them hold their memory: no round passes without that reading.
+				for lost := 0; t.ctx.Err() == nil && !m.look(worker, t, n, true, &lost); {
+				}
 				_ = release.Close()
 			})
 		}
