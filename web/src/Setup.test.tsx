@@ -7,6 +7,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { account as accountOf, repo as repoOf } from "./test/builders";
+import { clickFinish } from "./test/wizard";
 
 const defaultAccount: Account[] = [accountOf({ checked: false, loggedIn: false })];
 
@@ -35,7 +36,7 @@ describe("The setup wizard", () => {
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
     fireEvent.change(within(wizard).getByLabelText("Sessions at once"), { target: { value: "2" } });
     fireEvent.click(within(wizard).getByRole("checkbox", { name: "Only assigned to me" }));
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
 
     const p = await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls).toContainEqual({
@@ -71,7 +72,7 @@ describe("The setup wizard", () => {
         fireEvent.change(implementers, { target: { value: change.implementers } });
       }
       fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-      fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+      await clickFinish(wizard);
       await screen.findByRole("region", { name: "acme/gears" });
       expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject(sent);
       cleanup();
@@ -86,7 +87,7 @@ describe("The setup wizard", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     expect(within(wizard).getByLabelText("Sessions at once for the Mac")).toHaveValue(null);
     expect(within(wizard).getByLabelText("Implementers at once for the Mac")).toHaveValue(5);
-    expect(within(wizard).getByRole("group", { name: "This Mac" })).toHaveTextContent("these are the defaults");
+    await waitFor(() => expect(within(wizard).getByRole("group", { name: "This Mac" })).toHaveTextContent("these are the defaults"));
   });
 
   it("waits with Finish setup until it knows what is suggested for the Mac", async () => {
@@ -115,7 +116,7 @@ describe("The setup wizard", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/tmp/not-a-repo" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     expect(await within(wizard).findByRole("alert")).toHaveTextContent(refusals.setupNotACheckout.error);
     expect(within(wizard).getByLabelText("Folder")).toHaveValue("/tmp/not-a-repo");
   });
@@ -165,7 +166,7 @@ describe("The setup wizard", () => {
     expect(within(account).getAllByRole("option").map((o) => o.textContent)).toEqual(["default account", "work", "home"]);
     fireEvent.change(account, { target: { value: "work" } });
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
 
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.filter((c) => c.method === "POST")).toEqual([
@@ -226,7 +227,7 @@ describe("The setup wizard", () => {
     expect(within(wizard).getByRole("button", { name: "Add another account" })).toBeInTheDocument();
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ accounts: [{ name: "work", configDir: "~/.claude-work" }] });
   });
@@ -357,7 +358,7 @@ describe("The setup wizard", () => {
     addWizardAccount(wizard, "work", "~/.claude-work");
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/widgets" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     expect(await within(wizard).findByRole("alert")).toHaveTextContent(refusals.setupAccountTwice.error);
     expect(screen.getByRole("region", { name: "Set up Code Factory" })).toBeInTheDocument();
   });
@@ -423,7 +424,7 @@ describe("The setup screen", () => {
     addWizardAccount(wizard, "work", "/home/me/.claude-work");
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
     expect(api.calls).toContainEqual({
       method: "POST",
@@ -456,7 +457,7 @@ describe("Adding an account by its name in the setup wizard", () => {
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/login", token: FAKE_TOKEN, body: { configDir: "~/.claude-work" } });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     await waitFor(() =>
       expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ accounts: [{ name: "work", configDir: "~/.claude-work" }] }),
     );
@@ -534,7 +535,7 @@ describe("The setup panels' width", () => {
     const box = within(wizard).getByRole("checkbox", { name: "Open Code Factory at login" });
     expect(box).toBeChecked();
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ openAtLogin: true });
   });
@@ -547,7 +548,7 @@ describe("The setup panels' width", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.click(within(wizard).getByRole("checkbox", { name: "Open Code Factory at login" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ openAtLogin: false });
   });
@@ -583,7 +584,7 @@ describe("The setup panels' width", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     expect(within(wizard).queryByRole("checkbox", { name: "Open Code Factory at login" })).not.toBeInTheDocument();
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).not.toHaveProperty("openAtLogin");
   });
@@ -596,7 +597,7 @@ describe("The setup panels' width", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(screen.getByRole("alert")).toHaveTextContent("Open at login didn't turn on: registering the login item: Operation not permitted");
   });

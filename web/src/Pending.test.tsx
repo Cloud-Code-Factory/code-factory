@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import type { RepoState } from "./api";
@@ -98,6 +98,7 @@ describe("a button with a call in flight", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
     const finish = within(wizard).getByRole("button", { name: "Finish setup" });
+    await waitFor(() => expect(finish).toBeEnabled());
     fireEvent.click(finish);
 
     expect(finish).toBeDisabled();

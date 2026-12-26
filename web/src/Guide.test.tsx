@@ -4,6 +4,7 @@ import type { Account, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account, remote, repo } from "./test/builders";
+import { clickFinish } from "./test/wizard";
 
 const accounts: Account[] = [
   account({ checked: false, loggedIn: false }),
@@ -49,7 +50,7 @@ describe("The getting-started guide", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
 
     await guide();
     expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
