@@ -1,6 +1,7 @@
 package testworker
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os/exec"
@@ -9,21 +10,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
+	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// capacityTesting is a server whose only worker is w, with acme/widgets to test there.
+// capacityTesting is a server whose only worker is w.
 type capacityTesting struct {
 	*testharness.Server
 	t *testing.T
 	w Worker
 }
 
-func (s capacityTesting) start(command string) (int, string) {
+func (s capacityTesting) start() (int, string) {
 	s.t.Helper()
-	b, _ := json.Marshal(map[string]string{"alias": s.w.Alias, "repo": "acme/widgets", "command": command})
-	code, out := s.Post("/api/worker/capacity", string(b))
+	code, out := s.Post("/api/worker/capacity", `{"alias":"`+s.w.Alias+`"}`)
 	return code, string(out)
 }
 
@@ -41,51 +43,67 @@ func (s capacityTesting) waitFor(what string, limit time.Duration, ok func(worke
 	}
 }
 
-func (s capacityTesting) nothingLeft() {
-	s.t.Helper()
-	waitFor(s.t, s.w, "[ -d ~/"+workers.CapacityDir+" ] && [ -z \"$(ls -A ~/"+workers.CapacityDir+")\" ] && echo gone", "gone")
+// nothingLeft waits until no folder of a test is on w, and checks that none of its processes is.
+func nothingLeft(t *testing.T, w Worker) {
+	t.Helper()
+	waitFor(t, w, "[ -d ~/"+workers.CapacityDir+" ] && [ -z \"$(ls -A ~/"+workers.CapacityDir+")\" ] && echo gone", "gone")
 	time.Sleep(time.Second) // the guard itself ends after the folder
-	out, err := exec.Command("docker", "top", s.w.Container, "-eo", "pid,args").CombinedOutput()
+	out, err := exec.Command("docker", "top", w.Container, "-eo", "pid,args").CombinedOutput()
 	if err != nil {
-		s.t.Fatalf("docker top: %v\n%s", err, out)
+		t.Fatalf("docker top: %v\n%s", err, out)
 	}
 	for _, l := range strings.Split(string(out), "\n") {
-		if (strings.Contains(l, "cf-capacity-test-") || strings.Contains(l, "sleep 987") || strings.Contains(l, "tail -c 400M")) && !strings.Contains(l, "<defunct>") {
-			s.t.Errorf("still running: %s", l)
+		if (strings.Contains(l, "cf-capacity-test-") || strings.Contains(l, "work.cjs")) && !strings.Contains(l, "<defunct>") {
+			t.Errorf("still running: %s", l)
 		}
 	}
 }
 
 func capacityDone(st workers.CapacityTest) bool { return st.Phase == workers.CapacityDone }
 
-// On a worker with a memory limit, copies that each hold 400 MB stop before they fill it: 3 GB less the 1 GB of a session
-// and the 15% kept has room for three of them. Nothing there was killed for want of memory, and nothing is left.
+// On a worker with a memory limit, copies of the built-in workload, with all their memory and less to do, stop before they
+// fill it: 4 GB less the 1 GB of a session and the 15% kept has room for two of 1 GB. The third isn't started, nothing
+// there was killed for want of memory, and nothing is left. The Manager is the test's own, as a server runs the whole
+// workload only.
 func TestACapacityTestStopsBeforeTheMemoryIsFull(t *testing.T) {
-	w := Start(t, "--memory=3g", "--memory-swap=3g")
+	w := Start(t, "--memory=4g", "--memory-swap=4g")
 	// Not under the limit (a host with no memory cgroup, which makes docker leave the limit out) there is nothing to see.
-	if out, err := w.Command("cat /sys/fs/cgroup/memory.max").Output(); err != nil || strings.TrimSpace(string(out)) != "3221225472" {
+	if out, err := w.Command("cat /sys/fs/cgroup/memory.max").Output(); err != nil || strings.TrimSpace(string(out)) != "4294967296" {
 		t.Fatalf("the container has no memory limit: %q %v", out, err)
 	}
-	s := capacityTesting{serveOn(t, w), t, w}
-	s.WaitFor("the worker's check", func() bool {
-		code, _ := s.start("head -c 400M /dev/zero | tail -c 400M | { sleep 4; cat >/dev/null; }")
-		return code == http.StatusOK
-	})
-	st := s.waitFor("the end", 5*time.Minute, capacityDone)
-	last := len(st.Rounds)
-	if st.Stopped != workers.StopMemory && st.Stopped != workers.StopPressure || last < 3 || last > 4 || st.Rounds[last-1].Passed ||
-		!st.Rounds[last-2].Passed || st.Suggested == nil || *st.Suggested != workers.Split(last-1) {
+	ssh := workers.SSH{Config: w.Config, ControlDir: t.TempDir()}
+	remotes := &resources.Remotes{Run: ssh.Run}
+	work := workers.BuiltInWork()
+	work.Units = 6
+	m := &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Dir: t.TempDir(), Work: work,
+		Hold: func(string) (func(), error) { return func() {}, nil },
+		Check: func(ctx context.Context, alias string) (capacity.Machine, error) {
+			rd := ssh.Check(ctx, alias, nil)
+			return capacity.Machine{CPUs: rd.CPUs, Memory: rd.Memory}, nil
+		}}
+	defer m.Close()
+	if _, err := m.Start(w.Alias); err != nil {
+		t.Fatal(err)
+	}
+	st := m.State(w.Alias)
+	for deadline := time.Now().Add(3 * time.Minute); !capacityDone(st); st = m.State(w.Alias) {
+		if time.Now().After(deadline) {
+			t.Fatalf("it never ended: %+v", st)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if st.Stopped != workers.StopMemory || st.NotStarted != 3 || len(st.Rounds) != 2 || !st.Rounds[1].Passed || st.Suggested == nil || *st.Suggested != workers.Split(2) {
 		t.Errorf("%+v", st)
 	}
 	for _, r := range st.Rounds {
-		if r.MemoryTotal != 3<<30 || r.Passed && (r.Seconds < 4 || r.MemoryUsed < int64(r.Copies)*350<<20) {
+		if r.MemoryTotal != 4<<30 || r.MemoryUsed < int64(r.Copies)*850<<20 || r.MemoryUsed > int64(r.Copies)<<30+200<<20 {
 			t.Errorf("a round: %+v", r)
 		}
 	}
 	if out, err := w.Command("grep '^oom_kill ' /sys/fs/cgroup/memory.events").Output(); err != nil || strings.TrimSpace(string(out)) != "oom_kill 0" {
 		t.Errorf("killed for want of memory: %q %v", out, err)
 	}
-	s.nothingLeft()
+	nothingLeft(t, w)
 }
 
 // roomy makes the worker read as a machine with plenty of memory, whatever the Docker host has free.
@@ -105,10 +123,10 @@ func TestACapacityTestAndJobsKeepOffEachOther(t *testing.T) {
 	roomy(t, w)
 	s := capacityTesting{serveOn(t, w), t, w}
 	s.WaitFor("the worker's check", func() bool {
-		code, _ := s.start("(setsid sleep 987 &) ; trap '' TERM; echo $$ >~/pid; while :; do sleep 1; done")
+		code, _ := s.start()
 		return code == http.StatusOK
 	})
-	waitFor(t, w, "[ -s ~/pid ] && pgrep -x sleep >/dev/null && echo up", "up")
+	waitFor(t, w, "pgrep -f '[w]ork.cjs' >/dev/null && echo up", "up")
 	start := `{"repo":"acme/widgets","number":3,"worker":"` + w.Alias + `"}`
 	if code, b := s.Post("/api/start", start); code != http.StatusConflict || !strings.Contains(string(b), "capacity test") {
 		t.Errorf("a job while it runs: %d %s", code, b)
@@ -117,13 +135,13 @@ func TestACapacityTestAndJobsKeepOffEachOther(t *testing.T) {
 		t.Errorf("a terminal while it runs: %d %s", code, b)
 	}
 	s.Kill()
-	s.nothingLeft()
+	nothingLeft(t, w)
 	s.Restart()
 	s.WaitFor("a job to start there", func() bool {
 		code, _ := s.Post("/api/start", start)
 		return code == http.StatusOK
 	})
-	if code, b := s.start("true"); code != http.StatusConflict || !strings.Contains(b, "in use") {
+	if code, b := s.start(); code != http.StatusConflict || !strings.Contains(b, "in use") {
 		t.Errorf("a test with a job there: %d %s", code, b)
 	}
 	if b, err := exec.Command("cat", filepath.Join(s.Dir, "capacity-tests.json")).Output(); err != nil || strings.TrimSpace(string(b)) != "{}" {
@@ -137,7 +155,7 @@ func TestACanceledCapacityTestLeavesTheWorkerAsItWas(t *testing.T) {
 	roomy(t, w)
 	s := capacityTesting{serveOn(t, w), t, w}
 	s.WaitFor("the worker's check", func() bool {
-		code, _ := s.start("[ -e ~/warm ] && sleep 987; touch ~/warm")
+		code, _ := s.start()
 		return code == http.StatusOK
 	})
 	s.waitFor("the first copy", time.Minute, func(st workers.CapacityTest) bool { return len(st.Rounds) == 1 && st.Rounds[0].Seconds > 0.5 })
@@ -146,7 +164,7 @@ func TestACanceledCapacityTestLeavesTheWorkerAsItWas(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil || code != http.StatusOK || !capacityDone(v.Test) || v.Test.Stopped != workers.StopCanceled || v.Test.Suggested != nil {
 		t.Fatalf("cancel: %d %s", code, b)
 	}
-	s.nothingLeft()
+	nothingLeft(t, w)
 	if code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"`+w.Alias+`"}`); code != http.StatusOK {
 		t.Errorf("a job after it: %d %s", code, b)
 	}

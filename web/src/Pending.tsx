@@ -1,4 +1,4 @@
-import { type ButtonHTMLAttributes, type FormEvent, useCallback, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, type FormEvent, type Ref, useCallback, useRef, useState } from "react";
 
 // usePending runs one async call at a time: pending is true while it runs, and a run asked for meanwhile does nothing
 // (the ref turns a second click away before the disabled button has rendered). It settles either way: the call's
@@ -51,6 +51,7 @@ type PendingButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick
   busyLabel: string; // what the button says while its call runs: "Starting…"
   onClick?: () => Promise<unknown> | void; // the call; the button is pending until it settles
   pending?: boolean; // pending from outside: a submit button whose form runs the call through usePending
+  ref?: Ref<HTMLButtonElement>;
   busyInTitle?: boolean; // an icon button keeps its icon and says busyLabel in its title (hover) instead
 };
 

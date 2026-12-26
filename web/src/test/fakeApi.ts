@@ -921,11 +921,9 @@ const SUGGESTED = { sessionsAtOnce: 2, implementersAtOnce: 3 };
 
 interface CapacityReq {
   alias: string;
-  repo: string;
-  command: string;
 }
 
-// capacityCall is a worker's capacity test: started it clones, canceled it is done, and dismissed it is forgotten.
+// capacityCall is a worker's capacity test: started it runs, canceled it is done, and dismissed it is forgotten.
 function capacityCall(api: FakeApi, method: string, url: URL, req: CapacityReq): Response {
   const alias = method === "GET" ? (url.searchParams.get("alias") ?? "") : req.alias;
   const set = (test: CapacityTest) => {
@@ -935,7 +933,7 @@ function capacityCall(api: FakeApi, method: string, url: URL, req: CapacityReq):
     case "/api/worker/capacity":
       if (method === "GET") break;
       if (api.workerRefusal) return refused(api.workerRefusal);
-      set({ phase: "cloning", repo: req.repo, command: req.command, rounds: [] });
+      set({ phase: "running", rounds: [] });
       break;
     case "/api/worker/capacity/cancel":
       set({ ...(api.capacity[alias] ?? { rounds: [] }), phase: "done", stopped: "canceled" });

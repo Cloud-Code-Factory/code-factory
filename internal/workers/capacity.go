@@ -25,10 +25,10 @@ const (
 	// macOS wasn't measured, and neither was a session of many hours or one with several subagents at once, which may
 	// hold more. So the amount set aside is over three times what was measured, to leave room for those.
 	sessionMemory = 1 << 30
-	// implementerMemory is the memory set aside for what one implementer runs. It is a starting point, not a measurement
+	// ImplementerMemory is the memory set aside for what one implementer runs. It is a starting point, not a measurement
 	// of builds in general, which differ by repo: the commands the session above ran, one suite at a time, came to 686 MB
 	// at most (this repo's Go and web tests among them; Docker containers aren't counted).
-	implementerMemory = 1 << 30
+	ImplementerMemory = 1 << 30
 	// memoryKept is the part of the machine's memory, one in this many, left to its system and file cache.
 	memoryKept = 4
 	// sessionImplementers is how many implementers a session is given, about, before there is another session.
@@ -41,7 +41,7 @@ const (
 func Suggest(cpus int, memory int64) Numbers {
 	for total := cpus; total > 1; total-- {
 		n := Split(total)
-		if need := int64(n.Sessions)*sessionMemory + int64(n.Sessions*n.Implementers)*implementerMemory; memory <= 0 || need <= memory-memory/memoryKept {
+		if need := int64(n.Sessions)*sessionMemory + int64(n.Sessions*n.Implementers)*ImplementerMemory; memory <= 0 || need <= memory-memory/memoryKept {
 			return n
 		}
 	}

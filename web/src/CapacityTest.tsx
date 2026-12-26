@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   cancelCapacityTest,
   type CapacityTest as Test,
@@ -7,10 +7,9 @@ import {
   type Numbers,
   startCapacityTest,
   type Worker,
-  type WorkerRepo,
 } from "./api";
 import { Output } from "./InstallTools";
-import { errorMessage, PendingButton, usePending } from "./Pending";
+import { errorMessage, PendingButton } from "./Pending";
 import { formatBytes } from "./Resources";
 import { loginPoll } from "./SignIn";
 
@@ -31,63 +30,64 @@ function phaseText(t: Test, worker: string): string {
   switch (t.phase) {
     case "starting":
       return `Checking ${worker}…`;
-    case "cloning":
-      return `Cloning ${t.repo} on ${worker}…`;
-    case "warming":
-      return "Running the command once first, which isn't counted…";
     case "ending":
-      return `Removing the test's clones from ${worker}…`;
+      return `Removing the test's files from ${worker}…`;
   }
   return `Running ${copiesText(t.rounds.at(-1)?.copies ?? 1)} at once…`;
 }
 
-// killed is the exit code of a command ended by a kill, as a machine out of memory does.
+// killed is the exit code of a copy ended by a kill, as a machine out of memory does.
 const killed = 137;
+
+// keepsUpWith is the most copies that passed at once.
+const keepsUpWith = (t: Test) => t.rounds.findLast((r) => r.passed)?.copies ?? 0;
+
+const keepsUpText = (copies: number, worker: string) =>
+  copies === 1 ? `${worker} keeps up with 1 copy, as busy as one implementer.` : `${worker} keeps up with ${copies} copies at once, each as busy as one implementer.`;
 
 // stopText is why a test ended. Only a stop for memory blames memory; a copy that was killed may have been for it.
 function stopText(t: Test, worker: string): string {
   const copies = t.rounds.at(-1)?.copies ?? 1;
-  const passed = t.rounds.filter((r) => r.passed).length;
+  const passed = keepsUpWith(t);
   switch (t.stopped) {
     case "most":
       return `All ${copiesText(copies)} passed, the most a test tries.`;
     case "memory":
-      return t.rounds.length === 0
-        ? `${worker} has too little memory available for even one copy beside a session.`
+      if (t.notStarted === 1) return `${worker} has too little memory available for even one copy beside a session, so nothing is suggested.`;
+      return t.notStarted
+        ? `It stopped before ${copiesText(t.notStarted)}: they wouldn't have fit in the memory available beside the sessions.`
         : `It stopped at ${copiesText(copies)}: too little memory was left available.`;
     case "pressure":
-      return `It stopped at ${copiesText(copies)}: ${worker} came under memory pressure.`;
+      return `It stopped ${t.notStarted ? "before" : "at"} ${copiesText(t.notStarted || copies)}: ${worker} came under memory pressure.`;
     case "slow":
-      return `It stopped at ${copiesText(copies)}: they took over twice as long as one alone.`;
+      return `It stopped at ${copiesText(copies)}: they took over 1.5 times as long as one alone.`;
     case "failed":
       if (t.exitCode === killed) {
         const maybe = `${worker} may have run out of memory faster than the test could see, or something else ended it.`;
         return passed === 0
-          ? `The command was killed on its own on ${worker}, with exit code ${killed}, so nothing is suggested. ${maybe}`
+          ? `Even one copy was killed, with exit code ${killed}, so nothing is suggested. ${maybe}`
           : `A copy was killed, with exit code ${killed}, at ${copiesText(copies)} at once. ${maybe}`;
       }
       return passed === 0
-        ? `The command fails on its own on ${worker}${t.exitCode ? `, with exit code ${t.exitCode}` : ""}, so nothing is suggested.`
-        : `The command failed only with ${copiesText(copies)} at once, and passed with ${copiesText(passed)}. Copies may share something, such as a port or a file outside the clone.`;
+        ? `The test's own workload failed on ${worker}${t.exitCode ? `, with exit code ${t.exitCode}` : ""}, so nothing is suggested. Its output says why.`
+        : `It stopped at ${copiesText(copies)}: one of them failed. Its output says why.`;
     case "time":
-      return "It ended at its time limit of 30 minutes.";
+      return `It ended at its time limit of 10 minutes${passed > 0 ? `, so ${worker} may manage more` : ""}.`;
     case "canceled":
       return "The test was canceled.";
   }
   return `The test couldn't go on: ${t.error ?? "no reason was given"}`;
 }
 
-// CapacityTest is Test capacity: it runs copies of a repo's own command on the worker, more each time, and suggests the two
-// numbers from the most it kept up with. The operator uses them, sets others in the fields beside it, or ignores them:
-// nothing is saved without a click. save saves the two numbers. A test under way, or the last one, shows again when Settings
-// opens again. Nothing on a cloud worker or a Fly Sprite, which are billed by use, and which the server refuses too.
-export function CapacityTest({ worker, repos, save }: { worker: Worker; repos: WorkerRepo[]; save: (n: Numbers) => Promise<boolean> }) {
+// CapacityTest is Test capacity: one click runs copies of Code Factory's own workload on the worker, more each time, and
+// suggests the two numbers from the most it kept up with. The operator uses them, sets others in the
+// fields beside it, or ignores them: nothing is saved without a click. save saves the two numbers. A test under way, or the
+// last one, shows again when Settings opens again. Nothing on a cloud worker or a Fly Sprite, which are billed by use, and which the server refuses too.
+export function CapacityTest({ worker, save }: { worker: Worker; save: (n: Numbers) => Promise<boolean> }) {
   const { alias } = worker;
   const offered = !worker.cloud && !worker.readiness?.sprite;
   const [test, setTest] = useState<Test | null>(null);
-  const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const id = useId();
   const button = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -131,11 +131,7 @@ export function CapacityTest({ worker, repos, save }: { worker: Worker; repos: W
       setProblem(errorMessage(err));
     }
   };
-  const start = (repo: string, command: string) =>
-    attempt(async () => {
-      setTest(await startCapacityTest(alias, repo, command));
-      setOpen(false);
-    });
+  const start = () => attempt(async () => setTest(await startCapacityTest(alias)));
   const cancel = () => attempt(async () => setTest(await cancelCapacityTest(alias)));
   // The buttons go with the test: the focus moves to the one that stays.
   const dismiss = () =>
@@ -162,14 +158,15 @@ export function CapacityTest({ worker, repos, save }: { worker: Worker; repos: W
       </section>
     );
   }
-  const signedOut = worker.setup.some((s) => s.step === "github" && s.state === "needs-you");
-  const allowed = repos.filter((r) => r.whereJobsRun !== "mac");
   const { suggested } = test ?? {};
   return (
     <section aria-label={`Capacity test on ${alias}`} className="capacity-test">
       {test && (
         <>
-          <p role="status">{stopText(test, alias)}</p>
+          <p role="status">
+            {suggested && `${keepsUpText(keepsUpWith(test), alias)} `}
+            {stopText(test, alias)}
+          </p>
           <Rounds test={test} />
           {test.stopped === "failed" && <Output text={test.output || "It printed nothing."} />}
           {test.left && (
@@ -191,62 +188,15 @@ export function CapacityTest({ worker, repos, save }: { worker: Worker; repos: W
           </div>
         </>
       )}
-      <button ref={button} type="button" aria-expanded={open} aria-controls={id} onClick={() => (setProblem(null), setOpen(!open))}>
-        {test ? "Test again" : "Test capacity"} <span aria-hidden="true">{open ? "▾" : "▸"}</span>
-      </button>
-      <div id={id} hidden={!open}>
-        {open &&
-          (allowed.length === 0 ? (
-            <p>No repo's jobs may run on workers yet: a test needs one that may.</p>
-          ) : signedOut ? (
-            <p>The test clones a repo with gh, which isn't signed in to GitHub there yet: do that first, in the GitHub step.</p>
-          ) : (
-            <Ask alias={alias} repos={allowed.map((r) => r.name)} last={test} onStart={start} />
-          ))}
-      </div>
+      <p className="machine-text">
+        Optional. It runs a workload of Code Factory's own on {alias}, as busy as one implementer, then more copies of it at once until the machine
+        can't keep up. It takes 10 minutes at most and uses no Claude usage. {alias} must have no jobs, and takes none until it ends.
+      </p>
+      <PendingButton ref={button} busyLabel={`Checking ${alias}…`} onClick={start}>
+        {test ? "Test again" : "Test capacity"}
+      </PendingButton>
       {problem && <p role="alert">{problem}</p>}
     </section>
-  );
-}
-
-// Ask is what a test needs: a repo and its build or test command, and what running it does.
-function Ask({ alias, repos, last, onStart }: { alias: string; repos: string[]; last: Test | null; onStart: (repo: string, command: string) => Promise<void> }) {
-  const [repo, setRepo] = useState(last?.repo && repos.includes(last.repo) ? last.repo : repos[0]!);
-  const [command, setCommand] = useState(last?.command ?? "");
-  const [starting, run] = usePending();
-  const id = useId();
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void run(() => onStart(repo, command));
-  };
-  return (
-    <form aria-label={`Test the capacity of ${alias}`} className="capacity-form" onSubmit={submit}>
-      <p>
-        Optional. It runs your command in clones of the repo on {alias}, one copy, then two, up to 10, until the machine can't keep up. It uses no Claude usage and takes
-        30 minutes at most. {alias} must have no jobs, and takes none until it ends. The clones are removed afterwards.
-      </p>
-      <label htmlFor={`${id}repo`}>Repo</label>
-      <select id={`${id}repo`} value={repo} onChange={(e) => setRepo(e.target.value)}>
-        {repos.map((r) => (
-          <option key={r}>{r}</option>
-        ))}
-      </select>
-      <label htmlFor={`${id}command`}>Build or test command</label>
-      <input
-        id={`${id}command`}
-        required
-        maxLength={4096}
-        placeholder="make test"
-        autoComplete="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        value={command}
-        onChange={(e) => setCommand(e.target.value)}
-      />
-      <PendingButton type="submit" pending={starting} busyLabel={`Checking ${alias}…`}>
-        Start the test
-      </PendingButton>
-    </form>
   );
 }
 

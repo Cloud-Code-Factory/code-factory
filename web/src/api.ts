@@ -579,10 +579,10 @@ export async function getDisplayState(alias: string): Promise<DisplayState> {
   return r.state;
 }
 
-// startCapacityTest runs copies of command in clones of the repo on the worker (POST /api/worker/capacity), or rejoins the
-// test under way there: the Mac's console only. Refused while the worker has jobs.
-export async function startCapacityTest(alias: string, repo: string, command: string): Promise<CapacityTest> {
-  const r = await call<{ test: CapacityTest }>("/api/worker/capacity", { method: "POST", body: JSON.stringify({ alias, repo, command }) });
+// startCapacityTest tests how many copies of Code Factory's own workload the worker keeps up with (POST
+// /api/worker/capacity), or rejoins the test under way there: the Mac's console only. Refused while the worker has jobs.
+export async function startCapacityTest(alias: string): Promise<CapacityTest> {
+  const r = await call<{ test: CapacityTest }>("/api/worker/capacity", { method: "POST", body: JSON.stringify({ alias }) });
   return r.test;
 }
 

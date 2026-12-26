@@ -1,6 +1,7 @@
-// Package capacity runs capacity tests: a repo's own build or test command, given by the operator, run on a worker as 1
-// copy, then 2 and so on, each in a clone of its own, until the worker stops keeping up. The last number that passed is
-// how many implementers can work there at once, which workers.Split makes sessions and implementers of.
+// Package capacity runs capacity tests: code-factory's own workload (workers.BuiltInWork), each copy of which stands for
+// one busy implementer, run on a worker as 1 copy, then more and more at once (Copies), until the worker stops keeping up.
+// The last number that passed is how many implementers can work there at once, which workers.Split makes sessions and
+// implementers of.
 //
 // The worker takes no job from before the test is checked until nothing of it is left there. A guard on the worker
 // (workers.CapacityGuardScript) removes its processes and its folder when it ends, however it does. The test's id is
@@ -14,7 +15,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"math"
 	"os"
 	"os/exec"
 	"slices"
@@ -30,18 +33,22 @@ import (
 
 // When a test stops: starting points, to be tuned.
 const (
-	// MostCopies is the most copies it tries.
-	MostCopies = 10
+	// CopiesPerCPU is the most copies it tries for each CPU, and LeastMost what that is at the least.
+	CopiesPerCPU = 1.5
+	LeastMost    = 10
+	// OneByOne is up to how many copies each round has one more than the last. After that it has about a quarter more: one
+	// more at a time would take a machine with many CPUs too long.
+	OneByOne = 10
 	// LeastAvailable is the part of the machine's memory that must stay available, once what is set aside for sessions
 	// (workers.SessionsMemory) is taken off.
 	LeastAvailable = 0.15
 	// SlowTimes is how many times as long as a single copy a round may take.
-	SlowTimes = 2
-	// slowGrace is added to that, for a command so short that a connection's own delays count.
+	SlowTimes = 1.5
+	// slowGrace is added to that, for the connection's own delays.
 	slowGrace = time.Second
 	// Longest is how long a test may take in all, and cleanUpTime what is kept of it for removing what it made.
-	Longest     = 30 * time.Minute
-	cleanUpTime = 30 * time.Second
+	Longest     = 10 * time.Minute
+	cleanUpTime = 45 * time.Second
 )
 
 const (
@@ -55,6 +62,32 @@ const (
 // ErrClosed is a Start after Close (code-factory shutting down).
 var ErrClosed = errors.New("Code Factory is shutting down")
 
+// Machine is what a test needs to know of a worker; 0: not known.
+type Machine struct {
+	CPUs   int
+	Memory int64 // in bytes
+}
+
+// Copies are the numbers of copies a test of m tries, in order: 1 to OneByOne, then about a quarter more each time, up to
+// the most. The implementers suggested for the machine in all (workers.Suggest) are always one of them, so that a test can
+// confirm the suggestion.
+func Copies(m Machine) []int {
+	n := workers.Suggest(m.CPUs, m.Memory)
+	suggested := n.Sessions * n.Implementers
+	most := max(LeastMost, int(math.Ceil(CopiesPerCPU*float64(m.CPUs))), suggested)
+	all := []int{suggested, most}
+	for n := 1; n < most; {
+		all = append(all, n)
+		if n < OneByOne {
+			n++
+		} else {
+			n = (5*n + 1) / 4 // to the nearest
+		}
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
 // Manager runs the capacity tests, one per worker.
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
@@ -64,8 +97,8 @@ type Manager struct {
 	// Hold keeps jobs and terminals off the worker until release is called, or says why it can't: it has some
 	// (jobs.Manager.HoldWorker).
 	Hold func(worker string) (release func(), err error)
-	// Check says why the worker, held and looked at now, can't have the repo tested on it; nil when it can.
-	Check func(ctx context.Context, worker, repo string) error
+	// Check looks at the worker, held, and says what it has, or why it can't be tested now.
+	Check func(ctx context.Context, worker string) (Machine, error)
 	// OnReleased runs once the worker takes jobs again.
 	OnReleased func(worker string)
 	// Dir is code-factory's folder.
@@ -73,6 +106,8 @@ type Manager struct {
 
 	// For the tests of this package; 0: the constants, and a look at the memory every second.
 	Timeout, LookEvery, HeldFor, RetryEvery, GuardStart time.Duration
+	// Work is what a copy runs, for tests; its zero value: workers.BuiltInWork.
+	Work workers.CapacityWork
 
 	mu      sync.Mutex
 	tests   map[string]*test
@@ -87,8 +122,10 @@ type test struct {
 	st      workers.CapacityTest
 	ctx     context.Context // ends when it is told to stop
 	cancel  context.CancelFunc
-	began   time.Time     // when the round that runs began; zero while none does
-	stopped chan struct{} // closed once the worker is released
+	work    workers.CapacityWork // what each copy runs
+	copies  []int                // the numbers of copies to try
+	began   time.Time            // when the round that runs began; zero while none does
+	stopped chan struct{}        // closed once the worker is released
 }
 
 func live(p workers.CapacityPhase) bool { return p != "" && p != workers.CapacityDone }
@@ -108,9 +145,9 @@ func (m *Manager) done() chan struct{} {
 	return m.closed
 }
 
-// Start tests the worker with repo's command, or returns the test under way there. It answers once the worker is held
-// and was checked; an error means nothing was run.
-func (m *Manager) Start(worker, repo, command string) (workers.CapacityTest, error) {
+// Start tests the worker, or returns the test under way there. It answers once the worker is held and was checked; an error
+// means nothing was run.
+func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 	m.mu.Lock()
 	if m.closing {
 		m.mu.Unlock()
@@ -122,7 +159,10 @@ func (m *Manager) Start(worker, repo, command string) (workers.CapacityTest, err
 		return before.shown(), nil
 	}
 	t := &test{id: strings.ToLower(rand.Text()[:12]), stopped: make(chan struct{}),
-		st: workers.CapacityTest{Phase: workers.CapacityStarting, Repo: repo, Command: command}}
+		st: workers.CapacityTest{Phase: workers.CapacityStarting}}
+	if t.work = m.Work; t.work.Script == "" {
+		t.work = workers.BuiltInWork()
+	}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	if m.tests == nil {
 		m.tests = map[string]*test{}
@@ -133,7 +173,9 @@ func (m *Manager) Start(worker, repo, command string) (workers.CapacityTest, err
 	release, err := m.Hold(worker)
 	if err == nil {
 		// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
-		if err = m.Check(context.Background(), worker, repo); err == nil {
+		var machine Machine
+		if machine, err = m.Check(context.Background(), worker); err == nil {
+			t.copies = Copies(machine)
 			err = m.remember(worker, t.id) // before anything of it is made there
 		}
 		if err != nil {
@@ -155,7 +197,7 @@ func (m *Manager) Start(worker, repo, command string) (workers.CapacityTest, err
 		return workers.CapacityTest{}, err
 	}
 	if t.st.Stopped == "" {
-		t.st.Phase = workers.CapacityCloning
+		t.st.Phase = workers.CapacityRunning
 	}
 	go m.run(worker, t, release)
 	return t.shown(), nil
@@ -196,7 +238,7 @@ func (m *Manager) run(worker string, t *test, release func()) {
 	if left {
 		t.st.Left = "~/" + workers.CapacityDir + "/" + t.id
 	}
-	slog.Info("a capacity test ended", "worker", worker, "repo", t.st.Repo, "why", t.st.Stopped, "rounds", len(t.st.Rounds), "error", t.st.Error)
+	slog.Info("a capacity test ended", "worker", worker, "why", t.st.Stopped, "rounds", len(t.st.Rounds), "error", t.st.Error)
 	m.mu.Unlock()
 	close(t.stopped)
 	m.released(worker)
@@ -241,87 +283,93 @@ func (t *test) settle() {
 	t.began = time.Time{}
 }
 
-// measure clones the repo, runs the command once to warm the worker's caches, and then runs more and more copies of it
-// until t is told to stop.
+// measure copies the workload to the worker, and then runs more and more copies of it until t is told to stop.
 func (m *Manager) measure(worker string, t *test) {
-	if said, err := m.sh(t.ctx, worker, workers.CapacityCloneScript(t.id, t.st.Repo), "", nil); err != nil {
-		m.stop(t, workers.StopError, t.st.Repo+" couldn't be cloned there"+why(said, err))
-		return
-	}
-	if _, ok := m.round(worker, t, 1, 0, true); !ok {
+	if said, err := m.sh(t.ctx, worker, workers.CapacityPutScript(t.id), strings.NewReader(t.work.Script), nil); err != nil {
+		m.stop(t, workers.StopError, "its workload couldn't be copied there"+why(said, err))
 		return
 	}
 	var limit time.Duration
-	for n := 1; n <= MostCopies; n++ {
-		took, ok := m.round(worker, t, n, limit, false)
+	for _, n := range t.copies {
+		took, ok := m.round(worker, t, n, limit)
 		if !ok {
 			return
 		}
 		if n == 1 {
-			limit = SlowTimes*took + slowGrace
+			limit = time.Duration(SlowTimes*float64(took)) + slowGrace
 		}
 	}
 	m.stop(t, workers.StopMost, "")
 }
 
-// round runs n copies at once and returns how long the slowest took; false once the test is told to stop, which a copy
-// that fails, too little memory, and a round longer than limit (0: none) do. warm is the first run, which isn't kept.
-func (m *Manager) round(worker string, t *test, n int, limit time.Duration, warm bool) (time.Duration, bool) {
-	m.mu.Lock()
-	t.st.Phase = workers.CapacityRunning
-	if warm {
-		t.st.Phase = workers.CapacityWarming
-	} else if t.st.Stopped == "" {
-		t.st.Rounds = append(t.st.Rounds, workers.CapacityRound{Copies: n})
-	}
-	command := t.st.Command
-	m.mu.Unlock()
-	// Before anything starts: a machine with too little memory for another copy isn't given one.
+// round runs n copies at once and returns how long the slowest took to do its work; false once the test is told to stop,
+// which a copy that fails, too little memory, and a round longer than limit (0: none) do. A round whose copies the memory
+// has no room for isn't started.
+func (m *Manager) round(worker string, t *test, n int, limit time.Duration) (time.Duration, bool) {
+	// Decided here once, for all of them: copies that each looked would all see the same free memory.
 	lost := 0
-	for t.ctx.Err() == nil && !m.look(worker, t, n, warm, &lost) {
+	for t.ctx.Err() == nil && !m.look(worker, t, n, false, &lost) {
 	}
-	if t.ctx.Err() != nil {
+	m.mu.Lock()
+	if t.st.Stopped != "" {
+		m.mu.Unlock()
 		return 0, false
 	}
+	t.st.Rounds = append(t.st.Rounds, workers.CapacityRound{Copies: n})
+	m.mu.Unlock()
 
+	// The copies hold their memory until this input ends.
+	input, release, err := os.Pipe()
+	if err != nil {
+		m.stop(t, workers.StopError, "its copies couldn't be started: "+err.Error())
+		return 0, false
+	}
+	defer input.Close()
+	defer release.Close()
 	ctx, cancel := context.WithCancel(t.ctx)
 	defer cancel()
-	var watched chan struct{} // closed once the memory was read as the copies ran and nothing reads it any more
+	var looks sync.WaitGroup // at the memory as the copies run
 	var slow *time.Timer
 	var began time.Time
 	var took time.Duration
 	left, failed, code := n, 0, 0
-	said, err := m.sh(ctx, worker, workers.CapacityRunScript(t.id, n), command, func(line string) {
-		if line == workers.CapacityStarted && watched == nil {
+	said, err := m.sh(ctx, worker, workers.CapacityRunScript(t.id, t.work, n), input, func(line string) {
+		if line == workers.CapacityStarted && began.IsZero() {
 			began = time.Now()
 			m.mu.Lock()
-			if !warm && t.st.Stopped == "" {
+			if t.st.Stopped == "" {
 				t.began = began
 			}
 			m.mu.Unlock()
 			if limit > 0 {
 				slow = time.AfterFunc(limit, func() { m.stop(t, workers.StopSlow, "") })
 			}
-			watched = make(chan struct{})
-			go func() {
-				defer close(watched)
-				m.watch(ctx, worker, t, n, warm)
-			}()
+			looks.Go(func() { m.watch(ctx, worker, t, n) })
 			return
 		}
 		var copy, rc int
-		if _, err := fmt.Sscanf(line, "%d %d", &copy, &rc); err != nil || watched == nil {
+		if _, err := fmt.Sscanf(line, "%d %d", &copy, &rc); err != nil || began.IsZero() {
 			return
 		}
-		if left--; rc != 0 && failed == 0 {
-			failed, code = copy, rc
-			cancel()
+		if rc != 0 {
+			if failed == 0 {
+				failed, code = copy, rc
+				cancel()
+			}
+			return
 		}
-		if left == 0 {
+		if left--; left == 0 {
 			took = time.Since(began)
 			if slow != nil {
 				slow.Stop()
 			}
+			m.mu.Lock()
+			t.settle()
+			m.mu.Unlock()
+			looks.Go(func() {
+				m.look(worker, t, n, true, new(int)) // once more, as all of them hold their memory
+				_ = release.Close()
+			})
 		}
 	})
 	if slow != nil {
@@ -331,31 +379,17 @@ func (m *Manager) round(worker string, t *test, n int, limit time.Duration, warm
 	case failed > 0:
 		m.failed(worker, t, failed, code)
 	case t.ctx.Err() != nil:
-	case watched == nil:
-		m.stop(t, workers.StopError, "a clone for each copy couldn't be made there"+why(said, err))
 	case left > 0:
 		m.stop(t, workers.StopError, "its copies couldn't be run there"+why(said, err))
 	}
 	cancel()
-	if watched != nil {
-		<-watched
-	}
-	if t.ctx.Err() == nil {
-		// What the command left running, such as a server, isn't the next round's.
-		if said, err := m.sh(t.ctx, worker, workers.CapacitySweepScript(t.id), "", nil); err != nil {
-			m.stop(t, workers.StopError, "what a copy left running couldn't be ended there"+why(said, err))
-		}
-	}
+	looks.Wait()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t.st.Stopped != "" {
 		return 0, false
 	}
-	if !warm {
-		r := &t.st.Rounds[len(t.st.Rounds)-1]
-		r.Seconds, r.Passed = took.Seconds(), true
-		t.began = time.Time{}
-	}
+	t.st.Rounds[len(t.st.Rounds)-1].Passed = true
 	return took, true
 }
 
@@ -381,10 +415,10 @@ func (m *Manager) failed(worker string, t *test, copy, code int) {
 	t.cancel()
 }
 
-// watch looks at the worker's memory, at least once, until ctx ends.
-func (m *Manager) watch(ctx context.Context, worker string, t *test, n int, warm bool) {
+// watch looks at the worker's memory as n copies run, at least once, until ctx ends.
+func (m *Manager) watch(ctx context.Context, worker string, t *test, n int) {
 	for lost := 0; ; {
-		m.look(worker, t, n, warm, &lost)
+		m.look(worker, t, n, true, &lost)
 		select {
 		case <-ctx.Done():
 			return
@@ -393,9 +427,10 @@ func (m *Manager) watch(ctx context.Context, worker string, t *test, n int, warm
 	}
 }
 
-// look reads the worker's memory once, and stops t when n copies leave too little; false when it couldn't be read. lost
-// counts the reads that failed in a row: readsLost stop t too, as a machine out of memory may be too slow to answer.
-func (m *Manager) look(worker string, t *test, n int, warm bool, lost *int) bool {
+// look reads the worker's memory once, and stops t when n copies leave too little; false when it couldn't be read. What
+// copies that aren't started will take counts too; once they are, it is part of what is in use. lost counts the reads that
+// failed in a row: readsLost stop t too, as a machine out of memory may be too slow to answer.
+func (m *Manager) look(worker string, t *test, n int, started bool, lost *int) bool {
 	ctx, cancel := context.WithTimeout(t.ctx, readLimit)
 	defer cancel()
 	r, err := m.Read(ctx, worker)
@@ -411,16 +446,24 @@ func (m *Manager) look(worker string, t *test, n int, warm bool, lost *int) bool
 	*lost = 0
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !warm && t.st.Stopped == "" {
-		round := &t.st.Rounds[len(t.st.Rounds)-1]
-		round.MemoryUsed, round.MemoryTotal = max(round.MemoryUsed, r.MemoryUsed), r.MemoryTotal
+	if t.st.Stopped != "" {
+		return true
 	}
 	available := r.MemoryTotal - r.MemoryUsed - workers.SessionsMemory(n)
+	if started {
+		round := &t.st.Rounds[len(t.st.Rounds)-1]
+		round.MemoryUsed, round.MemoryTotal = max(round.MemoryUsed, r.MemoryUsed), r.MemoryTotal
+	} else {
+		available -= int64(n) * t.work.Memory
+	}
 	switch {
 	case float64(available) < LeastAvailable*float64(r.MemoryTotal):
 		t.stop(workers.StopMemory, "")
 	case r.Pressure == resources.PressureWarn, r.Pressure == resources.PressureCritical:
 		t.stop(workers.StopPressure, "")
+	}
+	if !started && t.st.Stopped != "" {
+		t.st.NotStarted = n
 	}
 	return true
 }
@@ -453,10 +496,10 @@ func (m *Manager) command(ctx context.Context, worker, script string) *exec.Cmd 
 }
 
 // sh runs script on the worker with input, gives each line it prints to line, and returns what it said on its errors.
-func (m *Manager) sh(ctx context.Context, worker, script, input string, line func(string)) (string, error) {
+func (m *Manager) sh(ctx context.Context, worker, script string, input io.Reader, line func(string)) (string, error) {
 	cmd := m.command(ctx, worker, script)
 	var said tail
-	cmd.Stdin, cmd.Stderr = strings.NewReader(input), &said
+	cmd.Stdin, cmd.Stderr = input, &said
 	if line != nil {
 		cmd.Stdout = &lines{each: line}
 	}

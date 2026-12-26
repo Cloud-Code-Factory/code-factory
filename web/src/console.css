@@ -2640,19 +2640,6 @@ dialog.modal .machine-numbers {
   margin: var(--s2) 0;
   max-width: 44em;
 }
-dialog.modal .capacity-form {
-  display: grid;
-  justify-items: start;
-  gap: var(--s1);
-  max-width: 44em;
-}
-.capacity-form input {
-  width: 100%;
-  font-family: var(--mono);
-}
-.capacity-form > button {
-  margin-top: var(--s2);
-}
 .capacity-rounds {
   margin: var(--s2) 0;
   border-collapse: collapse;
