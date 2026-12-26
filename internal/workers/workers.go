@@ -842,7 +842,7 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	if has["gh"] && !ghAuth && !r.noGhSignIn {
 		missing(Problem{Kind: ProblemGitHubSignIn, Text: "gh sign-in"})
 	}
-	if p, ok := nodeProblem(nodeFound, nodeVersion); ok {
+	if p, ok := NodeProblem(nodeFound, nodeVersion); ok {
 		missing(p)
 	}
 	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
@@ -1034,9 +1034,9 @@ func (r Readiness) ForRemote(alias string) Readiness {
 	return out
 }
 
-// nodeProblem is what is wrong with the worker's node, found or not and the version it printed; false when it is at
+// NodeProblem is what is wrong with a machine's node, found or not and the version it printed; false when it is at
 // least the plugin's engines.node: the jobs' skills run the plugin's scripts with it.
-func nodeProblem(found bool, version string) (Problem, bool) {
+func NodeProblem(found bool, version string) (Problem, bool) {
 	min := plugin.NodeMinimum()
 	p := Problem{Kind: ProblemNode, Need: min, Text: "node >=" + min}
 	switch {

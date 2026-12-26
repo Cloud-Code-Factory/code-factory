@@ -1,5 +1,6 @@
 // Package capacity runs capacity tests: code-factory's own workload (workers.BuiltInWork), each copy of which stands for
-// one busy implementer, run on a worker as 1 copy, then more and more at once (Copies), until the worker stops keeping up.
+// one busy implementer, run on a worker or on the Mac itself (mac.go) as 1 copy, then more and more at once (Copies), until
+// the machine stops keeping up. What is said of a worker here holds for the Mac too, which is the worker Mac.
 // The last number that passed is how many implementers can work there at once, which workers.Split makes sessions and
 // implementers of.
 //
@@ -42,6 +43,8 @@ const (
 	// LeastAvailable is the part of the machine's memory that must stay available, once what is set aside for sessions
 	// (workers.SessionsMemory) is taken off.
 	LeastAvailable = 0.15
+	// MacLeastAvailable is the same for the Mac, which needs more left: the operator's own apps are open there.
+	MacLeastAvailable = 0.25
 	// SlowTimes is how many times as long as a single copy a round may take.
 	SlowTimes = 1.5
 	// slowGrace is added to that, for the connection's own delays.
@@ -66,13 +69,17 @@ var ErrClosed = errors.New("Code Factory is shutting down")
 type Machine struct {
 	CPUs   int
 	Memory int64 // in bytes
+	Mac    bool  // it is the Mac, whose suggestion is its own (workers.SuggestMac)
 }
 
 // Copies are the numbers of copies a test of m tries, in order: 1 to OneByOne, then about a quarter more each time, up to
-// the most. The implementers suggested for the machine in all (workers.Suggest) are always one of them, so that a test can
+// the most. The implementers suggested for the machine in all (workers.Suggest, SuggestMac) are always one of them, so that a test can
 // confirm the suggestion.
 func Copies(m Machine) []int {
 	n := workers.Suggest(m.CPUs, m.Memory)
+	if mac := workers.SuggestMac(m.CPUs, m.Memory); m.Mac && mac != nil {
+		n = *mac
+	}
 	suggested := n.Sessions * n.Implementers
 	most := max(LeastMost, int(math.Ceil(CopiesPerCPU*float64(m.CPUs))), suggested)
 	all := []int{suggested, most}
@@ -99,6 +106,8 @@ type Manager struct {
 	Hold func(worker string) (release func(), err error)
 	// Check looks at the worker, held, and says what it has, or why it can't be tested now.
 	Check func(ctx context.Context, worker string) (Machine, error)
+	// Local is the Mac, which the three above but Hold aren't asked about; nil: it isn't tested.
+	Local *Local
 	// OnReleased runs once the worker takes jobs again.
 	OnReleased func(worker string)
 	// Dir is code-factory's folder.
@@ -174,7 +183,7 @@ func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 	if err == nil {
 		// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
 		var machine Machine
-		if machine, err = m.Check(context.Background(), worker); err == nil {
+		if machine, err = m.check(context.Background(), worker); err == nil {
 			t.copies = Copies(machine)
 			err = m.remember(worker, t.id) // before anything of it is made there
 		}
@@ -227,7 +236,7 @@ func (m *Manager) run(worker string, t *test, release func()) {
 		m.forget(worker, t.id)
 		release()
 	} else {
-		slog.Warn("a capacity test's end wasn't heard from its worker: looking again", "worker", worker)
+		slog.Warn("a capacity test's end wasn't heard from its worker: looking again", "worker", name(worker))
 		freed := make(chan struct{})
 		m.clear(worker, t.id, func() { release(); close(freed) })
 		<-freed
@@ -238,7 +247,7 @@ func (m *Manager) run(worker string, t *test, release func()) {
 	if left {
 		t.st.Left = "~/" + workers.CapacityDir + "/" + t.id
 	}
-	slog.Info("a capacity test ended", "worker", worker, "why", t.st.Stopped, "rounds", len(t.st.Rounds), "error", t.st.Error)
+	slog.Info("a capacity test ended", "worker", name(worker), "why", t.st.Stopped, "rounds", len(t.st.Rounds), "error", t.st.Error)
 	m.mu.Unlock()
 	close(t.stopped)
 	m.released(worker)
@@ -433,7 +442,7 @@ func (m *Manager) watch(ctx context.Context, worker string, t *test, n int) {
 func (m *Manager) look(worker string, t *test, n int, started bool, lost *int) bool {
 	ctx, cancel := context.WithTimeout(t.ctx, readLimit)
 	defer cancel()
-	r, err := m.Read(ctx, worker)
+	r, err := m.read(ctx, worker)
 	if t.ctx.Err() != nil {
 		return false
 	}
@@ -457,7 +466,7 @@ func (m *Manager) look(worker string, t *test, n int, started bool, lost *int) b
 		available -= int64(n) * t.work.Memory
 	}
 	switch {
-	case float64(available) < LeastAvailable*float64(r.MemoryTotal):
+	case float64(available) < leastAvailable(worker)*float64(r.MemoryTotal):
 		t.stop(workers.StopMemory, "")
 	case r.Pressure == resources.PressureWarn, r.Pressure == resources.PressureCritical:
 		t.stop(workers.StopPressure, "")
@@ -481,7 +490,7 @@ func why(said string, err error) string {
 
 // command is script on the worker, over a process group of its own here, which ends when ctx does.
 func (m *Manager) command(ctx context.Context, worker, script string) *exec.Cmd {
-	cmd := m.Cmd(ctx, worker, script, false)
+	cmd := m.cmd(ctx, worker, script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {

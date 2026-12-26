@@ -27,6 +27,7 @@ const gb = int64(1) << 30
 // says: 32 GB with 2 GB in use, unless it says otherwise.
 type rig struct {
 	*capacity.Manager
+	on     string // the machine it tests: a worker, box, unless it says otherwise (macRig)
 	home   string
 	memory atomic.Pointer[func() (resources.Reading, error)]
 	down   atomic.Bool // the worker doesn't answer
@@ -43,7 +44,7 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{home: t.TempDir(), sh: "/bin/sh"}
+	r := &rig{on: "box", home: t.TempDir(), sh: "/bin/sh"}
 	r.reads(func() (resources.Reading, error) { return reading(2*gb, 32*gb), nil })
 	r.Manager = r.manager(t, t.TempDir())
 	return r
@@ -110,7 +111,7 @@ process.stdin.on("end", () => process.exit(0)).resume();
 func (r *rig) start(t *testing.T, command string) {
 	t.Helper()
 	r.Work = shell(command)
-	if _, err := r.Start("box"); err != nil {
+	if _, err := r.Start(r.on); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -118,7 +119,7 @@ func (r *rig) start(t *testing.T, command string) {
 func (r *rig) wait(t *testing.T, what string, ok func(workers.CapacityTest) bool) workers.CapacityTest {
 	t.Helper()
 	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		st := r.State("box")
+		st := r.State(r.on)
 		if ok(st) {
 			return st
 		}
