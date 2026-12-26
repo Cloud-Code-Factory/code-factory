@@ -46,7 +46,8 @@ In each repo's folder, start Claude Code and run:
 
 It asks where the repo's issues live and what its labels are called. Choose the **GitHub** issue tracker and the
 **default triage labels**. It writes the answers to `docs/agents/` in the repo, and points to them from its `CLAUDE.md` or
-`AGENTS.md`. Commit those files: a job reads them too, and its worktree has only what is committed.
+`AGENTS.md`. Commit those files on the repo's default branch and push them: a job reads them too, and
+[its branch starts from there](/docs/concepts/jobs/#where-a-branch-starts).
 
 ## The labels
 
@@ -63,10 +64,11 @@ other names, change them in the repo's settings (the gear by its name), and in `
 skills.
 
 The skills have three more: `needs-info` (waiting for the reporter), `ready-for-human` (a person should build it) and
-`wontfix`. Code Factory doesn't read these. An issue with one of them stays out of the queue because it doesn't have the
-ready label.
+`wontfix`. Code Factory doesn't read these. A plain issue or a ticket with one of them isn't built, because it doesn't have
+the ready label. On a spec they hold nothing back: it is picked by its tickets' labels.
 
-To hold ready issues back with a label of your own, such as `waiting`, add it to **Skip labels** in the repo's settings.
+To hold ready issues or a spec back with a label of your own, such as `waiting`, add it to **Skip labels** in the repo's
+settings.
 [Steering the queue](/docs/concepts/queue/#steering-the-queue) has the other ways to choose what runs.
 
 ## From an idea to a spec and its tickets
