@@ -237,15 +237,21 @@ export function App() {
   useLayoutEffect(() => {
     if (phoneFull) setTab(behindFull());
   }, [phoneFull, fullOn]);
-  // A tab whose row opened a window full screen is scrolled back to where it was left once that window goes, and again
-  // after the browser's Forward to that window: the place is kept until another row opens one.
+  // Where the tab that shows is scrolled, followed as it scrolls, so it is the place left however a window then came up
+  // over it (a row, the browser's Forward, a notification). Once that window goes, the same tab is scrolled back there.
+  // While the page can't load its state no tab shows, so the place is kept.
   const leftAt = useRef<{ tab: PhoneTab; y: number } | null>(null);
-  const showsTab = narrow && fullOn === null;
-  const showedTab = useRef(showsTab);
+  const showsTab = narrow && load.kind === "ok" && fullOn === null;
   useLayoutEffect(() => {
+    if (!showsTab) return;
     const left = leftAt.current;
-    if (showsTab && !showedTab.current && left?.tab === tab && left.y > 0) window.scrollTo(0, left.y);
-    showedTab.current = showsTab;
+    if (left?.tab === tab && left.y > 0) window.scrollTo(0, left.y);
+    const follow = () => {
+      leftAt.current = { tab, y: window.scrollY };
+    };
+    follow();
+    window.addEventListener("scroll", follow, { passive: true });
+    return () => window.removeEventListener("scroll", follow);
   }, [showsTab, tab]);
   // openFull puts a window full window; on a phone, with the tab Back returns to behind it.
   const openFull = (key: string, from: "windows" | "overview" = "windows") => {
@@ -253,7 +259,6 @@ export function App() {
       goFull(key);
       return;
     }
-    if (fullOn === null) leftAt.current = { tab, y: window.scrollY };
     setTab(from);
     goFull(key, from);
   };

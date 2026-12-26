@@ -172,6 +172,42 @@ describe("a window opened from Overview", () => {
     expect(to).toHaveBeenLastCalledWith(0, 340);
   });
 
+  it("goes back to where the tab was last scrolled, not to where an earlier window was opened", async () => {
+    const to = scrolled(340);
+    open(two);
+    fireEvent.click(await row("Gift cards"));
+    await fullWindow("widgets-spec-2");
+    act(() => window.history.back());
+    await needsYou();
+    window.scrollY = 800;
+    fireEvent.scroll(window);
+    act(() => window.history.forward());
+    await fullWindow("widgets-spec-2");
+    act(() => window.history.back());
+    await needsYou();
+    expect(to).toHaveBeenLastCalledWith(0, 800);
+  });
+
+  it("leaves Windows at its top when a notification's tap opens a window over it there, after a row opened one further down", async () => {
+    const to = scrolled(340);
+    open(two);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Windows/ }));
+    fireEvent.click(within(await screen.findByRole("list", { name: "Windows" })).getAllByRole("button")[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: "Back to the windows" }));
+    await screen.findByRole("list", { name: "Windows" });
+    expect(to).toHaveBeenLastCalledWith(0, 340);
+    to.mockClear();
+    window.scrollY = 0;
+    fireEvent.scroll(window);
+    act(() => {
+      window.location.hash = "#/job/j3";
+    });
+    await fullWindow("widgets-spec-3");
+    fireEvent.click(screen.getByRole("button", { name: "Back to the windows" }));
+    await screen.findByRole("list", { name: "Windows" });
+    expect(to).not.toHaveBeenCalled();
+  });
+
   it("opens a terminal's, and one whose window closed again", async () => {
     open({ terminals: [triage], needsYou: [{ terminal: "t7", name: triage.name, repo: triage.repo, why: "has a question" }] });
     fireEvent.click(await row("Gears squeak"));
