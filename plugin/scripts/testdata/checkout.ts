@@ -1,12 +1,11 @@
 // Git checkouts for the tests of scripts that act on the checked-out branch.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+
+import { tempDir } from "./temp-dir.ts";
 
 /** A new, empty git repo with `branch` checked out. */
 export function checkoutOf(branch: string): string {
-  const dir = mkdtempSync(join(tmpdir(), "checkout-"));
+  const dir = tempDir("checkout-");
   execFileSync("git", ["init", "-q", "-b", branch], { cwd: dir });
   return dir;
 }

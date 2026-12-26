@@ -1,6 +1,6 @@
 // Runs one of the plugin's scripts as a command, with a fake `gh` (fake-gh.ts) first on PATH.
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,5 +45,6 @@ export function runWithFakeGh(
   } catch {
     // gh was never called
   }
+  rmSync(dir, { recursive: true, force: true });
   return { ...result, calls };
 }
