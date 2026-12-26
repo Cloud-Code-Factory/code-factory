@@ -217,7 +217,7 @@ func TestText(t *testing.T) {
 // A command that reads the display token gets it on its standard input alone, asked for as it starts; what it prints of it
 // isn't shown, and the plan and its commands never have it.
 func TestASecretReachesACommandsInputOnly(t *testing.T) {
-	r := newRig(t, "touch ~/before", `IFS= read -r s; printf '%s\n' "$s" >~/got; echo "it is $s"; tr '\0' '\n' </proc/$$/cmdline >~/args 2>/dev/null; env >~/env`)
+	r := newRig(t, "touch ~/before", `IFS= read -r s; printf '%s\n' "$s" >~/got; echo "it is $s"; ps -ww -o args= -p $$ >~/args; env >~/env`)
 	r.plan.Commands[2].DisplayToken = true
 	asked := make(chan bool, 1)
 	r.Secret = func(string) (string, error) {
@@ -234,8 +234,8 @@ func TestASecretReachesACommandsInputOnly(t *testing.T) {
 		t.Errorf("the command read %q and shows %q", got, st.Runs[1].Output)
 	}
 	for _, f := range []string{"args", "env"} {
-		if b, _ := os.ReadFile(filepath.Join(r.home, f)); strings.Contains(string(b), "s3cret") {
-			t.Errorf("the command's %s has it: %s", f, b)
+		if b, _ := os.ReadFile(filepath.Join(r.home, f)); len(b) == 0 || strings.Contains(string(b), "s3cret") {
+			t.Errorf("the command's %s has it, or is empty: %q", f, b)
 		}
 	}
 }

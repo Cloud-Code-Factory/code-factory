@@ -15,7 +15,7 @@ import (
 // the folder. The others do the test's work under it.
 //
 // A process is the test's when it carries the test's mark, capacityMark and the test's id, in its environment or in its
-// arguments (macOS doesn't show the environment of its own programs), when it works in the test's folder (Linux), or
+// arguments (macOS doesn't show the environment of its own programs), when it works in the test's folder, or
 // when its parent or its process group's leader is the test's. So one that left its group or its parent is found too. The
 // mark is never spelled out in the guard's own script, which would find itself.
 
@@ -48,6 +48,7 @@ members() {
 			ls -l /proc/[0-9]*/cwd 2>/dev/null | sed 's/^/cwd /'
 			ps -A -ww -o pid= -o ppid= -o pgid= -o stat= -o args= | sed 's/^/ps /'
 		else
+			lsof -w -n -P -a -u "$(id -u)" -d cwd -F pn 2>/dev/null | awk '/^p/ { p = substr($0, 2) } /^n/ { print "at " p " " substr($0, 2) }'
 			ps -A -E -ww -o pid= -o ppid= -o pgid= -o stat= -o args= | sed 's/^/ps /'
 		fi
 	} | awk '
@@ -58,6 +59,11 @@ members() {
 			split(substr($0, index($0, "/proc/")), a, "/")
 			to = substr($0, index($0, " -> ") + 4)
 			if (to == dir || index(to, dir "/") == 1) own[a[3]] = 1
+			next
+		}
+		$1 == "at" {
+			to = substr($0, length($2) + 5)
+			if (to == dir || index(to, dir "/") == 1) own[$2] = 1
 			next
 		}
 		$1 == "ps" && $5 !~ /^Z/ { up[$2] = $3; group[$2] = $4; if (index($0, mark)) own[$2] = 1 }

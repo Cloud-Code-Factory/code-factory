@@ -230,6 +230,8 @@ func InstallEndScript(folder string) string { return `rm -rf "$HOME/` + folder +
 // never in an argument, which other users of the machine can read. The command runs in a process group of its own, and once the script's own input ends
 // (Cancel, or a connection that dropped) the whole group is ended, politely and then, 2 seconds later, not. What runs as
 // root there only root can end: for a command that uses sudo, sudo does that too.
+// Job control, which gives it that group where there is no setsid (macOS), is on only as it starts: left on, bash would add
+// a line such as "[1]- Done" to its output.
 func InstallScript(folder string, c InstallCommand) string {
 	end := `kill -s "$1" -- "-$pid"`
 	if c.Sudo {
@@ -248,6 +250,7 @@ if command -v setsid >/dev/null 2>&1; then
 else
 	set -m
 	` + feed + `/bin/sh -c "$c"` + from + ` 3<&- &
+	set +m
 fi
 pid=$!
 (
