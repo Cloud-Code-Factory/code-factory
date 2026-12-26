@@ -14,7 +14,7 @@ export const description =
 /** @satisfies {NonNullable<import("@astrojs/starlight/types").StarlightUserConfig["sidebar"]>} */
 export const sidebar = [
   "docs",
-  { label: "Get started", items: ["docs/install"] },
+  { label: "Get started", items: ["docs/install", "docs/prepare-your-work"] },
   {
     label: "Concepts",
     items: ["docs/concepts/queue", "docs/concepts/jobs", "docs/concepts/merging", "docs/concepts/accounts-and-usage"],

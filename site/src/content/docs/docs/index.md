@@ -28,6 +28,7 @@ Factory merge it.
 ### Start
 
 - [Install Code Factory](/docs/install/) and add your first repo.
+- [Prepare your work](/docs/prepare-your-work/), from an idea to an issue that is ready to build.
 - [See what gets an issue into the queue](/docs/concepts/queue/#queue-items), and
   [what keeps one out](/docs/concepts/queue/#what-keeps-an-issue-out).
 

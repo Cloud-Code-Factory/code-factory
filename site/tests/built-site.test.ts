@@ -121,6 +121,48 @@ describe("Install", () => {
   });
 });
 
+describe("Prepare your work", () => {
+  const text = () => page("docs/prepare-your-work/index.html").querySelector("main")!.textContent!;
+
+  it("has the commands that install the plugin in each Claude account and set a repo up, as the console's guide gives them", () => {
+    for (const command of [
+      "/plugin marketplace add mattpocock/skills",
+      "/plugin install mattpocock-skills@mattpocock",
+      "CLAUDE_CONFIG_DIR=",
+      "/setup-matt-pocock-skills",
+    ]) {
+      expect(text()).toContain(command);
+    }
+  });
+
+  it("goes from an idea to a spec to its tickets, and gives triage for small issues and bugs", () => {
+    const at = [/\/grill-with-docs/, /\/to-spec/, /\/to-tickets/, /\/triage(?!-)/].map((skill) => text().search(skill)); // not triage-labels.md
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("names the labels Code Factory reads, and the settings that rename them", () => {
+    for (const term of ["ready-for-agent", "in-progress", "needs-triage", "Ready label", "In-progress label", "Triage label", "Skip labels"]) {
+      expect(text()).toContain(term);
+    }
+  });
+
+  it("says what an issue or a spec needs without the plugin", () => {
+    const section = page("docs/prepare-your-work/index.html").getElementById("without-the-plugin");
+    expect(section).not.toBeNull();
+    for (const term of ["sub-issue", "Blocked by", "collaborator"]) expect(text()).toContain(term);
+  });
+
+  it("is where Install sends a reader for the plugin, which the app doesn't require", () => {
+    const install = page("docs/install/index.html");
+    expect(install.querySelector('main a[href="/docs/prepare-your-work/"]')).not.toBeNull();
+    const requirements = install.getElementById("requirements")!.closest(".sl-heading-wrapper")!.nextElementSibling!;
+    expect(requirements.tagName).toBe("UL");
+    expect(requirements.textContent).not.toContain("mattpocock-skills");
+    expect(install.querySelector("main")!.textContent).toContain("mattpocock-skills");
+  });
+});
+
 describe("Updating and uninstalling", () => {
   it("exists at /docs/updating/", () => {
     expect(page("docs/updating/index.html").querySelector("h1")?.textContent).toContain("Updating and uninstalling");
@@ -284,6 +326,7 @@ describe("Accounts and usage", () => {
 const ORDER = [
   "/docs/",
   "/docs/install/",
+  "/docs/prepare-your-work/",
   "/docs/concepts/queue/",
   "/docs/concepts/jobs/",
   "/docs/concepts/merging/",
@@ -297,7 +340,7 @@ const ORDER = [
 
 // The sidebar's groups, each with its pages. The overview is above them, in none.
 const GROUPS = {
-  "Get started": ["/docs/install/"],
+  "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
   Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
   "Devices and machines": ["/docs/remote-access/", "/docs/workers/"],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],

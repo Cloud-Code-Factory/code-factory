@@ -25,6 +25,7 @@ specs and issue groups. The specs come first, oldest first, then the issue group
 
 What goes in the queue is decided by the repo's ready label (`ready-for-agent` unless you change it): an issue needs
 it to go in a group, and a spec needs a sub-issue that has it. The spec itself doesn't need the label.
+[Prepare your work](/docs/prepare-your-work/) goes from an idea to an issue that is ready.
 
 ### Specs
 

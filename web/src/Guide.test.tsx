@@ -229,6 +229,16 @@ describe("The getting-started guide", () => {
     expect(link.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("links the docs page that goes through the same steps, even when the checklist fails to load", async () => {
+    const api = installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    api.guideRefusal = { status: 500, error: "couldn't read the plugins" };
+    openLink("/guide");
+    render(<App />);
+    const g = await guide();
+    await within(g).findByRole("alert");
+    expectDocsLink(g, "Prepare your work", "https://codefactory.cloud/docs/prepare-your-work/");
+  });
+
   it("links the docs home when the checklist fails to load", async () => {
     const api = installFakeApi({ repos: [gears], accounts, guideSeen: true });
     api.guideRefusal = { status: 500, error: "couldn't read the plugins" };
