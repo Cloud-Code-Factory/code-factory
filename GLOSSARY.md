@@ -29,8 +29,12 @@ The one Claude Code session that runs a job, from its first prompt through its m
 _Avoid_: agent
 
 **Window**:
-A job's session or a blank terminal as the console shows it: a window on the desktop, or a row in a phone's Windows list, opened full screen from there.
+A job's session or a blank terminal as the console shows it: a window on the desktop, or a row in a phone's Windows list, opened full screen from there or from Overview.
 _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
+
+**Overview**:
+The first tab of the console on a phone, and where it opens: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap opens a window or a repo's card, and Merge and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. The Windows tab beside it lists every window instead. The desktop has none.
+_Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
@@ -256,7 +260,7 @@ _Avoid_: remote password, device key
 
 **Wall display**:
 A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from.
-_Avoid_: dashboard, kiosk, status page
+_Avoid_: dashboard, kiosk, status page, overview (a phone's tab of the console)
 
 **Display token**:
 The read-only token a wall display uses at the LAN level: one for every display, apart from the remote token, and none until the Mac confirms making it. It opens the wall display and nothing else. Replacing or revoking it ends every display and no console; rotating the remote token ends no display.
@@ -295,5 +299,5 @@ The link a remote device opens the console with: the Mac's LAN address with the 
 _Avoid_: share link, invite link
 
 **Resource use**:
-Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them. The console shows it now, and the wall display shows the machines' now, never a job's. Only the last 30 minutes of each worker's are kept, in memory, for the graph on a wall display on that worker.
+Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them. The console shows it now (a phone's Overview, the machines' alone), and the wall display shows the machines' now, never a job's. Only the last 30 minutes of each worker's are kept, in memory, for the graph on a wall display on that worker.
 _Avoid_: stats, metrics, load
