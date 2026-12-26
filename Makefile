@@ -34,7 +34,8 @@ test: test-go test-web test-plugin test-packaging test-site
 # The Go tests run tmux, and a test run from inside a tmux pane (a job's session, yours) inherits TMUX, so a tmux
 # command without its own -L would reach that very server: one kill-server there ends every session in it. So the
 # tests get no TMUX or TMUX_PANE and a TMUX_TMPDIR of their own, removed afterwards: their default server is an
-# empty one of their own. Afterwards, testworker-sweep removes any worker container a test binary left behind when it
+# empty one of their own. It is their temporary folder too, so whatever they leave, such as when one is killed, goes with
+# it; its path is short, as a socket's path can't be long. Afterwards, testworker-sweep removes any worker container a test binary left behind when it
 # died without its cleanup (a timeout); those of test runs still going, in other worktrees, stay. -parallel 8: the
 # tests that start a server (internal/testharness) run in parallel and spend most of their time waiting on it, so
 # running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too. GO_TEST_LOAD, in the
@@ -42,9 +43,9 @@ test: test-go test-web test-plugin test-packaging test-site
 # for this much.
 GO_TEST_LOAD ?= -parallel 8
 test-go:
-	@d=$$(mktemp -d /tmp/cf-test-tmux.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
-	echo "go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./... (TMUX_TMPDIR=$$d)" && \
-	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./...'
+	@d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
+	echo "go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./... (TMPDIR and TMUX_TMPDIR=$$d)" && \
+	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./...'
 
 # The console's API types (ADR 0011): web/src/generated/, generated from the Go types the server sends and decodes
 # (each package's api.go) by tygo, a tool in go.mod, as tygo.yaml says. Committed: web's TestGeneratedTypes, in

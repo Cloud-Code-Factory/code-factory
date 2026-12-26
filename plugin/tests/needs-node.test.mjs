@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,9 @@ function run(version) {
     writeFileSync(join(bin, "node"), `#!/bin/sh\necho ${version}\n`);
     chmodSync(join(bin, "node"), 0o755);
   }
-  return spawnSync("/bin/sh", [script], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
+  const ran = spawnSync("/bin/sh", [script], { encoding: "utf8", env: { PATH: `${bin}:/usr/bin:/bin` } });
+  rmSync(bin, { recursive: true, force: true });
+  return ran;
 }
 
 test("needs-node: silent with the minimum or newer", () => {

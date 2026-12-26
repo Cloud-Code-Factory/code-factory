@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +6,7 @@ import { expect, it } from "vitest";
 
 import { checkoutOf, detachedCheckout } from "./testdata/checkout.ts";
 import { runWithFakeGh, type Reply, type Scenario } from "./testdata/run-with-fake-gh.ts";
+import { tempDir } from "./testdata/temp-dir.ts";
 
 const script = fileURLToPath(new URL("./merge-gate.ts", import.meta.url));
 const HEAD = "abc1234def5678";
@@ -725,7 +725,7 @@ it.each<[string, Reply, RegExp]>([
 });
 
 it("exits 3 when the repo gate check runs past its time, and leaves no copy behind", () => {
-  const tmp = mkdtempSync(join(tmpdir(), "gate-tmp-"));
+  const tmp = tempDir("gate-tmp-");
   const ran = runWithFakeGh(script, withRepoCheck("trap '' TERM\nwhile :; do sleep 0.1; done"), {
     args: ["12"],
     cwd: plainDir(),

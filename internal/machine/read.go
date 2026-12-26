@@ -133,10 +133,12 @@ c() {
 	t=$(mktemp) || exit 1
 	sh -c "$2" >"$t" 2>/dev/null
 	s=$(($(wc -c < "$t")))
+	exec 4<"$t"
+	rm -f "$t" # before it prints: with the connection gone, printing ends the shell
 	n=$s; [ "$n" -gt "$3" ] && n=$3
 	printf '%s %s %s\n' "$s" "$n" "$1"
-	if [ "$n" -gt 0 ]; then head -c "$n" "$t"; fi
-	rm -f "$t"
+	if [ "$n" -gt 0 ]; then head -c "$n" <&4; fi
+	exec 4<&-
 }
 `
 

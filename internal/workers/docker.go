@@ -43,11 +43,12 @@ elif d=$(mktemp -d); then
 	p=$!
 	n=0
 	while [ "$n" -lt 100 ] && kill -0 "$p" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
-	if [ "$n" -ge 100 ] && kill -KILL "$p" 2>/dev/null; then echo "docker silent"
-	elif wait "$p"; then echo "docker ok"
-	else case "$(cat "$d/said")" in *"ermission denied"*) echo "docker denied" ;; *) echo "docker stopped" ;; esac
+	if [ "$n" -ge 100 ] && kill -KILL "$p" 2>/dev/null; then s=silent
+	elif wait "$p"; then s=ok
+	else case "$(cat "$d/said")" in *"ermission denied"*) s=denied ;; *) s=stopped ;; esac
 	fi
-	rm -rf "$d"
+	rm -rf "$d" # before it prints: with the connection gone, printing ends the shell
+	echo "docker $s"
 else echo "docker stopped"
 fi
 `

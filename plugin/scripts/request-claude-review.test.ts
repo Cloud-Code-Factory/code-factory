@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,6 +18,7 @@ import {
   type ReviewRun,
 } from "./request-claude-review.ts";
 import { runWithFakeGh } from "./testdata/run-with-fake-gh.ts";
+import { tempDir } from "./testdata/temp-dir.ts";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
 const HEAD = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -347,7 +347,7 @@ describe("the command", () => {
 
   /** A git checkout to run the command in, with or without docs/agents/claude-review.md. */
   function checkout(withReviewDoc: boolean): string {
-    const dir = mkdtempSync(join(tmpdir(), "repo-"));
+    const dir = tempDir("repo-");
     spawnSync("git", ["init", "-q", dir]);
     if (withReviewDoc) {
       mkdirSync(join(dir, "docs/agents"), { recursive: true });
