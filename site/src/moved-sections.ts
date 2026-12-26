@@ -1,4 +1,4 @@
-// The docs sections that moved to another page: each one's old address and its new one, a page alone when the section
+// The docs sections that moved, nearly all to another page: each one's old address and its new one, a page alone when the section
 // became the page. Links to the old addresses are in consoles already installed, bookmarks and past release notes, so
 // an entry stays for good; if its section moves again, change where it leads. Every heading of a moved section gets an
 // entry, sub-headings too. The old page also links to the new one in its text, for a visitor without JavaScript.
@@ -8,6 +8,12 @@ export const movedSections: Record<string, string> = {
   "/docs/remote-access/#replacing-and-revoking-it": "/docs/wall-display/#replacing-and-revoking-it",
   "/docs/remote-access/#on-a-worker-from-settings": "/docs/wall-display/#on-a-worker-from-settings",
   "/docs/remote-access/#on-a-raspberry-pi-by-hand": "/docs/wall-display/#on-a-raspberry-pi-by-hand",
+  "/docs/remote-access/#without-port-forwarding-a-cloudflare-tunnel": "/docs/cloudflare-tunnel/",
+  "/docs/remote-access/#why-it-works": "/docs/cloudflare-tunnel/#why-it-works",
+  "/docs/remote-access/#what-to-know-about-a-tunnel": "/docs/cloudflare-tunnel/#what-to-know-about-a-tunnel",
+  "/docs/remote-access/#behind-a-tunnel-trusting-x-forwarded-for": "/docs/cloudflare-tunnel/#behind-a-tunnel-trusting-x-forwarded-for",
+  // Two sections that said the same, made one.
+  "/docs/remote-access/#changing-the-hostname": "/docs/remote-access/#passkeys-when-the-hostname-or-port-changes",
   "/docs/remote-access/#the-relay-level": "/docs/code-factory-cloud/#the-relay-level",
   "/docs/remote-access/#what-it-needs": "/docs/code-factory-cloud/#what-it-needs",
   "/docs/remote-access/#signing-in-to-code-factory-cloud": "/docs/code-factory-cloud/#signing-in-to-code-factory-cloud",

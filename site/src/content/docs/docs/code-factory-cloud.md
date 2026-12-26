@@ -134,7 +134,7 @@ and passes the encrypted bytes through. The relay hostname's key is made on this
 `~/.config/code-factory`, readable by your user only); only a certificate request goes to Code Factory Cloud, which
 gets the certificate, and this Mac refuses one that names anything but your relay hostname. So neither the relay nor
 Code Factory Cloud can see the console or the live terminal. That's the difference from a
-[Cloudflare Tunnel](/docs/remote-access/#without-port-forwarding-a-cloudflare-tunnel), whose servers decrypt the traffic.
+[Cloudflare Tunnel](/docs/cloudflare-tunnel/), whose servers decrypt the traffic.
 
 Each device's own address reaches this Mac from the relay, inside the tunnel, so the failed-sign-in block and the
 new-device notification work per device, as with port forwarding. A device can't set it with a header of its own.

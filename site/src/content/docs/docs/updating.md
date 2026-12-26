@@ -123,7 +123,7 @@ terminal share it.
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |
 | `plugin/` | Code Factory's Claude Code plugin, written out for the version you run. |
 | `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. |
-| `tunnel-ca.pem`, `tunnel-ca-key.pem`, `tunnel-cert.pem`, `tunnel-key.pem` | The local CA and the certificate Code Factory makes for the [Internet level](/docs/remote-access/) behind a tunnel, with their keys. Your tunnel's config names `tunnel-ca.pem`. |
+| `tunnel-ca.pem`, `tunnel-ca-key.pem`, `tunnel-cert.pem`, `tunnel-key.pem` | The local CA and the certificate Code Factory makes for the Internet level [behind a tunnel](/docs/cloudflare-tunnel/#why-it-works), with their keys. Your tunnel's config names `tunnel-ca.pem`. |
 
 Your repos' checkouts, your Claude Code sign-ins and your GitHub sign-in live outside this folder: uninstalling,
 even with `--zap`, leaves them alone.
