@@ -211,9 +211,7 @@ With Auto on, a repo starts nothing while:
   two lift by themselves.
 - **Its in-progress label is missing on GitHub.** The card offers to **Create** it.
 - **The item's last job ended with no pull request**, one you ended with [nothing to build](#nothing-to-build)
-  included. Auto waits for one of its issues to change, or, for a spec, for
-  it to come back after being held out (see
-  [Failed jobs](#failed-jobs)), and starts the next item instead.
+  included. Auto [waits for a change](/docs/concepts/queue/#waiting-for-a-change) on it, and starts the next item instead.
 - **A spec's tickets were just created.** Auto waits until 5 minutes after the newest one (see
   [Waiting for its tickets to settle](/docs/concepts/queue/#waiting-for-its-tickets-to-settle)), and starts the next item
   instead.
@@ -270,13 +268,8 @@ Two failed jobs in a row in one repo pause that repo's Auto, so a problem doesn'
 job breaks the run; a stopped one doesn't count either way, and nor does one that failed only because its tmux server
 stopped.
 
-When a job's work ends with no pull request, Auto doesn't start the same queue item again straight away: another session
-would most likely end the same way. It waits until one of the item's issues has a change to its labels or its
-sub-issues, or a new comment from a trusted author (the repo's owner, a member of its organization, or a collaborator),
-then starts it again. A comment from anyone else changes nothing. The exception is a spec held out at the first read
-after its job failed because one of its ready tickets waits on a blocker outside the spec: it is started again as soon
-as it is back in the queue, since that blocker closing is what changed. A spec out for any other reason (its tickets'
-blockers form a cycle, it is still claimed, or skipped) waits for a change. **Start** by hand starts it at once.
+When a job's work ends with no pull request, Auto doesn't start the same queue item again until one of its issues changes
+(see [Waiting for a change](/docs/concepts/queue/#waiting-for-a-change)). **Start** by hand starts it at once.
 
 ## Stopping and clearing jobs
 
