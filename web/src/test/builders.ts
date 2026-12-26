@@ -68,6 +68,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
 // nothing up next, no accounts, nothing paused, no update, and remote access off.
 export function state(more: Partial<State> = {}): State {
   return {
+    answeredAt: new Date().toISOString(),
     config: { status: "loaded" },
     repos: [],
     jobs: [],

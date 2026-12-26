@@ -50,7 +50,7 @@ function Now({ d }: { d: Display }) {
   const [longest, ...others] = d.needsYou;
   return (
     <>
-      {longest ? <Takeover d={d} longest={longest} others={others} /> : <Overview d={d} />}
+      {longest ? <Takeover d={d} longest={longest} others={others} /> : <Work d={d} />}
       <Footer d={d} takeover={!!longest} />
     </>
   );
@@ -110,10 +110,11 @@ const waitWords: Record<DisplayWait["wait"], string> = {
   other: "Waits on you",
 };
 
-function Overview({ d }: { d: Display }) {
+// Work is what is running, failed and up next, shown while nothing needs you.
+function Work({ d }: { d: Display }) {
   const quiet = d.runningCount === 0 && d.failedCount === 0;
   return (
-    <main className={quiet ? "overview quiet" : "overview"}>
+    <main className={quiet ? "work quiet" : "work"}>
       {quiet ? (
         <h1 className="all-quiet">{ALL_QUIET}</h1>
       ) : (

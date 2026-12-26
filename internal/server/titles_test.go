@@ -110,3 +110,16 @@ func TestTheStateHasEachJobsAndTerminalsTitle(t *testing.T) {
 		t.Errorf("a job without a title: %q", got)
 	}
 }
+
+// The state says when the Mac answered, so the page can count time by the Mac's clock.
+func TestTheStateSaysWhenTheMacAnswered(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}}})
+	before := time.Now().Truncate(time.Second)
+	var st server.State
+	s.GetJSON("/api/state", &st)
+	at, err := time.Parse(time.RFC3339, st.AnsweredAt)
+	if err != nil || at.Before(before) || at.After(time.Now()) {
+		t.Fatalf("answeredAt %q (%v), asked at %s", st.AnsweredAt, err, before)
+	}
+}

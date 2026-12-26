@@ -19,6 +19,8 @@ import (
 // is gzipped and polled, and holds text strangers write (issue titles), so whoever watches the encrypted traffic could
 // work a secret in it out from the answers' sizes (BREACH).
 type State struct {
+	// AnsweredAt is the Mac's own time, so a time elapsed is right on a device whose clock is off.
+	AnsweredAt string `json:"answeredAt"`
 	// Config is whether a config is loaded (setup.go); with none, everything else is empty and the page shows setup.
 	Config ConfigStatus `json:"config"`
 	// Repos are sorted by owner/name with letter case ignored (config.ReposByName), not in the config's order:

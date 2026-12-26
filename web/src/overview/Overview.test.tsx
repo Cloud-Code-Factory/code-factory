@@ -106,6 +106,23 @@ describe("the console on a phone: the Overview tab", () => {
     expect(within(last!).getByRole("link", { name: "Pull request #20" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/20");
   });
 
+  it("counts time by the Mac's clock, not the phone's", async () => {
+    const tenMinutesOn = new Date(Date.now() + 10 * 60_000).toISOString(); // the phone is ten minutes behind
+    const running = job({ id: "j1", title: "Runs by itself", started: ago(0) });
+    open({ answeredAt: tenMinutesOn, jobs: [running, asking], needsYou: [waits(asking, { since: ago(0) })] });
+    expect((await items())[0]).toHaveTextContent("for 10 min");
+    expect(screen.getByRole("region", { name: "Running now" })).toHaveTextContent("for 10 min");
+  });
+
+  it("opens at its top from another tab", async () => {
+    open({ jobs: [asking], needsYou: [waits(asking)] });
+    await needsYou();
+    fireEvent.click(tab(/^Repos/));
+    const to = scrolled(800);
+    fireEvent.click(tab(/^Overview/));
+    expect(to).toHaveBeenLastCalledWith(0, 0);
+  });
+
   it("points to Repos with no repos and nothing to list, and not once there is a repo", async () => {
     const api = open({ repos: [] });
     const go = await screen.findByRole("button", { name: "Go to Repos" });

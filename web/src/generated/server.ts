@@ -16,6 +16,10 @@ import type * as workers from "./workers";
  */
 export interface State {
   /**
+   * AnsweredAt is the Mac's own time, so a time elapsed is right on a device whose clock is off.
+   */
+  answeredAt: string;
+  /**
    * Config is whether a config is loaded (setup.go); with none, everything else is empty and the page shows setup.
    */
   config: ConfigStatus;

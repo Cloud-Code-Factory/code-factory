@@ -837,7 +837,14 @@ export function App() {
               />
             </div>
             {narrow && !phoneFull && (
-              <PhoneTabs tab={tab} onTab={setTab} waiting={waitingWindows} />
+              <PhoneTabs
+                tab={tab}
+                onTab={(t) => {
+                  window.scrollTo(0, 0); // the tabs share the page's scroll: each opens at its top
+                  setTab(t);
+                }}
+                waiting={waitingWindows}
+              />
             )}
           </>
         )}

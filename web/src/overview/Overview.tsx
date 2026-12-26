@@ -20,7 +20,7 @@ export interface OverviewActions {
 }
 
 export function Overview({ state, ...actions }: { state: State } & OverviewActions) {
-  const now = Date.now(); // the page renders again at each poll, so times waited keep up
+  const now = Date.parse(state.answeredAt); // the Mac's clock, not the phone's; each poll moves it on
   // A job that waits on you is in Needs you alone, so none shows twice.
   const others = state.jobs.filter((j) => !state.needsYou.some((n) => n.job === j.id));
   const running = others.filter((j) => j.live);

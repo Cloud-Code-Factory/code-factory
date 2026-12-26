@@ -98,6 +98,7 @@ export function waiting(j: Job, why: string, minutes: number, waitKind = "permis
 // state is the whole of GET /api/state, loaded and seen before, from what a scene gives.
 export function state(s: Partial<State> & Pick<State, "repos">): State {
   return base.state({
+    answeredAt: new Date(NOW).toISOString(),
     version: "v1.4.0",
     machine: { cpuPercent: 34, memoryUsedBytes: Math.round(21.4 * GB), memoryTotalBytes: 32 * GB, pressure: "normal" },
     ...s,

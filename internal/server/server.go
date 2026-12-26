@@ -309,14 +309,15 @@ func jobView(j state.Job) Job {
 // its fields.
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	cs := s.ConfigStatus()
+	answeredAt := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	if cs.Status != ConfigLoaded {
-		writeJSONGzip(w, r, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+		writeJSONGzip(w, r, State{AnsweredAt: answeredAt, Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
 			NeedsYou: []NeedsYou{}, UpNext: []DisplayNext{}, Accounts: []Account{}, DefaultModel: s.cfg.GlobalModel(), Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
 			OpenAtLogin: s.offersOpenAtLogin(r), Update: s.versionInfo(r)})
 		return
 	}
 	repos := s.cfg.ReposByName()
-	st := State{Config: cs, Repos: make([]RepoState, len(repos)), Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+	st := State{AnsweredAt: answeredAt, Config: cs, Repos: make([]RepoState, len(repos)), Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
 		UpNext: []DisplayNext{}, Version: s.Version, Update: s.versionInfo(r), Remote: s.remoteStatus(r)}
 	var all []state.Job
 	var terms []state.Terminal
