@@ -28,4 +28,17 @@ Those run on Linux. The `Mac tests` workflow (`.github/workflows/mac-tests.yml`)
 
 ### Site docs
 
-The public site's pages (Home, the product page at `/`, whose words are in `site/src/home.ts` and layout in `site/src/pages/index.astro`, and the docs pages in `site/src/content/docs/docs/`, served under `/docs/`; ADR 0004) describe what users see, so a PR that changes what users see updates the matching page in the same PR. The rule covers install and requirements (Install), updating and uninstalling, remote access, the queue, jobs and sessions, merging, and accounts and usage, each to the page of that name, plus a fix the FAQ describes, and Home when something it says stops being true. Internal refactors, tests, CI and developer tooling change nothing users see and leave the site alone. The live site is deployed with each release, not on merge (ADR 0004). The Release notes page is left alone too: the `release-notes` skill writes each version's file (`site/src/content/release-notes/`) before its tag. When the console's look changes, run `make site-shots` and commit the new screenshots. The Claude review checks this rule.
+The public site's pages (Home, the product page at `/`, whose words are in `site/src/home.ts` and layout in `site/src/pages/index.astro`, and the docs pages in `site/src/content/docs/docs/`, served under `/docs/`; ADR 0004) describe what users see, so a PR that changes what users see updates the matching page in the same PR. Which page:
+
+- **Overview**: the main ideas, and the links by task. **Install**: requirements, installing, first launch. **Prepare your work**: the workflow plugin, setting up a repo, labels, specs, tickets and triage.
+- **The queue**, **Jobs and sessions**, **Terminals** (blank, triage and review), **Merging**, **Accounts and usage**: each its own subject.
+- **Using the console**: the side panel, windows, images, installing it, phones, push notifications.
+- **Remote access**: the levels, turning it on, links and tokens, passkeys, what a remote device can do. **Cloudflare Tunnel** and **Wall display**: each its own subject.
+- **Workers**: what one is and whether to add one. **Add a worker**: setup, tools, capacity. **Where jobs run**: a repo's workers and tools, slots, Auto's choice, the Machine menu. **Worker sign-ins and security**: GitHub and Claude there, and what a worker holds. **Worker troubleshooting**: its states, problems, warnings and readiness. **Fly Sprites**: their setup.
+- **Code Factory Cloud**: everything that needs it, which isn't available yet; other pages keep at most a sentence that says so and a link.
+- **Updating and uninstalling**: these, and where state is kept. **Reference**: every command, flag, config field and repo setting, with its default. **FAQ / troubleshooting**: a common problem and its fix.
+- Home, when something it says stops being true.
+
+Revise what the page says rather than only adding to it: rewrite or cut what the change makes wrong, repeated or needless. Each fact has one home, and other pages link to it. A new page goes in the sidebar (`site/src/site-settings.mjs`) and in this list; a heading that moves or is renamed gets an entry in `site/src/moved-sections.ts`.
+
+Internal refactors, tests, CI and developer tooling change nothing users see and leave the site alone. The live site is deployed with each release, not on merge (ADR 0004). The **Release notes** page is left alone too: the `release-notes` skill writes each version's file (`site/src/content/release-notes/`) before its tag. When the console's look changes, run `make site-shots` and commit the new screenshots. The Claude review checks this rule.
