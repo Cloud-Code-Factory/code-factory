@@ -274,9 +274,9 @@ fingerprint, a face or a PIN, not just a touch. A passkey that can't do that is 
 PIN can't be added and doesn't sign in. The sign-in page doesn't name any passkey either: the device finds its own.
 
 If a security key can't sign in, set a PIN on it (in your computer's or phone's security key settings) and add it
-again, or add a passkey on another device, such as a phone with Face ID or a password manager. Passkeys added before
-this change are kept, but one that can't verify its user, or that the device didn't keep for itself, no longer signs
-in: add it again as above.
+again, or add a passkey on another device, such as a phone with Face ID or a password manager. A passkey added to
+an older version is kept, but one that can't verify its user, or that the device didn't keep for itself, no longer signs
+in: [add it again](#adding-a-passkey).
 
 ### Sessions, signing out and revoking
 
@@ -307,7 +307,7 @@ old ones, and each device adds a passkey again.
 ### Upgrading from the remote token
 
 Before passkeys, the Internet level took the remote token. It doesn't any more: after upgrading, every device that
-used the Internet level must add a passkey as above. The LAN level still uses the remote token, unchanged.
+used the Internet level must [add a passkey](#adding-a-passkey). The LAN level still uses the remote token, unchanged.
 
 Passkeys and their sessions are kept in `~/.config/code-factory/passkeys.json`, readable by your user only.
 

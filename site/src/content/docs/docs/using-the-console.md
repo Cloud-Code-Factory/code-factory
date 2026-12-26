@@ -1,6 +1,6 @@
 ---
 title: Using the console
-description: The console's side panel, windows, images and Open in Claude, installing it like an app, and using it on a phone, with push notifications.
+description: The console's side panel, windows, images, copying text and Open in Claude, installing it like an app, and using it on a phone, with push notifications.
 ---
 
 The **console** is the page where you watch your jobs and answer them. This page covers its [side panel](#the-side-panel)
@@ -50,6 +50,22 @@ image goes in once the terminal is back.
 The images are kept in Code Factory's own folder on that machine, never in the repo, and are deleted when the session's
 window closes. A shell takes no images, and neither does a tmux window Code Factory didn't open.
 
+## Copying text from a terminal
+
+Drag over text in a terminal and let go: it's copied to the clipboard. In a shell, the highlight then disappears, unless
+your tmux has the mouse off: then it stays, and Cmd-C copies it. Claude Code says so with a message of its own, and a
+shell at the bottom right of its terminal: **Copied 42 characters to clipboard**. A Cmd-C copy shows no notice.
+
+On a Mac, Option-drag makes a selection that stays highlighted whatever the app does with the mouse, and Cmd-C copies
+it. On other systems, Shift-drag does the same.
+
+A browser may refuse a copy it didn't see you ask for. Safari, for one, copies only on a click or a key press. Then
+nothing reaches the clipboard, and a shell says **Couldn't copy: the browser refused**: use Option-drag and Cmd-C
+instead.
+
+An app in the terminal never reads your clipboard. It can put text there only just after you click or type in the
+terminal, so a program a job runs can't set it while you're working elsewhere.
+
 ## Open in Claude
 
 Every Claude session starts with Remote Control on, so it also shows up in the Claude app. Each Claude window has **Open
@@ -64,9 +80,8 @@ looks it up on the worker.
 ## Resource use
 
 The console's header shows this Mac's CPU (over all its cores), the memory in use of the total, and the memory pressure,
-such as `CPU 34%  21 GB / 32 GB  pressure normal`. With workers, it shows a [Machines chip](/docs/where-jobs-run/#the-machines-chip) instead:
-this Mac's CPU and memory and the number of workers, coloured by the worst machine and naming it. Click it for every
-machine's figures, each worker's read over its connection. On a phone, the header's figures condense to a chip of CPU
+such as `CPU 34%  21 GB / 32 GB  pressure normal`. With workers, it shows a [Machines chip](/docs/where-jobs-run/#the-machines-chip) instead,
+which opens to every machine's figures. On a phone, the header's figures condense to a chip of CPU
 and memory percent, such as `34% · 67%`, that opens to the full figures. The figures turn amber when memory pressure
 rises or the CPU stays near full, and red at critical memory pressure. At critical pressure Auto also holds back by
 itself on that machine (a [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)). Each running job and each

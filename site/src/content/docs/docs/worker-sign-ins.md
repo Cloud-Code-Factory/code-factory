@@ -138,7 +138,7 @@ here.
 
 Sign each folder in to the **same login** as on this Mac. A job's usage counts toward the login it runs as, so an
 account signed in as another login on the worker would spend that login's usage, not the one its [usage
-cap](/docs/concepts/accounts-and-usage/) watches.
+cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) watches.
 
 The readiness check compares each account's login on the worker (its email and organization, from `claude auth status
 --json`) with this Mac's, and shows a **warning** when they differ, with only the part that does: **work: signed in to

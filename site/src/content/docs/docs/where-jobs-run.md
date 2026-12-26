@@ -89,7 +89,7 @@ same.
 ## Slots on each machine
 
 A job holds a slot on its repo and a slot on its machine, for as long as the
-[slot rule](/docs/concepts/jobs/) says:
+[slot rule](/docs/concepts/jobs/#slots-how-many-run-at-once) says:
 
 - **A repo's sessions at once** caps its jobs across every machine: a repo set to 3, with 2 jobs on a worker and 1 on
   this Mac, starts nothing more.
@@ -214,7 +214,7 @@ account. Then, over the worker's SSH connection:
   are the worker's, read there as the job starts: this Mac's aren't copied. On a host that comes from an image, such
   as a Fly Sprite, `~/.claude/CLAUDE.md` is the image's (on a Sprite, Fly's guidance on its own tools), so leave the
   switch off unless you want that in every job.
-- **Usage.** A job on a worker counts toward its account's [usage cap](/docs/concepts/accounts-and-usage/) as a job on
+- **Usage.** A job on a worker counts toward its account's [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as a job on
   this Mac does, read every few seconds while it runs. Usage is the account's, not the machine's: the newest reading,
   from this Mac or any worker, is what the cap goes by. A reading from a worker whose clock is more than a minute ahead
   of this Mac's is left out, and the log says so.

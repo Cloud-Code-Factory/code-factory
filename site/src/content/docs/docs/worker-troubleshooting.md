@@ -63,13 +63,15 @@ needs you, with a button that opens it.
 | What is wrong | How to fix it |
 | --- | --- |
 | `tmux`, `git`, `gh` or Claude Code isn't installed | [Install the tools](/docs/add-a-worker/#install-the-tools) |
-| Node isn't installed, is older than 26.15.1 (with the version found), or doesn't run, as Node's arm64 build doesn't without `libatomic1` | [Install it in the **Tools** step](/docs/faq/#a-worker-needs-node-or-a-repos-tool) |
+| Node isn't installed where an SSH session finds it, is older than 26.15.1 (**Node is v20.11.1**), or is installed but doesn't run, as Node's arm64 build doesn't without `libatomic1` | [Install it in the **Tools** step](/docs/add-a-worker/#install-the-tools), or [by hand](/docs/add-a-worker/#3-install-the-tools-on-the-worker) |
 | gh isn't signed in to GitHub, or its sign-in has expired | **Sign in** beside it: see [GitHub on a worker](/docs/worker-sign-ins/#github-on-a-worker) |
 | None of the accounts it needs is signed in with its first-run setup finished | **Sign in** or **First run** beside one of them, which is enough for its repos' jobs: see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker) |
 | The login Keychain is locked | [Unlock it](#keychain-locked-macos-workers) |
 | Code Factory doesn't run on its OS or CPU | Use [another machine](/docs/add-a-worker/#what-a-worker-needs) |
 
 ![A worker's details in the console: under Takes no jobs until this is fixed, tmux isn't installed; then as warnings, the work account not signed in, with the repos it holds back, Sign in and Show command, the ci account's unfinished first-run setup with First run and its command shown, and that the client account is signed in to another organization than on the Mac, and the default account's one line](../../../assets/shots/workers-problems.png)
+
+A job that reached a machine without a good enough Node stops with a **NEEDS NODE** line rather than work around it.
 
 ### Keychain locked (macOS workers)
 
@@ -94,7 +96,9 @@ it holds back, if any:
 | An account isn't signed in there, such as **work: not signed in, which holds back acme/api**, or hasn't finished its first-run setup | The jobs of that account's repos | [**Sign in**](/docs/worker-sign-ins/#sign-an-account-in) or [**First run**](/docs/worker-sign-ins/#finish-the-first-run-setup) beside it |
 | An account is signed in as another login than on this Mac | Auto starts none of that account's jobs there | [**Sign in**](/docs/worker-sign-ins/#use-the-same-login-as-on-this-mac) beside it, as the same login |
 | The GitHub sign-in can't push to a repo | That repo's jobs | [Sign in with one that can](/docs/worker-sign-ins/#repos-it-cant-push-to) |
-| A repo's tool isn't there, such as **acme/api needs go** | That repo's jobs | [Install it](/docs/where-jobs-run/#tools-a-repo-needs) |
+| A repo's tool isn't there, such as **acme/api needs go** | That repo's jobs | [Install it](/docs/where-jobs-run/#tools-a-repo-needs), or take it off the repo's list |
+| **acme/api needs docker, and its daemon doesn't answer**: `docker` is there but can't be used | That repo's jobs | Run what the **Tools** step shows: see [Docker on a worker](/docs/where-jobs-run/#docker-on-a-worker) |
+| **Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** | Nothing, but that repo's builds may fail | [**Install**](/docs/where-jobs-run/#tools-a-repo-needs) in the **Tools** step |
 | The SSH connection uses outdated encryption | Nothing | [Update the SSH server or your settings](#outdated-encryption) |
 
 A Fly Sprite can also have a note that it [can't hold itself awake](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs).

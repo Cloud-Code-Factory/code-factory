@@ -450,6 +450,20 @@ describe("FAQ / troubleshooting", () => {
   });
 });
 
+// A section's text: what is between its heading and the next one of its level or above.
+function sectionText(path: string, id: string): string {
+  const heading = page(path).getElementById(id);
+  if (!heading) throw new Error(`${path} has no #${id}`);
+  const level = Number(heading.tagName[1]);
+  let text = "";
+  for (let next = heading.closest(".sl-heading-wrapper")!.nextElementSibling; next; next = next.nextElementSibling) {
+    const inner = next.querySelector(":scope > :is(h1, h2, h3, h4, h5, h6)");
+    if (inner && Number(inner.tagName[1]) <= level) break;
+    text += `${next.textContent} `;
+  }
+  return text.replace(/\s+/g, " ");
+}
+
 // The sidebar's groups on a page, by label, each with the hrefs of its links.
 function sidebarGroups(path: string): Record<string, string[]> {
   return Object.fromEntries(
@@ -471,6 +485,14 @@ describe("The queue", () => {
 
   it("is in the sidebar's Concepts group", () => {
     expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/queue/");
+  });
+
+  it("covers specs, groups, what keeps an issue out, the claim, waiting, steering, triage and open pull requests", () => {
+    const text = page("docs/concepts/queue/index.html").querySelector("main")!.textContent!.replace(/\s+/g, " ");
+    for (const term of ["Refresh from GitHub", "sub-issues", "Start anyway", "waiting for its tickets to settle", "issues per group", "Blocked by", "Held out", "Mine",
+      "Skip labels", "Only assigned to me", "in-progress label", "waiting for a change", "Unskip", "Start triage", "Review & fix", "changes requested"]) {
+      expect(text).toContain(term);
+    }
   });
 });
 
@@ -521,9 +543,9 @@ describe("Using the console", () => {
     expect(main().querySelector("h1")?.textContent).toBe("Using the console");
   });
 
-  it("covers the side panel, the desktop, images, installing it, a phone and push notifications", () => {
+  it("covers the side panel, the desktop, images, copying text, installing it, a phone and push notifications", () => {
     const text = main().textContent!.replace(/\s+/g, " ");
-    for (const term of ["side panel", "Auto tile", "Machines", "[Image #1]", "Open in Claude", "Add to Dock", "Add to Home Screen", "Windows", "key bar",
+    for (const term of ["side panel", "Auto tile", "Machines", "[Image #1]", "to clipboard", "Option-drag", "Open in Claude", "Add to Dock", "Add to Home Screen", "Windows", "key bar",
       "compose box", "Back to live", "Turn on notifications", "push-key.pem", "HTTPS"]) {
       expect(text).toContain(term);
     }
@@ -577,6 +599,12 @@ describe("Accounts and usage", () => {
     for (const term of ["default account", "CLAUDE_CONFIG_DIR", "usage cap", "5-hour", "weekly", "70%", "Auto rate", "work left", "finish estimate", "issues/h"]) {
       expect(text).toContain(term);
     }
+  });
+
+  it("says how to cancel a sign-in, and that an API key runs no jobs, where it signs an account in", () => {
+    const text = sectionText("docs/concepts/accounts-and-usage/index.html", "signing-an-account-in");
+    for (const term of ["Cancel sign-in", "API key runs no jobs"]) expect(text).toContain(term);
+    expect(sectionText("docs/concepts/accounts-and-usage/index.html", "finishing-a-new-accounts-setup")).not.toMatch(/Cancel sign-in|API key/);
   });
 });
 
