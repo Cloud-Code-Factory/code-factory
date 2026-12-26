@@ -39,7 +39,7 @@ func (m *Manager) Stop(ctx context.Context, id string) (state.Job, error) {
 	if m.downNow(j) {
 		return m.stopUnreachable(ctx, j)
 	}
-	if _, err := m.end(ctx, j.Worker, machine.Ending{Window: machine.Window{ID: j.Window}, Rule: machine.Keep, Images: j.ID}); errors.Is(err, machine.ErrUnreachable) {
+	if _, err := m.end(ctx, j.Worker, machine.Ending{Window: jobWindow(j, j.Window), Rule: machine.Keep, Images: j.ID}); errors.Is(err, machine.ErrUnreachable) {
 		return m.stopUnreachable(ctx, j)
 	} else if err != nil {
 		return j, err

@@ -34,7 +34,7 @@ func stopManager(t *testing.T, bin string, j state.Job) *Manager {
 // stuckTmux is a tmux that can't kill window @1, which it still lists.
 func stuckTmux(t *testing.T) string {
 	bin := filepath.Join(t.TempDir(), "tmux")
-	script := "#!/bin/sh\ncase \"$*\" in *kill-window*) exit 1;; *list-windows*) echo '@1 %1 0  acme-1';; esac\n"
+	script := "#!/bin/sh\ncase \"$*\" in *kill-window*) exit 1;; *list-windows*) echo '@1  acme-1';; esac\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
