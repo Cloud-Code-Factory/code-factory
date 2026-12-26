@@ -717,7 +717,7 @@ scenes.push({
   },
   then: async (page) => {
     await page.getByRole("button", { name: "Next" }).click();
-    await page.getByLabel("Folder", { exact: true }).fill("/Users/sam/code/storefront");
+    await page.getByLabel("Folder", { exact: true }).fill("/Users/me/code/storefront");
   },
 });
 
