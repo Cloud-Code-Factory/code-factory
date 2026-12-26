@@ -94,7 +94,7 @@ func (w worker) starting() (func(), bool) { return w.starts.add(w.alias) }
 // tmuxServer is code-factory's tmux server on the worker, reached over its shared connection.
 func (w worker) tmuxServer() *tmux.Tmux {
 	ssh, alias := w.ssh, w.alias
-	return &tmux.Tmux{Bin: "tmux", Socket: w.socket, Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
+	return &tmux.Tmux{Bin: "tmux", Socket: w.socket, Host: alias, Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
 		return ssh.Cmd(ctx, alias, script, tty)
 	}}
 }

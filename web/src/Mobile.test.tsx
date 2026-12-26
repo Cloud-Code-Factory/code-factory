@@ -455,6 +455,7 @@ describe("the console crossing 900px", () => {
     fireEvent.click((await rows())[1]!);
     const win = await screen.findByRole("article", { name: "widgets-spec-2" });
     expect(sockets).toHaveLength(1);
+    expect(sockets[0]!.background).toBe(false); // opened by hand, it takes the terminal's size
 
     resize(1400);
     await waitFor(headerInReach);

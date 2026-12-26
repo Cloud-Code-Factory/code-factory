@@ -96,7 +96,7 @@ describe("a live terminal on a touch screen", () => {
     fireEvent.touchEnd(el, { touches: [] });
     expect(t.options.fontSize).toBe(18);
     expect(fit.fits).toBeGreaterThan(before);
-    expect(frames(sockets[0]!.socket)).toContainEqual({ type: "resize", cols: 66, rows: 20 });
+    expect(frames(sockets[0]!.socket)).toContainEqual({ type: "resize", cols: 66, rows: 20, background: true });
     expect(frames(sockets[0]!.socket).filter((f) => f.type === "scroll")).toEqual([]); // a pinch doesn't scroll
     unmount();
 
@@ -163,8 +163,8 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
     expect(terms[0]!.options.fontSize).toBe(14);
     // Only the sizes drawn are sent, one for each turn.
     expect(resizes()).toEqual([
-      { type: "resize", cols: 66, rows: 30 },
-      { type: "resize", cols: 42, rows: 42 },
+      { type: "resize", cols: 66, rows: 30, background: true },
+      { type: "resize", cols: 42, rows: 42, background: true },
     ]);
     expect(kept()).toBe("20");
   });

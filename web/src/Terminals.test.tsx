@@ -35,7 +35,7 @@ describe("blank terminals", () => {
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "shell" } }),
     );
     expect(await screen.findByRole("article", { name: api.state.terminals![0]!.name })).toBeInTheDocument();
-    expect(sockets.some((s) => s.terminal === api.state.terminals![0]!.id)).toBe(true);
+    expect(sockets.find((s) => s.terminal === api.state.terminals![0]!.id)).toMatchObject({ background: false });
     // The repo's card has no list of them: the Terminals view does, under the repo's heading, with no jobs.
     expect(within(panel).queryByRole("list", { name: "Terminals" })).not.toBeInTheDocument();
     const group = within(await showView("Terminals")).getByRole("region", { name: "Running in acme/widgets" });

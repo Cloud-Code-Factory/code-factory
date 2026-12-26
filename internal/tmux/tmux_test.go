@@ -301,9 +301,12 @@ func TestCommandLine(t *testing.T) {
 	if (&Tmux{Bin: bin}).Remote() || !(&Tmux{Bin: bin, Over: over}).Remote() {
 		t.Error("Remote is wrong")
 	}
-	args := (&Tmux{Bin: bin, Socket: "sock"}).AttachArgs("web-w3")
-	if got := strings.Join(args, " "); got != "-L sock -u -T hyperlinks,clipboard attach-session -E -t =web-w3" {
-		t.Errorf("AttachArgs: %s", got)
+	for flag, ignoreSize := range map[string]bool{"": false, " -f ignore-size": true} {
+		args := (&Tmux{Bin: bin, Socket: "sock"}).AttachArgs("web-w3", "x", ignoreSize)
+		if got := strings.Join(args, " "); got != "-L sock -u -T hyperlinks,clipboard attach-session -E"+flag+
+			" -t =web-w3 ; set-option -F -t =web-w3: @code-factory-client-x #{client_name}" {
+			t.Errorf("AttachArgs: %s", got)
+		}
 	}
 }
 

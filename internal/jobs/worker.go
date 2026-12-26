@@ -34,7 +34,7 @@ func (m *Manager) TmuxOfWorker(alias string) *tmux.Tmux { return m.workerTmux(al
 // workerTmux is the jobs' tmux server on the worker alias, reached over its shared connection.
 func (m *Manager) workerTmux(alias string) *tmux.Tmux {
 	ssh := m.Workers
-	return &tmux.Tmux{Bin: "tmux", Socket: m.WorkerSocket, Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
+	return &tmux.Tmux{Bin: "tmux", Socket: m.WorkerSocket, Host: alias, Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
 		return ssh.Cmd(ctx, alias, script, tty)
 	}}
 }

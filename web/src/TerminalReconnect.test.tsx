@@ -177,8 +177,8 @@ describe("a terminal whose connection was lost", () => {
     close(1006);
     await pass(2000);
     expect(sockets.map((s) => s.url)).toEqual([
-      "/api/term?window=@3&worker=mini&cols=100&rows=30",
-      "/api/term?window=@3&worker=mini&server=41&cols=100&rows=30",
+      "/api/term?window=@3&worker=mini&cols=100&rows=30&background=1",
+      "/api/term?window=@3&worker=mini&server=41&cols=100&rows=30&background=1",
     ]);
   });
 
@@ -246,7 +246,7 @@ describe("a terminal whose connection was lost", () => {
     expect(frames(s)).toEqual([]);
     s.readyState = 1;
     act(() => s.onopen?.());
-    expect(frames(s)).toEqual([{ type: "resize", cols: 90, rows: 20 }]);
+    expect(frames(s)).toEqual([{ type: "resize", cols: 90, rows: 20, background: true }]);
   });
 
   it("reports a session that ended meanwhile as one that ends while connected", async () => {

@@ -67,6 +67,18 @@ instead.
 An app in the terminal never reads your clipboard. It can put text there only just after you click or type in the
 terminal, so a program a job runs can't set it while you're working elsewhere.
 
+## A terminal open on two screens
+
+A terminal has one size, however many screens show it, and **the screen in use sets it**: the one where you last opened
+the terminal yourself, tapped or clicked it, or sent it anything, from the key bar and compose box too. So a shell you
+open on your phone fits the phone, even with the console open on your Mac, and fits the Mac again once you click or type
+in it there. Until then the other screen may show it narrower than its window, or cut off.
+
+A console that only shows the terminal doesn't change its size: not by opening it by itself, connecting again, or having
+its window resized. When you come back to the page, only a terminal that is full screen, as on a phone, takes the size.
+When the screen in use closes, another one still showing the terminal takes over. A terminal you attached to tmux
+yourself counts as a screen too, and takes the size when you use it.
+
 ## Open in Claude
 
 Every Claude session starts with Remote Control on, so it also shows up in the Claude app. Each Claude window has **Open

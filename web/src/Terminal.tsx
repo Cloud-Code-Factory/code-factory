@@ -15,6 +15,7 @@ export type TerminalProps = {
   outcome?: Outcome;
   focusTick?: number;
   onFocused?: () => void;
+  fullScreen?: boolean; // its window covers the page, as every window opened on a phone does
   onEnded?: () => void;
   tmuxWindow?: string;
   tmuxWorker?: string; // the worker tmuxWindow is on; none for the Mac's

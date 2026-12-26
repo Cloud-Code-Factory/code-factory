@@ -19,6 +19,9 @@ func isReply(b []byte) bool {
 	return true
 }
 
+// isFocus says whether b is one focus report: the terminal took the focus, or lost it.
+func isFocus(b []byte) bool { return string(b) == "\x1b[I" || string(b) == "\x1b[O" }
+
 // replyLen is the length of the one reply b starts with, or 0 when it doesn't start with one.
 func replyLen(b []byte) int {
 	if len(b) < 2 || b[0] != esc {
