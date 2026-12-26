@@ -109,6 +109,7 @@ export function Desktop({
   list = true,
   onRepos,
   onBack,
+  backName,
   waiting,
   finished,
   onShowWaiting,
@@ -119,7 +120,8 @@ export function Desktop({
   onShowWaiting?: (key: string) => void; // a tap on one of those: Needs you's Show window
   list?: boolean; // a narrow screen shows the Windows list: false while another tab shows
   onRepos?: () => void; // the empty list's way to the Repos tab
-  onBack?: () => void; // a narrow screen's back chevron, from full window to the list; onExitFull when left out
+  onBack?: () => void; // a narrow screen's back chevron, from full window to the tab behind it; onExitFull when left out
+  backName?: string; // the back chevron's name, which says where it goes
   closed?: Closed[];
   onOpen?: (key: string) => void;
   onClose?: (key: string) => void;
@@ -296,17 +298,9 @@ export function Desktop({
 
   const empty = items.length === 0 && <p className="desk-empty">No job is running.</p>;
 
-  // A narrow screen's list: a row opens its window full window (one not open, opened first), and coming back to the
-  // list, by the back chevron or Back, finds it scrolled where it was left.
+  // A narrow screen's list: a row opens its window full window (one not open, opened first).
   const listed = narrow && !full;
-  const scrollAt = useRef(0);
-  const wasListed = useRef(listed);
-  useLayoutEffect(() => {
-    if (listed && !wasListed.current && scrollAt.current > 0) window.scrollTo(0, scrollAt.current);
-    wasListed.current = listed;
-  }, [listed]);
   const pick = (key: string, open: boolean) => {
-    scrollAt.current = window.scrollY;
     if (waiting?.some((w) => w.key === key)) {
       onShowWaiting?.(key);
       return;
@@ -371,6 +365,7 @@ export function Desktop({
               desk={desk}
               others={onShow.filter((o) => o !== it).map((o) => shown(layout.wins[o.key]!))}
               onBack={narrow ? (onBack ?? onExitFull) : undefined}
+              backName={backName}
               onRaise={(withKeyboard) => onRaise(it.key, withKeyboard)}
               onGeometry={(g, s) =>
                 update(it.key, (x) => {

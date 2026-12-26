@@ -134,6 +134,7 @@ describe("a repo's open pull requests", () => {
     const j = job({ id: "j3", pr: 52 });
     installFakeApi({ repos: [widgets({ pullRequests: [{ ...prs[0]!, job: "j3" }] })], jobs: [j], remote: remoteOf({ level: "lan", remote: true, terminal: false }) });
     show();
+    fireEvent.click(await screen.findByRole("tab", { name: "Repos" }));
     const list = await openSection(1);
     expect(list).toHaveTextContent(/#52\s*Add gears.*checks passing/);
     fireEvent.click(within(list).getByRole("button", { name: "Open its job #52" }));
