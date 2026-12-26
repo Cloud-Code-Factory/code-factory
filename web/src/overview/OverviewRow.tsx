@@ -9,6 +9,7 @@ export function OverviewRow({
   where,
   why,
   time,
+  status,
   links,
   actions,
   attention,
@@ -18,6 +19,7 @@ export function OverviewRow({
   where: ReactNode; // its repo, and what else says where it is
   why?: string;
   time?: string;
+  status?: ReactNode;
   links?: ReactNode;
   actions?: ReactNode;
   attention?: boolean; // it waits on you
@@ -33,6 +35,7 @@ export function OverviewRow({
         </span>
         {why && <span className="win-row-why">{why}</span>}
       </span>
+      {status && <span className="win-row-status">{status}</span>}
       {onOpen && <Chevron />}
     </>
   );
