@@ -88,6 +88,7 @@ func (z *sizes) join(key windowKey, tm *tmux.Tmux, view string, at size, backgro
 	w.screens = append(w.screens, s)
 	if !background {
 		w.use(s)
+		w.taking = false // tmux gives it the size as it attaches: later, another may have been used since
 	}
 	return s
 }
