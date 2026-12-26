@@ -428,7 +428,8 @@ func (m *Manager) watch(ctx context.Context, worker string, t *test, n int) {
 }
 
 // look reads the worker's memory once, and stops t when n copies leave too little; false when it couldn't be read. What
-// copies that aren't started will take counts too; once they are, it is part of what is in use. lost counts the reads that failed in a row: readsLost stop t too, as a machine out of memory may be too slow to answer.
+// copies that aren't started will take counts too; once they are, it is part of what is in use. lost counts the reads that
+// failed in a row: readsLost stop t too, as a machine out of memory may be too slow to answer.
 func (m *Manager) look(worker string, t *test, n int, started bool, lost *int) bool {
 	ctx, cancel := context.WithTimeout(t.ctx, readLimit)
 	defer cancel()

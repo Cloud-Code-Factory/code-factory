@@ -181,7 +181,11 @@ var capacityWork string
 const (
 	// capacityUnits is how much work a copy does: a starting point, to be tuned, for about 15 seconds alone on a typical
 	// worker.
-	capacityUnits = 24
+	//
+	// Measured on 2026-12-25 in a VM with 4 CPUs and 4 GB on a Raspberry Pi 5 (Debian 13, Node 26.15.1): 15 seconds alone.
+	// 2, 3, 4 and 5 at once, holding less memory so that 5 fit, took 1.06, 1.2, 1.4 and over 1.5 times as long. A faster
+	// machine takes less.
+	capacityUnits = 18
 	// copyOverhead is what a copy's Node and git take of its memory themselves: the rest is filled.
 	copyOverhead = 192 << 20
 )

@@ -80,9 +80,9 @@ function stopText(t: Test, worker: string): string {
 }
 
 // CapacityTest is Test capacity: one click runs copies of Code Factory's own workload on the worker, more each time, and
-// suggests the two numbers from the most it kept up with. The operator uses them, sets others in the fields beside it, or ignores them:
-// nothing is saved without a click. save saves the two numbers. A test under way, or the last one, shows again when Settings
-// opens again. Nothing on a cloud worker or a Fly Sprite, which are billed by use, and which the server refuses too.
+// suggests the two numbers from the most it kept up with. The operator uses them, sets others in the
+// fields beside it, or ignores them: nothing is saved without a click. save saves the two numbers. A test under way, or the
+// last one, shows again when Settings opens again. Nothing on a cloud worker or a Fly Sprite, which are billed by use, and which the server refuses too.
 export function CapacityTest({ worker, save }: { worker: Worker; save: (n: Numbers) => Promise<boolean> }) {
   const { alias } = worker;
   const offered = !worker.cloud && !worker.readiness?.sprite;
