@@ -9,8 +9,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 )
 
-func terminalView(t state.Terminal) BlankTerminal {
-	v := BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Created: t.Created.Format("2006-01-02T15:04:05Z"),
+func (s *Server) terminalView(t state.Terminal) BlankTerminal {
+	v := BlankTerminal{ID: t.ID, Repo: t.Repo, Kind: t.Kind, Name: t.Name, Title: s.terminalTitle(t), Created: t.Created.Format("2006-01-02T15:04:05Z"),
 		Issue: t.Issue, PullRequest: t.PullRequest, Merged: t.Merged, Worker: t.Worker, Notice: t.Notice, Waiting: t.Waiting, WaitKind: t.WaitKind}
 	if !t.WaitSince.IsZero() {
 		v.WaitSince = t.WaitSince.Format("2006-01-02T15:04:05Z")
@@ -51,7 +51,7 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	var refused jobs.Refused
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"terminal": terminalView(t)})
+		writeJSON(w, http.StatusOK, map[string]any{"terminal": s.terminalView(t)})
 	case errors.As(err, &unknown):
 		httpError(w, http.StatusNotFound, err.Error())
 	case errors.As(err, &bad), errors.As(err, &badTriage), errors.As(err, &badReview):

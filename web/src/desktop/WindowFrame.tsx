@@ -69,10 +69,12 @@ export function WindowFrame(p: {
   onFull: () => void;
   onExitFull: () => void;
   onBack?: () => void; // a phone's back chevron, in place of Exit full window
+  backName?: string; // its name, which says where it goes
 }) {
   const ref = useRef<HTMLElement>(null);
   const onDesk = !p.full;
   const phone = p.full && !!p.onBack;
+  const backName = p.backName ?? "Back to the windows";
   useKeyboardFit(ref, phone);
 
   // Its place on the desktop, set on every render except while the pointer is moving it.
@@ -207,7 +209,7 @@ export function WindowFrame(p: {
         }}
       >
         {phone && (
-          <button type="button" className="win-back" onClick={p.onBack} aria-label="Back to the windows" title="Back to the windows">
+          <button type="button" className="win-back" onClick={p.onBack} aria-label={backName} title={backName}>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M15 6l-6 6 6 6" />
             </svg>

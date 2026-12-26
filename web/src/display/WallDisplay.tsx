@@ -1,4 +1,5 @@
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
+import { duration } from "../sharedWords";
 import { statusWord } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
@@ -306,13 +307,5 @@ function numbers(ns: number[]): string {
 
 // clock is the time of day of an RFC 3339 time in its own zone: the Mac's, whatever this device's clock and zone say.
 const clock = (at: string): string => at.slice(11, 16);
-
-function duration(seconds: number): string {
-  const min = Math.floor(seconds / 60);
-  if (min < 1) return "under a minute";
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  return h < 24 ? `${h} h ${min % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
-}
 
 const ago = (seconds: number): string => (seconds < 60 ? "less than a minute ago" : `${duration(seconds)} ago`);

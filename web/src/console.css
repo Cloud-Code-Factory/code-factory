@@ -1510,6 +1510,43 @@ body:has(.win-full) main {
 .win-list-empty p {
   margin: 0 0 var(--s2);
 }
+/* A phone's Overview: its sections one under the other, their rows drawn as the Windows list's (overview/). */
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.overview h2 {
+  margin: 0 0 var(--s2);
+  font-size: 15px;
+}
+/* a title and a note wrap, where a button's text doesn't; and the bar of a row that waits on you runs its whole height */
+.overview .win-row {
+  white-space: normal;
+}
+.overview .win-row[data-attention="true"] {
+  box-shadow: none;
+}
+.overview .win-item:has(> .win-row[data-attention="true"]) {
+  box-shadow: inset 3px 0 0 var(--warn-border);
+}
+.overview-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.overview .win-row-why {
+  color: var(--text);
+}
+/* a row's buttons, over its tap area as its links are */
+.overview-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  width: fit-content;
+  padding: 0 var(--s2) var(--s3) var(--s4);
+}
 /* A phone's window full screen: a back chevron starts its bar. */
 .win-back {
   display: grid;

@@ -48,7 +48,7 @@ func (s *Server) mergeTerminal(w http.ResponseWriter, r *http.Request, id string
 	var refused jobs.Refused
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"terminal": terminalView(t)})
+		writeJSON(w, http.StatusOK, map[string]any{"terminal": s.terminalView(t)})
 	case errors.As(err, &none):
 		httpError(w, http.StatusNotFound, err.Error())
 	case errors.As(err, &refused):

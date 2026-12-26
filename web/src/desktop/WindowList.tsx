@@ -153,7 +153,8 @@ export function WindowList({
   );
 }
 
-function Chevron() {
+// Chevron ends a row that opens something.
+export function Chevron() {
   return (
     <svg
       className="chevron"
