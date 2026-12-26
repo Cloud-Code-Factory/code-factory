@@ -116,3 +116,102 @@ describe("a live terminal on a touch screen", () => {
     expect(terms[1]!.options.fontSize).toBe(8);
   });
 });
+
+// The box of a terminal as wide as a phone's screen, which holds what xterm was measured to draw there: 49 columns at
+// 12px, 42 at 14px, 37 at 16px and 29 at 20px on a 390px wide screen. 14px is the largest that holds the least, 40.
+const phone = { width: 390 };
+const fitPhone = (t: FakeTerm) => {
+  const fontSize = t.options.fontSize ?? 12;
+  return { cols: Math.floor((phone.width - 22) / (fontSize * 0.6187)), rows: Math.floor(600 / fontSize) };
+};
+const turn = (width: number) => {
+  phone.width = width;
+  act(() => void window.dispatchEvent(new Event("resize")));
+};
+const FONT_KEY = "code-factory.terminal-font.v1";
+const kept = () => window.localStorage.getItem(FONT_KEY);
+const pinch = (...apart: number[]) => {
+  const el = screenEl();
+  fireEvent.touchStart(el, { touches: [touch(0, 100), touch(apart[0]!, 100)] });
+  for (const x of apart.slice(1)) fireEvent.touchMove(el, { touches: [touch(0, 100), touch(x, 100)] });
+  fireEvent.touchEnd(el, { touches: [] });
+};
+const resizes = () => frames(sockets[0]!.socket).filter((f) => f.type === "resize");
+
+describe("a font size at which 40 columns don't fit the terminal's box", () => {
+  beforeEach(() => {
+    phone.width = 390;
+    fit.propose = fitPhone;
+    window.localStorage.clear();
+  });
+
+  it("is drawn at the largest size at which they do, and stays kept", () => {
+    window.localStorage.setItem(FONT_KEY, "20");
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    expect(terms[0]!.options.fontSize).toBe(14);
+    expect(terms[0]!.cols).toBe(42);
+    expect(sockets[0]!.cols).toBe(42);
+    expect(kept()).toBe("20");
+  });
+
+  it("grows back to the kept size with more room, and is limited again with less", () => {
+    window.localStorage.setItem(FONT_KEY, "20");
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    turn(844);
+    expect(terms[0]!.options.fontSize).toBe(20);
+    turn(390);
+    expect(terms[0]!.options.fontSize).toBe(14);
+    // Only the sizes drawn are sent, one for each turn.
+    expect(resizes()).toEqual([
+      { type: "resize", cols: 66, rows: 30 },
+      { type: "resize", cols: 42, rows: 42 },
+    ]);
+    expect(kept()).toBe("20");
+  });
+
+  it("isn't reached by a pinch, which keeps the size it drew", () => {
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    pinch(100, 300);
+    expect(terms[0]!.options.fontSize).toBe(14);
+    expect(terms[0]!.cols).toBe(42);
+    expect(kept()).toBe("14");
+  });
+
+  it("stays kept when a pinch out at the limit changes nothing", () => {
+    window.localStorage.setItem(FONT_KEY, "20");
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    pinch(100, 120, 200);
+    expect(terms[0]!.options.fontSize).toBe(14);
+    expect(resizes()).toEqual([]);
+    expect(kept()).toBe("20");
+    turn(844);
+    expect(terms[0]!.options.fontSize).toBe(20);
+  });
+
+  it("is left at once by pinching in, from the size drawn, also in the pinch that went past it", () => {
+    window.localStorage.setItem(FONT_KEY, "20");
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    pinch(100, 90);
+    expect(terms[0]!.options.fontSize).toBe(13);
+    expect(kept()).toBe("13");
+    pinch(100, 200, 180);
+    expect(terms[0]!.options.fontSize).toBe(13);
+  });
+
+  it("is 8px, cut off, in a box too narrow for any", () => {
+    phone.width = 200;
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    expect(terms[0]!.options.fontSize).toBe(8);
+    expect(terms[0]!.cols).toBe(40);
+    expect(kept()).toBeNull();
+  });
+
+  it("leaves the default size as it is on a phone", () => {
+    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    turn(844);
+    turn(390);
+    expect(terms[0]!.options.fontSize).toBe(12);
+    expect(terms[0]!.cols).toBe(49);
+    expect(kept()).toBeNull();
+  });
+});

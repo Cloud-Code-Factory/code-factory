@@ -11,7 +11,7 @@ import { openBlankSocket, openFirstRunSocket, openTerminalSocket, openWindowSock
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { filesPasted, isImage, NOT_AN_IMAGE, pastedPath } from "./terminalImages";
-import { attachGestures, loadFontSize } from "./terminalGestures";
+import { attachGestures, FONT_MIN, loadFontSize, saveFontSize } from "./terminalGestures";
 import { SHIFT_ENTER, type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
 // A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
@@ -42,8 +42,9 @@ const OPEN_MS = 30000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
 const FAILED_MS = 8000; // and why an image couldn't be added
 // The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
-// it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
-// least (narrower than any phone) shows the terminal cut off, rather than drawn wrong.
+// it sends is always the size it draws, and tmux's lines land where it shows them. The font is made smaller for the
+// least columns to fit (fitBox). A box too small for them even so (narrower than any phone) shows the terminal cut off,
+// rather than drawn wrong.
 const COLS = [40, 400] as const;
 const ROWS = [8, 200] as const;
 // What xterm sends by itself, not typed: focus reports, and its answers to what tmux asks when it attaches (device
@@ -145,10 +146,14 @@ export function LiveTerminal({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    // The font size kept on this device, which only a pinch changes. The size drawn, term.options.fontSize, can be
+    // smaller (fitBox).
+    let keptFont = loadFontSize();
+    const drawnFont = () => term.options.fontSize ?? keptFont;
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
-      fontSize: loadFontSize(),
+      fontSize: keptFont,
       fontFamily: TERMINAL_FONTS,
       macOptionClickForcesSelection: true,
       // With Option-click now xterm's own, a quick Option-click would otherwise send the app arrow keys to move its
@@ -198,10 +203,17 @@ export function LiveTerminal({
     helper?.setAttribute("autocorrect", "off");
     helper?.setAttribute("autocapitalize", "off");
     helper?.setAttribute("spellcheck", "false");
-    // Fitted to its box, within the sizes the server takes. Before it is laid out, the server's size stands.
+    // Fitted to its box, within the sizes the server takes: at the kept font size, or the largest at which the least
+    // columns fit. xterm measures a new font size at once, and only the size settled on is drawn and sent. Before it is
+    // laid out, the server's size stands.
     const fitBox = () => {
       try {
-        const d = fit.proposeDimensions();
+        term.options.fontSize = keptFont;
+        let d = fit.proposeDimensions();
+        while (d && d.cols < COLS[0] && drawnFont() > FONT_MIN) {
+          term.options.fontSize = drawnFont() - 1;
+          d = fit.proposeDimensions();
+        }
         if (d && d.cols > 0 && d.rows > 0) term.resize(within(d.cols, COLS), within(d.rows, ROWS));
       } catch {
         /* not laid out yet */
@@ -395,13 +407,18 @@ export function LiveTerminal({
         if (lines > 0) scrolledBack.current = true;
         sendText({ type: "scroll", lines });
       },
-      fontSize: () => term.options.fontSize ?? 12,
+      fontSize: drawnFont,
       setFontSize: (n) => {
-        term.options.fontSize = n;
+        const kept = keptFont;
+        const drawn = drawnFont();
+        keptFont = n;
         refit();
+        // The size it came to is kept. Already at the largest that fits, nothing changed: a larger one kept stands.
+        if (drawnFont() === drawn) keptFont = kept;
+        else saveFontSize((keptFont = drawnFont()));
       },
       lineHeight: () =>
-        el.clientHeight > 0 && term.rows > 0 ? el.clientHeight / term.rows : (term.options.fontSize ?? 12) + 2,
+        el.clientHeight > 0 && term.rows > 0 ? el.clientHeight / term.rows : drawnFont() + 2,
     });
     // Back into view, or taking focus, it sends its size again, unchanged too: another client (a terminal on the Mac)
     // may have resized the window meanwhile (window-size latest), and the resize makes tmux draw at this size again.
