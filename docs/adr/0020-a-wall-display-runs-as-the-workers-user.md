@@ -15,7 +15,7 @@ So a session on that worker can read the display token. That is accepted, and sa
 - **The token goes over SSH's standard input** into a page that redirects to the display link, private to the user from the moment it exists. The browser is given the page's path, so the token is in no process's arguments; nor is it in the plan, its ID, the output or a log. The page is opened at every start, so a new token replaces the one the browser stored.
 - **One at a time**: the start script holds a lock for as long as the browser runs, which is also how the display is found, asked about and closed.
 - **The config keeps that a display was set up**, and when the token was made whose link it last got, never the token. That is how the console knows which workers to offer a new link to once it is replaced.
-- **When a display last read the summary** is kept by address, in memory. Reading it still starts no work.
+- **When a display last read the summary** is kept by address, in memory. Reading it still starts no work. The address also picks the worker whose CPU and memory the display graphs (ADR 0017).
 
 ## Considered options
 
