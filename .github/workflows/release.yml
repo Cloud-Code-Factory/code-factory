@@ -19,6 +19,7 @@ name: Release
 #   Site   deploys the public site from the tag's commit, with the Deploy site workflow (site.yml, ADR 0004), once a plain
 #          version is published: not for a pre-release, nor in a run by hand. The release is out by then, so a failure
 #          here shows on the run and undoes nothing: re-run the failed job, or run Deploy site by hand.
+#          Only by hand once a newer version is out: a re-run deploys this run's commit, so the older site comes back.
 #
 # The `release` environment is GitHub's to create, on first use, with no rules. A maintainer adds them in the repo's
 # settings: a required reviewer, whom every run then waits for before Sign starts, one by hand included; and which refs
