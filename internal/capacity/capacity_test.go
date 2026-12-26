@@ -343,6 +343,11 @@ func TestATestEndedLeavesNothing(t *testing.T) {
 			if st.Stopped != c.want || st.Suggested != nil || st.Left != "" || r.has("after") {
 				t.Errorf("%+v, after ran: %v", st, r.has("after"))
 			}
+			if name == "the worker removed" { // which waits only a little: the worker may still be cleaning up
+				for deadline := time.Now().Add(30 * time.Second); (r.isHeld() || len(r.folders()) != 1) && time.Now().Before(deadline); {
+					time.Sleep(20 * time.Millisecond)
+				}
+			}
 			for _, p := range stubbornPids {
 				r.gone(t, p)
 			}
