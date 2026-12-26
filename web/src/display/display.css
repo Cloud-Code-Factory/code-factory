@@ -291,40 +291,122 @@ footer {
   font-size: 1.35rem;
 }
 
-footer ul {
+footer ul,
+footer p {
   display: flex;
-  gap: 1.8rem;
+  white-space: nowrap;
 }
 
-/* A long name is cut, never what it is said about. */
+/* A long name is cut, never what is said about it: a row's items are laid out as one line, whose names alone shrink. */
 footer li {
-  min-width: 0;
-  display: flex;
-  gap: 0.6rem;
-  white-space: nowrap;
+  display: contents;
+}
+
+footer li > :first-child:not(.more) {
+  flex: 0 1 auto;
+}
+
+footer li + li > :first-child,
+footer li.more {
+  margin-left: 1.6rem;
+}
+
+footer li > span {
+  flex: none;
+  margin-left: 0.6rem;
 }
 
 footer ul:has(li:nth-child(3)) b {
   max-width: 8rem;
 }
 
-footer li > span {
-  flex: none;
-}
-
 footer b {
   color: var(--text);
 }
 
-footer [data-health="problem"] {
+footer [data-health="problem"] > span {
   color: var(--bad-text);
 }
 
-footer .answered {
+footer .more {
+  display: block;
   flex: none;
+}
+
+.mac,
+.answered {
+  flex: none;
+  white-space: nowrap;
+}
+
+.answered {
   margin-left: auto;
 }
 
-footer .more {
+/* In a takeover the Mac is on its last line, at the footer's size. */
+.rest .mac,
+.rest .answered {
+  align-self: center;
+  font-size: 1.35rem;
+}
+
+.rest .mac {
+  margin-left: auto;
+}
+
+.rest .mac + .answered {
+  margin-left: 0;
+}
+
+/* As the server's level has it, as in the console's header. */
+.figures[data-level] {
+  padding: 0 0.4rem;
+  border-radius: 0.4rem;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.figures[data-level="critical"] {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
+
+.takeover .figures[data-level="warn"] {
+  box-shadow: 0 0 0 1px var(--warn-border);
+}
+
+/* The worker this display is on: its last half hour. */
+.graph {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
+  white-space: nowrap;
+}
+
+.graph b {
+  flex: 0 1 auto;
+  max-width: 16rem;
+}
+
+.graph .figures {
   flex: none;
+}
+
+.graph svg {
+  flex: 1 1 0;
+  min-width: 10rem;
+  height: 2.6rem;
+  overflow: visible;
+  background: var(--row);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.graph path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 0.2rem;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
 }

@@ -1,4 +1,4 @@
-import type { Display, DisplayJob, DisplayWait } from "../generated/server";
+import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
 import { statusWord } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
@@ -50,7 +50,7 @@ function Now({ d }: { d: Display }) {
   return (
     <>
       {longest ? <Takeover d={d} longest={longest} others={others} /> : <Overview d={d} />}
-      <Footer d={d} />
+      <Footer d={d} takeover={!!longest} />
     </>
   );
 }
@@ -88,6 +88,7 @@ function Takeover({ d, longest, others }: { d: Display; longest: DisplayWait; ot
         {more(d.needsYouCount - d.needsYou.length)}
         <span>{d.runningCount} running</span>
         {d.failedCount > 0 && <span>{d.failedCount} failed</span>}
+        <Mac d={d} />
       </p>
     </main>
   );
@@ -187,9 +188,12 @@ function RunningJob({ j }: { j: DisplayJob }) {
 const windowNames: Record<string, string> = { five_hour: "5 h", seven_day: "7 d" };
 const healthWords = { ok: "OK", problem: "problem", checking: "checking", "setting-up": "being set up" };
 
-function Footer({ d }: { d: Display }) {
+// Footer has a row less in a takeover, whose own last line has the Mac: the takeover keeps the room.
+function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
+  const graph = takeover ? undefined : d.graph;
   return (
     <footer>
+      {graph && <Graph graph={graph} now={d.workers.find((w) => w.name === graph.worker)?.figures} />}
       <ul aria-label="Accounts">
         {d.accounts.map((a) => (
           <li key={a.name}>
@@ -203,12 +207,88 @@ function Footer({ d }: { d: Display }) {
         {d.workers.map((w) => (
           <li key={w.name} data-health={w.health}>
             <b>{w.name}</b> <span>{healthWords[w.health]}</span>
+            {w.figures && w.name !== graph?.worker && (
+              <>
+                {" "}
+                <Figures f={w.figures} />
+              </>
+            )}
           </li>
         ))}
         {rest(d.workerCount - d.workers.length)}
-        <li className="answered">The Mac answered at {clock(d.answeredAt)}</li>
       </ul>
+      {!takeover && (
+        <p>
+          <Mac d={d} />
+        </p>
+      )}
     </footer>
+  );
+}
+
+// Mac is the Mac's own figures, where it has any, and when it answered.
+function Mac({ d }: { d: Display }) {
+  return (
+    <>
+      {d.mac && (
+        <span className="mac">
+          <b>The Mac</b> <Figures f={d.mac} />
+        </span>
+      )}
+      <span className="answered">The Mac answered at {clock(d.answeredAt)}</span>
+    </>
+  );
+}
+
+// percent is a figure, or a placeholder (not 0%) while it isn't known.
+const percent = (n?: number): string => (n === undefined ? "–" : `${n}%`);
+
+// Figures are a machine's CPU and memory now, amber or red as the server's level says.
+function Figures({ f }: { f: DisplayFigures }) {
+  return (
+    <span className="figures" data-level={f.level}>
+      {`CPU ${percent(f.cpu)} mem ${percent(f.memory)}`}
+    </span>
+  );
+}
+
+// Graph is the last half hour of the worker this display is on, and its figures now (none: they aren't known).
+function Graph({ graph, now }: { graph: DisplayGraph; now?: DisplayFigures }) {
+  return (
+    <section className="graph" aria-label={`${graph.worker}, the last 30 minutes`}>
+      <b>{graph.worker}</b>
+      <Use what="CPU" now={now?.cpu} level={now?.level} points={graph.cpu} />
+      <Use what="Memory" now={now?.memory} level={now?.level} points={graph.memory} />
+    </section>
+  );
+}
+
+function Use({ what, now, level, points }: { what: string; now?: number; level?: string; points: (number | null)[] }) {
+  return (
+    <>
+      <span className="figures" data-level={level}>
+        {what} {percent(now)}
+      </span>
+      <Sparkline name={`${what} ${now === undefined ? "not known now" : percent(now)}`} points={points} />
+    </>
+  );
+}
+
+// Sparkline draws the points on a fixed 0 to 100% scale, broken where there is none; nothing with fewer than two.
+function Sparkline({ name, points }: { name: string; points: (number | null)[] }) {
+  if (points.filter((p) => p !== null).length < 2) return null;
+  const d = points
+    .map((p, i) => {
+      if (p === null) return "";
+      if (i > 0 && points[i - 1] !== null) return `L${i} ${100 - p}`;
+      const alone = (points[i + 1] ?? null) === null; // a dot, as a line's round ends draw one of no length
+      return `M${i} ${100 - p}${alone ? "h0" : ""}`;
+    })
+    .join("");
+  return (
+    <svg role="img" aria-label={name} viewBox={`0 0 ${points.length - 1} 100`} preserveAspectRatio="none">
+      <path d={d} />
+    </svg>
   );
 }
 

@@ -86,7 +86,11 @@ type Server struct {
 	// (WatchWorkerUse); a state read serves the last sample (resources.go). nil: no worker figures.
 	WorkerResources *resources.Remotes
 	samplesMu       sync.Mutex
-	samples         map[string]workerSample // each worker's last sample, by alias
+	samples         map[string]workerSample   // each worker's last sample, by alias
+	histories       map[string]*workerHistory // each worker's last half hour and addresses, by alias (displayuse.go)
+	// displaySampler samples Resources' figures for the wall displays, made on the first read.
+	displaySampler     *resources.Sampler
+	displaySamplerOnce sync.Once
 	// Chooser shows the folder picker for a repo's Folder or an account's Config folder (choosefolder.go); nil: not
 	// on the Mac.
 	Chooser  picker.FolderChooser
