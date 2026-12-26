@@ -1547,6 +1547,43 @@ body:has(.win-full) main {
   width: fit-content;
   padding: 0 var(--s2) var(--s3) var(--s4);
 }
+/* Overview's Accounts and Machines: a line each, nothing to tap; one that stands out has a bar, as a row that waits on you */
+.overview-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview-lines > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.overview-lines > li[data-attention="true"] {
+  box-shadow: inset 3px 0 0 var(--warn-border);
+}
+.overview-lines > li[data-attention="true"] > strong {
+  color: var(--warn-text);
+}
+.overview-lines p {
+  flex-basis: 100%;
+  margin: var(--s1) 0 0;
+}
+.overview-figures {
+  padding: 0 var(--s1);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.overview-figures[data-level="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.overview-figures[data-level="critical"] {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
 /* A phone's window full screen: a back chevron starts its bar. */
 .win-back {
   display: grid;

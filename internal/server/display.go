@@ -326,10 +326,7 @@ func (s *Server) display(now time.Time, on string) Display {
 		d.Accounts = append(d.Accounts, v)
 	}
 	for _, wk := range s.cfg.WorkerList() {
-		health := s.displayHealth(wk.Alias)
-		if wk.SettingUp {
-			health = "setting-up"
-		}
+		health := s.workerHealth(wk)
 		v := DisplayWorker{Name: wk.Alias, Health: health}
 		if health == "ok" {
 			v.Figures = s.displayWorkerFigures(wk.Alias, now)
@@ -521,9 +518,13 @@ func secondsSince(at string, now time.Time) int64 {
 	return max(0, int64(now.Sub(t)/time.Second))
 }
 
-// displayHealth is a worker's health from its last readiness check, which it never runs.
-func (s *Server) displayHealth(alias string) string {
-	if st, ok := s.cloudWorkerState(alias); ok && st.State != "" {
+// workerHealth is a worker's health, for the summary and the state: being set up, else as its last readiness check found
+// it, which it never runs.
+func (s *Server) workerHealth(wk config.Worker) string {
+	if wk.SettingUp {
+		return "setting-up"
+	}
+	if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "" {
 		if st.State == "failed" {
 			return "problem"
 		}
@@ -532,7 +533,7 @@ func (s *Server) displayHealth(alias string) string {
 	if s.Workers == nil {
 		return "checking"
 	}
-	rd, ok := s.Workers.Last(alias)
+	rd, ok := s.Workers.Last(wk.Alias)
 	status := rd.Status
 	if status == workers.Asleep && rd.LastStatus != "" {
 		status = rd.LastStatus // asleep is well, unless its last check found otherwise

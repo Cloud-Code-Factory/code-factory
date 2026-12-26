@@ -1,6 +1,7 @@
 import type { MachineUse, TreeUse, WorkerMachine } from "./api";
 import { useNarrow } from "./desktop/narrow";
 import { useChipPopover } from "./popover";
+import { percent } from "./sharedWords";
 
 // Resource use as the console shows it: the machines' figures in the header (with workers, a Machines chip that opens
 // to each machine's), and
@@ -74,11 +75,13 @@ function worst(
   };
 }
 
-// memoryPercent is the share of memory used, rounded: "66%".
-function memoryPercent(m: MachineUse): string {
-  if (m.memoryTotalBytes <= 0) return "–";
-  return `${Math.round((m.memoryUsedBytes / m.memoryTotalBytes) * 100)}%`;
+// memoryUsed is the share of a machine's memory in use, in percent; none when its total isn't known.
+export function memoryUsed(m: MachineUse): number | undefined {
+  return m.memoryTotalBytes > 0 ? Math.round((m.memoryUsedBytes / m.memoryTotalBytes) * 100) : undefined;
 }
+
+// memoryPercent is memoryUsed as the chip shows it: "66%".
+const memoryPercent = (m: MachineUse): string => percent(memoryUsed(m));
 
 function MachinesChip({
   machine,

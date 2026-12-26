@@ -1,3 +1,5 @@
+import type { WorkerHealth } from "./generated/server";
+
 // Words the console's Overview and the wall display both use, so they say the same thing the same way. What they call
 // a job's status is in statusWords.ts.
 
@@ -9,3 +11,23 @@ export function duration(seconds: number): string {
   const h = Math.floor(min / 60);
   return h < 24 ? `${h} h ${min % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
 }
+
+// usageLeft is what is left of an account's usage windows, or that its usage isn't known when there are none.
+export function usageLeft(left: { window: string; percent: number }[]): string {
+  if (left.length === 0) return "usage not known";
+  return `${left.map((w) => `${windowNames[w.window] ?? w.window} ${w.percent}%`).join(", ")} left`;
+}
+
+const windowNames: Record<string, string> = { five_hour: "5 h", seven_day: "7 d" };
+
+// accountName is an account's name, where "" is the default account.
+export const accountName = (name: string): string => name || "Default account";
+
+// healthWords say how a worker is.
+export const healthWords: Record<WorkerHealth["health"], string> = { ok: "OK", problem: "problem", checking: "checking", "setting-up": "being set up" };
+
+// percent is a figure, or a placeholder (not 0%) while it isn't known.
+export const percent = (n?: number): string => (n === undefined ? "–" : `${n}%`);
+
+// machineUse is a machine's CPU and memory, in percent.
+export const machineUse = (cpu?: number, memory?: number): string => `CPU ${percent(cpu)} mem ${percent(memory)}`;

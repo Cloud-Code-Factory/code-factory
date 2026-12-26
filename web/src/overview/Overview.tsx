@@ -1,4 +1,6 @@
 import type { State } from "../api";
+import { AccountsSection } from "./AccountsSection";
+import { MachinesSection } from "./MachinesSection";
 import { NeedsYouSection } from "./NeedsYouSection";
 
 // A phone's Overview tab: the state of the work, from the state the page already polls, laid out to scroll, with every
@@ -19,6 +21,8 @@ export function Overview({ state, ...actions }: { state: State } & OverviewActio
   return (
     <div className="overview">
       <NeedsYouSection state={state} now={now} {...actions} />
+      <AccountsSection accounts={state.accounts} />
+      <MachinesSection state={state} />
     </div>
   );
 }
