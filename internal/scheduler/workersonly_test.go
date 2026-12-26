@@ -204,3 +204,26 @@ func TestWorkersOnlyStartsByHandOnTheMac(t *testing.T) {
 		t.Errorf("by hand on a full Mac: %v", err)
 	}
 }
+
+// Workers only saved while a pass reads the repo's queue, and Auto turned on with it, holds for that pass: a worker that
+// refuses the start doesn't send the job to the Mac.
+func TestWorkersOnlySavedDuringAPassStaysOffTheMac(t *testing.T) {
+	r := workersOnly("acme/widgets", 2)
+	r.WhereJobsRun = config.WorkersFirst
+	w := newPlaceWorld(t, []config.Repo{r}, []config.Worker{{Alias: "mini", SessionsAtOnce: 2}}, 0)
+	w.s.Jobs = &jobs.Manager{Cfg: w.cfg, Store: w.store}
+	w.s.readQueue = func(context.Context, config.Repo) (tracker.Queue, error) {
+		w.cfg.Repos[0].WhereJobsRun = config.WorkersOnly
+		return w.q, nil
+	}
+	w.s.startItem = func(_ context.Context, _, _ string, _ []int, worker string) (state.Job, error) {
+		if worker == "" {
+			t.Error("started on the Mac")
+		}
+		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini can't reach GitHub for this job"}
+	}
+	w.s.Fill(context.Background()) // a whole pass, its queue reads too
+	if got, want := w.waiting(0), "Waiting for a worker: mini can't reach GitHub for this job"; got != want {
+		t.Errorf("says %q, want %q", got, want)
+	}
+}
