@@ -15,7 +15,7 @@ export function sidebarIds(sidebar: SidebarEntry[]): string[] {
   });
 }
 
-// A page's path from its id: "/docs/install/" for the docs id docs/install, "/" for "index", which is Home.
+// A page's path from its id: "/docs/install/" for the docs id docs/install, "/docs/" for docs, "/" for "index", which is Home.
 export function pagePath(id: string): string {
   return id === "index" ? "/" : `/${id}/`;
 }

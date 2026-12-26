@@ -54,6 +54,7 @@ describe("Home's Markdown copy", () => {
     expect(copy.startsWith("# Code Factory\n")).toBe(true);
     for (const text of [home.pitch, home.summary, `\n${home.installCommand}\n`, home.cost, home.macOnly]) expect(copy).toContain(text);
     for (const { name, text } of home.steps) expect(copy).toContain(`**${name}:** ${text}`);
+    expect(copy).toContain(`](${site}/docs/)`);
     for (const path of ["install", "concepts/accounts-and-usage", "remote-access", "workers"]) {
       expect(copy).toContain(`](${site}/docs/${path}/)`);
     }

@@ -28,7 +28,7 @@ describe("Home", () => {
 
   it("links the docs and, while the source is public, GitHub in its header", () => {
     const links = [...home.querySelectorAll("header a")].map((a) => [text(a), a.getAttribute("href")]);
-    expect(links).toEqual([["Docs", "/docs/install/"], ...(sourcePublic ? [["GitHub", sourceRepo]] : [])]);
+    expect(links).toEqual([["Docs", "/docs/"], ...(sourcePublic ? [["GitHub", sourceRepo]] : [])]);
   });
 
   it("shows the exact install command, with no version in it, and a button that copies it", () => {
@@ -46,7 +46,7 @@ describe("Home", () => {
     expect([...home.querySelectorAll("main ol h3")].map(text)).toEqual(["Queue", "Session", "Pull request", "Merge gate"]);
     const more = [...home.querySelectorAll("main p")].find((p) => /accounts, remote access and workers/.test(text(p)));
     expect([...more!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
-      "/docs/install/",
+      "/docs/",
       "/docs/concepts/accounts-and-usage/",
       "/docs/remote-access/",
       "/docs/workers/",
