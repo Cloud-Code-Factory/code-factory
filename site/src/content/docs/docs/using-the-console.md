@@ -226,7 +226,8 @@ shows **Back to live**, which takes you straight there, as sending from the key 
 where Claude is running, a swipe scrolls Claude's conversation itself, as a mouse wheel does on a desktop, so there's
 no **Back to live**: swipe up to come back down, or just type. Pinch with
 two fingers to make the terminal's text larger or smaller: the size you pick is kept on that device, for every
-terminal. A tap still brings up the keyboard; a swipe doesn't.
+terminal. The text grows only as far as the terminal still fits, so a large size kept on a wide screen shows smaller on
+a narrow one, and grows back when there's room, such as when you turn the phone. A tap still brings up the keyboard; a swipe doesn't.
 
 ## Push notifications
 
