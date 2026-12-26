@@ -127,13 +127,15 @@ from another repo (listed in a `SOURCE.md`) without that `SOURCE.md` saying what
 the page (`web/`) changed without its tests; and a dispatcher concern (claiming, releasing work)
 moved into a plugin skill, or a repo-specific rule moved into code-factory's config (ADR 0001).
 
-**Site docs** (the `CLAUDE.md` section of that name): when the diff changes something users see in
-one of the areas that section lists (install, requirements, updating, remote access, the queue,
-jobs, merging, accounts) and doesn't touch that area's page in `site/src/content/docs/docs/` (or
-Home, whose words are in `site/src/home.ts`, when it's what Home says that changed), that is a clear
-rule break: name the behavior that changed and the page that should have changed with it. A change
-to how the console page (`web/`) looks, with no new screenshots from `make site-shots` in the diff,
-is one too. Internal refactors, tests, CI and developer tooling never trigger it.
+**Site docs** (the `CLAUDE.md` section of that name): when the diff changes something users see that
+one of the pages that section lists covers, the pages about workers included, and doesn't touch that
+page in `site/src/content/docs/docs/` (or Home, whose words are in `site/src/home.ts`, when it's what
+Home says that changed), that is a clear rule break: name the behavior that changed and the page that
+should have changed with it. So is text added to a page that leaves what the change made wrong
+standing there, or that repeats a fact another page is the home of instead of linking to it: name
+both places. A change to how the console page (`web/`) looks, with no new screenshots from
+`make site-shots` in the diff, is one too. Internal refactors, tests, CI and developer tooling never
+trigger it.
 
 For each break, cite the rule (file and the rule's words) and the hunk. Skip anything the tooling
 already enforces (`go vet`, `gofmt`, `tsc`, the tests): `make test` reports those.
