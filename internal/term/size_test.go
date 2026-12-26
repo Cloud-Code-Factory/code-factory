@@ -1,0 +1,233 @@
+package term
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/creack/pty"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+)
+
+// sizedWindow is a tmux window whose size a test follows, with the terminals (serve) that open on it.
+type sizedWindow struct {
+	t    *testing.T
+	ctx  context.Context
+	tm   *tmux.Tmux
+	pane string
+	base string
+}
+
+// eachMachine runs test on a window of this machine's tmux, and on one reached as a worker's is: through a shell with a
+// terminal of its own in between, as ssh -tt gives, which hears of a resize only when the size changes.
+func eachMachine(t *testing.T, test func(t *testing.T, w sizedWindow)) {
+	for _, on := range []string{"the Mac", "a worker"} {
+		t.Run(on, func(t *testing.T) {
+			tm, panes := privateTmux(t, [2]string{"work", "cat"}, [2]string{"other", "cat"})
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			t.Cleanup(cancel)
+			// A console on another window, in use: whether a screen sets its window's size never depends on it.
+			drain(ctx, dial(ctx, t, serve(t, tm, panes), "other"))
+			served := tm
+			if on == "a worker" {
+				served = &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Host: "mini", Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
+					if !tty {
+						return exec.CommandContext(ctx, "sh", "-c", script)
+					}
+					cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRelayPTY$")
+					cmd.Env = append(os.Environ(), "CF_RELAY_PTY="+script)
+					return cmd
+				}}
+			}
+			test(t, sizedWindow{t, ctx, tm, panes["work"], serve(t, served, panes)})
+		})
+	}
+}
+
+// TestRelayPTY isn't a test: it is what stands for ssh -tt in eachMachine.
+func TestRelayPTY(t *testing.T) {
+	script := os.Getenv("CF_RELAY_PTY")
+	if script == "" {
+		t.Skip("run by eachMachine")
+	}
+	relayPTY(script)
+	os.Exit(0)
+}
+
+func drain(ctx context.Context, c *websocket.Conn) {
+	go func() {
+		for {
+			if _, _, err := c.Read(ctx); err != nil {
+				return
+			}
+		}
+	}()
+}
+
+// open opens a terminal on the window at cols, as a console that shows it by itself does when background is true.
+func (w sizedWindow) open(cols int, background bool) *websocket.Conn {
+	w.t.Helper()
+	url := fmt.Sprintf("%s/term?pane=work&cols=%d&rows=30", w.base, cols)
+	if background {
+		url += "&background=1"
+	}
+	c, _, err := websocket.Dial(w.ctx, url, &websocket.DialOptions{Subprotocols: []string{Subprotocol, "token.abc"}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.t.Cleanup(func() { c.CloseNow() })
+	drain(w.ctx, c)
+	return c
+}
+
+func (w sizedWindow) resize(c *websocket.Conn, cols int, background bool) {
+	w.t.Helper()
+	write(w.ctx, w.t, c, websocket.MessageText, fmt.Sprintf(`{"type":"resize","cols":%d,"rows":30,"background":%t}`, cols, background))
+}
+
+func (w sizedWindow) typed(c *websocket.Conn, s string) {
+	w.t.Helper()
+	write(w.ctx, w.t, c, websocket.MessageBinary, s)
+}
+
+func (w sizedWindow) width() string {
+	out, _ := w.tm.Run(w.ctx, "display-message", "-p", "-t", w.pane, "#{window_width}")
+	return strings.TrimSpace(out)
+}
+
+func (w sizedWindow) wants(what string, cols int) {
+	w.t.Helper()
+	waitFor(w.t, fmt.Sprintf("%s: the window %d wide (it is %s)", what, cols, w.width()), func() bool { return w.width() == fmt.Sprint(cols) })
+}
+
+// stays fails if the window leaves cols in the next second.
+func (w sizedWindow) stays(what string, cols int) {
+	w.t.Helper()
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if got := w.width(); got != fmt.Sprint(cols) {
+			w.t.Fatalf("%s: the window is %s wide, want it left at %d", what, got, cols)
+		}
+	}
+}
+
+// attached waits for n clients on the window's view.
+func (w sizedWindow) attached(n int) {
+	w.t.Helper()
+	waitFor(w.t, fmt.Sprintf("%d terminals attached", n), func() bool {
+		out, _ := w.tm.Run(w.ctx, "list-clients", "-F", "#{pane_id}")
+		return strings.Count(out, w.pane+"\n") == n
+	})
+}
+
+// byHand attaches a terminal to the window by hand, at cols.
+func (w sizedWindow) byHand(cols uint16) (f *os.File, detach func()) {
+	w.t.Helper()
+	cmd := exec.Command("tmux", "-L", w.tm.Socket, "attach-session", "-t", "=jobs")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: 40})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	go func() { _, _ = io.Copy(io.Discard, f) }()
+	detach = func() { _ = f.Close(); _ = cmd.Process.Kill(); _ = cmd.Wait() }
+	w.t.Cleanup(detach)
+	return f, detach
+}
+
+// The screen in use sets a terminal's size, never one that only shows it: opened by itself, or resized in the
+// background. That one keeps its new size for when it is used.
+func TestTheScreenInUseSetsTheSize(t *testing.T) {
+	eachMachine(t, func(t *testing.T, w sizedWindow) {
+		phone := w.open(45, false)
+		w.wants("the phone opened it", 45)
+		mac := w.open(160, true)
+		w.attached(2)
+		w.stays("the Mac's console shows it by itself", 45)
+		w.resize(mac, 150, true)
+		w.stays("the Mac's console resized in the background", 45)
+		w.typed(mac, "\x1b[I")
+		w.typed(mac, "\x1b[?1;2c")
+		w.stays("what xterm sends by itself", 45)
+
+		w.typed(mac, "x")
+		w.wants("typed on the Mac", 150)
+		w.resize(phone, 44, true)
+		w.stays("the phone resized in the background", 150)
+		w.typed(phone, "y")
+		w.wants("typed on the phone", 44)
+		w.resize(mac, 150, false)
+		w.wants("focused on the Mac, its size unchanged", 150)
+		w.resize(mac, 140, true)
+		w.wants("the Mac, in use, resized", 140)
+		w.open(50, false)
+		w.wants("opened by hand on a third", 50)
+	})
+}
+
+// Once the screen in use closes, one still showing the terminal takes the size: the one used last.
+func TestAScreenLeftTakesTheSize(t *testing.T) {
+	eachMachine(t, func(t *testing.T, w sizedWindow) {
+		mac := w.open(160, false)
+		w.wants("the Mac opened it", 160)
+		w.open(120, true)
+		phone := w.open(45, false)
+		w.wants("the phone opened it", 45)
+		w.attached(3)
+		phone.CloseNow()
+		w.wants("the phone gone", 160)
+		w.resize(mac, 150, true)
+		w.wants("and the Mac's follows its box", 150)
+		mac.CloseNow()
+		w.wants("the Mac gone", 120)
+	})
+}
+
+// The only screen on a terminal sets its size however it was opened, and on every resize.
+func TestTheOnlyScreenSetsTheSize(t *testing.T) {
+	eachMachine(t, func(t *testing.T, w sizedWindow) {
+		c := w.open(160, true)
+		w.wants("opened by itself", 160)
+		w.resize(c, 100, true)
+		w.wants("resized in the background", 100)
+		c.CloseNow()
+		w.attached(0)
+		w.open(90, true)
+		w.wants("connected again by itself", 90)
+	})
+}
+
+// A terminal attached by hand takes the size when it is used, and a console takes it back when it is used, by what is
+// typed there too, but not in the background. When the one attached by hand goes, the console has it.
+func TestAScreenTakesTheSizeBackFromOneAttachedByHand(t *testing.T) {
+	eachMachine(t, func(t *testing.T, w sizedWindow) {
+		c := w.open(100, false)
+		w.wants("opened", 100)
+		w.attached(1)
+		hand, detach := w.byHand(80)
+		w.wants("attached by hand", 80)
+		w.typed(c, "x")
+		w.wants("typed in the console", 100)
+		_, _ = hand.WriteString("y")
+		w.wants("typed by hand", 80)
+		w.resize(c, 110, true)
+		w.stays("the console resized in the background", 80)
+		w.open(120, true)
+		w.attached(3)
+		w.stays("another console shows it by itself", 80)
+		w.typed(c, "z")
+		w.wants("typed in the console again", 110)
+		_, _ = hand.WriteString("y")
+		w.wants("typed by hand again", 80)
+		w.resize(c, 105, true)
+		w.stays("the console resized again", 80)
+		detach()
+		w.wants("the one attached by hand gone", 105)
+	})
+}

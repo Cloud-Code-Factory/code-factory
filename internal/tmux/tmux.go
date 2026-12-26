@@ -24,6 +24,7 @@ type Tmux struct {
 	Bin    string   // the tmux binary ("tmux", or a fake in tests)
 	Socket string   // when set, a server of its own: tmux -L <Socket>
 	Env    []string // when set, the environment tmux runs with; nil inherits this process's
+	Host   string   // the machine Over reaches, which tells its tmux from another's; "" for this one
 	// Over, when set, runs a shell script on another machine (over ssh), with a terminal when tty is true.
 	Over func(ctx context.Context, script string, tty bool) *exec.Cmd
 
@@ -459,17 +460,23 @@ func (t *Tmux) NewView(ctx context.Context, window string) (string, error) {
 	return "", err
 }
 
-// AttachArgs is the tmux argv a browser terminal runs to attach to view.
-func (t *Tmux) AttachArgs(view string) []string {
-	return t.argv([]string{"-u", "-T", "hyperlinks,clipboard", "attach-session", "-E", "-t", "=" + view})
+// AttachArgs is the tmux argv a browser terminal runs to attach to view: with ignoreSize, as a client whose size
+// doesn't count while another's does. ClientName says its client's name, by id.
+func (t *Tmux) AttachArgs(view, id string, ignoreSize bool) []string {
+	a := []string{"-u", "-T", "hyperlinks,clipboard", "attach-session", "-E"}
+	if ignoreSize {
+		a = append(a, "-f", "ignore-size")
+	}
+	return t.argv(append(a, "-t", "="+view, ";", "set-option", "-F", "-t", "="+view+":", clientOption(id), "#{client_name}"))
 }
 
-// Attach is the command a browser terminal runs, on its pty, to attach to view.
-func (t *Tmux) Attach(ctx context.Context, view string) *exec.Cmd {
+// Attach is the command a browser terminal runs, on its pty, to attach to view (AttachArgs).
+func (t *Tmux) Attach(ctx context.Context, view, id string, ignoreSize bool) *exec.Cmd {
+	args := t.AttachArgs(view, id, ignoreSize)
 	if t.Over != nil {
-		return t.Over(ctx, "TERM=xterm-256color; export TERM; "+t.execLine(t.AttachArgs(view)), true)
+		return t.Over(ctx, "TERM=xterm-256color; export TERM; "+t.execLine(args), true)
 	}
-	cmd := exec.CommandContext(ctx, t.Bin, t.AttachArgs(view)...)
+	cmd := exec.CommandContext(ctx, t.Bin, args...)
 	env := t.Env
 	if env == nil {
 		env = os.Environ()

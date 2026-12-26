@@ -137,6 +137,7 @@ export function App() {
   const focusOf = (key: string) => ({
     focusTick: focusReq?.key === key ? focusReq.tick : 0,
     onFocused: () => setFocusReq((r) => (r?.key === key ? null : r)),
+    fullScreen: full === key,
   });
   // raise brings a window in front of the others and, asked to, gives its terminal the keyboard.
   const raise = (id: string, withKeyboard: boolean) => {

@@ -96,7 +96,7 @@ describe("a live terminal on a touch screen", () => {
     fireEvent.touchEnd(el, { touches: [] });
     expect(t.options.fontSize).toBe(18);
     expect(fit.fits).toBeGreaterThan(before);
-    expect(frames(sockets[0]!.socket)).toContainEqual({ type: "resize", cols: 66, rows: 20 });
+    expect(frames(sockets[0]!.socket)).toContainEqual({ type: "resize", cols: 66, rows: 20, background: true });
     expect(frames(sockets[0]!.socket).filter((f) => f.type === "scroll")).toEqual([]); // a pinch doesn't scroll
     unmount();
 

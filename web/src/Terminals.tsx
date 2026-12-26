@@ -212,7 +212,7 @@ export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
 // it waits, Merge while a review terminal's can be clicked, Open in Claude for a Claude, and Close in the title bar.
 export function blankWindow(
   t: BlankTerminal,
-  p: { focusTick: number; onFocused: () => void; onEnded: () => void; onProblem: (msg: string | null) => void; onChange: () => Promise<void> },
+  p: { focusTick: number; fullScreen: boolean; onFocused: () => void; onEnded: () => void; onProblem: (msg: string | null) => void; onChange: () => Promise<void> },
 ): DeskItem {
   return {
     key: blankKey(t),
@@ -238,7 +238,7 @@ export function blankWindow(
         <CloseTerminalButton terminal={t} onProblem={p.onProblem} onChange={p.onChange} />
       </>
     ),
-    content: <JobTerminal jobId={blankKey(t)} blankTerminal={t.id} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal jobId={blankKey(t)} blankTerminal={t.id} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }
 

@@ -80,6 +80,7 @@ describe("the desktop", () => {
     ]);
     expect(within(await windowOf("widgets-spec-1")).getByRole("region", { name: "Terminal: widgets-spec-1" })).toBeInTheDocument();
     expect(sockets.map((s) => s.job).sort()).toEqual(["j1", "j2"]);
+    expect(sockets.map((s) => s.background)).toEqual([true, true]); // shown by the page itself
   });
 
   it("shows the job's name and status in the title bar", async () => {

@@ -82,8 +82,24 @@ it("opens an account's first-run terminal at its own path, naming the worker and
     }
   });
   const { openFirstRunSocket } = await vi.importActual<typeof import("./socket")>("./socket");
-  openFirstRunSocket("box", "~/.claude-ci", 100, 30);
+  openFirstRunSocket("box", "~/.claude-ci", { cols: 100, rows: 30, background: false });
   const url = new URL(opened[0]!);
   expect(url.pathname).toBe("/api/term/first-run");
   expect(Object.fromEntries(url.searchParams)).toEqual({ worker: "box", configDir: "~/.claude-ci", cols: "100", rows: "30" });
+});
+
+it("says in the address when the page opened a terminal by itself", async () => {
+  const opened: string[] = [];
+  vi.stubGlobal("WebSocket", class {
+    constructor(url: string) {
+      opened.push(url);
+    }
+  });
+  const { openTerminalSocket } = await vi.importActual<typeof import("./socket")>("./socket");
+  openTerminalSocket("j1", { cols: 100, rows: 30, background: true });
+  openTerminalSocket("j1", { cols: 100, rows: 30, background: false });
+  expect(opened.map((u) => Object.fromEntries(new URL(u).searchParams))).toEqual([
+    { job: "j1", cols: "100", rows: "30", background: "1" },
+    { job: "j1", cols: "100", rows: "30" },
+  ]);
 });
