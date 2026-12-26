@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -353,7 +354,8 @@ func (w *sized) settle() time.Duration {
 
 // others sorts out the clients whose size counts that aren't attached's: byHand is whether a terminal attached by hand
 // is one. The others are of screens that have left: going is whether one may only need a moment to go, and stale are the
-// names of those that had it, which a worker holds on to after its connection dropped.
+// names of those that had it, which a worker holds on to after its connection dropped. The name of one no longer among
+// clients is forgotten: a terminal opened later can be given it.
 func (w *sized) others(clients []tmux.Client, attached []*screen) (byHand, going bool, stale []string) {
 	for _, s := range attached {
 		w.names[s.name] = time.Time{}
@@ -377,6 +379,10 @@ func (w *sized) others(clients []tmux.Client, attached []*screen) (byHand, going
 			stale = append(stale, c.Name)
 		}
 	}
+	maps.DeleteFunc(w.names, func(name string, _ time.Time) bool {
+		return !slices.ContainsFunc(attached, func(s *screen) bool { return s.name == name }) &&
+			!slices.ContainsFunc(clients, func(c tmux.Client) bool { return c.Name == name && c.Session == w.view })
+	})
 	return byHand, going, stale
 }
 

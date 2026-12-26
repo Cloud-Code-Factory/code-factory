@@ -355,3 +355,17 @@ func TestAClientAWorkerHoldsOnToDoesNotKeepTheSize(t *testing.T) {
 	w.resize(c, 80, true)
 	w.wants("resized in the background", 80)
 }
+
+// A name a closed screen's client had can be given to a new client once that one has gone, which isn't one a worker
+// holds on to.
+func TestAClientGivenAnotherOnesNameIsNotHeld(t *testing.T) {
+	w := &sized{view: "web-w1", names: map[string]time.Time{"/dev/pts/5": time.Now().Add(-time.Minute)}}
+	held := []tmux.Client{{Name: "/dev/pts/5", Session: "web-w1"}}
+	if _, _, stale := w.others(held, nil); len(stale) != 1 {
+		t.Fatalf("a client held on to for a minute: stale %q, want it", stale)
+	}
+	w.others(nil, nil) // it has gone
+	if byHand, going, stale := w.others(held, nil); !byHand || going || len(stale) != 0 {
+		t.Errorf("a new client of its name: by hand %t, going %t, stale %q; want by hand", byHand, going, stale)
+	}
+}

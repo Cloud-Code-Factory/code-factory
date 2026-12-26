@@ -15,12 +15,16 @@ import (
 func clientOption(id string) string { return "@code-factory-client-" + id }
 
 // ClientName is the name of the client that attached to view with id (Attach), or "" while it hasn't yet. It is
-// forgotten once read.
+// forgotten only once it has been read: an answer lost on the way from a worker can be asked for again.
 func (t *Tmux) ClientName(ctx context.Context, view, id string) (string, error) {
 	target := "=" + view + ":"
-	out, err := t.Run(ctx, "show-options", "-qv", "-t", target, clientOption(id), ";",
-		"set-option", "-q", "-u", "-t", target, clientOption(id))
-	return strings.TrimSpace(out), err
+	out, err := t.Run(ctx, "show-options", "-qv", "-t", target, clientOption(id))
+	name := strings.TrimSpace(out)
+	if err != nil || name == "" {
+		return "", err
+	}
+	_, _ = t.Run(ctx, "set-option", "-q", "-u", "-t", target, clientOption(id)) // left behind, it does no harm
+	return name, nil
 }
 
 // Sizing is how a window is sized.
