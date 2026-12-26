@@ -35,6 +35,27 @@ export const steps = [
   },
 ];
 
+// What it does besides building issues, in a section after the steps. Each links to the docs section it sums up.
+export const alsoHeading = "It reviews, triages and keeps you posted.";
+
+export const also = [
+  {
+    name: "Pull request reviews",
+    text: "Have a Claude session review any open pull request, a teammate’s too. For one that isn’t from a fork, it can also fix what it finds and push the fixes.",
+    path: "/docs/concepts/terminals/#review-terminals",
+  },
+  {
+    name: "Triage",
+    text: "Start a Claude session on an issue that isn’t ready. It checks the claim against the code, asks you what isn’t clear and recommends what to do. It needs the mattpocock-skills plugin.",
+    path: "/docs/concepts/queue/#the-triage-queue",
+  },
+  {
+    name: "Wall display",
+    text: "Show what is running, what is up next and what needs you on a screen that’s always on, such as a monitor, a TV or a Raspberry Pi’s.",
+    path: "/docs/wall-display/",
+  },
+];
+
 // The docs pages the page points to after the steps, and its Markdown copy lists after Install.
 export const moreDocs = [
   { name: "accounts", title: "Accounts and usage", path: "/docs/concepts/accounts-and-usage/" },
@@ -73,6 +94,10 @@ ${cost} ${macOnly} [Read the install guide](${url(installGuide)})
 ${stepsHeading}
 
 ${steps.map((step, i) => `${i + 1}. **${step.name}:** ${step.text}`).join("\n")}
+
+## ${alsoHeading}
+
+${also.map((a) => `- **[${a.name}](${url(a.path)}):** ${a.text}`).join("\n")}
 
 ## Docs
 
