@@ -7,7 +7,7 @@ import Credits from "../components/Credits.astro";
 import Line from "../components/home/Line.astro";
 import Thread from "../components/home/Thread.astro";
 import { head } from "../head.mjs";
-import { cost, docsOverview, installCommand, installGuide, macOnly, moreDocs, pitch, steps, stepsHeading, summary, title } from "../home";
+import { also, alsoHeading, cost, docsOverview, installCommand, installGuide, macOnly, moreDocs, pitch, steps, stepsHeading, summary, title } from "../home";
 import { sourcePublic, sourceRepo } from "../licence.mjs";
 import "../styles/home.css";
 
@@ -68,6 +68,12 @@ const canonical = new URL("/", Astro.site).href;
           </div>
           <Thread />
         </div>
+      </section>
+      <section class="page also">
+        <h2>{alsoHeading}</h2>
+        <ul>
+          {also.map((a) => <li><h3><a href={a.path}>{a.name}</a></h3><p>{a.text}</p></li>)}
+        </ul>
       </section>
     </main>
     <footer class="page"><Credits /></footer>
@@ -179,11 +185,24 @@ const canonical = new URL("/", Astro.site).href;
     font-stretch: 90%;
     font-weight: 700;
   }
-  .how p {
+  .how p,
+  .also p {
     font-size: 17px;
   }
   .more {
     margin-top: 44px;
+  }
+
+  .also {
+    padding-bottom: 72px;
+  }
+  ul {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 48px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 
   footer {
@@ -213,9 +232,15 @@ const canonical = new URL("/", Astro.site).href;
     .how {
       padding-block: 56px;
     }
+    .also {
+      padding-bottom: 56px;
+    }
     .columns {
       grid-template-columns: minmax(0, 1fr);
       gap: 32px;
+    }
+    ul {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>
