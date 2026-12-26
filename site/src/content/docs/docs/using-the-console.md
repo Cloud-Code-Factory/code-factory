@@ -70,7 +70,7 @@ terminal, so a program a job runs can't set it while you're working elsewhere.
 ## A terminal open on two screens
 
 A terminal has one size, however many screens show it, and **the screen in use sets it**: the one where you last opened
-the terminal yourself, tapped or clicked it, or sent it anything, from the key bar and compose box too. So a shell you
+the terminal yourself, tapped, clicked or scrolled it, or sent it anything, from the key bar and compose box too. So a shell you
 open on your phone fits the phone, even with the console open on your Mac, and fits the Mac again once you click or type
 in it there. Until then the other screen may show it narrower than its window, or cut off.
 

@@ -356,16 +356,92 @@ func TestAClientAWorkerHoldsOnToDoesNotKeepTheSize(t *testing.T) {
 	w.wants("resized in the background", 80)
 }
 
+// A client on the view that no screen here has, whose name was never known (its connection dropped before that, or it is
+// from before Code Factory restarted), isn't one attached by hand either.
+func TestAClientFromBeforeDoesNotKeepTheSize(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, tm, panes)}
+	first := w.open(100, false)
+	w.wants("opened", 100)
+	out, err := tm.Run(ctx, "list-clients", "-F", "#{client_session}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := tm.Attach(ctx, strings.TrimSpace(out), "old", false)
+	f, err := pty.StartWithSize(old, &pty.Winsize{Cols: 100, Rows: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close(); _ = old.Process.Kill(); _ = old.Wait() })
+	go func() { _, _ = io.Copy(io.Discard, f) }()
+	w.attached(2)
+	first.CloseNow()
+	w.attached(1)
+	c := w.open(90, true)
+	w.wants("opened by itself", 90)
+	time.Sleep(3 * time.Second) // longer than a client that has left takes to go
+	w.resize(c, 80, true)
+	w.wants("resized in the background", 80)
+}
+
+// When tmux fails partway through setting the flags, a screen whose flag had come off gets it again, though another was
+// used before the next try.
+func TestAFlagSetBeforeAFailureIsKnown(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	dir := t.TempDir()
+	flag, wrapper := filepath.Join(dir, "fail"), filepath.Join(dir, "tmux")
+	// Once, a call that takes a flag off does only that, then fails.
+	script := "#!/bin/sh\nif [ -e '" + flag + "' ]; then\n  case \"$*\" in *!ignore-size*)\n    rm '" + flag + "'\n" +
+		"    while [ \"$1\" != refresh-client ]; do shift; done\n    tmux -L '" + tm.Socket + "' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\"\n    exit 1;;\n  esac\nfi\nexec tmux \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, &tmux.Tmux{Bin: wrapper, Socket: tm.Socket}, panes)}
+	phone := w.open(45, false)
+	w.wants("the phone opened it", 45)
+	mac := w.open(160, true)
+	w.attached(2)
+	time.Sleep(500 * time.Millisecond) // settled
+	if err := os.WriteFile(flag, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w.typed(mac, "x")
+	waitFor(t, "tmux to fail", func() bool { _, err := os.Stat(flag); return os.IsNotExist(err) })
+	w.typed(phone, "y")
+	w.wants("typed on the phone", 45)
+	time.Sleep(500 * time.Millisecond)
+	w.resize(mac, 150, true)
+	w.stays("the Mac resized in the background", 45)
+}
+
+// The wheel or a button is use of the screen; the mouse only moving over it isn't.
+func TestTheMouseTakesTheSize(t *testing.T) {
+	eachMachine(t, func(t *testing.T, w sizedWindow) {
+		w.open(45, false)
+		w.wants("the phone opened it", 45)
+		mac := w.open(160, true)
+		w.attached(2)
+		w.typed(mac, "\x1b[<35;10;5M")
+		w.stays("the mouse moved over the Mac's", 45)
+		w.typed(mac, "\x1b[<64;10;5M")
+		w.wants("scrolled on the Mac", 160)
+	})
+}
+
 // A name a closed screen's client had can be given to a new client once that one has gone, which isn't one a worker
 // holds on to.
 func TestAClientGivenAnotherOnesNameIsNotHeld(t *testing.T) {
-	w := &sized{view: "web-w1", names: map[string]time.Time{"/dev/pts/5": time.Now().Add(-time.Minute)}}
+	w := &sized{view: "web-w1", left: map[string]time.Time{"/dev/pts/5": time.Now().Add(-time.Minute)}}
 	held := []tmux.Client{{Name: "/dev/pts/5", Session: "web-w1"}}
 	if _, _, stale := w.others(held, nil); len(stale) != 1 {
 		t.Fatalf("a client held on to for a minute: stale %q, want it", stale)
 	}
 	w.others(nil, nil) // it has gone
-	if byHand, going, stale := w.others(held, nil); !byHand || going || len(stale) != 0 {
-		t.Errorf("a new client of its name: by hand %t, going %t, stale %q; want by hand", byHand, going, stale)
+	if byHand, going, stale := w.others(held, nil); byHand || !going || len(stale) != 0 {
+		t.Errorf("a new client of its name: by hand %t, going %t, stale %q; want it given time to be named", byHand, going, stale)
 	}
 }

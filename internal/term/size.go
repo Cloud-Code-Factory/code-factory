@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"log/slog"
-	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -33,9 +32,6 @@ const (
 type sizes struct {
 	mu      sync.Mutex
 	windows map[windowKey]*sized
-	// names are each window's sized.names, kept once its last screen has closed: a worker whose connection dropped can
-	// hold on to a screen's client long after that.
-	names map[windowKey]map[string]time.Time
 }
 
 type windowKey struct{ host, socket, server, window string }
@@ -46,7 +42,7 @@ type sized struct {
 	tm           *tmux.Tmux
 	window, view string
 	wake         chan struct{}
-	names        map[string]time.Time // only follow's: the screens' clients by name, and when one was first seen to have left
+	left         map[string]time.Time // only follow's: the view's clients that are no screen's, by name, and when each was first seen
 
 	mu      sync.Mutex
 	screens []*screen
@@ -67,12 +63,11 @@ type screen struct {
 	size    size   // the page's
 	lastUse int    // w.uses when it was last used; 0: never
 	focus   []byte // focus reports to pass on to tmux
-
-	// Only follow's.
 	pty     *os.File
-	drawn   size   // the pty's
-	name    string // its tmux client's; "" until it has attached
-	ignored bool   // whether its client has the ignore-size flag
+	drawn   size // the pty's
+	ignored bool // whether its client has the ignore-size flag, as tmux last said
+
+	name string // only follow's: its tmux client's; "" until it has attached
 }
 
 // join adds a screen to window, about to attach at size with the ignore-size flag as its ignored says: in the
@@ -82,11 +77,7 @@ func (z *sizes) join(key windowKey, tm *tmux.Tmux, view string, at size, backgro
 	defer z.mu.Unlock()
 	w := z.windows[key]
 	if w == nil {
-		w = &sized{tm: tm, window: key.window, view: view, wake: make(chan struct{}, 1), names: z.names[key]}
-		if w.names == nil {
-			w.names = map[string]time.Time{}
-			z.names[key] = w.names
-		}
+		w = &sized{tm: tm, window: key.window, view: view, wake: make(chan struct{}, 1)}
 		z.windows[key] = w
 		go z.follow(key, w)
 	}
@@ -130,7 +121,23 @@ func (s *screen) resize(to size, background bool) {
 	if !background {
 		w.use(s)
 	}
+	// At once where it can't take the size from another: waiting for tmux, a worker's may be slow, would leave the page
+	// and the terminal at different sizes meanwhile.
+	if s.ignored || !background {
+		s.draw(to)
+	}
 	w.nudge()
+}
+
+// draw gives the screen's pty its size. w.mu is held.
+func (s *screen) draw(to size) {
+	if s.pty == nil || s.drawn == to || !slices.Contains(s.w.screens, s) { // one that has left has closed its pty
+		return
+	}
+	if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(to.cols), Rows: uint16(to.rows)}); err != nil {
+		slog.Warn("terminal: resize", "window", s.w.window, "err", err)
+	}
+	s.drawn = to
 }
 
 // typed is input from the screen. In use already, it may have to take the size back from a terminal attached by hand,
@@ -235,11 +242,12 @@ func (w *sized) settle() time.Duration {
 		if s.name == "" {
 			var err error
 			if s.name, err = w.tm.ClientName(ctx, w.view, s.client); err != nil {
-				return w.failed(err)
+				again = w.failed(err) // the others needn't wait for it
+				continue
 			}
 		}
 		if s.name == "" {
-			again = nameTick
+			again = max(again, nameTick)
 			continue
 		}
 		attached = append(attached, s)
@@ -274,6 +282,13 @@ func (w *sized) settle() time.Duration {
 	w.looked = time.Now()
 	// One that has left since the look began mustn't be picked: nothing would take the size from it again.
 	attached = slices.DeleteFunc(attached, func(s *screen) bool { return !slices.Contains(w.screens, s) })
+	for _, s := range attached { // read, not remembered: a call that failed may have set some of them
+		for _, c := range now.Clients {
+			if c.Name == s.name {
+				s.ignored = c.Ignored
+			}
+		}
+	}
 	taking := w.taking
 	if in != nil && !slices.Contains(attached, in) { // still attaching: the window stays as it is until it has
 		w.mu.Unlock()
@@ -296,24 +311,13 @@ func (w *sized) settle() time.Duration {
 	for _, s := range attached {
 		focus[s], s.focus = s.focus[:reports[s]:reports[s]], s.focus[reports[s]:]
 	}
-	w.mu.Unlock()
-
-	draw := func(s *screen) {
-		w.mu.Lock()
-		defer w.mu.Unlock()
-		if s.drawn == to[s] || !slices.Contains(w.screens, s) { // one that has left has closed its pty
-			return
-		}
-		if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(to[s].cols), Rows: uint16(to[s].rows)}); err != nil {
-			slog.Warn("terminal: resize", "window", w.window, "err", err)
-		}
-		s.drawn = to[s]
-	}
 	var use tmux.SizeFrom
 	if in != nil {
 		// tmux gives the window an unflagged client's size as it resizes; for one that is still flagged, it is told to.
 		resizes := !in.ignored && in.drawn != to[in]
-		draw(in)
+		if in.drawn != in.size { // else it has been drawn since, at a newer size than to's
+			in.draw(to[in])
+		}
 		use.Client, use.Unflag = in.name, in.ignored
 		use.Take = !now.Fits(to[in].cols, to[in].rows) && !resizes && (in.ignored || taking && now.Latest)
 	}
@@ -325,6 +329,7 @@ func (w *sized) settle() time.Duration {
 			use.Ignore = append(use.Ignore, s.name)
 		}
 	}
+	w.mu.Unlock()
 	if err := w.tm.SizeWindowFrom(ctx, w.view, use); err != nil {
 		w.mu.Lock()
 		w.taking = w.taking || taking && w.inUse == in && in != nil
@@ -334,6 +339,8 @@ func (w *sized) settle() time.Duration {
 		w.mu.Unlock()
 		return w.failed(err)
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	for _, s := range flagged {
 		s.ignored = true
 	}
@@ -341,7 +348,9 @@ func (w *sized) settle() time.Duration {
 		in.ignored = false
 	}
 	for _, s := range attached {
-		draw(s) // the rest, now that their sizes don't count
+		if s != in {
+			s.draw(s.size) // now that it doesn't count
+		}
 		if len(focus[s]) > 0 {
 			_, _ = s.pty.Write(focus[s])
 		}
@@ -353,36 +362,32 @@ func (w *sized) settle() time.Duration {
 }
 
 // others sorts out the clients whose size counts that aren't attached's: byHand is whether a terminal attached by hand
-// is one. The others are of screens that have left: going is whether one may only need a moment to go, and stale are the
-// names of those that had it, which a worker holds on to after its connection dropped. The name of one no longer among
-// clients is forgotten: a terminal opened later can be given it.
+// is one. The rest are on the view, which only screens attach to: one still attaching, one that has just left, or one a
+// worker holds on to after its connection dropped, which may be from before this process started. going is whether one
+// may only need a moment to go or to be named, and stale are the names of those that had it. One flagged wrongly isn't
+// lost: what tmux says of a screen's flag is read at every look.
 func (w *sized) others(clients []tmux.Client, attached []*screen) (byHand, going bool, stale []string) {
-	for _, s := range attached {
-		w.names[s.name] = time.Time{}
-	}
+	seen := map[string]time.Time{}
 	for _, c := range clients {
-		if slices.ContainsFunc(attached, func(s *screen) bool { return s.name == c.Name }) {
+		if c.Ignored || slices.ContainsFunc(attached, func(s *screen) bool { return s.name == c.Name }) {
 			continue
 		}
-		left, ok := w.names[c.Name]
-		if !ok || c.Session != w.view { // a name can be another's later, but only a screen's client is on the view
+		if c.Session != w.view {
 			byHand = true
 			continue
 		}
-		if left.IsZero() {
-			left = time.Now()
-			w.names[c.Name] = left
+		first, ok := w.left[c.Name]
+		if !ok {
+			first = time.Now()
 		}
-		if time.Since(left) < handTick {
+		seen[c.Name] = first
+		if time.Since(first) < handTick {
 			going = true
 		} else {
 			stale = append(stale, c.Name)
 		}
 	}
-	maps.DeleteFunc(w.names, func(name string, _ time.Time) bool {
-		return !slices.ContainsFunc(attached, func(s *screen) bool { return s.name == name }) &&
-			!slices.ContainsFunc(clients, func(c tmux.Client) bool { return c.Name == name && c.Session == w.view })
-	})
+	w.left = seen // the name of one that has gone can be given to another
 	return byHand, going, stale
 }
 

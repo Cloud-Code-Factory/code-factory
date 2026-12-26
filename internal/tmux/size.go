@@ -31,11 +31,14 @@ func (t *Tmux) ClientName(ctx context.Context, view, id string) (string, error) 
 type Sizing struct {
 	Cols, Rows int
 	Latest     bool     // it follows the client used last (window-size latest)
-	Clients    []Client // the clients showing it whose size counts
+	Clients    []Client // the clients showing it
 }
 
-// Client is a tmux client, by its name, and the session it is on.
-type Client struct{ Name, Session string }
+// Client is a tmux client, by its name, the session it is on, and whether it has the ignore-size flag.
+type Client struct {
+	Name, Session string
+	Ignored       bool
+}
 
 // Fits is whether the window is as a view's client of cols by rows makes it: a row less, for the status row.
 func (s Sizing) Fits(cols, rows int) bool {
@@ -62,8 +65,8 @@ func (t *Tmux) Sizing(ctx context.Context, window string) (Sizing, error) {
 	s.Rows, _ = strconv.Atoi(f[1])
 	for _, l := range strings.Split(rest, "\n") {
 		c := strings.SplitN(l, " ", 4) // a session's name can have spaces
-		if len(c) == 4 && c[0] == window && !strings.Contains(","+c[2]+",", ",ignore-size,") {
-			s.Clients = append(s.Clients, Client{Name: c[1], Session: c[3]})
+		if len(c) == 4 && c[0] == window {
+			s.Clients = append(s.Clients, Client{Name: c[1], Session: c[3], Ignored: strings.Contains(","+c[2]+",", ",ignore-size,")})
 		}
 	}
 	return s, nil

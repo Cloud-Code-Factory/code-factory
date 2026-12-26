@@ -109,7 +109,7 @@ passkey sign-in: coming in through `cloudflared` on this Mac doesn't let it skip
 
 Behind a tunnel or proxy on this Mac, `cloudflared` or another, every request reaches Code Factory from the Mac itself.
 Without help, that means one stranger failing to sign in five times in a minute locks out every device, you
-included, and the new-device notification and the passkey list show a loopback address (`127.0.0.1` or `::1`) in place
+included, and the [sign-in notification](/docs/remote-access/#when-a-device-signs-in) and the passkey list show a loopback address (`127.0.0.1` or `::1`) in place
 of the device's.
 
 **Reaches the Mac through: Tunnel** in the console's settings (`internet.trustForwardedFor` in the config file) fixes that.
@@ -123,7 +123,7 @@ With it on:
   the header, or when that entry is a loopback address or `0.0.0.0`, it uses the address the request came from. It
   doesn't read `Cf-Connecting-IP`, `X-Real-IP` or `Forwarded`.
 - That address is used only for the block after five failures, the share of sign-ins each address may have under way,
-  the new-device notification and the address shown with a passkey. **It never decides who gets in**: the hostname,
+  the sign-in notification and the address shown with a passkey. **It never decides who gets in**: the hostname,
   the passkey and the other checks stay exactly as they are.
 
 Anyone who can reach the port can put any address in `X-Forwarded-For`, which would let them dodge the block. That is

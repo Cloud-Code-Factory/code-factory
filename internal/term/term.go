@@ -76,7 +76,7 @@ type Terminals struct {
 // New makes the terminals of this machine's tmux t.
 func New(t *tmux.Tmux) *Terminals {
 	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode), admitted: map[*session]bool{},
-		sizes: sizes{windows: map[windowKey]*sized{}, names: map[windowKey]map[string]time.Time{}}}
+		sizes: sizes{windows: map[windowKey]*sized{}}}
 }
 
 // CloseOver closes every open terminal whose Admission is over, its socket (CloseAccess) and its tmux client; the
@@ -464,6 +464,9 @@ func (s *session) keys(ctx context.Context, data []byte) bool {
 		return true
 	}
 	if s.tm == nil || isReply(data) {
+		if s.scr != nil && usesMouse(data) {
+			s.scr.typed()
+		}
 		_, err := s.pty.Write(data)
 		return err == nil
 	}
