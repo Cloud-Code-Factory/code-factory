@@ -499,7 +499,7 @@ scenes.push({
   },
 });
 
-// The same behind a tunnel (Remote access, "Without port forwarding"): on, with the entry for cloudflared's config.
+// The same behind a tunnel (the Cloudflare Tunnel page): on, with the entry for cloudflared's config.
 const tunnelSettings = { ...proposedTo, level: "Internet", hostname: "console.example.net", listenPort: 8443, trustForwardedFor: true };
 scenes.push({
   ...scenes.at(-1)!,

@@ -207,6 +207,33 @@ describe("Remote access", () => {
   });
 });
 
+describe("Cloudflare Tunnel", () => {
+  const main = () => page("docs/cloudflare-tunnel/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Cloudflare Tunnel");
+  });
+
+  it("covers who needs it, the steps, the certificate, and trusting X-Forwarded-For", () => {
+    const text = main().textContent!;
+    for (const term of ["CGNAT", "cloudflared tunnel create", "cloudflared tunnel route dns", "Reaches the Mac through", "--tunnel on", "--auto-cert", "Tunnel config",
+      "originServerName", "caPool", "noTLSVerify", "tunnel-ca.pem", "X-Forwarded-For", "trustForwardedFor"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the settings with a tunnel", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["remote-tunnel"]);
+  });
+
+  it("is where Remote access sends a reader for the steps, which it doesn't give itself", () => {
+    const remote = page("docs/remote-access/index.html").querySelector("main")!;
+    expect(remote.querySelector('.sl-markdown-content a[href="/docs/cloudflare-tunnel/"]')).not.toBeNull();
+    expect(remote.textContent).not.toMatch(/cloudflared|X-Forwarded-For/);
+  });
+});
+
 describe("Wall display", () => {
   it("exists, under its own title", () => {
     expect(page("docs/wall-display/index.html").querySelector("h1")?.textContent).toContain("Wall display");
@@ -398,6 +425,7 @@ const ORDER = [
   "/docs/concepts/merging/",
   "/docs/concepts/accounts-and-usage/",
   "/docs/remote-access/",
+  "/docs/cloudflare-tunnel/",
   "/docs/wall-display/",
   "/docs/workers/",
   "/docs/code-factory-cloud/",
@@ -410,7 +438,7 @@ const ORDER = [
 const GROUPS = {
   "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
   Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
-  "Devices and machines": ["/docs/remote-access/", "/docs/wall-display/", "/docs/workers/", "/docs/code-factory-cloud/"],
+  "Devices and machines": ["/docs/remote-access/", "/docs/cloudflare-tunnel/", "/docs/wall-display/", "/docs/workers/", "/docs/code-factory-cloud/"],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
 };
 

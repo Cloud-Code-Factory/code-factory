@@ -48,6 +48,7 @@ Factory merge it.
 ### Use other devices and machines
 
 - [Open the console from a phone or another computer](/docs/remote-access/).
+- [Open it from anywhere without forwarding a port](/docs/cloudflare-tunnel/), through a Cloudflare Tunnel.
 - [Get push notifications on a phone](/docs/remote-access/#push-notifications).
 - [Show what's running on a wall display](/docs/wall-display/).
 - [Run jobs on another machine](/docs/workers/#add-a-worker).
