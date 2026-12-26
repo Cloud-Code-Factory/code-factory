@@ -216,10 +216,10 @@ is about which issues jobs pick.
 
 Each row links its issue on GitHub. **Start triage** opens a **triage terminal** for it: a Claude Code session in the
 repo's folder, on the repo's account, whose first prompt is `/triage` and the issue's number. It is a
-[blank terminal](/docs/concepts/jobs/#blank-terminals), so it holds no slot and claims nothing. While it is open the row
+[terminal](/docs/concepts/terminals/#triage-terminals), not a job, so it holds no slot and claims nothing. While it is open the row
 offers **Open its terminal** instead, so an issue has one at a time, and says **needs you** while a permission prompt or
 a question there, in a dialog or at the end of Claude's last message, waits for your answer (see
-[When a Claude terminal needs you](/docs/concepts/jobs/#when-a-claude-terminal-needs-you)). It stays open after the issue leaves the
+[When a Claude terminal needs you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)). It stays open after the issue leaves the
 triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
 triage terminal is open, by number only, with **Open its terminal**, under **Mine** too.
 
@@ -253,10 +253,10 @@ these that applies:
 - **checks passing**, **checks failing** or **checks running**. With no checks, there is no mark;
 - **approved** or **changes requested**. With no such review yet, there is no mark.
 
-**Review** opens a [review terminal](/docs/concepts/jobs/#review-terminals): a Claude Code session on the pull request's
+**Review** opens a [review terminal](/docs/concepts/terminals/#review-terminals): a Claude Code session on the pull request's
 own branch that starts by reviewing it, and changes, pushes and posts nothing. **Review & fix** opens the same
 terminal, but its session also fixes what it finds and pushes the fixes to the pull request's branch, whoever opened it. While it is open the row has **Open its
-terminal** instead of both, and says **needs you** while it waits for your answer. A fork's row has only **Review**, which reads its diff with [nothing of it checked out](/docs/concepts/jobs/#review-terminals). While a running
+terminal** instead of both, and says **needs you** while it waits for your answer. A fork's row has only **Review**, which reads its diff with [nothing of it checked out](/docs/concepts/terminals/#a-pull-request-from-a-fork). While a running
 job has the pull request, its row has **Open its job** instead, which opens the job's window.
 
 The list is read with the queue, every few minutes and when you click **Refresh from GitHub**, so a merged or closed
