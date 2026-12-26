@@ -312,7 +312,13 @@ func (m *Manager) merged(ctx context.Context, j state.Job, repo config.Repo, pr 
 	})
 }
 
-// endJob ends j's window by its id and applies rule to its worktree (machine.End), and returns the note on its
+// jobWindow is the window id of j's to end: killed only while it still has j's name. A tmux server that took the place of
+// the one j ran on gives out the same ids again, so another job's window, or yours, may have it.
+func jobWindow(j state.Job, id string) machine.Window {
+	return machine.Window{ID: id, Name: tmux.WindowName(j.Name)}
+}
+
+// endJob ends j's window (jobWindow) and applies rule to its worktree (machine.End), and returns the note on its
 // worktree. On a worker that can't be reached, the window is noted on j to kill once the worker is back (KillOnReach,
 // killStopped), its worktree is kept, and that is no error. When End fails otherwise (its window unreadable or
 // unkillable), a worktree the rule would have removed is kept, and the note says so and why.
@@ -320,7 +326,7 @@ func (m *Manager) endJob(ctx context.Context, j *state.Job, rule machine.Rule) (
 	if j.Window == "" && (rule == machine.Keep || j.Worktree == "") {
 		return "", nil
 	}
-	e := machine.Ending{Window: machine.Window{ID: j.Window}, Worktree: j.Worktree, Rule: rule, Branch: j.Branch, Images: j.ID}
+	e := machine.Ending{Window: jobWindow(*j, j.Window), Worktree: j.Worktree, Rule: rule, Branch: j.Branch, Images: j.ID}
 	var err error
 	ended := machine.Ended{}
 	if m.downNow(*j) { // known down: don't wait on it (as Stop doesn't)

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
 
 // A worker's tmux server is watched as the Mac's is: a job on it that went fails naming it, the restart check
@@ -88,11 +90,16 @@ func TestAWorkersTmuxServerGoingFailsItsJobAsServerLost(t *testing.T) {
 	// The screen check and the spool watch see the worker's server with the job on it, as they would long before a
 	// server went for real.
 	time.Sleep(1500 * time.Millisecond)
-	_, pane := workerWindow(t, s, j.Name)
+	window, pane := workerWindow(t, s, j.Name)
 	sock := s.WorkerTmux.Socket
-	// The server goes, and another takes its place, with windows until one has the job's pane id. kill-server returns
+	// The server goes, and another takes its place, with as many windows as give one the job's pane and window ids. They
+	// are made in one tmux command, so they are all there before code-factory can see any. kill-server returns
 	// before the server has exited, and a new-session that reaches it on its way out fails ("server exited
 	// unexpectedly"), so the script waits (up to 10s) for its process to go.
+	n, err := strconv.Atoi(strings.TrimPrefix(pane, "%"))
+	if err != nil || window != "@"+strconv.Itoa(n) {
+		t.Fatalf("the job's window is %s and its pane %s", window, pane)
+	}
 	script := fmt.Sprintf(`old=$(tmux -L %[1]s display-message -p '#{pid}') || exit 1
 tmux -L %[1]s kill-server
 i=0
@@ -100,13 +107,8 @@ while kill -0 "$old" 2>/dev/null; do
 	i=$((i+1)); [ $i -gt 1000 ] && { echo "the old server, $old, is still running"; exit 1; }
 	sleep 0.01
 done
-tmux -L %[1]s -f /dev/null new-session -d -s code-factory -n other sleep 600
-i=0
-while ! tmux -L %[1]s list-panes -a -F '#{pane_id}' | grep -qx '%[2]s'; do
-	tmux -L %[1]s new-window -d -t code-factory: -n other sleep 600
-	i=$((i+1)); [ $i -gt 50 ] && { echo "no pane %[2]s among:"; tmux -L %[1]s list-panes -a -F '#{pane_id} #{window_name}' 2>&1; exit 1; }
-done
-exit 0`, sock, pane)
+tmux -L %[1]s -f /dev/null new-session -d -s code-factory -n other sleep 600%[2]s`, sock,
+		strings.Repeat(` \; new-window -d -t code-factory: -n other sleep 600`, n))
 	if out, err := exec.Command("/bin/sh", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("a new server with the job's pane id: %v %s", err, out)
 	}
@@ -126,8 +128,9 @@ exit 0`, sock, pane)
 		t.Errorf("the Mac's job: %+v", m)
 	}
 	// The new server's windows aren't the job's: code-factory leaves them alone.
-	if ws, _ := s.WorkerTmux.Windows(context.Background(), "code-factory"); len(ws) == 0 {
-		t.Error("the new server's windows were killed")
+	ws, _ := s.WorkerTmux.Windows(context.Background(), "code-factory")
+	if len(ws) != n+1 || !slices.ContainsFunc(ws, func(w tmux.Window) bool { return w.ID == window }) {
+		t.Errorf("the new server has %+v, want its %d windows, %s among them", ws, n+1, window)
 	}
 }
 

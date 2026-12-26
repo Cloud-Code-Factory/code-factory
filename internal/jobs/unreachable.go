@@ -15,7 +15,6 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
-	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
 
 // Unreachable is since when the worker live job j runs on can't be reached; false for a job on the Mac, one
@@ -55,7 +54,7 @@ func (m *Manager) killStopped(ctx context.Context, alias string) {
 		if j.Worker != alias || j.KillOnReach == "" {
 			continue
 		}
-		e := machine.Ending{Window: machine.Window{ID: j.KillOnReach, Name: tmux.WindowName(j.Name)}, Rule: machine.Keep, Images: j.ID}
+		e := machine.Ending{Window: jobWindow(j, j.KillOnReach), Rule: machine.Keep, Images: j.ID}
 		if _, err := m.end(ctx, alias, e); err != nil {
 			slog.Warn("killing the window of a job stopped while its worker was away", "job", j.Name, "worker", alias, "error", err)
 			if errors.Is(err, machine.ErrUnreachable) {
