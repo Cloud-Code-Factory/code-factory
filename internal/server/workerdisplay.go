@@ -195,11 +195,15 @@ func (s *Server) displayStarts(alias string, choice workers.InstallChoice) error
 	return s.cfg.SetWallDisplay(alias, &config.WallDisplay{})
 }
 
-// displayEnded notes how a run that went through left the worker's wall display.
+// displayEnded notes how a run left the worker's wall display. One that failed after it wrote the display link over an old
+// one has left the new one there; a first setup that failed stays unfinished.
 func (s *Server) displayEnded(alias string) {
 	run := s.Displays.State(alias)
 	if run.Error != "" {
-		return
+		wrote := slices.ContainsFunc(run.Runs, func(r workers.InstallRun) bool { return r.DisplayToken && r.State == workers.RunDone })
+		if wk, _ := s.cfg.Worker(alias); !wrote || wk.WallDisplay == nil || wk.WallDisplay.Link == "" {
+			return
+		}
 	}
 	var d *config.WallDisplay
 	if run.Choice != workers.DisplayRemove {

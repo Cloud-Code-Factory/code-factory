@@ -21,6 +21,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -307,6 +308,15 @@ func TestANewDisplayLinkIsSentToTheWorkersSetUp(t *testing.T) {
 	if got := old(); !slices.Equal(got, []string{"pi", "shelf"}) {
 		t.Fatalf("replaced: %q", got)
 	}
+	// Sent, but the browser didn't open: the worker has the new link all the same.
+	d.fails = "setsid -f"
+	if st := d.run(t, "shelf", d.check(t, "shelf").Plan.ID, "set-up"); st.Phase != workers.InstallFailed || !slices.Equal(old(), []string{"pi"}) {
+		t.Errorf("a repair that failed once the link was written: %+v, old %q", st, old())
+	}
+	d.fails = ""
+	if err := d.sw.Cfg.SetWallDisplay("shelf", &config.WallDisplay{Link: "older"}); err != nil {
+		t.Fatal(err)
+	}
 	// A screen that is off now still gets the link: it shows it later.
 	d.probe["pi"] = strings.Replace(goodPi, "screen=yes\n", "", 1)
 	d.probe["shelf"] = ""
@@ -385,5 +395,44 @@ func TestAWallDisplayIsKeptWithItsWorker(t *testing.T) {
 	d.probe["pi"] = ""
 	if code, body := d.call(t, "/api/worker/remove", `{"alias":"pi"}`, nil); code != http.StatusOK || d.wallDisplay(t, "pi") != "no such worker" {
 		t.Errorf("removed: %d %s", code, body)
+	}
+}
+
+// The real binary reaches the worker for a wall display: a check says what is missing, and a remove deletes the display's
+// files there.
+func TestTheBinaryChecksAndRemovesAWallDisplay(t *testing.T) {
+	testharness.Parallel(t)
+	s := gitHubWorker(t, testharness.Options{})
+	var c struct{ Check workers.DisplayCheck }
+	code, out := s.Post("/api/worker/display/check", `{"alias":"cf-test"}`)
+	if err := json.Unmarshal(out, &c); err != nil || code != http.StatusOK || c.Check.Plan != nil ||
+		!slices.ContainsFunc(c.Check.Missing, func(p workers.DisplayProblem) bool { return p.Kind == workers.DisplayLAN }) {
+		t.Fatalf("the check: %d %s", code, out)
+	}
+	left := []string{filepath.Join(s.WorkerHome, workers.DisplayDir, "page.html"), filepath.Join(s.WorkerHome, workers.DisplayEntry)}
+	for _, f := range left {
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var v struct {
+		Install workers.Install
+		Remove  workers.InstallPlan
+	}
+	s.GetJSON("/api/worker/display?alias=cf-test", &v)
+	if code, out := s.Post("/api/worker/display", `{"alias":"cf-test","plan":"`+v.Remove.ID+`","choice":"remove"}`); code != http.StatusOK {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	s.WaitFor("the display to be removed", func() bool {
+		s.GetJSON("/api/worker/display?alias=cf-test", &v)
+		return v.Install.Phase == workers.InstallDone || v.Install.Phase == workers.InstallFailed
+	})
+	for _, f := range left {
+		if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) || v.Install.Error != "" {
+			t.Errorf("%s: %v, %+v", f, err, v.Install)
+		}
 	}
 }

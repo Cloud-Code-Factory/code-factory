@@ -256,6 +256,10 @@ export interface InstallRun {
   command: string;
   state: 'waiting' | 'running' | 'done' | 'failed';
   output?: string; // the end of it, as plain text
+  /**
+   * DisplayToken says it reads the display token (InstallCommand): done, the worker has the display link.
+   */
+  displayToken?: boolean;
 }
 /**
  * SetupAccount is an account's row in the accounts step: what it needs next there.

@@ -255,7 +255,7 @@ function WorkerDetails({
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
   const [removing, setRemoving] = useState(false); // Remove was pressed on a worker with a wall display
-  const [removeDisplay, setRemoveDisplay] = useState(0); // counts the times its removal was asked for there
+  const [removeDisplay, setRemoveDisplay] = useState(false); // its display is to go first: WorkerDisplay shows how, once
   const implementers = useRef<HTMLInputElement>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
   const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
@@ -329,7 +329,7 @@ function WorkerDetails({
           )}
           {numbers}
           {!readOnly && !worker.cloud && (worker.wallDisplay || worker.readiness?.os === "linux") && (
-            <WorkerDisplay worker={worker} reload={reload} askRemove={removeDisplay} />
+            <WorkerDisplay worker={worker} reload={reload} askRemove={removeDisplay} onAsked={() => setRemoveDisplay(false)} />
           )}
         </>
       )}
@@ -363,7 +363,7 @@ function WorkerDetails({
             showing the wall display, and its file with the display token stays.
           </p>
           <div className="capacity-actions">
-            <button type="button" onClick={() => (setRemoving(false), setRepairing(null), setRemoveDisplay(removeDisplay + 1))}>
+            <button type="button" onClick={() => (setRemoving(false), setRepairing(null), setRemoveDisplay(true))}>
               Remove the wall display first
             </button>
             <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>

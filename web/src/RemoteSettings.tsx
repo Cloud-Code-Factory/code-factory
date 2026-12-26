@@ -172,6 +172,7 @@ const DISPLAY_SHOWS =
 function WallDisplay({
   lan,
   made,
+  madeAt,
   old,
   busy,
   change,
@@ -179,6 +180,7 @@ function WallDisplay({
 }: {
   lan: boolean;
   made: boolean;
+  madeAt?: string; // when the display link there now was made
   old: string[];
   busy: boolean;
   change: (what: "propose" | "revoke") => void;
@@ -218,7 +220,8 @@ function WallDisplay({
           )}
         </Actions>
       )}
-      <OldDisplays old={old} reload={reload} />
+      {/* What was sent is said of this link only, not of one made since. */}
+      <OldDisplays key={madeAt ?? ""} old={old} reload={reload} />
     </section>
   );
 }
@@ -640,7 +643,7 @@ export function RemoteAccessSettings({
           </Actions>
         )}
       </form>
-      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} old={view.oldDisplays ?? []} busy={saving} change={changeDisplay} reload={() => load(false)} />}
+      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} madeAt={view.displayTokenMade} old={view.oldDisplays ?? []} busy={saving} change={changeDisplay} reload={() => load(false)} />}
       <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
         <Passkeys cloudAvailable={cloudAvailable} onClose={() => setPasskeys(false)} />
       </Modal>

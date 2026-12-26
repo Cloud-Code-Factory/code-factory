@@ -95,6 +95,11 @@ describe("A worker's wall display", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Remove the wall display first" }));
     expect(await within(await section()).findByRole("group", { name: "Remove the wall display from pi" })).toBeVisible();
     expect(posts(api, "/api/worker/remove")).toEqual([]);
+    // Asked for once: the section shown again after the setup checklist doesn't open it again.
+    fireEvent.click(within(row).getByRole("button", { name: "Open the setup checklist" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Close the setup checklist" }));
+    await within(await section()).findByText(/^Its browser is open/);
+    expect(within(await section()).queryByRole("group", { name: "Remove the wall display from pi" })).not.toBeInTheDocument();
     press();
     fireEvent.click(within(row).getByRole("button", { name: "Remove only the worker" }));
     expect(await screen.findByText("Removed pi.")).toBeVisible();

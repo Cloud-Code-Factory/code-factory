@@ -213,6 +213,8 @@ type InstallRun struct {
 	Command string          `json:"command"`
 	State   InstallRunState `json:"state" tstype:"'waiting' | 'running' | 'done' | 'failed'"`
 	Output  string          `json:"output,omitempty"` // the end of it, as plain text
+	// DisplayToken says it reads the display token (InstallCommand): done, the worker has the display link.
+	DisplayToken bool `json:"displayToken,omitempty"`
 }
 
 // SetupAccount is an account's row in the accounts step: what it needs next there.

@@ -32,9 +32,9 @@ const stateText = (s: DisplayState) =>
 
 // WorkerDisplay is the wall display on a worker's own screen (ADR 0020), by the rules an install has: Set up looks at the
 // machine and names what is missing, or shows the commands, which a second click runs by their plan's ID. Once set up it
-// says how the display is, with Repair, the same again, and Remove. askRemove goes up each time the worker's own Remove
-// asks for the display to go first: its commands then open here.
-export function WorkerDisplay({ worker, reload, askRemove }: { worker: Worker; reload: () => Promise<unknown>; askRemove: number }) {
+// says how the display is, with Repair, the same again, and Remove. askRemove is set when the worker's own Remove asks for
+// the display to go first: its commands then open here, once, and onAsked clears it.
+export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: Worker; reload: () => Promise<unknown>; askRemove: boolean; onAsked: () => void }) {
   const { alias, wallDisplay } = worker;
   const [run, setRun] = useState<Install | null>(null);
   const [check, setCheck] = useState<DisplayCheck | null>(null); // what a click on Set up or Repair found
@@ -44,6 +44,8 @@ export function WorkerDisplay({ worker, reload, askRemove }: { worker: Worker; r
   const heading = useRef<HTMLHeadingElement>(null);
   const latest = useRef(reload);
   latest.current = reload;
+  const asked = useRef(onAsked);
+  asked.current = onAsked;
 
   const readState = useCallback(async () => {
     setState(null);
@@ -101,6 +103,7 @@ export function WorkerDisplay({ worker, reload, askRemove }: { worker: Worker; r
     if (!askRemove) return;
     heading.current?.focus();
     void showRemove();
+    asked.current();
   }, [askRemove, showRemove]);
 
   const look = async () => {
