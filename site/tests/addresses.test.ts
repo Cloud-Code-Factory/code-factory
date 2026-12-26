@@ -48,6 +48,7 @@ describe("The old addresses", () => {
 
   it("aren't in the sitemap, which lists the pages under /docs/", () => {
     const urls = files.filter((path) => /^sitemap-\d+\.xml$/.test(path)).flatMap((path) => siteUrls(read(path)));
+    expect(urls).toContain(`${SITE}/docs/`);
     expect(urls).toContain(`${SITE}/docs/install/`);
     expect(urls).toContain(`${SITE}/docs/concepts/queue/`);
     expect(urls).toContain(`${SITE}/`);

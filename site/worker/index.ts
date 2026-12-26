@@ -36,8 +36,8 @@ export default {
 
     const moved = redirectFor(url.pathname);
     if (moved) {
-      url.pathname = moved.to;
-      return Response.redirect(url.toString(), moved.status);
+      url.pathname = moved;
+      return Response.redirect(url.toString(), 301);
     }
 
     if (url.pathname.endsWith("/index.md")) {
@@ -60,16 +60,13 @@ export default {
   },
 };
 
-// Where a path redirects, or null when it doesn't: an old address to its page under /docs/, and the docs root to Install,
-// with a 302 so an overview page can take its place later. /<page>/index.md goes to the page's Markdown copy. The page's
-// other forms go to the page: /<page>/, and those ASSETS itself redirects to it for a page that's there (/<page>,
-// /<page>.html, /<page>/index and /<page>/index.html).
-function redirectFor(path: string): { to: string; status: 301 | 302 } | null {
+// Where a path redirects, or null when it doesn't: an old address goes to its page under /docs/. /<page>/index.md goes to
+// the page's Markdown copy. The page's other forms go to the page: /<page>/, and those ASSETS itself redirects to it for
+// a page that's there (/<page>, /<page>.html, /<page>/index and /<page>/index.html).
+function redirectFor(path: string): string | null {
   const [, page, form] = path.match(/^(.*?)(\/|\.html|\/index(?:\.html|\.md)?)?$/)!;
   const rest = form === "/index.md" ? form : "/";
-  if (page === "/docs") return { to: `/docs/install${rest}`, status: 302 };
-  if (MOVED.has(page)) return { to: `/docs${page}${rest}`, status: 301 };
-  return null;
+  return MOVED.has(page) ? `/docs${page}${rest}` : null;
 }
 
 // Whether ASSETS found the file: a 2xx, or a 304 to a conditional request for it.

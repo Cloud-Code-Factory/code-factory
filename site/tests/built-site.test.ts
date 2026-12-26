@@ -56,6 +56,36 @@ describe("Icons", () => {
   });
 });
 
+describe("Overview", () => {
+  const overview = () => page("docs/index.html");
+
+  it("exists at /docs/, under its own title", () => {
+    expect(overview().querySelector("h1")?.textContent).toContain("Overview");
+  });
+
+  it("explains the queue, a job, a session, the merge gate and a worker, each linked to its page", () => {
+    const ideas = [...overview().querySelectorAll("main li")].filter((li) => li.querySelector("strong"));
+    expect(ideas.map((li) => [li.querySelector("strong")!.textContent, li.querySelector("a")?.getAttribute("href")])).toEqual([
+      ["queue", "/docs/concepts/queue/"],
+      ["job", "/docs/concepts/jobs/"],
+      ["session", "/docs/concepts/jobs/#sessions"],
+      ["merge gate", "/docs/concepts/merging/#the-merge-gate"],
+      ["worker", "/docs/workers/"],
+    ]);
+  });
+
+  it("shows the busy console, from the built site", () => {
+    const src = overview().querySelector("main img")!.getAttribute("src")!;
+    expect(src).toMatch(/console-busy\..*\.(png|webp|avif)$/);
+    expect(existsSync(join(import.meta.dirname, "../dist", src))).toBe(true);
+  });
+
+  it("links every other docs page from its text", () => {
+    const links = [...overview().querySelectorAll(".sl-markdown-content a[href]")].map((a) => a.getAttribute("href")!.replace(/#.*/, ""));
+    for (const url of ORDER.slice(1)) expect(links).toContain(url);
+  });
+});
+
 describe("Install", () => {
   it("exists at /docs/install/", () => {
     expect(page("docs/install/index.html").querySelector("h1")?.textContent).toContain("Install");
@@ -170,12 +200,18 @@ describe("FAQ / troubleshooting", () => {
   });
 });
 
-// The Concepts group of the sidebar on a page: the hrefs of its links, or [] when it has none.
-function conceptLinks(path: string): string[] {
-  const group = [...page(path).querySelectorAll("#starlight__sidebar details")].find(
-    (d) => d.querySelector("summary")?.textContent?.trim() === "Concepts",
+// The sidebar's groups on a page, by label, each with the hrefs of its links.
+function sidebarGroups(path: string): Record<string, string[]> {
+  return Object.fromEntries(
+    [...page(path).querySelectorAll("#starlight__sidebar details")].map((d) => [
+      d.querySelector("summary")!.textContent!.trim(),
+      [...d.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!),
+    ]),
   );
-  return group ? [...group.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!) : [];
+}
+
+function conceptLinks(path: string): string[] {
+  return sidebarGroups(path).Concepts ?? [];
 }
 
 describe("The queue", () => {
@@ -243,20 +279,29 @@ describe("Accounts and usage", () => {
   });
 });
 
-// The docs' page order, as the sidebar lists it and the prev/next links walk it: Install first, FAQ last. Home isn't a
-// docs page, so it isn't one of them.
+// The docs' page order, as the sidebar lists it and the prev/next links walk it: the overview first, FAQ last. Home
+// isn't a docs page, so it isn't one of them.
 const ORDER = [
+  "/docs/",
   "/docs/install/",
-  "/docs/updating/",
-  "/docs/release-notes/",
   "/docs/concepts/queue/",
   "/docs/concepts/jobs/",
   "/docs/concepts/merging/",
   "/docs/concepts/accounts-and-usage/",
   "/docs/remote-access/",
   "/docs/workers/",
+  "/docs/updating/",
+  "/docs/release-notes/",
   "/docs/faq/",
 ];
+
+// The sidebar's groups, each with its pages. The overview is above them, in none.
+const GROUPS = {
+  "Get started": ["/docs/install/"],
+  Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
+  "Devices and machines": ["/docs/remote-access/", "/docs/workers/"],
+  "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
+};
 
 // The built pages' paths, as their URLs: every index.html under dist/ (404.html isn't one).
 function builtPages(dir = join(import.meta.dirname, "../dist"), url = "/"): string[] {
@@ -275,15 +320,19 @@ describe("Page order", () => {
     expect([...builtPages()].sort()).toEqual(["/", ...ORDER].sort());
   });
 
-  it.each(ORDER)("has the full sidebar in order on %s, starting at Install", (url) => {
+  it.each(ORDER)("has the full sidebar in order on %s, starting at the overview", (url) => {
     expect(sidebarLinks(`${url.slice(1)}index.html`)).toEqual(ORDER);
+  });
+
+  it("groups every page but the overview", () => {
+    expect(sidebarGroups("docs/index.html")).toEqual(GROUPS);
   });
 
   it.each(ORDER)("links the site title to Home on %s", (url) => {
     expect(page(`${url.slice(1)}index.html`).querySelector("header a.site-title")?.getAttribute("href")).toBe("/");
   });
 
-  it.each(ORDER)("links %s to its neighbours as prev and next, and Install to no page before it", (url) => {
+  it.each(ORDER)("links %s to its neighbours as prev and next, and the overview to no page before it", (url) => {
     const i = ORDER.indexOf(url);
     expect(pagination(url, "prev")).toBe(ORDER[i - 1] ?? null);
     expect(pagination(url, "next")).toBe(ORDER[i + 1] ?? null);

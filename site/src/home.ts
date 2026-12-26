@@ -20,6 +20,9 @@ export const macOnly = "Mac only: macOS 13 or later, on Apple silicon or Intel."
 
 export const installGuide = "/docs/install/";
 
+// The docs' overview.
+export const docsOverview = "/docs/";
+
 export const stepsHeading = "You decide what’s ready. It does the rest in the open.";
 
 export const steps = [
@@ -73,6 +76,7 @@ ${steps.map((step, i) => `${i + 1}. **${step.name}:** ${step.text}`).join("\n")}
 
 ## Docs
 
+- [Overview](${url(docsOverview)})
 - [Install](${url(installGuide)})
 ${moreDocs.map((d) => `- [${d.title}](${url(d.path)})`).join("\n")}
 ${sourcePublic ? `\n[Source on GitHub](${sourceRepo})\n` : ""}`;
