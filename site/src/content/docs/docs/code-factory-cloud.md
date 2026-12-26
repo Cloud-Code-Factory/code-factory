@@ -170,12 +170,12 @@ workers. Then, in **Settings › Workers** on this Mac:
 1. Click **Add a machine** and, under the form for your own machines, type a **Name**: lowercase letters, digits and
    hyphens, such as `forge`. The name is its alias in the console, the taskbar and job titles.
 2. Click **Add cloud worker**. It opens in the list as **Setting up**, with **Creating** in its details while Code
-   Factory Cloud makes it, then **Checking** while the usual [readiness check](/docs/workers/#readiness) runs, then its
+   Factory Cloud makes it, then **Checking** while the usual [readiness check](/docs/worker-troubleshooting/#readiness) runs, then its
    readiness. Until it is made, nothing connects to it: **Check again** is refused. If Code Factory restarts meanwhile,
    it carries on waiting for it. Its [setup checklist](/docs/add-a-worker/#the-setup-checklist) is the same as any worker's,
    without **GitHub**, as it needs no gh sign-in.
 3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any
-   worker (see [Accounts on a worker](/docs/workers/#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude
+   worker (see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude
    subscriptions, so sign each one in as the same login as on this Mac. Then finish each account's first-run setup, as
    the readiness check asks, with its **First run** button. The command behind its **Show command** does the same in a
    terminal on this Mac (it names Code Factory's own SSH config with `-F`, since the cloud worker isn't in your
@@ -202,7 +202,7 @@ and doesn't see their usage.
 
 A cloud worker is billed by use to your Code Factory Cloud account: what it uses while it runs, not a fixed price per
 worker. It sleeps when it has no jobs, so an idle cloud worker costs little, and [stays awake while it has
-jobs](/docs/workers/#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jobs run overnight. Its
+jobs](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jobs run overnight. Its
 keep-awake token comes from Code Factory Cloud, limited to that one worker, so you need no `fly` login on this Mac.
 
 This is separate from Claude usage: a job on a cloud worker runs on your own Claude account, which counts its usage
@@ -256,7 +256,7 @@ and git in it, use it, and it ends when the terminal is closed.
 A repo whose **Where jobs run** allows workers, but without the App, keeps its jobs off cloud workers: they still run on
 your own workers and, unless it is set to **Workers only**, on this Mac. Its settings say so beside **Where jobs run**,
 with an **Install the Code Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
-The [check that a worker can push to a repo](/docs/workers/#repos-it-cant-push-to) isn't made on a cloud worker.
+The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-cant-push-to) isn't made on a cloud worker.
 
 ### Cloud workers and your own machines
 
@@ -287,5 +287,5 @@ own and connects only to a host that has one of them, from the first connection 
 names none, the first connection takes the key the host shows, and later ones refuse a different one.
 
 Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
-[keep-awake note](/docs/workers/#a-sprite-stays-awake-while-it-has-jobs); after a refused hold, the next job's start gets
+[keep-awake note](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs); after a refused hold, the next job's start gets
 a new token from Code Factory Cloud.

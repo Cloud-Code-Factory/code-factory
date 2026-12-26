@@ -105,7 +105,7 @@ each job on a worker that is **ready** (its last readiness check passed) and has
 one with the most free slots, and by alias when two have as many. With **Workers first, then the Mac**, it uses this Mac
 only when no worker can take the job: every worker is full, not ready, unreachable, not checked yet, memory-paused,
 lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the repo's
-[account](/docs/workers/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. When no
+[account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. When no
 machine can take a job, Auto starts nothing more in that repo until a slot frees, and the log says why for each machine.
 
 ## When jobs wait for a worker
@@ -166,7 +166,7 @@ the machine picked. A start by hand isn't held to the repo's sessions at once, b
 The **?** icon beside the **Machine** menu says, when you hover, focus or tap it, that **Start on** (shown with more
 than one account) picks the account and **Machine** picks where a job you start runs, and where **Shell**, **Claude**,
 **Start triage**, **Review** and **Review & fix** open, and that Auto follows **Where jobs run** instead. The job uses
-that account's own sign-in on that machine (see [Accounts on a worker](/docs/workers/#accounts-on-a-worker)).
+that account's own sign-in on that machine (see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker)).
 
 A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing
 is claimed, and the item stays in the queue. Auto then places the item on another machine that the repo's **Where jobs

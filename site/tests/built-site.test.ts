@@ -258,17 +258,15 @@ describe("Workers", () => {
     expect(page("docs/workers/index.html").querySelector("h1")?.textContent).toContain("Workers");
   });
 
-  it("covers readiness, the Keychain and Fly Sprites", () => {
-    const text = page("docs/workers/index.html").querySelector("main")!.textContent!;
-    for (const term of ["gh auth status", "Ready", "Not ready", "Unreachable", "Asleep", "Keychain locked", "auto_idle", "--idle-timeout"]) {
-      expect(text).toContain(term);
-    }
+  it("is only the overview, with no sections of its own", () => {
+    expect(page("docs/workers/index.html").querySelectorAll(".sl-markdown-content :is(h2, h3)")).toHaveLength(0);
   });
 
   it("opens with what a worker is and does, before any heading, and links each page about workers", () => {
     const content = page("docs/workers/index.html").querySelector(".sl-markdown-content")!;
     const links = [...content.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!);
-    for (const url of ["/docs/add-a-worker/", "/docs/where-jobs-run/", "/docs/code-factory-cloud/#cloud-workers"]) expect(links).toContain(url);
+    for (const url of ["/docs/add-a-worker/", "/docs/where-jobs-run/", "/docs/worker-sign-ins/", "/docs/worker-troubleshooting/", "/docs/fly-sprites/",
+      "/docs/code-factory-cloud/#cloud-workers"]) expect(links).toContain(url);
     expect(content.firstElementChild!.textContent).toContain("SSH");
   });
 
@@ -323,6 +321,68 @@ describe("Where jobs run", () => {
   it("shows the repo's settings, the memory pause and the Machine menu", () => {
     const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
     expect(shots).toEqual(["repo-settings", "workers-memory-pause", "workers-placement"]);
+  });
+});
+
+describe("Worker sign-ins and security", () => {
+  const main = () => page("docs/worker-sign-ins/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Worker sign-ins and security");
+  });
+
+  it("covers GitHub's sign-in and a token, the Claude accounts, and what a worker holds", () => {
+    const text = main().textContent!;
+    for (const term of ["gh auth login", "GH_TOKEN", "Use a token instead", "Only select repositories", "Commit statuses", "push to acme/api",
+      "claude auth login", "First run", "CLAUDE_CONFIG_DIR", "same login", "ForwardAgent", "StrictHostKeyChecking accept-new", "display token"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows GitHub's sign-in, the token box and the first-run setup", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["workers-github", "workers-token", "workers-first-run"]);
+  });
+});
+
+describe("Worker troubleshooting", () => {
+  const main = () => page("docs/worker-troubleshooting/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Worker troubleshooting");
+  });
+
+  it("has a section for each state that shows on a worker's line and needs explaining", () => {
+    const headings = [...main().querySelectorAll("h2")].map((h) => h.textContent);
+    expect(headings).toEqual(expect.arrayContaining(["Needs you", "Ready, with a warning", "Unreachable", "Asleep"]));
+  });
+
+  it("covers the states, the problems, an unreachable worker, outdated encryption, the Keychain and Remove", () => {
+    const text = main().textContent!;
+    for (const term of ["Ready", "Not ready", "Setting up", "Not checked yet", "Check again", "Remove only the worker", "Takes no jobs until this is fixed",
+      "libatomic1", "worker unreachable", "No route to host", "Local Network", "KexAlgorithms", "Keychain locked", "security unlock-keychain"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the list of machines and a worker's problems", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["workers-settings", "workers-problems"]);
+  });
+});
+
+describe("Fly Sprites", () => {
+  const main = () => page("docs/fly-sprites/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Fly Sprites");
+  });
+
+  it("covers setting one up, its sleep and what keeps it awake", () => {
+    const text = main().textContent!;
+    for (const term of ["Sprites 2", "fly sprites create", "sprites.dev", "gh auth status", "auto_idle", "--idle-timeout", "keep-awake", "SPRITE_TOKEN"]) {
+      expect(text).toContain(term);
+    }
   });
 });
 
@@ -485,6 +545,9 @@ const ORDER = [
   "/docs/workers/",
   "/docs/add-a-worker/",
   "/docs/where-jobs-run/",
+  "/docs/worker-sign-ins/",
+  "/docs/worker-troubleshooting/",
+  "/docs/fly-sprites/",
   "/docs/code-factory-cloud/",
   "/docs/updating/",
   "/docs/release-notes/",
@@ -502,6 +565,9 @@ const GROUPS = {
     "/docs/workers/",
     "/docs/add-a-worker/",
     "/docs/where-jobs-run/",
+    "/docs/worker-sign-ins/",
+    "/docs/worker-troubleshooting/",
+    "/docs/fly-sprites/",
     "/docs/code-factory-cloud/",
   ],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
