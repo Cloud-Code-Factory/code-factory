@@ -53,7 +53,11 @@ func (s *Server) startInstall(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusConflict, "a capacity test is running on "+req.Alias+": install once it has ended")
 		return
 	}
-	st, err := s.Installs.Start(req.Alias, req.Plan, req.Docker)
+	choice := workers.InstallTools
+	if req.Docker {
+		choice = workers.InstallDocker
+	}
+	st, err := s.Installs.Start(req.Alias, req.Plan, choice)
 	logAction("install on a worker", err, "worker", req.Alias, "docker", req.Docker)
 	if errors.Is(err, install.ErrClosed) {
 		httpError(w, http.StatusServiceUnavailable, err.Error())
@@ -85,7 +89,7 @@ func (s *Server) cancelInstall(w http.ResponseWriter, r *http.Request) {
 
 // InstallPlan checks the worker now and makes its install plan from that, the one with Docker when the operator chose it
 // (install.Manager.Plan).
-func (s *Server) InstallPlan(ctx context.Context, alias string, docker bool) (*workers.InstallPlan, error) {
+func (s *Server) InstallPlan(ctx context.Context, alias string, choice workers.InstallChoice) (*workers.InstallPlan, error) {
 	wk, ok := s.cfg.Worker(alias)
 	if !ok || s.Workers == nil {
 		return nil, config.NotFound{Msg: "there is no worker " + alias}
@@ -95,7 +99,7 @@ func (s *Server) InstallPlan(ctx context.Context, alias string, docker bool) (*w
 		return nil, errors.New(alias + " can't be reached: " + rd.Error)
 	}
 	setup := s.setupOf(wk, &rd, false)
-	if docker {
+	if choice == workers.InstallDocker {
 		return setup.DockerPlan(), nil
 	}
 	return setup.Plan(), nil

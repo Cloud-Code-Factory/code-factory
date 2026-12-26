@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CapacityTest, CloudStatus, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
+import type { CapacityTest, CloudStatus, DisplayCheck, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -683,6 +683,42 @@ scenes.push({
     } satisfies { test: CapacityTest },
   },
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
+});
+
+// A wall display about to be set up on a worker (Remote access, "On a worker, from Settings"): the Pi open, with a warning,
+// who can read the display token, and the first of the commands.
+scenes.push({
+  ...scenes.find((s) => s.name === "workers-settings")!,
+  name: "workers-wall-display",
+  api: {
+    ...scenes.find((s) => s.name === "workers-settings")!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({
+          alias: "shelf-pi", sessionsAtOnce: 1, implementersAtOnce: 2,
+          readiness: { status: "ready", os: "linux", arch: "arm64", cpus: 4, memory: 8 * GB, checked: checkedAt, githubLogin: "sam-dev",
+            accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+        }),
+      ],
+    }),
+    "/api/worker/display": { install: { phase: "", runs: [] }, remove: { commands: [] } },
+    "/api/worker/display/check": {
+      check: {
+        missing: [],
+        warnings: [{ kind: "blanking", text: "Its screen goes blank after a while.", fix: "On shelf-pi, run sudo raspi-config and turn off Display Options › Screen Blanking." }],
+        address: "http://studio.local:7391/display",
+        plan: { id: "p", commands: [
+          { tools: ["Close the wall display that is open, if one is"], command: "cd ~/.code-factory/wall-display 2>/dev/null && [ -e lock ] || exit 0\nflock -n lock true && exit 0\np=$(cat pid) && kill \"$p\"" },
+          { tools: ["Make its folder, private to the user"], command: "umask 077 && mkdir -p ~/.code-factory/wall-display ~/.config/autostart && chmod 700 ~/.code-factory/wall-display" },
+        ] },
+      },
+    } satisfies { check: DisplayCheck },
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: /^shelf-pi/ }).click();
+    await page.getByRole("button", { name: /^Set up/ }).click();
+    await page.getByText("can read the display token").scrollIntoViewIfNeeded();
+  },
 });
 
 // A worker being signed in to GitHub (Workers, "GitHub on a worker"): the box open, with the one-time code to enter there.

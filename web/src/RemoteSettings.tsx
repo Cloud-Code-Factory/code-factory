@@ -1,15 +1,16 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type CloudStatus, getRemoteAccess, type PendingElsewhere, proposeDisplayToken, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, revokeDisplayToken, saveRemoteAccess } from "./api";
+import { type CloudStatus, getRemoteAccess, type PendingElsewhere, proposeDisplayToken, sendDisplayLink, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, revokeDisplayToken, saveRemoteAccess } from "./api";
 import { CopyButton } from "./CopyButton";
 import { Cost } from "./Cost";
 import { DOCS } from "./docs";
 import { Actions, CheckField, Field } from "./Field";
 import { Modal } from "./Modal";
-import { errorMessage } from "./Pending";
+import { errorMessage, PendingButton } from "./Pending";
 import { Passkeys } from "./Remote";
 import { SettingsTabLink } from "./SettingsTabLink";
 import { token } from "./token";
 import { TunnelIngress } from "./TunnelIngress";
+import { and } from "./WorkerProblems";
 
 const POLL_MS = 2000; // how often a pending change is checked on while it waits
 
@@ -167,7 +168,22 @@ const DISPLAY_SHOWS =
 // WallDisplay is the wall display's part of Remote access settings, on the Mac's console only: its display link, on a
 // page of the Mac's own, and the display token's making, replacing and revoking. It works only while the LAN level is
 // on (lan). change makes a call and reads the settings again.
-function WallDisplay({ lan, made, busy, change }: { lan: boolean; made: boolean; busy: boolean; change: (what: "propose" | "revoke") => void }) {
+// old are the workers whose wall display has a link from before this one, and reload reads the settings again.
+function WallDisplay({
+  lan,
+  made,
+  old,
+  busy,
+  change,
+  reload,
+}: {
+  lan: boolean;
+  made: boolean;
+  old: string[];
+  busy: boolean;
+  change: (what: "propose" | "revoke") => void;
+  reload: () => Promise<void>;
+}) {
   return (
     <section aria-labelledby="settings-display" className="wall-display">
       <h4 id="settings-display">Wall display</h4>
@@ -176,6 +192,9 @@ function WallDisplay({ lan, made, busy, change }: { lan: boolean; made: boolean;
         <a href={`${DOCS}remote-access/#a-wall-display`} target="_blank" rel="noopener noreferrer">
           Learn more about the wall display
         </a>
+      </p>
+      <p className="field-hint">
+        A Raspberry Pi with a screen that is a worker can show it: <SettingsTabLink tab="workers">set it up in its row under Workers</SettingsTabLink>.
       </p>
       {!lan && <p>It needs On this network: turn that on and save it first.</p>}
       {lan && made && (
@@ -199,7 +218,43 @@ function WallDisplay({ lan, made, busy, change }: { lan: boolean; made: boolean;
           )}
         </Actions>
       )}
+      <OldDisplays old={old} reload={reload} />
     </section>
+  );
+}
+
+// OldDisplays offers to send the new display link to the workers whose wall display has an old one, and names those it
+// couldn't be sent to, and why.
+function OldDisplays({ old, reload }: { old: string[]; reload: () => Promise<void> }) {
+  const [sent, setSent] = useState<Awaited<ReturnType<typeof sendDisplayLink>> | null>(null);
+  const send = async () => {
+    setSent(null);
+    setSent(await sendDisplayLink());
+    await reload();
+  };
+  return (
+    <>
+      {old.length > 0 && (
+        <div role="group" aria-label="Send the new display link">
+          <p>
+            {old.length === 1 ? "The wall display" : "The wall displays"} on {and(old)} still {old.length === 1 ? "has" : "have"} the old display link.
+          </p>
+          <PendingButton busyLabel="Sending…" onClick={send}>
+            {`Send the new link to ${and(old)}`}
+          </PendingButton>
+        </div>
+      )}
+      {sent && sent.sent.length > 0 && <p role="status">Sent to {and(sent.sent)}.</p>}
+      {sent && sent.failed.length > 0 && (
+        <ul role="alert" className="plain">
+          {sent.failed.map((f) => (
+            <li key={f.worker}>
+              Not sent to {f.worker}: {f.error}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -585,7 +640,7 @@ export function RemoteAccessSettings({
           </Actions>
         )}
       </form>
-      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} busy={saving} change={changeDisplay} />}
+      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} old={view.oldDisplays ?? []} busy={saving} change={changeDisplay} reload={() => load(false)} />}
       <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
         <Passkeys cloudAvailable={cloudAvailable} onClose={() => setPasskeys(false)} />
       </Modal>

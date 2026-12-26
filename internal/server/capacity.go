@@ -108,6 +108,9 @@ func (s *Server) CapacityCheck(ctx context.Context, alias, repo string) error {
 	if s.Installs != nil && s.Installs.On(alias) {
 		return errors.New("an install is under way on " + alias + ": test it once that has ended")
 	}
+	if s.Displays != nil && s.Displays.On(alias) {
+		return errors.New("its wall display is being set up or removed: test it once that has ended")
+	}
 	if s.FirstRuns != nil && s.FirstRuns.On(alias) {
 		return errors.New("a first-run terminal is open on " + alias + ": test it once that is closed")
 	}

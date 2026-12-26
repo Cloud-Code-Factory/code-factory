@@ -386,6 +386,7 @@ func (s *Server) remoteAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	if local {
 		v.TunnelIngress = tunnelIngressTemplate(sw.Listener.Dir)
+		v.OldDisplays = s.oldDisplays()
 	}
 	if !local {
 		// Read-only: the file paths on this machine, why a level didn't start (which names them), and the addresses

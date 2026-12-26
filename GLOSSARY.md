@@ -255,7 +255,7 @@ The token a device signs in with at the LAN level, apart from the one the Mac's 
 _Avoid_: remote password, device key
 
 **Wall display**:
-A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone.
+A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020).
 _Avoid_: dashboard, kiosk, status page
 
 **Display token**:

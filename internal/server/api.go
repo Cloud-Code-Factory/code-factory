@@ -490,6 +490,9 @@ type RemoteAccess struct {
 	// DisplayTokenMade is when the display token was made, none while there isn't one. The token itself is never here:
 	// only the display link's page has it (display.go).
 	DisplayTokenMade time.Time `json:"displayTokenMade,omitzero"`
+	// OldDisplays are the workers whose wall display still has a display link from before this one, which can be sent the
+	// new one: the Mac's console only.
+	OldDisplays []string `json:"oldDisplays,omitempty"`
 	// Relay is the Relay level's status: its State is "" while the level is off.
 	Relay RelayStatus `json:"relay"`
 	// RelayQR is the QR code, as SVG, of the relay link (https://<Relay.Hostname>), while the Relay level has a relay
@@ -596,6 +599,9 @@ type WorkerView struct {
 	// AfterJobs is the change of its implementers at once that the jobs run there suggest, to accept (POST /api/worker) or
 	// dismiss: the Mac's console only, and never for a cloud worker.
 	AfterJobs *workers.JobSuggestion `json:"afterJobs,omitempty"`
+	// WallDisplay says a wall display is on its screen: set-up, unfinished when no setup has gone through, or old-link
+	// once the display link was replaced or revoked. The Mac's console only; "" when there is none.
+	WallDisplay string `json:"wallDisplay,omitempty" tstype:"'set-up' | 'unfinished' | 'old-link'"`
 	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
 	Setup []workers.SetupStep `json:"setup"`
 }
@@ -821,4 +827,17 @@ type DisplayLeft struct {
 type DisplayWorker struct {
 	Name   string `json:"name"`
 	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+}
+
+// DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it
+// couldn't be sent to.
+type DisplayLinksSent struct {
+	Sent   []string          `json:"sent"`
+	Failed []DisplayLinkFail `json:"failed"`
+}
+
+// DisplayLinkFail is a worker the display link couldn't be sent to, and why.
+type DisplayLinkFail struct {
+	Worker string `json:"worker"`
+	Error  string `json:"error"`
 }

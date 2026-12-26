@@ -21,6 +21,7 @@ import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { errorMessage, PendingButton } from "./Pending";
+import { WorkerDisplay } from "./WorkerDisplay";
 import { SetupChecklist, type StepName } from "./SetupChecklist";
 import { WorkerReadiness } from "./WorkerReadiness";
 import { WORKERS_DOCS } from "./workersDocs";
@@ -253,6 +254,8 @@ function WorkerDetails({
   const { alias } = worker;
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
+  const [removing, setRemoving] = useState(false); // Remove was pressed on a worker with a wall display
+  const [removeDisplay, setRemoveDisplay] = useState(0); // counts the times its removal was asked for there
   const implementers = useRef<HTMLInputElement>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
   const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
@@ -325,6 +328,9 @@ function WorkerDetails({
             />
           )}
           {numbers}
+          {!readOnly && !worker.cloud && (worker.wallDisplay || worker.readiness?.os === "linux") && (
+            <WorkerDisplay worker={worker} reload={reload} askRemove={removeDisplay} />
+          )}
         </>
       )}
       {!worker.settingUp && (
@@ -339,9 +345,34 @@ function WorkerDetails({
           <PendingButton busyLabel="Checking…" onClick={() => act(at, () => checkWorker(alias), `Checked ${alias}.`)}>
             Check again
           </PendingButton>
-          <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
-            Remove
-          </PendingButton>
+          {worker.wallDisplay ? (
+            <button type="button" className="danger" aria-expanded={removing} onClick={() => setRemoving(!removing)}>
+              Remove
+            </button>
+          ) : (
+            <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
+              Remove
+            </PendingButton>
+          )}
+        </div>
+      )}
+      {!readOnly && removing && worker.wallDisplay && (
+        <div role="group" aria-label={`Remove ${alias}`} className="install">
+          <p>
+            {alias} has a wall display, which Code Factory can remove only while {alias} is a worker it can reach. Left there, it goes on
+            showing the wall display, and its file with the display token stays.
+          </p>
+          <div className="capacity-actions">
+            <button type="button" onClick={() => (setRemoving(false), setRepairing(null), setRemoveDisplay(removeDisplay + 1))}>
+              Remove the wall display first
+            </button>
+            <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
+              Remove only the worker
+            </PendingButton>
+            <button type="button" onClick={() => setRemoving(false)}>
+              Keep it
+            </button>
+          </div>
         </div>
       )}
     </>

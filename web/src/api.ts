@@ -13,6 +13,7 @@ export type {
   CloudSignIn,
   CloudStatus,
   ConfigStatus,
+  DisplayLinksSent,
   Enrollment,
   GlobalEstimate,
   Guide,
@@ -55,7 +56,7 @@ export type { Machine as MachineUse, Use as TreeUse } from "./generated/resource
 export type { Machine } from "./generated/scheduler";
 export type { Held as HeldIssue, Item, MissingLabel } from "./generated/tracker";
 export type { Upgrade } from "./generated/update";
-export type { AccountCheck as WorkerAccount, CapacityTest, Install, InstallCommand, InstallPlan, JobSuggestion, Login, Numbers, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
+export type { AccountCheck as WorkerAccount, CapacityTest, DisplayCheck, DisplayProblem, DisplayState, Install, InstallCommand, InstallPlan, JobSuggestion, Login, Numbers, Problem, Readiness, SetupAccount, SetupStep } from "./generated/workers";
 
 import type {
   Account,
@@ -84,7 +85,7 @@ import type {
 import type { ClaudeFolder } from "./generated/config";
 import type { State as LoginState } from "./generated/login";
 import type { Item } from "./generated/tracker";
-import type { CapacityTest, Install, Readiness } from "./generated/workers";
+import type { CapacityTest, DisplayCheck, DisplayState, Install, InstallPlan, Readiness } from "./generated/workers";
 
 // Why an estimate has no finish: no job merged since Auto was turned on (not-yet), Auto is paused, or no work is left;
 // with Auto off, no job ever merged to learn a job length from (no-history) or no jobs running (no-jobs).
@@ -191,6 +192,12 @@ export async function proposeDisplayToken(): Promise<{ pending: RemoteChange }> 
 
 export async function revokeDisplayToken(): Promise<void> {
   await call("/api/display-token/revoke", { method: "POST" });
+}
+
+// sendDisplayLink writes the new display link on the workers whose wall display has an old one (RemoteAccess.oldDisplays):
+// it answers which have it now, and which couldn't get it and why.
+export async function sendDisplayLink(): Promise<server.DisplayLinksSent> {
+  return call("/api/display-link/send", { method: "POST" });
 }
 
 // The Mac's Cloud tab in Settings: the account this Mac is signed in to, a sign-in with GitHub's device flow
@@ -539,6 +546,37 @@ export async function getInstall(alias: string): Promise<Install> {
 export async function cancelInstall(alias: string): Promise<Install> {
   const r = await call<{ install: Install }>("/api/worker/install/cancel", { method: "POST", body: JSON.stringify({ alias }) });
   return r.install;
+}
+
+// checkDisplay looks at the worker for a wall display on its screen, changing nothing: what is missing, or the plan that
+// sets it up. This and the calls below are the Mac's console only.
+export async function checkDisplay(alias: string): Promise<DisplayCheck> {
+  const r = await call<{ check: DisplayCheck }>("/api/worker/display/check", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.check;
+}
+
+// startDisplay runs the plan with this ID, which sets the worker's wall display up or removes it, or rejoins the run under
+// way there. The server refuses a plan the machine changed under.
+export async function startDisplay(alias: string, plan: string, choice: "set-up" | "remove"): Promise<Install> {
+  const r = await call<{ install: Install }>("/api/worker/display", { method: "POST", body: JSON.stringify({ alias, plan, choice }) });
+  return r.install;
+}
+
+// getDisplay is the last run on the worker's wall display as it stands now, and the plan that removes the display.
+export async function getDisplay(alias: string): Promise<{ install: Install; remove: InstallPlan }> {
+  return call(`/api/worker/display?alias=${encodeURIComponent(alias)}`, {});
+}
+
+// cancelDisplay ends the run on the worker's wall display, there too.
+export async function cancelDisplay(alias: string): Promise<Install> {
+  const r = await call<{ install: Install }>("/api/worker/display/cancel", { method: "POST", body: JSON.stringify({ alias }) });
+  return r.install;
+}
+
+// getDisplayState asks the worker whether its wall display's browser runs.
+export async function getDisplayState(alias: string): Promise<DisplayState> {
+  const r = await call<{ state: DisplayState }>(`/api/worker/display/state?alias=${encodeURIComponent(alias)}`, {});
+  return r.state;
 }
 
 // startCapacityTest runs copies of command in clones of the repo on the worker (POST /api/worker/capacity), or rejoins the

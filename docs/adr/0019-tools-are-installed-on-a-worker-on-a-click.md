@@ -1,5 +1,7 @@
 # Tools are installed on a worker when the operator clicks
 
+> Amended by [ADR 0020](0020-a-wall-display-runs-as-the-workers-user.md): a wall display is set up on a worker by the same rules, and puts files of Code Factory's own there that stay.
+
 [ADR 0007](0007-workers-over-plain-ssh.md) had Code Factory install nothing on a worker: it copied its own files there, and the operator installed the tools a job needs. That was the longest part of adding a machine. Now the setup checklist's **Tools** step has an **Install** button. It shows the exact commands, and a second click runs them on the worker over its SSH connection. Still nothing of Code Factory's is installed there and no daemon runs: only the tools a job needs.
 
 The rules, each of which holds for whatever is added to the plan later:

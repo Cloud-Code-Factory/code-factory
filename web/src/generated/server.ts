@@ -631,6 +631,11 @@ export interface RemoteAccess {
    */
   displayTokenMade?: string;
   /**
+   * OldDisplays are the workers whose wall display still has a display link from before this one, which can be sent the
+   * new one: the Mac's console only.
+   */
+  oldDisplays?: string[];
+  /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
   relay: RelayStatus;
@@ -775,6 +780,11 @@ export interface WorkerView {
    * dismiss: the Mac's console only, and never for a cloud worker.
    */
   afterJobs?: workers.JobSuggestion;
+  /**
+   * WallDisplay says a wall display is on its screen: set-up, unfinished when no setup has gone through, or old-link
+   * once the display link was replaced or revoked. The Mac's console only; "" when there is none.
+   */
+  wallDisplay?: 'set-up' | 'unfinished' | 'old-link';
   /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
@@ -1055,4 +1065,19 @@ export interface DisplayLeft {
 export interface DisplayWorker {
   name: string;
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
+}
+/**
+ * DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it
+ * couldn't be sent to.
+ */
+export interface DisplayLinksSent {
+  sent: string[];
+  failed: DisplayLinkFail[];
+}
+/**
+ * DisplayLinkFail is a worker the display link couldn't be sent to, and why.
+ */
+export interface DisplayLinkFail {
+  worker: string;
+  error: string;
 }

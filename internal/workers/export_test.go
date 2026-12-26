@@ -40,3 +40,6 @@ func (r Readiness) WithDocker(state DockerState, facts ...string) Readiness {
 
 // DockerProbe and SystemProbe are the scripts run only when something is missing.
 const DockerProbe, SystemProbe = dockerProbe, systemProbe
+
+// DisplayProbeAt is DisplayProbe for a machine whose system files are under root.
+var DisplayProbeAt = displayProbe

@@ -203,7 +203,21 @@ export interface InstallCommand {
    * Guide is the publisher's own install guide, for a machine the command doesn't suit.
    */
   guide?: string;
+  /**
+   * DisplayToken says it reads the display token on its standard input, which is the only place that ever is: never in
+   * the command, the plan or what is shown of either.
+   */
+  displayToken?: boolean;
 }
+/**
+ * InstallChoice is what the operator chose of the plans a worker may have.
+ */
+export type InstallChoice = string;
+export const InstallTools: InstallChoice = ""; // the tools it lacks, with Docker left to the operator
+export const InstallDocker: InstallChoice = "docker"; // Docker too
+export const DisplaySetUp: InstallChoice = "set-up"; // set up a wall display, or repair the one there
+export const DisplayRemove: InstallChoice = "remove"; // remove the wall display
+export const DisplaySendLink: InstallChoice = "link"; // write the display link again, once it was replaced
 /**
  * InstallPhase is where an install stands.
  */
@@ -218,6 +232,10 @@ export const InstallFailed: InstallPhase = "failed"; // a command failed, or it 
  */
 export interface Install {
   plan?: string; // its plan's ID
+  /**
+   * Choice is what the operator chose, which the plan was made for.
+   */
+  choice?: 'docker' | 'set-up' | 'remove' | 'link';
   phase: '' | 'starting' | 'running' | 'checking' | 'done' | 'failed';
   runs: InstallRun[]; // the commands it runs, in order
   error?: string;
@@ -339,4 +357,40 @@ export interface CapacityRound {
   memoryUsed?: number /* int64 */;
   memoryTotal?: number /* int64 */;
   passed?: boolean;
+}
+/**
+ * DisplayCheck is what a look at a worker found, for a wall display on its screen.
+ */
+export interface DisplayCheck {
+  missing: DisplayProblem[]; // each holds setup back
+  warnings: DisplayProblem[]; // these don't
+  /**
+   * Address is the wall display's address, without its token, that the worker reaches the Mac by; "" when none answers.
+   */
+  address?: string;
+  /**
+   * Plan sets the wall display up, or repairs the one there; nil while anything is missing.
+   */
+  plan?: InstallPlan;
+}
+/**
+ * DisplayProblem is one thing a wall display needs that isn't there, and the step that fixes it.
+ */
+export interface DisplayProblem {
+  kind: 'lan' | 'token' | 'os' | 'desktop' | 'session' | 'autologin' | 'chromium' | 'curl' | 'screen' | 'reach' | 'blanking';
+  text: string;
+  fix: string;
+}
+/**
+ * DisplayState is how a worker's wall display is now.
+ */
+export interface DisplayState {
+  /**
+   * Browser is open, waiting while the Mac hasn't answered the worker yet, or closed.
+   */
+  browser: 'open' | 'waiting' | 'closed';
+  /**
+   * LastRead is when that machine last read the wall display's summary; none since code-factory started.
+   */
+  lastRead?: string;
 }
