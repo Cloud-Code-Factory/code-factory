@@ -233,7 +233,7 @@ terminal. A tap still brings up the keyboard; a swipe doesn't.
 A phone or tablet that signs in at the [Internet level](/docs/remote-access/#the-levels) can get **push notifications**:
 the same notifications this Mac shows, on the device too. They're for when a job or a [Claude
 terminal](/docs/concepts/terminals/#when-a-claude-terminal-needs-you) you opened **needs you**, when a job **fails**,
-and when **a new device signs in**. Tapping one opens the console at the job's or terminal's window (or at the console
+and when [**a device signs in**](/docs/remote-access/#when-a-device-signs-in). Tapping one opens the console at the job's or terminal's window (or at the console
 itself, for a sign-in). If the device's passkey session has ended, it signs in at `/login` first and then lands there.
 
 ![A phone's console at the Internet level, offering to turn on its push notifications](../../../assets/shots/remote-push.png)

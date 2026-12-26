@@ -310,7 +310,7 @@ func TestADevicesTerminalEndsWhenItsSessionExpires(t *testing.T) {
 		t.Fatalf("%d passkeys", len(creds))
 	}
 	old := &passkey.Store{Dir: rig.dir, Now: func() time.Time { return time.Now().Add(4*time.Second - passkey.SessionTTL) }}
-	session, err := old.SignIn(relayName, creds[0].ID, 5)
+	session, _, err := old.SignIn(relayName, creds[0].ID, 5)
 	if err != nil {
 		t.Fatal(err)
 	}

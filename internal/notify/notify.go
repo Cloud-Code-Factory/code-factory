@@ -1,6 +1,6 @@
 // Package notify sends the operator a notification when a job or a Claude terminal starts waiting on them, a job fails,
-// or a new device signs in. Inside Code Factory.app it posts as the app (UNUserNotificationCenter), and a click opens the console; elsewhere
-// it goes through osascript. Fanout hands the same notifications to the devices' push notifications as well
+// or a device signs in. Inside Code Factory.app it posts as the app (UNUserNotificationCenter), and a click opens the
+// console; elsewhere it goes through osascript. Fanout hands the same notifications to the devices' push notifications as well
 // (internal/push, ADR 0008).
 package notify
 

@@ -120,7 +120,7 @@ func TestRemoteApproveDenyPasskeysRevoke(t *testing.T) {
 	if !s.HasPasskey("cf.example.net") {
 		t.Fatal("approved, but it can't sign in")
 	}
-	tok, _ := s.SignIn("cf.example.net", []byte("phone"), 1)
+	tok, _, _ := s.SignIn("cf.example.net", []byte("phone"), 1)
 	if code, _, errOut := runRemote(t, dir, "deny", "-dir", dir, p.ID); code != 1 || errOut == "" {
 		t.Errorf("deny an approved passkey: %d %s", code, errOut)
 	}
@@ -162,7 +162,7 @@ func TestMenuPasskeysCarryLastUsed(t *testing.T) {
 	if err := s.Approve(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SignIn("cf.example.net", []byte("phone"), 1); err != nil {
+	if _, _, err := s.SignIn("cf.example.net", []byte("phone"), 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := menuPasskeys(s); len(got) != 1 || got[0].LastUsed.IsZero() {

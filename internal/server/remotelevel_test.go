@@ -135,7 +135,7 @@ func TestALevelServesFromAListenerHandedIn(t *testing.T) {
 	if err := store.Approve(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	session, err := store.SignIn(internetName, []byte("cred"), 1)
+	session, _, err := store.SignIn(internetName, []byte("cred"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

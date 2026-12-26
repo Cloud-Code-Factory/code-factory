@@ -62,7 +62,9 @@ const (
 //     Remote Control link (/api/remote-control) isn't the terminal: any admitted device gets it, and it works
 //     only for someone signed in to claude.ai as that account.
 //
-// The first sign-in from an address it hasn't seen since it started posts a notification.
+// At the LAN level an address's first use of the current remote token posts a notification (lanAddresses). At the
+// Internet and Relay levels a completed passkey sign-in does (loginFinish), and a session never: one used from an
+// address not seen since start is only logged.
 //
 // "The address" in the lockout, the sign-in shares, the notification and a passkey's address is the client address
 // (clientAddr): the peer, or with TrustForwardedFor at the Internet level, the one a tunnel forwarded. Which peers
@@ -86,7 +88,7 @@ type RemoteGuard struct {
 	// Hosts are the names a device may address this machine by, without the port: its LAN addresses (IPv6 ones in
 	// brackets) and its .local name. Read on each request: the addresses change as the network does. nil: LANHosts.
 	Hosts func() []string
-	// Notify tells the operator a new address signed in; nil: nobody is told.
+	// Notify tells the operator a device signed in, or wants to add a passkey; nil: nobody is told.
 	Notify notify.Notifier
 	Now    func() time.Time // nil: time.Now
 	// SignIns is what it remembers of addresses: shared by the guards a RemoteListener builds, so a change of level
@@ -99,16 +101,18 @@ type RemoteGuard struct {
 }
 
 // SignIns is what the remote guards remember of addresses: the bad tokens each holder sent within the window, the
-// holders blocked for them until the block lapses, and the addresses that signed in since start. The zero value is
-// ready.
+// holders blocked for them until the block lapses, and the addresses that signed in. All but the LAN level's addresses
+// are in memory only. The zero value is ready.
 type SignIns struct {
 	mu      sync.Mutex
 	bad     map[netip.Prefix][]time.Time // the holder's bad tokens within the window
 	blocked map[netip.Prefix]time.Time   // until when
-	seen    map[netip.Addr]bool          // exact addresses signed in since start
+	seen    map[netip.Addr]bool          // exact addresses a passkey session was used from since start
 	pruned  time.Time                    // when prune last swept the tables
 	// ceremonies are the passkey registrations and sign-ins begun and not yet answered (passkeys.go).
 	ceremonies map[string]ceremonyEntry
+	// lan are the addresses announced at the LAN level.
+	lan lanAddresses
 }
 
 func (g *RemoteGuard) signIns() *SignIns {
@@ -185,8 +189,8 @@ func (g *RemoteGuard) admit(r *http.Request, rl rule, stylesheet func() string) 
 		g.signIns().badToken(client, now)
 		return http.StatusUnauthorized, "no remote token or the wrong one: open the remote link the console on the Mac shows"
 	}
-	if g.signIns().first(client) {
-		g.announce(client)
+	if g.signIns().lan.first(g.Dir, token, client) {
+		g.announceLAN(client)
 	}
 	return g.signedIn(rl)
 }
@@ -361,8 +365,8 @@ func inWindow(times []time.Time, now time.Time) []time.Time {
 	return kept
 }
 
-// first notes a sign-in from ip, and is whether it is the address's first since start.
-func (m *SignIns) first(ip netip.Addr) bool {
+// firstSession notes a passkey session used from ip, and is whether it is the address's first since start.
+func (m *SignIns) firstSession(ip netip.Addr) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.seen == nil {
@@ -373,23 +377,23 @@ func (m *SignIns) first(ip netip.Addr) bool {
 	return first
 }
 
-// announce tells the operator a new address signed in.
-func (g *RemoteGuard) announce(ip netip.Addr) {
+// announceLAN tells the operator an address used the remote token for the first time.
+func (g *RemoteGuard) announceLAN(ip netip.Addr) {
 	slog.Info("remote access: a new address signed in", "address", ip.String())
-	body := ip.String() + " opened the console with the remote token. Not you? Choose Rotate remote token… in the " +
-		"menu bar, or run `code-factory remote rotate`."
-	if g.Hostname != "" {
-		body = ip.String() + " opened the console with a passkey. Not you? Revoke the passkey in the console, the " +
-			"menu bar's Passkeys, or with `code-factory remote revoke`."
+	g.tell("Code Factory: a new device signed in", ip.String()+" opened the console with the remote token. Not you? "+
+		"Choose Rotate remote token… in the menu bar, or run `code-factory remote rotate`.")
+}
+
+// tell posts a notification without waiting for it.
+func (g *RemoteGuard) tell(title, body string) {
+	if g.Notify == nil {
+		return
 	}
-	if g.Notify != nil {
-		go func() {
-			err := g.Notify.Notify(context.Background(), "Code Factory: a new device signed in", body, notify.Target{})
-			if err != nil {
-				slog.Warn("remote access: the new-device notification", "error", err.Error())
-			}
-		}()
-	}
+	go func() {
+		if err := g.Notify.Notify(context.Background(), title, body, notify.Target{}); err != nil {
+			slog.Warn("remote access: a notification", "title", title, "error", err.Error())
+		}
+	}()
 }
 
 func (g *RemoteGuard) hostOK(host string) bool {

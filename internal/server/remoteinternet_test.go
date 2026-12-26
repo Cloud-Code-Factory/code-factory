@@ -80,7 +80,7 @@ func (in *inet) enroll(t *testing.T, credID string) string {
 // signIn is a passkey session for the passkey credID, as a passkey sign-in makes one.
 func (in *inet) signIn(t *testing.T, credID string) string {
 	t.Helper()
-	tok, err := in.passkeys.SignIn("cf.example.net", []byte(credID), 1)
+	tok, _, err := in.passkeys.SignIn("cf.example.net", []byte(credID), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

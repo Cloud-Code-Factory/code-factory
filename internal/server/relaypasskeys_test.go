@@ -264,7 +264,7 @@ func TestInternetPasskeyIsRefusedAtTheRelayHostname(t *testing.T) {
 	if st := d.login(old); st != http.StatusUnauthorized {
 		t.Errorf("the Internet hostname's passkey at the relay hostname: %d, want 401", st)
 	}
-	tok, err := rig.passkeys.SignIn("cf.example.net", old.id, 9)
+	tok, _, err := rig.passkeys.SignIn("cf.example.net", old.id, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
