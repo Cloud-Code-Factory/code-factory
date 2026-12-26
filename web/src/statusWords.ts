@@ -14,6 +14,9 @@ const statusWords: Record<string, string> = {
   "nothing-to-build": "nothing to build",
 };
 
+// What is said in place of a job's status while its worker can't be reached.
+export const WORKER_UNREACHABLE = "worker unreachable";
+
 export function statusWord(status: string): string {
   return statusWords[status] ?? status;
 }

@@ -84,12 +84,12 @@ describe("a Claude terminal waiting on you", () => {
     expect(within(screen.getByRole("list", { name: "Terminals" })).getByText("needs you")).toHaveAttribute("data-status", "needs-you");
   });
 
-  it("is first in a phone's Windows list, with why and its issue, and in the tab's badge, and opens at a tap", async () => {
+  it("is first in a phone's Windows list, with why and its issue, and in the Overview tab's badge, and opens at a tap", async () => {
     screenWidth(390);
     installFakeApi({ repos: [], jobs: [job({ id: "j2", numbers: [2] })], terminals: [plain], needsYou: [waits(plain, { note })] });
     open();
-    const tab = await screen.findByRole("tab", { name: "Windows, 1 needs you" });
-    fireEvent.click(tab);
+    await screen.findByRole("tab", { name: "Overview, 1 needs you" });
+    fireEvent.click(screen.getByRole("tab", { name: "Windows" }));
     const rows = within(await screen.findByRole("list", { name: "Windows" })).getAllByRole("button");
     expect(rows[0]).toHaveTextContent(/widgets-claude-t8.*on mini.*the folder-trust check.*whole repository.*needs you/);
     expect(rows[0]).toHaveAttribute("data-attention", "true");

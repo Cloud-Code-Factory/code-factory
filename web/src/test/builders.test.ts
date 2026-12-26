@@ -9,6 +9,7 @@ describe("the test builders", () => {
       kind: "spec",
       numbers: [1],
       name: "widgets-spec-1",
+      title: "widgets-spec-1",
       account: "",
       status: "working",
       failed: false,

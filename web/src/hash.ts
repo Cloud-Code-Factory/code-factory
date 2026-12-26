@@ -16,35 +16,48 @@ export function parseFull(hash: string): string | null {
 
 const fullRoute = (id: string) => `#/job/${encodeURIComponent(id)}`;
 
-// goFull puts a window full window. fromList marks the new history entry as opened from a phone's Windows list,
-// so leaving it (leaveFull) steps Back to the list rather than adding an entry. Already there, no entry is
+// What a phone's window full screen has in its history entry: fromList says the tab it was opened from is the entry
+// behind it, and fromOverview that this tab is Overview, not Windows.
+type FullEntry = { fromList?: boolean; fromOverview?: boolean } | null;
+const entry = () => window.history.state as FullEntry;
+
+// goFull puts a window full window. from marks the new history entry as opened from a phone's tab, Windows or Overview,
+// so leaving it (leaveFull) steps Back to that tab rather than adding an entry. Already there, no entry is
 // added, so none is marked: Back from it would leave the page.
-export function goFull(id: string, fromList = false): void {
+export function goFull(id: string, from?: "windows" | "overview"): void {
   const route = fullRoute(id);
   if (window.location.hash === route) return;
   window.location.hash = route;
-  if (fromList) window.history.replaceState({ fromList: true }, "");
+  if (from) window.history.replaceState(from === "overview" ? { fromList: true, fromOverview: true } : { fromList: true }, "");
 }
 
-// leaveFull is a phone's back chevron: Back to the Windows list behind the window, as the browser's Back and the OS
-// gesture do, or to the list anew when nothing is behind it (the window reached some other way).
+// behindFull is the tab behind the window a phone has full screen: Overview when it was opened there, else Windows (one
+// opened from Repos, or by its address, as a push notification's tap does).
+export const behindFull = (): "windows" | "overview" => (entry()?.fromOverview ? "overview" : "windows");
+
+// leaveFull is a phone's back chevron: Back to the tab behind the window, as the browser's Back and the OS
+// gesture do, or to the Windows list anew when nothing is behind it (the window reached some other way).
 export function leaveFull(): void {
-  if ((window.history.state as { fromList?: boolean } | null)?.fromList) window.history.back();
+  if (entry()?.fromList) window.history.back();
   else goDesktop();
 }
 
 // putListBehind is for a page loaded on a phone at a window's route (a reload, a push notification's tap): the
 // Windows list goes in the history behind it, so Back lands on the list rather than off the page. Once: run again
 // (React's StrictMode runs a state initializer twice) it finds the list already behind and adds nothing.
+// A window opened from Overview has Windows behind it once the page has loaded again.
 export function putListBehind(): void {
   if (parseFull(window.location.hash) === null) return;
-  if ((window.history.state as { fromList?: boolean } | null)?.fromList) return;
+  if (entry()?.fromList) {
+    if (entry()?.fromOverview) window.history.replaceState({ fromList: true }, "");
+    return;
+  }
   const route = window.location.hash;
   window.history.replaceState(null, "", "#/");
   window.history.pushState({ fromList: true }, "", route);
 }
 
-// goDesktop goes to the desktop (a phone's Windows list). replace swaps the current entry rather than adding one:
+// goDesktop goes to the desktop (a phone's tabs). replace swaps the current entry rather than adding one:
 // for a route that names a window that's gone, so Back doesn't land on it again.
 export function goDesktop(replace = false): void {
   if (!replace) {

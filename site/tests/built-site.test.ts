@@ -572,9 +572,9 @@ describe("Using the console", () => {
     }
   });
 
-  it("shows a phone offering its push notifications", () => {
+  it("shows Overview on a phone, and a phone offering its push notifications", () => {
     const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
-    expect(shots).toEqual(["remote-push"]);
+    expect(shots).toEqual(["overview-phone", "remote-push"]);
   });
 });
 

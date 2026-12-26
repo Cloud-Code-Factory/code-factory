@@ -15,9 +15,10 @@ const pr = (number: number, more: Partial<OpenPullRequest> = {}): OpenPullReques
 const widgets = (prs: OpenPullRequest[], more: Partial<RepoState> = {}) => repo("acme/widgets", { pullRequests: prs, ...more });
 const reviewTerm = terminal({ id: "t7", kind: "claude", pullRequest: 52 });
 
-async function openSection(n: number) {
+async function openSection(n: number, phone = false) {
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
   render(<App />);
+  if (phone) fireEvent.click(await screen.findByRole("tab", { name: "Repos" }));
   const p = await screen.findByRole("region", { name: "acme/widgets" });
   fireEvent.click(within(p).getByRole("button", { name: `Open pull requests (${n})` }));
   return within(p).getByRole("list", { name: "Open pull requests" });
@@ -111,7 +112,7 @@ describe("Review on an open pull request", () => {
   it("is on a phone too", async () => {
     screenWidth(390);
     installFakeApi({ repos: [widgets([pr(52)])] });
-    const list = await openSection(1);
+    const list = await openSection(1, true);
     fireEvent.click(within(list).getByRole("button", { name: "Review #52" }));
     expect(await screen.findByRole("article", { name: "widgets-review-52" })).toBeInTheDocument();
   });

@@ -54,6 +54,7 @@ import { type PhoneTab, PhoneTabs } from "./PhoneTabs";
 import { GearIcon } from "./GearIcon";
 import { HelpIcon } from "./HelpIcon";
 import {
+  behindFull,
   goDesktop,
   goFull,
   goSettings,
@@ -65,6 +66,7 @@ import {
   useSettingsTab,
 } from "./hash";
 import { Guide } from "./Guide";
+import { Overview } from "./overview/Overview";
 import { HeaderCovered } from "./popover";
 import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
@@ -97,10 +99,10 @@ export function App() {
     takeToken();
     if (isNarrow()) putListBehind();
   });
-  // A phone: the Windows and Repos tabs in place of the desktop and side panel. It opens on Repos, unless the
+  // A phone: the Overview, Repos and Windows tabs in place of the desktop and side panel. It opens on Overview, unless the
   // page loads at a window's route: that window is full screen with the Windows list behind it, for Back to land on.
   const narrow = useNarrow();
-  const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "repos"));
+  const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "overview"));
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // The installed app's splash screen (splash.ts) is in the page from before this script ran, over everything but a
   // modal dialog; it goes for good, before the next paint, once there is anything else to show.
@@ -231,6 +233,43 @@ export function App() {
   });
   // A phone's window full screen covers the console's header, and the tab bar goes.
   const phoneFull = narrow && fullOn !== null;
+  // The tab behind that window is the one Back lands on, however the window came to be there: its history entry says.
+  useLayoutEffect(() => {
+    if (phoneFull) setTab(behindFull());
+  }, [phoneFull, fullOn]);
+  // Where the tab that shows is scrolled, followed as it scrolls, so it is the place left however a window then came up
+  // over it (a row, the browser's Forward, a notification). Once that window goes, the same tab is scrolled back there.
+  // While the page can't load its state no tab shows, so the place is kept.
+  const leftAt = useRef<{ tab: PhoneTab; y: number } | null>(null);
+  const showsTab = narrow && load.kind === "ok" && fullOn === null;
+  useLayoutEffect(() => {
+    if (!showsTab) return;
+    const left = leftAt.current;
+    if (left?.tab === tab && left.y > 0) window.scrollTo(0, left.y);
+    const follow = () => {
+      leftAt.current = { tab, y: window.scrollY };
+    };
+    follow();
+    window.addEventListener("scroll", follow, { passive: true });
+    return () => window.removeEventListener("scroll", follow);
+  }, [showsTab, tab]);
+  // openFull puts a window full window; on a phone, with the tab Back returns to behind it.
+  const openFull = (key: string, from: "windows" | "overview" = "windows") => {
+    if (!narrow) {
+      goFull(key);
+      return;
+    }
+    setTab(from);
+    goFull(key, from);
+  };
+  // A repo a phone's Overview was tapped for: the Repos tab opens its card, and scrolls it to just under the header,
+  // which stays at the top of the page, over it.
+  const [revealing, setRevealing] = useState<string | null>(null);
+  const reveal = (card: HTMLElement) => {
+    setRevealing(null);
+    card.style.scrollMarginTop = `${(document.querySelector<HTMLElement>("header.top")?.offsetHeight ?? 0) + 8}px`;
+    card.scrollIntoView?.({ block: "start" });
+  };
   // On a phone Needs you folds into the Windows list: a job or terminal waiting on you whose window isn't on the desktop (its
   // terminal ended while the job runs on) has its row there too, with what Needs you shows. A job that isn't live has
   // its row in Finished instead, which says why it waits on you, so it isn't listed twice.
@@ -281,7 +320,7 @@ export function App() {
               ),
           )
       : [];
-  // How many jobs and terminals wait on you, every one Needs you lists: the Windows tab's badge.
+  // How many jobs and terminals wait on you, every one Needs you lists: the Overview tab's badge.
   const waitingWindows = needsYou?.length ?? 0;
   // That address goes back to the desktop, in its place in the history, so the window doesn't jump to full window if
   // it comes back (Show window on a job whose terminal ended, a closed tmux window opened again), and Back doesn't land
@@ -299,10 +338,10 @@ export function App() {
   }, [focusGone]);
   // show is Show window, in Needs you and in the Terminals view: the job's window, in front, with the keyboard. A
   // window closed because its terminal ended while the job is still running comes back, connecting anew. On a phone
-  // it opens full screen, the Windows list behind it, and the keyboard waits for a tap on the terminal (the on-screen
+  // it opens full screen, the tab it was opened from or the Windows list behind it, and the keyboard waits for a tap on the terminal (the on-screen
   // keyboard would cover half of it).
   const show = (j: Job) => showKey(j.id);
-  const showKey = (key: string) => {
+  const showKey = (key: string, from: "windows" | "overview" = "windows") => {
     setEnded((e) => {
       if (!e.has(key)) return e;
       const next = new Set(e);
@@ -310,8 +349,7 @@ export function App() {
       return next;
     });
     if (narrow) {
-      setTab("windows");
-      if (fullOn !== key) goFull(key, true);
+      if (fullOn !== key) openFull(key, from);
     } else if (fullOn && fullOn !== key) goFull(key);
     raise(key, !narrow);
   };
@@ -635,6 +673,19 @@ export function App() {
                 )}
               />
             )}
+            {narrow && !phoneFull && tab === "overview" && (
+              <Overview
+                state={load.state}
+                onOpen={(key) => showKey(key, "overview")}
+                onRepos={() => setTab("repos")}
+                onRepo={(repo) => {
+                  setRevealing(repo);
+                  setTab("repos");
+                }}
+                onProblem={setProblem}
+                onChange={refresh}
+              />
+            )}
             <div className="workspace">
               <CanChooseFolder.Provider
                 value={load.state.canChooseFolder}
@@ -671,6 +722,7 @@ export function App() {
                               r.name ===
                               lastWorked(load.state.repos, load.state.jobs)
                             }
+                            onReveal={revealing === r.name ? reveal : undefined}
                             jobs={load.state.jobs.filter(
                               (j) => j.repo === r.name,
                             )}
@@ -763,11 +815,12 @@ export function App() {
                 front={front}
                 reason={narrow ? null : reason}
                 onRaise={raise}
-                onFull={(key) => goFull(key, narrow)}
+                onFull={(key) => openFull(key)}
                 onExitFull={() => goDesktop()}
                 list={tab === "windows"}
                 onRepos={() => setTab("repos")}
                 onBack={leaveFull}
+                backName={tab === "overview" ? "Back to Overview" : "Back to the windows"}
                 waiting={waitingAway}
                 finished={
                   narrow &&
@@ -784,7 +837,14 @@ export function App() {
               />
             </div>
             {narrow && !phoneFull && (
-              <PhoneTabs tab={tab} onTab={setTab} waiting={waitingWindows} />
+              <PhoneTabs
+                tab={tab}
+                onTab={(t) => {
+                  window.scrollTo(0, 0); // the tabs share the page's scroll: each opens at its top
+                  setTab(t);
+                }}
+                waiting={waitingWindows}
+              />
             )}
           </>
         )}

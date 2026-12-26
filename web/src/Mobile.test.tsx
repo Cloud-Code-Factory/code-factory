@@ -9,8 +9,8 @@ import { jobRows } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
 import { remote as remoteOf, terminal } from "./test/builders";
 
-// The console on a phone: at 900px and below, a bottom tab bar with Repos (the side panel's Repos view: the queue
-// and Start), where the console opens, and Windows (a list of every window, needs-you first). A row opens its window full screen, the console's
+// The console on a phone: at 900px and below, a bottom tab bar with Overview (overview/Overview.test.tsx), where the console
+// opens, Repos (the side panel's Repos view: the queue and Start) and Windows (a list of every window, needs-you first). A row opens its window full screen, the console's
 // header out of reach behind it, with a back chevron; Back, browser Back and a reload behave as on a phone app.
 
 const LAYOUT_KEY = "code-factory.desktop.v1";
@@ -27,8 +27,10 @@ function openLink(route = "") {
 const list = () => screen.findByRole("list", { name: "Windows" });
 const rows = async () => within(await list()).getAllByRole("button");
 const windowsTab = () => screen.getByRole("tab", { name: /^Windows/ });
+const overviewTab = () => screen.getByRole("tab", { name: /^Overview/ });
 const reposTab = () => screen.getByRole("tab", { name: "Repos" });
-// toWindows taps the Windows tab: the console opens on Repos.
+// toWindows and toRepos tap their tab: the console opens on Overview.
+const toRepos = async () => fireEvent.click(await screen.findByRole("tab", { name: "Repos" }));
 const toWindows = async () => fireEvent.click(await screen.findByRole("tab", { name: /^Windows/ }));
 const sidePanel = () => document.querySelector("aside.side");
 // The console's own header (a window's title bar is a header too).
@@ -87,24 +89,25 @@ describe("the console on a phone: the Windows list", () => {
     expect(windowsTab()).toHaveAttribute("aria-selected", "true");
   });
 
-  it("badges the Windows tab with how many windows wait on you, following them as they start and stop waiting", async () => {
+  it("badges the Overview tab, not Windows, with how many windows wait on you, following them as they start and stop waiting", async () => {
     screenWidth(390);
     const api = installFakeApi({ repos: [], jobs: [one, two], needsYou: [waits(two)] });
     openLink();
     render(<App />);
     await toWindows();
     await list();
-    expect(within(windowsTab()).getByText("1")).toBeInTheDocument();
-    expect(windowsTab()).toHaveAccessibleName("Windows, 1 needs you");
+    expect(within(overviewTab()).getByText("1")).toBeInTheDocument();
+    expect(overviewTab()).toHaveAccessibleName("Overview, 1 needs you");
+    expect(windowsTab()).toHaveAccessibleName("Windows");
 
     api.state = { ...api.state, jobs: [{ ...one, status: "needs-you", waitsOnYou: true }, two], needsYou: [waits(one), waits(two)] };
     fireEvent.click(screen.getByRole("button", { name: "Pause all starting" }));
-    await waitFor(() => expect(within(windowsTab()).getByText("2")).toBeInTheDocument());
+    await waitFor(() => expect(within(overviewTab()).getByText("2")).toBeInTheDocument());
 
     api.state = { ...api.state, jobs: [one, { ...two, status: "working", waitsOnYou: false }], needsYou: [] };
     fireEvent.click(screen.getByRole("button", { name: "Resume starting" }));
-    await waitFor(() => expect(windowsTab()).toHaveAccessibleName("Windows"));
-    expect(windowsTab().querySelector(".tab-badge")).toBeNull();
+    await waitFor(() => expect(overviewTab()).toHaveAccessibleName("Overview"));
+    expect(overviewTab().querySelector(".tab-badge")).toBeNull();
   });
 
   it("lists, and badges, a job that needs you after its window ended, with why, and reopens its window at a tap", async () => {
@@ -128,7 +131,8 @@ describe("the console on a phone: the Windows list", () => {
     expect(r[0]).toHaveTextContent("needs you");
     expect(r[0]).toHaveTextContent("asks a question");
     expect(r[0]).toHaveTextContent(note);
-    expect(windowsTab()).toHaveAccessibleName("Windows, 1 needs you");
+    expect(overviewTab()).toHaveAccessibleName("Overview, 1 needs you");
+    expect(windowsTab()).toHaveAccessibleName("Windows");
     // a tap does what Needs you's Show window does: the window comes back, full screen, connecting anew
     fireEvent.click(r[0]!);
     const win = await screen.findByRole("article", { name: "widgets-spec-2" });
@@ -146,7 +150,8 @@ describe("the console on a phone: the Windows list", () => {
     await toWindows();
     const l = await list();
     expect(within(l).getAllByRole("listitem")[0]).toHaveTextContent(/widgets-spec-9.*acme\/widgets.*merge conflict/);
-    expect(windowsTab()).toHaveAccessibleName("Windows, 1 needs you");
+    expect(overviewTab()).toHaveAccessibleName("Overview, 1 needs you");
+    expect(windowsTab()).toHaveAccessibleName("Windows");
   });
 
   it("points to Repos when no window is open", async () => {
@@ -169,7 +174,7 @@ describe("the console on a phone: the Repos tab", () => {
     installFakeApi({ repos: [repoOf("acme/widgets", { queue: [{ kind: "spec", number: 7, title: "Spec: next" }] })], jobs: [one] });
     openLink();
     render(<App />);
-    // the console opens on Repos
+    await toRepos();
     expect(await screen.findByRole("button", { name: "Start #7" })).toBeInTheDocument();
     expect(reposTab()).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("list", { name: "Windows" })).not.toBeInTheDocument();
@@ -625,8 +630,8 @@ describe("the console on a phone: bottom tabs only", () => {
     expect(within(finished).getByText("widgets-spec-3")).toBeInTheDocument();
     expect(within(finished).getByText("failed: look at it tests broke")).toHaveClass("win-row-why");
     expect(within(await list()).queryByText("widgets-spec-3")).not.toBeInTheDocument();
-    // the Windows tab still counts it
-    expect(windowsTab()).toHaveTextContent("1");
+    // the Overview tab still counts it
+    expect(overviewTab()).toHaveTextContent("1");
   });
 
   it("clears every finished job by Clear finished, the section then gone", async () => {

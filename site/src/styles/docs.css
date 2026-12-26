@@ -1,0 +1,6 @@
+/* The docs' only styles of their own: Starlight has the rest. */
+
+/* A screenshot of a whole tall page on a phone (shots/scenes.ts), at the phone's width rather than the column's. */
+.sl-markdown-content img[src*="overview-phone"] {
+  width: 390px;
+}

@@ -83,7 +83,8 @@ looks it up on the worker.
 The console's header shows this Mac's CPU (over all its cores), the memory in use of the total, and the memory pressure,
 such as `CPU 34%  21 GB / 32 GB  pressure normal`. With workers, it shows a [Machines chip](/docs/where-jobs-run/#the-machines-chip) instead,
 which opens to every machine's figures. On a phone, the header's figures condense to a chip of CPU
-and memory percent, such as `34% · 67%`, that opens to the full figures. The figures turn amber when memory pressure
+and memory percent, such as `34% · 67%`, that opens to the full figures, and
+[Overview](#the-overview-tab) lists each machine's. The figures turn amber when memory pressure
 rises or the CPU stays near full, and red at critical memory pressure. At critical pressure Auto also holds back by
 itself on that machine (a [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)). Each running job and each
 open terminal shows its own share on its row, a job on a worker of that worker's machine. The figures are current
@@ -135,19 +136,47 @@ To set up a phone or tablet:
 4. At the Internet level, [install the console](#installing-the-console) on the Home Screen, open it from there, and
    [turn on its notifications](#turning-them-on).
 
-### Repos and Windows
+### The three tabs
 
 On a screen 900 pixels wide or narrower (a phone, or a tablet held upright), the console has no desktop. A tab bar
-along the bottom has two tabs. The console opens on **Repos**; loaded at a window's link (a reload, a notification's
-tap), it opens on that window, with **Windows** behind it.
+along the bottom has three tabs: **Overview**, **Repos** and **Windows**. The console opens on **Overview**; loaded at a
+window's link (a reload, a notification's tap), it opens on that window, with **Windows** behind it. The badge on
+**Overview** counts every job and Claude terminal waiting on you, and shows from every tab.
+
+### The Overview tab
+
+![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
+
+**Overview** is one page to scroll, with every row shown. It names work by the title of its spec, issue or pull request,
+and leaves out a section with nothing in it. From top to bottom:
+
+- **Needs you**: every job and Claude terminal waiting on you, the longest waiting first, with why and for how long. Tap
+  one to open its window. **Merge**, and **Close** and **End job** for a job with [nothing to build](/docs/concepts/jobs/#nothing-to-build),
+  are on the row.
+- **Running now**: every other running job, with its repo, the machine it's on, for how long it has run and its status,
+  or **worker unreachable**. Tap one to open its window.
+- **Failed**: failed jobs, the last started first, each with its error and **Dismiss**. They have no window to open.
+- **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
+  above them when Auto is paused in every repo. Tap one to go to the repo's card in **Repos**, where **Start** is. The tap itself starts
+  nothing.
+- **Accounts**: what is left of each account's [usage](/docs/concepts/accounts-and-usage/) windows, such as
+  `5 h 62%, 7 d 48% left`. One at its usage cap, or that can't start jobs, is marked in amber and says why.
+- **Machines**: this Mac's CPU and memory, amber or red as in the header, and a line for each
+  [worker](/docs/workers/) with its own and how it is: **OK**, **problem**, **checking** or **being set up**. A worker
+  whose figures can't be read, such as one that's asleep, shows `–` in their place.
+
+With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
+points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**. The desktop has no
+**Overview**.
+
+### Repos and Windows
 
 **Repos** holds the side panel's **Repos** view: each repo's card, with its queue, **Start** and **Open terminal**.
 
 **Windows** takes the place of the side panel's **Terminals** view, and lists every window: each running job's session
 and each [terminal](/docs/concepts/terminals/).
 
-- Windows that wait on you come first, in alphabetical order, then all the others, also in alphabetical order. The tab's
-  badge counts every job and Claude terminal waiting on you, so **Needs you** doesn't show separately here.
+- Windows that wait on you come first, in alphabetical order, then all the others, also in alphabetical order.
 - Each row shows the window's name, its repo, its status and, for one on a [worker](/docs/workers/), the worker's name;
   one waiting on you also says why.
 - A row also shows what the **Terminals** view shows of it: for a job, its issue links, its pull request, its CPU and
@@ -163,7 +192,8 @@ and each [terminal](/docs/concepts/terminals/).
 Tap a row to open its window full screen; opening a terminal does the same. The console's header makes way for the
 window's own bar: a back chevron, the window's name, its status and its buttons (**Merge**, **Stop**). While the on-screen
 keyboard is up, the window fits the space above it, so the line you type on stays in view. The back chevron, the browser's
-Back or your phone's back gesture take you back to the list, scrolled where you left it.
+Back or your phone's back gesture take you back to the tab you opened it from, **Overview** or **Windows**, scrolled where
+you left it. Back from a terminal you opened in **Repos**, or from a window the console was loaded at, goes to **Windows**.
 
 Turning a tablet, or resizing the browser past 900 pixels, switches between the desktop and the tabs without closing
 an open window or its connection. A terminal that loses its connection, as when the phone sleeps, [connects again by

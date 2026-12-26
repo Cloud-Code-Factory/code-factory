@@ -16,6 +16,10 @@ import type * as workers from "./workers";
  */
 export interface State {
   /**
+   * AnsweredAt is the Mac's own time, so a time elapsed is right on a device whose clock is off.
+   */
+  answeredAt: string;
+  /**
    * Config is whether a config is loaded (setup.go); with none, everything else is empty and the page shows setup.
    */
   config: ConfigStatus;
@@ -35,6 +39,11 @@ export interface State {
    */
   unknownWindows: Window[] | null;
   needsYou: NeedsYou[]; // every job and Claude terminal waiting on you (needsyou.go)
+  /**
+   * UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
+   * items as the wall display's summary, without its limit (display.go).
+   */
+  upNext: DisplayNext[];
   paused: boolean; // the global Pause: nothing starts by itself
   /**
    * MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
@@ -100,6 +109,11 @@ export interface State {
    * a worker not sampled yet has none (resources.go).
    */
   workerMachines?: WorkerMachine[];
+  /**
+   * WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
+   * none without workers.
+   */
+  workerHealth?: WorkerHealth[];
 }
 /**
  * RepoState is one repo as the page shows it.
@@ -210,6 +224,7 @@ export interface Job {
   kind: 'spec' | 'issues';
   numbers: number /* int */[];
   name: string;
+  title: string; // its spec's or first issue's title, or Name for a job recorded without one
   account: string;
   worker?: string; // the worker its session runs on; empty: the Mac
   status: string;
@@ -496,6 +511,11 @@ export interface BlankTerminal {
   repo: string;
   kind: 'shell' | 'claude';
   name: string;
+  /**
+   * Title is that of the issue or pull request it is for, as its repo's queue was last read; Name when it is for none, or
+   * for one whose title isn't known.
+   */
+  title: string;
   created: string;
   /**
    * Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
@@ -711,6 +731,13 @@ export interface WorkerMachine {
   worker: string;
   machine?: resources.Machine;
   sampled: string;
+}
+/**
+ * WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+ */
+export interface WorkerHealth {
+  worker: string;
+  health: 'ok' | 'problem' | 'checking' | 'setting-up';
 }
 /**
  * Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -1072,7 +1099,7 @@ export interface DisplayFailure {
   title: string;
 }
 /**
- * DisplayNext is a repo's next queue item on the wall display.
+ * DisplayNext is a repo's next queue item, on the wall display and in the console's Overview.
  */
 export interface DisplayNext {
   repo: string;

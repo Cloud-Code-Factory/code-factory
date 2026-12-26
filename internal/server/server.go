@@ -292,7 +292,7 @@ func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
 }
 
 func jobView(j state.Job) Job {
-	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Account: j.Account, Worker: j.Worker,
+	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Title: jobTitle(j), Account: j.Account, Worker: j.Worker,
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
 		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
 		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
@@ -309,15 +309,16 @@ func jobView(j state.Job) Job {
 // its fields.
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	cs := s.ConfigStatus()
+	answeredAt := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	if cs.Status != ConfigLoaded {
-		writeJSONGzip(w, r, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
-			NeedsYou: []NeedsYou{}, Accounts: []Account{}, DefaultModel: s.cfg.GlobalModel(), Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
+		writeJSONGzip(w, r, State{AnsweredAt: answeredAt, Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+			NeedsYou: []NeedsYou{}, UpNext: []DisplayNext{}, Accounts: []Account{}, DefaultModel: s.cfg.GlobalModel(), Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
 			OpenAtLogin: s.offersOpenAtLogin(r), Update: s.versionInfo(r)})
 		return
 	}
 	repos := s.cfg.ReposByName()
-	st := State{Config: cs, Repos: make([]RepoState, len(repos)), Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
-		Version: s.Version, Update: s.versionInfo(r), Remote: s.remoteStatus(r)}
+	st := State{AnsweredAt: answeredAt, Config: cs, Repos: make([]RepoState, len(repos)), Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
+		UpNext: []DisplayNext{}, Version: s.Version, Update: s.versionInfo(r), Remote: s.remoteStatus(r)}
 	var all []state.Job
 	var terms []state.Terminal
 	if s.Jobs != nil {
@@ -340,7 +341,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
-			v := terminalView(t)
+			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
 			if since, down := s.Jobs.TerminalUnreachable(t); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
@@ -352,6 +353,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
+	for _, wk := range s.cfg.WorkerList() {
+		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Health: s.workerHealth(wk)})
+	}
 	st.DefaultModel = s.cfg.GlobalModel()
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
@@ -403,6 +407,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	st.Estimate = globalEstimate(ests, estOK, held)
+	if s.Jobs != nil {
+		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
+	}
 	writeJSONGzip(w, r, st)
 }
 

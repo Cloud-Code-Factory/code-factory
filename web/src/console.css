@@ -1510,6 +1510,91 @@ body:has(.win-full) main {
 .win-list-empty p {
   margin: 0 0 var(--s2);
 }
+/* A phone's Overview: its sections one under the other, their rows drawn as the Windows list's (overview/). */
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.overview h2 {
+  margin: 0 0 var(--s2);
+  font-size: 15px;
+}
+/* a title and a note wrap, where a button's text doesn't; and the bar of a row that waits on you runs its whole height */
+.overview .win-row {
+  white-space: normal;
+}
+.overview .win-row[data-attention="true"] {
+  box-shadow: none;
+}
+.overview .win-item:has(> .win-row[data-attention="true"]) {
+  box-shadow: inset 3px 0 0 var(--warn-border);
+}
+.overview-quiet {
+  margin: 0;
+  padding: var(--s4);
+  color: var(--muted);
+  text-align: center;
+}
+.overview-title {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.overview .win-row-why {
+  color: var(--text);
+}
+/* Auto paused in every repo, over what is up next */
+.overview-paused {
+  margin: 0 0 var(--s2);
+  color: var(--warn-text);
+}
+/* a row's buttons, over its tap area as its links are */
+.overview-actions {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  width: fit-content;
+  padding: 0 var(--s2) var(--s3) var(--s4);
+}
+/* Overview's Accounts and Machines: a line each, nothing to tap; one that stands out has a bar, as a row that waits on you */
+.overview-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview-lines > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.overview-lines > li[data-attention="true"] {
+  box-shadow: inset 3px 0 0 var(--warn-border);
+}
+.overview-lines > li[data-attention="true"] > strong {
+  color: var(--warn-text);
+}
+.overview-lines p {
+  flex-basis: 100%;
+  margin: var(--s1) 0 0;
+}
+.overview-figures {
+  padding: 0 var(--s1);
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.overview-figures[data-level="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.overview-figures[data-level="critical"] {
+  background: var(--bad-bg);
+  color: var(--bad-text);
+}
 /* A phone's window full screen: a back chevron starts its bar. */
 .win-back {
   display: grid;
@@ -1522,7 +1607,7 @@ body:has(.win-full) main {
   background: transparent;
   color: inherit;
 }
-/* A phone's tab bar (PhoneTabs.tsx): along the bottom, inside the safe area, Windows badged with how many wait on
+/* A phone's tab bar (PhoneTabs.tsx): along the bottom, inside the safe area, Overview badged with how many wait on
    you. */
 .phone-tabs {
   position: fixed;
@@ -1568,7 +1653,7 @@ body:has(.win-full) main {
   box-sizing: border-box;
   border-radius: 999px;
   background: var(--warn-border);
-  color: var(--warn-text);
+  color: #1f1600; /* dark in both themes: the dark one's --warn-text is too pale on this amber */
   font-size: 11px;
   font-weight: 700;
   line-height: 16px;

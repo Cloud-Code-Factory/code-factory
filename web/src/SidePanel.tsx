@@ -48,7 +48,7 @@ export function SidePanel({
   terminals: ReactNode; // the Terminals view
   running?: number; // live jobs plus open blank terminals, for the Terminals button's count
   needsYou?: { jobs: boolean; terminals: boolean }; // whether any waits on you: the Terminals button's dot
-  hidden?: boolean; // a phone's Windows tab shows instead: hidden, not dropped, so its forms keep what's typed
+  hidden?: boolean; // a phone's Overview or Windows tab shows instead: hidden, not dropped, so its forms keep what's typed
   phone?: boolean; // a narrow screen: no rail, only the Repos view
 }) {
   const [state, setState] = useState(loadState);

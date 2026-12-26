@@ -1,5 +1,6 @@
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
-import { statusWord } from "../statusWords";
+import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
+import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
 // The wall display (GET /display): a page to look at, with nothing to press. It shows one summary at a time, whole:
@@ -49,7 +50,7 @@ function Now({ d }: { d: Display }) {
   const [longest, ...others] = d.needsYou;
   return (
     <>
-      {longest ? <Takeover d={d} longest={longest} others={others} /> : <Overview d={d} />}
+      {longest ? <Takeover d={d} longest={longest} others={others} /> : <Work d={d} />}
       <Footer d={d} takeover={!!longest} />
     </>
   );
@@ -109,12 +110,13 @@ const waitWords: Record<DisplayWait["wait"], string> = {
   other: "Waits on you",
 };
 
-function Overview({ d }: { d: Display }) {
+// Work is what is running, failed and up next, shown while nothing needs you.
+function Work({ d }: { d: Display }) {
   const quiet = d.runningCount === 0 && d.failedCount === 0;
   return (
-    <main className={quiet ? "overview quiet" : "overview"}>
+    <main className={quiet ? "work quiet" : "work"}>
       {quiet ? (
-        <h1 className="all-quiet">All quiet: nothing is running or waiting on you</h1>
+        <h1 className="all-quiet">{ALL_QUIET}</h1>
       ) : (
         <section aria-labelledby="running">
           <h2 id="running">
@@ -154,7 +156,7 @@ function Overview({ d }: { d: Display }) {
               {d.upNext.map((n) => (
                 <li key={n.repo}>
                   <span className="auto" data-auto={n.auto}>
-                    {{ on: "Auto on", off: "Auto off", paused: "Auto paused" }[n.auto]}
+                    {AUTO_WORDS[n.auto]}
                   </span>
                   <span className="where">{n.repo}</span>
                   <span className="title">
@@ -179,14 +181,11 @@ function RunningJob({ j }: { j: DisplayJob }) {
         {j.repo} {numbers(j.numbers)} · {j.worker || "the Mac"}
       </span>
       <span className="status" data-unreachable={j.unreachable}>
-        {j.unreachable ? "worker unreachable" : statusWord(j.status)}
+        {j.unreachable ? WORKER_UNREACHABLE : statusWord(j.status)}
       </span>
     </li>
   );
 }
-
-const windowNames: Record<string, string> = { five_hour: "5 h", seven_day: "7 d" };
-const healthWords = { ok: "OK", problem: "problem", checking: "checking", "setting-up": "being set up" };
 
 // Footer has a row less in a takeover, whose own last line has the Mac: the takeover keeps the room.
 function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
@@ -197,8 +196,8 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
       <ul aria-label="Accounts">
         {d.accounts.map((a) => (
           <li key={a.name}>
-            <b>{a.name || "Default account"}</b>{" "}
-            <span>{a.left.length > 0 ? `${a.left.map((w) => `${windowNames[w.window] ?? w.window} ${w.percent}%`).join(", ")} left` : "usage not known"}</span>
+            <b>{accountName(a.name)}</b>{" "}
+            <span>{usageLeft(a.left)}</span>
           </li>
         ))}
         {rest(d.accountCount - d.accounts.length)}
@@ -240,14 +239,11 @@ function Mac({ d }: { d: Display }) {
   );
 }
 
-// percent is a figure, or a placeholder (not 0%) while it isn't known.
-const percent = (n?: number): string => (n === undefined ? "–" : `${n}%`);
-
 // Figures are a machine's CPU and memory now, amber or red as the server's level says.
 function Figures({ f }: { f: DisplayFigures }) {
   return (
     <span className="figures" data-level={f.level}>
-      {`CPU ${percent(f.cpu)} mem ${percent(f.memory)}`}
+      {machineUse(f.cpu, f.memory)}
     </span>
   );
 }
@@ -306,13 +302,5 @@ function numbers(ns: number[]): string {
 
 // clock is the time of day of an RFC 3339 time in its own zone: the Mac's, whatever this device's clock and zone say.
 const clock = (at: string): string => at.slice(11, 16);
-
-function duration(seconds: number): string {
-  const min = Math.floor(seconds / 60);
-  if (min < 1) return "under a minute";
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  return h < 24 ? `${h} h ${min % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
-}
 
 const ago = (seconds: number): string => (seconds < 60 ? "less than a minute ago" : `${duration(seconds)} ago`);

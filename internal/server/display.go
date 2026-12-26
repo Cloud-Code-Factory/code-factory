@@ -326,10 +326,7 @@ func (s *Server) display(now time.Time, on string) Display {
 		d.Accounts = append(d.Accounts, v)
 	}
 	for _, wk := range s.cfg.WorkerList() {
-		health := s.displayHealth(wk.Alias)
-		if wk.SettingUp {
-			health = "setting-up"
-		}
+		health := s.workerHealth(wk)
 		v := DisplayWorker{Name: wk.Alias, Health: health}
 		if health == "ok" {
 			v.Figures = s.displayWorkerFigures(wk.Alias, now)
@@ -386,13 +383,13 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 	for _, t := range store.Terminals() {
 		if t.KillOnReach == "" {
 			terms[t.ID] = t
-			termViews = append(termViews, terminalView(t))
+			termViews = append(termViews, s.terminalView(t))
 		}
 	}
 	for _, n := range needsYou(views, termViews) {
 		v := DisplayWait{Repo: n.Repo, Numbers: []int{}, Seconds: secondsSince(n.Since, now)}
 		if j, ok := stored[n.Job]; ok {
-			v.Numbers, v.PullRequest, v.Title, v.Wait = j.Numbers, j.PR, displayTitle(j), displayWait(j.Status, j.WaitKind)
+			v.Numbers, v.PullRequest, v.Title, v.Wait = j.Numbers, j.PR, jobTitle(j), displayWait(j.Status, j.WaitKind)
 		} else {
 			t := terms[n.Terminal]
 			v.PullRequest, v.Title, v.Wait = t.PullRequest, s.terminalTitle(t), displayWait("", t.WaitKind)
@@ -408,10 +405,10 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 		case v.WaitsOnYou:
 		case v.Live:
 			_, down := s.Jobs.Unreachable(j)
-			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: displayTitle(j), Worker: j.Worker,
+			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: jobTitle(j), Worker: j.Worker,
 				Status: v.Status, Seconds: secondsSince(v.Started, now), Unreachable: down})
 		case v.Failed:
-			d.Failed = append(d.Failed, DisplayFailure{Repo: j.Repo, Title: displayTitle(j)})
+			d.Failed = append(d.Failed, DisplayFailure{Repo: j.Repo, Title: jobTitle(j)})
 		}
 	}
 	slices.Reverse(d.Failed)
@@ -461,8 +458,8 @@ func (s *Server) upNext(held bool, now time.Time) []DisplayNext {
 	return append(on, off...)
 }
 
-// displayTitle is a job's title, or its window's name for a job recorded before jobs kept their title.
-func displayTitle(j state.Job) string {
+// jobTitle is a job's title, or its window's name for a job recorded before jobs kept their title.
+func jobTitle(j state.Job) string {
 	if j.Title != "" {
 		return j.Title
 	}
@@ -521,9 +518,13 @@ func secondsSince(at string, now time.Time) int64 {
 	return max(0, int64(now.Sub(t)/time.Second))
 }
 
-// displayHealth is a worker's health from its last readiness check, which it never runs.
-func (s *Server) displayHealth(alias string) string {
-	if st, ok := s.cloudWorkerState(alias); ok && st.State != "" {
+// workerHealth is a worker's health, for the summary and the state: being set up, else as its last readiness check found
+// it, which it never runs.
+func (s *Server) workerHealth(wk config.Worker) string {
+	if wk.SettingUp {
+		return "setting-up"
+	}
+	if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "" {
 		if st.State == "failed" {
 			return "problem"
 		}
@@ -532,7 +533,7 @@ func (s *Server) displayHealth(alias string) string {
 	if s.Workers == nil {
 		return "checking"
 	}
-	rd, ok := s.Workers.Last(alias)
+	rd, ok := s.Workers.Last(wk.Alias)
 	status := rd.Status
 	if status == workers.Asleep && rd.LastStatus != "" {
 		status = rd.LastStatus // asleep is well, unless its last check found otherwise

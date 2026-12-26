@@ -1090,6 +1090,51 @@ scenes.push({
   },
 });
 
+// Overview, a phone's first tab (Using the console, "On a phone"), with something in every section: a permission prompt and a pull
+// request that wait on you, a job on the Mac and one on a worker, a failed job, what is up next in each repo, an account
+// at its usage cap and a busy worker. Tall enough to show it whole.
+const overviewWaits = [
+  waiting(job("o1", "storefront", "issues", [219], 26, { title: "Search results lose their filters on Back" }), "Run npm test -- search?", 12),
+  waiting(
+    job("o2", "docs-site", "issues", [18], 64, {
+      title: "Dark mode for code blocks", status: "awaiting-merge", canMerge: true, pr: 20, prUrl: `https://github.com/${ORG}/docs-site/pull/20`,
+    }),
+    "its pull request waits for your Merge click", 4, "flow",
+  ),
+];
+scenes.push({
+  name: "overview-phone",
+  viewport: { width: 390, height: 1560 },
+  state: state({
+    repos: [
+      repo("storefront", { auto: true, sessionsAtOnce: 3, slotsHeld: 2, queue: [spec(205, "Saved carts")] }),
+      repo("billing-api", { account: "work", slotsHeld: 1, queue: [issues([61, "Retry failed webhooks with backoff"])] }),
+      repo("docs-site", { queue: [issues([23, "Search the docs by version"])] }),
+    ],
+    jobs: [
+      job("o5", "docs-site", "issues", [15], 190, {
+        title: "Broken links on the changelog page", status: "failed", live: false, failed: true,
+        error: "its turn ended with no pull request from code-factory/docs-site-issues-15",
+      }),
+      job("o4", "billing-api", "spec", [57], 101, { title: "Invoices per billing period", account: "work", worker: "forge" }),
+      ...overviewWaits.map((w) => w.job),
+      job("o3", "storefront", "issues", [212, 214], 18, { title: "Gift cards at checkout" }),
+    ],
+    needsYou: overviewWaits.map((w) => w.needsYou),
+    upNext: [
+      { repo: `${ORG}/storefront`, numbers: [205], title: "Saved carts", auto: "on" },
+      { repo: `${ORG}/billing-api`, numbers: [61], title: "Retry failed webhooks with backoff", auto: "off" },
+      { repo: `${ORG}/docs-site`, numbers: [23], title: "Search the docs by version", auto: "off" },
+    ],
+    accounts: [account("", 38, 52), account("work", 74, 61, { capped })],
+    workerHealth: [{ worker: "forge", health: "ok" }, { worker: "mini", health: "ok" }],
+    workerMachines: [
+      workerMachine({ worker: "forge", machine: { cpuPercent: 91, memoryUsedBytes: 38 * GB, memoryTotalBytes: 64 * GB, level: "warn" } }),
+      workerMachine({ worker: "mini", machine: { cpuPercent: 7, memoryUsedBytes: 5 * GB, memoryTotalBytes: 16 * GB } }),
+    ],
+  }),
+});
+
 // halfHour is a wall display's graph: a point for each 30 seconds, the last one now, with a gap.
 const halfHour = (at: (i: number) => number, now: number) =>
   Array.from({ length: 60 }, (_, i) => (i === 59 ? now : i > 19 && i < 24 ? null : Math.round(at(i))));

@@ -19,6 +19,8 @@ import (
 // is gzipped and polled, and holds text strangers write (issue titles), so whoever watches the encrypted traffic could
 // work a secret in it out from the answers' sizes (BREACH).
 type State struct {
+	// AnsweredAt is the Mac's own time, so a time elapsed is right on a device whose clock is off.
+	AnsweredAt string `json:"answeredAt"`
 	// Config is whether a config is loaded (setup.go); with none, everything else is empty and the page shows setup.
 	Config ConfigStatus `json:"config"`
 	// Repos are sorted by owner/name with letter case ignored (config.ReposByName), not in the config's order:
@@ -31,7 +33,10 @@ type State struct {
 	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
 	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
 	NeedsYou       []NeedsYou `json:"needsYou"` // every job and Claude terminal waiting on you (needsyou.go)
-	Paused         bool       `json:"paused"`   // the global Pause: nothing starts by itself
+	// UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
+	// items as the wall display's summary, without its limit (display.go).
+	UpNext []DisplayNext `json:"upNext"`
+	Paused bool          `json:"paused"` // the global Pause: nothing starts by itself
 	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
 	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
 	// works. Never a pause on a repo.
@@ -68,6 +73,9 @@ type State struct {
 	// WorkerMachines are each ready worker's resource use as last sampled in the background, in the config's order;
 	// a worker not sampled yet has none (resources.go).
 	WorkerMachines []WorkerMachine `json:"workerMachines,omitempty"`
+	// WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
+	// none without workers.
+	WorkerHealth []WorkerHealth `json:"workerHealth,omitempty"`
 }
 
 // RepoState is one repo as the page shows it.
@@ -155,6 +163,7 @@ type Job struct {
 	Kind      string `json:"kind" tstype:"'spec' | 'issues'"`
 	Numbers   []int  `json:"numbers"`
 	Name      string `json:"name"`
+	Title     string `json:"title"` // its spec's or first issue's title, or Name for a job recorded without one
 	Account   string `json:"account"`
 	Worker    string `json:"worker,omitempty"` // the worker its session runs on; empty: the Mac
 	Status    string `json:"status"`
@@ -380,10 +389,13 @@ type Window struct {
 
 // BlankTerminal is a blank terminal as the page lists it: not a job (state.Terminal, without its tmux ids).
 type BlankTerminal struct {
-	ID      string `json:"id"`
-	Repo    string `json:"repo"`
-	Kind    string `json:"kind" tstype:"'shell' | 'claude'"`
-	Name    string `json:"name"`
+	ID   string `json:"id"`
+	Repo string `json:"repo"`
+	Kind string `json:"kind" tstype:"'shell' | 'claude'"`
+	Name string `json:"name"`
+	// Title is that of the issue or pull request it is for, as its repo's queue was last read; Name when it is for none, or
+	// for one whose title isn't known.
+	Title   string `json:"title"`
 	Created string `json:"created"`
 	// Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
 	Issue int `json:"issue,omitempty"`
@@ -546,6 +558,12 @@ type WorkerMachine struct {
 	Worker  string             `json:"worker"`
 	Machine *resources.Machine `json:"machine,omitempty"`
 	Sampled string             `json:"sampled"`
+}
+
+// WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+type WorkerHealth struct {
+	Worker string `json:"worker"`
+	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 }
 
 // Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -832,7 +850,7 @@ type DisplayFailure struct {
 	Title string `json:"title"`
 }
 
-// DisplayNext is a repo's next queue item on the wall display.
+// DisplayNext is a repo's next queue item, on the wall display and in the console's Overview.
 type DisplayNext struct {
 	Repo    string `json:"repo"`
 	Numbers []int  `json:"numbers"`

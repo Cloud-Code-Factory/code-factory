@@ -150,6 +150,7 @@ status and its slot, and catches up once the worker is back (see
 
 A job that waits on you (needs you, PR open, awaiting merge, merge stuck, stalled or nothing to build) is also listed in
 **Needs you** at the top of the console, with why. **Show window** brings its window forward so you can answer there.
+On a phone, **Needs you** is at the top of [Overview](/docs/using-the-console/#the-overview-tab): tap the job's row.
 Code Factory also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed
 jobs](#failed-jobs)). A Claude terminal you opened by hand is listed there too while a prompt or a question on its
 screen waits (see [When a Claude terminal needs you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)); the
@@ -276,5 +277,5 @@ When a job's work ends with no pull request, Auto doesn't start the same queue i
 - **Stop** ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
   stopped job is not a failed job.
 - **Dismiss** takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, the **Finished**
-  section of **Windows**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
+  section of **Windows**, and **Failed** in **Overview**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
   pause.
