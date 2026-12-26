@@ -4,11 +4,12 @@ description: The terminals you open by hand in a repo (a shell, a Claude session
 ---
 
 A **terminal** is a window you open by hand in a repo, beside the [jobs](/docs/concepts/jobs/) Code Factory runs there.
-There are three kinds:
+It is a **blank terminal**: a shell or a Claude Code session with no prompt. Two kinds start with a prompt, and have
+names of their own:
 
 | | Opens with | What it is |
 | --- | --- | --- |
-| [Blank terminal](#blank-terminals) | **Open terminal** in the repo's card, then **Shell** or **Claude** | A shell, or a Claude Code session with no prompt |
+| [Shell or Claude terminal](#blank-terminals) | **Open terminal** in the repo's card, then **Shell** or **Claude** | A shell, or a Claude Code session with no prompt |
 | [Triage terminal](#triage-terminals) | **Start triage** in the card's Triage section | A Claude session that triages one issue |
 | [Review terminal](#review-terminals) | **Review** or **Review & fix** on a row of the card's **Open pull requests** | A Claude session that reviews one pull request |
 
@@ -26,6 +27,8 @@ window's name: such as `code-factory-claude-7079` for a blank one, `code-factory
 and `code-factory-review-20` for pull request 20's review terminal.
 
 ## Blank terminals
+
+These are the shell and the Claude session you open with **Open terminal**.
 
 A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there.
 

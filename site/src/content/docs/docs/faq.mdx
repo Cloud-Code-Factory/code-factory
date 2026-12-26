@@ -126,12 +126,14 @@ worker: click **Check again** once you have.
 A repo's tool is one it lists under **Commands its jobs need on a worker**, and only that repo's jobs are held back
 without it (see [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)). Docker is
 [a choice of its own](/docs/where-jobs-run/#docker-on-a-worker).
-[Worker troubleshooting](/docs/worker-troubleshooting/#needs-you) has what each message means.
+Worker troubleshooting has what each message means: those that [stop every job](/docs/worker-troubleshooting/#needs-you),
+and those that [hold back some](/docs/worker-troubleshooting/#ready-with-a-warning), such as a repo's missing tool.
 
 ## Copying text from the console's terminal
 
 Drag over the text and let go: it's copied. If it isn't, as in Safari, which refuses such a copy, hold Option while you
-drag (Shift on other systems than a Mac), then press Cmd-C. See
+drag, then press Cmd-C. On other systems than a Mac, hold Shift instead, then right-click the
+selection and choose **Copy**. See
 [Copying text from a terminal](/docs/using-the-console/#copying-text-from-a-terminal).
 
 ## I can't open the console from another device

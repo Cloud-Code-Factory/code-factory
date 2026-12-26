@@ -57,7 +57,8 @@ your tmux has the mouse off: then it stays, and Cmd-C copies it. Claude Code say
 shell at the bottom right of its terminal: **Copied 42 characters to clipboard**. A Cmd-C copy shows no notice.
 
 On a Mac, Option-drag makes a selection that stays highlighted whatever the app does with the mouse, and Cmd-C copies
-it. On other systems, Shift-drag does the same.
+it. On other systems, hold Shift instead, then right-click the selection and choose **Copy**:
+Ctrl-C goes to what runs in the terminal, and may stop it.
 
 A browser may refuse a copy it didn't see you ask for. Safari, for one, copies only on a click or a key press. Then
 nothing reaches the clipboard, and a shell says **Couldn't copy: the browser refused**: use Option-drag and Cmd-C

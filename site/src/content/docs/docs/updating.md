@@ -84,7 +84,10 @@ running before the update carry on with the version they started on.
 1. Stop any running jobs in the console: they run Code Factory's command, which the uninstall removes.
 2. If a worker has a [wall display](/docs/wall-display/#on-a-worker-from-settings) set up, remove the display in
    **Settings › Workers**. Otherwise it stays there, with its autostart entry and the page that holds the display token.
-3. Quit Code Factory from its menu bar menu, then:
+3. If you will remove your settings and state too, and you use Code Factory Cloud, which isn't available yet,
+   [sign out of it](/docs/code-factory-cloud/#before-you-uninstall) now: that needs the `code-factory` command, which the
+   next step removes.
+4. Quit Code Factory from its menu bar menu, then:
 
    ```sh
    brew uninstall --cask code-factory
@@ -97,9 +100,6 @@ those too (the folder `~/.config/code-factory`):
 ```sh
 brew uninstall --cask --zap code-factory
 ```
-
-Once Code Factory Cloud, which isn't available yet, has opened and you use it,
-[sign out of it](/docs/code-factory-cloud/#before-you-uninstall) before you remove them.
 
 Brew doesn't remove tmux, gh or node, which other tools may use; remove them with `brew uninstall` if you want them gone.
 
