@@ -90,6 +90,7 @@ type mac struct {
 	// claude is the claude binary, self this binary, plugin code-factory's plugin, and hookBase where hooks post.
 	claude, self, plugin, hookBase string
 	fetchLimit                     time.Duration // how long a fetch may take (tests set it); 0: defaultFetchLimit
+	starts                         *Starts
 }
 
 func (mac) run(ctx context.Context, script string, stdin io.Reader) ([]byte, error) {

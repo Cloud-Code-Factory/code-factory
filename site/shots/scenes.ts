@@ -664,7 +664,6 @@ scenes.push({
   api: {
     ...scenes.find((s) => s.name === "workers-settings")!.api,
     "/api/workers": workers({
-      repos: [{ name: "acme/storefront", whereJobsRun: "workers-first" }],
       workers: [
         worker({
           alias: "mini", sessionsAtOnce: 1, implementersAtOnce: 4,
@@ -675,14 +674,51 @@ scenes.push({
     }),
     "/api/worker/capacity": {
       test: {
-        phase: "done", repo: "acme/storefront", command: "make test", stopped: "slow", suggested: { sessions: 2, implementers: 3 },
-        rounds: [62, 64, 66, 71, 83, 104, 125].map((seconds, i) => ({
-          copies: i + 1, seconds, memoryUsed: (4.1 + 1.1 * i) * GB, memoryTotal: 16 * GB, passed: i < 6,
+        phase: "done", stopped: "slow", suggested: { sessions: 2, implementers: 3 },
+        rounds: [14.2, 14.4, 14.9, 15.8, 17.3, 19.6, 22.3].map((seconds, i) => ({
+          copies: i + 1, seconds, memoryUsed: (4.1 + i) * GB, memoryTotal: 16 * GB, passed: i < 6,
         })),
       },
     } satisfies { test: CapacityTest },
   },
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
+});
+
+// The Mac's own details (Workers, "Test this Mac"): the numbers suggested for it, and a capacity test that ended.
+const MAC_8_16 = { suggested: { sessions: 2, implementers: 3 }, suggestedFrom: "8 CPUs and 16 GB of memory" };
+scenes.push({
+  ...scenes.find((s) => s.name === "workers-settings")!,
+  name: "mac-capacity",
+  route: "/settings/workers/mac",
+  api: {
+    ...scenes.find((s) => s.name === "workers-settings")!.api,
+    "/api/workers": workers({ mac: { os: "darwin", arch: "arm64", cpus: 8, jobs: [], ...MAC_8_16 } }),
+    "/api/machine/capacity": {
+      test: {
+        phase: "done", stopped: "memory", notStarted: 6, suggested: { sessions: 1, implementers: 5 },
+        rounds: [14.2, 14.4, 14.9, 15.8, 17.3].map((seconds, i) => ({
+          copies: i + 1, seconds, memoryUsed: (6.1 + i) * GB, memoryTotal: 16 * GB, passed: true,
+        })),
+      },
+    } satisfies { test: CapacityTest },
+  },
+  then: undefined,
+});
+
+// The setup wizard's last step (Install, "First launch"): the first repo, and the Mac's numbers as suggested.
+scenes.push({
+  name: "setup-wizard",
+  viewport: { width: 1100, height: 800 },
+  state: { ...state({ repos: [], accounts: [], machine: { cpuPercent: 12, memoryUsedBytes: 7 * GB, memoryTotalBytes: 16 * GB, pressure: "normal" } }), config: { status: "missing" }, openAtLogin: true, canChooseFolder: true },
+  api: {
+    "/api/setup/default-account": account("", 0, 0),
+    "/api/setup/claude-folders": [],
+    "/api/setup/machine": MAC_8_16,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByLabel("Folder", { exact: true }).fill("/Users/me/code/storefront");
+  },
 });
 
 // A wall display about to be set up on a worker (Remote access, "On a worker, from Settings"): the Pi open, with a warning,
@@ -1054,8 +1090,12 @@ scenes.push({
   },
 });
 
-// The wall display (Remote access, "A wall display"), at the size it is made for: two jobs at work, one failed, and
-// what is up next.
+// halfHour is a wall display's graph: a point for each 30 seconds, the last one now, with a gap.
+const halfHour = (at: (i: number) => number, now: number) =>
+  Array.from({ length: 60 }, (_, i) => (i === 59 ? now : i > 19 && i < 24 ? null : Math.round(at(i))));
+
+// The wall display (Remote access, "A wall display"), at the size it is made for: on the worker forge: two jobs at
+// work, one failed, what is up next, and forge's last half hour, with a gap where it couldn't be reached.
 scenes.push({
   name: "wall-display",
   page: "/display",
@@ -1086,8 +1126,17 @@ scenes.push({
         { name: "work", left: [{ window: "five_hour", percent: 79 }, { window: "seven_day", percent: 56 }] },
       ],
       accountCount: 2,
-      workers: [{ name: "forge", health: "ok" }],
-      workerCount: 1,
+      workers: [
+        { name: "forge", health: "ok", figures: { cpu: 64, memory: 58 } },
+        { name: "mini", health: "ok", figures: { cpu: 7, memory: 31 } },
+      ],
+      workerCount: 2,
+      mac: { cpu: 22, memory: 47 },
+      graph: {
+        worker: "forge",
+        cpu: halfHour((i) => 38 + 24 * Math.sin(i / 5) + 9 * Math.sin(i * 1.9), 64),
+        memory: halfHour((i) => 40 + i * 0.3 + 3 * Math.sin(i / 3), 58),
+      },
     } satisfies Display,
   },
 });

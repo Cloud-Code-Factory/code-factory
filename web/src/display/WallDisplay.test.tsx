@@ -195,8 +195,63 @@ describe("the wall display with nothing waiting", () => {
       workerCount: 3,
     });
     expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
-    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OKanvil problembox being set upThe Mac answered at 14:30");
+    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forge OKanvil problembox being set up$/);
+    expect(screen.getByText("The Mac answered at 14:30")).toBeInTheDocument();
     expect(document.querySelectorAll("a, button, input, select, [tabindex]")).toHaveLength(0);
+  });
+});
+
+describe("CPU and memory on the wall display", () => {
+  const history = (...last: (number | null)[]) => [...Array<null>(60 - last.length).fill(null), ...last];
+  const machines: Partial<Display> = {
+    mac: { cpu: 12, memory: 41 },
+    workers: [
+      { name: "forge", health: "ok", figures: { cpu: 23, memory: 58, level: "warn" } },
+      { name: "anvil", health: "ok", figures: { memory: 97, level: "critical" } },
+      { name: "box", health: "problem" },
+    ],
+    workerCount: 3,
+  };
+  const graph = { worker: "forge", cpu: history(10, 20, null, 40, 23), memory: history(50, 50, null, 60, 58) };
+
+  it("shows every machine's current figures, a placeholder for a CPU not known yet, and its health alone without any", async () => {
+    await open(machines);
+    const rows = within(screen.getByRole("list", { name: "Workers" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["forge OK CPU 23% mem 58%", "anvil OK CPU – mem 97%", "box problem"]);
+    expect(within(rows[0]!).getByText("CPU 23% mem 58%")).toHaveAttribute("data-level", "warn");
+    expect(within(rows[1]!).getByText("CPU – mem 97%")).toHaveAttribute("data-level", "critical");
+    expect(screen.getByText("CPU 12% mem 41%").parentElement).toHaveTextContent("The Mac CPU 12% mem 41%");
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("draws the last half hour of the worker it is on, with a gap where there were no figures", async () => {
+    await open({ ...machines, graph });
+    const own = screen.getByRole("region", { name: "forge, the last 30 minutes" });
+    const cpu = within(own).getByRole("img", { name: "CPU 23%" });
+    expect(within(own).getByRole("img", { name: "Memory 58%" })).toBeInTheDocument();
+    // Two lines: the points before the gap, and those after it, at the right edge. 100% is at the top.
+    expect(cpu.querySelector("path")).toHaveAttribute("d", "M55 90L56 80M58 60L59 77");
+    expect(within(screen.getByRole("list", { name: "Workers" })).getAllByRole("listitem")[0]!.textContent).toBe("forge OK");
+  });
+
+  it("shows the current figures alone with too little history, and no old figure as current", async () => {
+    await open({ ...machines, graph: { worker: "forge", cpu: history(23), memory: history(58) } });
+    const own = screen.getByRole("region", { name: "forge, the last 30 minutes" });
+    expect(own).toHaveTextContent("CPU 23%");
+    expect(own).toHaveTextContent("Memory 58%");
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    cleanup();
+    await open({ workers: [{ name: "forge", health: "problem" }], workerCount: 1, graph });
+    expect(screen.getByRole("img", { name: "CPU not known now" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent("CPU –");
+  });
+
+  it("hides the graph while Needs you takes the screen over, and keeps every machine's figures", async () => {
+    await open({ ...machines, graph, needsYou: [wait()], needsYouCount: 1 });
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^forge/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OK CPU 23% mem 58%");
+    expect(screen.getByRole("main")).toHaveTextContent("The Mac CPU 12% mem 41%The Mac answered at 14:30");
   });
 });
 

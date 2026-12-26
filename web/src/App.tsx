@@ -501,6 +501,7 @@ export function App() {
               paused={load.state.paused}
               memoryPaused={load.state.memoryPaused}
               memoryPausedOn={load.state.memoryPausedOn ?? []}
+              macTesting={load.state.macTesting}
               estimate={load.state.estimate}
               onPause={pause}
             />
@@ -609,7 +610,7 @@ export function App() {
               onStartFresh={() => setStartFresh(true)}
             />
           )}
-        {guide && <Guide onDone={leaveGuide} />}
+        {guide && <Guide mac={load.kind === "ok" && !load.state.remote.remote} onDone={leaveGuide} />}
         {load.kind === "ok" && configured && !guide && (
           <>
             {!narrow && (

@@ -93,44 +93,70 @@ A session gets about 3 implementers before the worker gets another session. The 
 | 16 CPUs, 64 GB | 5 | 3 |
 
 It is a starting point: how much a build takes differs by repo. Code Factory sets the numbers once, when it first reads the
-machine, and never changes them afterwards by itself. Workers you already have keep theirs, and so does this Mac. Once jobs
+machine, and never changes them afterwards by itself. Workers you already have keep theirs. Once jobs
 have run there, the worker's details may [suggest a change](#a-suggestion-after-real-jobs).
+
+This Mac's numbers are suggested by the same rule, but with half of its memory left free instead of a quarter, as your own
+apps are open on it: 2 sessions of 3 implementers with 8 CPUs and 16 GB. The [setup wizard](/docs/install/#first-launch)
+fills them in. If you set Code Factory up before it did, your numbers stay as they are: the suggestion is in this Mac's
+details, and **Use the suggested numbers** saves it.
 
 #### Test capacity
 
 To see what a worker really keeps up with, press **Test capacity** in the **Capacity** step, or in the worker's details
-later. You can skip it. Pick a repo whose jobs may run on workers and give the command that builds or tests it, such as
-`make test`. The test needs the worker signed in to GitHub, and uses no Claude usage.
+later. One click starts it, with nothing to enter. You can skip it.
 
-Code Factory clones the repo's default branch on the worker and runs your command there: once to warm up, which isn't
-counted, then as one copy, two copies at once, and so on up to 10, each in a clone of its own. The time and the memory in
-use show for each number of copies. It stops at the first of these:
+Code Factory runs a small workload of its own on the worker: one copy, then two at once, and so on, each as busy as one
+implementer. A copy keeps about one CPU busy, fills 1 GB of memory, and commits and clones a small git repo it makes
+itself. So the test measures the machine, not your repos: how much memory their own builds take shows
+[once jobs have run there](#a-suggestion-after-real-jobs).
 
-- Less than 15% of the machine's memory would be left available, after 1 GB is set aside for each session.
+The test needs only the Node and git every worker has, no repo and no GitHub sign-in. It downloads nothing and uses no
+Claude usage. The time and the memory in use show for each number of copies. After 10 copies it goes up in bigger steps. It
+stops at the first of these:
+
+- Less than 15% of the machine's memory would be left available, after 1 GB is set aside for each session. Copies that
+  wouldn't fit aren't started.
 - The machine comes under memory pressure.
 - A copy fails.
-- The copies take over twice as long as one alone.
+- The copies take over 1.5 times as long as one alone.
+- It has tried the most copies: 1.5 for each CPU, and at least 10.
+- It has run for 10 minutes. The worker may then manage more than the result says.
 
-![A finished capacity test in a worker's details in the console: the time and memory of one to seven copies at once, that it stopped at 7 copies as they took over twice as long as one alone, and the suggested numbers with Use these numbers and Ignore](../../../assets/shots/workers-capacity.png)
+![A finished capacity test in a worker's details in the console: that the worker keeps up with 6 copies at once, the time and memory of one to seven copies, that it stopped at 7 copies as they took over 1.5 times as long as one alone, and the suggested numbers with Use these numbers and Ignore](../../../assets/shots/workers-capacity.png)
 
-It then suggests sessions and implementers at once from the last number of copies that passed. **Use these numbers** saves
-them, **Ignore** doesn't, and you can put in others yourself: nothing changes without a click.
+It then says how many copies the worker keeps up with, and suggests sessions and implementers at once from that. **Use these
+numbers** saves them, **Ignore** doesn't, and you can put in others yourself: nothing changes without a click.
 
-- **Your command fails on its own**: nothing is suggested, and its output shows why. Try it on the worker yourself: a tool
-  it needs may be missing there.
-- **It fails only with more copies**: the copies probably share something, such as a port, a database or a file outside
-  the clone. The output shown is that of the copy that failed.
+- **It says Node or git is missing, or Node is too old**: install it in the [Tools](#install-the-tools) step first.
+- **Not even one copy fits in memory**: nothing is suggested. Something else on the machine may be using its memory.
+- **A copy fails**: the output shows why, such as a full disk.
 - **A copy was killed** (exit code 137): the machine may have run out of memory faster than the test could see.
 
 A worker that has jobs or open terminals can't be tested, and one being tested takes no jobs or terminals until the test
-ends. **Cancel the test** ends it, and it ends by itself after 30 minutes. However it ends, what your command started and the
-clones, in `~/.code-factory/capacity` on the worker, are removed; if the worker can't be reached then, Code Factory removes
-them once it can. If they can't be removed, such as files your command made as root, the result names the folder for you to
-delete. The exception is a Docker container your command starts and leaves running: Docker runs it, not the test,
-so have the command remove its own.
+ends. **Cancel the test** ends it. However it ends, its processes and its folder, in `~/.code-factory/capacity` on the
+worker, are removed; if the worker can't be reached then, Code Factory removes them once it can. If they can't be removed,
+the result names the folder for you to delete.
 
-The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, nor for this Mac, and only the Mac's
-own console can run one.
+The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, and only the Mac's own console can run
+one.
+
+#### Test this Mac
+
+This Mac's details in **Settings › Workers** have **Test capacity** too, and the getting-started guide links to it. It is
+optional, and the same test with the same result, except that:
+
+- It runs on the Mac you are using, so the Mac is slow for a few minutes.
+- It stops when less than 25% of the memory would be left available, not 15%.
+- It measures the Mac with the apps you have open at the time. Closing some may change the result.
+- It needs `node` and `git` on the Mac, and says which is missing or too old.
+- It is refused while the Mac has jobs or open terminals, and names them. While it runs, no job or terminal starts on the
+  Mac, by Auto or by hand, and the top of the console says so. Jobs on workers carry on, and Auto still starts jobs there.
+
+![This Mac's details in the console: its two numbers, the suggestion from its 8 CPUs and 16 GB of memory with Use the suggested numbers, and a finished capacity test with its rounds, the note about the apps open at the time, and Use these numbers and Ignore](../../../assets/shots/mac-capacity.png)
+
+If you quit Code Factory during the test, or it crashes, the test's processes end and its folder in
+`~/.code-factory/capacity` is removed, at the latest when Code Factory starts again.
 
 When a worker stops being ready later, its details name the step that needs you, with a button that opens the checklist
 there. **Open the setup checklist** opens it at any other time.
@@ -536,7 +562,8 @@ shows its [checklist](#the-setup-checklist). Any other worker's details start wi
   display there, and works when the worker can't be reached.
 
 This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is
-the default; its **Implementers at once** is 5 unless you change it. A repo's own sessions at once still caps its jobs across every machine.
+the default if you didn't take the [suggested numbers](#the-suggested-numbers); its **Implementers at once** is then 5. Its
+details also show the numbers suggested for it, and [Test capacity](#test-this-mac). A repo's own sessions at once still caps its jobs across every machine.
 
 ### A suggestion after real jobs
 
@@ -553,7 +580,7 @@ numbers; the opposite one still shows if later jobs call for it. Nothing changes
 Code Factory reads the memory in the same pass that checks each worker's memory pressure, so it opens no connection of its own
 and never wakes an asleep Fly Sprite. Changing either number, in the console or with the CLI, starts the count again:
 a job that started before the change doesn't count, nor does the memory in use while it works. What it has counted
-survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion.
+survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion from their jobs.
 
 ### Problems and warnings
 

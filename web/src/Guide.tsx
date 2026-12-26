@@ -2,13 +2,14 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { accountLabel } from "./Accounts";
 import { createLabel, type Guide as GuideState, getGuide } from "./api";
 import { DOCS } from "./docs";
+import { MAC_DETAILS } from "./hash";
 import { MissingLabels } from "./RepoPanel";
 
 // Guide is the getting-started guide: one screen in place of the console, shown once after Finish setup and from the
 // header's ? icon at any time. Its checklist is checked again each time it opens: the mattpocock-skills plugin
 // in each account, each repo's checkout set up for the skills, and each repo's labels on GitHub. Then the workflow,
-// from shaping an idea to Auto.
-export function Guide({ onDone }: { onDone: () => void }) {
+// from shaping an idea to Auto. On the Mac's own console (mac) the checklist ends with an optional test of the Mac.
+export function Guide({ mac = false, onDone }: { mac?: boolean; onDone: () => void }) {
   const [g, setG] = useState<GuideState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -85,6 +86,12 @@ export function Guide({ onDone }: { onDone: () => void }) {
               <MissingLabels labels={r.missingLabels} onCreate={(name) => create(r.name, name)} />
             </Item>
           ))}
+          {mac && (
+            <Item label="Test this Mac" optional>
+              See how many sessions and implementers this Mac keeps up with, at a time when nothing runs on it. The numbers it has now work without it.{" "}
+              <a href={MAC_DETAILS}>Open the Mac's details</a>
+            </Item>
+          )}
         </ul>
       )}
       <h3>The workflow</h3>
@@ -142,13 +149,15 @@ function DocsLink({ page = "", children }: { page?: string; children: ReactNode 
   );
 }
 
-function Item({ label, done, children }: { label: string; done: boolean; children: ReactNode }) {
+// Item is a line of the checklist, done or left to do; an optional one is neither, and never looks left undone.
+function Item({ label, done, optional, children }: { label: string; done?: boolean; optional?: boolean; children: ReactNode }) {
   return (
-    <li aria-label={label} data-done={String(done)}>
+    <li aria-label={label} data-done={optional ? undefined : String(done)}>
       <span className="tick" aria-hidden="true">
-        {done ? "✓" : "○"}
+        {optional ? "·" : done ? "✓" : "○"}
       </span>{" "}
       <strong>{label}</strong>
+      {optional && " (optional)"}
       <div>{children}</div>
     </li>
   );

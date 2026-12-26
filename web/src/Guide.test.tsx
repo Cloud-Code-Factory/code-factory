@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Account, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { account, repo } from "./test/builders";
+import { account, remote, repo } from "./test/builders";
+import { clickFinish } from "./test/wizard";
 
 const accounts: Account[] = [
   account({ checked: false, loggedIn: false }),
@@ -49,7 +50,7 @@ describe("The getting-started guide", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
-    fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+    await clickFinish(wizard);
 
     await guide();
     expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
@@ -58,6 +59,27 @@ describe("The getting-started guide", () => {
     expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/guide/seen", token: FAKE_TOKEN, body: {} });
     expect(api.state.guideSeen).toBe(true);
+  });
+
+  it("offers a test of the Mac, marked optional and never as left undone, which opens the Mac's details", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const test = await within(await guide()).findByRole("listitem", { name: "Test this Mac" });
+    expect(test).toHaveTextContent("(optional)");
+    expect(test).not.toHaveTextContent("○");
+    const link = within(test).getByRole("link", { name: "Open the Mac's details" });
+    expect(link).toHaveAttribute("href", "#/settings/workers/mac");
+    window.location.hash = "#/settings/workers/mac";
+    expect(await screen.findByRole("region", { name: "Capacity test on the Mac" })).toBeVisible();
+  });
+
+  it("offers a remote device no test of the Mac", async () => {
+    installFakeApi({ repos: [gears], accounts, guideSeen: true, remote: remote({ remote: true }) });
+    openLink("/guide");
+    render(<App />);
+    await within(await guide()).findByRole("listitem", { name: "acme/gears labels on GitHub" });
+    expect(within(await guide()).queryByRole("listitem", { name: "Test this Mac" })).not.toBeInTheDocument();
   });
 
   it("links Matt Pocock's skills to aihero.dev, in a new tab", async () => {

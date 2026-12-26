@@ -2,10 +2,12 @@ package capacity_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,15 +23,17 @@ import (
 
 const gb = int64(1) << 30
 
-// rig is a Manager whose worker is this machine's /bin/sh with a home of the test's own, where gh clones a small repo of
-// the test's, and whose memory is what the test says: 32 GB with 2 GB in use, unless it says otherwise.
+// rig is a Manager whose worker is this machine's /bin/sh with a home of the test's own, and whose memory is what the test
+// says: 32 GB with 2 GB in use, unless it says otherwise.
 type rig struct {
 	*capacity.Manager
-	home    string
-	memory  atomic.Pointer[func() (resources.Reading, error)]
-	down    atomic.Bool // the worker doesn't answer
-	sh      string      // its shell
-	noSetID bool        // it has no setsid, as macOS
+	on     string // the machine it tests: a worker, box, unless it says otherwise (macRig)
+	home   string
+	memory atomic.Pointer[func() (resources.Reading, error)]
+	down   atomic.Bool // the worker doesn't answer
+	sh     string      // its shell
+	env    []string    // more of its environment
+	posix  bool        // that shell runs the scripts' own shells too, as /bin/sh
 
 	mu       sync.Mutex
 	held     int // holds not released
@@ -40,18 +44,7 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	r := &rig{home: t.TempDir(), sh: "/bin/sh"}
-	bin, src := filepath.Join(r.home, "bin"), filepath.Join(r.home, "src")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	gh := "#!/bin/sh\n[ \"$1 $2 $3\" = 'repo clone acme/widgets' ] || { echo \"no repo $3\" >&2; exit 1; }\nexec git clone -q " + src + " \"$4\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command("/bin/sh", "-c", `git init -q -b main "$0" && cd "$0" && echo one >file && git add . && git -c user.name=t -c user.email=t@example.com commit -q -m start`, src).CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
-	}
+	r := &rig{on: "box", home: t.TempDir(), sh: "/bin/sh"}
 	r.reads(func() (resources.Reading, error) { return reading(2*gb, 32*gb), nil })
 	r.Manager = r.manager(t, t.TempDir())
 	return r
@@ -65,12 +58,11 @@ func (r *rig) manager(t *testing.T, dir string) *capacity.Manager {
 			if r.down.Load() {
 				return exec.CommandContext(ctx, "/bin/sh", "-c", "echo no route >&2; exit 255")
 			}
-			if r.noSetID {
-				script = strings.ReplaceAll(script, "command -v setsid", "false")
+			if r.posix {
 				script = strings.ReplaceAll(script, "/bin/sh -c", r.sh+" --posix -c")
 			}
 			cmd := exec.CommandContext(ctx, r.sh, "-c", script)
-			cmd.Env = []string{"HOME=" + r.home, "PATH=" + filepath.Join(r.home, "bin") + ":" + os.Getenv("PATH"), "ANTHROPIC_API_KEY=secret"}
+			cmd.Env = append([]string{"HOME=" + r.home, "PATH=" + os.Getenv("PATH"), "ANTHROPIC_API_KEY=secret"}, r.env...)
 			r.mu.Lock()
 			defer r.mu.Unlock()
 			r.sent, r.commands = append(r.sent, script), append(r.commands, cmd)
@@ -84,7 +76,9 @@ func (r *rig) manager(t *testing.T, dir string) *capacity.Manager {
 			r.holds++
 			return sync.OnceFunc(func() { r.mu.Lock(); defer r.mu.Unlock(); r.held-- }), nil
 		},
-		Check: func(context.Context, string, string) error { return nil },
+		Check: func(context.Context, string) (capacity.Machine, error) {
+			return capacity.Machine{CPUs: 4, Memory: 8 * gb}, nil
+		},
 	}
 	t.Cleanup(m.Close)
 	return m
@@ -98,9 +92,26 @@ func reading(used, total int64) resources.Reading {
 
 func (r *rig) isHeld() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.held > 0 }
 
+// shell is a workload whose copies run command, in a folder of their own and with their number in $COPY, and hold as the
+// built-in one's do. It takes no memory.
+func shell(command string) workers.CapacityWork {
+	quoted, _ := json.Marshal(command)
+	return workers.CapacityWork{Script: `const fs = require("node:fs");
+const [number, , , folder] = process.argv.slice(2);
+fs.mkdirSync(folder);
+const ran = require("node:child_process").spawnSync("/bin/sh", ["-c", ` + string(quoted) + `],
+	{ cwd: folder, env: { ...process.env, COPY: number }, stdio: ["ignore", "inherit", "inherit"] });
+if (ran.status !== 0) process.exit(ran.status ?? 1);
+fs.writeSync(3, number + " 0\n");
+process.stdin.on("end", () => process.exit(0)).resume();
+`}
+}
+
+// start starts a test whose copies run command.
 func (r *rig) start(t *testing.T, command string) {
 	t.Helper()
-	if _, err := r.Start("box", "acme/widgets", command); err != nil {
+	r.Work = shell(command)
+	if _, err := r.Start(r.on); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -108,7 +119,7 @@ func (r *rig) start(t *testing.T, command string) {
 func (r *rig) wait(t *testing.T, what string, ok func(workers.CapacityTest) bool) workers.CapacityTest {
 	t.Helper()
 	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		st := r.State("box")
+		st := r.State(r.on)
 		if ok(st) {
 			return st
 		}
@@ -153,28 +164,78 @@ func (r *rig) gone(t *testing.T, name string) {
 	}
 }
 
+// passed is the most copies that passed at once.
 func passed(st workers.CapacityTest) int {
 	n := 0
 	for _, r := range st.Rounds {
 		if r.Passed {
-			n++
+			n = r.Copies
 		}
 	}
 	return n
 }
 
-// The first run isn't counted, each copy has a clean clone of its own of the default branch, and the most copies tried
-// are the suggestion when all of them pass.
-func TestATestRunsMoreCopiesEachInAClone(t *testing.T) {
+func TestTheNumbersOfCopiesTried(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		machine capacity.Machine
+		want    []int
+	}{
+		"4 CPUs, 8 GB":                   {capacity.Machine{CPUs: 4, Memory: 8 * gb}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},
+		"8 CPUs, 16 GB":                  {capacity.Machine{CPUs: 8, Memory: 16 * gb}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12}},
+		"16 CPUs, 64 GB, suggested 15":   {capacity.Machine{CPUs: 16, Memory: 64 * gb}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 19, 24}},
+		"64 CPUs, 256 GB, suggested 63":  {capacity.Machine{CPUs: 64, Memory: 256 * gb}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 19, 24, 30, 37, 46, 57, 63, 71, 89, 96}},
+		"unknown CPUs":                   {capacity.Machine{Memory: 64 * gb}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}},
+		"17 CPUs, memory not known: odd": {capacity.Machine{CPUs: 17}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 19, 24, 26}},
+	} {
+		if got := capacity.Copies(c.machine); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+	for cpus := range 200 {
+		for _, memory := range []int64{0, 2 * gb, 16 * gb, 128 * gb, 1024 * gb} {
+			n := workers.Suggest(cpus, memory)
+			got := capacity.Copies(capacity.Machine{CPUs: cpus, Memory: memory})
+			if !slices.Contains(got, n.Sessions*n.Implementers) || got[0] != 1 || got[len(got)-1] < 10 {
+				t.Errorf("%d CPUs, %d GB: %v lacks the %+v suggested", cpus, memory/gb, got, n)
+			}
+		}
+	}
+}
+
+// The memory is read as every copy of a round holds its own, and a read that fails then is tried again: the round doesn't
+// pass unseen.
+func TestARoundPassesOnlyOnceItsMemoryWasRead(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	r.start(t, `echo "$PWD|$(cat file)|$(git branch --show-current)|$(git status --porcelain)|$(git remote get-url origin)|$ANTHROPIC_API_KEY" >>~/ran; echo built >built; sleep 0.3`)
+	r.LookEvery = time.Hour // so a round is read as it starts and as its copies are done
+	var reads atomic.Int32
+	r.reads(func() (resources.Reading, error) {
+		switch reads.Add(1) { // the first is before the round
+		case 1, 2:
+			return reading(2*gb, 32*gb), nil
+		case 3:
+			return resources.Reading{}, errors.New("timed out")
+		}
+		return reading(31*gb, 32*gb), nil
+	})
+	r.start(t, "sleep 0.5")
+	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopMemory || len(st.Rounds) != 1 || passed(st) != 0 || st.Suggested != nil {
+		t.Errorf("%+v", st)
+	}
+}
+
+// Each copy works in a folder of its own, and the most copies tried are the suggestion when all of them pass.
+func TestATestRunsMoreAndMoreCopies(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.start(t, `echo "$(ls | wc -l | tr -d ' ')|$PWD|$ANTHROPIC_API_KEY" >>~/ran; echo built >built; sleep 0.3`)
 	if !r.isHeld() {
 		t.Error("the worker isn't held while its test runs")
 	}
 	st := r.wait(t, "the end", ended)
-	if st.Stopped != workers.StopMost || st.Error != "" || len(st.Rounds) != 10 || passed(st) != 10 || st.Suggested == nil ||
-		*st.Suggested != (workers.Numbers{Sessions: 3, Implementers: 3}) {
+	if st.Stopped != workers.StopMost || st.Error != "" || len(st.Rounds) != 10 || passed(st) != 10 || st.NotStarted != 0 ||
+		st.Suggested == nil || *st.Suggested != (workers.Numbers{Sessions: 3, Implementers: 3}) {
 		t.Fatalf("%+v", st)
 	}
 	for i, x := range st.Rounds {
@@ -183,11 +244,11 @@ func TestATestRunsMoreCopiesEachInAClone(t *testing.T) {
 		}
 	}
 	ran := strings.Split(r.read("ran"), "\n")
-	if len(ran) != 1+55 {
-		t.Errorf("it ran %d times, want once first and 55 more", len(ran))
+	if len(ran) != 55 {
+		t.Errorf("%d copies ran, want 55", len(ran))
 	}
 	for _, l := range ran {
-		if !strings.HasSuffix(l, "|one|main||"+filepath.Join(r.home, "src")+"|") || !strings.Contains(l, "/copy-") {
+		if !strings.HasPrefix(l, "0|") || !strings.HasSuffix(l, "|") || !strings.Contains(l, "/copy-") {
 			t.Fatalf("a copy ran in %s", l)
 		}
 	}
@@ -196,10 +257,104 @@ func TestATestRunsMoreCopiesEachInAClone(t *testing.T) {
 		last[l] = true
 	}
 	if len(last) != 10 {
-		t.Errorf("the last 10 copies ran in %d clones", len(last))
+		t.Errorf("the last 10 copies ran in %d folders", len(last))
 	}
 	if got := r.folders(); len(got) != 0 || r.isHeld() {
 		t.Errorf("left on the worker: %q; held %v", got, r.isHeld())
+	}
+}
+
+// A copy that has done its work holds its memory until the others have too.
+func TestTheCopiesOfARoundOverlap(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.start(t, `echo $PPID >pid; [ "$COPY" = 1 ] || { sleep 0.5; kill -0 "$(cat ../copy-1/pid)" || { echo the first is gone; exit 1; }; }`)
+	st := r.wait(t, "two copies", func(st workers.CapacityTest) bool { return ended(st) || passed(st) >= 2 })
+	if ended(st) {
+		t.Errorf("%+v", st)
+	}
+	r.Cancel("box")
+}
+
+// What a round's copies will take is looked at once, before any starts, and not again on top of what they then use.
+func TestARoundThatWouldntFitIsntStarted(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	// 2 of 16 GB in use, and 3 more for each copy that runs. 3 copies leave 4 GB beside the session's 1, over the 2.4 GB kept;
+	// 4 would leave 1.
+	r.reads(func() (resources.Reading, error) {
+		used := 2 * gb
+		if st := r.State("box"); len(st.Rounds) > 0 && !st.Rounds[len(st.Rounds)-1].Passed {
+			used += 3 * gb * int64(len(st.Rounds))
+		}
+		return reading(used, 16*gb), nil
+	})
+	r.Work = shell("echo $COPY >>~/ran; sleep 0.2")
+	r.Work.Memory = 3 * gb
+	if _, err := r.Start("box"); err != nil {
+		t.Fatal(err)
+	}
+	st := r.wait(t, "the end", ended)
+	if st.Stopped != workers.StopMemory || st.NotStarted != 4 || len(st.Rounds) != 3 || passed(st) != 3 || st.Suggested == nil ||
+		*st.Suggested != (workers.Numbers{Sessions: 1, Implementers: 3}) || st.Rounds[2].MemoryUsed != 11*gb {
+		t.Errorf("%+v", st)
+	}
+	if ran := strings.Fields(r.read("ran")); len(ran) != 6 || slices.Contains(ran, "4") {
+		t.Errorf("the copies that ran: %q", ran)
+	}
+}
+
+// The built-in workload passes on a worker whose git has no identity, and on one whose settings would fail its commits and
+// whose Node options would fail Node.
+func TestTheBuiltInWorkloadIgnoresTheWorkersSettings(t *testing.T) {
+	t.Parallel()
+	for name, hostile := range map[string]bool{"no identity": false, "signing, hooks and templates": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t)
+			if hostile {
+				hooks := filepath.Join(r.home, "template", "hooks")
+				if err := os.MkdirAll(hooks, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for _, hook := range []string{"pre-commit", "commit-msg", "post-checkout"} {
+					if err := os.WriteFile(filepath.Join(hooks, hook), []byte("#!/bin/sh\ntouch ~/hooked "+r.home+"/hooked\nexit 1\n"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				settings := "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = " + hooks +
+					"\n[init]\n\ttemplateDir = " + filepath.Dir(hooks) + "\n"
+				if err := os.WriteFile(filepath.Join(r.home, ".gitconfig"), []byte(settings), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				r.env = []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=commit.gpgSign", "GIT_CONFIG_VALUE_0=true",
+					"GIT_TEMPLATE_DIR=" + filepath.Dir(hooks), "GIT_DIR=" + r.home, "NODE_OPTIONS=--require=/nowhere.js"}
+			}
+			r.Work = workers.BuiltInWork()
+			r.Work.Memory, r.Work.Units = 160<<20, 1
+			if _, err := r.Start("box"); err != nil {
+				t.Fatal(err)
+			}
+			if st := r.wait(t, "a copy to pass", func(st workers.CapacityTest) bool { return ended(st) || passed(st) >= 1 }); passed(st) < 1 {
+				t.Errorf("%+v", st)
+			}
+			r.Cancel("box")
+			if got := r.folders(); len(got) != 0 || r.has("hooked") {
+				t.Errorf("left on the worker: %q; a hook ran: %v", got, r.has("hooked"))
+			}
+		})
+	}
+}
+
+// A test out of time suggests from what passed until then.
+func TestATestOutOfTimeSuggestsWhatPassed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.Timeout = 9 * time.Second
+	r.start(t, "sleep 5")
+	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopTime || passed(st) != 1 || len(st.Rounds) != 2 || st.Suggested == nil ||
+		*st.Suggested != (workers.Numbers{Sessions: 1, Implementers: 1}) {
+		t.Errorf("%+v", st)
 	}
 }
 
@@ -207,8 +362,8 @@ func TestATestRunsMoreCopiesEachInAClone(t *testing.T) {
 func TestATestStopsWhenTheWorkerCantKeepUp(t *testing.T) {
 	t.Parallel()
 	// hold keeps a copy running until the test is stopped, once n run together.
-	const hold = `n=$(ls -d ../copy-* | grep -vc log); echo $$ >~/pid; [ "$n" -lt 3 ] || sleep 300`
-	third := func(r *rig) bool { return len(r.State("box").Rounds) == 3 && r.State("box").Rounds[2].Seconds > 0 }
+	const hold = `[ "$COPY" -lt 3 ] || { echo $$ >~/third; sleep 300; }`
+	third := func(r *rig) bool { return r.read("third") != "" }
 	for name, c := range map[string]struct {
 		command string
 		memory  func(r *rig) resources.Reading
@@ -239,7 +394,7 @@ func TestATestStopsWhenTheWorkerCantKeepUp(t *testing.T) {
 			if st.Stopped != c.want || len(st.Rounds) != 3 || passed(st) != 2 || st.Suggested == nil || *st.Suggested != (workers.Numbers{Sessions: 1, Implementers: 2}) {
 				t.Errorf("%+v", st)
 			}
-			r.gone(t, "pid")
+			r.gone(t, "third")
 			if got := r.folders(); len(got) != 0 || r.isHeld() {
 				t.Errorf("left on the worker: %q; held %v", got, r.isHeld())
 			}
@@ -253,35 +408,34 @@ func TestATestStartsNoCopyWithoutTheMemory(t *testing.T) {
 	r := newRig(t)
 	r.reads(func() (resources.Reading, error) { return reading(gb, 2*gb), nil }) // the other is a session's
 	r.start(t, "touch ~/ran")
-	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopMemory || st.Suggested != nil || r.has("ran") {
+	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopMemory || st.Suggested != nil || st.NotStarted != 1 || len(st.Rounds) != 0 || r.has("ran") {
 		t.Errorf("%+v, ran %v", st, r.has("ran"))
 	}
 }
 
-func TestACommandThatFailsAloneSuggestsNothing(t *testing.T) {
+func TestAWorkloadThatFailsAloneSuggestsNothing(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	r.start(t, "echo \"it's broken\"; echo here >&2; exit 3")
 	st := r.wait(t, "the end", ended)
-	if st.Stopped != workers.StopFailed || st.ExitCode != 3 || st.Output != "it's broken\nhere\n" || len(st.Rounds) != 0 || st.Suggested != nil {
+	if st.Stopped != workers.StopFailed || st.ExitCode != 3 || st.Output != "it's broken\nhere\n" || len(st.Rounds) != 1 || st.Suggested != nil {
 		t.Errorf("%+v", st)
 	}
 }
 
-func TestACommandThatFailsOnlyWithMoreCopiesSaysSo(t *testing.T) {
+func TestAWorkloadThatFailsOnlyWithMoreCopiesSuggestsWhatPassed(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	// Not mkdir: Ubuntu 26.04's says it made a folder that another mkdir made at the same moment.
-	r.start(t, `(set -C; : >~/port) 2>/dev/null || { echo address already in use; exit 1; }; sleep 0.5; rm ~/port`)
+	r.start(t, `[ "$COPY" -lt 2 ] || { echo no space left on device; exit 1; }; sleep 0.5`)
 	st := r.wait(t, "the end", ended)
-	if st.Stopped != workers.StopFailed || st.Output != "address already in use\n" || len(st.Rounds) != 2 || passed(st) != 1 ||
+	if st.Stopped != workers.StopFailed || st.Output != "no space left on device\n" || len(st.Rounds) != 2 || passed(st) != 1 ||
 		st.Suggested == nil || *st.Suggested != (workers.Numbers{Sessions: 1, Implementers: 1}) {
 		t.Errorf("%+v", st)
 	}
 }
 
 // stubborn starts processes of every kind a cleanup may miss: one that ignores a polite kill, one in a session of its own
-// whose parent is gone, and one with none of the command's environment. Each writes its pid. macOS has no setsid command.
+// whose parent is gone, and one with none of the workload's environment. Each writes its pid. macOS has no setsid command.
 const stubborn = `session() {
 	if command -v setsid >/dev/null 2>&1; then setsid "$@"; else perl -MPOSIX -e 'POSIX::setsid() > 0 or die; exec @ARGV' "$@"; fi
 }
@@ -334,7 +488,7 @@ func TestATestEndedLeavesNothing(t *testing.T) {
 			})
 			if name == "canceled" {
 				// One at a time: a second start is the one under way.
-				if again, err := r.Start("box", "acme/other", "true"); err != nil || again.Repo != "acme/widgets" {
+				if again, err := r.Start("box"); err != nil || again.Phase != workers.CapacityRunning || len(again.Rounds) != 1 {
 					t.Errorf("a second start: %+v %v", again, err)
 				}
 			}
@@ -351,7 +505,7 @@ func TestATestEndedLeavesNothing(t *testing.T) {
 			for _, p := range stubbornPids {
 				r.gone(t, p)
 			}
-			if got := r.folders(); len(got) != 1 || filepath.Base(got[0]) != "mine" || !r.has("src/file") {
+			if got := r.folders(); len(got) != 1 || filepath.Base(got[0]) != "mine" || !r.has(workers.CapacityDir+"/mine") {
 				t.Errorf("on the worker: %q", got)
 			}
 			if bystander.ProcessState != nil || exec.Command("kill", "-0", strconv.Itoa(bystander.Process.Pid)).Run() != nil {
@@ -360,7 +514,7 @@ func TestATestEndedLeavesNothing(t *testing.T) {
 			if r.isHeld() {
 				t.Error("the worker is still held")
 			}
-			if _, err := r.Start("box", "acme/widgets", "true"); name == "shutting down" && !errors.Is(err, capacity.ErrClosed) {
+			if _, err := r.Start("box"); name == "shutting down" && !errors.Is(err, capacity.ErrClosed) {
 				t.Errorf("after Close: %v", err)
 			}
 		})
@@ -421,8 +575,8 @@ func TestARestartRemovesWhatAnInterruptedTestLeft(t *testing.T) {
 func TestTheGuardEndsATestTheMacWentQuietOn(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	guard := strings.Replace(workers.CapacityGuardScript("quiet1", 1800), "-lt 300 ]", "-lt 5 ]", 1)
-	if guard == workers.CapacityGuardScript("quiet1", 1800) {
+	guard := strings.Replace(workers.CapacityGuardScript("quiet1", 600), "-lt 300 ]", "-lt 5 ]", 1)
+	if guard == workers.CapacityGuardScript("quiet1", 600) {
 		t.Fatal("the guard's silence isn't where this test looks for it")
 	}
 	cmd := r.Cmd(context.Background(), "box", guard, false)
@@ -442,17 +596,23 @@ func TestATestRemovesWhatADeadOneLeftAndNotALiveOnes(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	dead := filepath.Join(r.home, workers.CapacityDir, "dead1")
-	if err := os.MkdirAll(filepath.Join(dead, "repo"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dead, "copy-1"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dead, "guard"), []byte("999999999\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A link in its place is never followed.
+	if err := os.MkdirAll(filepath.Join(r.home, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(r.home, "src", "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(filepath.Join(r.home, "src"), filepath.Join(r.home, workers.CapacityDir, "link1")); err != nil {
 		t.Fatal(err)
 	}
-	other := r.Cmd(context.Background(), "box", workers.CapacityGuardScript("alive1", 1800), false)
+	other := r.Cmd(context.Background(), "box", workers.CapacityGuardScript("alive1", 600), false)
 	stdin, _ := other.StdinPipe()
 	if err := other.Start(); err != nil {
 		t.Fatal(err)
@@ -524,60 +684,34 @@ func TestRemovingAWorkerThatDoesntAnswerIsntHeldUp(t *testing.T) {
 	}
 }
 
-// The command is only ever the script's input, and works whatever is in it; the repo's name is one quoted word.
-func TestTheCommandIsNeverPartOfAShellLine(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	odd := `printf '%s\n' "it's" '$(touch ~/a)' > ~/odd # ; "
-exit 7`
-	r.start(t, odd)
-	if st := r.wait(t, "the end", ended); st.ExitCode != 7 || st.Command != odd {
-		t.Errorf("%+v", st)
-	}
-	if got := r.read("odd"); got != "it's\n$(touch ~/a)" || r.has("a") {
-		t.Errorf("it printed %q", got)
-	}
-	for _, s := range r.sent {
-		if strings.Contains(s, "touch ~/a") {
-			t.Errorf("the command is in a script:\n%s", s)
-		}
-	}
-	if _, err := r.Start("box", "x'; touch ~/b; '", "true"); err != nil {
-		t.Fatal(err)
-	}
-	if st := r.wait(t, "the end", ended); st.Stopped != workers.StopError || !strings.Contains(st.Error, "no repo x'; touch ~/b; '") || r.has("b") {
-		t.Errorf("%+v", st)
-	}
-}
-
 // A worker that has jobs, or that can't take the test, runs nothing and isn't kept from jobs.
 func TestATestRefusedRunsNothing(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	no := errors.New("no")
-	r.Check = func(context.Context, string, string) error {
+	r.Check = func(context.Context, string) (capacity.Machine, error) {
 		if !r.isHeld() {
 			t.Error("checked before it was held")
 		}
-		return no
+		return capacity.Machine{}, no
 	}
-	if _, err := r.Start("box", "acme/widgets", "true"); !errors.Is(err, no) || r.isHeld() {
+	if _, err := r.Start("box"); !errors.Is(err, no) || r.isHeld() {
 		t.Errorf("%v, held %v", err, r.isHeld())
 	}
 	r.Hold = func(string) (func(), error) { return nil, no }
-	if _, err := r.Start("box", "acme/widgets", "true"); !errors.Is(err, no) || len(r.sent) != 0 || r.State("box").Phase != "" {
+	if _, err := r.Start("box"); !errors.Is(err, no) || len(r.sent) != 0 || r.State("box").Phase != "" {
 		t.Errorf("%v, sent %q", err, r.sent)
 	}
 }
 
-// The scripts work in shells with no setsid too, as on macOS, whose /bin/sh is bash.
-func TestATestEndsWithoutSetsid(t *testing.T) {
+// The scripts work in bash too, which macOS's /bin/sh is.
+func TestATestEndsInBash(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
 	}
 	r := newRig(t)
-	r.sh, r.noSetID = bash, true
+	r.sh, r.posix = bash, true
 	r.start(t, "echo $$ >~/pid; sleep 300 & echo $! >~/child; wait")
 	r.wait(t, "its processes", func(workers.CapacityTest) bool { return r.read("child") != "" })
 	if st := r.Cancel("box"); st.Stopped != workers.StopCanceled || len(r.folders()) != 0 {

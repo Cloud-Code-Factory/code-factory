@@ -8,6 +8,7 @@ import {
   editWorker,
   finishWorker,
   getWorkers,
+  type Numbers,
   removeWorker,
   setMachineSessions,
   setWorkerImplementers,
@@ -16,10 +17,11 @@ import {
   type Workers,
 } from "./api";
 import { AddMachine } from "./AddMachine";
-import { CapacityTest } from "./CapacityTest";
+import { CapacityTest, MacSuggested } from "./CapacityTest";
 import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
+import { opensTheMac } from "./hash";
 import { errorMessage, PendingButton } from "./Pending";
 import { WorkerDisplay } from "./WorkerDisplay";
 import { SetupChecklist, type StepName } from "./SetupChecklist";
@@ -45,7 +47,7 @@ type Act = (at: string, what: () => Promise<unknown>, done: string, doneAt?: str
 // changes or removes a machine; a remote device sees them read-only.
 export function WorkersSettings() {
   const [view, setView] = useState<Workers | null>(null);
-  const [open, setOpen] = useState<string | null>(null); // the one place that is open
+  const [open, setOpen] = useState<string | null>(() => (opensTheMac(window.location.hash) ? MAC : null)); // the one place that is open
   const [added, setAdded] = useState<string | null>(null); // the machine added here last
   const [said, setSaid] = useState<{ at: string; problem?: string; note?: string } | null>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -130,6 +132,7 @@ export function WorkersSettings() {
     );
   }
   const readOnly = !view.canEdit;
+  const saveMac = (n: Numbers) => act(MAC, () => setMachineSessions({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers }), "Saved.");
   return (
     <section aria-labelledby="settings-workers" className="workers-settings">
       <h3 id="settings-workers">Workers</h3>
@@ -165,6 +168,16 @@ export function WorkersSettings() {
             readOnly={readOnly}
             save={(c) => act(MAC, () => setMachineSessions(numbersChange(c)), "Saved.")}
           />
+          {!readOnly && (
+            <>
+              <MacSuggested
+                mac={view.mac}
+                saved={{ sessions: view.machineSessionsAtOnce, implementers: view.machineImplementersAtOnce }}
+                save={saveMac}
+              />
+              <CapacityTest save={saveMac} />
+            </>
+          )}
           {says(MAC)}
         </MachineRow>
         {view.workers.map((w) => {
@@ -270,7 +283,7 @@ function WorkerDetails({
         // Only what was changed: the server may have set the other since this was read. 0 implementers is the default.
         save={(c) => saveNumbers(numbersChange(c))}
       />
-      {!readOnly && !worker.state && <CapacityTest worker={worker} repos={repos} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
+      {!readOnly && !worker.state && <CapacityTest worker={worker} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
     </>
   );
   const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>

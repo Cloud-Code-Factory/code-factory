@@ -47,6 +47,9 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(),
 		Mac:                       MacView{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Jobs: s.jobsOn("")},
 		Workers:                   []WorkerView{}, Aliases: []string{}, Repos: []WorkerRepo{}}
+	if local {
+		v.Mac.MacSuggestion = s.macSuggestion(r.Context())
+	}
 	for _, repo := range s.cfg.RepoList() {
 		v.Repos = append(v.Repos, WorkerRepo{Name: repo.Name, WhereJobsRun: cmp.Or(repo.WhereJobsRun, config.MacOnly)})
 	}
@@ -285,9 +288,10 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
 }
 
-// EndOn forgets what the jobs on a worker that was removed, here or by the CLI, said of its memory, and ends what the page runs there: its first-run terminals, its
+// EndOn forgets the figures and addresses of a worker that was removed, here or by the CLI, and what its jobs said of its memory, and ends what the page runs there: its first-run terminals, its
 // install, its wall display's setup, its capacity test and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
 func (s *Server) EndOn(alias string) {
+	s.forgetWorkerUse(alias)
 	if s.Jobs != nil && s.Jobs.Store != nil {
 		if err := s.Jobs.Store.DropWorkerMemory(func(a string) bool { return a == alias }); err != nil {
 			slog.Error("forgetting a removed worker's memory use", "worker", alias, "error", err.Error())

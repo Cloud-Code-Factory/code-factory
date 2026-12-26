@@ -487,7 +487,8 @@ func TestTheSummaryHoldsOnlyWhatTheDisplayShows(t *testing.T) {
 		failed failed.repo failed.title failedCount
 		upNext upNext.repo upNext.numbers upNext.title upNext.auto upNextCount autoPaused
 		accounts accounts.name accounts.left accounts.left.window accounts.left.percent accountCount
-		workers workers.name workers.health workerCount`)
+		workers workers.name workers.health workers.figures workers.figures.cpu workers.figures.memory workers.figures.level workerCount
+		mac mac.cpu mac.memory mac.level graph graph.worker graph.cpu graph.memory`)
 	if got := keys(reflect.TypeOf(server.Display{}), ""); !slices.Equal(got, want) {
 		t.Errorf("the summary's fields:\n%q, want\n%q", got, want)
 	}

@@ -26,6 +26,10 @@ export interface Machine {
    */
   settingUp?: boolean;
   /**
+   * Testing is a machine running a capacity test: it takes no job and no terminal until that ends, and Why says so.
+   */
+  testing?: boolean;
+  /**
    * Pick is the machine Auto would start the repo's next job on: Start by hand's default. None when no machine can take
    * it: a repo on workers only never has it on this machine.
    */

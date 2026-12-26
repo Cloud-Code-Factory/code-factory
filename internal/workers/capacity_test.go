@@ -115,3 +115,30 @@ func TestSuggestedNumbersAreSetOnce(t *testing.T) {
 	check(workers.Readiness{Status: workers.NotReady, CPUs: 8, Memory: 16 * gib}, workers.Numbers{Sessions: 2, Implementers: 4}, old)
 	check(workers.Readiness{Status: workers.Ready, CPUs: 64, Memory: 256 * gib}, workers.Numbers{Sessions: 2, Implementers: 4}, old)
 }
+
+// The Mac keeps half of its memory for the apps the operator has open, where a worker keeps a quarter.
+func TestSuggestedNumbersLeaveTheMacRoomForApps(t *testing.T) {
+	for _, c := range []struct {
+		machine string
+		cpus    int
+		memory  int64 // GiB
+		want    *workers.Numbers
+	}{
+		{"8 CPUs, 16 GB", 8, 16, &workers.Numbers{Sessions: 2, Implementers: 3}},
+		{"a small Mac: 8 CPUs, 8 GB", 8, 8, &workers.Numbers{Sessions: 1, Implementers: 3}},
+		{"the least a Mac has: 2 CPUs, 4 GB", 2, 4, &workers.Numbers{Sessions: 1, Implementers: 1}},
+		{"less than a session and an implementer take", 4, 2, &workers.Numbers{Sessions: 1, Implementers: 1}},
+		{"12 CPUs, 64 GB: one implementer a CPU", 12, 64, &workers.Numbers{Sessions: 4, Implementers: 3}},
+		{"memory not read", 8, 0, nil},
+		{"CPUs not read", 0, 16, nil},
+		{"nothing read", 0, 0, nil},
+	} {
+		got := workers.SuggestMac(c.cpus, c.memory*gib)
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: %+v, want %+v", c.machine, got, c.want)
+		}
+	}
+	if got := workers.Suggest(8, 16*gib); got != (workers.Numbers{Sessions: 2, Implementers: 4}) {
+		t.Errorf("a worker as big: %+v", got)
+	}
+}

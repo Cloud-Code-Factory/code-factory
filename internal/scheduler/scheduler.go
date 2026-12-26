@@ -60,7 +60,7 @@ type Scheduler struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last), for placement (placement.go); nil: no
 	// worker is ready.
 	Readiness func(alias string) (workers.Readiness, bool)
-	// Testing says whether the worker is running a capacity test, and takes no job (jobs.Manager.WorkerHeld); nil: none is.
+	// Testing says whether the worker ("" the Mac) is running a capacity test, and takes no job (jobs.Manager.WorkerHeld); nil: none is.
 	Testing func(alias string) bool
 	// CheckWorker runs a worker's readiness check now (workers.Monitor.Check), for an account no check has looked at
 	// (startOnAMachine); nil: the start's own check is the only one.
@@ -320,6 +320,9 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 		slog.Info("Auto starting", args...)
 		_, err := s.start(ctx, repo.Name, it.Kind, it.Numbers(), m.Worker)
 		var notReady jobs.WorkerNotReady
+		if m.Worker == "" && errors.As(err, &notReady) && s.testing("") {
+			continue // its capacity test began since: the Mac isn't picked now
+		}
 		if m.Worker == "" || !errors.As(err, &notReady) {
 			return true, err
 		}

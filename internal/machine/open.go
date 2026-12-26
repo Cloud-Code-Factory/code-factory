@@ -63,8 +63,8 @@ type gated struct {
 	skills *skillsCopy
 }
 
-// Starts counts, by worker alias, the starts of jobs and blank terminals under way on each worker: an asleep Fly Sprite
-// isn't asleep while one is. It also keeps them off a worker that is held (Hold). Its zero value is ready to use; a nil
+// Starts counts, by worker alias ("" the Mac), the starts of jobs and blank terminals under way on each machine: an asleep
+// Fly Sprite isn't asleep while one is. It also keeps them off a machine that is held (Hold). Its zero value is ready to use; a nil
 // Starts counts nothing.
 type Starts struct {
 	mu   sync.Mutex
@@ -136,7 +136,7 @@ func (s *Starts) add(alias string) (done func(), ok bool) {
 	}, true
 }
 
-// HeldWhy is why a held worker takes no start: only a capacity test holds one (internal/capacity).
+// HeldWhy is why a held machine takes no start: only a capacity test holds one (internal/capacity).
 const HeldWhy = "it is running a capacity test, and takes jobs again once that ends"
 
 // What is what is about to start on a machine: a job's session or a blank terminal, the account it runs on, and
@@ -155,12 +155,16 @@ type What struct {
 // check, with the job's cleaned environment in the repo's folder (ErrSignInRefused), and a blank terminal needs only
 // the repo's folder (ErrNotReady); on a worker the gate is its readiness check, for a job and a blank terminal alike
 // (ErrNotReady, or ErrUnreachable). A worker known to be down and not yet due another try fails at once, with no
-// round trip, and so does one that is held (Starts.Hold: ErrNotReady). Nothing is made when it refuses. A start on a
-// worker counts as under way (Starts) from here until Done.
+// round trip, and so does one that is held (Starts.Hold: ErrNotReady). Nothing is made when it refuses. The start
+// counts as under way (Starts) from here until Done. The Mac is held the same way.
 func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
 	done, ok := m.a.starting()
 	if !ok {
-		return nil, refusal{ErrNotReady, "worker " + m.a.name() + " can't take it now: " + HeldWhy}
+		name := "worker " + m.a.name()
+		if _, ok := m.a.(mac); ok {
+			name = "the Mac"
+		}
+		return nil, refusal{ErrNotReady, name + " can't take it now: " + HeldWhy}
 	}
 	s := &Start{m: m, what: w, repo: m.a.repo(w.Repo), done: done}
 	if !m.a.due() {

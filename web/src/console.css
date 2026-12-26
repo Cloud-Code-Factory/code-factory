@@ -2101,6 +2101,11 @@ dialog.modal .remote-settings form .field-hint {
 fieldset.choices {
   margin: var(--s4) 0;
 }
+.setup fieldset.choices {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
 .choices > legend {
   margin-bottom: var(--s2);
   padding: 0;
@@ -2431,7 +2436,7 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
 }
 /* A machine's two numbers side by side, on a phone too: each its label and tip's button, its input, then its tip's text,
    in rows the two share, so the inputs stay level when a label wraps. One Save, beside the inputs. */
-dialog.modal .machine-numbers {
+:is(dialog.modal, .setup) .machine-numbers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 13em)) max-content;
   gap: var(--s1) var(--s3);
@@ -2633,25 +2638,13 @@ dialog.modal .machine-numbers {
 .install p {
   margin: var(--s2) 0;
 }
-.capacity-test {
+.capacity-test,
+.mac-suggested {
   align-self: stretch;
 }
-.capacity-test p {
+:is(.capacity-test, .mac-suggested) p {
   margin: var(--s2) 0;
   max-width: 44em;
-}
-dialog.modal .capacity-form {
-  display: grid;
-  justify-items: start;
-  gap: var(--s1);
-  max-width: 44em;
-}
-.capacity-form input {
-  width: 100%;
-  font-family: var(--mono);
-}
-.capacity-form > button {
-  margin-top: var(--s2);
 }
 .capacity-rounds {
   margin: var(--s2) 0;

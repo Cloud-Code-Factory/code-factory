@@ -308,6 +308,7 @@ func (c *Config) Update(change func(*Config) error) error {
 	if err := remoteUnchanged(c.Remote, next.Remote); err != nil {
 		return err
 	}
+	machine := true // whether next's numbers for the Mac are the ones to take
 	if c.path != "" {
 		// The file's remote block is kept as it is: another process (the CLI, the menu bar) may have written it since
 		// this config last took it in, and the stale copy held here mustn't undo that. ReloadRemote, the
@@ -324,6 +325,7 @@ func (c *Config) Update(change func(*Config) error) error {
 		if onDisk, err := Load(c.path); err == nil {
 			next.Remote = onDisk.Remote
 			next.Workers, next.MachineSessions, next.MachineImplementers = onDisk.Workers, onDisk.MachineSessions, onDisk.MachineImplementers
+			machine = false // as the workers: ReloadWorkers takes them in
 		}
 		if err := writeFile(c.path, &next); err != nil {
 			return err
@@ -331,6 +333,9 @@ func (c *Config) Update(change func(*Config) error) error {
 	}
 	c.Repos, c.Accounts, c.Claude, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.DefaultAccountUsageCap
 	c.DefaultModel = next.DefaultModel
+	if machine {
+		c.MachineSessions, c.MachineImplementers = next.MachineSessions, next.MachineImplementers
+	}
 	return nil
 }
 

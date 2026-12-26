@@ -1,6 +1,7 @@
 package workers
 
 import (
+	_ "embed"
 	"fmt"
 	"strconv"
 
@@ -8,7 +9,7 @@ import (
 )
 
 // A capacity test's scripts (internal/capacity). All it leaves on the worker is one folder of its own, CapacityDir/<id>:
-// a clone of the repo (repo), one of that for each copy (copy-<n>) and what each copy printed (copy-<n>.log).
+// the workload (work.cjs), a folder for each copy of it (copy-<n>) and what each copy printed (copy-<n>.log).
 //
 // One script, the guard (CapacityGuardScript), runs for as long as the test does and is what ends it there: it makes the
 // folder, and once the Mac says so, goes quiet or drops the connection, it ends every process of the test and removes
@@ -168,21 +169,44 @@ exit 0
 `
 }
 
-// CapacitySweepScript ends what a round of the test id left running, such as a server its command started, and leaves the
-// test itself going.
-func CapacitySweepScript(id string) string { return capacityLib + `end_all ` + shellQuote(id) + "\n" }
-
 // CapacityOutputScript prints the end of what the copy printed.
 func CapacityOutputScript(id string, copy int) string {
 	return fmt.Sprintf(`tail -c %d "$HOME/`+CapacityDir+`/"%s/copy-%d.log`+"\n", CapacityOutput, shellQuote(id), copy)
 }
 
+// CapacityWork is the workload a copy runs: a program for Node, and how much of it there is.
+type CapacityWork struct {
+	Script string // capacitywork.cjs, or for tests one that takes the same arguments and answers as it does
+	Memory int64  // what a copy takes in all, in bytes
+	Units  int    // how much work it does, on about one CPU: the same on every machine
+}
+
+//go:embed capacitywork.cjs
+var capacityWork string
+
+const (
+	// capacityUnits is how much work a copy does: a starting point, to be tuned, for about 15 seconds alone on a typical
+	// worker.
+	//
+	// Measured on 2026-12-25 in a VM with 4 CPUs and 4 GB on a Raspberry Pi 5 (Debian 13, Node 26.15.1): 15 seconds alone.
+	// 2, 3, 4 and 5 at once, holding less memory so that 5 fit, took 1.06, 1.2, 1.4 and over 1.5 times as long. A faster
+	// machine takes less.
+	capacityUnits = 18
+	// copyOverhead is what a copy's Node and git take of its memory themselves: the rest is filled.
+	copyOverhead = 192 << 20
+)
+
+// BuiltInWork is code-factory's own workload, which stands for one busy implementer: it takes what Suggest sets aside for
+// one.
+func BuiltInWork() CapacityWork {
+	return CapacityWork{Script: capacityWork, Memory: ImplementerMemory, Units: capacityUnits}
+}
+
 // marked is a script that runs body with the test's mark on it and on all it starts, in the test's folder, $d, unless the
-// test has ended there. In it, $0 is the mark. The environment is what a job's session gets: the worker's own less the
-// forbidden variables.
+// test has ended there. In it, $0 is the mark. The environment is what a job's session gets, the worker's own less the
+// forbidden variables, and less options of the worker's own for Node.
 func marked(id, body string) string {
-	return sessions.UnsetForbidden() + `GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0
-export GH_PROMPT_DISABLED GIT_TERMINAL_PROMPT
+	return sessions.UnsetForbidden() + `unset NODE_OPTIONS
 t=` + capacityMark + shellQuote(id) + `
 exec env CODE_FACTORY_CAPACITY_TEST="$t" /bin/sh -c ` + shellQuote(`trap : HUP PIPE
 d="$HOME/`+CapacityDir+`/"`+shellQuote(id)+`
@@ -191,59 +215,31 @@ d="$HOME/`+CapacityDir+`/"`+shellQuote(id)+`
 `
 }
 
-// CapacityCloneScript clones the default branch of repo (owner/name) for the test id, with the worker's gh sign-in. The
-// clone is only what the copies' are made from: nothing runs in it.
-func CapacityCloneScript(id, repo string) string {
-	return marked(id, `gh repo clone `+shellQuote(repo)+` "$d/repo" -- -q >&2
+// CapacityPutScript keeps the workload's program, the script's input, in the folder of the test id.
+func CapacityPutScript(id string) string {
+	return marked(id, `cat >"$d/work.cjs"
 `)
 }
 
-// CapacityRunScript runs copies copies of a command at once, each in a new clone of its own. The command is the script's
-// input, so it is never part of a shell line. It prints CapacityStarted once the clones are made and the copies start, and
-// "<copy> <exit code>" as each ends.
-func CapacityRunScript(id string, copies int) string {
-	return marked(id, `n=`+strconv.Itoa(copies)+`
-c=$(cat)
-url=$(git -C "$d/repo" remote get-url origin) || exit 1
-i=1
-while [ "$i" -le "$n" ]; do
-	if [ -e "$d/copy-$i" ]; then
-		find "$d/copy-$i" -type d ! -perm -700 -exec chmod 700 {} \;
-		rm -rf "${d:?}/copy-${i:?}" || exit 1
-	fi
-	git clone -q --no-checkout "$d/repo" "$d/copy-$i" >&2 && git -C "$d/copy-$i" remote set-url origin "$url" &&
-		git -C "$d/copy-$i" reset -q --hard >&2 || exit 1
-	i=$((i + 1))
-done
-group= signals=
-if command -v setsid >/dev/null 2>&1; then
-	group=setsid
-	# A command in the background ignores an interrupt, and so would all it starts, unlike in a job.
-	if env --default-signal=INT,QUIT true 2>/dev/null; then signals="env --default-signal=INT,QUIT"; fi
-else
-	set -m
-fi
+// CapacityRunScript runs copies copies of the workload at once, each in a folder of its own. It prints CapacityStarted as
+// they start, and "<copy> 0" as each has done its work, or "<copy> <exit code>" for one that failed. Each copy then holds
+// its memory until the script's input ends, which the caller sees to once all have done their work: so they overlap.
+func CapacityRunScript(id string, work CapacityWork, copies int) string {
+	return marked(id, fmt.Sprintf(`rm -rf "${d:?}"/copy-* || exit 1
+exec 4<&0
 echo `+CapacityStarted+`
 i=1
-while [ "$i" -le "$n" ]; do
+while [ "$i" -le %d ]; do
 	(
-		rc=1
-		if cd "$d/copy-$i"; then
-			[ -n "$group" ] || set -m
-			$group $signals /bin/sh -c 'eval "$1"
-exit $?' "$0" "$c" </dev/null >"$d/copy-$i.log" 2>&1 &
-			pid=$!
-			wait "$pid"
-			rc=$?
-			kill -s KILL -- "-$pid" 2>/dev/null
-		fi
-		echo "$i $rc"
+		node "$d/work.cjs" "$i" %d %d "$d/copy-$i" "$0" 3>&1 >"$d/copy-$i.log" 2>&1 <&4
+		rc=$?
+		[ "$rc" = 0 ] || echo "$i $rc"
 	) &
 	i=$((i + 1))
 done
 wait
 exit 0
-`)
+`, copies, max(0, work.Memory-copyOverhead), work.Units))
 }
 
 // CapacityStarted is what CapacityRunScript prints as its copies start.

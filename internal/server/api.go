@@ -39,6 +39,8 @@ type State struct {
 	// MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
 	// nothing new on them, and the other machines carry on.
 	MemoryPausedOn []string `json:"memoryPausedOn,omitempty"`
+	// MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
+	MacTesting bool `json:"macTesting,omitempty"`
 	// QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
 	// none before the first.
 	QueuesReadAt string `json:"queuesReadAt,omitempty"`
@@ -284,6 +286,17 @@ type Setup struct {
 	StartFresh *bool `json:"startFresh"`
 	// OpenAtLogin is the wizard's Open Code Factory at login box, sent only when the wizard offers it (OpenAtLogin).
 	OpenAtLogin *bool `json:"openAtLogin"`
+	// SessionsAtOnce (0: no cap) and ImplementersAtOnce (0: the default) are the Mac's own numbers; one left out is
+	// the default.
+	SessionsAtOnce     *int `json:"sessionsAtOnce"`
+	ImplementersAtOnce *int `json:"implementersAtOnce"`
+}
+
+// MacSuggestion is the sessions and implementers at once suggested for the Mac, and what that is based on ("8 CPUs and
+// 16 GB of memory"); empty when its CPUs or memory can't be read. The setup wizard fills its last step in with it.
+type MacSuggestion struct {
+	Suggested     *workers.Numbers `json:"suggested,omitempty"`
+	SuggestedFrom string           `json:"suggestedFrom,omitempty"`
 }
 
 // Pause is one reason a repo's Auto starts nothing for now, as the page shows it.
@@ -558,12 +571,13 @@ type WorkerRepo struct {
 }
 
 // MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
-// them, and its live jobs.
+// them, its live jobs, and the numbers suggested for it (the Mac's console only).
 type MacView struct {
-	OS   string   `json:"os"`
-	Arch string   `json:"arch"`
-	CPUs int      `json:"cpus"`
-	Jobs []string `json:"jobs"`
+	OS            string   `json:"os"`
+	Arch          string   `json:"arch"`
+	CPUs          int      `json:"cpus"`
+	Jobs          []string `json:"jobs"`
+	MacSuggestion `tstype:",extends"`
 }
 
 // CloudWorkers is whether the Code Factory Cloud account includes cloud workers, and how many it may have at once;
@@ -771,6 +785,23 @@ type Display struct {
 	AccountCount int              `json:"accountCount"`
 	Workers      []DisplayWorker  `json:"workers"`
 	WorkerCount  int              `json:"workerCount"`
+	Mac          *DisplayFigures  `json:"mac,omitempty"`   // the Mac's own figures; none where they can't be read
+	Graph        *DisplayGraph    `json:"graph,omitempty"` // only for a display on a worker's own screen, and not in a takeover
+}
+
+// DisplayFigures is a machine's CPU and memory used now, in percent of all it has. CPU is left out until it is known.
+type DisplayFigures struct {
+	CPU    *int   `json:"cpu,omitempty"`
+	Memory int    `json:"memory"`
+	Level  string `json:"level,omitempty" tstype:"'warn' | 'critical'"` // as resources.Machine's
+}
+
+// DisplayGraph is the last half hour of the worker the asking display is on: a point for each 30 seconds, the oldest
+// first and the last one now, each the average in percent, null where there were no figures.
+type DisplayGraph struct {
+	Worker string `json:"worker"`
+	CPU    []*int `json:"cpu" tstype:"(number | null)[]"`
+	Memory []*int `json:"memory" tstype:"(number | null)[]"`
 }
 
 // DisplayWait is one entry of Needs you on the wall display.
@@ -823,10 +854,11 @@ type DisplayLeft struct {
 }
 
 // DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, checking until its first
-// readiness check ends, and setting-up until its setup is finished.
+// readiness check ends, and setting-up until its setup is finished. A worker with no current figures has none.
 type DisplayWorker struct {
-	Name   string `json:"name"`
-	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	Name    string          `json:"name"`
+	Health  string          `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	Figures *DisplayFigures `json:"figures,omitempty"`
 }
 
 // DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

@@ -141,6 +141,34 @@ func TestMachineSessionsAtOnce(t *testing.T) {
 	}
 }
 
+// The first config takes the Mac's numbers the setup wizard gives it at once, and a later edit of anything else keeps
+// them, and the lack of them, as they are.
+func TestTheFirstConfigTakesTheMacsNumbers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c := config.Empty(path)
+	if err := c.Update(func(next *config.Config) error { next.MachineSessions, next.MachineImplementers = 2, 3; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	again, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]*config.Config{"in memory": c, "the file": again} {
+		if c.MachineSessionsAtOnce() != 2 || c.MachineImplementersAtOnce() != 3 {
+			t.Errorf("%s: %d sessions, %d implementers", name, c.MachineSessionsAtOnce(), c.MachineImplementersAtOnce())
+		}
+	}
+
+	path = writeConfig(t, `{"repos": []}`)
+	c, _ = config.Load(path)
+	if err := c.Update(func(next *config.Config) error { next.DefaultModel = "sonnet"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := config.Load(path); again.MachineSessions != 0 || again.MachineImplementers != 0 {
+		t.Errorf("an existing config's numbers are now %d and %d", again.MachineSessions, again.MachineImplementers)
+	}
+}
+
 // The CLI adds a worker from its own process: the running code-factory's later edits (a repo's) keep it in the file,
 // and ReloadWorkers takes it in.
 func TestWorkersFromAnotherProcessAreKept(t *testing.T) {

@@ -253,8 +253,6 @@ type CapacityPhase string
 
 const (
 	CapacityStarting CapacityPhase = "starting" // the worker is held from jobs and checked
-	CapacityCloning  CapacityPhase = "cloning"
-	CapacityWarming  CapacityPhase = "warming" // the first run, which isn't counted
 	CapacityRunning  CapacityPhase = "running"
 	CapacityEnding   CapacityPhase = "ending" // what it left on the worker is being removed
 	CapacityDone     CapacityPhase = "done"
@@ -276,16 +274,16 @@ const (
 
 // CapacityTest is a worker's capacity test, running or the last one that ran.
 type CapacityTest struct {
-	Phase   CapacityPhase `json:"phase" tstype:"'' | 'starting' | 'cloning' | 'warming' | 'running' | 'ending' | 'done'"`
-	Repo    string        `json:"repo,omitempty"`
-	Command string        `json:"command,omitempty"`
-	// Rounds are the numbers of copies it ran, from 1 up; the first run isn't one. The last may be running, or be the one
-	// it stopped at.
-	Rounds   []CapacityRound `json:"rounds"`
-	Stopped  CapacityStop    `json:"stopped,omitempty" tstype:"'most' | 'memory' | 'pressure' | 'failed' | 'slow' | 'time' | 'canceled' | 'error'"`
-	Error    string          `json:"error,omitempty"`
-	ExitCode int             `json:"exitCode,omitempty"` // the failed copy's
-	Output   string          `json:"output,omitempty"`   // the end of what the failed copy printed, as plain text
+	Phase CapacityPhase `json:"phase" tstype:"'' | 'starting' | 'running' | 'ending' | 'done'"`
+	// Rounds are the numbers of copies it ran, from 1 up. The last may be running, or be the one it stopped at.
+	Rounds []CapacityRound `json:"rounds"`
+	// NotStarted is the number of copies it stopped before starting, as the memory available, or its pressure, had no room
+	// for them. They are no round.
+	NotStarted int          `json:"notStarted,omitempty"`
+	Stopped    CapacityStop `json:"stopped,omitempty" tstype:"'most' | 'memory' | 'pressure' | 'failed' | 'slow' | 'time' | 'canceled' | 'error'"`
+	Error      string       `json:"error,omitempty"`
+	ExitCode   int          `json:"exitCode,omitempty"` // the failed copy's
+	Output     string       `json:"output,omitempty"`   // the end of what the failed copy printed, as plain text
 	// Suggested are the two numbers it suggests: the last number of copies that passed, split between them. nil when none
 	// did, or it was canceled or couldn't go on.
 	Suggested *Numbers `json:"suggested,omitempty"`

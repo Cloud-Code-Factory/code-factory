@@ -76,7 +76,7 @@ type Server struct {
 	displayMu    sync.Mutex
 	displayReads map[netip.Addr]time.Time
 	displayLinks map[string]string
-	// Capacity runs workers' capacity tests (capacity.go), one at a time each; nil: none.
+	// Capacity runs workers' and the Mac's capacity tests (capacity.go), one at a time each; nil: none.
 	Capacity *capacity.Manager
 	// FirstRuns are the terminals that finish an account's first-run setup on a worker (firstrun.go); nil: none.
 	FirstRuns *firstrun.Manager
@@ -86,7 +86,11 @@ type Server struct {
 	// (WatchWorkerUse); a state read serves the last sample (resources.go). nil: no worker figures.
 	WorkerResources *resources.Remotes
 	samplesMu       sync.Mutex
-	samples         map[string]workerSample // each worker's last sample, by alias
+	samples         map[string]workerSample   // each worker's last sample, by alias
+	histories       map[string]*workerHistory // each worker's last half hour and addresses, by alias (displayuse.go)
+	// displaySampler samples Resources' figures for the wall displays, made on the first read.
+	displaySampler     *resources.Sampler
+	displaySamplerOnce sync.Once
 	// Chooser shows the folder picker for a repo's Folder or an account's Config folder (choosefolder.go); nil: not
 	// on the Mac.
 	Chooser  picker.FolderChooser
@@ -164,6 +168,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/setup", macOnly, s.finishSetup)
 	s.handle("GET /api/setup/default-account", anyDevice, s.setupDefaultAccount)
 	s.handle("GET /api/setup/claude-folders", macOnly, s.setupClaudeFolders)
+	s.handle("GET /api/setup/machine", macOnly, s.setupMachine)
 	s.handle("POST /api/config/reload", anyDevice, s.reloadConfig)
 	s.handle("POST /api/start", anyDevice, s.configured(s.start))
 	s.handle("GET /api/term", terminalOnly, s.terminal)
@@ -251,10 +256,14 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("GET /api/worker/display/state", macOnly, s.configured(s.displayState))
 	s.handle("POST /api/worker/display/cancel", macOnly, s.configured(s.cancelDisplay))
 	s.handle("POST /api/display-link/send", macOnly, s.configured(s.sendDisplayLink))
-	s.handle("POST /api/worker/capacity", macOnly, s.configured(s.startCapacityTest))
-	s.handle("GET /api/worker/capacity", macOnly, s.configured(s.capacityTestState))
-	s.handle("POST /api/worker/capacity/cancel", macOnly, s.configured(s.cancelCapacityTest))
-	s.handle("POST /api/worker/capacity/dismiss", macOnly, s.configured(s.dismissCapacityTest))
+	s.handle("POST /api/worker/capacity", macOnly, s.aboutMachine(s.workerInBody, s.startCapacityTest))
+	s.handle("GET /api/worker/capacity", macOnly, s.aboutMachine(s.workerInQuery, s.capacityTestState))
+	s.handle("POST /api/worker/capacity/cancel", macOnly, s.aboutMachine(s.workerInBody, s.cancelCapacityTest))
+	s.handle("POST /api/worker/capacity/dismiss", macOnly, s.aboutMachine(s.workerInBody, s.dismissCapacityTest))
+	s.handle("POST /api/machine/capacity", macOnly, s.aboutMachine(s.theMac, s.startCapacityTest))
+	s.handle("GET /api/machine/capacity", macOnly, s.aboutMachine(s.theMac, s.capacityTestState))
+	s.handle("POST /api/machine/capacity/cancel", macOnly, s.aboutMachine(s.theMac, s.cancelCapacityTest))
+	s.handle("POST /api/machine/capacity/dismiss", macOnly, s.aboutMachine(s.theMac, s.dismissCapacityTest))
 	s.handle("POST /api/machine", macOnly, s.configured(s.setMachineSessions))
 	s.handle("GET /manifest.webmanifest", installFile, s.manifest)
 	s.handle("GET /icons/{file}", installFile, s.icon)
@@ -318,6 +327,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		if s.Sched != nil {
 			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
 		}
+		st.MacTesting = s.Jobs.WorkerHeld(capacity.Mac)
 		st.QueuesReadAt = s.queuesReadAt()
 		for _, j := range all {
 			if !j.Dismissed {
