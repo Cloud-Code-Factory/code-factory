@@ -7,6 +7,8 @@ import worker from "../worker/index";
 
 // The built site, as ASSETS serves it: a page's index.html and index.md, and a 404 for anything else.
 const files: Record<string, [string, string]> = {
+  "/docs/": ["<h1>Overview</h1>", "text/html; charset=utf-8"],
+  "/docs/index.md": ["# Overview", "application/octet-stream"],
   "/docs/install/": ["<h1>Install</h1>", "text/html; charset=utf-8"],
   "/docs/install/index.md": ["# Install", "application/octet-stream"],
   "/": ["<h1>Code Factory</h1>", "text/html; charset=utf-8"],
@@ -159,16 +161,20 @@ describe("the docs pages' old addresses", () => {
 });
 
 describe("the docs root", () => {
-  it("302-redirects to Install, keeping the query, whatever Accept says", async () => {
-    for (const accept of [BROWSER, "text/markdown", undefined]) {
-      await expectRedirect("/docs/", 302, "/docs/install/", accept);
-      await expectRedirect("/docs", 302, "/docs/install/", accept);
-      await expectRedirect("/docs/index.html", 302, "/docs/install/", accept);
-      await expectRedirect("/docs/index", 302, "/docs/install/", accept);
-      await expectRedirect("/docs.html", 302, "/docs/install/", accept);
-      await expectRedirect("/docs/index.md", 302, "/docs/install/index.md", accept);
+  it("serves the overview, with a Link to its Markdown copy", async () => {
+    const res = await get("https://codefactory.cloud/docs/", BROWSER);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("<h1>Overview</h1>");
+    expect(res.headers.get("link")).toBe('<https://codefactory.cloud/docs/index.md>; rel="alternate"; type="text/markdown"');
+  });
+
+  it("serves the overview's Markdown copy, by Accept and at its own address", async () => {
+    for (const [path, accept] of [["/docs/", "text/markdown"], ["/docs/index.md", BROWSER]]) {
+      const res = await get(`https://codefactory.cloud${path}`, accept);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+      expect(await res.text()).toBe("# Overview");
     }
-    await expectRedirect("/docs/?a=1", 302, "/docs/install/?a=1");
   });
 });
 

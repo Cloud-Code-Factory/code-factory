@@ -1,0 +1,135 @@
+---
+title: Prepare your work
+description: "From an idea to an issue Code Factory can build: the mattpocock-skills plugin, setting up a repo and its labels, specs and tickets, triage, and what an issue needs without the plugin."
+---
+
+Code Factory builds issues that are already written and labelled ready on GitHub. Writing them is your part, and the
+workflow recommended for it uses [Matt Pocock's skills](https://github.com/mattpocock/skills), a Claude Code plugin
+named `mattpocock-skills`. The plugin isn't a requirement: jobs build with Code Factory's own skills, and you can
+[prepare issues your own way](#without-the-plugin).
+
+The console's **getting-started guide** (the **?** icon at the top) has the same steps, with a checklist of what each
+account and repo still needs.
+
+## Install the plugin
+
+Install it once in each Claude account you use. For the default account, start Claude Code in a terminal:
+
+```sh
+claude
+```
+
+Then type these two commands in it:
+
+```
+/plugin marketplace add mattpocock/skills
+/plugin install mattpocock-skills@mattpocock
+```
+
+For a [named account](/docs/concepts/accounts-and-usage/#accounts), start Claude Code with that account's config folder,
+then type the same two commands:
+
+```sh
+CLAUDE_CONFIG_DIR=~/.claude-work claude
+```
+
+You don't install it on a [worker](/docs/workers/): Code Factory
+[brings this Mac's copy along](/docs/workers/#jobs-on-a-worker).
+
+## Set up a repo
+
+In each repo's folder, start Claude Code and run:
+
+```
+/setup-matt-pocock-skills
+```
+
+It asks where the repo's issues live and what its labels are called. Choose the **GitHub** issue tracker and the
+**default triage labels**. It writes the answers to `docs/agents/` in the repo, and points to them from its `CLAUDE.md` or
+`AGENTS.md`. Commit those files on the repo's default branch and push them: a job reads them too, and
+[its branch starts from there](/docs/concepts/jobs/#where-a-branch-starts).
+
+## The labels
+
+Code Factory reads three labels in each repo:
+
+| Label | What it does | Setting |
+| --- | --- | --- |
+| `ready-for-agent` | Marks an issue or a ticket ready to build. | **Ready label** |
+| `in-progress` | Marks what a job has claimed. Code Factory puts it on and takes it off. Nothing starts in the repo until this label exists. | **In-progress label** |
+| `needs-triage` | Lists an issue under **Triage**, and keeps a spec out of the queue. A plain issue that also has the ready label can still be built. | **Triage label** |
+
+When one of them isn't on GitHub yet, the guide and the repo's card each offer a **Create** button for it. To use
+other names, change them in the repo's settings (the gear by its name), and in `docs/agents/triage-labels.md` for the
+skills.
+
+The skills have three more: `needs-info` (waiting for the reporter), `ready-for-human` (a person should build it) and
+`wontfix`. Code Factory doesn't read these. A plain issue or a ticket with one of them isn't built, because it doesn't have
+the ready label. On a spec they hold nothing back: it is picked by its tickets' labels.
+
+To hold ready issues or a spec back with a label of your own, such as `waiting`, add it to **Skip labels** in the repo's
+settings.
+[Steering the queue](/docs/concepts/queue/#steering-the-queue) has the other ways to choose what runs.
+
+## From an idea to a spec and its tickets
+
+For a feature, or anything too big for one issue, write a **spec** and split it into **tickets**. Start Claude Code in
+the repo's folder and run these three in the same session, since each builds on the conversation so far:
+
+1. **Shape the idea.** Run `/grill-with-docs` and describe what you want. It interviews you about the plan, and records
+   what you decide in the repo's `GLOSSARY.md` and ADRs (short notes on decisions).
+2. **Write the spec.** `/to-spec` turns the conversation into a spec and publishes it as an issue labelled
+   `ready-for-agent`. Code Factory holds it out of the queue while it has
+   [no tickets yet](/docs/concepts/queue/#a-spec-with-no-tickets-yet).
+3. **Split it into tickets.** Run `/to-tickets` with the spec's number, such as `/to-tickets 42`. It proposes the tickets
+   and which ones block which, and once you agree, publishes them as sub-issues of the spec labelled `ready-for-agent`.
+
+The spec is then in the repo's queue. One job builds its tickets, in the order their blockers set, and ends in one pull
+request. Auto waits [a few minutes](/docs/concepts/queue/#waiting-for-its-tickets-to-settle) after the newest ticket
+before it starts the spec.
+
+## Small issues and bugs
+
+A bug or a small change doesn't need a spec. Give the issue the `needs-triage` label, and it shows under **Triage** in the
+repo's card. Click **Start triage** there, or run `/triage` with its number in Claude Code in the repo's folder:
+
+```
+/triage 57
+```
+
+It checks the claim against the code, asks you what isn't clear, and recommends what to do. When the issue is ready to
+build, it writes a brief as a comment and moves the issue to `ready-for-agent`. Code Factory then builds it in an
+[issue group](/docs/concepts/queue/#issue-groups), with other ready issues.
+
+Tickets from `/to-tickets` are ready as they are, so don't triage them. See
+[The triage queue](/docs/concepts/queue/#the-triage-queue) for more on that list.
+
+## Without the plugin
+
+Code Factory looks only at what is on GitHub, not at how it was written.
+
+**An issue** is picked when it:
+
+- is open and has the ready label;
+- has no open blocker that couldn't be picked itself. A blocker is one you link on GitHub, or name on a `Blocked by #12` line in the
+  issue's text;
+- isn't [kept out](/docs/concepts/queue/#what-keeps-an-issue-out) another way, such as by a skip label.
+
+**A spec** is an open issue with its tickets as GitHub sub-issues. No label makes it a spec, and it doesn't need the ready
+label itself:
+
+- Put the ready label on each ticket to build. The spec is picked once
+  [one of them can start](/docs/concepts/queue/#specs).
+- Link the tickets that wait on others as blocked by them.
+- Take the triage label off the spec, if it has it.
+- Until it has tickets, leave the ready label off, or it may be built as a plain issue.
+
+**The text** is what the job builds from, so say what should change and how to tell that it's done. It has to come from
+someone trusted: the repo's owner, a member of its organization or a collaborator. When someone else opened the issue,
+write the brief yourself in a comment; without one, the session
+[leaves the issue out](/docs/concepts/jobs/#what-a-session-reads-from-an-issue).
+
+## Next
+
+With something in the queue, click **Start** on it, or turn on **Auto**. [The queue](/docs/concepts/queue/) says what
+runs first, and [Jobs and sessions](/docs/concepts/jobs/) what happens then.

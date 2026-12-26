@@ -1,0 +1,59 @@
+---
+title: Overview
+description: What Code Factory does, its main ideas (the queue, jobs, sessions, the merge gate and workers) in a sentence each, and where to find each task in these docs.
+---
+
+Code Factory is a Mac app for developers who use Claude Code on GitHub repos. It finds the issues you've labelled
+ready, builds them in Claude Code sessions, each on a branch of its own, and opens the pull requests. You watch it all in
+the **console**, a page in your browser: answer a session when it needs you, and merge what it finishes, or let Code
+Factory merge it.
+
+![The Code Factory console: a Needs you banner with a question from one job, a repo's queue with Start and Skip on each item, and three jobs' sessions running in windows](../../../assets/shots/console-busy.png)
+
+## The main ideas
+
+- A repo's **queue** is its ready work, the specs and issue groups waiting to be started, by you or by **Auto**
+  ([The queue](/docs/concepts/queue/)).
+- A **job** is one item from the queue, from the moment it starts until its pull request is merged or you stop it
+  ([Jobs and sessions](/docs/concepts/jobs/)).
+- A **session** is the one Claude Code session that runs a job, from its first prompt through its merge
+  ([Sessions](/docs/concepts/jobs/#sessions)).
+- The **merge gate** is what a pull request must pass before Code Factory merges it: green checks, every review
+  finding fixed or answered, and no Claude review still on its way ([The merge gate](/docs/concepts/merging/#the-merge-gate)).
+- A **worker** is another machine, a Mac or a Linux one, that runs sessions for your Mac; you don't need one to start
+  ([Workers](/docs/workers/)).
+
+## Find what you need
+
+### Start
+
+- [Install Code Factory](/docs/install/) and add your first repo.
+- [Prepare your work](/docs/prepare-your-work/), from an idea to an issue that is ready to build.
+- [See what gets an issue into the queue](/docs/concepts/queue/#queue-items), and
+  [what keeps one out](/docs/concepts/queue/#what-keeps-an-issue-out).
+
+### Run jobs
+
+- [Choose what runs next](/docs/concepts/queue/#steering-the-queue), or hold something back.
+- [Run more jobs at once](/docs/concepts/jobs/#slots-how-many-run-at-once).
+- [Find out why nothing is starting](/docs/concepts/jobs/#why-isnt-anything-starting).
+- [Choose whether merges wait for your click](/docs/concepts/merging/#ask-or-auto).
+- [Use more than one Claude account](/docs/concepts/accounts-and-usage/), and have Auto pause before one runs out.
+
+### Triage and review
+
+- [Triage new issues](/docs/concepts/queue/#the-triage-queue).
+- [Review an open pull request](/docs/concepts/jobs/#review-terminals), a teammate's too.
+
+### Use other devices and machines
+
+- [Open the console from a phone or another computer](/docs/remote-access/).
+- [Get push notifications on a phone](/docs/remote-access/#push-notifications).
+- [Show what's running on a wall display](/docs/remote-access/#a-wall-display).
+- [Run jobs on another machine](/docs/workers/#add-a-worker).
+
+### Keep it running
+
+- [Update or uninstall Code Factory](/docs/updating/).
+- [See what changed in each version](/docs/release-notes/).
+- [Fix a common problem](/docs/faq/).

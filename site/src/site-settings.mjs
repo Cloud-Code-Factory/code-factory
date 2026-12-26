@@ -8,19 +8,17 @@ export const title = "Code Factory";
 export const description =
   "Runs the ready work in your GitHub repos in Claude Code sessions, and shows them in a local console.";
 
-// The sidebar, and so the prev/next links, in a fixed order: Install first, FAQ last. Every page is under
+// The sidebar, and so the prev/next links, in a fixed order: the overview (/docs/) first, FAQ last. Every page is under
 // /docs/, its source in src/content/docs/docs/. A new page goes in here by hand; the built-site test fails on a page the
 // sidebar leaves out.
 /** @satisfies {NonNullable<import("@astrojs/starlight/types").StarlightUserConfig["sidebar"]>} */
 export const sidebar = [
-  "docs/install",
-  "docs/updating",
-  "docs/release-notes",
+  "docs",
+  { label: "Get started", items: ["docs/install", "docs/prepare-your-work"] },
   {
     label: "Concepts",
     items: ["docs/concepts/queue", "docs/concepts/jobs", "docs/concepts/merging", "docs/concepts/accounts-and-usage"],
   },
-  "docs/remote-access",
-  "docs/workers",
-  "docs/faq",
+  { label: "Devices and machines", items: ["docs/remote-access", "docs/workers"] },
+  { label: "Updates and help", items: ["docs/updating", "docs/release-notes", "docs/faq"] },
 ];
