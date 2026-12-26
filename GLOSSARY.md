@@ -92,6 +92,10 @@ _Avoid_: scratch session, ad-hoc job
 Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; its open terminals close when the access that opened them ends. A remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
 _Avoid_: shell access, remote terminal
 
+**Screen in use**:
+Of the screens showing one terminal (consoles, and terminals attached to tmux by hand), the one that sets its size, since a tmux window has one size: where it was last opened by hand, tapped, focused or typed into. The others show it in the background: one that opens it by itself, connects again or changes size there leaves the size alone. When the screen in use closes, another takes over.
+_Avoid_: active client, latest client (tmux's own idea of it, which counts attaching and resizing as use)
+
 **First-run terminal**:
 Claude Code run on a worker in a terminal inside Settings, so the operator finishes an account's first-run setup there. It belongs to no repo, isn't a window and isn't a blank terminal: it is open only while its row shows it, and ends by itself once claude has marked the setup finished, which code-factory only reads. Only the Mac's console opens one.
 _Avoid_: setup terminal, onboarding session
@@ -283,7 +287,7 @@ What a passkey sign-in gives a device at the Internet level, for a fixed seven d
 _Avoid_: login, remote session
 
 **Push notifications**:
-The Mac's notifications (a job or a blank Claude terminal needs you, a job failed, a new device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
+The Mac's notifications (a job or a blank Claude terminal needs you, a job failed, a device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
 _Avoid_: mobile notifications, alerts, phone push
 
 **Remote listener**:

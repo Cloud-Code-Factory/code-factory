@@ -227,7 +227,7 @@ func TestForwardedForSplitsSignInShares(t *testing.T) {
 	}
 }
 
-// The passkey list and the new-device notice name the forwarded address, not the tunnel's loopback one.
+// The passkey list and the sign-in notice name the forwarded address, not the tunnel's loopback one.
 func TestForwardedForNamesTheDevice(t *testing.T) {
 	testharness.Parallel(t)
 	f := startFlow(t)
@@ -254,30 +254,8 @@ func TestForwardedForNamesTheDevice(t *testing.T) {
 	if w := serve(f.h, f.request("GET", "/api/state", ck.Value)); w.Code != http.StatusOK {
 		t.Fatalf("state: %d", w.Code)
 	}
-	// The passkey's approval notice comes first: wait for the new-device one itself.
-	signedIn := func() bool {
-		for _, n := range sent.all() {
-			if strings.Contains(n, "a new device signed in") {
-				return true
-			}
-		}
-		return false
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !signedIn() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	var found bool
-	for _, n := range sent.all() {
-		if strings.Contains(n, "a new device signed in") {
-			found = strings.Contains(n, "203.0.113.5")
-			if !found {
-				t.Errorf("the notice: %s", n)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("no new-device notice naming 203.0.113.5: %q", sent.all())
+	if got := sent.signIns(1); len(got) != 1 || !strings.Contains(got[0], "203.0.113.5") {
+		t.Errorf("sign-in notices %q, want one naming 203.0.113.5", got)
 	}
 }
 

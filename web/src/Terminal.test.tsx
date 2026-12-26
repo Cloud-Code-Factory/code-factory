@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JobTerminal } from "./Terminal";
 import { type FakeSocket, fit, frames, sockets, terms } from "./test/fakeTerminal";
 
@@ -15,13 +15,13 @@ describe("a job's terminal", () => {
   it("sends the size its terminal is at, a phone's included", () => {
     fit.propose = () => ({ cols: 45, rows: 30 });
     render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
-    expect(sockets.map((s) => s.url)).toEqual(["/api/term?job=j1&cols=45&rows=30"]);
+    expect(sockets.map((s) => s.url)).toEqual(["/api/term?job=j1&cols=45&rows=30&background=1"]);
     const { socket } = sockets[0]!;
     const term = terms[0]!;
 
     fit.propose = () => ({ cols: 44, rows: 11 }); // the keyboard comes up
     act(() => window.dispatchEvent(new Event("resize")));
-    expect(resizes(socket).at(-1)).toEqual({ type: "resize", cols: 44, rows: 11 });
+    expect(resizes(socket).at(-1)).toEqual({ type: "resize", cols: 44, rows: 11, background: true });
     expect([term.cols, term.rows]).toEqual([44, 11]);
 
     fit.propose = () => ({ cols: 30, rows: 5 }); // narrower than the server takes
@@ -32,42 +32,130 @@ describe("a job's terminal", () => {
       expect(m.cols).toBeGreaterThanOrEqual(40);
       expect(m.rows).toBeGreaterThanOrEqual(8);
     }
-    expect(resizes(socket).at(-1)).toEqual({ type: "resize", cols: 40, rows: 8 });
+    expect(resizes(socket).at(-1)).toEqual({ type: "resize", cols: 40, rows: 8, background: true });
 
     fit.propose = () => ({ cols: 30, rows: 5 });
     render(<JobTerminal jobId="j2" name="widgets-spec-4" />);
-    expect(sockets[1]!.url).toBe("/api/term?job=j2&cols=40&rows=8");
+    expect(sockets[1]!.url).toBe("/api/term?job=j2&cols=40&rows=8&background=1");
     expect([terms[1]!.cols, terms[1]!.rows]).toEqual([40, 8]);
   });
 
-  // Another client (a terminal on the Mac) may have resized the window meanwhile: coming back into view, or taking
-  // focus, the terminal sends its size again, unchanged, so tmux draws at its size again.
-  it("sends its size again when the page comes back into view or the terminal takes focus", () => {
-    fit.propose = () => ({ cols: 45, rows: 30 });
-    const { container } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
-    const { socket } = sockets[0]!;
-    const resizes = (s: FakeSocket) => frames(s).filter((m) => m.type === "resize");
-    expect(resizes(socket)).toEqual([]);
+  // A terminal on several screens takes the size of the one in use (internal/term sizes), so the page says which it is:
+  // a frame without background is a use, and so is a socket opened without it.
+  describe("says when its screen is in use", () => {
+    const use = { type: "resize", cols: 45, rows: 30 };
+    const inBackground = (url: string) => url.endsWith("&background=1");
+    const resizes = (s = sockets.at(-1)!.socket) => frames(s).filter((m) => m.type === "resize");
+    const at = (cols: number, rows: number) => (fit.propose = () => ({ cols, rows }));
+    const focus = (type: string) => act(() => void terms[0]!.helper!.dispatchEvent(new FocusEvent(type, { bubbles: true })));
+    const backInView = () => act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    beforeEach(() => void at(45, 30));
 
-    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-    act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(resizes(socket)).toEqual([]);
-    visibility.mockReturnValue("visible");
-    act(() => document.dispatchEvent(new Event("visibilitychange")));
-    expect(resizes(socket)).toEqual([{ type: "resize", cols: 45, rows: 30 }]);
-    visibility.mockRestore();
+    it("not when it shows by itself, or its box changes size", () => {
+      render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+      expect(inBackground(sockets[0]!.url)).toBe(true);
+      at(60, 20);
+      act(() => void window.dispatchEvent(new Event("resize")));
+      expect(resizes()).toEqual([{ type: "resize", cols: 60, rows: 20, background: true }]);
+    });
 
-    act(() => container.querySelector("textarea")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true })));
-    expect(resizes(socket)).toEqual([
-      { type: "resize", cols: 45, rows: 30 },
-      { type: "resize", cols: 45, rows: 30 },
-    ]);
+    it("when it is opened by hand, full screen or with the keyboard", () => {
+      render(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+      render(<JobTerminal jobId="j2" name="widgets-spec-4" focusTick={1} />);
+      expect(sockets.map((s) => inBackground(s.url))).toEqual([false, false]);
+    });
+
+    it("not when it is full screen in a page that loads hidden, until it is in view", () => {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      try {
+        render(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+        expect(inBackground(sockets[0]!.url)).toBe(true);
+        expect(resizes()).toEqual([]);
+        visibility.mockReturnValue("visible");
+        backInView();
+        expect(resizes()).toEqual([use]);
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
+    it("when it is tapped, takes the focus or goes full screen, its size unchanged", () => {
+      const { rerender } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+      act(() => void terms[0]!.helper!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+      expect(resizes()).toEqual([use]);
+      focus("focusin");
+      expect(resizes()).toEqual([use, use]);
+      rerender(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+      expect(resizes()).toEqual([use, use, use]);
+    });
+
+    it("when the page comes back into view with it full screen, and only then", () => {
+      const { rerender } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+      act(() => terms[0]!.helper!.focus());
+      sockets[0]!.socket.sent.length = 0;
+      focus("focusout"); // the browser's tab changed: the terminal is still what has the focus
+      backInView();
+      focus("focusin");
+      expect(resizes()).toEqual([]);
+      focus("focusin");
+      expect(resizes()).toEqual([use]);
+      rerender(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+      sockets[0]!.socket.sent.length = 0;
+      backInView();
+      expect(resizes()).toEqual([use]);
+    });
+
+    it("not when it connects again by itself, unless it was used meanwhile", async () => {
+      vi.useFakeTimers();
+      try {
+        const draw = () => act(() => sockets.at(-1)!.socket.onmessage?.({ data: new Uint8Array([65]).buffer }));
+        const lose = () => act(() => sockets.at(-1)!.socket.onclose?.({ code: 1006 }));
+        const pass = () => act(() => vi.advanceTimersByTimeAsync(2000));
+        render(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+        draw();
+        lose();
+        await pass();
+        expect(inBackground(sockets[1]!.url)).toBe(true);
+        draw();
+        lose();
+        focus("focusin");
+        await pass();
+        expect(inBackground(sockets[2]!.url)).toBe(false);
+        // Used while it connects: said once it is open.
+        draw();
+        lose();
+        await act(() => vi.advanceTimersByTimeAsync(2000));
+        const { socket } = sockets[3]!;
+        socket.readyState = 0;
+        focus("focusin");
+        socket.sent.length = 0;
+        socket.readyState = 1;
+        act(() => socket.onopen?.());
+        expect(resizes()).toEqual([use]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("when a phone comes back to a connection that turns out dead", async () => {
+      vi.useFakeTimers();
+      try {
+        render(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+        act(() => sockets[0]!.socket.onmessage?.({ data: new Uint8Array([65]).buffer }));
+        backInView();
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+        expect(sockets).toHaveLength(2);
+        expect(inBackground(sockets[1]!.url)).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("shows the session's screen, and what is typed goes to the session", () => {
     render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
     expect(screen.getByRole("region", { name: "Terminal: widgets-spec-3" })).toBeInTheDocument();
-    expect(sockets.map((s) => s.url)).toEqual(["/api/term?job=j1&cols=100&rows=30"]);
+    expect(sockets.map((s) => s.url)).toEqual(["/api/term?job=j1&cols=100&rows=30&background=1"]);
     const { socket } = sockets[0]!;
     expect(socket.binaryType).toBe("arraybuffer");
 

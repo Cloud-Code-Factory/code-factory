@@ -18,6 +18,7 @@ export function jobWindow(
   job: Job,
   p: {
     focusTick: number;
+    fullScreen: boolean;
     onFocused: () => void;
     onEnded: () => void;
     onProblem: (msg: string | null) => void;
@@ -48,7 +49,7 @@ export function jobWindow(
         )}
       </>
     ),
-    content: <JobTerminal jobId={job.id} claude name={job.name} outcome={job} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal jobId={job.id} claude name={job.name} outcome={job} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }
 
@@ -58,7 +59,7 @@ export const unownedKey = (w: Window) => (w.worker ? `tmux:${w.worker}:${w.id}` 
 
 // A tmux window code-factory doesn't own, opened from the taskbar: its terminal, viewed and typed into. It has no Stop
 // or Merge, and its X only closes the view: code-factory never kills or moves it.
-export function unownedWindow(w: Window, p: { focusTick: number; onFocused: () => void; onEnded: () => void }): DeskItem {
+export function unownedWindow(w: Window, p: { focusTick: number; fullScreen: boolean; onFocused: () => void; onEnded: () => void }): DeskItem {
   return {
     key: unownedKey(w),
     label: w.name,
@@ -69,7 +70,7 @@ export function unownedWindow(w: Window, p: { focusTick: number; onFocused: () =
         {w.name}
       </span>
     ),
-    content: <JobTerminal jobId={unownedKey(w)} tmuxWindow={w.id} tmuxWorker={w.worker} copyNotice name={w.name} focusTick={p.focusTick} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal jobId={unownedKey(w)} tmuxWindow={w.id} tmuxWorker={w.worker} copyNotice name={w.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
     closable: true,
   };
 }

@@ -189,11 +189,24 @@ use the console from your network, so treat it like a password.
 A browser that opens the LAN console without the token, from a bookmark say, doesn't ask the server anything: it
 asks you for the remote link instead.
 
-The first time a new address signs in, this Mac posts a notification (not for a [wall display](/docs/wall-display/)). An address that sends five wrong tokens, failed
-passkey sign-ins or bad enrollment links within a minute is blocked for 15 minutes, and the right token or passkey
-doesn't lift the block early. On IPv6 the count is by network (the address's /64) rather than by address, since one
-device can use any address in its /64: failures from several of them add up, and the block covers them all. The
-notification still goes by exact address.
+An address that sends five wrong tokens, failed passkey sign-ins or bad enrollment links within a minute is blocked for
+15 minutes, and the right token or passkey doesn't lift the block early. On IPv6 the count is by network (the address's
+/64) rather than by address, since one device can use any address in its /64: failures from several of them add up, and
+the block covers them all.
+
+### When a device signs in
+
+This Mac posts a notification that says who signed in and how to shut them out if it wasn't you:
+
+- **At the LAN level**, the first time an address uses the remote token. Restarting Code Factory doesn't announce it
+  again; [rotating the token](#signing-every-device-out) makes every address new. It goes by exact address, so a
+  device whose address changes is announced again.
+- **At the Internet level**, each time a device signs in with its passkey, a device you know included. The notification
+  names the passkey's ID and device, and the address. Opening the console again while the [7-day
+  session](#sessions-signing-out-and-revoking) lasts posts nothing, even from another address: Code Factory only logs
+  the new address.
+
+A [wall display](/docs/wall-display/) posts none.
 
 ### Signing every device out
 

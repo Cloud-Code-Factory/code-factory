@@ -158,7 +158,7 @@ func TestAJobStartsOnAWorkerAndItsHooksComeBackThroughTheSpool(t *testing.T) {
 			t.Errorf("a hook failed on the worker: %+v", h)
 		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(s.WorkerHome, "..", "ssh.log")); strings.Contains(string(b), "-R") {
+	if b, _ := os.ReadFile(filepath.Join(s.WorkerHome, "..", "ssh.log")); strings.Contains(string(b), " -R") {
 		t.Errorf("ssh was asked to forward: %s", b)
 	}
 }

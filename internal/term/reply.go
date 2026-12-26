@@ -19,6 +19,38 @@ func isReply(b []byte) bool {
 	return true
 }
 
+// isFocus says whether b is one focus report: the terminal took the focus, or lost it.
+func isFocus(b []byte) bool { return string(b) == "\x1b[I" || string(b) == "\x1b[O" }
+
+// usesMouse says whether b, which isReply, has a mouse report of a button or the wheel: the terminal is used. One that
+// the mouse only moved over it isn't.
+func usesMouse(b []byte) bool {
+	for len(b) > 0 {
+		n := replyLen(b)
+		if n == 0 {
+			return false
+		}
+		button := -1
+		switch {
+		case n > 3 && b[1] == '[' && b[2] == '<': // SGR: the button's number, then where
+			button = 0
+			for _, c := range b[3:n] {
+				if !isDigit(c) {
+					break
+				}
+				button = (button*10 + int(c-'0')) & 0xff
+			}
+		case n == 6 && b[1] == '[' && b[2] == 'M':
+			button = int(b[3]) - 32
+		}
+		if button >= 0 && button&(32|3) != 32|3 { // 32: moved; 3: no button
+			return true
+		}
+		b = b[n:]
+	}
+	return false
+}
+
 // replyLen is the length of the one reply b starts with, or 0 when it doesn't start with one.
 func replyLen(b []byte) int {
 	if len(b) < 2 || b[0] != esc {

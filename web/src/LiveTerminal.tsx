@@ -11,7 +11,7 @@ import { openBlankSocket, openFirstRunSocket, openTerminalSocket, openWindowSock
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { filesPasted, isImage, NOT_AN_IMAGE, pastedPath } from "./terminalImages";
-import { attachGestures, loadFontSize } from "./terminalGestures";
+import { attachGestures, FONT_MIN, loadFontSize, saveFontSize } from "./terminalGestures";
 import { SHIFT_ENTER, type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
 // A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
@@ -42,8 +42,9 @@ const OPEN_MS = 30000;
 const NOTICE_MS = 2000; // how long a copy's notice shows
 const FAILED_MS = 8000; // and why an image couldn't be added
 // The sizes internal/term's pty takes (minCols, maxCols, minRows, maxRows). The terminal is held to them, so the size
-// it sends is always the size it draws, and tmux's lines land where it shows them. A box smaller than the
-// least (narrower than any phone) shows the terminal cut off, rather than drawn wrong.
+// it sends is always the size it draws, and tmux's lines land where it shows them. The font is made smaller for the
+// least columns to fit (fitBox). A box too small for them even so (narrower than any phone) shows the terminal cut off,
+// rather than drawn wrong.
 const COLS = [40, 400] as const;
 const ROWS = [8, 200] as const;
 // What xterm sends by itself, not typed: focus reports, and its answers to what tmux asks when it attaches (device
@@ -78,12 +79,17 @@ const TERMINAL_FONTS = [
 // doesn't take it again. onEnded is called once its session has ended. With tmuxWindow, it is that tmux window's terminal
 // instead (one code-factory doesn't own), and jobId is only its key; with blankTerminal, that blank terminal's (its id); with
 // firstRun, claude on a worker for an account's first-run setup (jobId its key), which starts anew when it connects again.
+// A terminal has one size, on however many screens it shows, and the screen in use sets it (internal/term sizes). So
+// the terminal says which it is: in use (take) when opened by hand (focusTick, or fullScreen), tapped or focused, or
+// back in view with fullScreen; in the background when it shows by itself, connects again by itself, or its box changes
+// size. The server takes any input as use.
 export function LiveTerminal({
   jobId,
   name,
   outcome,
   focusTick = 0,
   onFocused,
+  fullScreen = false,
   onEnded,
   tmuxWindow,
   tmuxWorker,
@@ -100,6 +106,9 @@ export function LiveTerminal({
   endedRef.current = onEnded;
   const focusedRef = useRef(onFocused);
   focusedRef.current = onFocused;
+  const fullRef = useRef(fullScreen);
+  fullRef.current = fullScreen;
+  const takeRef = useRef<() => void>(() => {}); // the terminal is in use here: it takes the size
   const noticeRef = useRef(copyNotice); // a ref, so a change of it never rebuilds the terminal
   noticeRef.current = copyNotice;
   const [closed, setClosed] = useState<{ how: "ended" | "setup" | "lost" | "unreachable" | "access"; why?: string } | null>(null);
@@ -145,10 +154,14 @@ export function LiveTerminal({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
+    // The font size kept on this device, which only a pinch changes. The size drawn, term.options.fontSize, can be
+    // smaller (fitBox).
+    let keptFont = loadFontSize();
+    const drawnFont = () => term.options.fontSize ?? keptFont;
     const term = new Terminal({
       convertEol: false,
       cursorBlink: true,
-      fontSize: loadFontSize(),
+      fontSize: keptFont,
       fontFamily: TERMINAL_FONTS,
       macOptionClickForcesSelection: true,
       // With Option-click now xterm's own, a quick Option-click would otherwise send the app arrow keys to move its
@@ -198,10 +211,17 @@ export function LiveTerminal({
     helper?.setAttribute("autocorrect", "off");
     helper?.setAttribute("autocapitalize", "off");
     helper?.setAttribute("spellcheck", "false");
-    // Fitted to its box, within the sizes the server takes. Before it is laid out, the server's size stands.
+    // Fitted to its box, within the sizes the server takes: at the kept font size, or the largest at which the least
+    // columns fit. xterm measures a new font size at once, and only the size settled on is drawn and sent. Before it is
+    // laid out, the server's size stands.
     const fitBox = () => {
       try {
-        const d = fit.proposeDimensions();
+        term.options.fontSize = keptFont;
+        let d = fit.proposeDimensions();
+        while (d && d.cols < COLS[0] && drawnFont() > FONT_MIN) {
+          term.options.fontSize = drawnFont() - 1;
+          d = fit.proposeDimensions();
+        }
         if (d && d.cols > 0 && d.rows > 0) term.resize(within(d.cols, COLS), within(d.rows, ROWS));
       } catch {
         /* not laid out yet */
@@ -209,11 +229,16 @@ export function LiveTerminal({
     };
     fitBox();
     let server: string | undefined; // the tmux server a window's terminal is on, once it has said (its server frame)
+    // In use here since the server was last heard from: if the socket turns out dead, the next one takes the size.
+    // Opened by hand, it is in use from the start; not full screen in a page that loads out of view, as a hidden tab does
+    // again after an update.
+    let using = focusTick > 0 || (fullRef.current && document.visibilityState !== "hidden");
     const open = () => {
-      if (firstRunWorker !== undefined) return openFirstRunSocket(firstRunWorker, firstRunDir, term.cols, term.rows);
-      if (blankTerminal) return openBlankSocket(blankTerminal, term.cols, term.rows);
-      if (tmuxWindow) return openWindowSocket(tmuxWindow, term.cols, term.rows, tmuxWorker, server);
-      return openTerminalSocket(jobId, term.cols, term.rows);
+      const at = { cols: term.cols, rows: term.rows, background: !using };
+      if (firstRunWorker !== undefined) return openFirstRunSocket(firstRunWorker, firstRunDir, at);
+      if (blankTerminal) return openBlankSocket(blankTerminal, at);
+      if (tmuxWindow) return openWindowSocket(tmuxWindow, at, tmuxWorker, server);
+      return openTerminalSocket(jobId, at);
     };
     // The socket in use, or null while disconnected: waiting to connect again, or for good (final). Events of any other
     // socket are late ones, and change nothing.
@@ -233,12 +258,14 @@ export function LiveTerminal({
       socket = s;
       drawn = false;
       s.binaryType = "arraybuffer";
-      // Resized while it connected (a phone turned, its keyboard gone), which couldn't be sent then.
+      // Resized (a phone turned, its keyboard gone) or used while it connected, which couldn't be sent then.
       const { cols, rows } = term;
+      const used = using;
       s.onopen = () => {
         if (s !== socket) return;
         expectScreen(s);
-        if (term.cols !== cols || term.rows !== rows) sendSize(term);
+        if (using && !used) sendSize(term, false);
+        else if (term.cols !== cols || term.rows !== rows) sendSize(term, true);
       };
       // A pane scrolled back before the socket dropped may still be in copy mode (a worker's sends no mode frame to
       // say so): scrolledBack is kept, so what is sent next still leaves it first.
@@ -250,6 +277,7 @@ export function LiveTerminal({
         if (checked) {
           clearTimeout(alive);
           checking = false;
+          using = false;
         }
         // Text frames: {"type":"mode"} says whether copy mode is on ({"type":"pong"} needs nothing); the rest is the
         // screen.
@@ -382,8 +410,9 @@ export function LiveTerminal({
       if (inModeRef.current || scrolledBack.current) sendText({ type: "leave" });
       scrolledBack.current = false;
     };
-    const sendSize = ({ cols, rows }: { cols: number; rows: number }) => sendText({ type: "resize", cols, rows });
-    const resized = term.onResize(sendSize);
+    const sendSize = ({ cols, rows }: { cols: number; rows: number }, background: boolean) =>
+      sendText({ type: "resize", cols, rows, ...(background && { background }) });
+    const resized = term.onResize((size) => sendSize(size, true));
     const selecting = term.onSelectionChange(() => terminalSelection(term.hasSelection()));
     // Fitted again whenever its box changes size: its window resized, snapped or maximized, or the browser's.
     const refit = () => fitBox();
@@ -395,28 +424,47 @@ export function LiveTerminal({
         if (lines > 0) scrolledBack.current = true;
         sendText({ type: "scroll", lines });
       },
-      fontSize: () => term.options.fontSize ?? 12,
+      fontSize: drawnFont,
       setFontSize: (n) => {
-        term.options.fontSize = n;
+        const kept = keptFont;
+        const drawn = drawnFont();
+        keptFont = n;
         refit();
+        // The size it came to is kept. Already at the largest that fits, nothing changed: a larger one kept stands.
+        if (drawnFont() === drawn) keptFont = kept;
+        else saveFontSize((keptFont = drawnFont()));
       },
       lineHeight: () =>
-        el.clientHeight > 0 && term.rows > 0 ? el.clientHeight / term.rows : (term.options.fontSize ?? 12) + 2,
+        el.clientHeight > 0 && term.rows > 0 ? el.clientHeight / term.rows : drawnFont() + 2,
     });
-    // Back into view, or taking focus, it sends its size again, unchanged too: another client (a terminal on the Mac)
-    // may have resized the window meanwhile (window-size latest), and the resize makes tmux draw at this size again.
-    const resend = () => {
+    // In use here, it sends its size again, unchanged too: another screen may have had the terminal meanwhile.
+    const take = () => {
       fitBox();
-      sendSize(term);
+      using = true;
+      sendSize(term, false);
     };
+    takeRef.current = take;
     const shown = () => {
       if (document.visibilityState !== "visible") return;
-      resend();
+      if (fullRef.current) take();
+      else fitBox();
       wake();
+    };
+    // A browser window or tab left with the focus in the terminal gives it back when it is next in front: that is the page
+    // coming back, not the terminal taking the focus.
+    let kept = false;
+    const focusOut = (e: FocusEvent) => {
+      kept = document.activeElement === e.target;
+    };
+    const focusIn = () => {
+      if (!kept) take();
+      kept = false;
     };
     document.addEventListener("visibilitychange", shown);
     window.addEventListener("online", wake);
-    el.addEventListener("focusin", resend);
+    el.addEventListener("focusin", focusIn);
+    el.addEventListener("focusout", focusOut);
+    el.addEventListener("pointerdown", take, true);
     return () => {
       detachGestures();
       leaveCopyMode.current = () => {};
@@ -424,7 +472,10 @@ export function LiveTerminal({
       window.removeEventListener("resize", refit);
       document.removeEventListener("visibilitychange", shown);
       window.removeEventListener("online", wake);
-      el.removeEventListener("focusin", resend);
+      el.removeEventListener("focusin", focusIn);
+      el.removeEventListener("focusout", focusOut);
+      el.removeEventListener("pointerdown", take, true);
+      takeRef.current = () => {};
       zone.removeEventListener("pointerdown", press, true);
       window.removeEventListener("pointerup", release, true);
       zone.removeEventListener("keydown", asked, true);
@@ -530,7 +581,12 @@ export function LiveTerminal({
   }, [jobId, blankTerminal, takesImages, input]);
 
   useEffect(() => {
+    if (fullScreen && document.visibilityState !== "hidden") takeRef.current(); // hidden, once it is back in view
+  }, [fullScreen]);
+
+  useEffect(() => {
     if (focusTick === 0 || !termRef.current) return;
+    if (termRef.current.textarea === document.activeElement) takeRef.current(); // no focus to take, which would
     termRef.current.focus();
     focusedRef.current?.();
   }, [focusTick]);

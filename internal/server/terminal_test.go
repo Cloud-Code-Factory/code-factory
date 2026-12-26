@@ -229,3 +229,50 @@ func TestTerminalOnAWindowCodeFactoryDoesNotOwn(t *testing.T) {
 		t.Errorf("the by-hand window after its terminal closed: %+v %v", w, ok)
 	}
 }
+
+// A console that shows a terminal by itself (background in its query) leaves the size to the screen that has it, until
+// it is typed in.
+func TestATerminalShownInTheBackgroundLeavesTheSize(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{})
+	j := startWorking(t, s)
+	win, ok := jobWindow(t, s, j.Name)
+	if !ok {
+		t.Fatal("no job window")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	open := func(query string) *websocket.Conn {
+		t.Helper()
+		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(s.URL, "http")+"/api/term?job="+j.ID+"&rows=30&"+query,
+			&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {s.URL}}, Subprotocols: []string{"code-factory.v1", "token." + s.Token}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.CloseNow() })
+		go func() {
+			for {
+				if _, _, err := c.Read(ctx); err != nil {
+					return
+				}
+			}
+		}()
+		return c
+	}
+	width := func() string {
+		out, _ := s.Tmux.Run(ctx, "display-message", "-p", "-t", win.ID, "#{window_width}")
+		return strings.TrimSpace(out)
+	}
+	open("cols=45")
+	s.WaitFor("the phone's size", func() bool { return width() == "45" })
+	mac := open("cols=160&background=1")
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if got := width(); got != "45" {
+			t.Fatalf("shown in the background elsewhere, the terminal is %s wide, want 45", got)
+		}
+	}
+	if err := mac.Write(ctx, websocket.MessageBinary, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("the size of the console typed in", func() bool { return width() == "160" })
+}

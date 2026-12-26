@@ -1,7 +1,8 @@
 // Reading a live terminal on a phone. The browser terminal is attached to tmux, which redraws its whole screen,
 // so the history is tmux's: a vertical swipe asks the server to scroll it (a scroll frame, internal/term). In a
 // full-screen app with mouse tracking on, such as Claude, the server sends the app wheel events instead. A
-// two-finger pinch changes the terminal's font size, kept on this device for every terminal.
+// two-finger pinch changes the terminal's font size, kept on this device for every terminal. A terminal is drawn smaller
+// than the size kept where its least columns wouldn't fit its box (LiveTerminal.tsx fitBox).
 
 // FONT_MIN and FONT_MAX bound the font size a pinch can set; FONT_DEFAULT is the size before any pinch.
 export const FONT_MIN = 8;
@@ -24,7 +25,8 @@ export function loadFontSize(): number {
   }
 }
 
-function saveFontSize(n: number) {
+// saveFontSize keeps a pinch's font size on this device.
+export function saveFontSize(n: number) {
   try {
     window.localStorage.setItem(FONT_KEY, String(n));
   } catch {
@@ -35,7 +37,8 @@ function saveFontSize(n: number) {
 export type Gestures = {
   // scroll asks to scroll tmux's history by lines: above 0 back (the finger moved down), below 0 forward.
   scroll: (lines: number) => void;
-  // fontSize is the terminal's font size now; setFontSize sets it (and refits, which sends the new size).
+  // fontSize is the font size the terminal is drawn at now. setFontSize sets and keeps it (and refits, which sends the
+  // new size), or the largest that fits the terminal's box if that is smaller.
   fontSize: () => number;
   setFontSize: (n: number) => void;
   // lineHeight is one row's height in px.
@@ -65,7 +68,8 @@ export function attachGestures(el: HTMLElement, g: Gestures): () => void {
       const size = clampFont((pinch.size * dist(e.touches)) / pinch.dist);
       if (size !== g.fontSize()) {
         g.setFontSize(size);
-        saveFontSize(size);
+        // Past the largest that fits, the pinch counts from here, so pinching back in shrinks the text at once.
+        if (g.fontSize() < size) pinch = { dist: dist(e.touches) || 1, size: g.fontSize() };
       }
       return;
     }

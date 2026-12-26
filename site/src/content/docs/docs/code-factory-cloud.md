@@ -137,7 +137,7 @@ Code Factory Cloud can see the console or the live terminal. That's the differen
 [Cloudflare Tunnel](/docs/cloudflare-tunnel/), whose servers decrypt the traffic.
 
 Each device's own address reaches this Mac from the relay, inside the tunnel, so the failed-sign-in block and the
-new-device notification work per device, as with port forwarding. A device can't set it with a header of its own.
+sign-in notification work per device, as with port forwarding. A device can't set it with a header of its own.
 
 ### Compared with forwarding a port
 

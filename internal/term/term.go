@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -67,6 +66,7 @@ type Terminals struct {
 	tm    *tmux.Tmux
 	slots chan struct{} // one held by each open terminal
 	modes *modes        // the copy-mode poll the local terminals share
+	sizes sizes         // which screen sets each window's size
 
 	mu sync.Mutex
 	// admitted are the open terminals with an Admission; this machine's own have none, so nothing here closes them.
@@ -75,7 +75,8 @@ type Terminals struct {
 
 // New makes the terminals of this machine's tmux t.
 func New(t *tmux.Tmux) *Terminals {
-	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode), admitted: map[*session]bool{}}
+	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode), admitted: map[*session]bool{},
+		sizes: sizes{windows: map[windowKey]*sized{}}}
 }
 
 // CloseOver closes every open terminal whose Admission is over, its socket (CloseAccess) and its tmux client; the
@@ -126,10 +127,11 @@ func (t *Terminals) Serve(w http.ResponseWriter, r *http.Request, pane string, a
 }
 
 // ServeOn opens a terminal on pane, on tm's tmux server (this machine's or a worker's), at the size the query's cols
-// and rows ask for. The caller has checked the token, Host and Origin. adm is how it let the request in from another
-// device; nil for this machine's own page, whose terminals no one's access ends. A terminal on a window (the query's
-// window) is told which tmux server it is on, and gives it as server when it connects again: a new server gives the
-// window's id to another window, so there the one it was on is Gone.
+// and rows ask for. With background in the query, the page opened it by itself, and it leaves the window's size to
+// another screen that has it (sizes); a resize frame can say so too. The caller has checked the token, Host and Origin.
+// adm is how it let the request in from another device; nil for this machine's own page, whose terminals no one's access
+// ends. A terminal on a window (the query's window) is told which tmux server it is on, and gives it as server when it
+// connects again: a new server gives the window's id to another window, so there the one it was on is Gone.
 func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmux, pane string, adm Admission) {
 	if !tmux.IsPane(pane) {
 		jsonError(w, http.StatusNotFound, "no terminal for that")
@@ -183,20 +185,24 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	// The attach client outlives the request's context going away: teardown below ends it.
 	procCtx, stopProc := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer stopProc()
-	cmd := tm.Attach(procCtx, view)
+	scr := t.sizes.join(windowKey{tm.Host, tm.Socket, server, window}, tm, view, size{cols, rows}, q.Has("background"))
+	defer scr.leave()
+	cmd := tm.Attach(procCtx, view, scr.client, scr.ignored)
 	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 	if err != nil {
 		slog.Warn("terminal: couldn't attach", "pane", pane, "view", view, "err", err)
 		_ = c.Close(CloseSetup, "couldn't attach")
 		return
 	}
+	scr.attached(f)
 
-	s := &session{c: c, tm: tm, pane: pane, pty: f, cmd: cmd, adm: adm, gone: make(chan struct{})}
+	s := &session{c: c, tm: tm, pane: pane, pty: f, cmd: cmd, scr: scr, adm: adm, gone: make(chan struct{})}
 	ctx, cancel := context.WithCancel(r.Context())
 	var wg sync.WaitGroup
 	defer close(s.gone) // after the teardown
 	defer func() {
 		cancel()
+		scr.leave()
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		_ = f.Close()
@@ -270,6 +276,7 @@ type session struct {
 	pane string     // the job's own pane, which keys go to
 	pty  *os.File
 	cmd  *exec.Cmd
+	scr  *screen // its part in the window's size; nil with tm
 
 	adm    Admission     // how its device was let in; nil on this machine's own page
 	ending atomic.Bool   // its device's access ended (endAccess): nothing more goes in or out
@@ -391,6 +398,8 @@ type message struct {
 	Cols  int    `json:"cols"`
 	Rows  int    `json:"rows"`
 	Lines int    `json:"lines"`
+	// Background: the resize isn't a use of the screen (its box changed size, or the page connected again by itself).
+	Background bool `json:"background"`
 }
 
 var pong = []byte(`{"type":"pong"}`)
@@ -418,11 +427,13 @@ func (s *session) input(ctx context.Context) {
 		switch m.Type {
 		case "resize":
 			cols, rows := clampSize(m.Cols, m.Rows)
-			if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
-				slog.Warn("terminal: resize", "pane", s.pane, "err", err)
+			if s.scr != nil {
+				s.scr.resize(size{cols, rows}, m.Background)
+				continue
 			}
-			// Always: tmux counts a client's resize as using it, which takes the window back.
-			_ = s.cmd.Process.Signal(syscall.SIGWINCH)
+			if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
+				slog.Warn("terminal: resize", "err", err)
+			}
 		case "scroll":
 			if s.tm == nil {
 				continue // no history to scroll
@@ -448,10 +459,18 @@ func (s *session) input(ctx context.Context) {
 // keys handles a binary frame: a terminal's reply goes to the pty, anything else is typed into the pane. It is false
 // when the terminal should end. With no pane, everything goes to the pty.
 func (s *session) keys(ctx context.Context, data []byte) bool {
+	if s.scr != nil && isFocus(data) {
+		s.scr.focused(data)
+		return true
+	}
 	if s.tm == nil || isReply(data) {
+		if s.scr != nil && usesMouse(data) {
+			s.scr.typed()
+		}
 		_, err := s.pty.Write(data)
 		return err == nil
 	}
+	s.scr.typed()
 	err := s.tm.Type(ctx, s.pane, data)
 	if err == nil {
 		return true
