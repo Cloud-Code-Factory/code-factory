@@ -1,0 +1,228 @@
+---
+title: Where jobs run
+description: Which machine a job runs on, with a repo's Where jobs run setting and the tools it needs, slots, Auto's choice, waiting for a worker, the memory pause, and starting by hand.
+---
+
+Without workers, every job runs on this Mac. Once you have [added a worker](/docs/add-a-worker/), each repo's settings say
+whether its jobs may run there, and Auto puts each job on a machine that can take it. The **Machine** menu picks the machine
+for what you start by hand.
+
+## Which jobs run on a worker
+
+**Where jobs run**, in a repo's settings (the gear by its name), says where Auto starts the repo's jobs:
+
+- **The Mac only**, the default: its jobs always run on this Mac.
+- **Workers first, then the Mac**: Auto puts each job on a worker that can take it, and on this Mac when none can.
+- **Workers only**: Auto starts its jobs on workers and never on this Mac. When no worker can take one, it
+  [waits in the queue](#when-jobs-wait-for-a-worker).
+
+The setting shows once you have a worker. If you remove the last one, a repo set to use workers keeps its choice and
+still shows the setting. It replaces the **May run on workers** box: a repo that had the box on is set to **Workers
+first, then the Mac**, and one that had it off to **The Mac only**, so its jobs run where they did.
+
+## Tools a repo needs
+
+A repo whose jobs need more than every worker has (its build and test commands, such as `go` and `make`) lists them
+in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas.
+Code Factory sends the repo's jobs only to workers that have all of them. A worker that lacks
+one runs none of that repo's jobs, and says so: the worker's details in **Settings › Workers** warn that the repo needs
+the tool there, and the repo's **Machine** menu says which tool that worker lacks. The worker still takes other repos'
+jobs. Leave the list empty, the default, when the jobs need nothing else: it then asks for nothing more.
+
+Saving the list installs nothing. The **Tools** step of a worker's [setup
+checklist](/docs/add-a-worker/#the-setup-checklist) does, when you click **Install**, for the repos that [may run on
+workers](#which-jobs-run-on-a-worker):
+
+- **`go`** is installed at the version in the repo's `go.mod` (its `toolchain` line, when that is newer), as this Mac's
+  checkout of the repo has it. When repos ask for different versions, the highest is installed, and when none can be read,
+  a recent one. The step says which, and why. A Go that is already new enough isn't touched. An older one is a warning that
+  keeps no job off the worker, and **Install** puts the newer one in `~/.local`, which jobs find first.
+- **Common commands** come from the machine's package manager: `cmake`, `curl`, `g++`, `gcc`, `git-lfs`, `jq`, `make`, `ninja`,
+  `pip3`, `pkg-config`, `psql`, `python3`, `rg`, `rsync`, `shellcheck`, `sqlite3`, `tree`, `unzip`, `wget`, `xz`, `zip` and
+  `zstd`. On a Mac, `make`, `gcc` and `g++` come with Apple's command line tools (`xcode-select --install`), and `psql`,
+  `sqlite3`, `unzip` and `zip` aren't installed for you either.
+- **`docker`** is there only while its daemon answers, and is installed only if you choose it: see
+  [Docker on a worker](#docker-on-a-worker).
+- **Any other command** is listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where
+  it comes from. Install it on the worker, then click **Check again**.
+
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
+
+### Docker on a worker
+
+A repo whose build or tests use Docker lists `docker` among those commands. A worker then counts as having it only when
+`docker version` works there over SSH, for the user Code Factory connects as: a `docker` whose daemon is stopped, refuses
+that user or doesn't answer within 10 seconds isn't enough, and the warning says which it is. As with any other command, only
+the jobs of repos that list it are held back. When no repo that [may run on workers](#which-jobs-run-on-a-worker) lists
+`docker`, Code Factory neither looks for it nor offers it.
+
+**What it lets jobs do.** With Docker, a job can build and run any container, with nobody watching: programs from the
+internet that can read, change and delete what your user can on that machine, use its network, and keep running after the
+job. The usual Docker daemon runs as root, so using it amounts to being root there. Code Factory installs none like that, and
+never adds your user to the `docker` group.
+
+When a worker has no Docker, its **Tools** step shows the commands for it under **Install by hand**. Where Code Factory can
+run them itself, there is also a box, **Install Docker too**, off until you tick it. Ticked, Docker's commands join the others:
+**Install** shows them first, with those that use sudo marked. The choice is for that worker and that install only.
+
+| The machine | What is installed |
+| --- | --- |
+| Debian, Ubuntu, Fedora, CentOS or RHEL, with systemd | Docker Engine in [rootless mode](https://docs.docker.com/engine/security/rootless/), with buildx, from Docker's own signed packages. The daemon and its containers run as your user, not as root. It keeps running with nobody signed in, and starts with the machine |
+| macOS with Homebrew | [Colima](https://github.com/abiosoft/colima), a Linux virtual machine for Docker, with Docker's command line and buildx. It starts again when you sign in to the Mac |
+
+It is yours to install by hand where sudo needs a password, on another distro, and when you sign in to the machine as
+root (which rootless mode refuses).
+
+On Linux, Docker's packages also bring the usual daemon. Code Factory turns it off before they go in, by masking
+`docker.service`, `docker.socket` and `containerd.service`, so it never runs, even when the install is canceled halfway.
+If you want that daemon on the machine later, first run `sudo systemctl unmask docker.service docker.socket
+containerd.service` there.
+
+A Docker that is already on the machine, or part of one such as `containerd`, is never replaced or changed. When its
+daemon can't be used, the step shows the command that should fix it, such as `brew services restart colima`, or a link
+to the guide. Run it on the worker, then click **Check again**.
+
+In rootless mode, limits on a container's memory and CPU need cgroup v2 and systemd, and memory limits need the kernel's
+memory cgroup, which some systems, such as Raspberry Pi OS, leave off. Builds and containers without limits work all the
+same.
+
+## Slots on each machine
+
+A job holds a slot on its repo and a slot on its machine, for as long as the
+[slot rule](/docs/concepts/jobs/#slots-how-many-run-at-once) says:
+
+- **A repo's sessions at once** caps its jobs across every machine: a repo set to 3, with 2 jobs on a worker and 1 on
+  this Mac, starts nothing more.
+- **A worker's sessions at once** caps the jobs on it across every repo.
+- **The Mac's sessions at once** does the same for this Mac, when you set it. It is no cap by default.
+- **Implementers at once**, on each machine, isn't a slot: it caps how many implementer subagents one job on that
+  machine runs together. The job is told its machine's value when it starts.
+
+## Where Auto puts a job
+
+For a repo whose [Where jobs run](#which-jobs-run-on-a-worker) allows workers, Auto fills the workers first. It puts
+each job on a worker that is **ready** (its last readiness check passed) and has a free slot of its own, choosing the
+one with the most free slots, and by alias when two have as many. With **Workers first, then the Mac**, it uses this Mac
+only when no worker can take the job: every worker is full, not ready, unreachable, not checked yet, memory-paused,
+lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the repo's
+[account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. When no
+machine can take a job, Auto starts nothing more in that repo until a slot frees, and the log says why for each machine.
+
+## When jobs wait for a worker
+
+While a **Workers only** repo has jobs to start and no worker can take one, its card says so, with why for each worker,
+such as `Waiting for a worker: box's 1 session at once is in use; mini is unreachable`. The jobs stay in the queue, and
+Auto starts them by itself once a worker can take them. Other repos carry on meanwhile.
+
+With no workers at all, the card says that nothing can start: add a worker, or change **Where jobs run**. The repo doesn't
+go back to this Mac by itself. You can still start a job on this Mac by hand (see [Start by hand](#start-by-hand)).
+
+## The Machines chip
+
+With workers, the console's header shows one **Machines** chip in place of each machine's figures: this Mac's CPU
+and memory, then how many workers there are, such as `CPU 22%  15 GB / 32 GB  · 2 workers`. The chip turns amber
+when any machine is at warn and red when any is at critical, and names that machine, such as `box: critical`. Click it for a
+list of every machine's figures, this Mac first, then each worker by name, each coloured by its own level; a worker
+whose figures can't be read is listed and says so. Escape or a click outside closes it (see
+[Resource use](/docs/using-the-console/#resource-use)). A job's row shows its share of the machine it runs on.
+
+On a phone, or any screen 900 pixels wide or less, the figures condense to a small chip of this Mac's CPU and memory in
+use as percents, then `+` and the number of workers, such as `22% · 46% · +2` (without workers, just `22% · 46%`). It
+turns amber or red as the Machines chip does; a screen reader hears what the numbers are and which worker is the worst.
+Tap it for the same list of every machine's full figures, and tap outside to close it.
+
+## Memory pause on each machine
+
+Each machine has its own [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting). A machine whose pressure is critical
+takes no new Auto jobs; its running jobs carry on, and the other machines go on taking jobs. Only when every machine
+is at critical pressure does Auto pause as a whole. The header then names the machines it places nothing new on, such
+as `Auto places nothing new on box: its memory pressure is critical. Jobs go to the other machines; running jobs carry
+on.` **Start** by hand still works on any machine.
+
+A Mac's pressure is the one macOS reports. On Linux it is **critical** when every task was stalled on memory for 10% or more
+of the last 10 seconds, or when less than 5% of the memory is available. It is **warn**, which doesn't pause, when some task
+was stalled for 10% or more, or when less than 10% is available. In a container with a memory limit, the container's own memory
+and pressure count, not the whole host's. On a VM with a memory balloon (a Fly Sprite, say), the memory the balloon holds
+counts as available, both here and in the header's figure, so an idle VM doesn't read as full.
+
+A worker whose pressure can't be read isn't paused, and the log says so once.
+
+![The console with two workers: the header's Machines chip, red and naming box, opened to each machine's CPU and memory, box in red at critical pressure; the header says Auto places nothing new on box, and each job's window names the machine it runs on](../../../assets/shots/workers-memory-pause.png)
+
+## Start by hand
+
+With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac** and each worker. It starts on the
+machine Auto would pick, until you pick another. The menu is only for **Start** by hand and terminals: Auto doesn't
+follow it, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo it shows a worker
+even when Auto can use none, or **No worker: terminals open on the Mac** when there are none; pick **The Mac** to start
+a job there all the same. A machine that can't take a job now says why: its sessions at once are in use, it is still
+[being set up](/docs/add-a-worker/#the-setup-checklist), it is unreachable or not ready, the repo's account isn't ready
+there, the GitHub sign-in there can't push to the repo, or the repo may not run on workers (it names the repo's **Where
+jobs run** setting, **The Mac only** by default). A worker that is unreachable or being set up is greyed out, and so is
+every worker of a repo that may not run on workers: no terminal opens on any of them. You can still pick any other, as
+terminals open there, but **Start** waits until the machine picked can take the job. **Start** then starts the job on
+the machine picked. A start by hand isn't held to the repo's sessions at once, but it is held to the machine's.
+
+The **?** icon beside the **Machine** menu says, when you hover, focus or tap it, that **Start on** (shown with more
+than one account) picks the account and **Machine** picks where a job you start runs, and where **Shell**, **Claude**,
+**Start triage**, **Review** and **Review & fix** open, and that Auto follows **Where jobs run** instead. The job uses
+that account's own sign-in on that machine (see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker)).
+
+A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing
+is claimed, and the item stays in the queue. Auto then places the item on another machine that the repo's **Where jobs
+run** allows, and tries that worker
+again at its next pass.
+
+![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
+
+Blank, triage and review terminals open on the machine the **Machine** menu shows too, and hold no slot there (see
+[Terminals on a worker](/docs/concepts/terminals/#terminals-on-a-worker)).
+
+## Jobs on a worker
+
+When a job starts on a worker, Code Factory first runs the readiness check for the job's account; a worker where that
+account or the machine isn't ready, or that can't be reached, refuses the job's start and says what is missing, naming the
+account. Then, over the worker's SSH connection:
+
+- **The repo's clone.** The first job of a repo on a worker clones it with the worker's `gh` into
+  `~/code-factory/<owner>/<repo>` there; later jobs fetch it. The job's worktree and branch are made in that clone,
+  from the repo's default branch, at `.claude/worktrees/<job>` as on this Mac. A first clone that fails fails the
+  job, with the end of what `gh` and `git` said as its reason.
+- **Code Factory's own files.** Its binary, built for the worker's OS and CPU at this Mac's version, and its plugin go
+  to `~/.code-factory` on the worker, each copied once per version. A job's start installs nothing.
+- **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage or review terminal) also gets
+  the `mattpocock-skills` plugin installed on this Mac in the session's account. Its skills are copied to
+  `~/.code-factory` on the worker, once per version, and loaded for that session only: nothing is installed in the
+  worker's own accounts, and a worker account that has the plugin already uses this Mac's copy in these sessions. After you
+  update the plugin on this Mac, the next session that opens on a worker has the update. If this Mac's account doesn't
+  have the plugin, sessions open without it, but **Start triage** on a worker needs it (see
+  [The triage queue](/docs/concepts/queue/#the-triage-queue)). Other plugins and skills you have on this Mac aren't copied.
+- **The session.** It runs in a window of a `code-factory` tmux session on the worker (`tmux -L code-factory`), on
+  the job's account: its config folder there, and the worker's own environment without the variables that would bill
+  an API key or another provider. In the Claude app (Remote Control) the session shows as `<job> @ <alias>`, such as
+  `widgets-spec-3 @ cf-sprite`, so you can tell it from a job on this Mac; its tmux window, branch and worktree keep
+  the plain job name.
+- **Status line.** The session shows the account's own status line, as on this Mac: the `statusLine` command in the
+  account's `settings.json` on the worker if it has one, otherwise the one on this Mac. When this Mac's command runs a
+  script file (such as `~/.claude/statusline.sh`), that one file is copied to `~/.code-factory/statusline` on the
+  worker and the command runs the copy; files it sources and tools it needs (`jq`, `node`) aren't copied. With neither,
+  or when the command fails or prints nothing, the session shows Code Factory's own line: model, context used, and
+  the account's usage. The command is chosen when the job starts.
+- **Your CLAUDE.md.** A job on a named account gets the worker's own `~/.claude/CLAUDE.md` and `~/.claude/rules`
+  only when the account's **… on workers** switch is on (see
+  [Your CLAUDE.md on a named account](/docs/concepts/accounts-and-usage/#your-claudemd-on-a-named-account)). Those files
+  are the worker's, read there as the job starts: this Mac's aren't copied. On a host that comes from an image, such
+  as a Fly Sprite, `~/.claude/CLAUDE.md` is the image's (on a Sprite, Fly's guidance on its own tools), so leave the
+  switch off unless you want that in every job.
+- **Usage.** A job on a worker counts toward its account's [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as a job on
+  this Mac does, read every few seconds while it runs. Usage is the account's, not the machine's: the newest reading,
+  from this Mac or any worker, is what the cap goes by. A reading from a worker whose clock is more than a minute ahead
+  of this Mac's is left out, and the log says so.
+- **No open ports.** Code Factory follows the job over its own SSH connection to the worker. It needs no port
+  forwarding (`ssh -R`) and no open port on either machine, so hosts that refuse forwarding work too.
+
+The job's row in the console says **on** and the worker's alias (see
+[Jobs on a worker](/docs/concepts/jobs/#jobs-on-a-worker)). Its window streams the worker's session, and you type into it
+as into any other. To watch it from a terminal instead: `ssh -t <alias> tmux -L code-factory attach` (with `tmux` on that machine's `PATH`).
+For a worker added by its address, whose name is only in Code Factory's own SSH config, that is
+`ssh -F ~/.config/code-factory/ssh_config -t <name> tmux -L code-factory attach`.

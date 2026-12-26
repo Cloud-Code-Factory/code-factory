@@ -46,6 +46,7 @@ describe("A worker's wall display", () => {
     api.displayChecks.pi = { missing: [{ kind: "token", text: "There is no display link yet.", fix: "Create one." }, { kind: "screen", text: "No screen is connected.", fix: "Connect one." }], warnings: [] };
     await openPi();
     const s = await section();
+    expect(within(s).getByRole("link", { name: "Learn more about the wall display" })).toHaveAttribute("href", "https://codefactory.cloud/docs/wall-display/");
     expect(posts(api, "/api/worker/display/check")).toEqual([]); // only on a click
     fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
     const missing = await within(s).findByRole("list", { name: "Missing" });

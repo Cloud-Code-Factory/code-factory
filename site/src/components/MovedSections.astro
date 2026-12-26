@@ -1,0 +1,18 @@
+---
+// On a page that sections moved from, the script that forwards a visitor who comes with an old anchor
+// (src/moved-sections.ts). Nothing on any other page.
+import { hasMovedSections } from "../moved-sections";
+---
+
+{
+  hasMovedSections(Astro.url.pathname) && (
+    <>
+      <div data-moved-sections hidden />
+      <script>
+        import { forwardMovedSection, movedSections } from "../moved-sections";
+
+        forwardMovedSection(movedSections, window);
+      </script>
+    </>
+  )
+}

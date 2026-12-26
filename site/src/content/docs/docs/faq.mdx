@@ -7,10 +7,8 @@ import SourceLink from "../../../components/SourceLink.astro";
 
 ## tmux or gh is missing
 
-Code Factory runs each session in tmux and reads your repos with the GitHub CLI, `gh`. The Homebrew cask installs
-both (and node), so they're usually there (see [Install](/docs/install/)). Uninstalling Code Factory
-leaves them in place too (see [Updating and uninstalling](/docs/updating/#uninstalling)). If one was removed since, install
-it again:
+Homebrew installs both, and node, with Code Factory (see [Install](/docs/install/#requirements)). If one was removed
+since, install it again:
 
 ```sh
 brew install tmux gh node
@@ -32,10 +30,9 @@ gh auth login
 
 ## A Claude account is not signed in
 
-Each job starts only after a sign-in check on its account. If an account's login ended, Auto pauses its repos and says
-so beside the Auto switch, and the account's notice in **Settings › Accounts** says so too. Click **Sign in** beside it and finish
-the sign-in on claude.ai (see [signing an account in](/docs/concepts/accounts-and-usage/#signing-an-account-in)), and Auto
-resumes by itself.
+Auto pauses an account's repos when its login ends, and says so beside the Auto switch. In **Settings › Accounts**, click
+**Sign in** beside the account and finish the sign-in on claude.ai: Auto resumes by itself. See
+[Signing an account in](/docs/concepts/accounts-and-usage/#signing-an-account-in).
 
 ## A job asks whether to trust its folder
 
@@ -45,168 +42,106 @@ there, or use **Send**. Trusting it covers the whole repository, so later jobs i
 
 ## A job shows Claude Code's welcome or sign-in screen
 
-An account that hasn't finished Claude Code's first-run setup on the machine a job runs on (the Mac, or a worker)
-opens the job's session on the welcome: a theme picker, then **Select login method**. Code Factory never answers these
-screens for you: the job shows in **Needs you**, with a note naming the machine (in its window, under the title bar, while that is in front). Click **Show window** and finish the
-setup there (pick a theme, sign in); the job goes back to working once its session starts. The job doesn't fail while
-it waits, however long the setup takes. To skip this next time, finish the setup for that account on that machine
-before you start jobs there: on a worker, with [**First run**](/docs/workers/#accounts-on-a-worker) in its details.
+The job's account hasn't finished Claude Code's first-run setup on the machine the job runs on: a theme picker, then
+**Select login method**. The job shows in **Needs you**, with a note naming the machine. Click **Show window** and finish
+the setup there. The job waits, however long that takes, then goes back to working.
+
+To skip this next time, finish the setup for that account before you start jobs there:
+[on this Mac](/docs/concepts/accounts-and-usage/#finishing-a-new-accounts-setup), or
+[on a worker](/docs/worker-sign-ins/#finish-the-first-run-setup).
 
 ## A job is waiting on you
 
 A job that needs an answer (a permission prompt, a question, a dialog) shows in **Needs you** at the top of the
-console, with why it's waiting, and the browser tab's icon gets a dot. Click **Show window** to bring the job's terminal
-forward and answer there. While the window in front is one that needs you, **Needs you** is hidden, and that window says
-why it waits in a line under its title bar. While it waits on a prompt, the job keeps its slot; a job waiting only for your **Merge** click doesn't (see
-[Jobs and sessions](/docs/concepts/jobs/#slots-how-many-run-at-once)).
+console, with why, and the browser tab's icon gets a dot. Click **Show window** and answer there. While the window in front
+is one that needs you, the list is hidden and that window says why it waits (see
+[Statuses](/docs/concepts/jobs/#statuses)).
 
-A triage or review terminal, or a **Claude** terminal you opened by hand, shows in **Needs you** the same way while a prompt or a
-question in a dialog waits on its screen, or once it finished its turn on a question in plain text. It isn't a job, so it
-holds no slot. A plain-text question is read from the screen, so one can be missed (see
-[When a Claude terminal needs you](/docs/concepts/jobs/#when-a-claude-terminal-needs-you)).
+A Claude terminal you opened shows there the same way (see
+[When a Claude terminal needs you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)).
 
 ## macOS says Code Factory "was prevented from modifying apps on your Mac"
 
-This notification usually means that a program running in a session tried to change an installed app, not that Code
-Factory did. macOS most likely names Code Factory because it started the session. A common example is a test that
-starts the Google Chrome in `/Applications`: Chrome may then try to change a file inside its own app.
+A program running in a session most likely tried to change an installed app, and macOS names Code Factory because it
+started the session. A common example is a test that starts the Google Chrome in `/Applications`, which may then try to
+change a file inside its own app.
 
 macOS blocked the change, so you can usually ignore the notification. Don't turn on Code Factory under
 **System Settings › Privacy & Security › App Management** just to silence it: that could let programs in every session
-modify your installed apps.
+modify your installed apps. To avoid it, have browser tests use a browser of their own, such as Playwright's Chromium.
 
-To avoid it, have browser tests use a browser of their own, such as Playwright's Chromium, instead of the installed
-Chrome.
-
-If an update you started with the console's **Update** button or the menu bar's **Update to vX.Y.Z** fails at the same
-moment, what macOS blocked may be brew replacing Code Factory itself. Run the update command in a terminal instead (see
-[Update by hand](/docs/updating/#update-by-hand)).
+If an update you started from the console or the menu bar fails at the same moment, macOS may have blocked brew from
+replacing Code Factory itself. [Update by hand](/docs/updating/#update-by-hand) in a terminal instead.
 
 ## macOS says "Code Factory" would like to access files in your Desktop folder
 
-The same prompt can come for Documents, Downloads, Music or Photos, often several in a row. It usually means that a
-program running in a session reached that folder, not that Code Factory itself did, often through a search of the whole
-disk such as `find /`. macOS names Code Factory because it started the session.
+The same prompt can come for Documents, Downloads, Music or Photos, often several in a row. A program running in a session
+most likely reached that folder, often through a search of the whole disk such as `find /`, and macOS names Code Factory
+because it started the session.
 
 **Don't Allow** is the safe answer unless a session needs that folder: allowing it lets programs in every session read
 it. To change an answer later, open **System Settings › Privacy & Security**: **Files & Folders** has Desktop, Documents
 and Downloads, and Photos and music have entries of their own.
 
-Code Factory tells every Claude session it starts to search only the repo or the folder it needs, and to stay out of
-your personal folders unless the task or you call for them. That is guidance, not a block, so the prompts can still
-appear now and then.
+Code Factory [tells every Claude session](/docs/concepts/jobs/#sessions) to stay out of your personal folders. That is
+guidance, not a block, so the prompts can still appear now and then.
 
 ## A stuck merge
 
-Before merging, a pull request must pass the merge gate: every check that ran is green, every review finding is fixed
-or answered, and the Claude review, where the repo has one, has posted. If it still fails after three rounds of fixes,
-the merge is stuck. The job shows as **merge stuck** in **Needs you**, with the reason (or in its window, under the title bar, while that is in front), and keeps its session so you
-can look.
-
-To get it moving:
-
-- Bring its terminal forward with **Show window** and fix what's failing, or fix it on GitHub; then click **Merge** to try the merge
-  step again.
-- Or merge the pull request yourself on GitHub. Code Factory sees that it merged and finishes the job.
-
-A stuck merge counts as a failed job. Two failed jobs in a row in a repo pause its Auto; click **Resume Auto** once
-you've dealt with them. See [Merging](/docs/concepts/merging/) for the merge gate and what makes a merge stuck.
+The pull request couldn't get through the [merge gate](/docs/concepts/merging/#the-merge-gate). The job shows as **merge
+stuck** in **Needs you**, with the reason, and keeps its session. Fix what's failing, in its window or on GitHub, then
+click **Merge** again; or merge the pull request yourself on GitHub. See
+[Stuck merges](/docs/concepts/merging/#stuck-merges).
 
 ## Auto paused at the usage cap
 
-Each account has a usage cap: the used percentage of either usage window (5-hour or weekly) at which Auto pauses that
-account's repos. It is 70% unless you change it. The pause shows as an amber ⚠ beside the Auto switch (hover over it
-or tap it for the reason), and lifts by itself once usage drops back under the cap, when the window resets.
-
-To let Auto run further into the window, raise the account's **Usage cap** in **Settings › Accounts** (the gear at the top right). Jobs already running
-carry on; the cap only stops Auto starting new ones. See [Accounts and usage](/docs/concepts/accounts-and-usage/).
-
-## A cloud worker takes no jobs
-
-A [cloud worker](/docs/workers/#cloud-workers) whose card says **Takes no jobs** has reached your spend cap, or this Mac
-is signed out of Code Factory Cloud, or the account no longer includes cloud workers; the card says which. Jobs
-already running there finish, and new ones go to your other workers and, unless the repo's
-**Where jobs run** is **Workers only**, this Mac. Raise the spend cap, or change your
-plan, on **Your account** in **Settings › Cloud**, or sign in there again. A repo whose jobs never go to
-cloud workers at all needs the Code Factory GitHub App installed on it. See
-[Billing, usage and the spend cap](/docs/workers/#billing-usage-and-the-spend-cap) and
-[The Code Factory GitHub App](/docs/workers/#the-code-factory-github-app).
+The repo's account has used 70% of its 5-hour or weekly window, or whatever you set as its **Usage cap**. Running jobs
+carry on, and Auto resumes by itself when the window resets. To let Auto run further, raise the cap in
+**Settings › Accounts**. See [Usage and the usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap).
 
 ## What do cloud workers cost?
 
-Cloud workers aren't available yet: Code Factory Cloud isn't open. This is how they are billed once it is.
-
-A [cloud worker](/docs/workers/#cloud-workers) is billed by use to your Code Factory Cloud account, up to a monthly spend
-cap you set on your account page; it sleeps when it has no jobs. Each cloud worker's line in **Settings › Workers**
-shows its usage this month, and **Settings › Cloud** the total against the cap. Jobs there still run on your
-own Claude accounts, so their Claude usage counts toward those accounts' limits and
-[usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), as on this Mac. Your own workers cost nothing in
-Code Factory. See [Billing, usage and the spend cap](/docs/workers/#billing-usage-and-the-spend-cap).
+They aren't available yet; once they are, they are billed by use, up to a monthly cap you set (see [Billing, usage and
+the spend cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)). Your own workers cost nothing in Code Factory.
 
 ## A job says "worker unreachable"
 
 Code Factory can't reach the [worker](/docs/workers/) the job runs on: the network went, or the worker or this Mac slept.
-The job isn't failed and keeps its slot, and its session carries on on the worker. Code Factory keeps trying, and once
-the worker answers it catches up on what the session did meanwhile, and the badge goes. Check that the worker is
-on, and that ssh reaches it from a terminal on this Mac: `ssh <alias> true`, or for a worker added by its address
-`ssh -F ~/.config/code-factory/ssh_config <name> true`.
+The job isn't failed. Its session carries on there, and Code Factory catches up once the worker answers.
 
-If that works and the worker still shows **Unreachable** in **Settings › Workers** with `No route to host`, macOS may be
-blocking Code Factory and not your terminal: check **System Settings › Privacy & Security › Local Network › Code
-Factory**. See [A worker you can reach from a terminal](/docs/workers/#a-worker-you-can-reach-from-a-terminal).
+Check that the worker is on, and that ssh reaches it from a terminal on this Mac: `ssh <alias> true`, or for a worker
+added by its address `ssh -F ~/.config/code-factory/ssh_config <name> true`. If that works and the worker still shows
+**Unreachable**, macOS may be
+[blocking Code Factory and not your terminal](/docs/worker-troubleshooting/#no-route-to-host-but-ssh-works-in-a-terminal).
 
-To give up on the job, click **Stop**: its claims are released at once, and its window on the
-worker is closed once the worker is back. See [When a worker can't be reached](/docs/workers/#when-a-worker-cant-be-reached).
+To give up on the job, click **Stop**. See
+[When a worker can't be reached](/docs/worker-troubleshooting/#when-a-worker-cant-be-reached).
 
 ## A worker needs node, or a repo's tool
 
-A worker's readiness check asks for Node 26.15.1 or later, which a job's skills run their scripts with. **Node isn't
-installed** in the worker's details means the worker has no `node` its SSH session finds; **Node is v20.11.1**, that its
-`node` is too old; and **Node is installed but doesn't run**, that `node` is there but fails to start, as Node's arm64
-build does without the `libatomic1` package. In **Settings › Workers**, the worker's **Tools** step
-[installs Node for you](/docs/workers/#install-the-tools): click **Install**. It installs `libatomic1` too, unless sudo asks for a password there. To install Node by hand, see
-[Install the tools on the worker](/docs/workers/#3-install-the-tools-on-the-worker), then click **Check again**. A job that reached a machine without a good enough `node` stops with a **NEEDS NODE** line
-rather than work around it.
+Open the worker in **Settings › Workers** and click **Install** in its **Tools** step, which installs Node and the common
+tools (see [Install the tools](/docs/add-a-worker/#install-the-tools)). Any other is listed there for you to install on the
+worker: click **Check again** once you have.
 
-A warning such as **acme/api needs go** means that repo lists `go` under **Commands its jobs need on a
-worker** and the worker hasn't got it on its `PATH`: none of that repo's jobs run there, though other repos' jobs still
-do. The worker's **Tools** step [installs Go and the common ones](/docs/workers/#tools-a-repo-needs): click **Install**. Any
-other is listed there for you to install on the worker: click **Check again** once you have. Or take
-it off the repo's list (see [Tools a repo needs](/docs/workers/#tools-a-repo-needs)).
-
-**acme/api needs docker, and its daemon doesn't answer** means the `docker` command is there but can't be used: a worker has
-Docker only while its daemon answers. The **Tools** step shows what to run, and when there is no Docker at all it can install it
-if you choose that: see [Docker on a worker](/docs/workers/#docker-on-a-worker).
-
-**Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** means the worker's Go is older than that repo wants. Its jobs still
-run there, but its builds may fail. **Install** in the same step puts the newer Go in `~/.local`.
+A repo's tool is one it lists under **Commands its jobs need on a worker**, and only that repo's jobs are held back
+without it (see [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)). Docker is
+[a choice of its own](/docs/where-jobs-run/#docker-on-a-worker).
+Worker troubleshooting has what each message means: those that [stop every job](/docs/worker-troubleshooting/#needs-you),
+and those that [hold back some](/docs/worker-troubleshooting/#ready-with-a-warning), such as a repo's missing tool.
 
 ## Copying text from the console's terminal
 
-Drag over text in the terminal and let go: it's copied to the clipboard. In a Claude Code window, Claude Code copies
-it. In a shell, with tmux's mouse on, tmux copies it when you let go, and the highlight then disappears. If your tmux
-has the mouse off, the highlight stays: press Cmd-C to copy it.
-
-When tmux's copy reaches the clipboard, a shell says so for about two seconds at the bottom right of its terminal:
-**Copied 42 characters to clipboard**. Tmux windows Code Factory doesn't own do too. In its own windows, Claude Code
-shows its own message instead. A Cmd-C copy shows no notice.
-
-On a Mac, Option-drag makes a selection that stays highlighted whatever the app does with the mouse, and Cmd-C copies
-it. On other systems, Shift-drag does the same.
-
-A browser may refuse a copy it didn't see you ask for. Safari, for one, copies only on a click or a key press. Then
-nothing reaches the clipboard, and a shell says **Couldn't copy: the browser refused**: use Option-drag and Cmd-C
-instead.
-
-An app in the terminal never reads your clipboard. It can put text there only just after you click or type in the
-terminal, so a program a job runs can't set it while you're working elsewhere.
+Drag over the text and let go: it's copied. If it isn't, as in Safari, which refuses such a copy, hold Option while you
+drag, then press Cmd-C. On other systems than a Mac, hold Shift instead, then right-click the
+selection and choose **Copy**. See
+[Copying text from a terminal](/docs/using-the-console/#copying-text-from-a-terminal).
 
 ## I can't open the console from another device
 
-Remote access is off until you turn it on in the menu bar app, the CLI or the config file. See
-[Remote access](/docs/remote-access/). If you can't forward a port to this Mac (your ISP uses carrier-grade NAT, or the
-network isn't yours), use [the Relay level](/docs/remote-access/#the-relay-level): it needs a Code Factory Cloud account
-that includes the relay, and nothing on your router. Code Factory Cloud isn't available yet.
+[Remote access](/docs/remote-access/) is off until you turn it on. If you can't forward a port to this Mac (your ISP uses
+carrier-grade NAT, or the network isn't yours), use a [Cloudflare Tunnel](/docs/cloudflare-tunnel/).
+[The Relay level](/docs/code-factory-cloud/#the-relay-level), which isn't available yet, will do it without a domain of
+your own.
 
 ## Is Code Factory open source?
 

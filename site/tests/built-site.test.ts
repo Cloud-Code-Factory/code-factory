@@ -207,21 +207,229 @@ describe("Remote access", () => {
   });
 });
 
+describe("Cloudflare Tunnel", () => {
+  const main = () => page("docs/cloudflare-tunnel/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Cloudflare Tunnel");
+  });
+
+  it("covers who needs it, the steps, the certificate, and trusting X-Forwarded-For", () => {
+    const text = main().textContent!;
+    for (const term of ["CGNAT", "cloudflared tunnel create", "cloudflared tunnel route dns", "Reaches the Mac through", "--tunnel on", "--auto-cert", "Tunnel config",
+      "originServerName", "caPool", "noTLSVerify", "tunnel-ca.pem", "X-Forwarded-For", "trustForwardedFor"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the settings with a tunnel", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["remote-tunnel"]);
+  });
+
+  it("is where Remote access sends a reader for the steps, which it doesn't give itself", () => {
+    const remote = page("docs/remote-access/index.html").querySelector("main")!;
+    expect(remote.querySelector('.sl-markdown-content a[href="/docs/cloudflare-tunnel/"]')).not.toBeNull();
+    expect(remote.textContent).not.toMatch(/cloudflared|X-Forwarded-For/);
+  });
+});
+
+describe("Wall display", () => {
+  it("exists, under its own title", () => {
+    expect(page("docs/wall-display/index.html").querySelector("h1")?.textContent).toContain("Wall display");
+  });
+
+  it("covers what it shows, the display link and token, and a worker or a Raspberry Pi with a screen", () => {
+    const text = page("docs/wall-display/index.html").querySelector("main")!.textContent!;
+    for (const term of ["Needs you", "Up next", "On this network", "Create a display link", "code-factory remote confirm", "Replace the display link",
+      "Revoke the display link", "Send the new link to", "display token", "Raspberry Pi", "Run these commands", "Repair", "--kiosk"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the display, and a worker's settings for it", () => {
+    const shots = [...page("docs/wall-display/index.html").querySelectorAll("main img")].map((img) => img.getAttribute("src")!);
+    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "workers-wall-display"]);
+  });
+});
+
 describe("Workers", () => {
   it("exists, under its own title", () => {
     expect(page("docs/workers/index.html").querySelector("h1")?.textContent).toContain("Workers");
   });
 
-  it("covers what a worker needs, how to add one, readiness and the Keychain", () => {
-    const text = page("docs/workers/index.html").body.textContent!;
-    for (const term of ["~/.ssh/config", "BatchMode", "tmux", "gh auth status", "claude auth status", "code-factory workers add",
-      "Ready", "Not ready", "Unreachable", "Asleep", "Keychain locked", "auto_idle", "--idle-timeout", "sessions at once"]) {
-      expect(text).toContain(term);
-    }
+  it("is only the overview, with no sections of its own", () => {
+    expect(page("docs/workers/index.html").querySelectorAll(".sl-markdown-content :is(h2, h3)")).toHaveLength(0);
+  });
+
+  it("opens with what a worker is and does, before any heading, and links each page about workers", () => {
+    const content = page("docs/workers/index.html").querySelector(".sl-markdown-content")!;
+    const links = [...content.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!);
+    for (const url of ["/docs/add-a-worker/", "/docs/where-jobs-run/", "/docs/worker-sign-ins/", "/docs/worker-troubleshooting/", "/docs/fly-sprites/",
+      "/docs/code-factory-cloud/#cloud-workers"]) expect(links).toContain(url);
+    expect(content.firstElementChild!.textContent).toContain("SSH");
   });
 
   it("is in the sidebar", () => {
     expect(sidebarLinks("docs/workers/index.html")).toContain("/docs/workers/");
+  });
+});
+
+describe("Add a worker", () => {
+  const main = () => page("docs/add-a-worker/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Add a worker");
+  });
+
+  it("covers what a worker needs, adding it, its capacity, setting it up by hand and the CLI", () => {
+    const text = main().textContent!;
+    for (const term of ["~/.ssh/config", "BatchMode", "tmux", "Node 26.15.1", "claude auth status", "Add a machine", "fingerprint", "Run these commands",
+      "Use the suggested numbers", "Test capacity", "Implementers at once", "Sessions at once", "ssh-copy-id", "code-factory workers add"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("goes from the machine's address to its first job, in order", () => {
+    const headings = [...main().querySelectorAll("h2")].map((h) => h.id);
+    const steps = ["what-a-worker-needs", "connect-the-machine", "the-setup-checklist", "install-the-tools", "sign-it-in", "capacity", "finish-and-run-a-first-job"];
+    expect(headings.filter((id) => steps.includes(id))).toEqual(steps);
+  });
+
+  it("shows connecting, the checklist and the capacity tests", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["workers-connect", "workers-setup", "workers-capacity", "mac-capacity"]);
+  });
+});
+
+describe("Where jobs run", () => {
+  const main = () => page("docs/where-jobs-run/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Where jobs run");
+  });
+
+  it("covers a repo's setting and tools, slots, Auto's choice, waiting, the memory pause and starting by hand", () => {
+    const text = main().textContent!;
+    for (const term of ["The Mac only", "Workers first, then the Mac", "Workers only", "Commands its jobs need on a worker", "Install Docker too",
+      "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "Machine menu", "Machines chip",
+      "tmux -L code-factory attach"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the repo's settings, the memory pause and the Machine menu", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["repo-settings", "workers-memory-pause", "workers-placement"]);
+  });
+});
+
+describe("Worker sign-ins and security", () => {
+  const main = () => page("docs/worker-sign-ins/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Worker sign-ins and security");
+  });
+
+  it("covers GitHub's sign-in and a token, the Claude accounts, and what a worker holds", () => {
+    const text = main().textContent!;
+    for (const term of ["gh auth login", "GH_TOKEN", "Use a token instead", "Only select repositories", "Commit statuses", "push to acme/api",
+      "claude auth login", "First run", "CLAUDE_CONFIG_DIR", "same login", "ForwardAgent", "StrictHostKeyChecking accept-new", "wall display"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows GitHub's sign-in, the token box and the first-run setup", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["workers-github", "workers-token", "workers-first-run"]);
+  });
+});
+
+describe("Worker troubleshooting", () => {
+  const main = () => page("docs/worker-troubleshooting/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Worker troubleshooting");
+  });
+
+  it("has a section for each state that shows on a worker's line and needs explaining", () => {
+    const headings = [...main().querySelectorAll("h2")].map((h) => h.textContent);
+    expect(headings).toEqual(expect.arrayContaining(["Needs you", "Ready, with a warning", "Unreachable", "Asleep"]));
+  });
+
+  it("covers the states, the problems, an unreachable worker, outdated encryption, the Keychain and Remove", () => {
+    const text = main().textContent!;
+    for (const term of ["Ready", "Not ready", "Setting up", "Not checked yet", "Check again", "Remove only the worker", "Takes no jobs until this is fixed",
+      "libatomic1", "worker unreachable", "No route to host", "Local Network", "KexAlgorithms", "Keychain locked", "security unlock-keychain"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the list of machines and a worker's problems", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["workers-settings", "workers-problems"]);
+  });
+});
+
+describe("Fly Sprites", () => {
+  const main = () => page("docs/fly-sprites/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Fly Sprites");
+  });
+
+  it("covers setting one up, its sleep and what keeps it awake", () => {
+    const text = main().textContent!;
+    for (const term of ["Sprites 2", "fly sprites create", "sprites.dev", "gh auth status", "auto_idle", "--idle-timeout", "keep-awake", "SPRITE_TOKEN"]) {
+      expect(text).toContain(term);
+    }
+  });
+});
+
+describe("Code Factory Cloud", () => {
+  const CLOUD = "/docs/code-factory-cloud/";
+  const main = () => page("docs/code-factory-cloud/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Code Factory Cloud");
+  });
+
+  it("covers signing in, the Relay level, cloud workers, billing and the GitHub App", () => {
+    const text = main().textContent!;
+    for (const term of ["Settings › Cloud", "code-factory cloud sign-in", "code-factory cloud sign-out", "status.codefactory.cloud", "relay hostname",
+      "relay tunnel", "code-factory remote relay on", "LAN + Relay", "relay.enabled", "Copy Relay link", "Add cloud worker", "spend cap",
+      "Takes no jobs", "Install the Code Factory GitHub App", "cloud_worker_key"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("says once, above everything else, that it isn't available yet", () => {
+    const content = main().querySelector(".sl-markdown-content")!;
+    const notes = content.querySelectorAll(".starlight-aside");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toContain("Not available yet");
+    expect(content.firstElementChild).toBe(notes[0]);
+  });
+
+  it("shows the relay's settings, the cloud workers and the Cloud settings", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["cloud-settings", "remote-relay", "workers-cloud"]);
+  });
+
+  // The page is the one place to change when it opens, so elsewhere it is only named, linked and said to be unavailable.
+  // Release notes describe their own version and stay as written.
+  it("is linked, and said not to be available yet, wherever another page names it", () => {
+    let mentions = 0;
+    for (const url of ORDER.filter((url) => url !== CLOUD && url !== "/docs/release-notes/")) {
+      for (const block of page(join(url, "index.html")).querySelectorAll(".sl-markdown-content :is(p, li:not(:has(p, li)), tr)")) {
+        const text = block.textContent!.replace(/\s+/g, " ");
+        if (!/Code Factory Cloud|Relay|cloud worker|Code Factory GitHub App|spend cap/i.test(text)) continue;
+        mentions++;
+        expect(text, url).toMatch(/available yet/);
+        expect(block.querySelector(`a[href^="${CLOUD}"]`), `${url}: ${text}`).not.toBeNull();
+      }
+    }
+    expect(mentions).toBeGreaterThan(0);
   });
 });
 
@@ -241,6 +449,20 @@ describe("FAQ / troubleshooting", () => {
     expect(sidebarLinks("docs/faq/index.html")).toContain("/docs/faq/");
   });
 });
+
+// A section's text: what is between its heading and the next one of its level or above.
+function sectionText(path: string, id: string): string {
+  const heading = page(path).getElementById(id);
+  if (!heading) throw new Error(`${path} has no #${id}`);
+  const level = Number(heading.tagName[1]);
+  let text = "";
+  for (let next = heading.closest(".sl-heading-wrapper")!.nextElementSibling; next; next = next.nextElementSibling) {
+    const inner = next.querySelector(":scope > :is(h1, h2, h3, h4, h5, h6)");
+    if (inner && Number(inner.tagName[1]) <= level) break;
+    text += `${next.textContent} `;
+  }
+  return text.replace(/\s+/g, " ");
+}
 
 // The sidebar's groups on a page, by label, each with the hrefs of its links.
 function sidebarGroups(path: string): Record<string, string[]> {
@@ -264,6 +486,14 @@ describe("The queue", () => {
   it("is in the sidebar's Concepts group", () => {
     expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/queue/");
   });
+
+  it("covers specs, groups, what keeps an issue out, the claim, waiting, steering, triage and open pull requests", () => {
+    const text = page("docs/concepts/queue/index.html").querySelector("main")!.textContent!.replace(/\s+/g, " ");
+    for (const term of ["Refresh from GitHub", "sub-issues", "Start anyway", "waiting for its tickets to settle", "issues per group", "Blocked by", "Held out", "Mine",
+      "Skip labels", "Only assigned to me", "in-progress label", "waiting for a change", "Unskip", "Start triage", "Review & fix", "changes requested"]) {
+      expect(text).toContain(term);
+    }
+  });
 });
 
 describe("Jobs and sessions", () => {
@@ -273,6 +503,57 @@ describe("Jobs and sessions", () => {
 
   it("is in the sidebar's Concepts group", () => {
     expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/jobs/");
+  });
+
+  it("covers sessions, every status, slots, nothing to build and failures", () => {
+    const text = page("docs/concepts/jobs/index.html").querySelector("main")!.textContent!;
+    for (const term of ["worktree", "/code-factory:implement-spec", "Default model", "trusted author", "needs you", "turn ended", "awaiting merge",
+      "merge stuck", "stalled", "sessions at once", "implementers at once", "memory pause", "Resume Auto", "End job", "Clear finished"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("links why nothing is starting above its first section", () => {
+    const content = page("docs/concepts/jobs/index.html").querySelector(".sl-markdown-content")!;
+    const link = content.querySelector('a[href="#why-isnt-anything-starting"]')!;
+    expect(link.compareDocumentPosition(content.querySelector("h2")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("Terminals", () => {
+  const main = () => page("docs/concepts/terminals/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Terminals");
+  });
+
+  it("covers blank, triage and review terminals, when one needs you, and a worker's", () => {
+    const text = main().textContent!.replace(/\s+/g, " ");
+    for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Review & fix", "/code-review --fix", "fork",
+      "Needs you", "question mark", "Machine", "worker unreachable", "Other windows"]) {
+      expect(text).toContain(term);
+    }
+  });
+});
+
+describe("Using the console", () => {
+  const main = () => page("docs/using-the-console/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Using the console");
+  });
+
+  it("covers the side panel, the desktop, images, copying text, installing it, a phone and push notifications", () => {
+    const text = main().textContent!.replace(/\s+/g, " ");
+    for (const term of ["side panel", "Auto tile", "Machines", "[Image #1]", "to clipboard", "Option-drag", "Open in Claude", "Add to Dock", "Add to Home Screen", "Windows", "key bar",
+      "compose box", "Back to live", "Turn on notifications", "push-key.pem", "HTTPS"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows a phone offering its push notifications", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["remote-push"]);
   });
 });
 
@@ -319,6 +600,12 @@ describe("Accounts and usage", () => {
       expect(text).toContain(term);
     }
   });
+
+  it("says how to cancel a sign-in, and that an API key runs no jobs, where it signs an account in", () => {
+    const text = sectionText("docs/concepts/accounts-and-usage/index.html", "signing-an-account-in");
+    for (const term of ["Cancel sign-in", "API key runs no jobs"]) expect(text).toContain(term);
+    expect(sectionText("docs/concepts/accounts-and-usage/index.html", "finishing-a-new-accounts-setup")).not.toMatch(/Cancel sign-in|API key/);
+  });
 });
 
 // The docs' page order, as the sidebar lists it and the prev/next links walk it: the overview first, FAQ last. Home
@@ -329,10 +616,20 @@ const ORDER = [
   "/docs/prepare-your-work/",
   "/docs/concepts/queue/",
   "/docs/concepts/jobs/",
+  "/docs/concepts/terminals/",
   "/docs/concepts/merging/",
   "/docs/concepts/accounts-and-usage/",
+  "/docs/using-the-console/",
   "/docs/remote-access/",
+  "/docs/cloudflare-tunnel/",
+  "/docs/wall-display/",
   "/docs/workers/",
+  "/docs/add-a-worker/",
+  "/docs/where-jobs-run/",
+  "/docs/worker-sign-ins/",
+  "/docs/worker-troubleshooting/",
+  "/docs/fly-sprites/",
+  "/docs/code-factory-cloud/",
   "/docs/updating/",
   "/docs/release-notes/",
   "/docs/faq/",
@@ -341,8 +638,20 @@ const ORDER = [
 // The sidebar's groups, each with its pages. The overview is above them, in none.
 const GROUPS = {
   "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
-  Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
-  "Devices and machines": ["/docs/remote-access/", "/docs/workers/"],
+  Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/terminals/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
+  "Devices and machines": [
+    "/docs/using-the-console/",
+    "/docs/remote-access/",
+    "/docs/cloudflare-tunnel/",
+    "/docs/wall-display/",
+    "/docs/workers/",
+    "/docs/add-a-worker/",
+    "/docs/where-jobs-run/",
+    "/docs/worker-sign-ins/",
+    "/docs/worker-troubleshooting/",
+    "/docs/fly-sprites/",
+    "/docs/code-factory-cloud/",
+  ],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
 };
 
