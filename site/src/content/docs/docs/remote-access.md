@@ -160,29 +160,15 @@ code-factory remote terminal on                                     # or off
 you leave out stays as it is. `--listen-port 0` goes back to listening on the port itself. `--auto-cert` drops your own
 files for Let's Encrypt's certificate, and so does `--lets-encrypt`. If the Internet level is off, `remote setup` saves
 the hostname and says so: turn on LAN + Internet in the menu bar or the console before adding a passkey. For `--tunnel`,
-see [Cloudflare Tunnel](/docs/cloudflare-tunnel/#from-the-cli).
+see [Cloudflare Tunnel](/docs/cloudflare-tunnel/#from-the-cli). Every `remote` command and flag is in the
+[Reference](/docs/reference/#code-factory-remote).
 
 ### In the config file
 
-Everything above is kept in the `remote` block of `~/.config/code-factory/config.json`:
-
-```json
-"remote": {
-  "lan": { "enabled": true, "port": 7391 },
-  "internet": {
-    "enabled": false,
-    "hostname": "console.example.net",
-    "port": 443,
-    "listenPort": 8443,
-    "trustForwardedFor": false
-  },
-  "allowTerminal": false
-}
-```
-
-`internet.listenPort` is **Port on the Mac**: left out, the Internet level listens on `internet.port`.
-`internet.trustForwardedFor` is **Reaches the Mac through**: `true` for [a tunnel](/docs/cloudflare-tunnel/).
-`lan.port` (7391 by default) is set only here. A running Code Factory applies a change to this block within seconds.
+Everything above is kept in the `remote` block of `~/.config/code-factory/config.json`, `allowTerminal` for the live
+terminal among it. [Reference](/docs/reference/#remote-access) lists each field with its default. The LAN level's port, 7391
+unless you change it, is set only there, as `remote.lan.port`. A running Code Factory applies a change to this block within
+seconds.
 
 ## The remote link and the remote token
 

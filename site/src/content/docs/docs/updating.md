@@ -110,7 +110,7 @@ terminal share it.
 
 | In `~/.config/code-factory` | What it is |
 | --- | --- |
-| `config.json` | Your config: the repos, the accounts and their settings. |
+| `config.json` | Your config: the repos, the accounts and their settings ([each field](/docs/reference/#the-config-file)). |
 | `state.json` | The jobs, your skips and what the console remembers. |
 | `token` | The token in the console's link. |
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |

@@ -403,13 +403,10 @@ Mac. It is ready when nothing is left that [stops its jobs](/docs/worker-trouble
 code-factory workers add mini            # an alias in ~/.ssh/config; both numbers suggested from its memory and CPUs
 code-factory workers add box -sessions 2 # implementers at once then fit 2 sessions there
 code-factory workers list                # each worker, checked now
-code-factory workers test mini
-code-factory workers set mini -sessions 6
-code-factory workers set mini -implementers 3 # implementer subagents a job there runs together
-code-factory workers remove box
-code-factory workers machine -sessions 4 # this Mac's own cap; 0 for none
-code-factory workers machine -implementers 8
 ```
+
+[Reference](/docs/reference/#code-factory-workers) has the rest: testing a worker, changing its numbers or this Mac's, and
+removing one.
 
 A running Code Factory takes the CLI's changes in within seconds. A worker added with the CLI has no setup to finish: it
 takes jobs as soon as it is ready.
