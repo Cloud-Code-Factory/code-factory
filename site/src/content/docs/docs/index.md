@@ -65,5 +65,6 @@ Factory merge it.
 ### Keep it running
 
 - [Update or uninstall Code Factory](/docs/updating/).
+- [Look up a command, a flag or a setting](/docs/reference/), with its default.
 - [See what changed in each version](/docs/release-notes/).
 - [Fix a common problem](/docs/faq/).

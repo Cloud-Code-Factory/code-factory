@@ -35,5 +35,5 @@ export const sidebar = [
       "docs/code-factory-cloud",
     ],
   },
-  { label: "Updates and help", items: ["docs/updating", "docs/release-notes", "docs/faq"] },
+  { label: "Updates and help", items: ["docs/updating", "docs/reference", "docs/release-notes", "docs/faq"] },
 ];

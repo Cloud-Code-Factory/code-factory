@@ -98,7 +98,7 @@ The Relay level is turned on only from this Mac, as every level is:
   in the menu bar's dialog or with `code-factory remote confirm`. While it can't be chosen, a link beside it says why:
   **Sign in on the Cloud tab**, or **Subscribe on your account page**. What you saved for **Your own hostname** is kept.
 
-In the config file it is `relay.enabled`, in `remote` (see [In the config file](/docs/remote-access/#in-the-config-file)). Turning it on
+In the config file it is `relay.enabled`, in `remote` (see [Reference](/docs/reference/#remote-access)). Turning it on
 there doesn't check the account, so use one of the ways above. A file with both `internet.enabled` and `relay.enabled` on
 is refused.
 
