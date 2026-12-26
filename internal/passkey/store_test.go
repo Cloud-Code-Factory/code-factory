@@ -104,7 +104,7 @@ func TestPendingPasskeyCantSignInUntilApproved(t *testing.T) {
 	if got := s.Credentials(host); len(got) != 0 {
 		t.Fatalf("a pending passkey signs in: %v", got)
 	}
-	if _, err := s.SignIn(host, []byte("a"), 0); err == nil {
+	if _, _, err := s.SignIn(host, []byte("a"), 0); err == nil {
 		t.Fatal("a pending passkey got a session")
 	}
 	list, _ := s.List()
@@ -117,7 +117,7 @@ func TestPendingPasskeyCantSignInUntilApproved(t *testing.T) {
 	if got := s.Credentials(host); len(got) != 1 {
 		t.Fatalf("approved: credentials %v", got)
 	}
-	tok, err := s.SignIn(host, []byte("a"), 1)
+	tok, _, err := s.SignIn(host, []byte("a"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestDenyRefusesAnApprovedPasskey(t *testing.T) {
 func TestSessionLastsSevenDays(t *testing.T) {
 	s, c := newStore(t)
 	enrolled(t, s, "a")
-	tok, _ := s.SignIn(host, []byte("a"), 1)
+	tok, _, _ := s.SignIn(host, []byte("a"), 1)
 	c.advance(7*24*time.Hour - time.Minute)
 	if !s.Session(host, tok) {
 		t.Fatal("a session under 7 days old is refused")
@@ -170,8 +170,8 @@ func TestRevokeEndsItsSessions(t *testing.T) {
 	s, _ := newStore(t)
 	a := enrolled(t, s, "a")
 	enrolled(t, s, "b")
-	ta, _ := s.SignIn(host, []byte("a"), 1)
-	tb, _ := s.SignIn(host, []byte("b"), 1)
+	ta, _, _ := s.SignIn(host, []byte("a"), 1)
+	tb, _, _ := s.SignIn(host, []byte("b"), 1)
 	if err := s.Revoke(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestRevokeEndsItsSessions(t *testing.T) {
 	if !s.Session(host, tb) {
 		t.Fatal("another passkey's session ended")
 	}
-	if _, err := s.SignIn(host, []byte("a"), 2); err == nil {
+	if _, _, err := s.SignIn(host, []byte("a"), 2); err == nil {
 		t.Fatal("a revoked passkey signs in")
 	}
 }
@@ -189,7 +189,7 @@ func TestRevokeEndsItsSessions(t *testing.T) {
 func TestPasskeysBelongToTheirHostname(t *testing.T) {
 	s, _ := newStore(t)
 	enrolled(t, s, "a")
-	tok, _ := s.SignIn(host, []byte("a"), 1)
+	tok, _, _ := s.SignIn(host, []byte("a"), 1)
 	if s.Session("other.example.net", tok) {
 		t.Fatal("a session made on another hostname is admitted")
 	}
@@ -205,7 +205,7 @@ func TestSignInMarksLastUsed(t *testing.T) {
 	s, c := newStore(t)
 	p := enrolled(t, s, "a")
 	c.advance(time.Hour)
-	if _, err := s.SignIn(host, []byte("a"), 5); err != nil {
+	if _, _, err := s.SignIn(host, []byte("a"), 5); err != nil {
 		t.Fatal(err)
 	}
 	list, _ := s.List()

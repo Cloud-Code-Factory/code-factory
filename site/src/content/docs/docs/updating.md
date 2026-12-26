@@ -113,6 +113,7 @@ terminal share it.
 | `config.json` | Your config: the repos, the accounts and their settings ([each field](/docs/reference/#the-config-file)). |
 | `state.json` | The jobs, your skips and what the console remembers. |
 | `token` | The token in the console's link. |
+| `remote-addresses.json` | The network addresses already [announced as signed in](/docs/remote-access/#when-a-device-signs-in) at the LAN level. |
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |
 | `plugin/` | Code Factory's Claude Code plugin, written out for the version you run. |
 | `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. |

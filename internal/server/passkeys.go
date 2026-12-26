@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	_ "embed"
 	"encoding/hex"
@@ -19,7 +18,6 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 	"github.com/Cloud-Code-Factory/code-factory/internal/passkey"
 )
 
@@ -126,8 +124,8 @@ func (g *RemoteGuard) admitInternet(r *http.Request, rl rule, ip netip.Addr, sty
 		}
 		return http.StatusUnauthorized, "no passkey session, or it ended: sign in with your passkey at /login"
 	}
-	if g.signIns().first(ip) {
-		g.announce(ip)
+	if g.signIns().firstSession(ip) {
+		slog.Info("remote access: a passkey session at a new address", "address", ip.String())
 	}
 	return g.signedIn(rl)
 }
@@ -303,18 +301,17 @@ func enrollmentRefusal(err error) string {
 // askApproval tells the operator a passkey waits for Approve or Deny, which only the menu bar or the CLI gives: by its
 // ID, which the device shows too, and its device's short name.
 func (g *RemoteGuard) askApproval(p passkey.Passkey) {
-	if g.Notify == nil {
-		return
-	}
-	go func() {
-		err := g.Notify.Notify(context.Background(), "Code Factory: a device wants to add a passkey",
-			fmt.Sprintf("Passkey %s, %s at %s. Approve it only when the device shows the ID %s: in the menu bar's "+
-				"Passkeys, or run `code-factory remote approve %s`.", p.ID, p.Device(), p.Address, p.ID, p.ID),
-			notify.Target{})
-		if err != nil {
-			slog.Warn("passkeys: the approval notification", "error", err.Error())
-		}
-	}()
+	g.tell("Code Factory: a device wants to add a passkey",
+		fmt.Sprintf("Passkey %s, %s at %s. Approve it only when the device shows the ID %s: in the menu bar's "+
+			"Passkeys, or run `code-factory remote approve %s`.", p.ID, p.Device(), p.Address, p.ID, p.ID))
+}
+
+// announcePasskey tells the operator a passkey sign-in completed at ip, by the passkey's ID and its device's short name.
+func (g *RemoteGuard) announcePasskey(p passkey.Passkey, ip netip.Addr) {
+	slog.Info("passkeys: a device signed in", "id", p.ID, "address", ip.String())
+	g.tell("Code Factory: a device signed in",
+		fmt.Sprintf("Passkey %s, %s, signed in at %s. Not you? Revoke the passkey in the console, the menu bar's "+
+			"Passkeys, or with `code-factory remote revoke %s`.", p.ID, p.Device(), ip, p.ID))
 }
 
 // loginBegin is POST /api/passkey/login/begin: the sign-in options. They name no passkey, so a stranger learns
@@ -344,7 +341,7 @@ func (s *Server) loginBegin(w http.ResponseWriter, r *http.Request) {
 }
 
 // loginFinish is POST /api/passkey/login/finish?ceremony=<id>: a verified assertion starts a passkey session, its
-// cookie lasting as long as it does.
+// cookie lasting as long as it does, and tells the operator.
 func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 	g := internetGuard(w, r)
 	if g == nil {
@@ -372,13 +369,14 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 		g.refuse(w, r, http.StatusUnauthorized, "that passkey can't sign in here")
 		return
 	}
-	tok, err := g.passkeys().SignIn(g.Hostname, cred.ID, cred.Authenticator.SignCount)
+	tok, p, err := g.passkeys().SignIn(g.Hostname, cred.ID, cred.Authenticator.SignCount)
 	if err != nil {
 		g.refuse(w, r, http.StatusUnauthorized, "that passkey can't sign in here")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: tok, Path: "/", MaxAge: int(passkey.SessionTTL / time.Second),
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+	g.announcePasskey(p, g.clientAddr(r))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

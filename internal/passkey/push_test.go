@@ -18,7 +18,7 @@ func sub(endpoint string) PushSubscription {
 func TestPushBelongsToTheSessionsPasskey(t *testing.T) {
 	s, _ := newStore(t)
 	phone, tablet := enrolled(t, s, "phone"), enrolled(t, s, "tablet")
-	tok, err := s.SignIn(host, []byte("phone"), 1)
+	tok, _, err := s.SignIn(host, []byte("phone"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

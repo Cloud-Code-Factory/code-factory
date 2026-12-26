@@ -249,12 +249,14 @@ func (p Passkey) usable(hostname string) bool {
 }
 
 // SignIn starts a passkey session for the approved passkey whose credential is credID, on hostname, after a
-// verified assertion that left the authenticator's counter at signCount; the token is the session cookie's value.
-func (s *Store) SignIn(hostname string, credID []byte, signCount uint32) (string, error) {
+// verified assertion that left the authenticator's counter at signCount: the token, which is the session cookie's
+// value, and the passkey.
+func (s *Store) SignIn(hostname string, credID []byte, signCount uint32) (string, Passkey, error) {
 	tok, err := randomHex(32)
 	if err != nil {
-		return "", err
+		return "", Passkey{}, err
 	}
+	var used Passkey
 	err = s.update(func(d *data) error {
 		for i := range d.Passkeys {
 			p := &d.Passkeys[i]
@@ -263,12 +265,16 @@ func (s *Store) SignIn(hostname string, credID []byte, signCount uint32) (string
 				p.LastUsed = now
 				p.Credential.Authenticator.SignCount = signCount
 				d.Sessions = append(d.Sessions, session{Hash: hash(tok), Passkey: p.ID, Created: now})
+				used = *p
 				return nil
 			}
 		}
 		return ErrNoPasskey
 	})
-	return tok, err
+	if err != nil {
+		return "", Passkey{}, err
+	}
+	return tok, used, nil
 }
 
 // Session is whether token is a live passkey session on hostname: under SessionTTL old, its passkey still there.
