@@ -48,6 +48,10 @@ export interface State {
    */
   memoryPausedOn?: string[];
   /**
+   * MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
+   */
+  macTesting?: boolean;
+  /**
    * QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
    * none before the first.
    */
@@ -372,6 +376,20 @@ export interface Setup {
    * OpenAtLogin is the wizard's Open Code Factory at login box, sent only when the wizard offers it (OpenAtLogin).
    */
   openAtLogin?: boolean;
+  /**
+   * SessionsAtOnce (0: no cap) and ImplementersAtOnce (0: the default) are the Mac's own numbers; one left out is
+   * the default.
+   */
+  sessionsAtOnce?: number /* int */;
+  implementersAtOnce?: number /* int */;
+}
+/**
+ * MacSuggestion is the sessions and implementers at once suggested for the Mac, and what that is based on ("8 CPUs and
+ * 16 GB of memory"); empty when its CPUs or memory can't be read. The setup wizard fills its last step in with it.
+ */
+export interface MacSuggestion {
+  suggested?: workers.Numbers;
+  suggestedFrom?: string;
 }
 /**
  * Pause is one reason a repo's Auto starts nothing for now, as the page shows it.
@@ -724,9 +742,9 @@ export interface WorkerRepo {
 }
 /**
  * MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
- * them, and its live jobs.
+ * them, its live jobs, and the numbers suggested for it (the Mac's console only).
  */
-export interface MacView {
+export interface MacView extends MacSuggestion {
   os: string;
   arch: string;
   cpus: number /* int */;

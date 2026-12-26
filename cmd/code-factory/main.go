@@ -620,8 +620,10 @@ func start(o options) (*started, error) {
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)
-	// Copies of a built-in workload are run there to see how many implementers the worker keeps up with. It takes no job meanwhile.
+	// Copies of a built-in workload are run there, or on the Mac itself, to see how many implementers it keeps up with. It
+	// takes no job meanwhile.
 	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
+		Local:      &capacity.Local{Env: sessions.CleanEnv(os.Environ(), ""), CPUs: runtime.NumCPU(), Memory: resources.System{}.Machine},
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Sched.Testing = h.Jobs.WorkerHeld
 	h.Jobs.OnChange = h.Sched.OnChange
@@ -633,7 +635,7 @@ func start(o options) (*started, error) {
 			slog.Error("remote access is off", "error", cloud.LogText(err))
 		}
 		h.ResumeCloudWorkers() // before anything connects to a worker
-		h.Capacity.Recover(func(alias string) bool { _, ok := cfg.Worker(alias); return ok })
+		h.Capacity.Recover(func(alias string) bool { _, ok := cfg.Worker(alias); return ok || alias == capacity.Mac })
 		wasRunning := runningJobs(store)
 		if err := h.Jobs.Recover(context.Background()); err != nil {
 			slog.Error("the restart check", "error", err.Error())

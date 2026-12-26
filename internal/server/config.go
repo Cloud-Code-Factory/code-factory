@@ -182,7 +182,7 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	name, err := s.addRepoToConfig(req, nil, fileLoaded)
+	name, err := s.addRepoToConfig(req, nil, macNumbers{}, fileLoaded)
 	logAction("add repo", err, "repo", name, "folder", req.Folder)
 	if err != nil {
 		configError(w, err)
@@ -199,11 +199,14 @@ const (
 	fileInvalid
 )
 
-// addRepoToConfig reads req's checkout and adds its repo, after the named accounts given (the setup wizard's), through
+// macNumbers are the Mac's own sessions and implementers at once, as Finish setup sends them; nil: the default.
+type macNumbers struct{ sessions, implementers *int }
+
+// addRepoToConfig reads req's checkout and adds its repo, after the named accounts and the Mac's numbers given (the setup wizard's), through
 // one checked config update, returning its name. Finish setup never replaces a config file fixed or made by hand since
 // code-factory last read it: with fileNone, a config file there now is refused with Conflict; with fileInvalid, one
 // that loads now is. Both are checked under the config's lock just before it writes, after the checkout is read.
-func (s *Server) addRepoToConfig(req RepoAdd, accounts []config.Account, file int) (string, error) {
+func (s *Server) addRepoToConfig(req RepoAdd, accounts []config.Account, mac macNumbers, file int) (string, error) {
 	top, name, err := config.Checkout(req.Folder)
 	if err != nil {
 		return "", err
@@ -222,6 +225,12 @@ func (s *Server) addRepoToConfig(req RepoAdd, accounts []config.Account, file in
 			if _, err := config.Load(path); err == nil {
 				return config.Conflict{Msg: "the config file loads now: reload to load it rather than start fresh"}
 			}
+		}
+		if mac.sessions != nil {
+			c.MachineSessions = *mac.sessions
+		}
+		if mac.implementers != nil {
+			c.MachineImplementers = *mac.implementers
 		}
 		for _, a := range accounts {
 			c.Accounts = append(c.Accounts, config.Account{Name: strings.TrimSpace(a.Name), ConfigDir: strings.TrimSpace(a.ConfigDir)})

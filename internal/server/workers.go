@@ -47,6 +47,9 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 		MachineImplementersAtOnce: s.cfg.MachineImplementersAtOnce(),
 		Mac:                       MacView{OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(), Jobs: s.jobsOn("")},
 		Workers:                   []WorkerView{}, Aliases: []string{}, Repos: []WorkerRepo{}}
+	if local {
+		v.Mac.MacSuggestion = s.macSuggestion(r.Context())
+	}
 	for _, repo := range s.cfg.RepoList() {
 		v.Repos = append(v.Repos, WorkerRepo{Name: repo.Name, WhereJobsRun: cmp.Or(repo.WhereJobsRun, config.MacOnly)})
 	}
