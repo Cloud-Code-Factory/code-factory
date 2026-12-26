@@ -32,6 +32,9 @@ const (
 type sizes struct {
 	mu      sync.Mutex
 	windows map[windowKey]*sized
+	// names are each window's sized.names, kept once its last screen has closed: a worker whose connection dropped can
+	// hold on to a screen's client long after that.
+	names map[windowKey]map[string]time.Time
 }
 
 type windowKey struct{ host, socket, server, window string }
@@ -78,7 +81,11 @@ func (z *sizes) join(key windowKey, tm *tmux.Tmux, view string, at size, backgro
 	defer z.mu.Unlock()
 	w := z.windows[key]
 	if w == nil {
-		w = &sized{tm: tm, window: key.window, view: view, wake: make(chan struct{}, 1), names: map[string]time.Time{}}
+		w = &sized{tm: tm, window: key.window, view: view, wake: make(chan struct{}, 1), names: z.names[key]}
+		if w.names == nil {
+			w.names = map[string]time.Time{}
+			z.names[key] = w.names
+		}
 		z.windows[key] = w
 		go z.follow(key, w)
 	}
@@ -132,20 +139,34 @@ func (s *screen) typed() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	wait := time.Until(w.looked.Add(typedTick))
-	if w.inUse != s || wait <= 0 {
+	if w.inUse != s || !w.taking && wait <= 0 {
 		w.use(s)
 		w.nudge()
 		return
 	}
-	if w.looking {
-		return
+	if !w.looking {
+		s.lookIn(wait)
+	}
+}
+
+// lookIn has the window looked at after wait for what s typed. Not while a look for it is still on its way: another use
+// would start that one over, and with tmux slow to answer (a worker's), typing on would keep it from ever ending.
+// w.mu is held.
+func (s *screen) lookIn(wait time.Duration) {
+	w := s.w
+	if w.taking {
+		wait = max(wait, typedTick)
 	}
 	w.looking = true
 	time.AfterFunc(wait, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.looking = false
-		if w.inUse == s {
+		switch {
+		case w.inUse != s:
+		case w.taking:
+			s.lookIn(typedTick)
+		default:
 			w.use(s)
 			w.nudge()
 		}
@@ -238,9 +259,9 @@ func (w *sized) settle() time.Duration {
 	if err != nil {
 		return w.failed(err)
 	}
-	byHand := false // a terminal attached by hand shows the window
-	for _, c := range now.Clients {
-		byHand = byHand || !w.ours(c, attached)
+	byHand, going, stale := w.others(now.Clients, attached)
+	if going && again == 0 {
+		again = handTick
 	}
 
 	w.mu.Lock()
@@ -295,6 +316,7 @@ func (w *sized) settle() time.Duration {
 		use.Client, use.Unflag = in.name, in.ignored
 		use.Take = !now.Fits(to[in].cols, to[in].rows) && !resizes && (in.ignored || taking && now.Latest)
 	}
+	use.Ignore = stale
 	var flagged []*screen
 	for _, s := range attached {
 		if s != in && !s.ignored {
@@ -329,22 +351,33 @@ func (w *sized) settle() time.Duration {
 	return again
 }
 
-// ours is whether the client called name is one of attached's, or of a screen that has just left and may take a moment
-// to go: later, its name may be another's.
-func (w *sized) ours(name string, attached []*screen) bool {
-	if slices.ContainsFunc(attached, func(s *screen) bool { return s.name == name }) {
-		w.names[name] = time.Time{}
-		return true
+// others sorts out the clients whose size counts that aren't attached's: byHand is whether a terminal attached by hand
+// is one. The others are of screens that have left: going is whether one may only need a moment to go, and stale are the
+// names of those that had it, which a worker holds on to after its connection dropped.
+func (w *sized) others(clients []tmux.Client, attached []*screen) (byHand, going bool, stale []string) {
+	for _, s := range attached {
+		w.names[s.name] = time.Time{}
 	}
-	left, ok := w.names[name]
-	if !ok {
-		return false
+	for _, c := range clients {
+		if slices.ContainsFunc(attached, func(s *screen) bool { return s.name == c.Name }) {
+			continue
+		}
+		left, ok := w.names[c.Name]
+		if !ok || c.Session != w.view { // a name can be another's later, but only a screen's client is on the view
+			byHand = true
+			continue
+		}
+		if left.IsZero() {
+			left = time.Now()
+			w.names[c.Name] = left
+		}
+		if time.Since(left) < handTick {
+			going = true
+		} else {
+			stale = append(stale, c.Name)
+		}
 	}
-	if left.IsZero() {
-		left = time.Now()
-		w.names[name] = left
-	}
-	return time.Since(left) < handTick
+	return byHand, going, stale
 }
 
 // failed is settle's answer when tmux refused, or its machine couldn't be reached: a client may just have gone.

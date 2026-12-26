@@ -65,6 +65,20 @@ describe("a job's terminal", () => {
       expect(sockets.map((s) => inBackground(s.url))).toEqual([false, false]);
     });
 
+    it("not when it is full screen in a page that loads hidden, until it is in view", () => {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      try {
+        render(<JobTerminal jobId="j1" name="widgets-spec-3" fullScreen />);
+        expect(inBackground(sockets[0]!.url)).toBe(true);
+        expect(resizes()).toEqual([]);
+        visibility.mockReturnValue("visible");
+        backInView();
+        expect(resizes()).toEqual([use]);
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
     it("when it is tapped, takes the focus or goes full screen, its size unchanged", () => {
       const { rerender } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
       act(() => void terms[0]!.helper!.dispatchEvent(new Event("pointerdown", { bubbles: true })));

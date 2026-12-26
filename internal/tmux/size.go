@@ -27,8 +27,11 @@ func (t *Tmux) ClientName(ctx context.Context, view, id string) (string, error) 
 type Sizing struct {
 	Cols, Rows int
 	Latest     bool     // it follows the client used last (window-size latest)
-	Clients    []string // the clients showing it whose size counts, by name
+	Clients    []Client // the clients showing it whose size counts
 }
+
+// Client is a tmux client, by its name, and the session it is on.
+type Client struct{ Name, Session string }
 
 // Fits is whether the window is as a view's client of cols by rows makes it: a row less, for the status row.
 func (s Sizing) Fits(cols, rows int) bool {
@@ -41,7 +44,7 @@ func (t *Tmux) Sizing(ctx context.Context, window string) (Sizing, error) {
 		return Sizing{}, err
 	}
 	out, err := t.Run(ctx, "display-message", "-p", "-t", window, "#{window_width} #{window_height} #{window-size}", ";",
-		"list-clients", "-F", "#{window_id} #{client_name} #{client_flags}")
+		"list-clients", "-F", "#{window_id} #{client_name} #{client_flags} #{client_session}")
 	if err != nil {
 		return Sizing{}, err
 	}
@@ -54,9 +57,9 @@ func (t *Tmux) Sizing(ctx context.Context, window string) (Sizing, error) {
 	s.Cols, _ = strconv.Atoi(f[0])
 	s.Rows, _ = strconv.Atoi(f[1])
 	for _, l := range strings.Split(rest, "\n") {
-		c := strings.Fields(l)
-		if len(c) == 3 && c[0] == window && !strings.Contains(","+c[2]+",", ",ignore-size,") {
-			s.Clients = append(s.Clients, c[1])
+		c := strings.SplitN(l, " ", 4) // a session's name can have spaces
+		if len(c) == 4 && c[0] == window && !strings.Contains(","+c[2]+",", ",ignore-size,") {
+			s.Clients = append(s.Clients, Client{Name: c[1], Session: c[3]})
 		}
 	}
 	return s, nil

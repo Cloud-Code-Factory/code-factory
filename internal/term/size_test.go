@@ -58,7 +58,11 @@ func TestRelayPTY(t *testing.T) {
 	if script == "" {
 		t.Skip("run by eachMachine")
 	}
-	relayPTY(script)
+	if os.Getenv("CF_RELAY_LEAVES") == "1" {
+		relayLeaving("CF_RELAY_LEAVES=0")
+	} else {
+		relayPTY(script)
+	}
 	os.Exit(0)
 }
 
@@ -299,4 +303,55 @@ func TestABackgroundResizeIsJudgedByWhatCameBefore(t *testing.T) {
 	w.resize(c, 110, true)
 	w.stays("the console resized in the background", 80)
 	w.stays("and once tmux has answered again", 80)
+}
+
+// Typing on takes the size even where tmux answers slower than the keys come, as a worker's can.
+func TestTypingOnTakesTheSizeFromASlowTmux(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	slowed, slow, _ := slowly(t, tm)
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, slowed, panes)}
+	mac := w.open(160, true)
+	w.wants("the Mac opened it", 160)
+	w.open(45, false)
+	w.wants("the phone opened it", 45)
+	w.attached(2)
+	time.Sleep(700 * time.Millisecond) // settled
+	slow()
+	for end := time.Now().Add(4 * time.Second); w.width() != "160"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("typing on the Mac for 4s left the window %s wide, want 160", w.width())
+		}
+		w.typed(mac, "x")
+	}
+}
+
+// A worker whose connection dropped can keep a closed screen's client, which isn't a terminal attached by hand: the
+// console that connects again by itself has the size all the same, and its window's changes.
+func TestAClientAWorkerHoldsOnToDoesNotKeepTheSize(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	served := &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Host: "mini", Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
+		if !tty {
+			return exec.CommandContext(ctx, "sh", "-c", script)
+		}
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRelayPTY$")
+		cmd.Env = append(os.Environ(), "CF_RELAY_PTY="+script, "CF_RELAY_LEAVES=1")
+		return cmd
+	}}
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, served, panes)}
+	c := w.open(100, false)
+	w.wants("opened", 100)
+	time.Sleep(500 * time.Millisecond) // settled
+	c.CloseNow()
+	time.Sleep(500 * time.Millisecond)
+	w.attached(1) // still there
+	c = w.open(90, true)
+	w.wants("connected again by itself", 90)
+	w.attached(2)
+	time.Sleep(3 * time.Second) // longer than a client that has left takes to go
+	w.resize(c, 80, true)
+	w.wants("resized in the background", 80)
 }

@@ -230,8 +230,9 @@ export function LiveTerminal({
     fitBox();
     let server: string | undefined; // the tmux server a window's terminal is on, once it has said (its server frame)
     // In use here since the server was last heard from: if the socket turns out dead, the next one takes the size.
-    // Opened by hand, it is in use from the start.
-    let using = focusTick > 0 || fullRef.current;
+    // Opened by hand, it is in use from the start; not full screen in a page that loads out of view, as a hidden tab does
+    // again after an update.
+    let using = focusTick > 0 || (fullRef.current && document.visibilityState !== "hidden");
     const open = () => {
       const at = { cols: term.cols, rows: term.rows, background: !using };
       if (firstRunWorker !== undefined) return openFirstRunSocket(firstRunWorker, firstRunDir, at);
@@ -580,7 +581,7 @@ export function LiveTerminal({
   }, [jobId, blankTerminal, takesImages, input]);
 
   useEffect(() => {
-    if (fullScreen) takeRef.current();
+    if (fullScreen && document.visibilityState !== "hidden") takeRef.current(); // hidden, once it is back in view
   }, [fullScreen]);
 
   useEffect(() => {
