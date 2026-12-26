@@ -701,8 +701,7 @@ scenes.push({
         }),
       ],
     }),
-    "/api/worker/display": { install: { phase: "", runs: [] }, remove: { commands: [] } },
-    "/api/worker/display/check": {
+    "POST /api/worker/display/check": {
       check: {
         missing: [],
         warnings: [{ kind: "blanking", text: "Its screen goes blank after a while.", fix: "On shelf-pi, run sudo raspi-config and turn off Display Options › Screen Blanking." }],

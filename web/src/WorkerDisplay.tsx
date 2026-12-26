@@ -243,6 +243,11 @@ function Problems({ label, problems }: { label: string; problems: DisplayProblem
     <ul aria-label={label}>
       {problems.map((p) => (
         <li key={p.kind + p.text}>
+          {label === "Warnings" && (
+            <>
+              <span className="worker-warning">Warning</span>{" "}
+            </>
+          )}
           {p.text} {p.fix}
           {(p.kind === "lan" || p.kind === "token") && (
             <>

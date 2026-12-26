@@ -535,3 +535,15 @@ func TestWorkersCommandWontRemoveACloudWorker(t *testing.T) {
 		t.Errorf("after the refusal: %+v %t", w, ok)
 	}
 }
+
+// Removing a worker with a wall display says that it stays there, and how to remove it: the CLI doesn't reach the worker.
+func TestRemovingAWorkerSaysItsWallDisplayStays(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "pi", "sessionsAtOnce": 1, "wallDisplay": {}}, {"alias": "mini", "sessionsAtOnce": 1}]}`)
+	if code, out, errOut := runWorkers(t, dir, "remove", "pi"); code != 0 || !strings.Contains(out, "Its wall display is still on pi.") || !strings.Contains(out, "rm -rf ~/.code-factory/wall-display") {
+		t.Errorf("pi: %d %q %q", code, out, errOut)
+	}
+	if code, out, errOut := runWorkers(t, dir, "remove", "mini"); code != 0 || strings.Contains(out, "wall display") {
+		t.Errorf("mini: %d %q %q", code, out, errOut)
+	}
+}
