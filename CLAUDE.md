@@ -35,7 +35,7 @@ The public site's pages (Home, the product page at `/`, whose words are in `site
 - **Using the console**: the side panel, windows, images, installing it, phones, push notifications.
 - **Remote access**: the levels, turning it on, links and tokens, passkeys, what a remote device can do. **Cloudflare Tunnel** and **Wall display**: each its own subject.
 - **Workers**: what one is and whether to add one. **Add a worker**: setup, tools, capacity. **Where jobs run**: a repo's workers and tools, slots, Auto's choice, the Machine menu. **Worker sign-ins and security**: GitHub and Claude there, and what a worker holds. **Worker troubleshooting**: its states, problems, warnings and readiness. **Fly Sprites**: their setup.
-- **Code Factory Cloud**: everything that needs it, which isn't available yet; other pages keep at most a sentence that says so and a link.
+- **Code Factory Cloud**: everything that needs it, which isn't available yet; other pages keep at most a sentence that says so and a link, except Reference, which has its commands and fields.
 - **Updating and uninstalling**: these, and where state is kept. **Reference**: every command, flag, config field and repo setting, with its default. **FAQ / troubleshooting**: a common problem and its fix.
 - Home, when something it says stops being true.
 
