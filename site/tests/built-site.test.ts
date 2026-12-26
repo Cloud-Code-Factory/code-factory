@@ -334,7 +334,7 @@ describe("Worker sign-ins and security", () => {
   it("covers GitHub's sign-in and a token, the Claude accounts, and what a worker holds", () => {
     const text = main().textContent!;
     for (const term of ["gh auth login", "GH_TOKEN", "Use a token instead", "Only select repositories", "Commit statuses", "push to acme/api",
-      "claude auth login", "First run", "CLAUDE_CONFIG_DIR", "same login", "ForwardAgent", "StrictHostKeyChecking accept-new", "display token"]) {
+      "claude auth login", "First run", "CLAUDE_CONFIG_DIR", "same login", "ForwardAgent", "StrictHostKeyChecking accept-new", "wall display"]) {
       expect(text).toContain(term);
     }
   });
