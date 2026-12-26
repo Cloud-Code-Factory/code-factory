@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   cancelCapacityTest,
   type CapacityTest as Test,
@@ -13,6 +13,9 @@ import { Output } from "./InstallTools";
 import { errorMessage, PendingButton } from "./Pending";
 import { formatBytes } from "./Resources";
 import { loginPoll } from "./SignIn";
+
+// testable is whether a worker's capacity can be tested: not a cloud worker's or a Fly Sprite's, which are billed by use.
+export const testable = (w: Worker) => !w.cloud && !w.readiness?.sprite;
 
 const live = (t: Test | null) => !!t && t.phase !== "" && t.phase !== "done";
 
@@ -93,7 +96,7 @@ function stopText(t: Test, machine: string): string {
 export function CapacityTest({ worker, save }: { worker?: Worker; save: (n: Numbers) => Promise<boolean> }) {
   const alias = worker?.alias ?? "";
   const machine = alias || THE_MAC;
-  const offered = !worker?.cloud && !worker?.readiness?.sprite;
+  const offered = !worker || testable(worker);
   const [test, setTest] = useState<Test | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -253,14 +256,34 @@ function Rounds({ test }: { test: Test }) {
 export function MacSuggested({ mac, saved, save }: { mac: MacSuggestion; saved: Numbers; save: (n: Numbers) => Promise<boolean> }) {
   const n = mac.suggested;
   if (!n) return null;
+  return (
+    <Suggested suggested={n} saved={saved} save={save}>
+      Suggested from its {mac.suggestedFrom}, half of the memory left for your apps: {numbersText(n)} at once.
+    </Suggested>
+  );
+}
+
+// Suggested is what a machine's CPUs and memory suggest for it, said by children, with a button that saves it unless it
+// is what the machine has. No save, as on a remote device, is no button.
+export function Suggested({
+  suggested: n,
+  saved,
+  save,
+  children,
+}: {
+  suggested: Numbers;
+  saved: Numbers;
+  save?: (n: Numbers) => Promise<boolean>;
+  children: ReactNode;
+}) {
   const inUse = n.sessions === saved.sessions && n.implementers === saved.implementers;
   return (
     <div className="mac-suggested">
       <p>
-        Suggested from its {mac.suggestedFrom}, half of the memory left for your apps: {numbersText(n)} at once.
+        {children}
         {inUse && " These are its numbers now."}
       </p>
-      {!inUse && (
+      {!inUse && save && (
         <PendingButton busyLabel="Saving…" onClick={() => save(n)}>
           Use the suggested numbers
         </PendingButton>

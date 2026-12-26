@@ -23,6 +23,7 @@ export function MachineNumbers({
   sessions,
   implementers,
   noCap = false,
+  testable = true,
   readOnly,
   implementersRef,
   save,
@@ -31,6 +32,7 @@ export function MachineNumbers({
   sessions: number;
   implementers: number;
   noCap?: boolean;
+  testable?: boolean; // its capacity can be tested, on the Mac's console
   readOnly: boolean;
   implementersRef?: Ref<HTMLInputElement>;
   save: (change: MachineChange) => Promise<boolean>;
@@ -41,7 +43,8 @@ export function MachineNumbers({
   if (readOnly) {
     return (
       <p className="machine-text">
-        {sessions > 0 ? `${sessions} sessions at once` : "No cap on sessions at once"}, {implementers} implementers at once
+        Set now: {sessions > 0 ? `${sessions} ${sessions === 1 ? "session" : "sessions"} at once` : "No cap on sessions at once"}, {implementers}{" "}
+        {implementers === 1 ? "implementer" : "implementers"} at once. To change them{testable && " or test capacity"}, open the console on the Mac.
       </p>
     );
   }
