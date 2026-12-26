@@ -296,16 +296,23 @@ const (
 )
 
 // displaySummary is GET /api/display: what the wall display shows, from what code-factory holds already. Reading it
-// starts no work: no GitHub or tmux read, no job, no worker check and no connection to a worker. Only when its address
-// last did is kept, in memory.
+// starts no work: no GitHub or tmux read, no job, no worker check and no connection to a worker. The one thing it reads is
+// this machine's own CPU and memory, without a process listing. Only when its address last did is kept, in memory.
 func (s *Server) displaySummary(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	on := "" // the worker the display is on
 	if g := remoteRequest(r); g != nil {
-		s.noteDisplayRead(g.clientAddr(r), time.Now())
+		from := g.clientAddr(r).Unmap().WithZone("") // as ReadDisplayState and the samples have a worker's addresses
+		s.noteDisplayRead(from, now)
+		on = s.workerAt(from, now)
 	}
-	writeJSON(w, http.StatusOK, s.display(time.Now()))
+	d := s.display(now, on)
+	d.Mac = s.displayMachineUse(r.Context())
+	writeJSON(w, http.StatusOK, d)
 }
 
-func (s *Server) display(now time.Time) Display {
+// display is the summary for a display on the worker on; "" for one anywhere else.
+func (s *Server) display(now time.Time, on string) Display {
 	d := Display{AnsweredAt: now.Local().Format(time.RFC3339), Page: s.displayPageName(), NeedsYou: []DisplayWait{}, Running: []DisplayJob{},
 		Failed: []DisplayFailure{}, UpNext: []DisplayNext{}, Accounts: []DisplayAccount{}, Workers: []DisplayWorker{}}
 	if s.Jobs != nil {
@@ -323,15 +330,26 @@ func (s *Server) display(now time.Time) Display {
 		if wk.SettingUp {
 			health = "setting-up"
 		}
-		d.Workers = append(d.Workers, DisplayWorker{Name: wk.Alias, Health: health})
+		v := DisplayWorker{Name: wk.Alias, Health: health}
+		if health == "ok" {
+			v.Figures = s.displayWorkerFigures(wk.Alias, now)
+		}
+		d.Workers = append(d.Workers, v)
 	}
-	// When some are left out, never the ones worth knowing about: the workers with a problem, the accounts with least left.
+	if on != "" && d.NeedsYouCount == 0 {
+		d.Graph = s.workerGraph(on, now)
+	}
+	// When some are left out, never the ones worth knowing about: the workers with a problem and the one the display is on,
+	// the accounts with least left.
 	if len(d.Accounts) > displayAccounts {
 		slices.SortStableFunc(d.Accounts, func(a, b DisplayAccount) int { return cmp.Compare(a.least(), b.least()) })
 	}
 	if len(d.Workers) > displayWorkers {
 		rank := map[string]int{"problem": 0, "setting-up": 1, "checking": 1, "ok": 2}
 		slices.SortStableFunc(d.Workers, func(a, b DisplayWorker) int { return cmp.Compare(rank[a.Health], rank[b.Health]) })
+		if i := slices.IndexFunc(d.Workers, func(w DisplayWorker) bool { return w.Name == on }); i >= displayWorkers {
+			d.Workers[displayWorkers-1] = d.Workers[i]
+		}
 	}
 	d.Accounts, d.AccountCount = firstRows(d.Accounts, displayAccounts)
 	d.Workers, d.WorkerCount = firstRows(d.Workers, displayWorkers)

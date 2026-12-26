@@ -255,7 +255,7 @@ The token a device signs in with at the LAN level, apart from the one the Mac's 
 _Avoid_: remote password, device key
 
 **Wall display**:
-A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020).
+A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from.
 _Avoid_: dashboard, kiosk, status page
 
 **Display token**:
@@ -295,5 +295,5 @@ The link a remote device opens the console with: the Mac's LAN address with the 
 _Avoid_: share link, invite link
 
 **Resource use**:
-Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them, as the console shows it now.
+Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them. The console shows it now, and the wall display shows the machines' now, never a job's. Only the last 30 minutes of each worker's are kept, in memory, for the graph on a wall display on that worker.
 _Avoid_: stats, metrics, load

@@ -1,12 +1,13 @@
-// Package resources is resource use as the console shows it: this machine's CPU, memory and memory pressure, and
-// the CPU and memory of each job's or blank terminal's process tree. Read only when the console asks for state: no
-// background sampler, nothing stored but the previous CPU readings, which a CPU figure needs. The one exception is the
-// memory pressure alone (Pressure), which the scheduler reads on every pass for the memory pause.
+// Package resources is resource use as the console and the wall display show it: this machine's CPU, memory and memory
+// pressure, and the CPU and memory of each job's or blank terminal's process tree. This machine's are read only when one of
+// them asks: no background sampler, nothing stored but the previous CPU readings, which a CPU figure needs. The one
+// exception is the memory pressure alone (Pressure), which the scheduler reads on every pass for the memory pause.
 package resources
 
 import (
 	"bytes"
 	"context"
+	"net/netip"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -53,6 +54,8 @@ type Reading struct {
 	// CPU is the CPU figure itself, over all cores, for a source with no tick counters (a macOS worker): used
 	// instead of Ticks.
 	CPU *float64
+	// Addresses are the addresses a worker's machine has, loopback ones left out; none for this machine.
+	Addresses []netip.Addr
 }
 
 // Source reads the figures: the process listing and the machine's.
@@ -178,6 +181,10 @@ func level(pressure string, hot int) string {
 // 5-second polls. A CPU figure over a longer gap isn't current, and hot polls that far apart aren't in a row.
 const staleAfter = 15 * time.Second
 
+// maxCPUGap is the MaxGap of the samplers read all the time (Apart's and Remotes'): several of their polls, a slow one
+// included.
+const maxCPUGap = 30 * time.Second
+
 // minTreeInterval is the shortest wall time a tree's CPU figure is read over: ps counts CPU time in hundredths, so a
 // poll sooner after the last one (another console's, or the page's refresh after an action) keeps each tree's last
 // figure rather than read it over a few milliseconds.
@@ -192,6 +199,9 @@ type Sampler struct {
 	// (another console's, or the page's refresh after an action) keeps the last figure and doesn't count as a poll
 	// for the hot CPU, rather than reading CPU over a few milliseconds. 0: any interval.
 	MinTicks uint64
+	// MaxGap is the longest time between two readings a CPU figure is read over: after a longer one there is none until
+	// the next reading, as the figure would be the average since a reading long past. 0: any gap.
+	MaxGap time.Duration
 	// Now is the time; nil: the clock's.
 	Now func() time.Time
 
@@ -204,6 +214,12 @@ type Sampler struct {
 	procs    map[int]float64 // each process's CPU time at procsAt; nil before the first listing
 	procsAt  time.Time
 	treeCPUs map[int]float64 // each tree's last CPU figure, by its root's pid
+}
+
+// Apart is a sampler of the same source with readings of its own, for a reader whose polls must not count as s's: s's
+// CPU figures and hot polls stay as they are. It gives no CPU figure over a gap longer than maxCPUGap.
+func (s *Sampler) Apart() *Sampler {
+	return &Sampler{Src: s.Src, MinTicks: s.MinTicks, MaxGap: maxCPUGap, Now: s.Now}
 }
 
 func (s *Sampler) now() time.Time {
@@ -294,6 +310,9 @@ func (s *Sampler) machine(ctx context.Context) *Machine {
 		return nil
 	}
 	at := s.now()
+	if s.MaxGap > 0 && at.Sub(s.prevAt) > s.MaxGap {
+		s.prev, s.lastCPU, s.hot = nil, nil, 0
+	}
 	m := &Machine{MemoryUsed: r.MemoryUsed, MemoryTotal: r.MemoryTotal, Pressure: r.Pressure}
 	switch {
 	case r.CPU != nil:
