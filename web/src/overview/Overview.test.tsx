@@ -157,6 +157,21 @@ describe("a window opened from Overview", () => {
     expect(to).toHaveBeenLastCalledWith(0, 340);
   });
 
+  it("goes back to the scroll position left after the browser's Forward too", async () => {
+    const to = scrolled(340);
+    open(two);
+    fireEvent.click(await row("Gift cards"));
+    await fullWindow("widgets-spec-2");
+    act(() => window.history.back());
+    await needsYou();
+    to.mockClear();
+    act(() => window.history.forward());
+    await fullWindow("widgets-spec-2");
+    act(() => window.history.back());
+    await needsYou();
+    expect(to).toHaveBeenLastCalledWith(0, 340);
+  });
+
   it("opens a terminal's, and one whose window closed again", async () => {
     open({ terminals: [triage], needsYou: [{ terminal: "t7", name: triage.name, repo: triage.repo, why: "has a question" }] });
     fireEvent.click(await row("Gears squeak"));
