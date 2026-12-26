@@ -1,12 +1,15 @@
 // Pins the GitHub workflows' trust model (docs/agents/trust.md), so a later edit can't quietly open a
 // workflow's secrets to a fork's pull request or a stranger's comment:
 // - no workflow runs on pull_request_target or workflow_run (both run with secrets on a fork's code);
-// - a workflow that reads a secret runs only on pushes to main, tags, workflow_dispatch, or a comment;
+// - a workflow that reads a secret runs only on pushes to main, tags, workflow_dispatch, or a comment, or when another
+//   workflow calls it: the caller, which must pass it each secret, is checked for what starts it;
 // - every job of a comment-triggered workflow requires a trusted author_association, read from the field its event
 //   carries (the comment's, the review's, the issue's or the discussion's);
 // - a workflow that runs on a pushed tag and reads a secret checks the tag and the branch first, and reads each secret
 //   only in a step that needs the check's answer, in a job that names the release environment, restores no cache, installs
 //   nothing and keeps no checkout credentials; only such a job may write to the repo (releaseProblems);
+// - the one other way such a workflow may use secrets is to pass Cloudflare's, by name, to a workflow of this repo, once
+//   a job with that check has published a release (callProblems);
 // - in any workflow, a job that reads a signing or tap secret names the release environment (environmentProblems);
 // - a workflow that runs Claude (anthropics/claude-code-action) gives it the workflow's own token, with permission to
 //   read the repo and write to pull requests and nothing else (reviewProblems);
@@ -270,12 +273,38 @@ function readOnly(job, workflow) {
 /** All the actions a job that reads a release's secrets may use: none that restores a cache or installs anything. */
 const SIGNING_ACTIONS = /^actions\/(checkout|download-artifact|upload-artifact)@/;
 
+/** Whether a step reads a secret, or says something, only for a commit the job's tag and branch check passed. */
+const needsRefCheck = (step, check) => requires(step.if, `steps.${check.id}.outputs.on_default == 'true'`);
+
+/**
+ * The problems with a job of a tag's workflow that passes secrets to another workflow. It may pass only Cloudflare's, each
+ * by name, to a workflow in this repo (which comes from the same commit), and only when a job it needs says it published a
+ * release: an output named published, of a step that requires the tag and branch check's answer.
+ */
+function callProblems(name, id, job, jobs) {
+  const found = [];
+  if (!String(job.uses).startsWith("./")) found.push(`${name}: job ${id} passes secrets to a workflow outside this repo`);
+  if (!secretsRead(job.secrets).every((s) => s.startsWith("CLOUDFLARE_"))) {
+    found.push(`${name}: job ${id} passes a workflow a secret other than Cloudflare's`);
+  }
+  const published = asList(job.needs).some((need) => {
+    const steps = asList(jobs.get(need)?.steps);
+    const check = steps.find(isRefCheck);
+    const says = steps.find(
+      (s) => s?.id && jobs.get(need).outputs?.published === `\${{ steps.${s.id}.outputs.published }}`,
+    );
+    return check && says && needsRefCheck(says, check) && requires(job.if, `needs.${need}.outputs.published == 'true'`);
+  });
+  if (!published) found.push(`${name}: job ${id} passes secrets to a workflow without requiring a release`);
+  return found;
+}
+
 /**
  * The problems with a workflow that runs on a pushed tag, none when it reads no secret. A tag can name any commit and be
  * called anything, so each job that reads a secret starts with the tag and branch check, each step that reads one
  * requires its answer, and no step has an expression in its script, where a tag's name would be run. A job that reads a
  * secret is in the release environment, uses only SIGNING_ACTIONS and keeps no checkout credentials; any other job, such
- * as the build, has a token that can only read.
+ * as the build, has a token that can only read. A job that passes secrets to another workflow has callProblems' rules.
  */
 function releaseProblems(name, parsed) {
   const push = parsed.events.get("push");
@@ -292,6 +321,10 @@ function releaseProblems(name, parsed) {
       }
     }
     const { steps: __, ...outsideSteps } = job;
+    if (typeof job.uses === "string" && isMapping(job.secrets) && readsSecret(job.secrets)) {
+      found.push(...callProblems(name, id, job, parsed.jobs));
+      delete outsideSteps.secrets;
+    }
     if (readsSecret(outsideSteps) || job.secrets === "inherit") {
       found.push(`${name}: job ${id} reads a secret outside a step`);
     }
@@ -315,7 +348,7 @@ function releaseProblems(name, parsed) {
       continue;
     }
     for (const step of steps.filter((s) => readsSecret(s))) {
-      if (!requires(step.if, `steps.${steps[at].id}.outputs.on_default == 'true'`)) {
+      if (!needsRefCheck(step, steps[at])) {
         found.push(`${name}: job ${id} reads a secret in a step that doesn't require a commit on the default branch`);
       }
     }
@@ -338,6 +371,8 @@ export function problems(name, text) {
     for (const [event, settings] of events) {
       if (event === "workflow_dispatch" || GATED_EVENTS.has(event)) continue;
       if (event === "push" && pushesOnlyMainOrTags(settings)) continue;
+      // Its caller passes it every secret but an environment's, which a job that names one reads by itself.
+      if (event === "workflow_call" && [...jobs.values()].every((job) => !("environment" in job))) continue;
       found.push(`${name}: reads a secret and triggers on ${event}`);
     }
   }
@@ -462,6 +497,7 @@ test("Release starts only from a pushed tag or by hand, and loses no part of the
   const noCheck = /without starting with the tag and branch check/;
   const notRequired = /doesn't require a commit on the default branch/;
   const outside = /reads a secret outside a step/;
+  const unpublished = /passes secrets to a workflow without requiring a release/;
   for (const [what, want, change] of [
     ["no check", noCheck, (job, at) => job.steps.splice(at, 1)],
     ["a check after other steps", noCheck, (job, at) => job.steps.push(...job.steps.splice(at, 1))],
@@ -488,6 +524,26 @@ test("Release starts only from a pushed tag or by hand, and loses no part of the
       /expression in a script/,
       (job) => job.steps.push({ run: "make release VERSION=${{ github.ref_name }}" }),
     ],
+    ["the site's secrets inherited", outside, (job, at, wf) => (wf.jobs.site.secrets = "inherit")],
+    [
+      "a signing secret passed to the site",
+      /passes a workflow a secret other than Cloudflare's/,
+      (job, at, wf) => (wf.jobs.site.secrets.T = "${{ secrets.NOTARY_API_KEY_P8 }}"),
+    ],
+    [
+      "the site's secrets passed to another repo's workflow",
+      /passes secrets to a workflow outside this repo/,
+      (job, at, wf) => (wf.jobs.site.uses = "a/b/.github/workflows/site.yml@main"),
+    ],
+    ["the site's secrets passed on any run", unpublished, (job, at, wf) => delete wf.jobs.site.if],
+    ["the site's secrets passed whatever happened", unpublished, (job, at, wf) => (wf.jobs.site.if += " || always()")],
+    ["a site that doesn't wait for the release", unpublished, (job, at, wf) => (wf.jobs.site.needs = "build")],
+    ["a published that another job says", unpublished, (job, at, wf) => (wf.jobs.sign.outputs.published = "true")],
+    [
+      "a published that doesn't need the check",
+      unpublished,
+      (job) => delete job.steps.find((s) => s.id === "published").if,
+    ],
     ["no environment", /reads a secret without naming the release environment/, (job) => delete job.environment],
     ["another environment", /reads a secret without naming the release environment/, (job) => (job.environment = "dev")],
     ["a cache", /may restore a cache/, (job) => job.steps.push({ uses: "actions/cache/restore@v6" })],
@@ -511,7 +567,7 @@ test("Release starts only from a pushed tag or by hand, and loses no part of the
 
 test("Release signs what a build job without secrets built, once its tests passed", () => {
   const { jobs, workflow } = parseWorkflow(readFileSync(join(workflowsDir, "release.yml"), "utf8"));
-  assert.deepEqual([...jobs.keys()], ["build", "sign"]);
+  assert.deepEqual([...jobs.keys()], ["build", "sign", "site"]);
   const { build, sign } = Object.fromEntries(jobs);
   assert.ok(!readsSecret(build));
   assert.ok(readOnly(build, workflow));
@@ -530,6 +586,70 @@ test("Release signs what a build job without secrets built, once its tests passe
   assert.deepEqual(uses(sign, "download-artifact").map((s) => s.with.name), [uses(build, "upload-artifact")[0].with.name]);
   assert.notEqual(uses(sign, "upload-artifact")[0].with.name, uses(build, "upload-artifact")[0].with.name);
   assert.ok(sign.steps.some((s) => s.env?.SHA256 === "${{ needs.build.outputs.sha256 }}"));
+});
+
+test("Release deploys the site last, from the commit it published, for a plain version only", () => {
+  const { jobs } = parseWorkflow(readFileSync(join(workflowsDir, "release.yml"), "utf8"));
+  const { build, sign, site } = Object.fromEntries(jobs);
+  assert.equal(site.uses, "./.github/workflows/site.yml");
+  assert.deepEqual(site.with, { ref: "${{ github.sha }}" });
+  assert.deepEqual(asList(site.needs), ["sign"]);
+  assert.ok(requires(site.if, "needs.sign.outputs.published == 'true'"));
+  // What release_ref.sh lets through has a hyphen only in a pre-release part.
+  assert.ok(requires(site.if, "!contains(github.ref_name, '-')"));
+  assert.ok(!("continue-on-error" in site), "a failed deploy shows");
+  for (const job of [build, sign]) assert.ok(!asList(job.needs).includes("site"), "the release never waits for the site");
+
+  // Published only once the cask is updated, and by a run that publishes, which one by hand never is.
+  const at = sign.steps.findIndex((s) => s.id === "published");
+  assert.ok(at > sign.steps.findIndex((s) => s.name === "Update the cask"));
+  assert.ok(requires(sign.steps[at].if, "steps.secrets.outputs.publish == 'true'"));
+  const which = sign.steps.find((s) => s.id === "secrets").run;
+  assert.match(which, /"\$GITHUB_EVENT_NAME" = push \] && \[ "\$GITHUB_REF_TYPE" = tag \]; then\n\s*publish=true/);
+});
+
+test("Deploy site starts only from the Release workflow or by hand", () => {
+  const { events, jobs, workflow } = parseWorkflow(readFileSync(join(workflowsDir, "site.yml"), "utf8"));
+  assert.deepEqual([...events.keys()], ["workflow_call", "workflow_dispatch"]);
+  assert.ok(readOnly(jobs.get("deploy"), workflow));
+  // A ref typed by hand reaches the checkout, and no script.
+  const { steps } = jobs.get("deploy");
+  for (const step of steps) assert.ok(!String(step.run ?? "").includes("${{"), step.name);
+  const checkout = steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+  assert.equal(checkout.with.ref, "${{ inputs.ref || steps.latest.outputs.ref }}");
+  assert.equal(steps.find((s) => s.id === "latest").if, "inputs.ref == ''");
+});
+
+test("Deploy site with no ref takes the latest plain version on the tap, and stops when there is none", () => {
+  const { jobs } = parseWorkflow(readFileSync(join(workflowsDir, "site.yml"), "utf8"));
+  const { run } = jobs.get("deploy").steps.find((s) => s.id === "latest");
+  const temp = mkdtempSync(join(tmpdir(), "site-ref-"));
+  try {
+    const output = join(temp, "output");
+    const latest = (gh) => {
+      writeFileSync(join(temp, "gh"), `#!/bin/sh\n${gh}\n`, { mode: 0o755 });
+      writeFileSync(output, "");
+      const env = { PATH: `${temp}:${process.env.PATH}`, GITHUB_OUTPUT: output };
+      const { status } = spawnSync("bash", ["-e", "-c", run], { env, encoding: "utf8" });
+      return [status, readFileSync(output, "utf8")];
+    };
+    // The tap doesn't mark a pre-release as one, and a patch to an older version can be the newest release.
+    assert.deepEqual(latest("printf '%s\\n' v0.9.2 v0.11.0-rc.1 v0.10.0 v0.9.1"), [0, "ref=refs/tags/v0.10.0\n"]);
+    assert.deepEqual(latest("echo v0.1.0-rc.1"), [1, ""]);
+    assert.deepEqual(latest("exit 1"), [1, ""]);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("a workflow others call may read secrets, but not an environment's, which its caller never passes", () => {
+  const wf = (job) => `${TRUSTED}on: {workflow_call: }\njobs:\n  a: ${JSON.stringify(job)}\n`;
+  const steps = [{ run: "x", env: { T: "${{ secrets.T }}" } }];
+  assert.deepEqual(problems("x", wf({ steps })), []);
+  assert.match(problems("x", wf({ steps, environment: "release" })).join("\n"), /triggers on workflow_call/);
+  // The caller is what answers for them.
+  const caller = `${TRUSTED}on: pull_request\njobs: {a: {uses: ./x.yml, secrets: {T: "\${{ secrets.T }}"}}}\n`;
+  assert.match(problems("x", caller).join("\n"), /reads a secret and triggers on pull_request/);
 });
 
 test("Release removes the keychain and the keys whatever happened, an import that stopped halfway included", () => {
