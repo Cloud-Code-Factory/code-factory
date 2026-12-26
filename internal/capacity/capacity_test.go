@@ -271,7 +271,8 @@ func TestACommandThatFailsAloneSuggestsNothing(t *testing.T) {
 func TestACommandThatFailsOnlyWithMoreCopiesSaysSo(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
-	r.start(t, `mkdir ~/port 2>/dev/null || { echo address already in use; exit 1; }; sleep 0.5; rmdir ~/port`)
+	// Not mkdir: Ubuntu 26.04's says it made a folder that another mkdir made at the same moment.
+	r.start(t, `(set -C; : >~/port) 2>/dev/null || { echo address already in use; exit 1; }; sleep 0.5; rm ~/port`)
 	st := r.wait(t, "the end", ended)
 	if st.Stopped != workers.StopFailed || st.Output != "address already in use\n" || len(st.Rounds) != 2 || passed(st) != 1 ||
 		st.Suggested == nil || *st.Suggested != (workers.Numbers{Sessions: 1, Implementers: 1}) {

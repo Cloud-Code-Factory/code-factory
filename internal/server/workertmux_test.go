@@ -104,7 +104,7 @@ tmux -L %[1]s -f /dev/null new-session -d -s code-factory -n other sleep 600
 i=0
 while ! tmux -L %[1]s list-panes -a -F '#{pane_id}' | grep -qx '%[2]s'; do
 	tmux -L %[1]s new-window -d -t code-factory: -n other sleep 600
-	i=$((i+1)); [ $i -gt 50 ] && exit 1
+	i=$((i+1)); [ $i -gt 50 ] && { echo "no pane %[2]s among:"; tmux -L %[1]s list-panes -a -F '#{pane_id} #{window_name}' 2>&1; exit 1; }
 done
 exit 0`, sock, pane)
 	if out, err := exec.Command("/bin/sh", "-c", script).CombinedOutput(); err != nil {

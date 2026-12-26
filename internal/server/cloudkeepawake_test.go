@@ -45,6 +45,12 @@ func TestACloudWorkerHoldsItselfAwakeWithATokenFromCodeFactoryCloud(t *testing.T
 	if j.Status != "working" {
 		t.Fatalf("job %+v", j)
 	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			held, _ := os.ReadFile(filepath.Join(s.WorkerHome, ".code-factory", "keep-awake.log"))
+			t.Logf("%d tokens given; fly's calls %q; the hold's log %q", len(fake.KeepAwakeTokens()), s.FlyLog(), held)
+		}
+	})
 	s.WaitFor("the hold with Code Factory Cloud's token", func() bool {
 		toks := fake.KeepAwakeTokens()
 		return len(toks) == 1 && slices.Contains(s.FlyLog(), toks[0].Token+" sprites keep-awake --for 1h cf-test")
