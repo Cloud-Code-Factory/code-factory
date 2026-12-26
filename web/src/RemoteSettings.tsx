@@ -191,7 +191,7 @@ function WallDisplay({
       <h4 id="settings-display">Wall display</h4>
       <p className="field-hint">
         A screen on this network that shows what needs you, what is running and what is up next, and can't change anything.{" "}
-        <a href={`${DOCS}remote-access/#a-wall-display`} target="_blank" rel="noopener noreferrer">
+        <a href={`${DOCS}wall-display/`} target="_blank" rel="noopener noreferrer">
           Learn more about the wall display
         </a>
       </p>

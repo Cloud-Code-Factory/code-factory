@@ -49,7 +49,7 @@ Factory merge it.
 
 - [Open the console from a phone or another computer](/docs/remote-access/).
 - [Get push notifications on a phone](/docs/remote-access/#push-notifications).
-- [Show what's running on a wall display](/docs/remote-access/#a-wall-display).
+- [Show what's running on a wall display](/docs/wall-display/).
 - [Run jobs on another machine](/docs/workers/#add-a-worker).
 
 ### Keep it running

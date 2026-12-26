@@ -49,6 +49,9 @@ Factory Cloud account that includes the relay, and nothing on your router. It
 You can run the LAN level beside either of the others: that's the menu bar's **LAN + Internet** and **LAN + Relay**.
 The Internet level and the Relay level are alternatives: only one of them is on at a time.
 
+With the LAN level on, a screen that's always on can also show what Code Factory is doing, through a link of its own that
+opens nothing else: see [Wall display](/docs/wall-display/).
+
 ### Why the Internet level needs TLS
 
 Every remote request carries a sign-in, and the console can show a live terminal into your sessions. Over the
@@ -465,7 +468,7 @@ use the console from your network, so treat it like a password.
 A browser that opens the LAN console without the token, from a bookmark say, doesn't ask the server anything: it
 asks you for the remote link instead.
 
-The first time a new address signs in, this Mac posts a notification (not for a [wall display](#a-wall-display)). An address that sends five wrong tokens, failed
+The first time a new address signs in, this Mac posts a notification (not for a [wall display](/docs/wall-display/)). An address that sends five wrong tokens, failed
 passkey sign-ins or bad enrollment links within a minute is blocked for 15 minutes, and the right token or passkey
 doesn't lift the block early. On IPv6 the count is by network (the address's /64) rather than by address, since one
 device can use any address in its /64: failures from several of them add up, and the block covers them all. The
@@ -481,127 +484,9 @@ Choose **Rotate remote token…** in the menu bar app, or run:
 code-factory remote rotate
 ```
 
-Rotating doesn't touch [wall displays](#a-wall-display), or passkey sessions at the Internet level. To sign one of those devices out, use **Sign out** on
+Rotating doesn't touch [wall displays](/docs/wall-display/), or passkey sessions at the Internet level. To sign one of those devices out, use **Sign out** on
 the device, or **Sign out its devices** on its passkey (see [Sessions, signing out and
 revoking](#sessions-signing-out-and-revoking)).
-
-## A wall display
-
-A **wall display** is a page for a screen that's always on, such as a small screen on a Raspberry Pi, a monitor or a
-TV. It shows what Code Factory is doing, and can't change anything: there is nothing on it to press.
-
-![A wall display: two running jobs, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the workers and the Mac](../../../assets/shots/wall-display.png)
-
-- **Needs you** takes over the whole screen as soon as something waits on you, with what has waited longest large.
-- **Running now** lists each running job, the machine it runs on, for how long, and its status.
-- **Failed** is a line that stays until you dismiss the job in the console.
-- **Up next** is the next item in the queue of up to three repos, those with Auto on first.
-- At the foot are how much is left of each account's usage limits, how the workers are, the CPU and memory each machine
-  uses now, and when this Mac last answered. The figures turn amber or red when the console's do. A worker that isn't
-  ready, or has no current figures, shows only how it is.
-- **On a worker's own screen**, two graphs show that worker's CPU and memory over the last 30 minutes, with a gap for any time
-  without figures. They start empty when Code Factory starts, and are hidden while **Needs you** has the screen.
-
-The graphs show only on a [worker's](/docs/workers/) own screen, whether you set the display up from Settings or by hand. This
-Mac tells which worker it is by the address the display asks from, so there is nothing to set. A TV, a tablet or any
-other screen that isn't a worker shows every machine's current figures and no graph, and so does one whose address more
-than one worker has.
-
-When this Mac can't be reached, the jobs give way to a message with the time it last answered, and the page comes back
-by itself. It's made for 800 × 480, fills any larger screen, and goes light or dark with the device.
-
-:::caution[Titles are readable on the screen and on the network]
-A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
-screen. It works at the LAN level, which is plain HTTP, so anyone who can watch the network's traffic can read them too,
-and take the display link's token, which opens the wall display and nothing else.
-:::
-
-### Creating and opening the display link
-
-The wall display works only while **On this network** (the LAN level) is on, never at the Internet or Relay level.
-
-1. In the console on this Mac, open **Settings › Remote access** and choose **Create a display link**.
-2. Confirm it in the menu bar app's dialog, or with `code-factory remote confirm`.
-3. Choose **Show the display link and its QR code**, and open the link in the browser of the screen.
-
-Every screen uses the same display link. The page keeps its token in that browser, apart from the console's, so later
-the address without the token (`http://<this Mac>:7391/display`) is enough there. The page with the link shows it with
-this Mac's address and with its `.local` name. Use the name if the address can change, and keep to the one you opened: a
-browser keeps the token for each separately.
-
-### Replacing and revoking it
-
-Both are in **Settings › Remote access** on this Mac, and neither signs a console out:
-
-- **Replace the display link** makes a new one, once you confirm it as above. Every wall display stops, and needs the
-  new link.
-- **Revoke the display link** stops every wall display at once.
-
-A wall display [set up from Settings](#on-a-worker-from-settings) can be sent the new link from here: once you have
-confirmed it, **Send the new link to** names the workers that still have the old one. One that couldn't be reached is named
-with the reason, and stays offered. Revoking changes nothing on them: they show nothing until there is a new link.
-
-A wall display whose link no longer works says so, and stops asking this Mac.
-[Rotating the remote token](#signing-every-device-out) leaves wall displays working.
-
-### On a worker, from Settings
-
-A Raspberry Pi that is a [worker](/docs/workers/) and has a screen can show the wall display on it, set up from this Mac's
-console. Open the Pi in **Settings › Workers**. Under **Wall display**, **Set up** looks at the Pi and changes nothing. It
-needs:
-
-- **On this network** turned on, and a [display link](#creating-and-opening-the-display-link).
-- Raspberry Pi OS with its own desktop, labwc, and Chromium, both there unless you chose the Lite version.
-- A connected screen.
-- The user sessions run as, logged in to the desktop now and automatically at each start.
-- The Pi to reach this Mac's wall display over the network.
-
-Each thing that is missing is named with the step that fixes it, which is yours to do: Code Factory changes none of them.
-Screen blanking that is on is only a warning. With nothing missing, you see the commands, and **Run these commands** runs
-them. The display opens on the screen at once, with no restart, and running sessions go on. From then on it opens each time
-the Pi starts, once this Mac answers. It opens this Mac by its `.local` name, or by its address when the Pi can't find that
-name. If it uses the address and that changes, choose **Repair**.
-
-![A worker's Wall display in the console, before it is set up: a warning that the screen goes blank after a while, who can read the display token, and the commands to run](../../../assets/shots/workers-wall-display.png)
-
-:::caution[Sessions on that worker can read the display token]
-The display runs as the same user as the sessions there, so a session can read its token. The token opens the wall display
-and nothing else, but the display shows the titles of all your repos' work, also of repos you don't allow on workers. If
-that is too much, [set it up by hand](#on-a-raspberry-pi-by-hand) with a user of its own.
-:::
-
-It uses no `sudo`, and writes only files of its own: the folder `~/.code-factory/wall-display`, with a page that opens the
-display link, readable by that user alone, a start script and a browser profile apart from yours, and
-`~/.config/autostart/code-factory-wall-display.desktop`, which starts it with the desktop.
-
-Once it is set up, the same place says whether its browser is open and when the Pi last read what it shows, and has:
-
-- **Repair**, which checks the Pi again, writes the files again and opens the display again.
-- **Remove**, which closes its browser and deletes its files and that browser's profile, and nothing else.
-
-Only the console on this Mac can do any of this.
-
-### On a Raspberry Pi, by hand
-
-For a Pi that isn't a worker, or to keep the display apart from a worker's sessions. With Raspberry Pi OS and its desktop, Chromium can show the wall display full screen from boot. Log the Pi in to the
-desktop by itself, and turn screen blanking off, both in `sudo raspi-config`. Open the display link once in Chromium on
-the Pi, then add this to `~/.config/labwc/autostart`, with your Mac's name or address as in the link you opened:
-
-```sh
-(
-  url=http://studio.local:7391/display
-  until curl -fs -o /dev/null "$url"; do sleep 5; done
-  chromium --kiosk --noerrdialogs --no-first-run --force-dark-mode "$url"
-) &
-```
-
-- The `until` line waits for the Mac, which may be off or asleep when the Pi starts: Chromium itself wouldn't load the
-  page again. Once the page is open it keeps trying on its own.
-- `--force-dark-mode` makes it dark. Leave it out for light.
-- The address there has no token on purpose: other users of the Pi can read a running command's arguments.
-
-If the Pi is also a [worker](/docs/workers/), run the browser as a **different Linux user** from the one sessions run
-as. A session can read its own user's files, the browser's stored token among them.
 
 ## Passkeys at the Internet level
 
