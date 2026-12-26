@@ -426,7 +426,7 @@ the jobs need:
   takes whatever key the host shows and later ones refuse a different key; without it, connect once by hand in a
   terminal and check the key before you add the worker.
 
-A worker with a [wall display](/docs/remote-access/#on-a-worker-from-settings) set up from Settings also holds the **display
+A worker with a [wall display](/docs/wall-display/#on-a-worker-from-settings) set up from Settings also holds the **display
 token**, which its sessions can read. It shows the titles of all your repos' work, and can't change anything.
 
 ## Set up a worker by hand
@@ -554,7 +554,7 @@ shows its [checklist](#the-setup-checklist). Any other worker's details start wi
   at once** is how many jobs hold a slot on the machine, across every repo. **Implementers at once** is how many
   implementer subagents a job on that machine runs together, 1 to 10. A new worker starts with the numbers [suggested](#the-suggested-numbers) for its machine. The **?** beside each says what it means.
 - **Wall display**, on a Linux worker of your own, shows what Code Factory is doing on the worker's screen: see [On a worker,
-  from Settings](/docs/remote-access/#on-a-worker-from-settings).
+  from Settings](/docs/wall-display/#on-a-worker-from-settings).
 - **Check again** runs the readiness check now.
 - **Remove**, apart from the rest, takes the worker out. It is refused while the worker still has jobs or open
   terminals, naming them: stop or finish the jobs and close the terminals first. A terminal you closed while the worker

@@ -1,15 +1,18 @@
 ---
 // Starlight's footer, wrapped: its own contents (edit link, last updated, prev/next, any credits) as they are,
 // then the maker, licence and status lines (Credits.astro), in the footer's typography and colors. Starlight's Footer takes no
-// slot, and a <footer> can't hold another, so the lines go just after it.
+// slot, and a <footer> can't hold another, so the lines go just after it. MovedSections shows nothing: it is here because
+// the footer is on every docs page.
 import Default from "@astrojs/starlight/components/Footer.astro";
 import Credits from "./Credits.astro";
+import MovedSections from "./MovedSections.astro";
 ---
 
 <div class="site-footer">
   <Default />
   <Credits />
 </div>
+<MovedSections />
 
 <style>
   .site-footer > :global(.made-by),

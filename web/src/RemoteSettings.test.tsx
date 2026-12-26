@@ -654,6 +654,7 @@ describe("the wall display in Remote access settings", () => {
     const api = installFakeApi(noRepos);
     lanOn(api);
     const section = await openRemoteSettings();
+    expect(within(section).getByRole("link", { name: "Learn more about the wall display" })).toHaveAttribute("href", "https://codefactory.cloud/docs/wall-display/");
     press(section, "Create a display link");
     const waiting = await within(section).findByRole("status");
     expect(waiting).toHaveTextContent(/Waiting for confirmation/);

@@ -108,7 +108,7 @@ Stop any running jobs in the console before you uninstall: they run Code Factory
 removes. Brew doesn't remove tmux, gh or node, which other tools may use; remove them with `brew uninstall` if you
 want them gone.
 
-A [wall display](/docs/remote-access/#on-a-worker-from-settings) set up on a worker stays there, with its autostart entry
+A [wall display](/docs/wall-display/#on-a-worker-from-settings) set up on a worker stays there, with its autostart entry
 and the page that holds the display token. Remove it in **Settings › Workers** before you uninstall.
 
 ## Where Code Factory keeps its state

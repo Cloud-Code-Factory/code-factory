@@ -207,6 +207,25 @@ describe("Remote access", () => {
   });
 });
 
+describe("Wall display", () => {
+  it("exists, under its own title", () => {
+    expect(page("docs/wall-display/index.html").querySelector("h1")?.textContent).toContain("Wall display");
+  });
+
+  it("covers what it shows, the display link and token, and a worker or a Raspberry Pi with a screen", () => {
+    const text = page("docs/wall-display/index.html").querySelector("main")!.textContent!;
+    for (const term of ["Needs you", "Up next", "On this network", "Create a display link", "code-factory remote confirm", "Replace the display link",
+      "Revoke the display link", "Send the new link to", "display token", "Raspberry Pi", "Run these commands", "Repair", "--kiosk"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the display, and a worker's settings for it", () => {
+    const shots = [...page("docs/wall-display/index.html").querySelectorAll("main img")].map((img) => img.getAttribute("src")!);
+    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "workers-wall-display"]);
+  });
+});
+
 describe("Workers", () => {
   it("exists, under its own title", () => {
     expect(page("docs/workers/index.html").querySelector("h1")?.textContent).toContain("Workers");
@@ -332,6 +351,7 @@ const ORDER = [
   "/docs/concepts/merging/",
   "/docs/concepts/accounts-and-usage/",
   "/docs/remote-access/",
+  "/docs/wall-display/",
   "/docs/workers/",
   "/docs/updating/",
   "/docs/release-notes/",
@@ -342,7 +362,7 @@ const ORDER = [
 const GROUPS = {
   "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
   Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
-  "Devices and machines": ["/docs/remote-access/", "/docs/workers/"],
+  "Devices and machines": ["/docs/remote-access/", "/docs/wall-display/", "/docs/workers/"],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
 };
 
