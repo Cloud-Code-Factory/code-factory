@@ -272,6 +272,33 @@ func TestAHeldWorkerTakesNoStart(t *testing.T) {
 	}
 }
 
+// The Mac is held the same way.
+func TestTheHeldMacTakesNoStart(t *testing.T) {
+	r := macRig(t)
+	ctx := context.Background()
+	starts := &Starts{}
+	r.machine.a = func() adapter { m := r.machine.a.(mac); m.starts = starts; return m }()
+	idle := func() bool { return true }
+	for _, kind := range []Kind{Job, Shell, Claude} {
+		start, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := starts.Hold("", idle); ok {
+			t.Errorf("kind %v: held with a start under way", kind)
+		}
+		start.Done()
+		release, ok := starts.Hold("", idle)
+		if !ok {
+			t.Fatalf("kind %v: not held once it was done", kind)
+		}
+		if _, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.HasPrefix(err.Error(), "the Mac can't take it now: it is running a capacity test") {
+			t.Errorf("kind %v: a start on the held Mac: %v", kind, err)
+		}
+		release()
+	}
+}
+
 // The gate on a worker is its readiness check: one that doesn't pass refuses the start as not ready, and one that
 // can't be reached as such, with nothing made; once it is known down and not yet due another try, a Begin fails at
 // once with no round trip. A job's start counts as under way from Begin until Done.
