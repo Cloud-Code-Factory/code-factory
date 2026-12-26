@@ -233,20 +233,35 @@ func TestAScreenTakesTheSizeBackFromOneAttachedByHand(t *testing.T) {
 	})
 }
 
+// slowly is tm, but once the function it returns is called, each answer about how a window is sized arrives a second
+// after tmux gave it. asked waits for the first such answer.
+func slowly(t *testing.T, tm *tmux.Tmux) (slowed *tmux.Tmux, slow, asked func()) {
+	t.Helper()
+	dir := t.TempDir()
+	flag, wrapper := filepath.Join(dir, "slow"), filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\nfor a; do\n  if [ \"$a\" = list-clients ] && [ -e '" + flag + "' ]; then\n" +
+		"    out=$(tmux \"$@\") || exit 1\n    touch '" + flag + ".asked'\n    sleep 1\n    printf '%s\\n' \"$out\"\n    exit 0\n  fi\ndone\nexec tmux \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &tmux.Tmux{Bin: wrapper, Socket: tm.Socket}, func() {
+			if err := os.WriteFile(flag, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, func() {
+			t.Helper()
+			waitFor(t, "tmux asked", func() bool { _, err := os.Stat(flag + ".asked"); return err == nil })
+		}
+}
+
 // A screen that closes while tmux is being asked about the window doesn't get the size again: one still showing it does.
 func TestAScreenThatLeavesMeanwhileIsNotPicked(t *testing.T) {
 	tm, panes := privateTmux(t, [2]string{"work", "cat"}, [2]string{"other", "cat"})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	drain(ctx, dial(ctx, t, serve(t, tm, panes), "other")) // in use, as in eachMachine
-	slow := filepath.Join(t.TempDir(), "slow")
-	wrapper := filepath.Join(t.TempDir(), "tmux")
-	// While slow exists, tmux says how the window is sized only after a while.
-	script := "#!/bin/sh\nfor a; do [ \"$a\" = list-clients ] && [ -e '" + slow + "' ] && touch '" + slow + ".asked' && sleep 1; done\nexec tmux \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, &tmux.Tmux{Bin: wrapper, Socket: tm.Socket}, panes)}
+	slowed, slow, asked := slowly(t, tm)
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, slowed, panes)}
 	mac := w.open(160, false)
 	w.wants("the Mac opened it", 160)
 	w.open(120, true)
@@ -254,11 +269,34 @@ func TestAScreenThatLeavesMeanwhileIsNotPicked(t *testing.T) {
 	w.wants("the phone opened it", 45)
 	w.attached(3)
 	time.Sleep(500 * time.Millisecond) // settled
-	if err := os.WriteFile(slow, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	slow()
 	phone.CloseNow()
-	waitFor(t, "tmux asked", func() bool { _, err := os.Stat(slow + ".asked"); return err == nil })
+	asked()
 	mac.CloseNow()
 	w.wants("both gone", 120)
+}
+
+// A console resized in the background just after a terminal attached by hand was used, while tmux's answer from before
+// that is on its way, doesn't take the size.
+func TestABackgroundResizeIsJudgedByWhatCameBefore(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	slowed, slow, asked := slowly(t, tm)
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, slowed, panes)}
+	c := w.open(100, false)
+	w.attached(1)
+	hand, _ := w.byHand(80)
+	w.wants("attached by hand", 80)
+	w.resize(c, 100, false)
+	w.wants("the console focused", 100)
+	time.Sleep(500 * time.Millisecond) // settled
+	slow()
+	w.resize(c, 100, true) // has tmux asked, and changes nothing
+	asked()
+	_, _ = hand.WriteString("y")
+	w.wants("typed by hand", 80)
+	w.resize(c, 110, true)
+	w.stays("the console resized in the background", 80)
+	w.stays("and once tmux has answered again", 80)
 }

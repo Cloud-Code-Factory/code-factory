@@ -224,6 +224,15 @@ func (w *sized) settle() time.Duration {
 	if len(attached) == 0 {
 		return again
 	}
+	// What the reading of the window is judged against is what had happened before it: the rest is for the next look.
+	w.mu.Lock()
+	in, uses := w.inUse, w.uses
+	to := map[*screen]size{}
+	reports := map[*screen]int{}
+	for _, s := range attached {
+		to[s], reports[s] = s.size, len(s.focus)
+	}
+	w.mu.Unlock()
 	now, err := w.tm.Sizing(ctx, w.window)
 	if err != nil {
 		return w.failed(err)
@@ -234,17 +243,21 @@ func (w *sized) settle() time.Duration {
 	}
 
 	w.mu.Lock()
+	if w.inUse != in || w.uses != uses { // used or closed meanwhile
+		w.nudge()
+		w.mu.Unlock()
+		return 0
+	}
 	w.looked = time.Now()
 	// One that has left since the look began mustn't be picked: nothing would take the size from it again.
 	attached = slices.DeleteFunc(attached, func(s *screen) bool { return !slices.Contains(w.screens, s) })
 	taking := w.taking
-	in := w.inUse
 	if in != nil && !slices.Contains(attached, in) { // still attaching: the window stays as it is until it has
 		w.mu.Unlock()
 		return max(again, nameTick)
 	}
 	w.taking = false
-	if in != nil && !taking && byHand && !now.Fits(in.drawn.cols, in.drawn.rows) && (in.size != in.drawn || len(in.focus) > 0) {
+	if in != nil && !taking && byHand && !now.Fits(in.drawn.cols, in.drawn.rows) && (to[in] != in.drawn || reports[in] > 0) {
 		in = nil // used by hand since: what happens in the background doesn't take the size back
 	}
 	if in == nil && !byHand {
@@ -256,11 +269,9 @@ func (w *sized) settle() time.Duration {
 		taking = true
 	}
 	w.inUse = in
-	to := map[*screen]size{}
 	focus := map[*screen][]byte{}
 	for _, s := range attached {
-		to[s] = s.size
-		focus[s], s.focus = s.focus, nil
+		focus[s], s.focus = s.focus[:reports[s]:reports[s]], s.focus[reports[s]:]
 	}
 	w.mu.Unlock()
 
