@@ -62,12 +62,18 @@ export const SETTINGS_TABS = ["accounts", "repos", "workers", "remote", "cloud"]
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 // parseSettings is the Settings tab the address opens, or null when Settings is shut: #/settings and an unknown tab
-// (#/settings/foo) open the first, Accounts.
+// (#/settings/foo) open the first, Accounts. #/settings/workers/mac is Workers, with the Mac's details open.
 export function parseSettings(hash: string): SettingsTab | null {
+  if (opensTheMac(hash)) return "workers";
   const m = /^#\/settings(?:\/([^/]*))?$/.exec(hash);
   if (!m) return null;
   return SETTINGS_TABS.find((t) => t === m[1]) ?? SETTINGS_TABS[0];
 }
+
+// MAC_DETAILS is the route to the Mac's details in Settings' Workers: the getting-started guide links to it.
+export const MAC_DETAILS = "#/settings/workers/mac";
+
+export const opensTheMac = (hash: string) => hash === MAC_DETAILS;
 
 // settingsTabId is the id of tab's button in the tab bar.
 export const settingsTabId = (tab: SettingsTab) => `settings-tab-${tab}`;

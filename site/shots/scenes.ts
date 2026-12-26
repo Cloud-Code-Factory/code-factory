@@ -684,6 +684,43 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: /^mini/ }).click(),
 });
 
+// The Mac's own details (Workers, "Test this Mac"): the numbers suggested for it, and a capacity test that ended.
+const MAC_8_16 = { suggested: { sessions: 2, implementers: 3 }, suggestedFrom: "8 CPUs and 16 GB of memory" };
+scenes.push({
+  ...scenes.find((s) => s.name === "workers-settings")!,
+  name: "mac-capacity",
+  route: "/settings/workers/mac",
+  api: {
+    ...scenes.find((s) => s.name === "workers-settings")!.api,
+    "/api/workers": workers({ mac: { os: "darwin", arch: "arm64", cpus: 8, jobs: [], ...MAC_8_16 } }),
+    "/api/machine/capacity": {
+      test: {
+        phase: "done", stopped: "memory", notStarted: 6, suggested: { sessions: 1, implementers: 5 },
+        rounds: [14.2, 14.4, 14.9, 15.8, 17.3].map((seconds, i) => ({
+          copies: i + 1, seconds, memoryUsed: (6.1 + i) * GB, memoryTotal: 16 * GB, passed: true,
+        })),
+      },
+    } satisfies { test: CapacityTest },
+  },
+  then: undefined,
+});
+
+// The setup wizard's last step (Install, "First launch"): the first repo, and the Mac's numbers as suggested.
+scenes.push({
+  name: "setup-wizard",
+  viewport: { width: 1100, height: 800 },
+  state: { ...state({ repos: [], accounts: [], machine: { cpuPercent: 12, memoryUsedBytes: 7 * GB, memoryTotalBytes: 16 * GB, pressure: "normal" } }), config: { status: "missing" }, openAtLogin: true, canChooseFolder: true },
+  api: {
+    "/api/setup/default-account": account("", 0, 0),
+    "/api/setup/claude-folders": [],
+    "/api/setup/machine": MAC_8_16,
+  },
+  then: async (page) => {
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByLabel("Folder", { exact: true }).fill("/Users/me/code/storefront");
+  },
+});
+
 // A wall display about to be set up on a worker (Remote access, "On a worker, from Settings"): the Pi open, with a warning,
 // who can read the display token, and the first of the commands.
 scenes.push({

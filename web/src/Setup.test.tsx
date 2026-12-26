@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Account } from "./api";
 import { App } from "./App";
@@ -42,11 +42,51 @@ describe("The setup wizard", () => {
       method: "POST",
       path: "/api/setup",
       token: FAKE_TOKEN,
-      body: { accounts: [], repo: { folder: "/code/gears", sessionsAtOnce: 2, issuesPerGroup: 5, account: "", onlyAssignedToMe: true } },
+      body: { accounts: [], repo: { folder: "/code/gears", sessionsAtOnce: 2, issuesPerGroup: 5, account: "", onlyAssignedToMe: true }, sessionsAtOnce: 0, implementersAtOnce: 5 },
     });
     expect(within(p).getByRole("checkbox", { name: "Auto" })).not.toBeChecked();
     expect(within(p).getByText("Merge: Ask")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Set up Code Factory" })).not.toBeInTheDocument();
+  });
+
+  it("fills the Mac's numbers in with what is suggested, says from what, and sends them as they were left", async () => {
+    for (const [change, sent] of [
+      [{}, { sessionsAtOnce: 2, implementersAtOnce: 3 }],
+      [{ sessions: "", implementers: "4" }, { sessionsAtOnce: 0, implementersAtOnce: 4 }],
+    ] as const) {
+      const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+      api.macSuggestion = { suggested: { sessions: 2, implementers: 3 }, suggestedFrom: "8 CPUs and 16 GB of memory" };
+      openLink();
+      render(<App />);
+      const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+      fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
+      const sessions = within(wizard).getByLabelText("Sessions at once for the Mac");
+      const implementers = within(wizard).getByLabelText("Implementers at once for the Mac");
+      await waitFor(() => expect(sessions).toHaveValue(2));
+      expect(implementers).toHaveValue(3);
+      expect(within(wizard).getByRole("group", { name: "This Mac" })).toHaveTextContent("Suggested from its 8 CPUs and 16 GB of memory");
+      expect(within(wizard).queryByRole("button", { name: "Test capacity" })).not.toBeInTheDocument();
+      if ("sessions" in change) {
+        fireEvent.change(sessions, { target: { value: change.sessions } });
+        fireEvent.change(implementers, { target: { value: change.implementers } });
+      }
+      fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+      fireEvent.click(within(wizard).getByRole("button", { name: "Finish setup" }));
+      await screen.findByRole("region", { name: "acme/gears" });
+      expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject(sent);
+      cleanup();
+    }
+  });
+
+  it("fills them in with the defaults when nothing is suggested", async () => {
+    installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
+    expect(within(wizard).getByLabelText("Sessions at once for the Mac")).toHaveValue(null);
+    expect(within(wizard).getByLabelText("Implementers at once for the Mac")).toHaveValue(5);
+    expect(within(wizard).getByRole("group", { name: "This Mac" })).toHaveTextContent("these are the defaults");
   });
 
   it("shows a refused folder in place and stays on the wizard", async () => {
@@ -121,6 +161,8 @@ describe("The setup wizard", () => {
             { name: "home", configDir: "~/.claude-home" },
           ],
           repo: { folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "work", onlyAssignedToMe: false },
+          sessionsAtOnce: 0,
+          implementersAtOnce: 5,
         },
       },
     ]);
@@ -369,7 +411,7 @@ describe("The setup screen", () => {
       method: "POST",
       path: "/api/setup",
       token: FAKE_TOKEN,
-      body: { accounts: [{ name: "work", configDir: "/home/me/.claude-work" }], startFresh: true, repo: { folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false } },
+      body: { accounts: [{ name: "work", configDir: "/home/me/.claude-work" }], startFresh: true, repo: { folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false }, sessionsAtOnce: 0, implementersAtOnce: 5 },
     });
   });
 });

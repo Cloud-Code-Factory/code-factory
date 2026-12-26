@@ -71,7 +71,7 @@ func (m *Manager) guard(worker string, t *test) *guard {
 	}
 	if err != nil {
 		close(g.gone)
-		m.stop(t, workers.StopError, "ssh couldn't be started: "+err.Error())
+		m.stop(t, workers.StopError, couldntStart(worker)+": "+err.Error())
 		return g
 	}
 	g.stdin = stdin
@@ -79,13 +79,16 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		select {
 		case <-g.here:
 		default:
-			m.stop(t, workers.StopError, worker+" didn't answer")
+			m.stop(t, workers.StopError, name(worker)+" didn't answer")
 		}
 	})
 	go func() {
 		err := cmd.Wait()
 		late.Stop()
 		what := "the connection to " + worker + " was lost"
+		if worker == Mac {
+			what = "what watches over it on the Mac was ended"
+		}
 		select {
 		case <-g.here:
 		default:
@@ -171,7 +174,7 @@ func (m *Manager) clear(worker, id string, release func()) {
 			}
 			if err == nil {
 				if left++; left == leftTries {
-					slog.Warn("what a capacity test left on a worker couldn't be removed", "worker", worker,
+					slog.Warn("what a capacity test left on a worker couldn't be removed", "worker", name(worker),
 						"folder", "~/"+workers.CapacityDir+"/"+id, "said", said)
 					return
 				}
@@ -260,7 +263,7 @@ func (m *Manager) forget(worker string, ids ...string) {
 		}
 	})
 	if err != nil {
-		slog.Error("forgetting a capacity test that is gone", "worker", worker, "error", err.Error())
+		slog.Error("forgetting a capacity test that is gone", "worker", name(worker), "error", err.Error())
 	}
 }
 

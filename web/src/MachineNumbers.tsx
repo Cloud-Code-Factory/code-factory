@@ -8,7 +8,7 @@ export interface MachineChange {
   implementers?: string;
 }
 
-const DEFAULT_IMPLEMENTERS = 5; // implementers at once on a machine that has none set
+export const DEFAULT_IMPLEMENTERS = 5; // implementers at once on a machine that has none set
 
 const sessionsText = (n: number) => (n > 0 ? String(n) : ""); // 0, only ever the Mac's, is no cap
 
@@ -60,6 +60,47 @@ export function MachineNumbers({
   };
   return (
     <form aria-label={`Numbers for ${machine}`} className="machine-numbers" onSubmit={submit}>
+      <NumberFields
+        machine={machine}
+        noCap={noCap}
+        sessions={edit.sessions ?? sessionsText(sessions)}
+        implementers={edit.implementers ?? String(implementers)}
+        onSessions={(v) => setEdit({ ...edit, sessions: edited(v, sessionsText(sessions)) })}
+        onImplementers={(v) => setEdit({ ...edit, implementers: edited(v, String(implementers)) })}
+        sessionsRef={first}
+        implementersRef={implementersRef}
+      />
+      {Object.keys(change).length > 0 && (
+        <PendingButton type="submit" pending={saving} busyLabel="Saving…">
+          Save
+        </PendingButton>
+      )}
+    </form>
+  );
+}
+
+// NumberFields are a machine's two numbers as typed, in a form of whoever shows them: here, and the setup wizard for the Mac.
+export function NumberFields({
+  machine,
+  noCap = false,
+  sessions,
+  implementers,
+  onSessions,
+  onImplementers,
+  sessionsRef,
+  implementersRef,
+}: {
+  machine: string;
+  noCap?: boolean;
+  sessions: string;
+  implementers: string;
+  onSessions: (typed: string) => void;
+  onImplementers: (typed: string) => void;
+  sessionsRef?: Ref<HTMLInputElement>;
+  implementersRef?: Ref<HTMLInputElement>;
+}) {
+  return (
+    <>
       <MachineNumber
         label="Sessions at once"
         machine={machine}
@@ -71,14 +112,14 @@ export function MachineNumbers({
       >
         {(id) => (
           <input
-            ref={first}
+            ref={sessionsRef}
             id={id}
             type="number"
             min={1}
             required={!noCap}
             placeholder={noCap ? "No cap" : undefined}
-            value={edit.sessions ?? sessionsText(sessions)}
-            onChange={(e) => setEdit({ ...edit, sessions: edited(e.target.value, sessionsText(sessions)) })}
+            value={sessions}
+            onChange={(e) => onSessions(e.target.value)}
           />
         )}
       </MachineNumber>
@@ -95,17 +136,12 @@ export function MachineNumbers({
             min={1}
             max={10}
             placeholder={String(DEFAULT_IMPLEMENTERS)}
-            value={edit.implementers ?? String(implementers)}
-            onChange={(e) => setEdit({ ...edit, implementers: edited(e.target.value, String(implementers)) })}
+            value={implementers}
+            onChange={(e) => onImplementers(e.target.value)}
           />
         )}
       </MachineNumber>
-      {Object.keys(change).length > 0 && (
-        <PendingButton type="submit" pending={saving} busyLabel="Saving…">
-          Save
-        </PendingButton>
-      )}
-    </form>
+    </>
   );
 }
 

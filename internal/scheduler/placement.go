@@ -66,6 +66,9 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	if repo.OnlyOnWorkers() && fullWhy(here) == "" { // full slots stop a start by hand too, so they are named first
 		here.Why = offTheMac
 	}
+	if s.testing("") { // it has no jobs then, and no start by hand gets past it either
+		here.Why, here.Testing = machine.HeldWhy, true
+	}
 	ms := []Machine{here}
 	for _, w := range ws {
 		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias), SettingUp: w.SettingUp}
@@ -76,7 +79,7 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 		case w.SettingUp:
 			m.Why = settingUp
 		case s.testing(w.Alias):
-			m.Why = machine.HeldWhy
+			m.Why, m.Testing = machine.HeldWhy, true
 		default:
 			m.Why = s.readyWhy(w.Alias)
 			switch {
@@ -105,9 +108,9 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	return ms
 }
 
-// testing says whether the worker alias is running a capacity test.
+// testing says whether the worker alias ("" the Mac) is running a capacity test.
 func (s *Scheduler) testing(alias string) bool {
-	return alias != "" && s.Testing != nil && s.Testing(alias)
+	return s.Testing != nil && s.Testing(alias)
 }
 
 // readyWhy is why the worker takes no repo's jobs, from its last readiness check, or "" when it does: what the machine
@@ -308,7 +311,7 @@ func noMachine(repo config.Repo, ms []Machine) string {
 }
 
 // CanTake refuses a start by hand of repo's job on worker ("" this machine) when the repo may not run on workers or the
-// machine's slots are full, or while the worker is being set up. A worker's readiness isn't asked here: the start checks it afresh; nor is a memory pause:
+// machine's slots are full, or while the worker is being set up or the machine runs a capacity test. A worker's readiness isn't asked here: the start checks it afresh; nor is a memory pause:
 // starts by hand don't ask.
 func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 	for _, m := range s.Machines(repo) {
@@ -322,7 +325,7 @@ func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 		if wk, ok := s.worker(worker); ok && wk.SettingUp && repo.MayRunOnWorkers() {
 			why = settingUp
 		}
-		if s.testing(worker) && repo.MayRunOnWorkers() && why == "" {
+		if s.testing(worker) && (worker == "" || repo.MayRunOnWorkers()) && why == "" {
 			why = machine.HeldWhy
 		}
 		if why == "" && repo.MayRunOnWorkers() {

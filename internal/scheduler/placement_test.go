@@ -333,6 +333,57 @@ func TestAWorkerRunningACapacityTestTakesNoJob(t *testing.T) {
 	}
 }
 
+// The Mac running a capacity test takes no job, by Auto or by hand, whatever else would stop one there, and Auto goes on
+// starting jobs on the workers.
+func TestTheMacRunningACapacityTestTakesNoJob(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true), repo("acme/gadgets", 3, false)},
+		[]config.Worker{{Alias: "mini", SessionsAtOnce: 1}}, 0)
+	w.s.Testing = func(alias string) bool { return alias == "" }
+	for _, r := range w.cfg.RepoList() {
+		for _, m := range w.s.Machines(r) {
+			if tested := strings.Contains(m.Why, "running a capacity test"); tested != (m.Worker == "") {
+				t.Errorf("%s, %q: why %q", r.Name, m.Worker, m.Why)
+			}
+		}
+		if err := w.s.CanTake(r, ""); err == nil || !strings.Contains(err.Error(), "the Mac can't take "+r.Name+"'s job now: it is running a capacity test") {
+			t.Errorf("%s by hand on the Mac: %v", r.Name, err)
+		}
+	}
+	w.pass()
+	if want := []string{"acme/widgets#1@mini"}; !slices.Equal(w.started, want) {
+		t.Errorf("started %v, want %v", w.started, want)
+	}
+	w.s.Testing = func(string) bool { return false }
+	w.pass()
+	if got := w.on(); got[""] != 5 {
+		t.Errorf("once it ended: %v", w.started)
+	}
+}
+
+// A test that begins on the Mac just as Auto starts a job there refuses the start: the item stays in the queue.
+func TestATestBegunAsAutoStartsOnTheMac(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, false)}, nil, 0)
+	testing, tries := false, 0
+	w.s.Testing = func(alias string) bool { return alias == "" && testing }
+	start := w.s.startItem
+	w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
+		if tries++; tries == 1 {
+			testing = true
+			return state.Job{}, jobs.WorkerNotReady{Msg: "the Mac can't take it now"}
+		}
+		return start(ctx, repo, kind, numbers, worker)
+	}
+	w.pass()
+	if tries != 1 || len(w.started) != 0 {
+		t.Errorf("%d tries, started %v", tries, w.started)
+	}
+	testing = false
+	w.pass()
+	if len(w.started) != 3 || !w.s.Store.AutoOf("acme/widgets").On {
+		t.Errorf("once it ended: %v", w.started)
+	}
+}
+
 // Start by hand may pick a machine Auto wouldn't, but never one the repo may not use or one whose slots are full.
 func TestCanTakeForAStartByHand(t *testing.T) {
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true), repo("acme/gadgets", 3, false)},

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
@@ -466,5 +467,46 @@ func TestSetupFindsNoClaudeConfigFolders(t *testing.T) {
 	s := testharness.Start(t, testharness.Options{NoConfig: true, Home: home})
 	if code, b := s.Do(s.Request("GET", "/api/setup/claude-folders", nil)); code != http.StatusOK || strings.TrimSpace(string(b)) != "[]" {
 		t.Errorf("claude folders: %d %s", code, b)
+	}
+}
+
+// Finish setup saves the Mac's numbers as they were left in the wizard, no cap included; without them they are the
+// defaults, and one out of range writes nothing.
+func TestFinishSetupSavesTheMacsNumbers(t *testing.T) {
+	testharness.Parallel(t)
+	for name, c := range map[string]struct {
+		numbers                map[string]any
+		sessions, implementers int
+	}{
+		"as suggested": {map[string]any{"sessionsAtOnce": 2, "implementersAtOnce": 3}, 2, 3},
+		"no cap":       {map[string]any{"sessionsAtOnce": 0, "implementersAtOnce": 4}, 0, 4},
+		"without":      {nil, 0, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := testharness.Start(t, testharness.Options{NoConfig: true})
+			body := map[string]any{"repo": map[string]any{"folder": checkout(t, "git@github.com:acme/gears.git")}}
+			for k, v := range c.numbers {
+				body[k] = v
+			}
+			if name == "as suggested" {
+				bad := map[string]any{"repo": body["repo"], "implementersAtOnce": 11}
+				b, _ := json.Marshal(bad)
+				if code, out := s.Post("/api/setup", string(b)); code != http.StatusBadRequest || !strings.Contains(string(out), "1 to 10") {
+					t.Errorf("11 implementers: %d %s", code, out)
+				}
+				if _, err := os.Stat(s.ConfigPath); !os.IsNotExist(err) {
+					t.Errorf("a refused Finish wrote a config file: %v", err)
+				}
+			}
+			mustPost(t, s, "/api/setup", body)
+			var v struct{ MachineSessionsAtOnce, MachineImplementersAtOnce int }
+			s.GetJSON("/api/workers", &v)
+			if v.MachineSessionsAtOnce != c.sessions || v.MachineImplementersAtOnce != c.implementers {
+				t.Errorf("now %+v, want %d and %d", v, c.sessions, c.implementers)
+			}
+			if cfg, err := config.Load(s.ConfigPath); err != nil || cfg.MachineSessionsAtOnce() != c.sessions || cfg.MachineImplementersAtOnce() != c.implementers {
+				t.Errorf("the file: %+v %v", cfg, err)
+			}
+		})
 	}
 }

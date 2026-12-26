@@ -10,14 +10,16 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// A worker's capacity test (internal/capacity): how many copies of code-factory's own workload it runs at once. Only the
-// Mac's console: it runs a program on another machine. Never on a cloud worker or a Fly Sprite, which are billed by use.
+// A worker's or the Mac's capacity test (internal/capacity): how many copies of code-factory's own workload it runs at once.
+// Only the Mac's console: it runs a program there. Never on a cloud worker or a Fly Sprite, which are billed by use.
 //
 //	POST /api/worker/capacity {alias}                 starts it, or rejoins the one under way there; 409 when the worker
 //	                                                  has jobs or can't take it, with nothing run
 //	GET  /api/worker/capacity?alias=                  where it stands: each number of copies, and what it suggests
 //	POST /api/worker/capacity/cancel {alias}          ends it, on the worker too
 //	POST /api/worker/capacity/dismiss {alias}         forgets the last one, with what it suggests
+//
+// The Mac's are the same without an alias, under /api/machine/capacity: a worker's never mean the Mac by leaving it out.
 //
 // Each answers {test}. It changes neither number: the page saves one the operator accepts as any other (POST /api/worker).
 
@@ -28,10 +30,48 @@ type capacityRequest struct {
 // billedByUse is why a cloud worker or a Fly Sprite isn't tested.
 const billedByUse = "its capacity isn't tested: it is billed by use"
 
+// capacityOf is the machine a call is about: a worker's alias, or capacity.Mac; false once it has answered why there is none.
+type capacityOf func(w http.ResponseWriter, r *http.Request) (string, bool)
+
+// workerInBody is the worker a POST names, and workerInQuery the one a GET does.
+func (s *Server) workerInBody(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var req capacityRequest
+	return req.Alias, decode(w, r, &req) && s.capacityOn(w, req.Alias)
+}
+
+func (s *Server) workerInQuery(w http.ResponseWriter, r *http.Request) (string, bool) {
+	alias := r.URL.Query().Get("alias")
+	return alias, s.capacityOn(w, alias)
+}
+
+// theMac is the Mac, for a call that names no machine.
+func (s *Server) theMac(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.Method == http.MethodPost && !decode(w, r, &struct{}{}) {
+		return "", false
+	}
+	return capacity.Mac, s.testsCapacity(w)
+}
+
+// aboutMachine serves a capacity test's call with the machine it is about.
+func (s *Server) aboutMachine(of capacityOf, do func(w http.ResponseWriter, alias string)) http.HandlerFunc {
+	return s.configured(func(w http.ResponseWriter, r *http.Request) {
+		if alias, ok := of(w, r); ok {
+			do(w, alias)
+		}
+	})
+}
+
+func (s *Server) testsCapacity(w http.ResponseWriter) bool {
+	if s.Capacity == nil {
+		httpError(w, http.StatusServiceUnavailable, "this server tests no machine's capacity")
+		return false
+	}
+	return true
+}
+
 // capacityOn says whether a call may be about the worker alias; false once it has answered why not.
 func (s *Server) capacityOn(w http.ResponseWriter, alias string) bool {
-	if s.Capacity == nil {
-		httpError(w, http.StatusServiceUnavailable, "this server tests no worker's capacity")
+	if !s.testsCapacity(w) {
 		return false
 	}
 	if _, ok := s.cfg.Worker(alias); !ok {
@@ -41,17 +81,13 @@ func (s *Server) capacityOn(w http.ResponseWriter, alias string) bool {
 	return true
 }
 
-func (s *Server) startCapacityTest(w http.ResponseWriter, r *http.Request) {
-	var req capacityRequest
-	if !decode(w, r, &req) || !s.capacityOn(w, req.Alias) {
-		return
-	}
-	if s.billed(req.Alias) {
+func (s *Server) startCapacityTest(w http.ResponseWriter, alias string) {
+	if s.billed(alias) {
 		httpError(w, http.StatusConflict, billedByUse)
 		return
 	}
-	st, err := s.Capacity.Start(req.Alias)
-	logAction("test a worker's capacity", err, "worker", req.Alias)
+	st, err := s.Capacity.Start(alias)
+	logAction("test a machine's capacity", err, "machine", machineName(alias))
 	if errors.Is(err, capacity.ErrClosed) {
 		httpError(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -114,28 +150,47 @@ func (s *Server) CapacityCheck(ctx context.Context, alias string) (capacity.Mach
 	return capacity.Machine{CPUs: rd.CPUs, Memory: rd.Memory}, nil
 }
 
-func (s *Server) capacityTestState(w http.ResponseWriter, r *http.Request) {
-	alias := r.URL.Query().Get("alias")
-	if s.capacityOn(w, alias) {
-		writeJSON(w, http.StatusOK, map[string]any{"test": s.Capacity.State(alias)})
-	}
+func (s *Server) capacityTestState(w http.ResponseWriter, alias string) {
+	writeJSON(w, http.StatusOK, map[string]any{"test": s.Capacity.State(alias)})
 }
 
-func (s *Server) cancelCapacityTest(w http.ResponseWriter, r *http.Request) {
-	var req capacityRequest
-	if !decode(w, r, &req) || !s.capacityOn(w, req.Alias) {
-		return
-	}
-	st := s.Capacity.Cancel(req.Alias)
-	logAction("cancel a worker's capacity test", nil, "worker", req.Alias)
+func (s *Server) cancelCapacityTest(w http.ResponseWriter, alias string) {
+	st := s.Capacity.Cancel(alias)
+	logAction("cancel a machine's capacity test", nil, "machine", machineName(alias))
 	writeJSON(w, http.StatusOK, map[string]any{"test": st})
 }
 
-func (s *Server) dismissCapacityTest(w http.ResponseWriter, r *http.Request) {
-	var req capacityRequest
-	if !decode(w, r, &req) || !s.capacityOn(w, req.Alias) {
-		return
+func (s *Server) dismissCapacityTest(w http.ResponseWriter, alias string) {
+	s.Capacity.Dismiss(alias)
+	writeJSON(w, http.StatusOK, map[string]any{"test": s.Capacity.State(alias)})
+}
+
+func machineName(alias string) string {
+	if alias == capacity.Mac {
+		return "the Mac"
 	}
-	s.Capacity.Dismiss(req.Alias)
-	writeJSON(w, http.StatusOK, map[string]any{"test": s.Capacity.State(req.Alias)})
+	return alias
+}
+
+// macSuggestion is what the Mac's CPUs and memory suggest for it, and what that is based on; nothing when either can't be
+// read.
+func (s *Server) macSuggestion(ctx context.Context) MacSuggestion {
+	if s.Capacity == nil || s.Capacity.Local == nil {
+		return MacSuggestion{}
+	}
+	mac := s.Capacity.Local
+	rd, err := mac.Memory(ctx)
+	if err != nil {
+		return MacSuggestion{}
+	}
+	n := workers.SuggestMac(mac.CPUs, rd.MemoryTotal)
+	if n == nil {
+		return MacSuggestion{}
+	}
+	return MacSuggestion{Suggested: n, SuggestedFrom: workers.BasedOn(mac.CPUs, rd.MemoryTotal)}
+}
+
+// setupMachine is what the setup wizard fills in the Mac's numbers with.
+func (s *Server) setupMachine(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.macSuggestion(r.Context()))
 }

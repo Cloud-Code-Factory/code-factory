@@ -29,8 +29,11 @@ const (
 	// of builds in general, which differ by repo: the commands the session above ran, one suite at a time, came to 686 MB
 	// at most (this repo's Go and web tests among them; Docker containers aren't counted).
 	ImplementerMemory = 1 << 30
-	// memoryKept is the part of the machine's memory, one in this many, left to its system and file cache.
+	// memoryKept is the part of a worker's memory, one in this many, left to its system and file cache.
 	memoryKept = 4
+	// macMemoryKept is the same for the Mac: half, as the operator's own apps are open there too. A starting point, not a
+	// measurement.
+	macMemoryKept = 2
 	// sessionImplementers is how many implementers a session is given, about, before there is another session.
 	sessionImplementers = 3
 )
@@ -38,10 +41,23 @@ const (
 // Suggest is the sessions at once and implementers at once suggested for a machine with these CPUs and this much memory
 // in bytes (0: not known, so the CPUs decide alone): the most implementers working at once, over all its sessions, that
 // is within one a CPU and whose memory fits. At the least, 1 session with 1 implementer.
-func Suggest(cpus int, memory int64) Numbers {
+func Suggest(cpus int, memory int64) Numbers { return suggest(cpus, memory, memoryKept) }
+
+// SuggestMac is Suggest for the Mac, which keeps more of its memory free (macMemoryKept); nil when its CPUs or its memory
+// couldn't be read (0).
+func SuggestMac(cpus int, memory int64) *Numbers {
+	if cpus <= 0 || memory <= 0 {
+		return nil
+	}
+	n := suggest(cpus, memory, macMemoryKept)
+	return &n
+}
+
+// suggest is Suggest with one part in kept of the memory left free.
+func suggest(cpus int, memory int64, kept int64) Numbers {
 	for total := cpus; total > 1; total-- {
 		n := Split(total)
-		if need := int64(n.Sessions)*sessionMemory + int64(n.Sessions*n.Implementers)*ImplementerMemory; memory <= 0 || need <= memory-memory/memoryKept {
+		if need := int64(n.Sessions)*sessionMemory + int64(n.Sessions*n.Implementers)*ImplementerMemory; memory <= 0 || need <= memory-memory/kept {
 			return n
 		}
 	}
@@ -68,22 +84,25 @@ func (r Readiness) Suggested() *Numbers {
 }
 
 // SuggestedFrom says what Suggested is based on: "8 CPUs and 16 GB of memory".
-func (r Readiness) SuggestedFrom() string {
-	cpus := fmt.Sprintf("%d CPUs", r.CPUs)
-	if r.CPUs == 1 {
+func (r Readiness) SuggestedFrom() string { return BasedOn(r.CPUs, r.Memory) }
+
+// BasedOn says what a suggestion for a machine with these CPUs and this memory is based on (SuggestedFrom).
+func BasedOn(n int, memory int64) string {
+	cpus := fmt.Sprintf("%d CPUs", n)
+	if n == 1 {
 		cpus = "1 CPU"
 	}
-	if r.Memory <= 0 {
+	if memory <= 0 {
 		return cpus + " alone, as its memory couldn't be read"
 	}
-	gb := float64(r.Memory) / (1 << 30)
+	gb := float64(memory) / (1 << 30)
 	switch {
 	case gb >= 10:
 		return fmt.Sprintf("%s and %.0f GB of memory", cpus, gb)
 	case gb >= 1:
 		return fmt.Sprintf("%s and %.1f GB of memory", cpus, gb)
 	}
-	return fmt.Sprintf("%s and %d MB of memory", cpus, r.Memory>>20)
+	return fmt.Sprintf("%s and %d MB of memory", cpus, memory>>20)
 }
 
 // SetSuggested gives the worker alias the numbers suggested for the machine its check r found, when it was added with

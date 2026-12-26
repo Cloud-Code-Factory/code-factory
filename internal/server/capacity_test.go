@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +20,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -65,6 +69,12 @@ func TestARemoteDeviceTestsNoCapacity(t *testing.T) {
 		{"GET", "/api/worker/capacity?alias=box", ""},
 		{"POST", "/api/worker/capacity/cancel", `{"alias":"box"}`},
 		{"POST", "/api/worker/capacity/dismiss", `{"alias":"box"}`},
+		{"POST", "/api/machine/capacity", `{}`},
+		{"GET", "/api/machine/capacity", ""},
+		{"POST", "/api/machine/capacity/cancel", `{}`},
+		{"POST", "/api/machine/capacity/dismiss", `{}`},
+		{"POST", "/api/machine", `{"sessionsAtOnce":2}`},
+		{"GET", "/api/setup/machine", ""},
 	} {
 		if resp := rig.remoteDo(c.method, c.path, c.body); resp.StatusCode != http.StatusForbidden {
 			t.Errorf("%s %s: %d, want 403", c.method, c.path, resp.StatusCode)
@@ -193,5 +203,145 @@ func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 	}
 	if resp := rig.do("POST", "/api/worker/capacity/dismiss", `{"alias":"box"}`); resp.StatusCode != http.StatusOK || rig.h.Capacity.State("box").Phase != "" {
 		t.Errorf("dismissed: %d %+v", resp.StatusCode, rig.h.Capacity.State("box"))
+	}
+}
+
+// macCapacity makes the rig's server one that can test the machine these tests run on, as the Mac, with 8 CPUs and 16 GB: a
+// copy only waits, so a test begun there goes on until it is canceled.
+func macCapacity(t *testing.T, rig *workersRig) (home string) {
+	t.Helper()
+	home = t.TempDir()
+	bin := t.TempDir()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := "#!/bin/sh\n[ \"$1\" = --version ] && echo v99.0.0 && exit\nexec '" + node + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rig.h.Capacity.Work = workers.CapacityWork{Script: "setInterval(() => {}, 1000)", Memory: 1 << 20, Units: 1}
+	rig.h.Capacity.Local = &capacity.Local{CPUs: 8, Env: []string{"HOME=" + home, "PATH=" + bin + ":" + os.Getenv("PATH")},
+		Memory: func(context.Context) (resources.Reading, error) {
+			return resources.Reading{MemoryUsed: 4 << 30, MemoryTotal: 16 << 30, Pressure: resources.PressureNormal}, nil
+		}}
+	return home
+}
+
+// While the Mac is tested no terminal opens on it and the state says so; workers are not held. Canceled, it takes them
+// again, nothing of the test is left there, and its numbers are as they were.
+func TestTheMacsCapacityTest(t *testing.T) {
+	rig, sent := capacityRig(t, box)
+	home := macCapacity(t, rig)
+	rig.h.Jobs.Tmux = &tmux.Tmux{Bin: "false"} // the state lists its windows
+	testing := func() bool {
+		var st struct{ MacTesting bool }
+		if err := json.NewDecoder(rig.do("GET", "/api/state", "").Body).Decode(&st); err != nil {
+			t.Fatal(err)
+		}
+		return st.MacTesting
+	}
+	if testing() {
+		t.Error("testing before it began")
+	}
+	if resp := rig.do("POST", "/api/machine/capacity", `{}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("start: %d %s", resp.StatusCode, refusal(t, resp))
+	}
+	if !testing() || rig.h.Jobs.WorkerHeld("box") {
+		t.Errorf("testing %v, box held %v", testing(), rig.h.Jobs.WorkerHeld("box"))
+	}
+	for _, kind := range []string{"shell", "claude"} {
+		resp := rig.do("POST", "/api/terminal", `{"repo":"acme/widgets","kind":"`+kind+`"}`)
+		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusConflict || !strings.Contains(string(b), "the Mac can't take it now: it is running a capacity test") {
+			t.Errorf("a %s terminal: %d %s", kind, resp.StatusCode, b)
+		}
+	}
+	if resp := rig.do("POST", "/api/worker/capacity/cancel", `{"alias":""}`); resp.StatusCode != http.StatusNotFound || !testing() {
+		t.Errorf("a worker's cancel that names none: %d, testing %v", resp.StatusCode, testing())
+	}
+	var v struct{ Test workers.CapacityTest }
+	if err := json.NewDecoder(rig.do("POST", "/api/machine/capacity/cancel", `{}`).Body).Decode(&v); err != nil {
+		t.Fatal(err)
+	}
+	if v.Test.Stopped != workers.StopCanceled || v.Test.Left != "" || testing() || sent.Load() != 0 {
+		t.Errorf("canceled: %+v, testing %v, %d scripts sent to workers", v.Test, testing(), sent.Load())
+	}
+	if left, _ := filepath.Glob(filepath.Join(home, workers.CapacityDir, "*")); len(left) != 0 {
+		t.Errorf("left on the Mac: %q", left)
+	}
+	if w := rig.view(t, false); w.MachineSessionsAtOnce != 0 || w.MachineImplementersAtOnce != 5 {
+		t.Errorf("its numbers are now %+v", w)
+	}
+}
+
+// The Mac isn't tested with a job or a terminal on it, and the refusal names them; those on a worker don't count.
+func TestTheMacInUseIsntTested(t *testing.T) {
+	for name, c := range map[string]struct {
+		job      *cfstate.Job
+		terminal *cfstate.Terminal
+		want     string
+	}{
+		"a job":             {job: &cfstate.Job{ID: "a", Name: "gears", Repo: "acme/widgets", Numbers: []int{3}, Status: cfstate.Working}, want: "tested now: gears"},
+		"a terminal":        {terminal: &cfstate.Terminal{ID: "b", Name: "widgets-shell-1", Repo: "acme/widgets", Kind: cfstate.TermShell}, want: "tested now: terminal widgets-shell-1"},
+		"a job on a worker": {job: &cfstate.Job{ID: "a", Name: "gears", Repo: "acme/widgets", Numbers: []int{3}, Worker: "box", Status: cfstate.Working}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig, _ := capacityRig(t, box)
+			macCapacity(t, rig)
+			if c.job != nil {
+				if err := rig.store.Put(*c.job); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.terminal != nil {
+				if err := rig.store.PutTerminal(*c.terminal); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resp := rig.do("POST", "/api/machine/capacity", `{}`)
+			b, _ := io.ReadAll(resp.Body)
+			if c.want == "" {
+				if resp.StatusCode != http.StatusOK {
+					t.Errorf("%d %s", resp.StatusCode, b)
+				}
+				return
+			}
+			if resp.StatusCode != http.StatusConflict || !strings.Contains(string(b), "the Mac is in use") || !strings.Contains(string(b), c.want) || rig.h.Jobs.WorkerHeld("") {
+				t.Errorf("%d %s", resp.StatusCode, b)
+			}
+			if name == "a job" {
+				refusals.Check(t, "macCapacityTestInUse", resp.StatusCode, b)
+			}
+		})
+	}
+}
+
+// The Mac's suggestion is worked out from its CPUs and memory, for its own console; none when its memory can't be read.
+func TestTheMacsSuggestion(t *testing.T) {
+	rig, _ := capacityRig(t, box)
+	macCapacity(t, rig)
+	type suggestion struct {
+		Suggested     *workers.Numbers
+		SuggestedFrom string
+	}
+	var v struct{ Mac suggestion }
+	read := func(get func(method, path, body string) *http.Response) suggestion {
+		t.Helper()
+		v.Mac = suggestion{}
+		if err := json.NewDecoder(get("GET", "/api/workers", "").Body).Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Mac
+	}
+	if got := read(rig.do); got.Suggested == nil || *got.Suggested != (workers.Numbers{Sessions: 2, Implementers: 3}) || got.SuggestedFrom != "8 CPUs and 16 GB of memory" {
+		t.Errorf("%+v", got)
+	}
+	if got := read(rig.remoteDo); got.Suggested != nil || got.SuggestedFrom != "" {
+		t.Errorf("to a remote device: %+v", got)
+	}
+	rig.h.Capacity.Local.Memory = func(context.Context) (resources.Reading, error) { return resources.Reading{}, errors.New("no") }
+	if got := read(rig.do); got.Suggested != nil || got.SuggestedFrom != "" {
+		t.Errorf("with its memory unread: %+v", got)
 	}
 }

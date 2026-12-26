@@ -69,9 +69,17 @@ This trusts Code Factory alone, not everything in the tap.
    choose **Open console** to get back to it.
 3. The console shows the **setup wizard**. Its first step reminds you that Code Factory lives in the menu bar (top
    right of the screen), and shows the Claude login it found (with **Sign in** if it isn't signed in); the next asks
-   for your first repo. That last step also has **Open Code Factory at login**, checked to start with: leave it on,
-   and Code Factory opens by itself when you log in, so jobs carry on after a restart. **Finish setup** saves your
-   config and sets Open at login as the box says.
+   for your first repo. That last step also has:
+   - **This Mac**: how many sessions, and how many implementers in each, run on this Mac at once. Both are filled in with
+     what fits its CPUs and memory, with half of the memory left for your apps: 2 sessions of 3 implementers on a Mac with
+     8 CPUs and 16 GB. Change them as you like, and leave the sessions empty for no cap. If the Mac's memory can't be read,
+     they start at no cap and 5.
+   - **Open Code Factory at login**, checked to start with: leave it on, and Code Factory opens by itself when you log in,
+     so jobs carry on after a restart.
+
+   **Finish setup** saves your config, with this Mac's numbers, and sets Open at login as the box says.
+
+![The setup wizard's last step: the first repo's folder and settings, and under This Mac its sessions and implementers at once, filled in from its 8 CPUs and 16 GB of memory](../../../assets/shots/setup-wizard.png)
 
 If you used Code Factory before this option existed, the app asks you once instead, in a dialog when it starts:
 **Open at login** or **Not now**. Either way it doesn't ask again. To change it later, use **Open at login** in the
@@ -87,8 +95,10 @@ shares the app's settings and jobs. Run one or the other, not both. Only the app
 After **Finish setup**, the console opens its **getting-started guide**. Follow it from there: it checks what each
 repo still needs, live, and walks you through the workflow up to turning on Auto. It links to these docs, and from the
 workflow to the pages on [the queue](/docs/concepts/queue/), [jobs](/docs/concepts/jobs/),
-[merging](/docs/concepts/merging/), and [accounts and usage](/docs/concepts/accounts-and-usage/). You can come back to
-it any time from the **?** icon at the top of the console, next to the Settings gear.
+[merging](/docs/concepts/merging/), and [accounts and usage](/docs/concepts/accounts-and-usage/). Its checklist ends with
+**Test this Mac**, which is optional: it opens the Mac's details, where you can
+[test how much it keeps up with](/docs/workers/#test-this-mac). You can come back to the guide at any time
+from the **?** icon at the top of the console, next to the Settings gear.
 
 To open the console from a phone, a tablet or another computer, on your network or from anywhere (through your
 router, or through Code Factory's relay with [the Relay level](/docs/remote-access/#the-relay-level), which isn't available

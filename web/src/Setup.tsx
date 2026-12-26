@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { AddedSignIn, addedAccount, emptyNewAccount, type NewAccount, NewAccountFields } from "./Accounts";
 import { Actions } from "./Field";
-import { type Account, type ClaudeFolder, type ConfigStatus, getSetupClaudeFolders, getSetupDefaultAccount, type RepoAdd, type Setup } from "./api";
+import { type Account, type ClaudeFolder, type ConfigStatus, getSetupClaudeFolders, getSetupDefaultAccount, getSetupMachine, type MacSuggestion, type RepoAdd, type Setup } from "./api";
+import { DEFAULT_IMPLEMENTERS, NumberFields } from "./MachineNumbers";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 import { RepoFields } from "./Repos";
 import { SignIn } from "./SignIn";
@@ -37,8 +38,9 @@ function accountProblem(a: NamedAccount, added: NamedAccount[]): string | null {
 // found (the default account, checked once as the wizard opens) and can add named accounts for other logins: the
 // Claude config folders it found in the home folder, offered with a suggested name, or any folder typed in; most
 // setups add none. Step 2 is the first repo, with Add repo's fields, offered the default
-// account and the ones just added. Its steps stay in the page until Finish setup, which saves the accounts and the
-// repo in one request; nothing is written before it. onFinish resolves once the config is written, or throws the
+// account and the ones just added, and the Mac's own sessions and implementers at once, filled in with what its CPUs and
+// memory suggest, or with the defaults when they can't be read. Its steps stay in the page until Finish setup, which saves
+// the accounts, the repo and the numbers in one request; nothing is written before it. onFinish resolves once the config is written, or throws the
 // server's reason, which the wizard shows in place. Inside Code Factory.app (inApp) the first step says the app lives in
 // the menu bar, and the last step has Open Code Factory at login, checked to start with, sent with Finish setup;
 // elsewhere neither is shown, and nothing about Open at login is sent.
@@ -57,6 +59,15 @@ export function SetupWizard({
   const [repo, setRepo] = useState<RepoAdd>({ folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false });
   const [found, setFound] = useState<Found>({ kind: "checking" });
   const [folders, setFolders] = useState<ClaudeFolder[]>([]);
+  const [suggestion, setSuggestion] = useState<MacSuggestion>({});
+  const [typed, setTyped] = useState<Partial<MacNumbers>>({}); // what was changed of the Mac's numbers
+  const { suggested } = suggestion;
+  const numbers: MacNumbers = {
+    sessions: suggested ? String(suggested.sessions) : "",
+    implementers: String(suggested?.implementers ?? DEFAULT_IMPLEMENTERS),
+    ...typed,
+  };
+  const setup = { accounts, repo, sessionsAtOnce: Number(numbers.sessions), implementersAtOnce: Number(numbers.implementers) };
   // recheck asks the server for the default account again: after its Sign in, to say it found it.
   const recheck = async () => {
     try {
@@ -75,6 +86,10 @@ export function SetupWizard({
     getSetupClaudeFolders().then(
       (f) => live && setFolders(f),
       () => {},
+    );
+    getSetupMachine().then(
+      (s) => live && setSuggestion(s),
+      () => {}, // the defaults
     );
     return () => {
       live = false;
@@ -108,14 +123,24 @@ export function SetupWizard({
           accounts={accounts}
           repo={repo}
           onChange={setRepo}
+          numbers={numbers}
+          suggestedFrom={suggestion.suggestedFrom}
+          onNumbers={(n) => setTyped({ ...typed, ...n })}
           openAtLogin={inApp ? openAtLogin : undefined}
           onOpenAtLogin={setOpenAtLogin}
           onBack={() => setStep("accounts")}
-          onFinish={() => onFinish(inApp ? { accounts, repo, openAtLogin } : { accounts, repo })}
+          onFinish={() => onFinish(inApp ? { ...setup, openAtLogin } : setup)}
         />
       )}
     </section>
   );
+}
+
+// MacNumbers are the Mac's sessions and implementers at once as typed: empty sessions are no cap, and empty implementers
+// the default, both sent as 0.
+interface MacNumbers {
+  sessions: string;
+  implementers: string;
 }
 
 // MenuBarNote tells someone who just opened Code Factory.app where it went: the app has no window or Dock icon, only
@@ -318,6 +343,9 @@ function RepoStep({
   accounts,
   repo,
   onChange,
+  numbers,
+  suggestedFrom,
+  onNumbers,
   openAtLogin,
   onOpenAtLogin,
   onBack,
@@ -326,6 +354,9 @@ function RepoStep({
   accounts: NamedAccount[];
   repo: RepoAdd;
   onChange: (r: RepoAdd) => void;
+  numbers: MacNumbers;
+  suggestedFrom?: string; // what the numbers suggested for the Mac are based on; undefined: none are
+  onNumbers: (n: Partial<MacNumbers>) => void;
   openAtLogin?: boolean; // the Open at login box; undefined: not offered
   onOpenAtLogin: (on: boolean) => void;
   onBack: () => void;
@@ -341,6 +372,26 @@ function RepoStep({
       <h3 id="setup-repo">First repo</h3>
       <p>Its checkout folder: the repo's owner/name comes from its GitHub remote. It starts with Auto off and Merge set to Ask.</p>
       <RepoFields accounts={choices} value={repo} onChange={onChange} onProblem={setProblem} />
+      <fieldset className="choices">
+        <legend>This Mac</legend>
+        <p>
+          How much runs on this Mac at once, across every repo.{" "}
+          {suggestedFrom
+            ? `Suggested from its ${suggestedFrom}, half of the memory left for your apps.`
+            : "Its CPUs and memory couldn't be read, so these are the defaults."}{" "}
+          Leave sessions empty for no cap. Change them, or test the Mac, later in Settings › Workers.
+        </p>
+        <div className="machine-numbers">
+          <NumberFields
+            machine="the Mac"
+            noCap
+            sessions={numbers.sessions}
+            implementers={numbers.implementers}
+            onSessions={(sessions) => onNumbers({ sessions })}
+            onImplementers={(implementers) => onNumbers({ implementers })}
+          />
+        </div>
+      </fieldset>
       {openAtLogin !== undefined && (
         <p>
           <label>

@@ -177,12 +177,12 @@ function aWorker(machines: Machine[]): string | undefined {
 }
 
 // byHandWhy is why Start by hand can't start a job on m now (scheduler.CanTake), or undefined when it can: its slots
-// all held, an unreachable worker, or a worker of a repo that may not run on workers.
+// all held, a machine running a capacity test, an unreachable worker, or a worker of a repo that may not run on workers.
 function byHandWhy(m: Machine | undefined, mayRunOnWorkers: boolean): string | undefined {
   if (!m) return undefined;
   // m.why is Auto's reason, which can name a readiness check or a memory pause ahead of full slots: name the one that
   // stops a start by hand.
-  if (m.unreachable || (m.worker !== "" && !mayRunOnWorkers)) return m.why;
+  if (m.unreachable || m.testing || (m.worker !== "" && !mayRunOnWorkers)) return m.why;
   if (m.sessionsAtOnce > 0 && m.slotsHeld >= m.sessionsAtOnce) return m.sessionsAtOnce === 1 ? "its 1 session at once is in use" : `its ${m.sessionsAtOnce} sessions at once are in use`;
   return undefined;
 }
@@ -191,7 +191,7 @@ function byHandWhy(m: Machine | undefined, mayRunOnWorkers: boolean): string | u
 const NO_WORKER = "?";
 
 // MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
-// the workers. One that can't take a job now says why; only a worker that is unreachable or being set up, or any worker of a repo that may
+// the workers. One that can't take a job now says why; only a worker that is unreachable or being set up, a machine running a capacity test, or any worker of a repo that may
 // not run on workers, is disabled, as no terminal opens there either. With no value (a repo on workers only, and no workers)
 // it shows No worker, and that terminals open on the Mac, until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
 // sign-in the job uses, and with switches (a Start on beside it) what Start on picks.
@@ -221,7 +221,7 @@ function MachineSelect({
           {machines.map((m) => {
             const name = m.worker === "" ? "The Mac" : m.worker;
             return (
-              <option key={m.worker} value={m.worker} disabled={!!m.unreachable || !!m.settingUp || (m.worker !== "" && !mayRunOnWorkers)}>
+              <option key={m.worker} value={m.worker} disabled={!!m.unreachable || !!m.settingUp || !!m.testing || (m.worker !== "" && !mayRunOnWorkers)}>
                 {m.why ? `${name}: ${m.why}` : name}
               </option>
             );

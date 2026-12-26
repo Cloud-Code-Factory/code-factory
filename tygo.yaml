@@ -16,6 +16,7 @@ type_mappings:
   tracker.PullRequest: tracker.PullRequest
   update.Upgrade: update.Upgrade
   workers.JobSuggestion: workers.JobSuggestion
+  workers.Numbers: workers.Numbers
   workers.Readiness: workers.Readiness
   workers.SetupStep: workers.SetupStep
 packages:

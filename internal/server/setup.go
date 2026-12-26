@@ -103,7 +103,7 @@ func (s *Server) setupClaudeFolders(w http.ResponseWriter, r *http.Request) {
 
 var setupMu sync.Mutex // one Finish at a time
 
-// finishSetup writes the first config: the wizard's accounts and repo, added through one checked config update that
+// finishSetup writes the first config: the wizard's accounts, repo and numbers for the Mac, added through one checked config update that
 // creates the config file. 409 once a config is loaded, or while the config file is invalid unless the request says
 // start fresh (it then replaces the file); 400 for a folder, account or field the checks refuse (an account name's
 // pattern, default reserved, the default account's folder, two of one name), with no file written. 409 too, with nothing written, for a config
@@ -130,9 +130,9 @@ func (s *Server) finishSetup(w http.ResponseWriter, r *http.Request) {
 	if s.ConfigStatus().Status == ConfigInvalid {
 		file = fileInvalid
 	}
-	name, err := s.addRepoToConfig(req.Repo, req.Accounts, file)
+	name, err := s.addRepoToConfig(req.Repo, req.Accounts, macNumbers{req.SessionsAtOnce, req.ImplementersAtOnce}, file)
 	logAction("finish setup", err, "repo", name, "folder", req.Repo.Folder, "accounts", len(req.Accounts),
-		"startFresh", startFresh)
+		"startFresh", startFresh, "sessionsAtOnce", given(req.SessionsAtOnce), "implementersAtOnce", given(req.ImplementersAtOnce))
 	if err != nil {
 		configError(w, err)
 		return

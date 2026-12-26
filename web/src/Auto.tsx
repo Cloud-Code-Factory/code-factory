@@ -88,12 +88,14 @@ export function GlobalPause({
   paused,
   memoryPaused,
   memoryPausedOn = [],
+  macTesting = false,
   estimate,
   onPause,
 }: {
   paused: boolean;
   memoryPaused: boolean;
   memoryPausedOn?: string[];
+  macTesting?: boolean; // the Mac is running a capacity test
   estimate?: GlobalEstimate;
   onPause: (on: boolean) => Promise<void>;
 }) {
@@ -120,6 +122,11 @@ export function GlobalPause({
             critical. Jobs go to the other machines; running jobs carry on.
           </p>
         )
+      )}
+      {macTesting && (
+        <p role="status" className="memory-pause">
+          The Mac is running a capacity test: no job or terminal starts on it until that ends. Jobs on workers carry on.
+        </p>
       )}
     </>
   );
