@@ -1,4 +1,4 @@
-import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
+import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
@@ -187,12 +187,15 @@ function RunningJob({ j }: { j: DisplayJob }) {
   );
 }
 
-// Footer has a row less in a takeover, whose own last line has the Mac: the takeover keeps the room.
+// Footer has a row less in a takeover, whose own last line has the Mac: the takeover keeps the room. The worker this
+// display is on is named once: by its graphs, or on the workers line while they are hidden.
 function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
-  const graph = takeover ? undefined : d.graph;
+  const own = takeover ? undefined : d.workers.find((w) => w.name === d.graph?.worker);
+  const others = d.workers.filter((w) => w !== own);
+  const unshown = d.workerCount - d.workers.length;
   return (
     <footer>
-      {graph && <Graph graph={graph} now={d.workers.find((w) => w.name === graph.worker)?.figures} />}
+      {own && d.graph && <Graph graph={d.graph} worker={own} />}
       <ul aria-label="Accounts">
         {d.accounts.map((a) => (
           <li key={a.name}>
@@ -202,20 +205,22 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
         ))}
         {rest(d.accountCount - d.accounts.length)}
       </ul>
-      <ul aria-label="Workers">
-        {d.workers.map((w) => (
-          <li key={w.name} data-health={w.health}>
-            <b>{w.name}</b> <span>{healthWords[w.health]}</span>
-            {w.figures && w.name !== graph?.worker && (
-              <>
-                {" "}
-                <Figures f={w.figures} />
-              </>
-            )}
-          </li>
-        ))}
-        {rest(d.workerCount - d.workers.length)}
-      </ul>
+      {(others.length > 0 || unshown > 0) && (
+        <ul aria-label="Workers">
+          {others.map((w) => (
+            <li key={w.name} data-health={w.health}>
+              <Health w={w} />
+              {w.figures && (
+                <>
+                  {" "}
+                  <Figures f={w.figures} />
+                </>
+              )}
+            </li>
+          ))}
+          {rest(unshown)}
+        </ul>
+      )}
       {!takeover && (
         <p>
           <Mac d={d} />
@@ -225,12 +230,32 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
   );
 }
 
+// Health is a worker's name behind a dot, coloured by the data-health of what it is in, and a word for how it is unless
+// it's OK: then the dot alone says so. The dot is in the name's box, where a long name is cut and the dot never is.
+function Health({ w }: { w: DisplayWorker }) {
+  const ok = w.health === "ok";
+  return (
+    <>
+      <b>
+        <span className="dot" {...(ok ? { role: "img", "aria-label": healthWords.ok } : { "aria-hidden": true })} />
+        {w.name}
+      </b>
+      {!ok && (
+        <>
+          {" "}
+          <span className="health">{healthWords[w.health]}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 // Mac is the Mac with a green dot, as it answers, and its own figures, where it has any. There is no red dot: when the
 // Mac doesn't answer, Away has the whole screen.
 function Mac({ d }: { d: Display }) {
   return (
     <span className="mac">
-      <span className="live" aria-hidden="true" />
+      <span className="dot" aria-hidden="true" />
       <b>The Mac</b>
       {d.mac && (
         <>
@@ -251,11 +276,12 @@ function Figures({ f }: { f: DisplayFigures }) {
   );
 }
 
-// Graph is the last half hour of the worker this display is on, and its figures now (none: they aren't known).
-function Graph({ graph, now }: { graph: DisplayGraph; now?: DisplayFigures }) {
+// Graph is the last half hour of the worker this display is on, how it is, and its figures now (none: they aren't known).
+function Graph({ graph, worker }: { graph: DisplayGraph; worker: DisplayWorker }) {
+  const now = worker.figures;
   return (
-    <section className="graph" aria-label={`${graph.worker}, the last 30 minutes`}>
-      <b>{graph.worker}</b>
+    <section className="graph" data-health={worker.health} aria-label={`${worker.name}, the last 30 minutes`}>
+      <Health w={worker} />
       <Use what="CPU" now={now?.cpu} level={now?.level} points={graph.cpu} />
       <Use what="Memory" now={now?.memory} level={now?.level} points={graph.memory} />
     </section>

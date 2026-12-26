@@ -433,6 +433,7 @@ func TestTerminalTakesAPhonesSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the pty at 42x12", func() bool { return clientSize() == "42x12" })
+	time.Sleep(500 * time.Millisecond) // settled: a look still on its way would take the size back for the phone, just used
 
 	// A terminal on the Mac attaches to the window, at its own size, and the window follows it.
 	other := exec.Command("tmux", "-L", tm.Socket, "attach-session", "-t", "=jobs")
