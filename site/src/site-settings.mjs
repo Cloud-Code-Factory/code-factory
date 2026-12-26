@@ -21,7 +21,15 @@ export const sidebar = [
   },
   {
     label: "Devices and machines",
-    items: ["docs/remote-access", "docs/wall-display", "docs/workers", "docs/add-a-worker", "docs/where-jobs-run", "docs/code-factory-cloud"],
+    items: [
+      "docs/remote-access",
+      "docs/cloudflare-tunnel",
+      "docs/wall-display",
+      "docs/workers",
+      "docs/add-a-worker",
+      "docs/where-jobs-run",
+      "docs/code-factory-cloud",
+    ],
   },
   { label: "Updates and help", items: ["docs/updating", "docs/release-notes", "docs/faq"] },
 ];

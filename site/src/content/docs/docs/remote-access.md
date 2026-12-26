@@ -36,10 +36,11 @@ remote link page say so beside it, and confirming a change that leaves the LAN l
 terminal allowed says it again.
 :::
 
-**Use the Internet level** when you want the console from anywhere. It needs a public hostname and a
-way in to this Mac: a port forwarded from your router, which the hostname points at (a dynamic DNS name works), or a
-tunnel running on this Mac, such as `cloudflared`. The certificate is automatic behind a tunnel or with port 443
-forwarded; otherwise you give your own certificate files. Each device signs in there with a [passkey](#passkeys-at-the-internet-level), never the remote token.
+**Use the Internet level** when you want the console from anywhere. It needs a public hostname that points at your
+router (a dynamic DNS name works), and a port forwarded from the router to this Mac. With port 443 forwarded the
+certificate is automatic; otherwise you give your own certificate files. Each device signs in there with a
+[passkey](#passkeys-at-the-internet-level), never the remote token. If you can't forward a port, use a
+[Cloudflare Tunnel](/docs/cloudflare-tunnel/), which has a page of its own.
 
 You can run both at once: that's the menu bar's **LAN + Internet**.
 
@@ -70,23 +71,18 @@ line says that it isn't encrypted and is for a network you trust.
 
 - **Off**.
 - **Your own hostname** (free): the Internet level.
-  - **Hostname**: the public name, alone (no `https://`, port or `/`), that reaches your router or your tunnel. A dynamic
-    DNS name works.
+  - **Hostname**: the public name, alone (no `https://`, port or `/`), that reaches your router. A dynamic DNS name works.
   - **Reaches the Mac through**: **Router**, a port you forward, with the ports to forward shown under it; or **Tunnel**,
-    a tunnel such as `cloudflared` running on this Mac (see [below](#behind-a-tunnel-trusting-x-forwarded-for)). With
-    **Tunnel**, the settings show the **Tunnel config**, the entry for `cloudflared`'s config, with **Copy**. It follows
-    what you type; save and confirm the change before you restart the tunnel with it, as that makes the certificate it
-    names.
+    a tunnel running on this Mac (see [Cloudflare Tunnel](/docs/cloudflare-tunnel/)).
   - **Advanced**, closed unless something in it is set:
     - **Port**: the port devices open; 443 by default.
-    - **Port on the Mac**: with a router, leave it empty to use the same port as **Port**. When something else on this
+    - **Port on the Mac**: leave it empty to use the same port as **Port**. When something else on this
       Mac already has that port (a local web server such as Laravel Herd or Valet often holds 443), have the router
       forward it to a free port here instead, such as 443 → 8443, and give that port here. Devices still open
-      `https://<your hostname>`, passkeys still work, and so does Let's Encrypt. With a tunnel, leave it empty for 8443:
-      macOS doesn't let Code Factory use a port below 1024 behind a tunnel, and the settings refuse one.
+      `https://<your hostname>`, passkeys still work, and so does Let's Encrypt.
     - **Use my own certificate files**: a certificate and its key, by their paths on this Mac. Code Factory reads them
       again when they change. Without them, Code Factory gets a certificate from Let's Encrypt over the forwarded port
-      and renews it, or with a tunnel makes and renews one itself.
+      and renews it.
 
 **Allow the live terminal from other devices**, below both, is for every level (see
 [below](#what-a-remote-device-can-and-cant-do)).
@@ -107,7 +103,7 @@ program on this Mac has it. Set **Port on the Mac** to a free port and have the 
 it.
 
 Let's Encrypt reaches this Mac through port 443 on your router, so with Let's Encrypt the public **Port** stays 443.
-With another public port, and no tunnel, the Internet level needs your own certificate and key files (under
+With another public port, the Internet level needs your own certificate and key files (under
 **Advanced**).
 
 ![The console's Remote access settings: On this network on, and Your own hostname chosen, with its first setup waiting for confirmation in the menu bar or the CLI](../../../assets/shots/remote-settings.png)
@@ -143,9 +139,9 @@ While remote access is on, at either level, the robot's antenna in the menu bar 
 robot has none.
 
 The menu bar app is this Mac, so its choice applies at once, with nothing to confirm. **Internet access settings…**
-opens the console's Remote access settings. If a level's port is already taken, it is tried again for about 5
-seconds; if it is still taken then, the file keeps your choice, the menu and the log say why, and that level starts on
-its own once the port is free, as Code Factory keeps trying it in the background.
+opens the console's Remote access settings. If a level's port is already in use, your
+choice is kept, the menu and the log say why, and the level starts by itself once the port is free, [as from the
+console](#in-the-consoles-settings).
 
 ### From the CLI
 
@@ -156,57 +152,15 @@ without a restart.
 code-factory remote setup --hostname console.example.net            # Let's Encrypt, port 443
 code-factory remote setup --hostname console.example.net --port 8443 --cert cert.pem --key key.pem
 code-factory remote setup --hostname console.example.net --listen-port 8443  # router forwards 443 to 8443 here
-code-factory remote setup --hostname console.example.net --listen-port 8443 --tunnel on  # behind a tunnel on this Mac
 code-factory remote setup --hostname console.example.net --auto-cert  # from your own files back to the automatic certificate
 code-factory remote terminal on                                     # or off
 ```
 
 `remote setup` runs the same checks as the console, and the first setup switches the level to LAN + Internet. What
-you leave out stays as it is: the ports, the certificate and whether a tunnel is on. `--listen-port 0` goes back to
-listening on the port itself. `--tunnel on` prints the entry for `cloudflared`'s config, and uses port
-8443 on this Mac if you give no `--listen-port` and the port is below 1024, which macOS refuses behind a tunnel; `--tunnel off` goes back to
-port forwarding. `--auto-cert` drops your own files for the certificate Code Factory makes behind a tunnel, or Let's
-Encrypt's without one; `--lets-encrypt` does the same without a tunnel, and is refused with one. If the Internet level is off, `remote setup` saves the hostname and says
-so: turn on LAN + Internet in the menu bar or the console before adding a passkey.
-
-### Passkeys when the hostname or port changes
-
-A passkey belongs to the hostname (and the port, unless it's 443) it was made for. If a change would alter the
-hostname, or the port, while passkeys exist, the console warns first ("2 passkeys made for old.example.com will stop
-signing in"), and so do the confirmation and `remote setup`. No passkey is deleted: each device adds one again.
-
-### Behind a tunnel: trusting X-Forwarded-For
-
-Behind a tunnel or proxy on this Mac (`cloudflared`, say), every request reaches Code Factory from the Mac itself.
-Without help, that means one stranger failing to sign in five times in a minute locks out every device, you
-included, and the new-device notification and the passkey list show a loopback address (`::1`) in place of the
-device's.
-
-**Reaches the Mac through: Tunnel** in the console's settings (`internet.trustForwardedFor` in the config file) fixes that.
-With it on:
-
-- **The Internet level listens on this Mac's loopback addresses only** (`127.0.0.1` and `::1`), so only a program on
-  this Mac, such as the tunnel, can reach it. Port forwarding to it stops working. On a Mac with IPv6 turned off, it
-  listens on `127.0.0.1` alone, and the console's Remote access settings say so: point the tunnel at `127.0.0.1`
-  rather than `localhost`.
-- Code Factory takes each device's address from the **last** `X-Forwarded-For` entry, the one the tunnel adds. Without
-  the header, or when that entry is a loopback address or `0.0.0.0`, it uses the address the request came from. It doesn't read `Cf-Connecting-IP`, `X-Real-IP` or
-  `Forwarded`.
-- That address is used only for the block after five failures, the share of sign-ins each address may have under way,
-  the new-device notification and the address shown with a passkey. **It never decides who gets in**: the hostname,
-  the passkey and the other checks stay exactly as they are.
-
-Anyone who can reach the port can put any address in `X-Forwarded-For`, which would let them dodge the block. That is
-why the setting also moves the listener to loopback: the header is trusted only because nothing but a program on this
-Mac can send it. Don't turn it on with port forwarding, which it breaks anyway, and keep other programs on this Mac
-that you don't trust from talking to the port. The tunnel must open the HTTPS itself and add `X-Forwarded-For`, as
-`cloudflared` does. A tunnel that passes the encrypted traffic straight through (`ssh -R`, or a plain TCP tunnel) adds
-no header, so the browser's own `X-Forwarded-For`, whatever it says, would be trusted: leave the setting off with one.
-
-Let's Encrypt can't reach the Mac through a tunnel to issue the certificate, so with the setting on and no certificate
-files of your own, Code Factory makes the certificate itself (see [Why it works](#why-it-works)).
-
-Turning it on or off is a change you [confirm on this Mac](#in-the-consoles-settings), either way.
+you leave out stays as it is. `--listen-port 0` goes back to listening on the port itself. `--auto-cert` drops your own
+files for Let's Encrypt's certificate, and so does `--lets-encrypt`. If the Internet level is off, `remote setup` saves
+the hostname and says so: turn on LAN + Internet in the menu bar or the console before adding a passkey. For `--tunnel`,
+see [Cloudflare Tunnel](/docs/cloudflare-tunnel/#from-the-cli).
 
 ### In the config file
 
@@ -227,96 +181,8 @@ Everything above is kept in the `remote` block of `~/.config/code-factory/config
 ```
 
 `internet.listenPort` is **Port on the Mac**: left out, the Internet level listens on `internet.port`.
+`internet.trustForwardedFor` is **Reaches the Mac through**: `true` for [a tunnel](/docs/cloudflare-tunnel/).
 `lan.port` (7391 by default) is set only here. A running Code Factory applies a change to this block within seconds.
-
-## Without port forwarding: a Cloudflare Tunnel
-
-Port forwarding needs your router to own a public address. Many ISPs put home routers behind **carrier-grade NAT
-(CGNAT)**: if your router's WAN address starts with 100.64 to 100.127, inbound connections never reach it, and no
-router setting can change that. A **Cloudflare Tunnel** gets round it: `cloudflared` on this Mac connects out to
-Cloudflare, and Cloudflare passes your hostname's requests back through that connection. It's free, and it needs a
-domain whose DNS is on Cloudflare.
-
-Cloudflare decrypts the traffic at its servers before passing it on over the tunnel, so it can see the console,
-the live terminal included.
-
-1. Install `cloudflared` and sign it in to your domain:
-
-   ```sh
-   brew install cloudflared
-   cloudflared tunnel login
-   ```
-
-2. Create the tunnel and its DNS record, with your own hostname in place of `console.example.net`:
-
-   ```sh
-   cloudflared tunnel create code-factory
-   cloudflared tunnel route dns code-factory console.example.net
-   ```
-
-3. Point the Internet level at the tunnel. In **Settings › Remote access**, choose **Your own hostname**, type the
-   hostname, and under **Reaches the Mac through** choose **Tunnel**. It uses port 8443 on this Mac unless you set another
-   under **Advanced**. Save, then confirm it on this Mac. Or from the CLI, which also turns on the LAN level the first
-   time:
-
-   ```sh
-   code-factory remote setup --hostname console.example.net --port 443 --listen-port 8443 --tunnel on
-   ```
-
-   There is no certificate to make: Code Factory makes it, and renews it.
-
-   ![The console's Remote access settings with Your own hostname through a tunnel, and the Tunnel config to copy](../../../assets/shots/remote-tunnel.png)
-
-4. Write `~/.cloudflared/config.yml`, with the tunnel ID `tunnel create` printed and your home folder. The entry for
-   your hostname is the one the settings show under **Tunnel config**, and the CLI prints: copy it from there.
-
-   ```yaml
-   tunnel: <tunnel ID>
-   credentials-file: /Users/<you>/.cloudflared/<tunnel ID>.json
-   ingress:
-     - hostname: console.example.net
-       service: https://localhost:8443
-       originRequest:
-         originServerName: console.example.net
-         caPool: /Users/<you>/.config/code-factory/tunnel-ca.pem
-     - service: http_status:404
-   ```
-
-   Then, with Code Factory running, run it, and keep it running: `cloudflared tunnel run code-factory`, or a LaunchAgent
-   that runs the same command at login.
-
-5. Add a passkey as [below](#adding-a-passkey).
-
-If you set a tunnel up with a certificate of your own, it goes on working as it is. To switch, run `code-factory remote
-setup --hostname console.example.net --tunnel on --auto-cert`, put the new `caPool` in the tunnel's config, and restart
-the tunnel.
-
-### Why it works
-
-`cloudflared` connects to `https://localhost:8443` but asks for `console.example.net` (`originServerName`), and
-checks Code Factory's certificate against the certificate authority (CA) Code Factory made on this Mac (`caPool`). So the
-link from `cloudflared` to Code Factory is verified too. Don't use `noTLSVerify` in its place. That CA signs nothing but
-this certificate, isn't added to your keychain, and its key stays in `~/.config/code-factory`, readable by your user
-only. Browsers never see either: they get Cloudflare's certificate.
-
-Requests arrive with the Host `console.example.net` and the Origin `https://console.example.net`, as they do through a
-router's port forward. Code Factory admits them the same way, and passkeys work unchanged. Each request still needs a
-passkey sign-in: coming in through `cloudflared` on this Mac doesn't let it skip one.
-
-### What to know about a tunnel
-
-- **Cloudflare sees everything.** It decrypts the traffic at its servers, the live terminal included.
-- **Keep Reaches the Mac through on Tunnel.** Each request reaches Code Factory from `cloudflared` on this Mac. With
-  [the setting](#behind-a-tunnel-trusting-x-forwarded-for) (`internet.trustForwardedFor`) off, every device shows up with
-  a loopback address: everyone shares one failed-sign-in block (five failures within a minute block every device), and
-  the new-device notification and the passkey list show `127.0.0.1` or `::1`, not the device's address. The setting also
-  makes the Internet level listen on this Mac's loopback addresses only, so the tunnel is the only way to reach the port:
-  no router can forward to it, and no other device on your network can reach it. That's what keeps anyone from picking
-  the address they appear to come from.
-- **The certificate renews itself.** The CA file the tunnel's config names stays the same, so there is nothing to
-  restart. If the CA's files (`tunnel-ca.pem` and `tunnel-ca-key.pem` in `~/.config/code-factory`) are deleted or can't be
-  read, Code Factory makes a new CA, and the console's Remote access settings say to restart the tunnel, which reads the
-  file only as it starts.
 
 ## The remote link and the remote token
 
@@ -431,11 +297,12 @@ To take a device's access away for good, revoke its passkey: in the console's **
 A device's open live terminals close with its session, whichever of these ends it: see [What ends a device's
 terminal](#what-ends-a-devices-terminal).
 
-### Changing the hostname
+### Passkeys when the hostname or port changes
 
-A passkey belongs to the hostname it was made on. If you change the hostname, the old passkeys stop working
-(the console's **Passkeys** marks them), and each device adds a passkey again. See
-[Passkeys when the hostname or port changes](#passkeys-when-the-hostname-or-port-changes).
+A passkey belongs to the hostname (and the port, unless it's 443) it was made for. If a change would alter the
+hostname, or the port, while passkeys exist, the console warns first ("2 passkeys made for old.example.com will stop
+signing in"), and so do the confirmation and `remote setup`. No passkey is deleted: the console's **Passkeys** marks the
+old ones, and each device adds a passkey again.
 
 ### Upgrading from the remote token
 

@@ -1,4 +1,4 @@
-// The docs sections that moved to another page (src/moved-sections.ts): the script that forwards a visitor who comes
+// The docs sections that moved (src/moved-sections.ts): the script that forwards a visitor who comes
 // with an old anchor, and the list, checked against what `astro build` wrote to dist/ (make test-site builds first).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -86,7 +86,8 @@ describe.each(Object.entries(movedSections))("%s, now %s", (from, to) => {
     expect(resolves(to)).toBe(true);
   });
 
-  it("is linked from the old page's text, for a visitor without JavaScript", () => {
+  // A section that moved within its page needs no link: the visitor is on the page already.
+  it.skipIf(parts(to)[0] === oldPage)("is linked from the old page's text, for a visitor without JavaScript", () => {
     const links = [...page(oldPage).querySelectorAll(".sl-markdown-content a[href]")].map((a) => parts(a.getAttribute("href")!)[0]);
     expect(links).toContain(parts(to)[0]);
   });
