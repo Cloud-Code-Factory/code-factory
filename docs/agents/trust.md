@@ -32,7 +32,7 @@ pull request was merged before.
   is open and its branch, the one checked out there, is in the repo itself, with a name the merge script can delete it by
   (no `#`, `%`, `?` or `{`, which could name another branch). It types the pull request's number, never its text.
 - **Workflows** that reach a secret run only on pushes to `main`, `v*` tags, `workflow_dispatch`,
-  or a comment from a trusted author. No workflow runs on `pull_request_target` or `workflow_run`.
+  or a comment from a trusted author, or when one of those calls them and passes the secret. No workflow runs on `pull_request_target` or `workflow_run`.
   The release (`.github/workflows/release.yml`) reads its secrets only on a commit of the default
   branch: its first check (`packaging/release_ref.sh`) stops a pushed `v*` tag that isn't a plain
   version, has no release notes (a pre-release needs none) or is on any other commit, and a run by
@@ -40,6 +40,10 @@ pull request was merged before.
   secret and a read-only token. Only its Sign job, in the `release` environment, reads the
   signing and tap secrets and may write to the repo; it makes that check again itself, restores
   no cache, installs nothing and keeps no checkout credentials.
+  The site's deploy (`.github/workflows/site.yml`) reads the Cloudflare secrets only in a run by hand, or
+  when the release calls it, once Sign has published a plain version, and passes it those two secrets
+  and no other. A push to `main` doesn't start it. A run by hand builds the ref it is given beside those
+  secrets, so give it only a ref whose changes you have read.
   Each workflow's header has a `# Trust:` line saying why a fork can't reach its secrets, and
   `plugin/tests/workflows.test.mjs` fails when one breaks the rule.
 - **The Claude review** (`.github/workflows/claude-review.yml`): both jobs, Review and Reply, run

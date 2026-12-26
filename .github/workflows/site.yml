@@ -1,10 +1,18 @@
 name: Deploy site
 
-# The public site (ADR 0004): deploys on pushes to main that change site/ or this workflow, or on demand
-# (Actions > Deploy site > Run workflow). `make site`
-# type-checks and builds it, and `wrangler deploy` ships site/dist to Cloudflare Workers static assets with site/wrangler.jsonc, on
-# codefactory.cloud (www.codefactory.cloud 301-redirects there). Pull requests don't deploy: the Test workflow's Node job's
-# `make test-site` builds and tests the site on each one.
+# The public site (ADR 0004), as of a release: the Release workflow calls this as its last job, with the commit of the plain
+# version it just published. A push to main deploys nothing. `make site` type-checks and builds the site, and `wrangler
+# deploy` ships site/dist to Cloudflare Workers static assets with site/wrangler.jsonc, on codefactory.cloud
+# (www.codefactory.cloud 301-redirects there). Pull requests don't deploy: the Test workflow's Node job's `make test-site`
+# builds and tests the site on each one.
+#
+# By hand: Actions > Deploy site > Run workflow, or `gh workflow run site.yml -f ref=<ref>`. Leave "Use workflow from" on
+# main; the ref input says what is deployed, and with none it is the latest release's tag. Everything built and deployed
+# comes from that ref, so the steps here may use nothing from the repo that an older tag lacks.
+#
+# A docs-only fix between releases: cut a branch from the release's tag, commit the fix there, push it, and run this with
+# that branch as the ref. Put the fix on main too, or the next release loses it. Before
+# that release, a run with no ref deploys the tag again, without the fix.
 #
 # Repo secrets (the maintainer sets them):
 #   CLOUDFLARE_API_TOKEN   a token with Workers Scripts: Edit on the account, and Workers Routes: Edit and DNS: Edit
@@ -13,31 +21,65 @@ name: Deploy site
 # Repo variable (public, so a variable and not a secret):
 #   CF_WEB_ANALYTICS_TOKEN the Web Analytics token for codefactory.cloud, from the Cloudflare dashboard; the build
 #                          puts it in the beacon, and the deploy stops without it so the site never ships without analytics
-# Trust: the Cloudflare secrets are reached only from a push to main or a run by hand, both of which need write
-# access; a fork's pull request never starts it. Never pull_request, pull_request_target or workflow_run.
+# Trust: the Cloudflare secrets are reached only from a run by hand, or from the Release workflow once it has published a
+# version tag on a commit of main, both of which need write access; a fork's pull request never starts it. Never
+# pull_request, pull_request_target or workflow_run. A run by hand builds the ref it is given beside those secrets: give it
+# only a ref whose changes you have read.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "site/**"
-      - ".github/workflows/site.yml"
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to deploy
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
   workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch, tag or full commit SHA to deploy. Empty for the latest release's tag
+        type: string
+        required: false
 
 permissions:
   contents: read
-
-# Deploys go one at a time, in push order; a newer push queues behind a running deploy.
-concurrency:
-  group: deploy-site
-  cancel-in-progress: false
 
 jobs:
   deploy:
     name: Deploy
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Deploys go one at a time, a release's and one by hand alike. queue: max, or a second one waiting would cancel the
+    # first, which may be a release's.
+    concurrency:
+      group: deploy-site
+      cancel-in-progress: false
+      queue: max
     steps:
+      # The highest plain version on the tap, which holds the releases (ADR 0002) and doesn't mark a pre-release as one. The
+      # full ref name, so a branch of the same name is never taken for the tag.
+      - name: Find the latest release
+        id: latest
+        if: inputs.ref == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release list --repo Cloud-Code-Factory/homebrew-tap --exclude-drafts --exclude-pre-releases \
+            --limit 200 --json tagName --jq '.[].tagName' |
+            grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::Couldn't find the latest release on the tap; run this again, or with a ref."
+            exit 1
+          fi
+          echo "ref=refs/tags/$tag" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || steps.latest.outputs.ref }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:

@@ -1,5 +1,5 @@
 // The site on Cloudflare Workers static assets (ADR 0004). `make site` builds dist/; the Deploy site workflow
-// (.github/workflows/site.yml) runs `wrangler deploy` with this config on pushes to main that change site/.
+// (.github/workflows/site.yml) runs `wrangler deploy` with this config for each release, or by hand.
 {
   "name": "code-factory-site",
   "main": "worker/index.ts",

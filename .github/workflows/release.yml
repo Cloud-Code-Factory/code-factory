@@ -6,7 +6,7 @@ name: Release
 # version (v1.2.0) with no release notes: write site/src/content/release-notes/<tag>.md on the default branch first (the
 # release-notes skill, .claude/skills/release-notes, drafts it), then tag. A pre-release needs none.
 #
-# Two jobs, so the signing keys are never beside a build:
+# Three jobs. Build and Sign are apart so the signing keys are never beside a build:
 #   Build  holds no secret and a token that can only read. It runs the tests (make test), builds a universal, unsigned
 #          Code Factory.app (make release-build) and uploads it. A failing test ends the release here.
 #   Sign   runs in the `release` environment and holds the secrets. It takes the app Build uploaded, signs it with the
@@ -16,6 +16,9 @@ name: Release
 #          and that notes file, which the site's Release notes page shows too; a pre-release's are the list GitHub
 #          generates of the PRs merged since the tag before it. It restores no cache, installs nothing, keeps no checkout
 #          credentials and never runs the app.
+#   Site   deploys the public site from the tag's commit, with the Deploy site workflow (site.yml, ADR 0004), once a plain
+#          version is published: not for a pre-release, nor in a run by hand. The release is out by then, so a failure
+#          here shows on the run and undoes nothing: re-run the failed job, or run Deploy site by hand.
 #
 # The `release` environment is GitHub's to create, on first use, with no rules. A maintainer adds them in the repo's
 # settings: a required reviewer, whom every run then waits for before Sign starts, one by hand included; and which refs
@@ -38,7 +41,7 @@ name: Release
 # branch, or a run by hand on one, both of which need write access; a fork's pull request never starts it. Never
 # pull_request, pull_request_target or workflow_run. Only Sign reads them, each step that does requires the check's
 # on_default, and Sign makes that check itself: Build has run the repo's code and its dependencies', so nothing it says
-# decides whether a secret is read.
+# decides whether a secret is read. Site gets the two Cloudflare secrets and no other, and only after Sign has published.
 on:
   push:
     tags: ["v*"]
@@ -127,6 +130,8 @@ jobs:
     environment: release
     runs-on: macos-15
     timeout-minutes: 60
+    outputs:
+      published: ${{ steps.published.outputs.published }}
     # write only for the generate-notes API, which needs it even though it changes nothing here.
     permissions:
       contents: write
@@ -287,6 +292,12 @@ jobs:
           # helper drops the runner's own, which would save it in a keychain.
           git -c credential.helper= -c credential.helper='!gh auth git-credential' push
 
+      # For the Site job: the release and its cask are out.
+      - name: Say it's published
+        id: published
+        if: steps.ref.outputs.on_default == 'true' && steps.secrets.outputs.publish == 'true'
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
       # Whatever happened, so it asks nothing of the steps before it: the import may have stopped halfway.
       - name: Delete the keychain and the keys
         if: always()
@@ -294,3 +305,16 @@ jobs:
           rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/notary.p8"
           keychain="$RUNNER_TEMP/release.keychain-db"
           if [ -e "$keychain" ]; then security delete-keychain "$keychain" || rm -f "$keychain"; fi
+
+  # A pre-release is a version with a hyphen (release_ref.sh). The commit rather than the tag's name, so what is deployed is
+  # what was checked and released.
+  site:
+    name: Site
+    needs: sign
+    if: needs.sign.outputs.published == 'true' && !contains(github.ref_name, '-')
+    uses: ./.github/workflows/site.yml
+    with:
+      ref: ${{ github.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
