@@ -76,9 +76,11 @@ both in full. A window on this Mac has no tag.
 ## On a phone
 
 On a screen 900 pixels wide or narrower (a phone, or a tablet held upright), the console has no desktop. A tab bar
-along the bottom has two tabs, **Repos** first. The console opens on **Repos**; loaded at a window's link (a reload, a
+along the bottom has three tabs. The console opens on the first, **Overview**; loaded at a window's link (a reload, a
 notification's tap), it opens on that window, with **Windows** behind it:
 
+- **Overview** shows how things stand: what needs you, what is running, what failed and what is up next (see
+  [Overview](#the-overview-tab)). Its badge counts every job and Claude terminal waiting on you, and shows from every tab.
 - **Repos** holds the side panel's **Repos** view: each repo's card, with its queue, **Start** and **Open terminal**.
   The tab bar is the phone's only menu: there's no Repos and Terminals rail, and what the **Terminals** view shows
   is in **Windows** instead.
@@ -89,7 +91,7 @@ notification's tap), it opens on that window, with **Windows** behind it:
   error if it has one (a blank terminal's row shows its CPU and memory, a triage terminal's its issue link, and a review terminal's its pull request link). A job or Claude terminal that needs you after
   its window closed (its terminal ended while the session runs on) keeps its row among those that wait on you, and a tap opens its window
   again. A running job whose window closed and that doesn't wait on you is listed among the others, and a tap
-  opens its window again too. The tab's badge counts every job and Claude terminal waiting on you, so **Needs you** doesn't show separately here.
+  opens its window again too.
   After the windows, a **Finished** section lists the jobs that aren't running any more (merged, failed, stopped),
   each with its status, issue links, pull request and error, **Merge** where it applies and **Dismiss**, and
   **Clear finished** above them. A finished job that still waits on you is listed there only, and says why. With nothing open and nothing finished, the list points you to **Repos**.
@@ -97,9 +99,36 @@ notification's tap), it opens on that window, with **Windows** behind it:
 Tap a row to open its window full screen. The console's header makes way for the window's own bar: a back chevron,
 the window's name, its status and its buttons (**Merge**, **Stop**). While the on-screen keyboard is up, the window
 fits the space above it, so the line you type on stays in view. The back chevron, the browser's Back or your phone's
-back gesture take you back to the list, scrolled where you left it. A reload, or a tap on a
-[push notification](/docs/remote-access/#push-notifications), opens its window the same way, with the list behind it.
-Opening a terminal opens its window full screen too.
+back gesture take you back to the tab you opened it from, **Overview** or **Windows**, scrolled where you left it. A
+reload, or a tap on a [push notification](/docs/remote-access/#push-notifications), opens its window the same way, with
+**Windows** behind it, even if you first opened that window from **Overview**. Opening a terminal in **Repos** opens its
+window full screen too, and Back from it goes to **Windows**.
+
+### The Overview tab
+
+![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../../assets/shots/overview-phone.png)
+
+**Overview** is one page to scroll, with every row shown. It names work by the title of its spec, issue or pull request,
+and leaves out a section with nothing in it. From top to bottom:
+
+- **Needs you**: every job and Claude terminal waiting on you, the longest waiting first, with why and for how long. Tap
+  one to open its window. **Merge**, and **Close** and **End job** for a job with [nothing to build](#nothing-to-build),
+  are on the row.
+- **Running now**: every other running job, with its repo, the machine it's on, for how long it has run and its status,
+  or **worker unreachable**. Tap one to open its window.
+- **Failed**: failed jobs, the last started first, each with its error and **Dismiss**. They have no window to open.
+- **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
+  above them when Auto is paused in every repo. Tap one to go to the repo's card in **Repos**, where **Start** is. The tap itself starts
+  nothing.
+- **Accounts**: what is left of each account's [usage](/docs/concepts/accounts-and-usage/) windows, such as
+  `5 h 62%, 7 d 48% left`. One at its usage cap, or that can't start jobs, is marked in amber and says why.
+- **Machines**: this Mac's CPU and memory, amber or red as in the header, and a line for each
+  [worker](/docs/workers/) with its own and how it is: **OK**, **problem**, **checking** or **being set up**. A worker
+  whose figures can't be read, such as one that's asleep, shows `–` in their place.
+
+With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
+points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**. The desktop has no
+**Overview**.
 
 ### Typing on a phone
 
@@ -167,7 +196,7 @@ The console's header shows this Mac's CPU (over all its cores), the memory in us
 pressure, such as `CPU 34%  21 GB / 32 GB  pressure normal`. With [workers](/docs/workers/), it shows a **Machines** chip
 instead: this Mac's CPU and memory and the number of workers, coloured by the worst machine and naming it. Click it
 for every machine's figures, each worker's read over its connection. On a phone, the header's figures condense to a chip of CPU and memory
-percent, such as `34% · 67%`, that opens to the full figures. The figures turn amber when memory pressure rises or the
+percent, such as `34% · 67%`, that opens to the full figures, and [Overview](#the-overview-tab) lists each machine's. The figures turn amber when memory pressure rises or the
 CPU stays near full, and red at critical memory pressure. At critical pressure Auto also holds back by itself on that
 machine (a [memory pause](#why-isnt-anything-starting)). Each running job and each open blank terminal shows its own
 share on its row, a job on a worker of that worker's machine. The figures are current values, read each
@@ -272,7 +301,7 @@ status and its slot, and catches up once the worker is back (see
 | **stopped** | You stopped it, or ended it with nothing to build. | No |
 
 A job that waits on you (needs you, PR open, awaiting merge, merge stuck, stalled or nothing to build) is also listed in **Needs you**
-at the top of the console, with why. **Show window** brings its window forward so you can answer there. Code Factory
+at the top of the console, with why (on a phone, at the top of [Overview](#the-overview-tab)). **Show window** brings its window forward so you can answer there; on a phone, tap its row. Code Factory
 also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed jobs](#failed-jobs)).
 A Claude terminal you opened by hand is listed there too while a prompt or a question on its screen waits (see
 [When a Claude terminal needs you](#when-a-claude-terminal-needs-you)); the list puts what has waited longest first.
@@ -404,7 +433,7 @@ cycle, it is still claimed, or skipped) waits for a change. **Start** by hand st
 - **Stop** ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
   stopped job is not a failed job.
 - **Dismiss** takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, the **Finished**
-  section of **Windows**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
+  section of **Windows**, and **Failed** in **Overview**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
   pause.
 
 ## Blank terminals
