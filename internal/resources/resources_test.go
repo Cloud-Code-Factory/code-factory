@@ -441,3 +441,51 @@ func TestSystemListsThisProcess(t *testing.T) {
 		t.Errorf("this process (%d) isn't in the listing", os.Getpid())
 	}
 }
+
+// A sampler of its own reads the same source and leaves the first one's CPU figure and its count of hot polls alone.
+func TestSamplerApartDisturbsNothing(t *testing.T) {
+	src := &fakeSource{machine: []Reading{
+		{Ticks: Ticks{0, 0}}, {Ticks: Ticks{95, 100}}, // the console's: 95%, hot once
+		{Ticks: Ticks{95, 200}}, {Ticks: Ticks{95, 300}}, // the other's: 0%
+		{Ticks: Ticks{380, 400}}, // the console's again: 95% since its own last reading, hot twice
+	}}
+	console := &Sampler{Src: src}
+	ctx := context.Background()
+	console.Sample(ctx, nil)
+	console.Sample(ctx, nil)
+	apart := console.Apart()
+	if m, _ := apart.Sample(ctx, nil); m.CPUPercent != nil {
+		t.Errorf("the other sampler's first figure: %v", *m.CPUPercent)
+	}
+	if m, _ := apart.Sample(ctx, nil); m.CPUPercent == nil || *m.CPUPercent != 0 {
+		t.Errorf("the other sampler's second figure: %v", m.CPUPercent)
+	}
+	if m, _ := console.Sample(ctx, nil); m.CPUPercent == nil || *m.CPUPercent != 95 || m.Level != LevelWarn {
+		t.Errorf("the console's figures: %+v", m)
+	}
+	if src.procRuns != 0 {
+		t.Errorf("%d process listings", src.procRuns)
+	}
+}
+
+// With MaxGap, a CPU figure over a longer gap between readings isn't current: there is none until the next reading.
+func TestSamplerMaxGap(t *testing.T) {
+	now := time.Unix(1000, 0)
+	src := &fakeSource{machine: []Reading{{Ticks: Ticks{0, 0}}, {Ticks: Ticks{50, 100}}, {Ticks: Ticks{100, 1000}}, {Ticks: Ticks{120, 1100}}}}
+	s := &Sampler{Src: src, MaxGap: 30 * time.Second, Now: func() time.Time { return now }}
+	read := func(after time.Duration) *float64 {
+		now = now.Add(after)
+		m, _ := s.Sample(context.Background(), nil)
+		return m.CPUPercent
+	}
+	read(0)
+	if v := read(5 * time.Second); v == nil || *v != 50 {
+		t.Errorf("5 seconds later: %v", v)
+	}
+	if v := read(time.Hour); v != nil {
+		t.Errorf("an hour later: %v", *v)
+	}
+	if v := read(5 * time.Second); v == nil || *v != 20 {
+		t.Errorf("5 seconds after that: %v", v)
+	}
+}

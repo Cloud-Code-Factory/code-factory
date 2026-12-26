@@ -1054,8 +1054,12 @@ scenes.push({
   },
 });
 
-// The wall display (Remote access, "A wall display"), at the size it is made for: two jobs at work, one failed, and
-// what is up next.
+// halfHour is a wall display's graph: a point for each 30 seconds, the last one now, with a gap.
+const halfHour = (at: (i: number) => number, now: number) =>
+  Array.from({ length: 60 }, (_, i) => (i === 59 ? now : i > 19 && i < 24 ? null : Math.round(at(i))));
+
+// The wall display (Remote access, "A wall display"), at the size it is made for: on the worker forge: two jobs at
+// work, one failed, what is up next, and forge's last half hour, with a gap where it couldn't be reached.
 scenes.push({
   name: "wall-display",
   page: "/display",
@@ -1086,8 +1090,17 @@ scenes.push({
         { name: "work", left: [{ window: "five_hour", percent: 79 }, { window: "seven_day", percent: 56 }] },
       ],
       accountCount: 2,
-      workers: [{ name: "forge", health: "ok" }],
-      workerCount: 1,
+      workers: [
+        { name: "forge", health: "ok", figures: { cpu: 64, memory: 58 } },
+        { name: "mini", health: "ok", figures: { cpu: 7, memory: 31 } },
+      ],
+      workerCount: 2,
+      mac: { cpu: 22, memory: 47 },
+      graph: {
+        worker: "forge",
+        cpu: halfHour((i) => 38 + 24 * Math.sin(i / 5) + 9 * Math.sin(i * 1.9), 64),
+        memory: halfHour((i) => 40 + i * 0.3 + 3 * Math.sin(i / 3), 58),
+      },
     } satisfies Display,
   },
 });

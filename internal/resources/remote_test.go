@@ -344,3 +344,80 @@ func TestTheScriptReadsTheBalloonFromVmstat(t *testing.T) {
 		})
 	}
 }
+
+// A worker's addresses come with its figures, in the same run, IPv4-mapped ones as IPv4 and no loopback ones; a failed
+// run, or a forgotten worker, has none.
+func TestAWorkersAddressesComeWithItsFigures(t *testing.T) {
+	out, runs := strings.Replace(linuxOut, "\nps\n", `
+addr 192.168.1.30
+addr ::ffff:10.0.0.9
+addr fd00::30
+addr fe80::1:2%en0
+addr 127.0.0.1
+addr ::1
+addr nonsense
+ps
+`, 1), 0
+	var fail error
+	rs := &Remotes{Run: func(context.Context, string, string) ([]byte, error) { runs++; return []byte(out), fail }}
+	if got := rs.Addresses("pi"); got != nil {
+		t.Errorf("before any run: %v", got)
+	}
+	rs.Sample(context.Background(), "pi", nil)
+	var got []string
+	for _, a := range rs.Addresses("pi") {
+		got = append(got, a.String())
+	}
+	if want := "192.168.1.30 10.0.0.9 fd00::30 fe80::1:2"; strings.Join(got, " ") != want || runs != 1 {
+		t.Errorf("addresses %q in %d runs, want %q in one", got, runs, want)
+	}
+	fail = os.ErrDeadlineExceeded
+	rs.Sample(context.Background(), "pi", nil)
+	if got := rs.Addresses("pi"); got != nil {
+		t.Errorf("after a failed run: %v", got)
+	}
+	fail = nil
+	rs.Sample(context.Background(), "pi", nil)
+	rs.Forget("pi")
+	if got := rs.Addresses("pi"); got != nil {
+		t.Errorf("once forgotten: %v", got)
+	}
+}
+
+// The script prints the addresses of the machine it runs on, macOS's ifconfig and a Linux without hostname -I included.
+func TestTheScriptPrintsTheAddresses(t *testing.T) {
+	for name, c := range map[string]struct {
+		tools map[string]string
+		want  string
+	}{
+		"Linux": {map[string]string{"uname": "echo Linux", "hostname": `[ "$1" = -I ] && echo "192.168.1.30 fd00::30 "`}, "addr 192.168.1.30\naddr fd00::30\n"},
+		"Linux without hostname -I": {map[string]string{"uname": "echo Linux", "hostname": "exit 1",
+			"ip": `printf '%s\n' '1: lo    inet 127.0.0.1/8 scope host lo' '2: eth0    inet 192.168.1.30/24 brd 192.168.1.255 scope global eth0'`}, "addr 192.168.1.30\n"},
+		"macOS": {map[string]string{"uname": "echo Darwin",
+			"ifconfig": `printf '%s\n' 'lo0: flags=8049<UP> mtu 16384' '	inet 127.0.0.1 netmask 0xff000000' '	inet6 fe80::1%lo0 prefixlen 64 scopeid 0x1' 'en0: flags=8863<UP> mtu 1500' '	ether 00:00:00:00:00:00' '	inet6 fe80::1:2%en0 prefixlen 64 secured' '	inet 192.168.1.40 netmask 0xffffff00 broadcast 192.168.1.255'`},
+			"addr fe80::1:2%en0\naddr 192.168.1.40\n"},
+	} {
+		dir := t.TempDir()
+		for tool, body := range c.tools {
+			if err := os.WriteFile(filepath.Join(dir, tool), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("sh", "-c", readScript)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		head, _, _ := strings.Cut(string(out), "\nps\n")
+		var got string
+		for l := range strings.Lines(head + "\n") {
+			if strings.HasPrefix(l, "addr ") {
+				got += l
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

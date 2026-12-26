@@ -63,6 +63,17 @@ func (s *Server) machineUse(ctx context.Context) *resources.Machine {
 	return m
 }
 
+// displayMachineUse is the machine's figures for a wall display, read now without a process listing, by a sampler of its
+// own: a display's polls are none of the console's.
+func (s *Server) displayMachineUse(ctx context.Context) *DisplayFigures {
+	if s.Resources == nil {
+		return nil
+	}
+	s.displaySamplerOnce.Do(func() { s.displaySampler = s.Resources.Apart() })
+	m, _ := s.displaySampler.Sample(ctx, nil)
+	return displayFigures(m)
+}
+
 // workerSample is a worker's last figures, sampled in the background (WatchWorkerUse): its machine's, its running
 // jobs' process trees keyed as resourceUse keys them, and when they were read.
 type workerSample struct {
@@ -109,7 +120,7 @@ func (s *Server) WatchWorkerUse(ctx context.Context, every time.Duration) {
 }
 
 // SampleWorkers samples each ready worker at once, over its connection: one tmux call for its running jobs' and blank
-// terminals' panes, and one run of the figures' script. Each worker's sample is kept as soon as it is read, so a slow
+// terminals' panes, and one run of the figures' script, which gives its addresses too. Each worker's sample is kept as soon as it is read, so a slow
 // one holds back only its own.
 func (s *Server) SampleWorkers(ctx context.Context) {
 	if s.WorkerResources == nil || s.Workers == nil {
@@ -156,12 +167,7 @@ func (s *Server) SampleWorkers(ctx context.Context) {
 				}
 			}
 			m, u := s.WorkerResources.Sample(ctx, w.Alias, roots)
-			s.samplesMu.Lock()
-			defer s.samplesMu.Unlock()
-			if s.samples == nil {
-				s.samples = map[string]workerSample{}
-			}
-			s.samples[w.Alias] = workerSample{machine: m, use: u, at: time.Now()}
+			s.noteWorkerUse(w, workerSample{machine: m, use: u, at: time.Now()}, s.WorkerResources.Addresses(w.Alias))
 		})
 	}
 	wg.Wait()

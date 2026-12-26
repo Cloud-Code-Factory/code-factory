@@ -1000,6 +1000,25 @@ export interface Display {
   accountCount: number /* int */;
   workers: DisplayWorker[];
   workerCount: number /* int */;
+  mac?: DisplayFigures; // the Mac's own figures; none where they can't be read
+  graph?: DisplayGraph; // only for a display on a worker's own screen, and not in a takeover
+}
+/**
+ * DisplayFigures is a machine's CPU and memory used now, in percent of all it has. CPU is left out until it is known.
+ */
+export interface DisplayFigures {
+  cpu?: number /* int */;
+  memory: number /* int */;
+  level?: 'warn' | 'critical'; // as resources.Machine's
+}
+/**
+ * DisplayGraph is the last half hour of the worker the asking display is on: a point for each 30 seconds, the oldest
+ * first and the last one now, each the average in percent, null where there were no figures.
+ */
+export interface DisplayGraph {
+  worker: string;
+  cpu: (number | null)[];
+  memory: (number | null)[];
 }
 /**
  * DisplayWait is one entry of Needs you on the wall display.
@@ -1060,11 +1079,12 @@ export interface DisplayLeft {
 }
 /**
  * DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, checking until its first
- * readiness check ends, and setting-up until its setup is finished.
+ * readiness check ends, and setting-up until its setup is finished. A worker with no current figures has none.
  */
 export interface DisplayWorker {
   name: string;
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
+  figures?: DisplayFigures;
 }
 /**
  * DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

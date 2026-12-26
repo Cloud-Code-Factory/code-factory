@@ -771,6 +771,23 @@ type Display struct {
 	AccountCount int              `json:"accountCount"`
 	Workers      []DisplayWorker  `json:"workers"`
 	WorkerCount  int              `json:"workerCount"`
+	Mac          *DisplayFigures  `json:"mac,omitempty"`   // the Mac's own figures; none where they can't be read
+	Graph        *DisplayGraph    `json:"graph,omitempty"` // only for a display on a worker's own screen, and not in a takeover
+}
+
+// DisplayFigures is a machine's CPU and memory used now, in percent of all it has. CPU is left out until it is known.
+type DisplayFigures struct {
+	CPU    *int   `json:"cpu,omitempty"`
+	Memory int    `json:"memory"`
+	Level  string `json:"level,omitempty" tstype:"'warn' | 'critical'"` // as resources.Machine's
+}
+
+// DisplayGraph is the last half hour of the worker the asking display is on: a point for each 30 seconds, the oldest
+// first and the last one now, each the average in percent, null where there were no figures.
+type DisplayGraph struct {
+	Worker string `json:"worker"`
+	CPU    []*int `json:"cpu" tstype:"(number | null)[]"`
+	Memory []*int `json:"memory" tstype:"(number | null)[]"`
 }
 
 // DisplayWait is one entry of Needs you on the wall display.
@@ -823,10 +840,11 @@ type DisplayLeft struct {
 }
 
 // DisplayWorker is a worker on the wall display: ok when it can take a job, asleep or not, checking until its first
-// readiness check ends, and setting-up until its setup is finished.
+// readiness check ends, and setting-up until its setup is finished. A worker with no current figures has none.
 type DisplayWorker struct {
-	Name   string `json:"name"`
-	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	Name    string          `json:"name"`
+	Health  string          `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	Figures *DisplayFigures `json:"figures,omitempty"`
 }
 
 // DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

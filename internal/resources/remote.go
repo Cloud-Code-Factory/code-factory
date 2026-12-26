@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,8 +70,18 @@ esac
 true
 `
 
-// readScript is pressureScript and then a process listing, as System's ps prints it.
-const readScript = pressureScript + "echo ps\nps -A -o pid=,ppid=,time=,rss=\n"
+// addressScript prints the machine's addresses, loopback ones left out, as "addr address" lines.
+const addressScript = `case "$os" in
+Darwin) ifconfig 2>/dev/null | awk '/^[^ \t]/{i=$1} i!="lo0:"&&($1=="inet"||$1=="inet6"){print "addr", $2}' ;;
+Linux)
+	a=$(hostname -I 2>/dev/null) || a=$(ip -o addr 2>/dev/null | awk '$2!="lo"&&($3=="inet"||$3=="inet6"){sub("/.*","",$4); print $4}')
+	for i in $a; do echo "addr $i"; done
+	;;
+esac
+`
+
+// readScript is pressureScript, the addresses, and then a process listing, as System's ps prints it.
+const readScript = pressureScript + addressScript + "echo ps\nps -A -o pid=,ppid=,time=,rss=\n"
 
 // ParseRemote reads what the worker's script printed: its figures and its process listing (after a "ps" line). An
 // OS other than macOS or Linux, or output without memory figures, is an error.
@@ -78,6 +89,7 @@ func ParseRemote(out string) (Reading, []Proc, error) {
 	head, listing, _ := strings.Cut(out, "\nps\n")
 	f := map[string]string{}
 	var vm, psi []string
+	var addrs []netip.Addr
 	for _, l := range strings.Split(head, "\n") {
 		k, v, _ := strings.Cut(strings.TrimSpace(l), " ")
 		v = strings.TrimSpace(v)
@@ -86,6 +98,10 @@ func ParseRemote(out string) (Reading, []Proc, error) {
 			vm = append(vm, v)
 		case "psi":
 			psi = append(psi, v)
+		case "addr":
+			if a, err := netip.ParseAddr(v); err == nil && !a.Unmap().IsLoopback() {
+				addrs = append(addrs, a.Unmap().WithZone(""))
+			}
 		case "":
 		default:
 			f[strings.TrimSuffix(k, ":")] = v
@@ -104,6 +120,7 @@ func ParseRemote(out string) (Reading, []Proc, error) {
 	if err != nil {
 		return Reading{}, nil, err
 	}
+	r.Addresses = addrs
 	return r, ParseListing(listing), nil
 }
 
@@ -220,6 +237,7 @@ type Remote struct {
 	mu    sync.Mutex
 	procs []Proc // the listing Machine read, for the Procs that follows it
 	had   bool
+	addrs []netip.Addr // the addresses the last Machine read; none when it failed
 }
 
 // Machine runs the script and keeps the listing it printed for Procs.
@@ -227,7 +245,7 @@ func (r *Remote) Machine(ctx context.Context) (Reading, error) {
 	out, err := r.Run(ctx, readScript)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.procs, r.had = nil, false
+	r.procs, r.had, r.addrs = nil, false, nil
 	if err != nil {
 		return Reading{}, err
 	}
@@ -235,7 +253,7 @@ func (r *Remote) Machine(ctx context.Context) (Reading, error) {
 	if err != nil {
 		return Reading{}, err
 	}
-	r.procs, r.had = procs, true
+	r.procs, r.had, r.addrs = procs, true, reading.Addresses
 	return reading, nil
 }
 
@@ -274,11 +292,32 @@ func (rs *Remotes) Sample(ctx context.Context, alias string, roots map[string]in
 	}
 	s, ok := rs.s[alias]
 	if !ok {
-		s = &Sampler{MinTicks: TicksPerSecond, Src: &Remote{Run: func(ctx context.Context, script string) ([]byte, error) { return rs.Run(ctx, alias, script) }}}
+		s = &Sampler{MinTicks: TicksPerSecond, MaxGap: maxCPUGap, Src: &Remote{Run: func(ctx context.Context, script string) ([]byte, error) { return rs.Run(ctx, alias, script) }}}
 		rs.s[alias] = s
 	}
 	rs.mu.Unlock()
 	return s.Sample(ctx, roots)
+}
+
+// Addresses are the addresses the worker alias's last Sample read along with its figures; none when it failed.
+func (rs *Remotes) Addresses(alias string) []netip.Addr {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	s, ok := rs.s[alias]
+	if !ok {
+		return nil
+	}
+	r := s.Src.(*Remote)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.addrs
+}
+
+// Forget drops what is kept of the worker alias, once it is removed.
+func (rs *Remotes) Forget(alias string) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	delete(rs.s, alias)
 }
 
 // Pressure reads the worker alias's memory pressure and figures (RemotePressure).
