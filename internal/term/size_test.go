@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -230,4 +231,34 @@ func TestAScreenTakesTheSizeBackFromOneAttachedByHand(t *testing.T) {
 		detach()
 		w.wants("the one attached by hand gone", 105)
 	})
+}
+
+// A screen that closes while tmux is being asked about the window doesn't get the size again: one still showing it does.
+func TestAScreenThatLeavesMeanwhileIsNotPicked(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"work", "cat"}, [2]string{"other", "cat"})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	drain(ctx, dial(ctx, t, serve(t, tm, panes), "other")) // in use, as in eachMachine
+	slow := filepath.Join(t.TempDir(), "slow")
+	wrapper := filepath.Join(t.TempDir(), "tmux")
+	// While slow exists, tmux says how the window is sized only after a while.
+	script := "#!/bin/sh\nfor a; do [ \"$a\" = list-clients ] && [ -e '" + slow + "' ] && touch '" + slow + ".asked' && sleep 1; done\nexec tmux \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, &tmux.Tmux{Bin: wrapper, Socket: tm.Socket}, panes)}
+	mac := w.open(160, false)
+	w.wants("the Mac opened it", 160)
+	w.open(120, true)
+	phone := w.open(45, false)
+	w.wants("the phone opened it", 45)
+	w.attached(3)
+	time.Sleep(500 * time.Millisecond) // settled
+	if err := os.WriteFile(slow, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	phone.CloseNow()
+	waitFor(t, "tmux asked", func() bool { _, err := os.Stat(slow + ".asked"); return err == nil })
+	mac.CloseNow()
+	w.wants("both gone", 120)
 }

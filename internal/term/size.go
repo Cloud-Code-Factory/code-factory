@@ -235,6 +235,8 @@ func (w *sized) settle() time.Duration {
 
 	w.mu.Lock()
 	w.looked = time.Now()
+	// One that has left since the look began mustn't be picked: nothing would take the size from it again.
+	attached = slices.DeleteFunc(attached, func(s *screen) bool { return !slices.Contains(w.screens, s) })
 	taking := w.taking
 	in := w.inUse
 	if in != nil && !slices.Contains(attached, in) { // still attaching: the window stays as it is until it has
