@@ -311,80 +311,10 @@ used the Internet level must add a passkey as above. The LAN level still uses th
 
 Passkeys and their sessions are kept in `~/.config/code-factory/passkeys.json`, readable by your user only.
 
-## Push notifications
+## On a phone or tablet
 
-A phone or tablet that signs in at the Internet level can get **push notifications**: the same notifications this
-Mac shows, on the device too. They're for when a job or a Claude terminal you opened (a triage or review terminal, say) **needs
-you**, when a job **fails**, and when **a new device signs in**. Tapping one opens the console at the job's or terminal's
-window (or at the console itself, for a sign-in). If the device's passkey
-session has ended, it signs in at `/login` first and then lands there.
-
-![A phone's console at the Internet level, offering to turn on its push notifications](../../../assets/shots/remote-push.png)
-
-### Installing the console
-
-The console can be installed like an app, in the Dock on a computer or on the Home Screen of a phone or tablet. It
-then opens on its own, without the browser's toolbar. It can be installed **on this Mac's own console** and **at the
-Internet level**, not at the LAN level (see [Why not at the LAN level](#why-not-at-the-lan-level)).
-
-The console suggests it: wherever the browser can install it, a banner at the top of the console says how, the first
-time. Its **✕** closes it for good in that browser. The same offer stays in **Settings › Remote access**, under
-**Install the console**, until the console is installed.
-
-- **Chrome or Edge** on a computer, and **Chrome on Android**: choose **Install**, then confirm in the browser's own
-  dialog.
-- **Safari on macOS** (Sonoma or later), at the Internet level: choose **File › Add to Dock**, then **Add**, and sign
-  in with your passkey in the app. On this Mac's own console Safari isn't offered it: a Dock app keeps none of
-  Safari's sign-in, and that console has no passkey to sign in with. Use Chrome or Edge there.
-- **Safari on an iPhone or iPad**: tap **Share**, then **Add to Home Screen**, then **Add**. On an iPhone or iPad it's
-  also what lets the device get push notifications (see below).
-
-Firefox can't install the console, so nothing is suggested there.
-
-The installed console opens on a splash screen, the robot from the app's icon, until it's ready. If you added the
-console to an iPhone's or iPad's Home Screen before it had one, the device may show a blank screen first: iOS takes the
-picture it opens with when you add the console. To get it, remove Code Factory from the Home Screen and add it again. That
-means signing in with your passkey again there, and turning notifications on again.
-
-From the console on a phone you can also open any Claude window's session in the Claude app: **Open in Claude** in
-the window's bar (see [Open in Claude](/docs/concepts/jobs/#open-in-claude)).
-
-### Turning them on
-
-On the device, sign in at `https://<your hostname>`, then open **Settings › Remote access** and choose **Turn on
-notifications** in **Push notifications**. The browser asks whether to allow notifications: choose **Allow**. Choose
-**Turn off notifications** there to stop them on that device.
-
-On an **iPhone or iPad**, only a console added to the Home Screen can get notifications (iOS and iPadOS 16.4 or later).
-In Safari the section shows the steps in place of the button:
-
-1. Tap **Share** in Safari's toolbar.
-2. Tap **Add to Home Screen**, then **Add**.
-3. Open Code Factory from the Home Screen, sign in with your passkey, and turn notifications on there.
-
-On this Mac, the console's **Passkeys** lists under each passkey the devices its **push notifications go to**, by
-browser and device (such as **Safari on iPhone**) and since when: a synced passkey (in iCloud Keychain, say) can turn
-them on on more than one. Each device turns its own on and off. A device's notifications belong to its passkey: **revoking the passkey turns them off for good**, and its
-devices get nothing more. **Sign out** turns off that device's own, and **Sign out its devices** turns off all of
-that passkey's.
-
-### How they're sent
-
-Code Factory sends them itself, through the push service of the device's own browser (Apple's, Google's,
-Microsoft's or Mozilla's, and no other address), with no other service in between: no ntfy, Pushover or the like sees what your sessions are doing. Each
-notification is encrypted for that device, and signed with a key Code Factory made for itself, kept in
-`~/.config/code-factory/push-key.pem`, readable by your user only. Only its public half ever reaches a browser.
-
-The notifications on this Mac don't change, and a device that can't be reached never delays them. If a device's push
-service says its subscription is gone (the app was removed, say), Code Factory forgets it; turn notifications on again
-on that device.
-
-### Why not at the LAN level
-
-Browsers allow push notifications, and installing the console, only on a secure (HTTPS) page. The LAN level is plain
-HTTP on an address, so it offers neither. Use the Internet level for them (this Mac's own console can be installed too:
-browsers count `127.0.0.1` as secure). The console on this Mac has no push
-notifications either: this Mac has its own.
+[Using the console](/docs/using-the-console/#on-a-phone) has the steps for setting up a phone, installing the console on
+its Home Screen, and [push notifications](/docs/using-the-console/#push-notifications), which need the Internet level.
 
 ## What a remote device can and can't do
 

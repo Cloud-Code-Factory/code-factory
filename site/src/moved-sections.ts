@@ -69,6 +69,23 @@ export const movedSections: Record<string, string> = {
   "/docs/workers/#a-sprite-stays-awake-while-it-has-jobs": "/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs",
   "/docs/workers/#set-up-a-sprite-as-a-worker": "/docs/fly-sprites/#set-up-a-sprite-as-a-worker",
   "/docs/faq/#a-cloud-worker-takes-no-jobs": "/docs/code-factory-cloud/#a-cloud-worker-takes-no-jobs",
+  "/docs/concepts/jobs/#the-side-panel": "/docs/using-the-console/#the-side-panel",
+  "/docs/concepts/jobs/#the-desktops-windows": "/docs/using-the-console/#the-desktops-windows",
+  "/docs/concepts/jobs/#on-a-phone": "/docs/using-the-console/#on-a-phone",
+  "/docs/concepts/jobs/#typing-on-a-phone": "/docs/using-the-console/#typing-on-a-phone",
+  "/docs/concepts/jobs/#reading-on-a-phone": "/docs/using-the-console/#reading-on-a-phone",
+  "/docs/concepts/jobs/#adding-images-to-a-claude-window": "/docs/using-the-console/#adding-images-to-a-claude-window",
+  "/docs/concepts/jobs/#open-in-claude": "/docs/using-the-console/#open-in-claude",
+  "/docs/concepts/jobs/#resource-use": "/docs/using-the-console/#resource-use",
+  "/docs/concepts/jobs/#blank-terminals": "/docs/concepts/terminals/#blank-terminals",
+  "/docs/concepts/jobs/#review-terminals": "/docs/concepts/terminals/#review-terminals",
+  "/docs/concepts/jobs/#when-a-claude-terminal-needs-you": "/docs/concepts/terminals/#when-a-claude-terminal-needs-you",
+  "/docs/concepts/jobs/#blank-terminals-on-a-worker": "/docs/concepts/terminals/#terminals-on-a-worker",
+  "/docs/remote-access/#push-notifications": "/docs/using-the-console/#push-notifications",
+  "/docs/remote-access/#installing-the-console": "/docs/using-the-console/#installing-the-console",
+  "/docs/remote-access/#turning-them-on": "/docs/using-the-console/#turning-them-on",
+  "/docs/remote-access/#how-theyre-sent": "/docs/using-the-console/#how-theyre-sent",
+  "/docs/remote-access/#why-not-at-the-lan-level": "/docs/using-the-console/#why-not-at-the-lan-level",
 };
 
 // Whether any section moved from the page at this path.

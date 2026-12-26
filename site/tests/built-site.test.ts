@@ -482,6 +482,57 @@ describe("Jobs and sessions", () => {
   it("is in the sidebar's Concepts group", () => {
     expect(conceptLinks("docs/install/index.html")).toContain("/docs/concepts/jobs/");
   });
+
+  it("covers sessions, every status, slots, nothing to build and failures", () => {
+    const text = page("docs/concepts/jobs/index.html").querySelector("main")!.textContent!;
+    for (const term of ["worktree", "/code-factory:implement-spec", "Default model", "trusted author", "needs you", "turn ended", "awaiting merge",
+      "merge stuck", "stalled", "sessions at once", "implementers at once", "memory pause", "Resume Auto", "End job", "Clear finished"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("links why nothing is starting above its first section", () => {
+    const content = page("docs/concepts/jobs/index.html").querySelector(".sl-markdown-content")!;
+    const link = content.querySelector('a[href="#why-isnt-anything-starting"]')!;
+    expect(link.compareDocumentPosition(content.querySelector("h2")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("Terminals", () => {
+  const main = () => page("docs/concepts/terminals/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Terminals");
+  });
+
+  it("covers blank, triage and review terminals, when one needs you, and a worker's", () => {
+    const text = main().textContent!.replace(/\s+/g, " ");
+    for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Review & fix", "/code-review --fix", "fork",
+      "Needs you", "question mark", "Machine", "worker unreachable", "Other windows"]) {
+      expect(text).toContain(term);
+    }
+  });
+});
+
+describe("Using the console", () => {
+  const main = () => page("docs/using-the-console/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Using the console");
+  });
+
+  it("covers the side panel, the desktop, images, installing it, a phone and push notifications", () => {
+    const text = main().textContent!.replace(/\s+/g, " ");
+    for (const term of ["side panel", "Auto tile", "Machines", "[Image #1]", "Open in Claude", "Add to Dock", "Add to Home Screen", "Windows", "key bar",
+      "compose box", "Back to live", "Turn on notifications", "push-key.pem", "HTTPS"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows a phone offering its push notifications", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["remote-push"]);
+  });
 });
 
 // The concept pages each show a screenshot of the console, made by make site-shots and in the built site.
@@ -537,8 +588,10 @@ const ORDER = [
   "/docs/prepare-your-work/",
   "/docs/concepts/queue/",
   "/docs/concepts/jobs/",
+  "/docs/concepts/terminals/",
   "/docs/concepts/merging/",
   "/docs/concepts/accounts-and-usage/",
+  "/docs/using-the-console/",
   "/docs/remote-access/",
   "/docs/cloudflare-tunnel/",
   "/docs/wall-display/",
@@ -557,8 +610,9 @@ const ORDER = [
 // The sidebar's groups, each with its pages. The overview is above them, in none.
 const GROUPS = {
   "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
-  Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
+  Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/terminals/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
   "Devices and machines": [
+    "/docs/using-the-console/",
     "/docs/remote-access/",
     "/docs/cloudflare-tunnel/",
     "/docs/wall-display/",

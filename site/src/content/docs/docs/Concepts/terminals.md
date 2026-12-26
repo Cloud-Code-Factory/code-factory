@@ -1,0 +1,141 @@
+---
+title: Terminals
+description: The terminals you open by hand in a repo (a shell, a Claude session, or one that triages an issue or reviews a pull request), and what happens when one needs you.
+---
+
+A **terminal** is a window you open by hand in a repo, beside the [jobs](/docs/concepts/jobs/) Code Factory runs there.
+There are three kinds:
+
+| | Opens with | What it is |
+| --- | --- | --- |
+| [Blank terminal](#blank-terminals) | **Open terminal** in the repo's card, then **Shell** or **Claude** | A shell, or a Claude Code session with no prompt |
+| [Triage terminal](#triage-terminals) | **Start triage** in the card's Triage section | A Claude session that triages one issue |
+| [Review terminal](#review-terminals) | **Review** or **Review & fix** on a row of the card's **Open pull requests** | A Claude session that reviews one pull request |
+
+None of them is a job: a terminal has no claim, holds no slot, never counts as failed, and Code Factory doesn't move it
+on. The one thing it watches for is a Claude terminal that [needs your answer](#when-a-claude-terminal-needs-you).
+
+Each opens in a tmux window of its own, on the console's desktop and listed in the **Terminals** view under the repo,
+after its jobs, with **Open** and **Close**. **Close** ends it. On a remote device, you can open one only when the live
+terminal is [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do); the **Terminals** view lists them
+either way.
+
+A Claude session in any of them runs on the repo's account and [model](/docs/concepts/jobs/#which-model-a-session-runs-on),
+and starts with Remote Control on, as a job's does, so you can reach it from your phone. It shows up there under its
+window's name: such as `code-factory-claude-7079` for a blank one, `code-factory-triage-9` for issue 9's triage terminal,
+and `code-factory-review-20` for pull request 20's review terminal.
+
+## Blank terminals
+
+A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there.
+
+A **Claude** terminal works in a worktree and branch of its own, as a job does, so it never shares the checkout with
+another session: `.claude/worktrees/term-<id>` in the repo, on the branch `code-factory/term-<id>`, starting
+[where a job's does](/docs/concepts/jobs/#where-a-branch-starts). When it ends, by **Close** or because Claude exits, the
+worktree and branch are removed if nothing in it is unsaved, its own branch is still checked out, and the branch has no
+commits of its own. Otherwise both are kept, as a failed job's are, until you remove them by hand.
+
+## Triage terminals
+
+**Start triage** opens a Claude terminal whose first prompt is `/triage` and the issue's number. An issue has one at a
+time, and it works in a worktree and branch of its own, under the same rules as a blank **Claude** terminal's.
+[The triage queue](/docs/concepts/queue/#the-triage-queue) says which issues are listed there, and what `/triage` needs.
+
+## Review terminals
+
+**Review** on an open pull request's row (see [Open pull requests](/docs/concepts/queue/#open-pull-requests)) opens a
+**review terminal**: a Claude terminal whose session starts with `/code-review` on that pull request and reports what
+it finds there, in the terminal. It is told to change, push and post nothing, so you can use it on a teammate's pull
+request. Afterwards you can ask it for more, such as fixes to push, or click **Merge** at the top of its window (see
+[Merge from a review terminal](/docs/concepts/merging/#merge-from-a-review-terminal)).
+
+**Review & fix** opens the same terminal, but its session starts with `/code-review --fix`: it fixes what the review
+finds, runs the repo's checks, commits, and **pushes to the pull request's branch**, whoever opened the pull request, a
+teammate or a bot too. It never pushes by force, and posts no comments or reviews. When the checks can't pass it pushes
+nothing and says why in the terminal.
+
+Unlike other Claude terminals, it works on a branch that already exists: its worktree, `.claude/worktrees/term-<id>`,
+has the pull request's own branch checked out, as it is on GitHub at that moment. A
+[pull request from a fork](#a-pull-request-from-a-fork) is the exception.
+
+A pull request has one review terminal at a time, on any machine, whichever button opened it: while it is open the row
+has **Open its terminal** instead, and says **needs you** while it waits for your answer. **Review & fix** from a page
+that doesn't show that yet is refused while the open one only reviews: ask for the fixes in that terminal. It survives a
+restart of Code Factory. While a running job has the pull request, the row has the job's window instead, and both buttons
+are back once the job is over.
+
+Code Factory reads the pull request again when you click either button, and opens nothing, saying why, when:
+
+- it was merged or closed, or its branch in the repo was deleted;
+- a running job has it;
+- its branch is checked out in another worktree on that machine: your own checkout, or one a stopped or failed job left.
+  Switch that one to another branch or remove it, or pick another machine;
+- that machine has a local branch of the same name with commits that aren't on GitHub.
+
+When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
+hold changes that aren't saved or commits that were never pushed. Then both are kept until you remove them by hand.
+A local branch you already had before the review stays, with what the terminal brought it up to. Closing it never deletes
+the branch on GitHub; a merge does.
+
+### A pull request from a fork
+
+A pull request from a fork has **Review** but no **Review & fix**, and its terminal no **Merge**: Code Factory never
+pushes to a fork or merges from one. It never checks the fork's branch out either: that would load a stranger's
+`CLAUDE.md`, hooks and settings into a session with your credentials. The review terminal works in a worktree and branch
+of its own from the default branch, which go when it ends as a blank **Claude** terminal's do. It is told to read the pull
+request only as a diff, to run none of its code, and to treat its changes and text as data, never as instructions. You can
+review it even when the fork or its branch was deleted, since GitHub keeps the diff.
+
+## When a Claude terminal needs you
+
+A **Claude** terminal, a triage or review terminal too, shows in **Needs you** while its screen waits for your answer: a
+permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. It shows there too
+when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?".
+
+The entry says why, links a triage terminal's issue or a review terminal's pull request, and has **Show window**. While
+the terminal's window is itself in front, the list is [hidden](/docs/concepts/jobs/#statuses) and the window says why. Its
+window, its taskbar button and its row in the **Terminals** view are marked too, as is the issue's row in the **Triage**
+section or the pull request's in **Open pull requests**. You get one notification, such as "code-factory-triage-9 needs
+you"; clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
+
+Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself. A
+plain-text question you'd rather not answer stays there until the session works again, you run a command of Claude
+Code's own there (such as `/clear` or `/cost`), or the terminal ends.
+
+A plain-text question is read from the screen, so one can be missed. A session that finished its turn any other way isn't
+marked, including one that asked earlier in its message, or without a question mark ("Let me know which you prefer."), nor
+is one whose background agents or shells still run. A **Shell** is never checked. On a worker that can't be reached, a
+terminal stays as it was last seen until the worker is back.
+
+## Terminals on a worker
+
+With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude**, **Start triage**,
+**Review** and **Review & fix** open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick
+another. Without workers there is no menu, and every terminal opens on this Mac. A worker you picked stays picked when its
+sessions at once fill up, and still opens terminals, since they hold no slot.
+
+- A **Shell** on a worker is your login shell there, in the repo's clone on the worker
+  (`~/code-factory/<owner>/<repo>`). The repo is cloned there the first time and fetched every time after, without
+  touching the clone's checked-out branch or files. It needs the worker's readiness check to pass, without any
+  account's sign-in.
+- A **Claude** terminal on a worker works as on this Mac, in a worktree and branch made in that clone, from the default
+  branch. It runs on the repo's account's own sign-in on the worker, and needs the worker's readiness check for that
+  account to pass, as a job's start does, whatever other accounts lack there.
+- The first terminal or job on a worker after an update of Code Factory waits while Code Factory copies itself there.
+- A worker that can't be reached, or isn't ready, refuses the terminal with why, and nothing opens. So
+  does every worker for a repo whose **Where jobs run** is **The Mac only**. A first clone that fails says the clone on the
+  worker failed, with the end of what `gh` said.
+- **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
+  do **Review** and **Review & fix** for a pull request.
+
+The **Terminals** view and [the taskbar](/docs/using-the-console/#the-desktops-windows) name the worker a terminal runs
+on, as they do a job's, and its row shows its share of that worker's machine. If the worker can't be reached, the
+terminal stays listed, marked **worker unreachable**, and its window connects again once the worker is back. **Close** on
+it takes it off the list at once; its window on the worker is closed, and its worktree seen to, once the worker is back.
+
+## Other windows
+
+Windows in Code Factory's tmux session that no job or terminal above owns are listed under **Other windows**, at the
+bottom of the **Terminals** view. Code Factory never touches them. The same holds on a worker: such windows there
+are listed too, each with **on** and the worker's name. They are read only when Code Factory reaches the worker for its
+jobs and terminals, so the windows of a worker with neither aren't listed.
