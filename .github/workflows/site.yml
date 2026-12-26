@@ -9,6 +9,8 @@ name: Deploy site
 # By hand: Actions > Deploy site > Run workflow, or `gh workflow run site.yml -f ref=<ref>`. Leave "Use workflow from" on
 # main; the ref input says what is deployed, and with none it is the latest release's tag. Everything built and deployed
 # comes from that ref, so the steps here may use nothing from the repo that an older tag lacks.
+# With no ref, wait until the release's Sign job has finished: the release is on the tap shortly before its cask is, so a
+# run in between, or after the cask's push failed, deploys a version brew doesn't install yet.
 #
 # A docs-only fix between releases: cut a branch from the release's tag, commit the fix there, push it, and run this with
 # that branch as the ref. Put the fix on main too, or the next release loses it. Before
