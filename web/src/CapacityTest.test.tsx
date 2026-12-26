@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
-import type { CapacityTest, SetupStep, Worker } from "./api";
+import type { CapacityTest, SetupStep, Worker, Workers } from "./api";
 import { loginPoll } from "./SignIn";
-import { state, worker, workers } from "./test/builders";
+import { repo, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 
@@ -149,5 +149,107 @@ describe("Test capacity", () => {
       expect(within(row).queryByRole("button", { name: /^Test capacity/ })).not.toBeInTheDocument();
       expect(api.calls.filter((c) => c.path.startsWith("/api/worker/capacity"))).toEqual([]);
     }
+  });
+});
+
+describe("Test capacity on the Mac", () => {
+  const mac = { os: "darwin", arch: "arm64", cpus: 8, jobs: [], suggested: { sessions: 2, implementers: 3 }, suggestedFrom: "8 CPUs and 16 GB of memory" };
+  const onMac = () => screen.findByRole("region", { name: "Capacity test on the Mac" });
+
+  function fakeMac(more: Partial<Workers> = {}, test?: CapacityTest) {
+    const api = installFakeApi(state({ accounts: [] }));
+    api.workers = workers({ mac, ...more });
+    if (test) api.capacity[""] = test;
+    return api;
+  }
+  // The guide's link: Settings on Workers, with the Mac's details open.
+  async function openMac() {
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/workers/mac`);
+    render(<App />);
+    return screen.findByRole("listitem", { name: "The Mac" });
+  }
+
+  it("says the Mac will be slow before it starts, shows its rounds, and saves what it suggests only on a click", async () => {
+    const api = fakeMac();
+    await openMac();
+    expect(await onMac()).toHaveTextContent("The Mac will be slow for a few minutes.");
+    fireEvent.click(within(await onMac()).getByRole("button", { name: "Test capacity" }));
+    expect(await screen.findByText("Running 1 copy at once…")).toBeVisible();
+    expect(await onMac()).toHaveTextContent("no job or terminal starts on it until this ends. Jobs on workers carry on.");
+    expect(posts(api, "/api/machine/capacity")).toEqual([{}]);
+
+    api.capacity[""] = ended({ rounds: [round(1), round(2)], notStarted: 3, stopped: "memory", suggested: { sessions: 1, implementers: 2 } });
+    expect(await screen.findByText(/^The Mac keeps up with 2 copies at once/)).toBeVisible();
+    expect(await onMac()).toHaveTextContent("measured with the apps you had open at the time: closing some may change the result");
+    expect(posts(api, "/api/machine")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Use these numbers" }));
+    await waitFor(() => expect(screen.queryByText(/The test suggests/)).not.toBeInTheDocument());
+    expect(posts(api, "/api/machine")).toEqual([{ sessionsAtOnce: 1, implementersAtOnce: 2 }]);
+    expect(posts(api, "/api/machine/capacity/dismiss")).toEqual([{}]);
+  });
+
+  it("cancels a test, and ignores a result with nothing saved", async () => {
+    const api = fakeMac({}, { phase: "running", rounds: [] });
+    await openMac();
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel the test" }));
+    expect(await screen.findByText("The test was canceled.")).toBeVisible();
+    expect(posts(api, "/api/machine/capacity/cancel")).toEqual([{}]);
+    cleanup();
+
+    const again = fakeMac({}, ended({ rounds: [round(1)], stopped: "slow", suggested: { sessions: 1, implementers: 1 } }));
+    await openMac();
+    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
+    await waitFor(() => expect(screen.queryByText(/The test suggests/)).not.toBeInTheDocument());
+    expect(posts(again, "/api/machine")).toEqual([]);
+  });
+
+  it("names what is running when the server refuses it", async () => {
+    const api = fakeMac();
+    api.workerRefusal = refusals.macCapacityTestInUse;
+    await openMac();
+    fireEvent.click(within(await onMac()).getByRole("button", { name: "Test capacity" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("the Mac is in use, so its capacity can't be tested now: gears");
+  });
+
+  it("shows the numbers suggested from its CPUs and memory, saved only on a click", async () => {
+    const api = fakeMac();
+    const row = await openMac();
+    expect(row).toHaveTextContent("Suggested from its 8 CPUs and 16 GB of memory, half of the memory left for your apps: 2 sessions, 3 implementers at once.");
+    expect(posts(api, "/api/machine")).toEqual([]);
+    fireEvent.click(within(row).getByRole("button", { name: "Use the suggested numbers" }));
+    await waitFor(() => expect(row).toHaveTextContent("These are its numbers now."));
+    expect(posts(api, "/api/machine")).toEqual([{ sessionsAtOnce: 2, implementersAtOnce: 3 }]);
+    expect(within(row).queryByRole("button", { name: "Use the suggested numbers" })).not.toBeInTheDocument();
+    expect(within(row).getByLabelText("Sessions at once for the Mac")).toHaveValue(2);
+  });
+
+  it("suggests nothing when its memory couldn't be read, and shows a remote device neither", async () => {
+    fakeMac({ mac: { ...mac, suggested: undefined, suggestedFrom: undefined } });
+    expect(await openMac()).not.toHaveTextContent("Suggested from");
+    expect(await onMac()).toBeVisible();
+    cleanup();
+
+    const api = fakeMac({ canEdit: false, mac: { ...mac, suggested: undefined, suggestedFrom: undefined } });
+    const row = await openMac();
+    expect(within(row).queryByRole("button", { name: "Test capacity" })).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.path.startsWith("/api/machine"))).toEqual([]);
+  });
+
+  it("is said in the header while it runs, and keeps starts by hand off the Mac with the reason", async () => {
+    const why = "it is running a capacity test, and takes jobs again once that ends";
+    const gears = repo("acme/gears", {
+      queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
+      whereJobsRun: "workers-first",
+      machines: [
+        { worker: "", sessionsAtOnce: 0, slotsHeld: 0, why, testing: true },
+        { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
+      ],
+    });
+    installFakeApi(state({ accounts: [], repos: [gears], macTesting: true }));
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
+    render(<App />);
+    expect(await screen.findByText(/^The Mac is running a capacity test: no job or terminal starts on it until that ends/)).toBeVisible();
+    expect(await screen.findByRole("option", { name: `The Mac: ${why}` })).toBeDisabled();
+    expect(screen.getByRole("option", { name: "box" })).toBeEnabled();
   });
 });

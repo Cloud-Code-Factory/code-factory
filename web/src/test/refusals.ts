@@ -21,6 +21,7 @@ import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
 import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
+import macCapacityTestInUse from "./refusals/macCapacityTestInUse.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
 import mergeReviewBusy from "./refusals/mergeReviewBusy.json";
 import refreshNoConfig from "./refusals/refreshNoConfig.json";
@@ -60,6 +61,7 @@ export const refusals = {
   editRepoAnotherCheckout,
   endJobNotWaiting,
   imageTooLarge,
+  macCapacityTestInUse,
   mergeNotWaiting,
   mergeReviewBusy,
   refreshNoConfig,

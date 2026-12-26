@@ -4,6 +4,7 @@ import {
   type CapacityTest as Test,
   dismissCapacityTest,
   getCapacityTest,
+  type MacSuggestion,
   type Numbers,
   startCapacityTest,
   type Worker,
@@ -18,6 +19,11 @@ const live = (t: Test | null) => !!t && t.phase !== "" && t.phase !== "done";
 export const numbersText = ({ sessions, implementers }: Numbers) =>
   `${sessions} ${sessions === 1 ? "session" : "sessions"}, ${implementers} ${implementers === 1 ? "implementer" : "implementers"}`;
 
+const THE_MAC = "the Mac";
+
+// sentence is the machine's name at the start of a sentence: a worker's alias stays as it is.
+const sentence = (machine: string) => (machine === THE_MAC ? "The Mac" : machine);
+
 const copiesText = (n: number) => (n === 1 ? "1 copy" : `${n} copies`);
 
 const secondsText = (s: number) => {
@@ -26,12 +32,12 @@ const secondsText = (s: number) => {
 };
 
 // phaseText is what a running test is doing.
-function phaseText(t: Test, worker: string): string {
+function phaseText(t: Test, machine: string): string {
   switch (t.phase) {
     case "starting":
-      return `Checking ${worker}…`;
+      return `Checking ${machine}…`;
     case "ending":
-      return `Removing the test's files from ${worker}…`;
+      return `Removing the test's files from ${machine}…`;
   }
   return `Running ${copiesText(t.rounds.at(-1)?.copies ?? 1)} at once…`;
 }
@@ -42,50 +48,52 @@ const killed = 137;
 // keepsUpWith is the most copies that passed at once.
 const keepsUpWith = (t: Test) => t.rounds.findLast((r) => r.passed)?.copies ?? 0;
 
-const keepsUpText = (copies: number, worker: string) =>
-  copies === 1 ? `${worker} keeps up with 1 copy, as busy as one implementer.` : `${worker} keeps up with ${copies} copies at once, each as busy as one implementer.`;
+const keepsUpText = (copies: number, machine: string) =>
+  copies === 1 ? `${sentence(machine)} keeps up with 1 copy, as busy as one implementer.` : `${sentence(machine)} keeps up with ${copies} copies at once, each as busy as one implementer.`;
 
 // stopText is why a test ended. Only a stop for memory blames memory; a copy that was killed may have been for it.
-function stopText(t: Test, worker: string): string {
+function stopText(t: Test, machine: string): string {
   const copies = t.rounds.at(-1)?.copies ?? 1;
   const passed = keepsUpWith(t);
   switch (t.stopped) {
     case "most":
       return `All ${copiesText(copies)} passed, the most a test tries.`;
     case "memory":
-      if (t.notStarted === 1) return `${worker} has too little memory available for even one copy beside a session, so nothing is suggested.`;
+      if (t.notStarted === 1) return `${sentence(machine)} has too little memory available for even one copy beside a session, so nothing is suggested.`;
       return t.notStarted
         ? `It stopped before ${copiesText(t.notStarted)}: they wouldn't have fit in the memory available beside the sessions.`
         : `It stopped at ${copiesText(copies)}: too little memory was left available.`;
     case "pressure":
-      return `It stopped ${t.notStarted ? "before" : "at"} ${copiesText(t.notStarted || copies)}: ${worker} came under memory pressure.`;
+      return `It stopped ${t.notStarted ? "before" : "at"} ${copiesText(t.notStarted || copies)}: ${machine} came under memory pressure.`;
     case "slow":
       return `It stopped at ${copiesText(copies)}: they took over 1.5 times as long as one alone.`;
     case "failed":
       if (t.exitCode === killed) {
-        const maybe = `${worker} may have run out of memory faster than the test could see, or something else ended it.`;
+        const maybe = `${sentence(machine)} may have run out of memory faster than the test could see, or something else ended it.`;
         return passed === 0
           ? `Even one copy was killed, with exit code ${killed}, so nothing is suggested. ${maybe}`
           : `A copy was killed, with exit code ${killed}, at ${copiesText(copies)} at once. ${maybe}`;
       }
       return passed === 0
-        ? `The test's own workload failed on ${worker}${t.exitCode ? `, with exit code ${t.exitCode}` : ""}, so nothing is suggested. Its output says why.`
+        ? `The test's own workload failed on ${machine}${t.exitCode ? `, with exit code ${t.exitCode}` : ""}, so nothing is suggested. Its output says why.`
         : `It stopped at ${copiesText(copies)}: one of them failed. Its output says why.`;
     case "time":
-      return `It ended at its time limit of 10 minutes${passed > 0 ? `, so ${worker} may manage more` : ""}.`;
+      return `It ended at its time limit of 10 minutes${passed > 0 ? `, so ${machine} may manage more` : ""}.`;
     case "canceled":
       return "The test was canceled.";
   }
   return `The test couldn't go on: ${t.error ?? "no reason was given"}`;
 }
 
-// CapacityTest is Test capacity: one click runs copies of Code Factory's own workload on the worker, more each time, and
+// CapacityTest is Test capacity: one click runs copies of Code Factory's own workload on the worker, or on the Mac with no
+// worker, more each time, and
 // suggests the two numbers from the most it kept up with. The operator uses them, sets others in the
 // fields beside it, or ignores them: nothing is saved without a click. save saves the two numbers. A test under way, or the
 // last one, shows again when Settings opens again. Nothing on a cloud worker or a Fly Sprite, which are billed by use, and which the server refuses too.
-export function CapacityTest({ worker, save }: { worker: Worker; save: (n: Numbers) => Promise<boolean> }) {
-  const { alias } = worker;
-  const offered = !worker.cloud && !worker.readiness?.sprite;
+export function CapacityTest({ worker, save }: { worker?: Worker; save: (n: Numbers) => Promise<boolean> }) {
+  const alias = worker?.alias ?? "";
+  const machine = alias || THE_MAC;
+  const offered = !worker?.cloud && !worker?.readiness?.sprite;
   const [test, setTest] = useState<Test | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -145,10 +153,12 @@ export function CapacityTest({ worker, save }: { worker: Worker; save: (n: Numbe
   };
   if (live(test)) {
     return (
-      <section aria-label={`Capacity test on ${alias}`} className="capacity-test">
-        <p role="status">{phaseText(test!, alias)}</p>
+      <section aria-label={`Capacity test on ${machine}`} className="capacity-test">
+        <p role="status">{phaseText(test!, machine)}</p>
         <Rounds test={test!} />
-        <p className="machine-text">{alias} takes no jobs until it ends.</p>
+        <p className="machine-text">
+          {worker ? `${alias} takes no jobs until it ends.` : "The Mac may be slow, and no job or terminal starts on it until this ends. Jobs on workers carry on."}
+        </p>
         {test!.phase !== "ending" && (
           <PendingButton busyLabel="Canceling…" onClick={cancel}>
             Cancel the test
@@ -160,20 +170,23 @@ export function CapacityTest({ worker, save }: { worker: Worker; save: (n: Numbe
   }
   const { suggested } = test ?? {};
   return (
-    <section aria-label={`Capacity test on ${alias}`} className="capacity-test">
+    <section aria-label={`Capacity test on ${machine}`} className="capacity-test">
       {test && (
         <>
           <p role="status">
-            {suggested && `${keepsUpText(keepsUpWith(test), alias)} `}
-            {stopText(test, alias)}
+            {suggested && `${keepsUpText(keepsUpWith(test), machine)} `}
+            {stopText(test, machine)}
           </p>
           <Rounds test={test} />
           {test.stopped === "failed" && <Output text={test.output || "It printed nothing."} />}
           {test.left && (
             <p className="machine-text">
-              The test's folder is still on {alias}, at <code>{test.left}</code>: Code Factory tries to
+              The test's folder is still on {machine}, at <code>{test.left}</code>: Code Factory tries to
               remove it once it reaches the machine, and each time it starts. If it stays, delete it there yourself.
             </p>
+          )}
+          {!worker && test.rounds.length > 0 && (
+            <p className="machine-text">It was measured with the apps you had open at the time: closing some may change the result.</p>
           )}
           {suggested && <p>The test suggests {numbersText(suggested)} at once. To use other numbers, change them in the fields here.</p>}
           <div className="capacity-actions">
@@ -189,10 +202,18 @@ export function CapacityTest({ worker, save }: { worker: Worker; save: (n: Numbe
         </>
       )}
       <p className="machine-text">
-        Optional. It runs a workload of Code Factory's own on {alias}, as busy as one implementer, then more copies of it at once until the machine
-        can't keep up. It takes 10 minutes at most and uses no Claude usage. {alias} must have no jobs, and takes none until it ends.
+        Optional. It runs a workload of Code Factory's own on {machine}, as busy as one implementer, then more copies of it at once until the machine
+        can't keep up. It takes 10 minutes at most and uses no Claude usage.{" "}
+        {worker ? (
+          `${alias} must have no jobs, and takes none until it ends.`
+        ) : (
+          <>
+            <strong>The Mac will be slow for a few minutes.</strong> It must have no jobs or open terminals, and none starts on it until the test ends;
+            jobs on workers carry on.
+          </>
+        )}
       </p>
-      <PendingButton ref={button} busyLabel={`Checking ${alias}…`} onClick={start}>
+      <PendingButton ref={button} busyLabel={`Checking ${machine}…`} onClick={start}>
         {test ? "Test again" : "Test capacity"}
       </PendingButton>
       {problem && <p role="alert">{problem}</p>}
@@ -225,5 +246,25 @@ function Rounds({ test }: { test: Test }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// MacSuggested is what the Mac's CPUs and memory suggest for it, saved only on a click; nothing when they couldn't be read.
+export function MacSuggested({ mac, saved, save }: { mac: MacSuggestion; saved: Numbers; save: (n: Numbers) => Promise<boolean> }) {
+  const n = mac.suggested;
+  if (!n) return null;
+  const inUse = n.sessions === saved.sessions && n.implementers === saved.implementers;
+  return (
+    <div className="mac-suggested">
+      <p>
+        Suggested from its {mac.suggestedFrom}, half of the memory left for your apps: {numbersText(n)} at once.
+        {inUse && " These are its numbers now."}
+      </p>
+      {!inUse && (
+        <PendingButton busyLabel="Saving…" onClick={() => save(n)}>
+          Use the suggested numbers
+        </PendingButton>
+      )}
+    </div>
   );
 }

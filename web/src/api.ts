@@ -18,6 +18,7 @@ export type {
   GlobalEstimate,
   Guide,
   Job,
+  MacSuggestion,
   NeedsYou,
   Passkey,
   Passkeys,
@@ -66,6 +67,7 @@ import type {
   Enrollment,
   Guide,
   Job,
+  MacSuggestion,
   Passkeys,
   PushStatus,
   PushSubscription as PushSubscriptionInfo,
@@ -370,8 +372,14 @@ export async function getSetupClaudeFolders(): Promise<ClaudeFolder[]> {
   return call<ClaudeFolder[]>("/api/setup/claude-folders", {});
 }
 
-// finishSetup is the setup wizard's Finish setup (POST /api/setup): it writes the first config, the accounts and the
-// repo in one save (replacing an invalid file with startFresh). A refused account, folder or field throws the
+// getSetupMachine is what the setup wizard fills in the Mac's numbers with: those suggested for it, and from what; neither
+// when its CPUs or memory can't be read.
+export async function getSetupMachine(): Promise<MacSuggestion> {
+  return call<MacSuggestion>("/api/setup/machine", {});
+}
+
+// finishSetup is the setup wizard's Finish setup (POST /api/setup): it writes the first config, the accounts, the
+// repo and the Mac's numbers in one save (replacing an invalid file with startFresh). A refused account, folder or field throws the
 // server's reason; nothing is written.
 export async function finishSetup(setup: Setup): Promise<RepoAdded> {
   return call<RepoAdded>("/api/setup", {
@@ -579,28 +587,34 @@ export async function getDisplayState(alias: string): Promise<DisplayState> {
   return r.state;
 }
 
-// startCapacityTest tests how many copies of Code Factory's own workload the worker keeps up with (POST
-// /api/worker/capacity), or rejoins the test under way there: the Mac's console only. Refused while the worker has jobs.
+// aboutMachine is a call about a worker's capacity test, or, for the alias "", the Mac's, whose calls name no machine.
+const aboutMachine = (alias: string, what = ""): [string, RequestInit] => [
+  `/api/${alias ? "worker" : "machine"}/capacity${what}`,
+  { method: "POST", body: JSON.stringify(alias ? { alias } : {}) },
+];
+
+// startCapacityTest tests how many copies of Code Factory's own workload the worker, or the Mac (""), keeps up with, or
+// rejoins the test under way there: the Mac's console only. Refused while the machine has jobs or open terminals.
 export async function startCapacityTest(alias: string): Promise<CapacityTest> {
-  const r = await call<{ test: CapacityTest }>("/api/worker/capacity", { method: "POST", body: JSON.stringify({ alias }) });
+  const r = await call<{ test: CapacityTest }>(...aboutMachine(alias));
   return r.test;
 }
 
-// getCapacityTest is the worker's capacity test as it stands now, or the last one that ran.
+// getCapacityTest is the machine's capacity test as it stands now, or the last one that ran.
 export async function getCapacityTest(alias: string): Promise<CapacityTest> {
-  const r = await call<{ test: CapacityTest }>(`/api/worker/capacity?alias=${encodeURIComponent(alias)}`, {});
+  const r = await call<{ test: CapacityTest }>(alias ? `/api/worker/capacity?alias=${encodeURIComponent(alias)}` : "/api/machine/capacity", {});
   return r.test;
 }
 
-// cancelCapacityTest ends the worker's capacity test, and removes what it left there.
+// cancelCapacityTest ends the machine's capacity test, and removes what it left there.
 export async function cancelCapacityTest(alias: string): Promise<CapacityTest> {
-  const r = await call<{ test: CapacityTest }>("/api/worker/capacity/cancel", { method: "POST", body: JSON.stringify({ alias }) });
+  const r = await call<{ test: CapacityTest }>(...aboutMachine(alias, "/cancel"));
   return r.test;
 }
 
-// dismissCapacityTest forgets the worker's last capacity test, with what it suggests.
+// dismissCapacityTest forgets the machine's last capacity test, with what it suggests.
 export async function dismissCapacityTest(alias: string): Promise<void> {
-  await call("/api/worker/capacity/dismiss", { method: "POST", body: JSON.stringify({ alias }) });
+  await call(...aboutMachine(alias, "/dismiss"));
 }
 
 // removeAccount takes a named account out; while repos use it, that throws naming them.

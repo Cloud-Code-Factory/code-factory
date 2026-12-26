@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type Guide, type Install, type InstallPlan, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type Guide, type Install, type InstallPlan, type Job, type LoginState, type MacSuggestion, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -128,7 +128,9 @@ export interface FakeApi {
   displayStates: Record<string, DisplayState>;
   displayRuns: Record<string, Install>;
   displayLinksSent: DisplayLinksSent;
-  // Workers' capacity tests, by alias, as GET /api/worker/capacity answers them: a test sets how far one is.
+  // What GET /api/setup/machine suggests for the Mac: nothing, unless a test says so.
+  macSuggestion: MacSuggestion;
+  // Workers' capacity tests, by alias ("" the Mac's), as GET /api/worker/capacity answers them: a test sets how far one is.
   capacity: Record<string, CapacityTest>;
   // githubRefuses is why a sign-in with a token fails; left out, it waits for githubApproves.
   githubRefuses?: string;
@@ -168,6 +170,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     logins: {},
     githubSignIns: {},
     installs: {},
+    macSuggestion: {},
     capacity: {},
     displayChecks: {},
     displayStates: {},
@@ -258,7 +261,8 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/worker/github/token") return startGitHubTokenSignIn(api, body as { alias: string; token: string });
       if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
       if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
-      if (url.pathname.startsWith("/api/worker/capacity")) return capacityCall(api, method, url, body as CapacityReq);
+      if (method === "GET" && url.pathname === "/api/setup/machine") return json(200, api.macSuggestion);
+      if (url.pathname.startsWith("/api/worker/capacity") || url.pathname.startsWith("/api/machine/capacity")) return capacityCall(api, method, url, body as CapacityReq);
       if (url.pathname.startsWith("/api/worker/display")) return displayCall(api, method, url, body as DisplayReq);
       if (method === "POST" && url.pathname === "/api/display-link/send") {
         const { sent } = api.displayLinksSent;
@@ -923,13 +927,13 @@ interface CapacityReq {
   alias: string;
 }
 
-// capacityCall is a worker's capacity test: started it runs, canceled it is done, and dismissed it is forgotten.
+// capacityCall is a worker's or the Mac's capacity test: started it runs, canceled it is done, and dismissed it is forgotten.
 function capacityCall(api: FakeApi, method: string, url: URL, req: CapacityReq): Response {
-  const alias = method === "GET" ? (url.searchParams.get("alias") ?? "") : req.alias;
+  const alias = (method === "GET" ? url.searchParams.get("alias") : req.alias) ?? "";
   const set = (test: CapacityTest) => {
     api.capacity = { ...api.capacity, [alias]: test };
   };
-  switch (url.pathname) {
+  switch (url.pathname.replace("/api/machine/", "/api/worker/")) {
     case "/api/worker/capacity":
       if (method === "GET") break;
       if (api.workerRefusal) return refused(api.workerRefusal);
