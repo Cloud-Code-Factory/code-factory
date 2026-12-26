@@ -42,7 +42,8 @@ func source(t *testing.T, name string) *ast.File {
 	return f
 }
 
-func text(e ast.Expr) (string, bool) {
+// stringLiteral is the text e is written as, when it is a string literal.
+func stringLiteral(e ast.Expr) (string, bool) {
 	lit, ok := e.(*ast.BasicLit)
 	if !ok || lit.Kind != token.STRING {
 		return "", false
@@ -51,21 +52,37 @@ func text(e ast.Expr) (string, bool) {
 	return s, err == nil
 }
 
-// flagsIn are the flags the file defines on set (flag or fs), each with its default when that is written as text.
+// notDefining are what the files call on flag or a flag set that defines no flag.
+var notDefining = []string{"Arg", "NArg", "NewFlagSet", "Parse", "SetOutput"}
+
+// flagsIn are the flags the file defines on set (flag or fs), each with its default when that is written as text or as
+// a time. It fails on a call it can't read, so that a flag defined another way (StringVar, say) isn't missed.
 func flagsIn(t *testing.T, file, set string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	ast.Inspect(source(t, file), func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
-		if !ok || len(call.Args) != 3 {
+		if !ok {
 			return true
 		}
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-			if x, ok := sel.X.(*ast.Ident); ok && x.Name == set {
-				if name, ok := text(call.Args[0]); ok {
-					out[name], _ = text(call.Args[1])
-				}
-			}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if x, ok := sel.X.(*ast.Ident); !ok || x.Name != set || slices.Contains(notDefining, sel.Sel.Name) {
+			return true
+		}
+		if !slices.Contains([]string{"Bool", "Duration", "Int", "String"}, sel.Sel.Name) {
+			t.Fatalf("%s calls %s.%s, which this test can't read: teach flagsIn what flag it defines, or add it to notDefining", file, set, sel.Sel.Name)
+		}
+		name, ok := stringLiteral(call.Args[0])
+		if !ok {
+			t.Fatalf("%s defines a flag with %s.%s whose name isn't written as text: this test can't read it", file, set, sel.Sel.Name)
+		}
+		if sel.Sel.Name == "Duration" {
+			out[name] = duration(call.Args[1])
+		} else {
+			out[name], _ = stringLiteral(call.Args[1])
 		}
 		return true
 	})
@@ -73,6 +90,21 @@ func flagsIn(t *testing.T, file, set string) map[string]string {
 		t.Fatalf("%s defines no flags on %s: this test no longer reads them", file, set)
 	}
 	return out
+}
+
+// duration is a time written as 3*time.Minute, as the page has it: 3m. One written another way is "unreadable", which
+// the page never has, so that its flag fails rather than going unchecked.
+func duration(e ast.Expr) string {
+	if times, ok := e.(*ast.BinaryExpr); ok && times.Op == token.MUL {
+		n, isNumber := times.X.(*ast.BasicLit)
+		unit, isUnit := times.Y.(*ast.SelectorExpr)
+		if isNumber && isUnit {
+			if short, ok := map[string]string{"Second": "s", "Minute": "m", "Hour": "h"}[unit.Sel.Name]; ok {
+				return n.Value + short
+			}
+		}
+	}
+	return "unreadable"
 }
 
 // casesIn are the commands the file's `switch cmd` statements run.
@@ -89,7 +121,7 @@ func casesIn(t *testing.T, file string) []string {
 		}
 		for _, stmt := range sw.Body.List {
 			for _, e := range stmt.(*ast.CaseClause).List {
-				if name, ok := text(e); ok {
+				if name, ok := stringLiteral(e); ok {
 					found[name] = true
 				}
 			}
@@ -113,7 +145,7 @@ func subcommands(t *testing.T) []string {
 		}
 		if at, ok := eq.X.(*ast.IndexExpr); ok {
 			if sel, ok := at.X.(*ast.SelectorExpr); ok && sel.Sel.Name == "Args" {
-				if name, ok := text(eq.Y); ok {
+				if name, ok := stringLiteral(eq.Y); ok {
 					found[name] = true
 				}
 			}
@@ -195,7 +227,6 @@ func TestReferencePageHasEveryStartupFlag(t *testing.T) {
 
 func TestReferencePageHasEveryCommandAndItsFlags(t *testing.T) {
 	files := map[string]string{"cloud": "cloud.go", "remote": "remote.go", "workers": "workers.go"}
-	same := func(what string, page, program []string) { t.Helper(); same(t, what, page, program) }
 	if got, want := subcommands(t), slices.Sorted(slices.Values(append(slices.Collect(maps.Keys(files)), internalCommands...))); !slices.Equal(got, want) {
 		t.Fatalf("main runs the subcommands %q; these tests know %q: put a new one on the Reference page and in files, or in internalCommands", got, want)
 	}
@@ -210,10 +241,10 @@ func TestReferencePageHasEveryCommandAndItsFlags(t *testing.T) {
 				commands = append(commands, command)
 			}
 		}
-		same("command "+name, commands, casesIn(t, file))
+		same(t, "command "+name, commands, casesIn(t, file))
 		page := flagRows(section)
 		maps.Copy(page, shared)
-		same("flag of "+name, slices.Sorted(maps.Keys(page)), slices.Sorted(maps.Keys(flagsIn(t, file, "fs"))))
+		same(t, "flag of "+name, slices.Sorted(maps.Keys(page)), slices.Sorted(maps.Keys(flagsIn(t, file, "fs"))))
 	}
 }
 

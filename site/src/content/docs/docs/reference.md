@@ -17,7 +17,7 @@ app opens without any. One dash or two is the same, here and on every command.
 | `-dir <folder>` | `~/.config/code-factory` | The folder for [everything Code Factory keeps](/docs/updating/#where-code-factory-keeps-its-state). |
 | `-config <file>` | `config.json` in `-dir` | The [config file](#the-config-file). |
 | `-listen <address:port>` | `127.0.0.1:7390` | Where this Mac's own console listens. Only a loopback address is accepted: other devices come in through [remote access](/docs/remote-access/). |
-| `-remote-bind <address>` | Every interface | The address remote access listens on when it's on, without a port. |
+| `-remote-bind <address>` | Every interface | The address remote access listens on when it's on, without a port. Behind a [tunnel on this Mac](/docs/cloudflare-tunnel/), the Internet level ignores it and listens on this Mac only. |
 | `-refresh <time>` | `3m` | How often the queues and open pull requests are read from GitHub, such as `90s` or `10m`. |
 | `-tmux-socket <name>` | `auto` | The tmux server jobs on this Mac run on. `auto` is one of their own, `tmux -L code-factory`, unless jobs from an older version still run on the default server. `default` is your default server, and any other name is `tmux -L <name>`. |
 | `-ssh <program>` | `ssh` | The SSH program that reaches [workers](/docs/workers/). |

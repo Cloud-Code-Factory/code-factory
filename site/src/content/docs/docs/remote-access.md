@@ -156,12 +156,10 @@ code-factory remote setup --hostname console.example.net --auto-cert  # from you
 code-factory remote terminal on                                     # or off
 ```
 
-`remote setup` runs the same checks as the console, and the first setup switches the level to LAN + Internet. What
-you leave out stays as it is. `--listen-port 0` goes back to listening on the port itself. `--auto-cert` drops your own
-files for Let's Encrypt's certificate, and so does `--lets-encrypt`. If the Internet level is off, `remote setup` saves
-the hostname and says so: turn on LAN + Internet in the menu bar or the console before adding a passkey. For `--tunnel`,
-see [Cloudflare Tunnel](/docs/cloudflare-tunnel/#from-the-cli). Every `remote` command and flag is in the
-[Reference](/docs/reference/#code-factory-remote).
+`remote setup` runs the same checks as the console, and the first setup switches the level to LAN + Internet. If
+the Internet level is off, `remote setup` saves the hostname and says so: turn on LAN + Internet in the menu bar or the
+console before adding a passkey. For `--tunnel`, see [Cloudflare Tunnel](/docs/cloudflare-tunnel/#from-the-cli).
+[Reference](/docs/reference/#code-factory-remote) has every `remote` command, and what each flag does.
 
 ### In the config file
 
