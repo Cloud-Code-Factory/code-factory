@@ -2718,6 +2718,7 @@ dialog.modal .capacity-form {
 }
 .worker-command {
   user-select: all;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .workers-settings .inline {

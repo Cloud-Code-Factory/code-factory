@@ -41,6 +41,15 @@ type Worker struct {
 	// NumbersChanged is when either number last changed, by the console, the CLI or SetSuggested, which starts the count
 	// of the jobs run at them again (workers.NoteMemory); "" when neither has since this was kept.
 	NumbersChanged string `json:"numbersChanged,omitempty"`
+	// WallDisplay is set while code-factory has a wall display on its screen (ADR 0020); nil: none.
+	WallDisplay *WallDisplay `json:"wallDisplay,omitempty"`
+}
+
+// WallDisplay is what is kept of a wall display set up on a worker: never its token.
+type WallDisplay struct {
+	// Link is when the display token was made whose link was last written there, which tells one replaced since; "" while
+	// no setup has gone through.
+	Link string `json:"link,omitempty"`
 }
 
 // WorkerAddress is how a worker added by its address is reached over SSH: its host name or IP address, the user, the
@@ -316,7 +325,7 @@ func (c *Config) SetWorker(w Worker) error {
 			return NotFound{"no worker " + w.Alias + " in the config"}
 		}
 		was := next.Workers[i]
-		w.Added, w.SettingUp, w.Cloud, w.Address = was.Added, was.SettingUp, was.Cloud, was.Address
+		w.Added, w.SettingUp, w.Cloud, w.Address, w.WallDisplay = was.Added, was.SettingUp, was.Cloud, was.Address, was.WallDisplay
 		w.SuggestNumbers = false // these are the operator's
 		w.NumbersChanged = numbersChanged(was, w)
 		next.Workers[i] = w
@@ -383,6 +392,19 @@ func (c *Config) FinishWorker(alias string) error {
 			return NotFound{"no worker " + alias + " in the config"}
 		}
 		next.Workers[i].SettingUp = false
+		return nil
+	})
+}
+
+// SetWallDisplay sets what is kept of the worker's wall display, nil once it is removed; an alias the config doesn't have
+// is NotFound.
+func (c *Config) SetWallDisplay(alias string, d *WallDisplay) error {
+	return c.editWorkers(func(next *Config) error {
+		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
+		if i < 0 {
+			return NotFound{"no worker " + alias + " in the config"}
+		}
+		next.Workers[i].WallDisplay = d
 		return nil
 	})
 }

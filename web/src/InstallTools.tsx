@@ -175,9 +175,9 @@ function Commands({ worker, root, go, commands, onRun }: { worker: string; root?
 }
 
 // Runs are an install's commands, each with its state, and the output of the one that runs or failed.
-function Runs({ install }: { install: Install }) {
+export function Runs({ install, label = "Install" }: { install: Install; label?: string }) {
   return (
-    <ol aria-label="Install" className="install-runs">
+    <ol aria-label={label} className="install-runs">
       {install.runs.map((r) => (
         <li key={r.command}>
           <span className={`machine-state machine-${RUN_TONES[r.state]}`}>{RUN_WORDS[r.state]}</span> <code className="worker-command">{r.command}</code>

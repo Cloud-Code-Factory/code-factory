@@ -36,7 +36,7 @@ func newRig(t *testing.T, commands ...string) *rig {
 			cmd.Env = []string{"HOME=" + r.home, "PATH=" + os.Getenv("PATH")}
 			return cmd
 		},
-		Plan:    func(context.Context, string, bool) (*workers.InstallPlan, error) { return r.plan, nil },
+		Plan:    func(context.Context, string, workers.InstallChoice) (*workers.InstallPlan, error) { return r.plan, nil },
 		OnEnded: func(worker string) { r.checks <- worker },
 	}
 	t.Cleanup(r.Close)
@@ -45,7 +45,7 @@ func newRig(t *testing.T, commands ...string) *rig {
 
 func (r *rig) start(t *testing.T) {
 	t.Helper()
-	if _, err := r.Start("box", "p1", false); err != nil {
+	if _, err := r.Start("box", "p1", ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -80,7 +80,7 @@ func TestAnInstallRunsItsCommandsAndShowsTheirOutput(t *testing.T) {
 		t.Errorf("while it runs: %+v", st)
 	}
 	// One at a time: a second start is the one under way.
-	if again, err := r.Start("box", "another", false); err != nil || again.Plan != "p1" {
+	if again, err := r.Start("box", "another", ""); err != nil || again.Plan != "p1" {
 		t.Errorf("a second start: %+v %v", again, err)
 	}
 	if err := os.WriteFile(filepath.Join(r.home, "go"), nil, 0o600); err != nil {
@@ -102,7 +102,7 @@ func TestAnInstallRefusesAPlanTheMachineChangedUnder(t *testing.T) {
 	r := newRig(t, "touch ~/ran")
 	refuse := func(name, id string, want error) {
 		t.Helper()
-		if _, err := r.Start("box", id, false); !errors.Is(err, want) {
+		if _, err := r.Start("box", id, ""); !errors.Is(err, want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestAFailedInstallNamesItsCommandAndCanBeTriedAgain(t *testing.T) {
 		t.Errorf("%+v, checks %d", st, len(r.checks))
 	}
 	r.plan = &workers.InstallPlan{ID: "p2", Commands: []workers.InstallCommand{{Command: "touch ~/third"}}}
-	if _, err := r.Start("box", "p2", false); err != nil {
+	if _, err := r.Start("box", "p2", ""); err != nil {
 		t.Fatal(err)
 	}
 	if st = r.wait(t, "the end", ended); st.Phase != workers.InstallDone || len(st.Runs) != 1 || !r.has("third") {
@@ -168,7 +168,7 @@ func TestAnInstallEndedLeavesNothingRunning(t *testing.T) {
 				}
 			}
 			if name == "shutting down" {
-				if _, err := r.Start("box", "p1", false); !errors.Is(err, install.ErrClosed) || len(r.checks) != 0 {
+				if _, err := r.Start("box", "p1", ""); !errors.Is(err, install.ErrClosed) || len(r.checks) != 0 {
 					t.Errorf("after Close: %v, checks %d", err, len(r.checks))
 				}
 			}
@@ -211,5 +211,53 @@ func TestText(t *testing.T) {
 		if got := install.Text([]byte(in)); got != want {
 			t.Errorf("Text(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A command that reads the display token gets it on its standard input alone, asked for as it starts; what it prints of it
+// isn't shown, and the plan and its commands never have it.
+func TestASecretReachesACommandsInputOnly(t *testing.T) {
+	r := newRig(t, "touch ~/before", `IFS= read -r s; printf '%s\n' "$s" >~/got; echo "it is $s"; tr '\0' '\n' </proc/$$/cmdline >~/args 2>/dev/null; env >~/env`)
+	r.plan.Commands[2].DisplayToken = true
+	asked := make(chan bool, 1)
+	r.Secret = func(string) (string, error) {
+		asked <- r.has("before")
+		return "s3cret", nil
+	}
+	r.start(t)
+	st := r.wait(t, "the end", ended)
+	if st.Phase != workers.InstallDone || !<-asked {
+		t.Fatalf("%+v", st)
+	}
+	got, _ := os.ReadFile(filepath.Join(r.home, "got"))
+	if string(got) != "s3cret\n" || st.Runs[1].Output != "it is (hidden)\n" {
+		t.Errorf("the command read %q and shows %q", got, st.Runs[1].Output)
+	}
+	for _, f := range []string{"args", "env"} {
+		if b, _ := os.ReadFile(filepath.Join(r.home, f)); strings.Contains(string(b), "s3cret") {
+			t.Errorf("the command's %s has it: %s", f, b)
+		}
+	}
+}
+
+// OnStart is told before anything runs, and can refuse it; Wait returns once the run is wholly over.
+func TestOnStartComesBeforeTheCommands(t *testing.T) {
+	r := newRig(t, "touch ~/ran")
+	refuse := errors.New("no")
+	r.OnStart = func(string, workers.InstallChoice) error { return refuse }
+	if _, err := r.Start("box", "p1", "set-up"); !errors.Is(err, refuse) || r.has("ran") || r.On("box") {
+		t.Errorf("refused: %v, ran %v", err, r.has("ran"))
+	}
+	r.OnStart = func(_ string, choice workers.InstallChoice) error {
+		if choice != "set-up" || r.has("ran") {
+			t.Errorf("told of %q, ran %v", choice, r.has("ran"))
+		}
+		return nil
+	}
+	if _, err := r.Start("box", "p1", "set-up"); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.Wait(t.Context(), "box"); st.Phase != workers.InstallDone || st.Choice != "set-up" || len(r.checks) != 1 {
+		t.Errorf("after Wait: %+v, checks %d", st, len(r.checks))
 	}
 }

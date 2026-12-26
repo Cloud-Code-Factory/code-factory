@@ -5,9 +5,11 @@
 package install
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -42,13 +44,22 @@ var (
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
-	// Plan checks the worker now and makes its install plan, with Docker in it when docker is set: nil when nothing is
-	// missing, or Docker isn't Code Factory's to install there.
-	Plan func(ctx context.Context, worker string, docker bool) (*workers.InstallPlan, error)
+	// Plan checks the worker now and makes the plan the operator's choice asks for: nil when there is nothing to run, or
+	// it isn't Code Factory's to run there.
+	Plan func(ctx context.Context, worker string, choice workers.InstallChoice) (*workers.InstallPlan, error)
+	// Secret is what a command that reads the display token (InstallCommand.DisplayToken) gets on its standard input, asked
+	// for as it starts; nil: no plan has one.
+	Secret func(worker string) (string, error)
+	// OnStart is told that a plan is about to run; an error runs nothing. nil: nobody is.
+	OnStart func(worker string, choice workers.InstallChoice) error
 	// OnEnded checks the worker again: its commands have ended.
 	OnEnded func(worker string)
 	// Timeout is how long an install's commands may run in all; 0: DefaultTimeout.
 	Timeout time.Duration
+	// Folder is the folder under the worker's home that the commands run in, one per Manager; "": workers.InstallDir.
+	Folder string
+	// What is what a run is called in what it says of itself; "": the install.
+	What string
 
 	mu     sync.Mutex
 	runs   map[string]*run
@@ -62,16 +73,21 @@ type run struct {
 	why     string        // why it was told to end; "" while it wasn't
 	stop    chan struct{} // closed to end it
 	stopped chan struct{} // closed once none of its commands runs
+	done    chan struct{} // closed once it has ended and the worker was checked again
+	secret  string        // what a command of its got on its standard input: never shown
 }
+
+func (m *Manager) folder() string { return cmp.Or(m.Folder, workers.InstallDir) }
+
+func (m *Manager) what() string { return cmp.Or(m.What, "the install") }
 
 func live(p workers.InstallPhase) bool {
 	return p == workers.InstallStarting || p == workers.InstallRunning || p == workers.InstallChecking
 }
 
 // Start runs the worker's plan with this ID, or returns the install under way there. It answers once the worker was
-// checked: ErrChanged when the plan it needs now is another. docker says the operator chose to have Docker installed: the
-// plan is then the one with Docker in it.
-func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, error) {
+// checked: ErrChanged when the plan it needs now is another. choice is what the operator chose, which the plan is made for.
+func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (workers.Install, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -82,7 +98,8 @@ func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, er
 		defer m.mu.Unlock()
 		return before.shown(), nil
 	}
-	r := &run{st: workers.Install{Plan: planID, Phase: workers.InstallStarting}, stop: make(chan struct{}), stopped: make(chan struct{})}
+	r := &run{st: workers.Install{Plan: planID, Choice: choice, Phase: workers.InstallStarting},
+		stop: make(chan struct{}), stopped: make(chan struct{}), done: make(chan struct{})}
 	if m.runs == nil {
 		m.runs = map[string]*run{}
 	}
@@ -90,7 +107,7 @@ func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, er
 	m.mu.Unlock()
 
 	// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
-	plan, err := m.Plan(context.Background(), worker, docker)
+	plan, err := m.Plan(context.Background(), worker, choice)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	runs := plan.Runs()
@@ -100,8 +117,12 @@ func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, er
 	if err == nil && r.why != "" {
 		err = errors.New(r.why)
 	}
+	if err == nil && m.OnStart != nil {
+		err = m.OnStart(worker, choice)
+	}
 	if err != nil {
 		close(r.stopped)
+		close(r.done)
 		if m.runs[worker] == r {
 			delete(m.runs, worker)
 			if before != nil {
@@ -111,7 +132,7 @@ func (m *Manager) Start(worker, planID string, docker bool) (workers.Install, er
 		return workers.Install{}, err
 	}
 	for _, c := range runs {
-		r.st.Runs = append(r.st.Runs, workers.InstallRun{Tools: c.Tools, Command: c.Command, State: workers.RunWaiting})
+		r.st.Runs = append(r.st.Runs, workers.InstallRun{Tools: c.Tools, Command: c.Command, State: workers.RunWaiting, DisplayToken: c.DisplayToken})
 	}
 	r.runs, r.out = runs, make([][]byte, len(runs))
 	r.st.Phase = workers.InstallRunning
@@ -128,14 +149,19 @@ func (m *Manager) run(worker string, r *run) {
 	timeout := time.AfterFunc(limit, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		r.end(fmt.Sprintf("the install took longer than %s, so it was stopped", limit))
+		r.end(fmt.Sprintf("%s took longer than %s, so it was stopped", m.what(), limit))
 	})
-	failed := m.exec(worker, r, -1, workers.InstallStartScript())
+	failed := m.exec(worker, r, -1, workers.InstallStartScript(m.folder()), "")
 	for i := 0; failed == "" && i < len(r.out); i++ {
 		m.mu.Lock()
 		r.st.Runs[i].State = workers.RunRunning
 		m.mu.Unlock()
-		failed = m.exec(worker, r, i, workers.InstallScript(r.runs[i]))
+		secret, err := m.secretFor(worker, r, r.runs[i])
+		if err != nil {
+			failed = err.Error()
+		} else {
+			failed = m.exec(worker, r, i, workers.InstallScript(m.folder(), r.runs[i]), secret)
+		}
 		m.mu.Lock()
 		r.st.Runs[i].State = workers.RunDone
 		if failed != "" {
@@ -159,12 +185,31 @@ func (m *Manager) run(worker string, r *run) {
 	if failed != "" {
 		r.st.Phase = workers.InstallFailed
 	}
+	close(r.done)
+}
+
+// secretFor is what c gets on its standard input, "" when it reads nothing, and keeps it out of what r shows from then on.
+func (m *Manager) secretFor(worker string, r *run, c workers.InstallCommand) (string, error) {
+	if !c.DisplayToken {
+		return "", nil
+	}
+	if m.Secret == nil {
+		return "", errors.New("there is no display token to write")
+	}
+	secret, err := m.Secret(worker)
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r.secret = secret
+	return secret, nil
 }
 
 // exec runs script on the worker for r's command i (-1: none of them), its output going to r, and returns why it failed,
-// "" when it didn't. Told to end, it closes the script's input, on which the script ends the command there, and cuts the
-// connection only when that isn't answered.
-func (m *Manager) exec(worker string, r *run, i int, script string) string {
+// "" when it didn't. A secret goes first on the script's input (workers.InstallScript). Told to end, it closes the
+// script's input, on which the script ends the command there, and cuts the connection only when that isn't answered.
+func (m *Manager) exec(worker string, r *run, i int, script, secret string) string {
 	m.mu.Lock()
 	why := r.why
 	m.mu.Unlock()
@@ -192,6 +237,9 @@ func (m *Manager) exec(worker string, r *run, i int, script string) string {
 	}
 	if err != nil {
 		return "ssh couldn't be started: " + err.Error()
+	}
+	if secret != "" {
+		_, _ = io.WriteString(stdin, secret+"\n") // a script that didn't get it fails by itself
 	}
 	ended := make(chan struct{})
 	go func() {
@@ -227,16 +275,22 @@ func (m *Manager) exec(worker string, r *run, i int, script string) string {
 	case i < 0:
 		return "its folder on " + worker + " couldn't be made" + after(w.said)
 	case errors.As(err, &exit):
-		return fmt.Sprintf("%s failed (exit %d)", r.st.Runs[i].Command, exit.ExitCode())
+		return fmt.Sprintf("%s failed (exit %d)", firstLine(r.st.Runs[i].Command), exit.ExitCode())
 	}
-	return r.st.Runs[i].Command + " failed: " + err.Error()
+	return firstLine(r.st.Runs[i].Command) + " failed: " + err.Error()
+}
+
+// firstLine is the first line of a command, which says enough of one that writes a whole file.
+func firstLine(command string) string {
+	l, _, _ := strings.Cut(command, "\n")
+	return l
 }
 
 // cleanUp removes the install's folder on the worker, if it can be reached: the next install empties it anyway.
 func (m *Manager) cleanUp(worker string) {
 	ctx, cancel := context.WithTimeout(context.Background(), endLimit)
 	defer cancel()
-	cmd := m.Cmd(ctx, worker, workers.InstallEndScript(), false)
+	cmd := m.Cmd(ctx, worker, workers.InstallEndScript(m.folder()), false)
 	cmd.WaitDelay = time.Second
 	_ = cmd.Run()
 }
@@ -262,6 +316,9 @@ func (r *run) shown() workers.Install {
 	st.Runs = make([]workers.InstallRun, len(r.st.Runs))
 	for i, c := range r.st.Runs {
 		c.Output = Text(r.out[i])
+		if r.secret != "" {
+			c.Output = strings.ReplaceAll(c.Output, r.secret, "(hidden)")
+		}
 		st.Runs[i] = c
 	}
 	return st
@@ -292,13 +349,30 @@ func (m *Manager) Cancel(worker string) workers.Install {
 	m.mu.Lock()
 	r := m.runs[worker]
 	if r != nil {
-		r.end("the install was canceled")
+		r.end(m.what() + " was canceled")
 	}
 	m.mu.Unlock()
 	if r != nil {
 		r.wait()
 	}
 	return m.State(worker)
+}
+
+// Wait waits for the worker's install, if one is under way, and is how it ended.
+func (m *Manager) Wait(ctx context.Context, worker string) workers.Install {
+	m.mu.Lock()
+	r := m.runs[worker]
+	m.mu.Unlock()
+	if r == nil {
+		return m.State(worker)
+	}
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return r.shown()
 }
 
 // EndOn ends the worker's install and forgets it: it was removed, and one added again under its name may be another

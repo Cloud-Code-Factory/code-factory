@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type Guide, type Install, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type Guide, type Install, type InstallPlan, type Job, type LoginState, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -122,6 +122,12 @@ export interface FakeApi {
   // Workers' installs, by alias, as GET /api/worker/install answers them: a test sets how far one is. POST
   // /api/worker/install starts one of the plan named, unless it isn't the one the worker's tools step has now.
   installs: Record<string, Install>;
+  // Workers' wall displays, by alias: what a check finds, how the browser is, and the run as GET /api/worker/display
+  // answers it, which a test sets the progress of. Sending the display link answers displayLinksSent.
+  displayChecks: Record<string, DisplayCheck>;
+  displayStates: Record<string, DisplayState>;
+  displayRuns: Record<string, Install>;
+  displayLinksSent: DisplayLinksSent;
   // Workers' capacity tests, by alias, as GET /api/worker/capacity answers them: a test sets how far one is.
   capacity: Record<string, CapacityTest>;
   // githubRefuses is why a sign-in with a token fails; left out, it waits for githubApproves.
@@ -163,6 +169,10 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     githubSignIns: {},
     installs: {},
     capacity: {},
+    displayChecks: {},
+    displayStates: {},
+    displayRuns: {},
+    displayLinksSent: { sent: [], failed: [] },
     loginRuns: 0,
     guide: { installed: {}, setUp: {} },
     passkeys: [],
@@ -249,6 +259,12 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "GET" && url.pathname === "/api/worker/github") return gitHubSignIn(api, url.searchParams.get("alias") ?? "");
       if (method === "POST" && url.pathname === "/api/worker/github/cancel") return cancelGitHubSignIn(api, body as { alias: string });
       if (url.pathname.startsWith("/api/worker/capacity")) return capacityCall(api, method, url, body as CapacityReq);
+      if (url.pathname.startsWith("/api/worker/display")) return displayCall(api, method, url, body as DisplayReq);
+      if (method === "POST" && url.pathname === "/api/display-link/send") {
+        const { sent } = api.displayLinksSent;
+        api.remoteAccess = { ...api.remoteAccess, oldDisplays: api.remoteAccess.oldDisplays?.filter((w) => !sent.includes(w)) };
+        return json(200, api.displayLinksSent);
+      }
       if (method === "POST" && url.pathname === "/api/worker/install") return startInstall(api, body as { alias: string; plan: string; docker?: boolean });
       if (method === "GET" && url.pathname === "/api/worker/install")
         return json(200, { install: api.installs[url.searchParams.get("alias") ?? ""] ?? { phase: "", runs: [] } });
@@ -928,6 +944,39 @@ function capacityCall(api: FakeApi, method: string, url: URL, req: CapacityReq):
       set({ phase: "", rounds: [] });
   }
   return json(200, { test: api.capacity[alias] ?? { phase: "", rounds: [] } });
+}
+
+interface DisplayReq {
+  alias: string;
+  plan: string;
+  choice: "set-up" | "remove";
+}
+
+// REMOVE_DISPLAY is the plan that removes a wall display, the same on every worker.
+export const REMOVE_DISPLAY: InstallPlan = { id: "remove", commands: [{ tools: ["Close its browser"], command: "kill it" }, { tools: ["Remove its files"], command: "rm -rf ~/.code-factory/wall-display" }] };
+
+// displayCall is a worker's wall display: started it runs, and canceled it has failed.
+function displayCall(api: FakeApi, method: string, url: URL, req: DisplayReq): Response {
+  const alias = method === "GET" ? (url.searchParams.get("alias") ?? "") : req.alias;
+  if (api.workerRefusal) return refused(api.workerRefusal);
+  switch (url.pathname) {
+    case "/api/worker/display/check":
+      return json(200, { check: api.displayChecks[alias] ?? { missing: [], warnings: [] } });
+    case "/api/worker/display/state":
+      return json(200, { state: api.displayStates[alias] ?? { browser: "closed" } });
+    case "/api/worker/display/cancel":
+      api.displayRuns = { ...api.displayRuns, [alias]: { ...api.displayRuns[alias]!, phase: "failed", error: "the change to the wall display was canceled" } };
+      break;
+    case "/api/worker/display": {
+      if (method === "GET") break;
+      const plan = req.choice === "remove" ? REMOVE_DISPLAY : api.displayChecks[alias]!.plan!;
+      api.displayRuns = {
+        ...api.displayRuns,
+        [alias]: { plan: req.plan, choice: req.choice, phase: "running", runs: plan.commands.map((c, i) => ({ tools: c.tools, command: c.command ?? "", state: i ? "waiting" : "running" })) },
+      };
+    }
+  }
+  return json(200, { install: api.displayRuns[alias] ?? { phase: "", runs: [] }, remove: REMOVE_DISPLAY });
 }
 
 // workerCall is a Workers POST: implementers at once 0 is 5, and left out is kept on a change. A check is never

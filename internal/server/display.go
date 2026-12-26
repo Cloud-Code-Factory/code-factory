@@ -296,8 +296,12 @@ const (
 )
 
 // displaySummary is GET /api/display: what the wall display shows, from what code-factory holds already. Reading it
-// starts no work: no GitHub or tmux read, no job, no worker check and no connection to a worker.
-func (s *Server) displaySummary(w http.ResponseWriter, _ *http.Request) {
+// starts no work: no GitHub or tmux read, no job, no worker check and no connection to a worker. Only when its address
+// last did is kept, in memory.
+func (s *Server) displaySummary(w http.ResponseWriter, r *http.Request) {
+	if g := remoteRequest(r); g != nil {
+		s.noteDisplayRead(g.clientAddr(r), time.Now())
+	}
 	writeJSON(w, http.StatusOK, s.display(time.Now()))
 }
 

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -66,6 +67,15 @@ type Server struct {
 	GitHubLogins *login.Manager
 	// Installs runs workers' install plans (install.go), one at a time each; nil: none.
 	Installs *install.Manager
+	// Displays sets up and removes the wall displays on workers' screens (workerdisplay.go), one at a time each; nil: none.
+	// RunOnWorker runs a script on a worker (workers.SSH.Run), to look at it for one.
+	Displays    *install.Manager
+	RunOnWorker func(ctx context.Context, alias, script string) ([]byte, error)
+	// displayMu guards displayReads, when each address last read the wall display's summary, and displayLinks, the display
+	// link each worker's last setup wrote, by when its token was made.
+	displayMu    sync.Mutex
+	displayReads map[netip.Addr]time.Time
+	displayLinks map[string]string
 	// Capacity runs workers' capacity tests (capacity.go), one at a time each; nil: none.
 	Capacity *capacity.Manager
 	// FirstRuns are the terminals that finish an account's first-run setup on a worker (firstrun.go); nil: none.
@@ -235,6 +245,12 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/install", macOnly, s.configured(s.startInstall))
 	s.handle("GET /api/worker/install", macOnly, s.configured(s.installState))
 	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
+	s.handle("POST /api/worker/display/check", macOnly, s.configured(s.checkDisplay))
+	s.handle("POST /api/worker/display", macOnly, s.configured(s.startDisplay))
+	s.handle("GET /api/worker/display", macOnly, s.configured(s.displayRun))
+	s.handle("GET /api/worker/display/state", macOnly, s.configured(s.displayState))
+	s.handle("POST /api/worker/display/cancel", macOnly, s.configured(s.cancelDisplay))
+	s.handle("POST /api/display-link/send", macOnly, s.configured(s.sendDisplayLink))
 	s.handle("POST /api/worker/capacity", macOnly, s.configured(s.startCapacityTest))
 	s.handle("GET /api/worker/capacity", macOnly, s.configured(s.capacityTestState))
 	s.handle("POST /api/worker/capacity/cancel", macOnly, s.configured(s.cancelCapacityTest))

@@ -221,6 +221,11 @@ func (s *Scheduler) pass(ctx context.Context) {
 			slog.Warn("reading the queue", "repo", repo.Name, "error", err)
 			continue
 		}
+		// Reading the queue takes a while: Auto goes by the settings as they are now, Workers only saved meanwhile too.
+		repo, ok := s.Cfg.Repo(repo.Name)
+		if !ok {
+			continue // removed meanwhile
+		}
 		if err := s.fillRepo(ctx, repo, q); err != nil {
 			slog.Warn("Auto", "repo", repo.Name, "error", err)
 		}

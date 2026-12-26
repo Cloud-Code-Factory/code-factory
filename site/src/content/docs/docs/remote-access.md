@@ -528,12 +528,53 @@ Both are in **Settings › Remote access** on this Mac, and neither signs a cons
   new link.
 - **Revoke the display link** stops every wall display at once.
 
+A wall display [set up from Settings](#on-a-worker-from-settings) can be sent the new link from here: once you have
+confirmed it, **Send the new link to** names the workers that still have the old one. One that couldn't be reached is named
+with the reason, and stays offered. Revoking changes nothing on them: they show nothing until there is a new link.
+
 A wall display whose link no longer works says so, and stops asking this Mac.
 [Rotating the remote token](#signing-every-device-out) leaves wall displays working.
 
-### On a Raspberry Pi
+### On a worker, from Settings
 
-With Raspberry Pi OS and its desktop, Chromium can show the wall display full screen from boot. Log the Pi in to the
+A Raspberry Pi that is a [worker](/docs/workers/) and has a screen can show the wall display on it, set up from this Mac's
+console. Open the Pi in **Settings › Workers**. Under **Wall display**, **Set up** looks at the Pi and changes nothing. It
+needs:
+
+- **On this network** turned on, and a [display link](#creating-and-opening-the-display-link).
+- Raspberry Pi OS with its own desktop, labwc, and Chromium, both there unless you chose the Lite version.
+- A connected screen.
+- The user sessions run as, logged in to the desktop now and automatically at each start.
+- The Pi to reach this Mac's wall display over the network.
+
+Each thing that is missing is named with the step that fixes it, which is yours to do: Code Factory changes none of them.
+Screen blanking that is on is only a warning. With nothing missing, you see the commands, and **Run these commands** runs
+them. The display opens on the screen at once, with no restart, and running sessions go on. From then on it opens each time
+the Pi starts, once this Mac answers. It opens this Mac by its `.local` name, or by its address when the Pi can't find that
+name. If it uses the address and that changes, choose **Repair**.
+
+![A worker's Wall display in the console, before it is set up: a warning that the screen goes blank after a while, who can read the display token, and the commands to run](../../../assets/shots/workers-wall-display.png)
+
+:::caution[Sessions on that worker can read the display token]
+The display runs as the same user as the sessions there, so a session can read its token. The token opens the wall display
+and nothing else, but the display shows the titles of all your repos' work, also of repos you don't allow on workers. If
+that is too much, [set it up by hand](#on-a-raspberry-pi-by-hand) with a user of its own.
+:::
+
+It uses no `sudo`, and writes only files of its own: the folder `~/.code-factory/wall-display`, with a page that opens the
+display link, readable by that user alone, a start script and a browser profile apart from yours, and
+`~/.config/autostart/code-factory-wall-display.desktop`, which starts it with the desktop.
+
+Once it is set up, the same place says whether its browser is open and when the Pi last read what it shows, and has:
+
+- **Repair**, which checks the Pi again, writes the files again and opens the display again.
+- **Remove**, which closes its browser and deletes its files and that browser's profile, and nothing else.
+
+Only the console on this Mac can do any of this.
+
+### On a Raspberry Pi, by hand
+
+For a Pi that isn't a worker, or to keep the display apart from a worker's sessions. With Raspberry Pi OS and its desktop, Chromium can show the wall display full screen from boot. Log the Pi in to the
 desktop by itself, and turn screen blanking off, both in `sudo raspi-config`. Open the display link once in Chromium on
 the Pi, then add this to `~/.config/labwc/autostart`, with your Mac's name or address as in the link you opened:
 

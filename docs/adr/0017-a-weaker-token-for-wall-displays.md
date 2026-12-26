@@ -1,6 +1,8 @@
 # The LAN level takes a second, weaker token, for wall displays
 
 > Amends [ADR 0003](0003-remote-access-on-its-own-listener.md): the remote token was the LAN level's only sign-in, and opened everything a remote device gets.
+>
+> Amended by [ADR 0020](0020-a-wall-display-runs-as-the-workers-user.md): the Mac's console can put the display token on a worker, and keeps in memory when each address last read the summary.
 
 An always-on screen (a Raspberry Pi on the wall, say) should show what Code Factory is doing. With the remote token it could, but a browser nobody watches would then hold a token that starts jobs, merges and, with the live terminal allowed, runs commands on the Mac. So a **wall display** has a token of its own, the **display token**, which opens one read-only answer, `GET /api/display`, and no other route.
 

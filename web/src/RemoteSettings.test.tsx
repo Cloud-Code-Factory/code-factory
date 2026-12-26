@@ -635,6 +635,21 @@ describe("the wall display in Remote access settings", () => {
     expect(within(display(section)).queryByRole("link", { name: /Show the display link/ })).not.toBeInTheDocument();
   });
 
+  it("sends the new link to the workers that have an old one, and names one it couldn't reach", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api, "2026-12-18T12:00:00Z");
+    api.remoteAccess = { ...api.remoteAccess, oldDisplays: ["pi", "shelf"] };
+    api.displayLinksSent = { sent: ["pi"], failed: [{ worker: "shelf", error: "No route to host" }] };
+    const section = await openRemoteSettings();
+    press(section, "Send the new link to pi and shelf");
+    expect(await within(section).findByText("Not sent to shelf: No route to host")).toBeVisible();
+    expect(within(section).getByText("Sent to pi.")).toBeVisible();
+    expect(await within(section).findByRole("button", { name: "Send the new link to shelf" })).toBeVisible();
+    // What was sent was the link before: once that is revoked too, it isn't said any more.
+    press(section, "Revoke the display link");
+    await waitFor(() => expect(within(section).queryByText("Sent to pi.")).not.toBeInTheDocument());
+  });
+
   it("creates the display link once the Mac confirms it, and then opens its page", async () => {
     const api = installFakeApi(noRepos);
     lanOn(api);

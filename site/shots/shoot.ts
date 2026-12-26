@@ -55,6 +55,7 @@ function api(scene: Scene, method: string, path: string): unknown {
   if (method === "GET" && path === "/api/guide") return { accounts: [], repos: [] };
   if (method === "GET" && scene.api && path in scene.api) return scene.api[path];
   if (method === "GET" && path === "/api/worker/capacity") return { test: { phase: "", rounds: [] } };
+  if (method === "GET" && path === "/api/worker/display") return { install: { phase: "", runs: [] }, remove: { commands: [] } };
   return scene.api?.[`${method} ${path}`] ?? {};
 }
 

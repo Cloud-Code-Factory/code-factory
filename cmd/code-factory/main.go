@@ -617,6 +617,9 @@ func start(o options) (*started, error) {
 	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
 	h.Installs = &install.Manager{Cmd: ssh.Cmd, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
+	// A wall display is set up on a worker's own screen the same way.
+	h.RunOnWorker = ssh.Run
+	h.Displays = h.NewDisplays(ssh.Cmd)
 	// A repo's own command is run there to see how many builds the worker keeps up with. It takes no job meanwhile.
 	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
 		OnReleased: func(string) { h.Sched.Kick() }}
@@ -676,6 +679,7 @@ func start(o options) (*started, error) {
 		defer h.Logins.Close()       // no claude auth login outlives code-factory
 		defer h.GitHubLogins.Close() // nor a worker's gh auth login
 		defer h.Installs.Close()     // nor an install's commands
+		defer h.Displays.Close()     // nor a wall display's
 		defer h.Capacity.Close()     // nor a capacity test's
 		defer h.FirstRuns.Close()    // nor a first-run terminal's claude on a worker
 		defer remote.Close()

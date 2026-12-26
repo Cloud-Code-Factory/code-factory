@@ -202,6 +202,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 			return workers.InUse(store.Jobs(), store.Terminals(), alias)
 		}
 		byAddress := addressed(alias)
+		had, _ := cfg.Worker(alias)
 		if err := cfg.RemoveWorker(alias, inUse); err != nil {
 			return fail(err)
 		}
@@ -212,6 +213,9 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 			}
 		}
 		fmt.Fprintf(stdout, "code-factory: removed worker %s.\n", alias)
+		if had.WallDisplay != nil {
+			fmt.Fprintf(stdout, "code-factory: %s\n", workers.DisplayLeft(alias))
+		}
 		return 0
 	case "machine":
 		// Each flag left out keeps this machine's value; at least one is given.

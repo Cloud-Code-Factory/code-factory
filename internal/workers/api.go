@@ -160,7 +160,21 @@ type InstallCommand struct {
 	ByOperator bool `json:"byOperator,omitempty"`
 	// Guide is the publisher's own install guide, for a machine the command doesn't suit.
 	Guide string `json:"guide,omitempty"`
+	// DisplayToken says it reads the display token on its standard input, which is the only place that ever is: never in
+	// the command, the plan or what is shown of either.
+	DisplayToken bool `json:"displayToken,omitempty"`
 }
+
+// InstallChoice is what the operator chose of the plans a worker may have.
+type InstallChoice string
+
+const (
+	InstallTools    InstallChoice = ""       // the tools it lacks, with Docker left to the operator
+	InstallDocker   InstallChoice = "docker" // Docker too
+	DisplaySetUp    InstallChoice = "set-up" // set up a wall display, or repair the one there
+	DisplayRemove   InstallChoice = "remove" // remove the wall display
+	DisplaySendLink InstallChoice = "link"   // write the display link again, once it was replaced
+)
 
 // InstallPhase is where an install stands.
 type InstallPhase string
@@ -175,10 +189,12 @@ const (
 
 // Install is a worker's install, running or the last one that ran.
 type Install struct {
-	Plan  string       `json:"plan,omitempty"` // its plan's ID
-	Phase InstallPhase `json:"phase" tstype:"'' | 'starting' | 'running' | 'checking' | 'done' | 'failed'"`
-	Runs  []InstallRun `json:"runs"` // the commands it runs, in order
-	Error string       `json:"error,omitempty"`
+	Plan string `json:"plan,omitempty"` // its plan's ID
+	// Choice is what the operator chose, which the plan was made for.
+	Choice InstallChoice `json:"choice,omitempty" tstype:"'docker' | 'set-up' | 'remove' | 'link'"`
+	Phase  InstallPhase  `json:"phase" tstype:"'' | 'starting' | 'running' | 'checking' | 'done' | 'failed'"`
+	Runs   []InstallRun  `json:"runs"` // the commands it runs, in order
+	Error  string        `json:"error,omitempty"`
 }
 
 // InstallRunState is how far one command of an install is.
@@ -197,6 +213,8 @@ type InstallRun struct {
 	Command string          `json:"command"`
 	State   InstallRunState `json:"state" tstype:"'waiting' | 'running' | 'done' | 'failed'"`
 	Output  string          `json:"output,omitempty"` // the end of it, as plain text
+	// DisplayToken says it reads the display token (InstallCommand): done, the worker has the display link.
+	DisplayToken bool `json:"displayToken,omitempty"`
 }
 
 // SetupAccount is an account's row in the accounts step: what it needs next there.
@@ -283,4 +301,29 @@ type CapacityRound struct {
 	MemoryUsed  int64   `json:"memoryUsed,omitempty"`
 	MemoryTotal int64   `json:"memoryTotal,omitempty"`
 	Passed      bool    `json:"passed,omitempty"`
+}
+
+// DisplayCheck is what a look at a worker found, for a wall display on its screen.
+type DisplayCheck struct {
+	Missing  []DisplayProblem `json:"missing"`  // each holds setup back
+	Warnings []DisplayProblem `json:"warnings"` // these don't
+	// Address is the wall display's address, without its token, that the worker reaches the Mac by; "" when none answers.
+	Address string `json:"address,omitempty"`
+	// Plan sets the wall display up, or repairs the one there; nil while anything is missing.
+	Plan *InstallPlan `json:"plan,omitempty"`
+}
+
+// DisplayProblem is one thing a wall display needs that isn't there, and the step that fixes it.
+type DisplayProblem struct {
+	Kind string `json:"kind" tstype:"'lan' | 'token' | 'os' | 'desktop' | 'session' | 'autologin' | 'chromium' | 'curl' | 'screen' | 'reach' | 'blanking'"`
+	Text string `json:"text"`
+	Fix  string `json:"fix"`
+}
+
+// DisplayState is how a worker's wall display is now.
+type DisplayState struct {
+	// Browser is open, waiting while the Mac hasn't answered the worker yet, or closed.
+	Browser string `json:"browser" tstype:"'open' | 'waiting' | 'closed'"`
+	// LastRead is when that machine last read the wall display's summary; none since code-factory started.
+	LastRead time.Time `json:"lastRead,omitzero"`
 }

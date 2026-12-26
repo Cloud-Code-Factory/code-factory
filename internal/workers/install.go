@@ -215,33 +215,39 @@ func installNode(version, goos, arch string) []InstallCommand {
 	return out
 }
 
-// InstallStartScript makes InstallDir, empty, for an install about to start.
-func InstallStartScript() string {
-	return `d="$HOME/` + InstallDir + `"; rm -rf "$d" && umask 077 && mkdir -p "$d"` + "\n"
+// InstallStartScript makes folder, InstallDir or another under the home, empty, for an install about to start.
+func InstallStartScript(folder string) string {
+	return `d="$HOME/` + folder + `"; rm -rf "$d" && umask 077 && mkdir -p "$d"` + "\n"
 }
 
-// InstallEndScript removes InstallDir.
-func InstallEndScript() string { return `rm -rf "$HOME/` + InstallDir + `"` + "\n" }
+// InstallEndScript removes folder.
+func InstallEndScript(folder string) string { return `rm -rf "$HOME/` + folder + `"` + "\n" }
 
-// InstallScript runs one command of an install in InstallDir on the worker, over its connection with no terminal (Cmd):
+// InstallScript runs one command of an install in folder on the worker, over its connection with no terminal (Cmd):
 // the command's output, both kinds, is the script's, and so is its exit code, but for 255, which is ssh's own and comes
-// out as 1. The command reads nothing. It runs in a process group of its own, and once the script's own input ends
+// out as 1. The command reads nothing, but for one that takes the display
+// token: that is the first line of the script's input, and goes from a shell's own variable to the command's input, so it is
+// never in an argument, which other users of the machine can read. The command runs in a process group of its own, and once the script's own input ends
 // (Cancel, or a connection that dropped) the whole group is ended, politely and then, 2 seconds later, not. What runs as
 // root there only root can end: for a command that uses sudo, sudo does that too.
-func InstallScript(c InstallCommand) string {
+func InstallScript(folder string, c InstallCommand) string {
 	end := `kill -s "$1" -- "-$pid"`
 	if c.Sudo {
 		end = `sudo -n /bin/sh -c 'kill -s "$1" -- "-$2"' sh "$1" "$pid" || ` + end
 	}
-	return `cd "$HOME/` + InstallDir + `" || exit 1
+	read, feed, from := "", "", " </dev/null"
+	if c.DisplayToken {
+		read, feed, from = "IFS= read -r secret && [ -n \"$secret\" ] || exit 1\n", `printf '%s\n' "$secret" | `, ""
+	}
+	return read + `cd "$HOME/` + folder + `" || exit 1
 c=` + shellQuote(c.Command) + `
 end() { ` + end + `; }
 exec 3<&0 2>&1
 if command -v setsid >/dev/null 2>&1; then
-	setsid /bin/sh -c "$c" </dev/null 3<&- &
+	` + feed + `setsid /bin/sh -c "$c"` + from + ` 3<&- &
 else
 	set -m
-	/bin/sh -c "$c" </dev/null 3<&- &
+	` + feed + `/bin/sh -c "$c"` + from + ` 3<&- &
 fi
 pid=$!
 (

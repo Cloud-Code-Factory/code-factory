@@ -124,6 +124,8 @@ func TestManyOpenPullRequestsTakeOneQuery(t *testing.T) {
 		prs = append(prs, testharness.PR{Number: n, Head: "b", Title: "One of many"})
 	}
 	s := pullsServer(t, testharness.Options{}, prs...)
+	// The pass made at startup can begin after a refresh this early, and would count as the next one's.
+	s.WaitFor("the first pass to begin", func() bool { return pullQueries(s) > 0 })
 	refreshNow(t, s)
 	before := pullQueries(s)
 	refreshNow(t, s)
