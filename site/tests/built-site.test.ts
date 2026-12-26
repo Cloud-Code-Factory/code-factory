@@ -433,6 +433,27 @@ describe("Code Factory Cloud", () => {
   });
 });
 
+// That it has every command, flag and config field is the Go tests' to check (cmd/code-factory/reference_test.go).
+describe("Reference", () => {
+  const main = () => page("docs/reference/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Reference");
+  });
+
+  it("has the startup flags, the commands, the config file and a repo's settings, each under a heading to link to", () => {
+    for (const id of ["startup-flags", "commands", "code-factory-remote", "code-factory-workers", "code-factory-cloud", "the-config-file", "a-repos-settings"]) {
+      expect(main().querySelector(`[id="${id}"]`), id).not.toBeNull();
+    }
+  });
+
+  it("is where the pages with a command line or the config file send a reader for the rest", () => {
+    for (const url of ["install", "add-a-worker", "remote-access", "updating"]) {
+      expect(page(`docs/${url}/index.html`).querySelector('.sl-markdown-content a[href^="/docs/reference/"]'), url).not.toBeNull();
+    }
+  });
+});
+
 describe("FAQ / troubleshooting", () => {
   it("exists, under its own title", () => {
     expect(page("docs/faq/index.html").querySelector("h1")?.textContent).toContain("FAQ");
@@ -631,6 +652,7 @@ const ORDER = [
   "/docs/fly-sprites/",
   "/docs/code-factory-cloud/",
   "/docs/updating/",
+  "/docs/reference/",
   "/docs/release-notes/",
   "/docs/faq/",
 ];
@@ -652,7 +674,7 @@ const GROUPS = {
     "/docs/fly-sprites/",
     "/docs/code-factory-cloud/",
   ],
-  "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
+  "Updates and help": ["/docs/updating/", "/docs/reference/", "/docs/release-notes/", "/docs/faq/"],
 };
 
 // The built pages' paths, as their URLs: every index.html under dist/ (404.html isn't one).
