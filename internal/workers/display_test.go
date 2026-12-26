@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -306,6 +307,38 @@ func TestAWallDisplayWaitsForTheMac(t *testing.T) {
 	}
 	m.write(t, "mac-answers", "", 0o600)
 	m.waitFor(t, "once the Mac answers", "open")
+}
+
+// Closing a display that isn't running, while its state is asked for, leaves the process that has its old pid now alone.
+func TestClosingAWallDisplaySparesAnotherProcess(t *testing.T) {
+	m := newDisplayMachine(t)
+	other := exec.Command(look(t, "sleep"), "60")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = other.Wait(); close(ended) }()
+	defer func() { _ = other.Process.Kill(); <-ended }()
+	m.write(t, workers.DisplayDir+"/lock", "", 0o600)
+	m.write(t, workers.DisplayDir+"/pid", strconv.Itoa(other.Process.Pid)+"\n", 0o600)
+	asked := exec.Command("flock", "-s", filepath.Join(m.home, workers.DisplayDir, "lock"), "sh", "-c", "echo held; exec "+look(t, "sleep")+" 1")
+	out, err := asked.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := asked.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := out.Read(make([]byte, 5)); err != nil {
+		t.Fatal(err)
+	}
+	m.sh(t, displayCheck(goodProbe).Plan.Commands[0].Command, "")
+	_ = asked.Wait()
+	select {
+	case <-ended:
+		t.Error("it ended another process")
+	case <-time.After(200 * time.Millisecond):
+	}
 }
 
 // The probe reads the system's files, and changes nothing.

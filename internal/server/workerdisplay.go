@@ -128,7 +128,10 @@ func (s *Server) displayAddresses() ([]string, []workers.DisplayProblem, error) 
 		ours = append(ours, workers.DisplayProblem{Kind: workers.DisplayLAN, Text: "On this network is on, but it didn't start.",
 			Fix: "See why in Settings › Remote access."})
 	}
-	return workers.DisplayAddresses(links), ours, nil
+	addresses := workers.DisplayAddresses(links)
+	// The .local name first: the worker keeps the one that answers, and the Mac's LAN address can change.
+	slices.Reverse(addresses)
+	return addresses, ours, nil
 }
 
 // displayPlan is the plan the operator's choice asks for, from a fresh look at the worker (install.Manager.Plan).

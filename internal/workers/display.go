@@ -204,9 +204,10 @@ func displayPlan(choice InstallChoice, warnings []DisplayProblem, commands []Ins
 }
 
 // displayStop closes the wall display's browser, or the start script while it waits for the Mac. Whichever runs holds the
-// lock, and only then is pid its process, which leads a session of its own.
+// lock, and only then is pid its process, which leads a session of its own. The lock is tried shared, as DisplayStateScript
+// does: a state asked for at the same moment is then never taken for a display that runs, whose pid may be another's by now.
 const displayStop = `cd ~/` + DisplayDir + ` 2>/dev/null && [ -e lock ] || exit 0
-flock -n lock true && exit 0
+flock -s -n lock true && exit 0
 p=$(cat pid) && kill "$p"
 flock -w 10 lock true || { kill -s KILL -- "-$p"; flock -w 5 lock true; }`
 

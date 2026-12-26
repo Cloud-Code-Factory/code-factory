@@ -707,7 +707,7 @@ scenes.push({
         warnings: [{ kind: "blanking", text: "Its screen goes blank after a while.", fix: "On shelf-pi, run sudo raspi-config and turn off Display Options › Screen Blanking." }],
         address: "http://studio.local:7391/display",
         plan: { id: "p", commands: [
-          { tools: ["Close the wall display that is open, if one is"], command: "cd ~/.code-factory/wall-display 2>/dev/null && [ -e lock ] || exit 0\nflock -n lock true && exit 0\np=$(cat pid) && kill \"$p\"" },
+          { tools: ["Close the wall display that is open, if one is"], command: "cd ~/.code-factory/wall-display 2>/dev/null && [ -e lock ] || exit 0\nflock -s -n lock true && exit 0\np=$(cat pid) && kill \"$p\"" },
           { tools: ["Make its folder, private to the user"], command: "umask 077 && mkdir -p ~/.code-factory/wall-display ~/.config/autostart && chmod 700 ~/.code-factory/wall-display" },
         ] },
       },

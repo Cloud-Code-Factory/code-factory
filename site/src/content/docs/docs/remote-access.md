@@ -550,7 +550,8 @@ needs:
 Each thing that is missing is named with the step that fixes it, which is yours to do: Code Factory changes none of them.
 Screen blanking that is on is only a warning. With nothing missing, you see the commands, and **Run these commands** runs
 them. The display opens on the screen at once, with no restart, and running sessions go on. From then on it opens each time
-the Pi starts, once this Mac answers.
+the Pi starts, once this Mac answers. It opens this Mac by its `.local` name, or by its address when the Pi can't find that
+name. If it uses the address and that changes, choose **Repair**.
 
 ![A worker's Wall display in the console, before it is set up: a warning that the screen goes blank after a while, who can read the display token, and the commands to run](../../../assets/shots/workers-wall-display.png)
 

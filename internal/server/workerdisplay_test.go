@@ -211,6 +211,15 @@ func TestAWallDisplayIsSetUpFromTheMacWithItsTokenNowhereElse(t *testing.T) {
 	}
 }
 
+// The worker keeps the address that answers first, so the .local name is tried before the LAN address, which can change.
+func TestAWallDisplayPrefersTheMacsLocalName(t *testing.T) {
+	d := startDisplays(t, lanOn)
+	displayToken(t, d.dir)
+	if c := d.check(t, "pi"); !strings.HasPrefix(c.Address, "http://"+server.LocalHostName()+".local:") {
+		t.Errorf("the address %q", c.Address)
+	}
+}
+
 // The Mac's own part is named with the rest, and changed by nothing here.
 func TestAWallDisplaysCheckNamesWhatTheMacLacks(t *testing.T) {
 	d := startDisplays(t, `{"lan": {"port": LANPORT}}`)
