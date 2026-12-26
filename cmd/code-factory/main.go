@@ -620,7 +620,7 @@ func start(o options) (*started, error) {
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)
-	// A repo's own command is run there to see how many builds the worker keeps up with. It takes no job meanwhile.
+	// Copies of a built-in workload are run there to see how many implementers the worker keeps up with. It takes no job meanwhile.
 	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Sched.Testing = h.Jobs.WorkerHeld

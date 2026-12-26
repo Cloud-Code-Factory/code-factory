@@ -5,16 +5,15 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// A worker's capacity test (internal/capacity): how many copies of a repo's own command it runs at once. Only the Mac's
-// console: it runs a command on another machine. Never on a cloud worker or a Fly Sprite, which are billed by use.
+// A worker's capacity test (internal/capacity): how many copies of code-factory's own workload it runs at once. Only the
+// Mac's console: it runs a program on another machine. Never on a cloud worker or a Fly Sprite, which are billed by use.
 //
-//	POST /api/worker/capacity {alias, repo, command}  starts it, or rejoins the one under way there; 409 when the worker
+//	POST /api/worker/capacity {alias}                 starts it, or rejoins the one under way there; 409 when the worker
 //	                                                  has jobs or can't take it, with nothing run
 //	GET  /api/worker/capacity?alias=                  where it stands: each number of copies, and what it suggests
 //	POST /api/worker/capacity/cancel {alias}          ends it, on the worker too
@@ -23,13 +22,8 @@ import (
 // Each answers {test}. It changes neither number: the page saves one the operator accepts as any other (POST /api/worker).
 
 type capacityRequest struct {
-	Alias   string `json:"alias"`
-	Repo    string `json:"repo"`
-	Command string `json:"command"`
+	Alias string `json:"alias"`
 }
-
-// maxCapacityCommand is the longest command a test takes, in bytes.
-const maxCapacityCommand = 4 << 10
 
 // billedByUse is why a cloud worker or a Fly Sprite isn't tested.
 const billedByUse = "its capacity isn't tested: it is billed by use"
@@ -52,29 +46,12 @@ func (s *Server) startCapacityTest(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) || !s.capacityOn(w, req.Alias) {
 		return
 	}
-	req.Command = strings.TrimSpace(req.Command)
-	repo, ok := s.cfg.Repo(req.Repo)
-	why := ""
-	switch {
-	case !ok:
-		why = "there is no repo " + req.Repo
-	case !repo.MayRunOnWorkers():
-		why = repo.Name + " may not run on workers (Where jobs run, in its settings, is The Mac only)"
-	case req.Command == "":
-		why = "give the command to run"
-	case len(req.Command) > maxCapacityCommand || strings.ContainsRune(req.Command, 0):
-		why = "that command is too long, or has a character no command has"
-	}
-	if why != "" {
-		httpError(w, http.StatusBadRequest, why)
-		return
-	}
 	if s.billed(req.Alias) {
 		httpError(w, http.StatusConflict, billedByUse)
 		return
 	}
-	st, err := s.Capacity.Start(req.Alias, repo.Name, req.Command)
-	logAction("test a worker's capacity", err, "worker", req.Alias, "repo", repo.Name)
+	st, err := s.Capacity.Start(req.Alias)
+	logAction("test a worker's capacity", err, "worker", req.Alias)
 	if errors.Is(err, capacity.ErrClosed) {
 		httpError(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -98,38 +75,43 @@ func (s *Server) billed(alias string) bool {
 	return rd.Sprite
 }
 
-// CapacityCheck checks the worker now and says why repo can't be tested on it (capacity.Manager.Check): it can't be
-// reached, it is billed by use, something else is under way there, or it can't clone the repo. What else a job there
-// needs, such as a Claude account, the test does without.
-func (s *Server) CapacityCheck(ctx context.Context, alias, repo string) error {
+// CapacityCheck checks the worker now and says what it has, or why it can't be tested (capacity.Manager.Check): it can't
+// be reached, it is billed by use, something else is under way there, or it lacks the Node or git the workload runs with.
+// What else a job there needs, such as a GitHub sign-in or a Claude account, the test does without.
+func (s *Server) CapacityCheck(ctx context.Context, alias string) (capacity.Machine, error) {
+	refuse := func(why string) (capacity.Machine, error) { return capacity.Machine{}, errors.New(why) }
 	if _, ok := s.cfg.Worker(alias); !ok || s.Workers == nil {
-		return errors.New("there is no worker " + alias)
+		return refuse("there is no worker " + alias)
 	}
 	if s.Installs != nil && s.Installs.On(alias) {
-		return errors.New("an install is under way on " + alias + ": test it once that has ended")
+		return refuse("an install is under way on " + alias + ": test it once that has ended")
 	}
 	if s.Displays != nil && s.Displays.On(alias) {
-		return errors.New("its wall display is being set up or removed: test it once that has ended")
+		return refuse("its wall display is being set up or removed: test it once that has ended")
 	}
 	if s.FirstRuns != nil && s.FirstRuns.On(alias) {
-		return errors.New("a first-run terminal is open on " + alias + ": test it once that is closed")
+		return refuse("a first-run terminal is open on " + alias + ": test it once that is closed")
 	}
 	rd := s.Workers.Check(ctx, alias)
 	switch {
 	case rd.Status == workers.Unreachable:
-		return errors.New(alias + " can't be reached: " + rd.Error)
+		return refuse(alias + " can't be reached: " + rd.Error)
 	case s.billed(alias) || rd.Sprite:
-		return errors.New(billedByUse)
+		return refuse(billedByUse)
 	}
 	for _, p := range rd.Problems {
 		switch {
-		case p.Kind == workers.ProblemGitHubSignIn:
-			return errors.New(alias + " isn't signed in to GitHub, which the test clones " + repo + " with: sign in first")
-		case p.Kind == workers.ProblemTool && (slices.Contains(p.Tools, "gh") || slices.Contains(p.Tools, "git")):
-			return errors.New(alias + " lacks " + strings.Join(p.Tools, ", ") + ": the test clones " + repo + " with gh and git, so install them first")
+		case p.Kind == workers.ProblemNode && p.Broken:
+			return refuse("the Node on " + alias + " doesn't run, and the test needs it: see the Tools step")
+		case p.Kind == workers.ProblemNode && p.Found != "":
+			return refuse("the Node on " + alias + " is too old for the test (" + p.Found + ", and it needs " + p.Need + "): update it in the Tools step")
+		case p.Kind == workers.ProblemNode:
+			return refuse(alias + " has no Node, which the test runs with: install it in the Tools step")
+		case p.Kind == workers.ProblemTool && slices.Contains(p.Tools, "git"):
+			return refuse(alias + " has no git, which the test runs: install it in the Tools step")
 		}
 	}
-	return nil
+	return capacity.Machine{CPUs: rd.CPUs, Memory: rd.Memory}, nil
 }
 
 func (s *Server) capacityTestState(w http.ResponseWriter, r *http.Request) {

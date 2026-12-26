@@ -308,8 +308,6 @@ export interface AccountCheck {
  */
 export type CapacityPhase = string;
 export const CapacityStarting: CapacityPhase = "starting"; // the worker is held from jobs and checked
-export const CapacityCloning: CapacityPhase = "cloning";
-export const CapacityWarming: CapacityPhase = "warming"; // the first run, which isn't counted
 export const CapacityRunning: CapacityPhase = "running";
 export const CapacityEnding: CapacityPhase = "ending"; // what it left on the worker is being removed
 export const CapacityDone: CapacityPhase = "done";
@@ -329,14 +327,16 @@ export const StopError: CapacityStop = "error"; // it couldn't be run, or go on:
  * CapacityTest is a worker's capacity test, running or the last one that ran.
  */
 export interface CapacityTest {
-  phase: '' | 'starting' | 'cloning' | 'warming' | 'running' | 'ending' | 'done';
-  repo?: string;
-  command?: string;
+  phase: '' | 'starting' | 'running' | 'ending' | 'done';
   /**
-   * Rounds are the numbers of copies it ran, from 1 up; the first run isn't one. The last may be running, or be the one
-   * it stopped at.
+   * Rounds are the numbers of copies it ran, from 1 up. The last may be running, or be the one it stopped at.
    */
   rounds: CapacityRound[];
+  /**
+   * NotStarted is the number of copies it stopped before starting, as the memory available, or its pressure, had no room
+   * for them. They are no round.
+   */
+  notStarted?: number /* int */;
   stopped?: 'most' | 'memory' | 'pressure' | 'failed' | 'slow' | 'time' | 'canceled' | 'error';
   error?: string;
   exitCode?: number /* int */; // the failed copy's

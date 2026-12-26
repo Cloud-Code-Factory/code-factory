@@ -24,8 +24,13 @@ import (
 // which runs: a test begun there ends at once with an error.
 func capacityRig(t *testing.T, worker string) (*workersRig, *atomic.Int32) {
 	t.Helper()
-	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "whereJobsRun": "workers-first"},
-		{"name": "acme/macs", "folder": "`+t.TempDir()+`"}], "workers": [`+worker+`]}`)
+	return capacityRigWith(t, `{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "whereJobsRun": "workers-first"}`, worker)
+}
+
+// capacityRigWith is capacityRig with these repos.
+func capacityRigWith(t *testing.T, repos, worker string) (*workersRig, *atomic.Int32) {
+	t.Helper()
+	rig := startWorkers(t, `{"repos": [`+repos+`], "workers": [`+worker+`]}`)
 	rig.checker.results["box"] = workers.Readiness{Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 4, Memory: 8 << 30}
 	sent := &atomic.Int32{}
 	rig.h.Capacity = &capacity.Manager{Dir: t.TempDir(), Hold: rig.h.Jobs.HoldWorker, Check: rig.h.CapacityCheck, HeldFor: 50 * time.Millisecond, RetryEvery: 20 * time.Millisecond,
@@ -42,7 +47,7 @@ func capacityRig(t *testing.T, worker string) (*workersRig, *atomic.Int32) {
 
 const (
 	box     = `{"alias": "box", "sessionsAtOnce": 2, "implementersAtOnce": 4}`
-	testBox = `{"alias":"box","repo":"acme/widgets","command":"make test"}`
+	testBox = `{"alias":"box"}`
 )
 
 func refusal(t *testing.T, resp *http.Response) string {
@@ -89,14 +94,17 @@ func TestTheCapacityTestsTheAPIRefuses(t *testing.T) {
 		"a Fly Sprite":   {check: &sprite, code: 409, want: "billed by use"},
 		"with jobs":      {job: true, code: 409, want: "in use, so its capacity can't be tested now: gears"},
 		"unreachable":    {check: &workers.Readiness{Status: workers.Unreachable, Error: "no route"}, code: 409, want: "can't be reached: no route"},
-		"no GitHub sign-in": {check: missing(workers.Problem{Kind: workers.ProblemGitHubSignIn, Blocks: true}), code: 409,
-			want: "isn't signed in to GitHub"},
-		"no gh":                     {check: missing(workers.Problem{Kind: workers.ProblemTool, Tools: []string{"gh"}, Blocks: true}), code: 409, want: "lacks gh"},
-		"no command":                {body: `{"alias":"box","repo":"acme/widgets","command":"  "}`, code: 400, want: "give the command"},
-		"a long command":            {body: `{"alias":"box","repo":"acme/widgets","command":"` + strings.Repeat("x", 5000) + `"}`, code: 400, want: "too long"},
-		"a repo that isn't there":   {body: `{"alias":"box","repo":"acme/other","command":"make"}`, code: 400, want: "no repo acme/other"},
-		"a repo off workers":        {body: `{"alias":"box","repo":"acme/macs","command":"make"}`, code: 400, want: "may not run on workers"},
-		"a worker that isn't there": {body: `{"alias":"nobody","repo":"acme/widgets","command":"make"}`, code: 404, want: "no worker nobody"},
+		"no Node": {check: missing(workers.Problem{Kind: workers.ProblemNode, Need: "26.15.1", Blocks: true}), code: 409,
+			want: "box has no Node, which the test runs with: install it in the Tools step"},
+		"an old Node": {check: missing(workers.Problem{Kind: workers.ProblemNode, Need: "26.15.1", Found: "v20.0.0", Blocks: true}), code: 409,
+			want: "too old for the test (v20.0.0, and it needs 26.15.1): update it in the Tools step"},
+		"a broken Node": {check: missing(workers.Problem{Kind: workers.ProblemNode, Need: "26.15.1", Broken: true, Blocks: true}), code: 409,
+			want: "see the Tools step"},
+		"no git": {check: missing(workers.Problem{Kind: workers.ProblemTool, Tools: []string{"git"}, Blocks: true}), code: 409,
+			want: "has no git, which the test runs: install it in the Tools step"},
+		"a repo":                    {body: `{"alias":"box","repo":"acme/widgets"}`, code: 400, want: "bad request"},
+		"a command":                 {body: `{"alias":"box","command":"make"}`, code: 400, want: "bad request"},
+		"a worker that isn't there": {body: `{"alias":"nobody"}`, code: 404, want: "no worker nobody"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			worker, body := box, testBox
@@ -128,6 +136,22 @@ func TestTheCapacityTestsTheAPIRefuses(t *testing.T) {
 				t.Errorf("sent %d scripts, held %v", sent.Load(), rig.h.Jobs.WorkerHeld("box"))
 			}
 		})
+	}
+}
+
+// The test needs neither a repo on workers, a GitHub sign-in, gh, claude nor an account.
+func TestAWorkerThatIsntReadyForJobsIsTested(t *testing.T) {
+	rig, sent := capacityRigWith(t, "", box)
+	rig.checker.results["box"] = workers.Readiness{Status: workers.NotReady, OS: "linux", Arch: "amd64", CPUs: 4, Memory: 8 << 30, Problems: []workers.Problem{
+		{Kind: workers.ProblemTool, Tools: []string{"gh"}, Blocks: true}, {Kind: workers.ProblemTool, Tools: []string{"claude"}, Blocks: true},
+		{Kind: workers.ProblemGitHubSignIn, Blocks: true}, {Kind: workers.ProblemSignIn}}}
+	if resp := rig.do("POST", "/api/worker/capacity", testBox); resp.StatusCode != http.StatusOK {
+		t.Fatalf("%d %s", resp.StatusCode, refusal(t, resp))
+	}
+	for deadline := time.Now().Add(10 * time.Second); sent.Load() == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing was run there")
+		}
 	}
 }
 

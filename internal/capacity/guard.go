@@ -196,7 +196,7 @@ func (m *Manager) removeLeft(worker, id string, closed <-chan struct{}) (gone bo
 		case <-ctx.Done():
 		}
 	}()
-	said, err = m.sh(ctx, worker, workers.CapacityCleanScript(id), "", func(l string) { gone = gone || l == workers.CapacityClean })
+	said, err = m.sh(ctx, worker, workers.CapacityCleanScript(id), nil, func(l string) { gone = gone || l == workers.CapacityClean })
 	return gone, said, err
 }
 

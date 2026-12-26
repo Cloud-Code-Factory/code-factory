@@ -15,17 +15,11 @@ const box = (more: Partial<Worker> = {}): Worker =>
   worker({ alias: "box", sessionsAtOnce: 1, implementersAtOnce: 5, setup: steps(), readiness, ...more });
 
 const round = (copies: number, passed = true) => ({ copies, seconds: 60 + copies, memoryUsed: copies * GB, memoryTotal: 16 * GB, passed });
-const ended = (more: Partial<CapacityTest>): CapacityTest => ({ phase: "done", repo: "acme/web", command: "make test", rounds: [], ...more });
+const ended = (more: Partial<CapacityTest>): CapacityTest => ({ phase: "done", rounds: [], ...more });
 
 function fake(w: Worker, test?: CapacityTest) {
   const api = installFakeApi(state({ accounts: [] }));
-  api.workers = workers({
-    workers: [w],
-    repos: [
-      { name: "acme/mac-only", whereJobsRun: "mac" },
-      { name: "acme/web", whereJobsRun: "workers-first" },
-    ],
-  });
+  api.workers = workers({ workers: [w] });
   api.readiness.box = readiness;
   if (test) api.capacity.box = test;
   return api;
@@ -47,19 +41,15 @@ beforeEach(() => {
 });
 
 describe("Test capacity", () => {
-  it("runs a repo's command, shows each number of copies as it goes, and saves what it suggests only on a click", async () => {
-    const api = fake(box());
+  it("starts with one click and nothing to enter, with no repo or GitHub sign-in, shows each number of copies as it goes, and saves what it suggests only on a click", async () => {
+    const api = fake(box({ setup: steps({ github: { state: "needs-you" } }) }));
     await openBox();
-    fireEvent.click(within(await section()).getByRole("button", { name: /^Test capacity/ }));
-    const form = await screen.findByRole("form", { name: "Test the capacity of box" });
-    expect(form).toHaveTextContent("Optional.");
-    expect(form).toHaveTextContent("takes none until it ends");
-    // Only repos whose jobs may run on workers.
-    expect(within(form).getAllByRole("option").map((o) => o.textContent)).toEqual(["acme/web"]);
-    fireEvent.change(within(form).getByLabelText("Build or test command"), { target: { value: "make test" } });
-    fireEvent.click(within(form).getByRole("button", { name: "Start the test" }));
-    expect(await screen.findByText("Cloning acme/web on box…")).toBeVisible();
-    expect(posts(api, "/api/worker/capacity")).toEqual([{ alias: "box", repo: "acme/web", command: "make test" }]);
+    expect(await section()).toHaveTextContent("Optional.");
+    expect(await section()).toHaveTextContent("takes none until it ends");
+    expect(within(await section()).queryByRole("textbox")).not.toBeInTheDocument();
+    fireEvent.click(within(await section()).getByRole("button", { name: "Test capacity" }));
+    expect(await screen.findByText("Running 1 copy at once…")).toBeVisible();
+    expect(posts(api, "/api/worker/capacity")).toEqual([{ alias: "box" }]);
 
     api.capacity.box = { phase: "running", rounds: [round(1), { ...round(2, false), seconds: 5.25 }] };
     expect(await screen.findByText("Running 2 copies at once…")).toBeVisible();
@@ -69,9 +59,9 @@ describe("Test capacity", () => {
       ["2", "5.3 s", "2.0 GB of 16 GB", "Running"],
     ]);
 
-    api.capacity.box = ended({ rounds: [round(1), round(2), round(3, false)], stopped: "memory", suggested: { sessions: 1, implementers: 2 } });
-    expect(await screen.findByText("It stopped at 3 copies: too little memory was left available.")).toBeVisible();
-    expect(rows()[2]![3]).toBe("Stopped");
+    api.capacity.box = ended({ rounds: [round(1), round(2)], notStarted: 3, stopped: "memory", suggested: { sessions: 1, implementers: 2 } });
+    expect(await screen.findByText(/^box keeps up with 2 copies at once, each as busy as one implementer\. It stopped before 3 copies: they wouldn't have fit/)).toBeVisible();
+    expect(rows()).toHaveLength(2);
     expect(await section()).toHaveTextContent("The test suggests 1 session, 2 implementers at once.");
     expect(posts(api, "/api/worker")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Use these numbers" }));
@@ -90,51 +80,58 @@ describe("Test capacity", () => {
     expect(within(await section()).getByRole("button", { name: /^Test capacity/ })).toHaveFocus();
   });
 
-  it("shows the output of a command that fails, and blames memory for neither way it can", async () => {
-    fake(box(), ended({ stopped: "failed", exitCode: 2, output: "no rule to make target\n" }));
+  it("shows the output of a copy that fails, and blames neither memory nor the operator's repo", async () => {
+    fake(box(), ended({ stopped: "failed", exitCode: 2, output: "no space left on device\n", rounds: [round(1, false)] }));
     await openBox();
-    expect(await screen.findByText("The command fails on its own on box, with exit code 2, so nothing is suggested.")).toBeVisible();
-    expect(screen.getByLabelText("Output")).toHaveTextContent("no rule to make target");
+    expect(await screen.findByText("The test's own workload failed on box, with exit code 2, so nothing is suggested. Its output says why.")).toBeVisible();
+    expect(screen.getByLabelText("Output")).toHaveTextContent("no space left on device");
     expect(screen.queryByRole("button", { name: "Use these numbers" })).not.toBeInTheDocument();
     cleanup();
 
-    fake(box(), ended({ stopped: "failed", exitCode: 1, output: "address in use", rounds: [round(1), round(2, false)], suggested: { sessions: 1, implementers: 1 } }));
+    fake(box(), ended({ stopped: "failed", exitCode: 1, output: "no space left on device", rounds: [round(10), round(12), round(15, false)], suggested: { sessions: 4, implementers: 3 } }));
     await openBox();
-    const said = await screen.findByText(/^The command failed only with 2 copies at once, and passed with 1 copy\./);
-    expect(said).not.toHaveTextContent(/memory/i);
-    expect(screen.getByLabelText("Output")).toHaveTextContent("address in use");
+    const said = await screen.findByText(/^box keeps up with 12 copies at once.* It stopped at 15 copies: one of them failed\./);
+    expect(said).not.toHaveTextContent(/memory|port|command/i);
+    expect(screen.getByLabelText("Output")).toHaveTextContent("no space left on device");
     expect(screen.getByRole("button", { name: "Use these numbers" })).toBeVisible();
     cleanup();
 
     fake(box(), ended({ stopped: "failed", exitCode: 137, rounds: [round(1), round(2, false)], suggested: { sessions: 1, implementers: 1 } }));
     await openBox();
-    expect(await screen.findByText(/^A copy was killed, with exit code 137, at 2 copies at once\. box may have run out of memory/)).toBeVisible();
+    expect(await screen.findByText(/A copy was killed, with exit code 137, at 2 copies at once\. box may have run out of memory/)).toBeVisible();
+  });
+
+  it("says in plain words why it ended, whatever ended it", async () => {
+    const numbers = { sessions: 1, implementers: 2 };
+    const two = [round(1), round(2)];
+    for (const [test, said] of [
+      [{ rounds: [...two, round(3, false)], stopped: "slow", suggested: numbers }, "box keeps up with 2 copies at once, each as busy as one implementer. It stopped at 3 copies: they took over 1.5 times as long as one alone."],
+      [{ rounds: [...two, round(3, false)], stopped: "time", suggested: numbers }, "box keeps up with 2 copies at once, each as busy as one implementer. It ended at its time limit of 10 minutes, so box may manage more."],
+      [{ rounds: [round(1)], notStarted: 2, stopped: "pressure", suggested: numbers }, "box keeps up with 1 copy, as busy as one implementer. It stopped before 2 copies: box came under memory pressure."],
+      [{ notStarted: 1, stopped: "memory" }, "box has too little memory available for even one copy beside a session, so nothing is suggested."],
+    ] as const) {
+      fake(box(), ended(test as Partial<CapacityTest>));
+      await openBox();
+      expect(await screen.findByText(said)).toBeVisible();
+      cleanup();
+    }
   });
 
   it("cancels a test, taken on again when Settings opens", async () => {
-    const api = fake(box(), { phase: "warming", repo: "acme/web", rounds: [] });
+    const api = fake(box(), { phase: "running", rounds: [] });
     await openBox();
-    expect(await screen.findByText("Running the command once first, which isn't counted…")).toBeVisible();
+    expect(await screen.findByText("Running 1 copy at once…")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel the test" }));
     expect(await screen.findByText("The test was canceled.")).toBeVisible();
     expect(posts(api, "/api/worker/capacity/cancel")).toEqual([{ alias: "box" }]);
   });
 
-  it("says why the server refused one, and that a repo or a sign-in is missing", async () => {
+  it("says why the server refused one", async () => {
     const api = fake(box());
     api.workerRefusal = refusals.capacityTestInUse;
     await openBox();
-    fireEvent.click(within(await section()).getByRole("button", { name: /^Test capacity/ }));
-    fireEvent.change(screen.getByLabelText("Build or test command"), { target: { value: "make" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start the test" }));
+    fireEvent.click(within(await section()).getByRole("button", { name: "Test capacity" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("worker box is in use");
-    cleanup();
-
-    fake(box({ setup: steps({ github: { state: "needs-you" } }) }));
-    await openBox();
-    fireEvent.click(within(await section()).getByRole("button", { name: /^Test capacity/ }));
-    expect(await section()).toHaveTextContent("isn't signed in to GitHub there yet");
-    expect(screen.queryByRole("button", { name: "Start the test" })).not.toBeInTheDocument();
   });
 
   it("is in the setup's Capacity step, and offered on no cloud worker or Fly Sprite", async () => {

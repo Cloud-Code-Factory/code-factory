@@ -270,7 +270,7 @@ function WorkerDetails({
         // Only what was changed: the server may have set the other since this was read. 0 implementers is the default.
         save={(c) => saveNumbers(numbersChange(c))}
       />
-      {!readOnly && !worker.state && <CapacityTest worker={worker} repos={repos} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
+      {!readOnly && !worker.state && <CapacityTest worker={worker} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
     </>
   );
   const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>

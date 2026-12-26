@@ -664,7 +664,6 @@ scenes.push({
   api: {
     ...scenes.find((s) => s.name === "workers-settings")!.api,
     "/api/workers": workers({
-      repos: [{ name: "acme/storefront", whereJobsRun: "workers-first" }],
       workers: [
         worker({
           alias: "mini", sessionsAtOnce: 1, implementersAtOnce: 4,
@@ -675,9 +674,9 @@ scenes.push({
     }),
     "/api/worker/capacity": {
       test: {
-        phase: "done", repo: "acme/storefront", command: "make test", stopped: "slow", suggested: { sessions: 2, implementers: 3 },
-        rounds: [62, 64, 66, 71, 83, 104, 125].map((seconds, i) => ({
-          copies: i + 1, seconds, memoryUsed: (4.1 + 1.1 * i) * GB, memoryTotal: 16 * GB, passed: i < 6,
+        phase: "done", stopped: "slow", suggested: { sessions: 2, implementers: 3 },
+        rounds: [14.2, 14.4, 14.9, 15.8, 17.3, 19.6, 22.3].map((seconds, i) => ({
+          copies: i + 1, seconds, memoryUsed: (4.1 + i) * GB, memoryTotal: 16 * GB, passed: i < 6,
         })),
       },
     } satisfies { test: CapacityTest },
