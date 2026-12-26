@@ -19,6 +19,18 @@ export const sidebar = [
     label: "Concepts",
     items: ["docs/concepts/queue", "docs/concepts/jobs", "docs/concepts/terminals", "docs/concepts/merging", "docs/concepts/accounts-and-usage"],
   },
-  { label: "Devices and machines", items: ["docs/using-the-console", "docs/remote-access", "docs/cloudflare-tunnel", "docs/wall-display", "docs/workers", "docs/code-factory-cloud"] },
+  {
+    label: "Devices and machines",
+    items: [
+      "docs/using-the-console",
+      "docs/remote-access",
+      "docs/cloudflare-tunnel",
+      "docs/wall-display",
+      "docs/workers",
+      "docs/add-a-worker",
+      "docs/where-jobs-run",
+      "docs/code-factory-cloud",
+    ],
+  },
   { label: "Updates and help", items: ["docs/updating", "docs/release-notes", "docs/faq"] },
 ];

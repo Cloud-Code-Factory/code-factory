@@ -34,7 +34,7 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 ```
 
 You don't install it on a [worker](/docs/workers/): Code Factory
-[brings this Mac's copy along](/docs/workers/#jobs-on-a-worker).
+[brings this Mac's copy along](/docs/where-jobs-run/#jobs-on-a-worker).
 
 ## Set up a repo
 

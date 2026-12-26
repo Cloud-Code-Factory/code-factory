@@ -64,7 +64,7 @@ looks it up on the worker.
 ## Resource use
 
 The console's header shows this Mac's CPU (over all its cores), the memory in use of the total, and the memory pressure,
-such as `CPU 34%  21 GB / 32 GB  pressure normal`. With [workers](/docs/workers/), it shows a **Machines** chip instead:
+such as `CPU 34%  21 GB / 32 GB  pressure normal`. With workers, it shows a [Machines chip](/docs/where-jobs-run/#the-machines-chip) instead:
 this Mac's CPU and memory and the number of workers, coloured by the worst machine and naming it. Click it for every
 machine's figures, each worker's read over its connection. On a phone, the header's figures condense to a chip of CPU
 and memory percent, such as `34% · 67%`, that opens to the full figures. The figures turn amber when memory pressure

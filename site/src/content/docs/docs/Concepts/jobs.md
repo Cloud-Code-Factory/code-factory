@@ -124,9 +124,8 @@ A job can run its session on a [worker](/docs/workers/), another machine reached
 the **Terminals** view, and its window's title bar, say **on** and the worker's alias; a job with nothing there runs on
 this Mac. Its window on the desktop works as any other: it streams the worker's session and what you type reaches it,
 over the worker's SSH connection. Its worktree is on the worker, in the repo's clone there, and Stop, the pull
-request step and the merge's worktree clean-up all happen there. To look at it from a terminal, run
-`ssh -t <alias> tmux -L code-factory attach` (with `tmux` on that machine's `PATH`); for a worker
-added by its address, `ssh -F ~/.config/code-factory/ssh_config -t <name> tmux -L code-factory attach`.
+request step and the merge's worktree clean-up all happen there. [Jobs on a worker](/docs/where-jobs-run/#jobs-on-a-worker)
+says what a job brings along, and how to look at its session from a terminal.
 
 When the worker can't be reached, the job's row and title bar also say **worker unreachable**. The job keeps its
 status and its slot, and catches up once the worker is back (see
@@ -171,11 +170,11 @@ use**.
 
 A repo's sessions at once count its jobs on every machine. With [workers](/docs/workers/), each worker has its own
 sessions at once across every repo, and so does this Mac when you set one; a job then holds a slot on its machine too
-(see [Slots on each machine](/docs/workers/#slots-on-each-machine)).
+(see [Slots on each machine](/docs/where-jobs-run/#slots-on-each-machine)).
 
 Inside one job, the session runs up to its machine's **implementers at once** of implementer subagents together, one per
 issue or ticket it can build now. Setup fills it in with [what fits this Mac](/docs/install/#first-launch), or 5 when
-its CPUs or memory can't be read, and a new worker gets [what fits its machine](/docs/workers/#the-suggested-numbers).
+its CPUs or memory can't be read, and a new worker gets [what fits its machine](/docs/add-a-worker/#the-suggested-numbers).
 Change either in **Settings › Workers**.
 
 With **Auto** on, Code Factory starts the next queue item whenever a slot is free. A repo's slots limit Auto, not you:
@@ -187,12 +186,12 @@ With Auto on, a repo starts nothing while:
 
 - **Every slot is in use.** The next item starts as soon as one frees.
 - **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
-  ready with a free slot (see [Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+  ready with a free slot (see [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)).
 - **A machine's capacity is being tested.** Until the test ends, no job or terminal starts on that machine, by Auto or by
-  hand: a worker (see [Test capacity](/docs/workers/#test-capacity)) or this Mac (see
-  [Test this Mac](/docs/workers/#test-this-mac)). The others carry on.
+  hand: a worker (see [Test capacity](/docs/add-a-worker/#test-capacity)) or this Mac (see
+  [Test this Mac](/docs/add-a-worker/#test-this-mac)). The others carry on.
 - **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
-  says why for each (see [When jobs wait for a worker](/docs/workers/#when-jobs-wait-for-a-worker)).
+  says why for each (see [When jobs wait for a worker](/docs/where-jobs-run/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to
@@ -203,7 +202,7 @@ With Auto on, a repo starts nothing while:
   slot frees) and again before each start, so it stops as soon as pressure turns critical; warn doesn't pause, and CPU
   plays no part. The pause lifts by itself on the first pass that reads pressure below critical. With workers the
   pause is per machine: jobs go to the machines that aren't paused, and Auto pauses as a whole only when every
-  machine is (see [Memory pause on each machine](/docs/workers/#memory-pause-on-each-machine)).
+  machine is (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
 
   ![The console under a memory pause: the header reads pressure critical and says Auto is paused, while two jobs keep working](../../../../assets/shots/console-memory-pause.png)
 - **The repo's Auto is paused.** Its card shows an amber ⚠ beside the Auto switch; hover over it, tab to it or tap it

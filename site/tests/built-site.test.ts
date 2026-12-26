@@ -258,16 +258,71 @@ describe("Workers", () => {
     expect(page("docs/workers/index.html").querySelector("h1")?.textContent).toContain("Workers");
   });
 
-  it("covers what a worker needs, how to add one, readiness and the Keychain", () => {
-    const text = page("docs/workers/index.html").body.textContent!;
-    for (const term of ["~/.ssh/config", "BatchMode", "tmux", "gh auth status", "claude auth status", "code-factory workers add",
-      "Ready", "Not ready", "Unreachable", "Asleep", "Keychain locked", "auto_idle", "--idle-timeout", "sessions at once"]) {
+  it("covers readiness, the Keychain and Fly Sprites", () => {
+    const text = page("docs/workers/index.html").querySelector("main")!.textContent!;
+    for (const term of ["gh auth status", "Ready", "Not ready", "Unreachable", "Asleep", "Keychain locked", "auto_idle", "--idle-timeout"]) {
       expect(text).toContain(term);
     }
   });
 
+  it("opens with what a worker is and does, before any heading, and links each page about workers", () => {
+    const content = page("docs/workers/index.html").querySelector(".sl-markdown-content")!;
+    const links = [...content.querySelectorAll("a[href]")].map((a) => a.getAttribute("href")!);
+    for (const url of ["/docs/add-a-worker/", "/docs/where-jobs-run/", "/docs/code-factory-cloud/#cloud-workers"]) expect(links).toContain(url);
+    expect(content.firstElementChild!.textContent).toContain("SSH");
+  });
+
   it("is in the sidebar", () => {
     expect(sidebarLinks("docs/workers/index.html")).toContain("/docs/workers/");
+  });
+});
+
+describe("Add a worker", () => {
+  const main = () => page("docs/add-a-worker/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Add a worker");
+  });
+
+  it("covers what a worker needs, adding it, its capacity, setting it up by hand and the CLI", () => {
+    const text = main().textContent!;
+    for (const term of ["~/.ssh/config", "BatchMode", "tmux", "Node 26.15.1", "claude auth status", "Add a machine", "fingerprint", "Run these commands",
+      "Use the suggested numbers", "Test capacity", "Implementers at once", "Sessions at once", "ssh-copy-id", "code-factory workers add"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("goes from the machine's address to its first job, in order", () => {
+    const headings = [...main().querySelectorAll("h2")].map((h) => h.id);
+    const steps = ["what-a-worker-needs", "connect-the-machine", "the-setup-checklist", "install-the-tools", "sign-it-in", "capacity", "finish-and-run-a-first-job"];
+    expect(headings.filter((id) => steps.includes(id))).toEqual(steps);
+  });
+
+  it("shows connecting, the checklist and the capacity tests", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["workers-connect", "workers-setup", "workers-capacity", "mac-capacity"]);
+  });
+});
+
+describe("Where jobs run", () => {
+  const main = () => page("docs/where-jobs-run/index.html").querySelector("main")!;
+
+  it("exists, under its own title", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Where jobs run");
+  });
+
+  it("covers a repo's setting and tools, slots, Auto's choice, waiting, the memory pause and starting by hand", () => {
+    const text = main().textContent!;
+    for (const term of ["The Mac only", "Workers first, then the Mac", "Workers only", "Commands its jobs need on a worker", "Install Docker too",
+      "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "Machine menu", "Machines chip",
+      "tmux -L code-factory attach"]) {
+      expect(text).toContain(term);
+    }
+  });
+
+  it("shows the repo's settings, the memory pause and the Machine menu", () => {
+    const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
+    expect(shots).toEqual(["repo-settings", "workers-memory-pause", "workers-placement"]);
   });
 });
 
@@ -481,6 +536,8 @@ const ORDER = [
   "/docs/cloudflare-tunnel/",
   "/docs/wall-display/",
   "/docs/workers/",
+  "/docs/add-a-worker/",
+  "/docs/where-jobs-run/",
   "/docs/code-factory-cloud/",
   "/docs/updating/",
   "/docs/release-notes/",
@@ -491,7 +548,16 @@ const ORDER = [
 const GROUPS = {
   "Get started": ["/docs/install/", "/docs/prepare-your-work/"],
   Concepts: ["/docs/concepts/queue/", "/docs/concepts/jobs/", "/docs/concepts/terminals/", "/docs/concepts/merging/", "/docs/concepts/accounts-and-usage/"],
-  "Devices and machines": ["/docs/using-the-console/", "/docs/remote-access/", "/docs/cloudflare-tunnel/", "/docs/wall-display/", "/docs/workers/", "/docs/code-factory-cloud/"],
+  "Devices and machines": [
+    "/docs/using-the-console/",
+    "/docs/remote-access/",
+    "/docs/cloudflare-tunnel/",
+    "/docs/wall-display/",
+    "/docs/workers/",
+    "/docs/add-a-worker/",
+    "/docs/where-jobs-run/",
+    "/docs/code-factory-cloud/",
+  ],
   "Updates and help": ["/docs/updating/", "/docs/release-notes/", "/docs/faq/"],
 };
 

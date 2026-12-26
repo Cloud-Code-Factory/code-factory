@@ -146,7 +146,7 @@ button. Nothing starts in a repo until its in-progress label exists.
 
 **Start** beside a queue item starts its job now. With **Auto** on, Code Factory starts queue items itself, from the
 top of the queue, whenever the repo has a free slot and a machine can take the job (see
-[Jobs and sessions](/docs/concepts/jobs/) and [Workers](/docs/workers/#which-jobs-run-on-a-worker)). While a machine's
+[Jobs and sessions](/docs/concepts/jobs/) and [Where jobs run](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). While a machine's
 memory pressure is critical, Auto starts nothing new on it (a
 [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)); **Start** by hand still works.
 
@@ -182,7 +182,7 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 
 - **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Start on**
   picks the account it runs on. With [workers](/docs/workers/), **Machine** picks the machine it runs on: Auto's pick
-  until you pick another. Auto doesn't follow it (see [Start by hand](/docs/workers/#start-by-hand)).
+  until you pick another. Auto doesn't follow it (see [Start by hand](/docs/where-jobs-run/#start-by-hand)).
 - **Skip** a queue item to hold it: it leaves the queue, and neither you nor Auto can start it, until you click
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
@@ -196,7 +196,7 @@ Auto keeps waiting: it looks for a change from the first time it reads the item 
 - **Where jobs run**, in the repo's settings once you have [workers](/docs/workers/), says where Auto starts its jobs.
   **The Mac only** is the default. **Workers first, then the Mac** puts each job on a ready worker with a free slot, and
   on this Mac only when no worker can take it. **Workers only** never uses this Mac: a job no worker can take waits in the
-  queue, and the repo's card says why (see [Which jobs run on a worker](/docs/workers/#which-jobs-run-on-a-worker)).
+  queue, and the repo's card says why (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)).
 
 ## The triage queue
 

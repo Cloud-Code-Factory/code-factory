@@ -345,7 +345,7 @@ These work only on this Mac, whatever you allow, the live terminal included:
 - **Add repo** and **Add account**, which name a folder. A remote device doesn't offer them, and says to add them on
   the Mac.
 - Adding, changing, testing and removing [workers](/docs/workers/), [installing tools on
-  one](/docs/workers/#install-the-tools), [signing one in to GitHub](/docs/workers/#github-on-a-worker), finishing an
+  one](/docs/add-a-worker/#install-the-tools), [signing one in to GitHub](/docs/workers/#github-on-a-worker), finishing an
   account's first-run setup on one with [**First run**](/docs/workers/#accounts-on-a-worker), and ending a worker's setup
   with **Finish**. A remote device sees the **Workers** list read-only.
 - Passkeys: adding, listing, approving and revoking them, and **Sign out its devices**. A device can only
