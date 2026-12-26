@@ -61,6 +61,20 @@ describe("Home's Markdown copy", () => {
   });
 });
 
+describe("Home's Markdown copy, after the steps", () => {
+  it("has the reviews, triage and wall display that the page has, each linked to its docs", () => {
+    const copy = built("index.md");
+    const page = new DOMParser().parseFromString(built("index.html"), "text/html");
+    const items = [...page.querySelectorAll("main ul li")];
+    expect(items).toHaveLength(3);
+    for (const item of items) {
+      const link = item.querySelector("a")!;
+      const line = `- **[${link.textContent}](${site}${link.getAttribute("href")}):** ${item.querySelector("p")!.textContent}`;
+      expect(copy.indexOf(line), line).toBeGreaterThan(copy.indexOf("**Merge gate:**"));
+    }
+  });
+});
+
 describe.each(ids)("the Markdown copy of %s", (id) => {
   const path = new URL(markdownUrl(site, id)).pathname.slice(1);
 

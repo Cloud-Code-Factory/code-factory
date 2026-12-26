@@ -53,6 +53,20 @@ describe("Home", () => {
     ]);
   });
 
+  it("says after the steps that it also reviews, triages and has a wall display, each linked to its docs", () => {
+    const steps = home.querySelector("main ol")!;
+    const links = [...home.querySelectorAll("main ul h3 a")];
+    expect(links.map((a) => [text(a), a.getAttribute("href")])).toEqual([
+      ["Pull request reviews", "/docs/concepts/terminals/#review-terminals"],
+      ["Triage", "/docs/concepts/queue/#the-triage-queue"],
+      ["Wall display", "/docs/wall-display/"],
+    ]);
+    for (const a of links) {
+      expect(steps.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(text(a.closest("li")!.querySelector("p"))).not.toBe("");
+    }
+  });
+
   it("never says open source, and mentions no cloud, relay or latest version, but for the footer's status link", () => {
     const body = home.body.cloneNode(true) as HTMLElement;
     body.querySelector("footer .status-line")!.remove();
