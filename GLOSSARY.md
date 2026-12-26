@@ -132,11 +132,11 @@ The model, Opus or Sonnet, that the sessions of every repo with no model of its 
 _Avoid_: global model, preferred model
 
 **Implementers at once**:
-Per machine (this one and each worker), how many implementer subagents a job on that machine runs together, 1 to 10. 5 unless set; a worker added with neither number given gets both this and its sessions at once suggested from its memory and CPUs, once. After 3 jobs at its current numbers, a worker's details may suggest one more or one fewer, from the most memory in use while they ran; only the operator changes it.
+Per machine (this one and each worker), how many implementer subagents a job on that machine runs together, 1 to 10. 5 unless set; a worker added with neither number given gets both this and its sessions at once suggested from its memory and CPUs, once. The Mac's own are suggested the same way, with half of its memory kept free instead of a quarter: filled in in the setup wizard, and shown in its details, where a click saves them. After 3 jobs at its current numbers, a worker's details may suggest one more or one fewer, from the most memory in use while they ran; only the operator changes it.
 _Avoid_: batch size, parallelism
 
 **Capacity test**:
-What **Test capacity**, in a worker's Capacity step and its details, runs with one click: copies of a workload built into code-factory, each as busy as one implementer (about one CPU, 1 GB of memory, and git commits and clones), one at first and then more each round, until the worker can't keep up. It tries up to 1.5 copies for each CPU, at least 10. It stops at too little available memory beside what is set aside for sessions, which it looks at before it starts a round too, at memory pressure, at a copy that fails, or at copies that take over 1.5 times as long as one alone, and suggests sessions and implementers at once from the last number that passed. It measures the machine, not a repo's own builds. It needs only Node and git there, no repo or GitHub sign-in, uses no Claude usage, saves nothing without a click, and takes 10 minutes at most. A worker with jobs isn't tested, and one being tested is held from jobs. Not for the Mac, a cloud worker or a Fly Sprite.
+What **Test capacity**, in a worker's Capacity step and its details and in the Mac's details, runs with one click: copies of a workload built into code-factory, each as busy as one implementer (about one CPU, 1 GB of memory, and git commits and clones), one at first and then more each round, until the machine can't keep up. It tries up to 1.5 copies for each CPU, at least 10. It stops at too little available memory beside what is set aside for sessions, which it looks at before it starts a round too, at memory pressure, at a copy that fails, or at copies that take over 1.5 times as long as one alone, and suggests sessions and implementers at once from the last number that passed. It measures the machine, not a repo's own builds. It needs only Node and git there, no repo or GitHub sign-in, uses no Claude usage, saves nothing without a click, and takes 10 minutes at most. A machine with jobs or open terminals isn't tested, and one being tested is held from both; the other machines carry on. On the Mac it runs with no SSH, and stops while 25% of its memory is still available, not 15%, as the operator's own apps are open there. Not for a cloud worker or a Fly Sprite.
 _Avoid_: benchmark, load test, stress test, calibration
 
 **Usage cap**:
@@ -196,11 +196,11 @@ _Avoid_: ETA, forecast
 Whether code-factory has a config: *loaded*, *missing* (no config file) or *invalid* (a file that failed to load, with its path and the error). Until it is loaded, nothing runs: no Auto, no job starts, no queue reads, no account checks.
 
 **Setup wizard**:
-The console's first-run flow, shown while the config status is *missing* (or after the setup screen's Start fresh), that writes a new config file. Its Finish setup creates `config.json` (or replaces the one that failed to load) and opens the getting-started guide, then the usual console.
+The console's first-run flow, shown while the config status is *missing* (or after the setup screen's Start fresh), that writes a new config file: the accounts, the first repo, and the Mac's sessions and implementers at once, filled in with those suggested for it. It runs no capacity test. Its Finish setup creates `config.json` (or replaces the one that failed to load) and opens the getting-started guide, then the usual console.
 _Avoid_: onboarding, installer
 
 **Getting-started guide**:
-The console screen that shows, once, after Finish setup, and from the header's `?` icon, beside the Settings gear, at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo's checkout set up for those skills, each repo's labels on GitHub, its triage label among them), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
+The console screen that shows, once, after Finish setup, and from the header's `?` icon, beside the Settings gear, at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo's checkout set up for those skills, each repo's labels on GitHub, its triage label among them, and, on the Mac's own console, an optional **Test this Mac**, which opens the Mac's details), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
 _Avoid_: onboarding, tutorial
 
 **Open at login**:

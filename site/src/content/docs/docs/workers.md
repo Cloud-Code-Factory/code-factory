@@ -93,8 +93,13 @@ A session gets about 3 implementers before the worker gets another session. The 
 | 16 CPUs, 64 GB | 5 | 3 |
 
 It is a starting point: how much a build takes differs by repo. Code Factory sets the numbers once, when it first reads the
-machine, and never changes them afterwards by itself. Workers you already have keep theirs, and so does this Mac. Once jobs
+machine, and never changes them afterwards by itself. Workers you already have keep theirs. Once jobs
 have run there, the worker's details may [suggest a change](#a-suggestion-after-real-jobs).
+
+This Mac's numbers are suggested by the same rule, but with half of its memory left free instead of a quarter, as your own
+apps are open on it: 2 sessions of 3 implementers with 8 CPUs and 16 GB. The [setup wizard](/docs/install/#first-launch)
+fills them in. If you set Code Factory up before it did, your numbers stay as they are: the suggestion is in this Mac's
+details, and **Use the suggested numbers** saves it.
 
 #### Test capacity
 
@@ -133,8 +138,25 @@ ends. **Cancel the test** ends it. However it ends, its processes and its folder
 worker, are removed; if the worker can't be reached then, Code Factory removes them once it can. If they can't be removed,
 the result names the folder for you to delete.
 
-The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, nor for this Mac, and only the Mac's
-own console can run one.
+The test isn't offered on a cloud worker or a Fly Sprite, which are billed by use, and only the Mac's own console can run
+one.
+
+#### Test this Mac
+
+This Mac's details in **Settings › Workers** have **Test capacity** too, and the getting-started guide links to it. It is
+optional, and the same test with the same result, except that:
+
+- It runs on the Mac you are using, so the Mac is slow for a few minutes.
+- It stops when less than 25% of the memory would be left available, not 15%.
+- It measures the Mac with the apps you have open at the time. Closing some may change the result.
+- It needs `node` and `git` on the Mac, and says which is missing or too old.
+- It is refused while the Mac has jobs or open terminals, and names them. While it runs, no job or terminal starts on the
+  Mac, by Auto or by hand, and the top of the console says so. Jobs on workers carry on, and Auto still starts jobs there.
+
+![This Mac's details in the console: its two numbers, the suggestion from its 8 CPUs and 16 GB of memory with Use the suggested numbers, and a finished capacity test with its rounds, the note about the apps open at the time, and Use these numbers and Ignore](../../../assets/shots/mac-capacity.png)
+
+If you quit Code Factory during the test, or it crashes, the test's processes end and its folder in
+`~/.code-factory/capacity` is removed, at the latest when Code Factory starts again.
 
 When a worker stops being ready later, its details name the step that needs you, with a button that opens the checklist
 there. **Open the setup checklist** opens it at any other time.
@@ -540,7 +562,8 @@ shows its [checklist](#the-setup-checklist). Any other worker's details start wi
   display there, and works when the worker can't be reached.
 
 This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is
-the default; its **Implementers at once** is 5 unless you change it. A repo's own sessions at once still caps its jobs across every machine.
+the default if you didn't take the [suggested numbers](#the-suggested-numbers); its **Implementers at once** is then 5. Its
+details also show the numbers suggested for it, and [Test capacity](#test-this-mac). A repo's own sessions at once still caps its jobs across every machine.
 
 ### A suggestion after real jobs
 
@@ -557,7 +580,7 @@ numbers; the opposite one still shows if later jobs call for it. Nothing changes
 Code Factory reads the memory in the same pass that checks each worker's memory pressure, so it opens no connection of its own
 and never wakes an asleep Fly Sprite. Changing either number, in the console or with the CLI, starts the count again:
 a job that started before the change doesn't count, nor does the memory in use while it works. What it has counted
-survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion.
+survives a restart, and goes when you remove the worker. This Mac and [cloud workers](#cloud-workers) get no suggestion from their jobs.
 
 ### Problems and warnings
 
