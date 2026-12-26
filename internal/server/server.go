@@ -352,6 +352,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
+	for _, wk := range s.cfg.WorkerList() {
+		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Health: s.workerHealth(wk)})
+	}
 	st.DefaultModel = s.cfg.GlobalModel()
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()

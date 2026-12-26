@@ -71,6 +71,9 @@ type State struct {
 	// WorkerMachines are each ready worker's resource use as last sampled in the background, in the config's order;
 	// a worker not sampled yet has none (resources.go).
 	WorkerMachines []WorkerMachine `json:"workerMachines,omitempty"`
+	// WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
+	// none without workers.
+	WorkerHealth []WorkerHealth `json:"workerHealth,omitempty"`
 }
 
 // RepoState is one repo as the page shows it.
@@ -553,6 +556,12 @@ type WorkerMachine struct {
 	Worker  string             `json:"worker"`
 	Machine *resources.Machine `json:"machine,omitempty"`
 	Sampled string             `json:"sampled"`
+}
+
+// WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+type WorkerHealth struct {
+	Worker string `json:"worker"`
+	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 }
 
 // Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may

@@ -1,6 +1,8 @@
 import type { State } from "../api";
 import { ALL_QUIET } from "../sharedWords";
+import { AccountsSection } from "./AccountsSection";
 import { FailedSection } from "./FailedSection";
+import { MachinesSection } from "./MachinesSection";
 import { NeedsYouSection } from "./NeedsYouSection";
 import { RunningSection } from "./RunningSection";
 import { UpNextSection } from "./UpNextSection";
@@ -32,6 +34,8 @@ export function Overview({ state, ...actions }: { state: State } & OverviewActio
       <RunningSection jobs={running} now={now} {...actions} />
       <FailedSection jobs={failed} {...actions} />
       <UpNextSection state={state} onRepo={actions.onRepo} />
+      <AccountsSection accounts={state.accounts} />
+      <MachinesSection state={state} />
     </div>
   );
 }

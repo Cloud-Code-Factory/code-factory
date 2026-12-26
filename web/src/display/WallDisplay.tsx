@@ -1,5 +1,5 @@
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
-import { ALL_QUIET, AUTO_WORDS, duration } from "../sharedWords";
+import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
@@ -186,9 +186,6 @@ function RunningJob({ j }: { j: DisplayJob }) {
   );
 }
 
-const windowNames: Record<string, string> = { five_hour: "5 h", seven_day: "7 d" };
-const healthWords = { ok: "OK", problem: "problem", checking: "checking", "setting-up": "being set up" };
-
 // Footer has a row less in a takeover, whose own last line has the Mac: the takeover keeps the room.
 function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
   const graph = takeover ? undefined : d.graph;
@@ -198,8 +195,8 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
       <ul aria-label="Accounts">
         {d.accounts.map((a) => (
           <li key={a.name}>
-            <b>{a.name || "Default account"}</b>{" "}
-            <span>{a.left.length > 0 ? `${a.left.map((w) => `${windowNames[w.window] ?? w.window} ${w.percent}%`).join(", ")} left` : "usage not known"}</span>
+            <b>{accountName(a.name)}</b>{" "}
+            <span>{usageLeft(a.left)}</span>
           </li>
         ))}
         {rest(d.accountCount - d.accounts.length)}
@@ -241,14 +238,11 @@ function Mac({ d }: { d: Display }) {
   );
 }
 
-// percent is a figure, or a placeholder (not 0%) while it isn't known.
-const percent = (n?: number): string => (n === undefined ? "–" : `${n}%`);
-
 // Figures are a machine's CPU and memory now, amber or red as the server's level says.
 function Figures({ f }: { f: DisplayFigures }) {
   return (
     <span className="figures" data-level={f.level}>
-      {`CPU ${percent(f.cpu)} mem ${percent(f.memory)}`}
+      {machineUse(f.cpu, f.memory)}
     </span>
   );
 }

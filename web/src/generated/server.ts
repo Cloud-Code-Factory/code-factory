@@ -105,6 +105,11 @@ export interface State {
    * a worker not sampled yet has none (resources.go).
    */
   workerMachines?: WorkerMachine[];
+  /**
+   * WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
+   * none without workers.
+   */
+  workerHealth?: WorkerHealth[];
 }
 /**
  * RepoState is one repo as the page shows it.
@@ -722,6 +727,13 @@ export interface WorkerMachine {
   worker: string;
   machine?: resources.Machine;
   sampled: string;
+}
+/**
+ * WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+ */
+export interface WorkerHealth {
+  worker: string;
+  health: 'ok' | 'problem' | 'checking' | 'setting-up';
 }
 /**
  * Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
