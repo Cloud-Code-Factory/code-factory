@@ -284,7 +284,7 @@ describe("Workers settings", () => {
       "Warning acme/api needs go and make: none of its jobs run here until they are installed",
       "Warning The SSH connection uses an outdated key exchange (diffie-hellman-group14-sha256) and cipher (aes128-cbc)How to fix it",
     ]);
-    expect(within(list).getByRole("link", { name: "How to fix it" })).toHaveAttribute("href", "https://codefactory.cloud/docs/workers/#outdated-encryption");
+    expect(within(list).getByRole("link", { name: "How to fix it" })).toHaveAttribute("href", "https://codefactory.cloud/docs/worker-troubleshooting/#outdated-encryption");
     const box = openMachine(section, "box");
     const both = within(box).getByRole("list", { name: "Problems on box" });
     expect(both).toHaveAccessibleDescription("Takes no jobs until this is fixed:");
@@ -868,7 +868,7 @@ describe("Workers settings", () => {
       expect(box).toHaveAttribute("type", "password");
       expect(within(line(row)).getByRole("link", { name: "Which permissions it needs" })).toHaveAttribute(
         "href",
-        "https://codefactory.cloud/docs/workers/#sign-in-with-a-token",
+        "https://codefactory.cloud/docs/worker-sign-ins/#sign-in-with-a-token",
       );
       const send = within(line(row)).getByRole("button", { name: "Sign in with the token" });
       expect(send).toBeDisabled();
@@ -1075,6 +1075,10 @@ describe("Workers settings", () => {
       expect(
         within(row).getByText("The login Keychain is locked, so Claude's sign-ins can't be read"),
       ).toBeInTheDocument();
+      expect(within(row).getByRole("link", { name: "How to fix it" })).toHaveAttribute(
+        "href",
+        "https://codefactory.cloud/docs/worker-troubleshooting/#keychain-locked-macos-workers",
+      );
       expect(
         within(row).queryByRole("button", { name: "Sign in" }),
       ).not.toBeInTheDocument();

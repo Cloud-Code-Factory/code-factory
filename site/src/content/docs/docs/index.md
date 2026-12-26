@@ -56,6 +56,9 @@ Factory merge it.
 - [Show what's running on a wall display](/docs/wall-display/).
 - [Decide whether you want a worker](/docs/workers/), and [run jobs on another machine](/docs/add-a-worker/).
 - [Choose which jobs run where](/docs/where-jobs-run/).
+- [Decide what a worker's sign-ins can reach](/docs/worker-sign-ins/).
+- [Fix a worker that takes no jobs](/docs/worker-troubleshooting/), or can't be reached.
+- [Use a Fly Sprite as a worker](/docs/fly-sprites/).
 - [See what Code Factory Cloud will add](/docs/code-factory-cloud/): a relay for remote access, and workers it runs for
   you. It isn't available yet.
 

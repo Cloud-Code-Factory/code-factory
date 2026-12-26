@@ -129,7 +129,7 @@ says what a job brings along, and how to look at its session from a terminal.
 
 When the worker can't be reached, the job's row and title bar also say **worker unreachable**. The job keeps its
 status and its slot, and catches up once the worker is back (see
-[When a worker can't be reached](/docs/workers/#when-a-worker-cant-be-reached)).
+[When a worker can't be reached](/docs/worker-troubleshooting/#when-a-worker-cant-be-reached)).
 
 ## Statuses
 

@@ -4,7 +4,7 @@ description: Take a Mac or Linux machine from its address to its first job, step
 ---
 
 This page takes a machine from its address to its first job, in the console on this Mac. [Workers](/docs/workers/) says what
-a worker is and whether you want one. A Fly Sprite has [steps of its own](/docs/workers/#set-up-a-sprite-as-a-worker).
+a worker is and whether you want one. A Fly Sprite has [steps of its own](/docs/fly-sprites/#set-up-a-sprite-as-a-worker).
 
 You need to give Code Factory only the machine's address and a way in over SSH. The [setup checklist](#the-setup-checklist)
 then finds what else is missing, and does most of it for you. To do it all yourself, see
@@ -19,14 +19,14 @@ then finds what else is missing, and does most of it for you. To do it all yours
   port. A machine that needs more of SSH, such as a jump host, is added by
   [an alias](#use-an-ssh-alias-instead) from your `~/.ssh/config`.
 - **macOS or Linux, on amd64 (Intel) or arm64 (Apple silicon, Graviton, Ampere).**
-- **tmux, git and gh**, with gh [signed in to GitHub](/docs/workers/#github-on-a-worker).
+- **tmux, git and gh**, with gh [signed in to GitHub](/docs/worker-sign-ins/#github-on-a-worker).
 - **Node 26.15.1 or later**: `node --version` runs on the worker. A job's skills run their scripts (placing issues,
   requesting the Claude review, waiting for checks, merging) with it, and stop when it is missing or too old.
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
   worker** (see [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)).
 - **Claude Code**, signed in for the account of each repo that [may run on
   workers](/docs/where-jobs-run/#which-jobs-run-on-a-worker): `claude auth status` reports a claude.ai sign-in. The
-  accounts of other repos aren't needed. See [Accounts on a worker](/docs/workers/#accounts-on-a-worker).
+  accounts of other repos aren't needed. See [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker).
 
 The console can [install the tools](#install-the-tools) and [sign the worker in](#sign-it-in).
 Code Factory looks for the tools on the worker's `PATH`, and in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and
@@ -83,7 +83,7 @@ each setup step's state, but can't change them.
 ## The setup checklist
 
 A new worker's details are a checklist. Each step is **Done**, **Needs you**, or **Waiting** for an earlier one, as the
-last [readiness check](/docs/workers/#readiness) found it: what the machine already has is done without asking you
+last [readiness check](/docs/worker-troubleshooting/#readiness) found it: what the machine already has is done without asking you
 anything. The first step that needs you is open, and the next opens once that one is done. Click any step to open or
 close it.
 
@@ -96,8 +96,8 @@ close it.
 - **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included. **Install**
   [installs them](#install-the-tools). What it can't is listed for you to install on the machine yourself: click
   **Check again** once you have.
-- **GitHub**: [signs the worker in to GitHub](/docs/workers/#github-on-a-worker).
-- **Claude accounts**: a row for each [account](/docs/workers/#accounts-on-a-worker) those repos use, with **Sign in**,
+- **GitHub**: [signs the worker in to GitHub](/docs/worker-sign-ins/#github-on-a-worker).
+- **Claude accounts**: a row for each [account](/docs/worker-sign-ins/#accounts-on-a-worker) those repos use, with **Sign in**,
   then **First run**, until it is **Ready**.
 - **Capacity**: how much it runs at once, filled in with [suggested numbers](#capacity).
 
@@ -161,11 +161,11 @@ the console on this Mac can install on a worker.
 ## Sign it in
 
 - **GitHub**: click **Sign in**, then enter the one-time code it shows on GitHub's page. Jobs clone, push and open pull
-  requests with this sign-in. [GitHub on a worker](/docs/workers/#github-on-a-worker) has the details, and how to give
+  requests with this sign-in. [GitHub on a worker](/docs/worker-sign-ins/#github-on-a-worker) has the details, and how to give
   it less with a token.
 - **Claude accounts**: click **Sign in** beside each account, sign in to the same login as on this Mac, and paste the code
   claude.ai shows. Then click **First run** and go through Claude Code's setup. See
-  [Accounts on a worker](/docs/workers/#accounts-on-a-worker).
+  [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker).
 
 ## Capacity
 
@@ -284,7 +284,7 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
 
 ## Finish, and run a first job
 
-1. Click **Finish** in the checklist. It shows once the worker is [Ready](/docs/workers/#readiness), even if a step
+1. Click **Finish** in the checklist. It shows once the worker is [Ready](/docs/worker-troubleshooting/#the-list-of-machines), even if a step
    still needs you for something that holds back only some repos, such as one more account. From then on the worker
    takes jobs.
 2. Check that a repo may use it: [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the
@@ -365,13 +365,13 @@ Code Factory finds the tools in the folders [What a worker needs](#what-a-worker
 
 ### 4. Sign in on the worker
 
-The checklist's **GitHub** step has a **Sign in** button for [GitHub](/docs/workers/#github-on-a-worker), and its
-**Claude accounts** step one for each [account](/docs/workers/#accounts-on-a-worker) the worker needs, then a **First
+The checklist's **GitHub** step has a **Sign in** button for [GitHub](/docs/worker-sign-ins/#github-on-a-worker), and its
+**Claude accounts** step one for each [account](/docs/worker-sign-ins/#accounts-on-a-worker) the worker needs, then a **First
 run** button for Claude Code's first-run setup.
 
 To sign in by hand instead, sign gh in, then Claude Code for the account of each repo that may run on workers: the
 default account, and each named one with its config folder set, the same folder as on this Mac (see [Accounts on a
-worker](/docs/workers/#accounts-on-a-worker)). For gh, choose GitHub.com, HTTPS and to authenticate Git with your GitHub
+worker](/docs/worker-sign-ins/#accounts-on-a-worker)). For gh, choose GitHub.com, HTTPS and to authenticate Git with your GitHub
 credentials. Run these on the worker:
 
 ```sh
@@ -389,12 +389,12 @@ CLAUDE_CONFIG_DIR=~/.claude-work ~/.local/bin/claude
 ```
 
 On a macOS worker, claude's sign-in lives in the login Keychain, which is often locked over SSH: see
-[Keychain locked](/docs/workers/#keychain-locked-macos-workers).
+[Keychain locked](/docs/worker-troubleshooting/#keychain-locked-macos-workers).
 
 ### 5. Check it and finish
 
 Open the worker in **Settings › Workers** and click **Check again**, or run `code-factory workers test mini` on this
-Mac. It is ready when nothing is left that [stops its jobs](/docs/workers/#problems-and-warnings). Then [click
+Mac. It is ready when nothing is left that [stops its jobs](/docs/worker-troubleshooting/#needs-you). Then [click
 **Finish**](#finish-and-run-a-first-job).
 
 ## From the CLI
