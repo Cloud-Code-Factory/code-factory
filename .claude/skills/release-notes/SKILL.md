@@ -77,6 +77,6 @@ On a branch of its own from `origin/main`, commit the file (and any deletion fro
 `Release notes for <version>`. Its body lists the changes left out as internal, and any line you weren't sure
 of, so the reviewer can check both. Then give the maintainer the link, and say that:
 
-- merging it puts the version on the site's page at once, before brew has it, and its Full changelog link gives a
-  404 until the tag is pushed, so tag right after merging;
+- merging it publishes nothing: the notes appear on the site when the version is released, as the release workflow
+  deploys the site from the tag;
 - a change merged after this draft isn't in it: run this skill again first if there is one.

@@ -46,7 +46,8 @@ issue that hasn't been triaged may wait until it is.
   access, the queue, jobs and sessions, merging, and accounts and usage, each to the page of that name, plus a fix the
   FAQ describes, and Home when something it says stops being true. Internal refactors, tests, CI and developer tooling
   leave the site alone. Don't add release notes: a maintainer has them drafted before each release. When the
-  console's look changes, run `make site-shots` and commit the new screenshots.
+  console's look changes, run `make site-shots` and commit the new screenshots. A merged change goes live with the next release, not at once
+  (the README's Development section says how a maintainer ships a docs-only fix sooner).
 - Domain words are in [`GLOSSARY.md`](GLOSSARY.md) and decisions in [`docs/adr/`](docs/adr/); follow them, or
   propose a change to them in the same pull request.
 
