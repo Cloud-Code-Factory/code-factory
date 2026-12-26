@@ -311,13 +311,13 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	cs := s.ConfigStatus()
 	if cs.Status != ConfigLoaded {
 		writeJSONGzip(w, r, State{Config: cs, Repos: []RepoState{}, Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
-			NeedsYou: []NeedsYou{}, Accounts: []Account{}, DefaultModel: s.cfg.GlobalModel(), Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
+			NeedsYou: []NeedsYou{}, UpNext: []DisplayNext{}, Accounts: []Account{}, DefaultModel: s.cfg.GlobalModel(), Version: s.Version, CanChooseFolder: s.canChooseFolder(r), Remote: s.remoteStatus(r), GuideSeen: s.guideSeen(), Machine: s.machineUse(r.Context()),
 			OpenAtLogin: s.offersOpenAtLogin(r), Update: s.versionInfo(r)})
 		return
 	}
 	repos := s.cfg.ReposByName()
 	st := State{Config: cs, Repos: make([]RepoState, len(repos)), Jobs: []Job{}, Terminals: []BlankTerminal{}, UnknownWindows: []Window{},
-		Version: s.Version, Update: s.versionInfo(r), Remote: s.remoteStatus(r)}
+		UpNext: []DisplayNext{}, Version: s.Version, Update: s.versionInfo(r), Remote: s.remoteStatus(r)}
 	var all []state.Job
 	var terms []state.Terminal
 	if s.Jobs != nil {
@@ -403,6 +403,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	wg.Wait()
 	st.Estimate = globalEstimate(ests, estOK, held)
+	if s.Jobs != nil {
+		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
+	}
 	writeJSONGzip(w, r, st)
 }
 

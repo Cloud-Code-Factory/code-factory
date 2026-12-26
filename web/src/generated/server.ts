@@ -35,6 +35,11 @@ export interface State {
    */
   unknownWindows: Window[] | null;
   needsYou: NeedsYou[]; // every job and Claude terminal waiting on you (needsyou.go)
+  /**
+   * UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
+   * items as the wall display's summary, without its limit (display.go).
+   */
+  upNext: DisplayNext[];
   paused: boolean; // the global Pause: nothing starts by itself
   /**
    * MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
@@ -1078,7 +1083,7 @@ export interface DisplayFailure {
   title: string;
 }
 /**
- * DisplayNext is a repo's next queue item on the wall display.
+ * DisplayNext is a repo's next queue item, on the wall display and in the console's Overview.
  */
 export interface DisplayNext {
   repo: string;

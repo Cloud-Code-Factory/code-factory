@@ -31,7 +31,10 @@ type State struct {
 	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
 	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
 	NeedsYou       []NeedsYou `json:"needsYou"` // every job and Claude terminal waiting on you (needsyou.go)
-	Paused         bool       `json:"paused"`   // the global Pause: nothing starts by itself
+	// UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
+	// items as the wall display's summary, without its limit (display.go).
+	UpNext []DisplayNext `json:"upNext"`
+	Paused bool          `json:"paused"` // the global Pause: nothing starts by itself
 	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
 	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
 	// works. Never a pause on a repo.
@@ -836,7 +839,7 @@ type DisplayFailure struct {
 	Title string `json:"title"`
 }
 
-// DisplayNext is a repo's next queue item on the wall display.
+// DisplayNext is a repo's next queue item, on the wall display and in the console's Overview.
 type DisplayNext struct {
 	Repo    string `json:"repo"`
 	Numbers []int  `json:"numbers"`

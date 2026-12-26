@@ -258,6 +258,14 @@ export function App() {
     setTab(from);
     goFull(key, from);
   };
+  // A repo a phone's Overview was tapped for: the Repos tab opens its card, and scrolls it to just under the header,
+  // which stays at the top of the page, over it.
+  const [revealing, setRevealing] = useState<string | null>(null);
+  const reveal = (card: HTMLElement) => {
+    setRevealing(null);
+    card.style.scrollMarginTop = `${(document.querySelector<HTMLElement>("header.top")?.offsetHeight ?? 0) + 8}px`;
+    card.scrollIntoView?.({ block: "start" });
+  };
   // On a phone Needs you folds into the Windows list: a job or terminal waiting on you whose window isn't on the desktop (its
   // terminal ended while the job runs on) has its row there too, with what Needs you shows. A job that isn't live has
   // its row in Finished instead, which says why it waits on you, so it isn't listed twice.
@@ -666,6 +674,10 @@ export function App() {
                 state={load.state}
                 onOpen={(key) => showKey(key, "overview")}
                 onRepos={() => setTab("repos")}
+                onRepo={(repo) => {
+                  setRevealing(repo);
+                  setTab("repos");
+                }}
                 onProblem={setProblem}
                 onChange={refresh}
               />
@@ -706,6 +718,7 @@ export function App() {
                               r.name ===
                               lastWorked(load.state.repos, load.state.jobs)
                             }
+                            onReveal={revealing === r.name ? reveal : undefined}
                             jobs={load.state.jobs.filter(
                               (j) => j.repo === r.name,
                             )}

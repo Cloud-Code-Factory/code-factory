@@ -64,8 +64,8 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
   };
 }
 
-// state is the server's state with a config loaded and the guide seen, no repos, jobs, terminals, windows, waits or
-// accounts, nothing paused, no update, and remote access off.
+// state is the server's state with a config loaded and the guide seen, no repos, jobs, terminals, windows, waits,
+// nothing up next, no accounts, nothing paused, no update, and remote access off.
 export function state(more: Partial<State> = {}): State {
   return {
     config: { status: "loaded" },
@@ -74,6 +74,7 @@ export function state(more: Partial<State> = {}): State {
     terminals: [],
     unknownWindows: [],
     needsYou: [],
+    upNext: [],
     paused: false,
     memoryPaused: false,
     accounts: [],

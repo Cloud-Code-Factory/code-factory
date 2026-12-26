@@ -1,5 +1,5 @@
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait } from "../generated/server";
-import { ALL_QUIET, duration } from "../sharedWords";
+import { ALL_QUIET, AUTO_WORDS, duration } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
@@ -155,7 +155,7 @@ function Overview({ d }: { d: Display }) {
               {d.upNext.map((n) => (
                 <li key={n.repo}>
                   <span className="auto" data-auto={n.auto}>
-                    {{ on: "Auto on", off: "Auto off", paused: "Auto paused" }[n.auto]}
+                    {AUTO_WORDS[n.auto]}
                   </span>
                   <span className="where">{n.repo}</span>
                   <span className="title">
