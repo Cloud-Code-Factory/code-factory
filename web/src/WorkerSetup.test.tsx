@@ -187,6 +187,25 @@ describe("A worker's setup checklist", () => {
     expect(await capacity({})).not.toHaveTextContent("Suggested");
   });
 
+  it("saves the suggested numbers on a click, which only the Mac's console offers", async () => {
+    const small = box({ sessionsAtOnce: 1, implementersAtOnce: 2, setup: steps({ capacity: { suggested: { sessions: 1, implementers: 4 } } }) });
+    const use = { name: "Use the suggested numbers" };
+    const api = fake(small);
+    let row = await openBox();
+    fireEvent.click(stepLine(row, "Capacity"));
+    fireEvent.click(within(row).getByRole("button", use));
+    await waitFor(() => expect(step(row, "Capacity")).toHaveTextContent("These are its numbers now."));
+    expect(posts(api, "/api/worker")).toEqual([{ alias: "box", sessionsAtOnce: 1, implementersAtOnce: 4 }]);
+    expect(within(row).queryByRole("button", use)).not.toBeInTheDocument();
+
+    cleanup();
+    fake(small, { canEdit: false });
+    row = await openBox();
+    fireEvent.click(stepLine(row, "Capacity"));
+    expect(within(row).queryByRole("button", use)).not.toBeInTheDocument();
+    expect(step(row, "Capacity")).toHaveTextContent("To change them or test capacity, open the console on the Mac.");
+  });
+
   it("removes a half-finished machine", async () => {
     const api = fake(box({ setup: steps({ tools: noTmux }) }));
     const row = await openBox();
@@ -231,7 +250,7 @@ describe("A worker's setup checklist", () => {
     expect(stepLine(row, "Tools")).toHaveTextContent("Needs you");
     expect(within(row).getByLabelText("acme/web")).toBeDisabled();
     fireEvent.click(stepLine(row, "Capacity"));
-    expect(row).toHaveTextContent("1 sessions at once, 5 implementers at once");
+    expect(row).toHaveTextContent("Set now: 1 session at once, 5 implementers at once. To change them or test capacity, open the console on the Mac.");
     for (const name of ["Finish", "Remove", "Check again", "Save"]) expect(within(row).queryByRole("button", { name })).not.toBeInTheDocument();
   });
 

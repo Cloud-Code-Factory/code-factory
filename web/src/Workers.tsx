@@ -17,7 +17,7 @@ import {
   type Workers,
 } from "./api";
 import { AddMachine } from "./AddMachine";
-import { CapacityTest, MacSuggested } from "./CapacityTest";
+import { CapacityTest, MacSuggested, testable } from "./CapacityTest";
 import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
@@ -272,6 +272,7 @@ function WorkerDetails({
   const implementers = useRef<HTMLInputElement>(null);
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
   const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
+  const saveBoth = (n: Numbers) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers });
   const numbers = (
     <>
       <MachineNumbers
@@ -279,11 +280,12 @@ function WorkerDetails({
         sessions={worker.sessionsAtOnce}
         implementers={worker.implementersAtOnce}
         implementersRef={implementers}
+        testable={testable(worker)}
         readOnly={readOnly}
         // Only what was changed: the server may have set the other since this was read. 0 implementers is the default.
         save={(c) => saveNumbers(numbersChange(c))}
       />
-      {!readOnly && !worker.state && <CapacityTest worker={worker} save={(n) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers })} />}
+      {!readOnly && !worker.state && <CapacityTest worker={worker} save={saveBoth} />}
     </>
   );
   const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>
@@ -315,6 +317,7 @@ function WorkerDetails({
           start={repairing?.start}
           readOnly={readOnly}
           numbers={numbers}
+          saveNumbers={saveBoth}
           reload={reload}
           setWhereJobsRun={setWhereJobsRun}
           onFinish={() => act(at, () => finishWorker(alias), `${alias} is set up, and takes jobs now.`)}

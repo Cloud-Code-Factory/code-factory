@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { InstallCommand, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
-import { numbersText } from "./CapacityTest";
+import type { InstallCommand, Numbers, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
+import { numbersText, Suggested } from "./CapacityTest";
 import { CopyButton } from "./CopyButton";
 import { InstallTools } from "./InstallTools";
 import { MachinePanel, platformText, stepName } from "./MachineRow";
@@ -27,6 +27,7 @@ export function SetupChecklist({
   start,
   readOnly,
   numbers,
+  saveNumbers,
   reload,
   setWhereJobsRun,
   onFinish,
@@ -36,6 +37,7 @@ export function SetupChecklist({
   start?: StepName;
   readOnly: boolean;
   numbers: ReactNode; // its two numbers and Test capacity, for the Capacity step
+  saveNumbers: (n: Numbers) => Promise<boolean>;
   reload: () => Promise<unknown>;
   setWhereJobsRun: (repo: string, where: WhereJobsRun) => Promise<unknown>;
   onFinish: () => Promise<boolean>;
@@ -62,7 +64,7 @@ export function SetupChecklist({
       case "accounts":
         return <Accounts worker={worker} step={step} readOnly={readOnly} reload={reload} />;
       case "capacity":
-        return <Capacity worker={worker} step={step} numbers={numbers} />;
+        return <Capacity worker={worker} step={step} numbers={numbers} save={readOnly ? undefined : saveNumbers} />;
     }
   };
   return (
@@ -317,16 +319,27 @@ function DockerChoice({ worker, chosen, choose }: { worker: Worker; chosen: bool
   );
 }
 
-// Capacity is the worker's two numbers, under what the server suggests for its machine and what that is based on.
-function Capacity({ worker, step, numbers }: { worker: Worker; step: SetupStep; numbers: ReactNode }) {
+// Capacity is the worker's two numbers, under what the server suggests for its machine and what that is based on. The
+// suggestion is saved on a click, with save.
+function Capacity({
+  worker,
+  step,
+  numbers,
+  save,
+}: {
+  worker: Worker;
+  step: SetupStep;
+  numbers: ReactNode;
+  save?: (n: Numbers) => Promise<boolean>;
+}) {
   const { cpus = 0, memory } = worker.readiness ?? {};
   return (
     <>
       {step.suggested && (
-        <p>
+        <Suggested suggested={step.suggested} saved={{ sessions: worker.sessionsAtOnce, implementers: worker.implementersAtOnce }} save={save}>
           Suggested from its {cpus} {cpus === 1 ? "CPU" : "CPUs"}
           {memory ? ` and ${formatBytes(memory)} of memory` : " alone, as its memory couldn't be read"}: {numbersText(step.suggested)} at once.
-        </p>
+        </Suggested>
       )}
       {numbers}
     </>

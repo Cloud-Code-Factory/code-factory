@@ -64,7 +64,8 @@ step that needs you is open, and the next opens once that one is done. Click any
 - **Claude accounts**: a row for each [account](#accounts-on-a-worker) those repos use, with **Sign in**, then **First
   run**, until it is **Ready**.
 - **Capacity**: its **sessions at once** and **implementers at once**, filled in with the pair
-  [suggested](#the-suggested-numbers) from its memory and CPUs, which the step names. Change them if you like.
+  [suggested](#the-suggested-numbers) from its memory and CPUs, which the step names. Change them if you like; once they differ from the pair,
+  **Use the suggested numbers** puts it back. A remote device shows the numbers, but only the Mac's console changes them.
 
 **Finish** shows once the worker is [Ready](#readiness), even if a step still needs you for something that holds back only
 some repos, such as one more account. From then on the worker takes jobs.
