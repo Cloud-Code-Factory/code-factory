@@ -187,7 +187,7 @@ describe("the wall display with nothing waiting", () => {
     expect(within(next).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Auto pausedacme/api#3 Plans", "Auto offacme/shop#9 Coupons"]);
   });
 
-  it("has the accounts, the workers and the time the Mac answered at its foot, and nothing to press", async () => {
+  it("has the accounts, the workers and the Mac with a dot at its foot, and nothing to press", async () => {
     await open({
       accounts: [{ name: "", left: [{ window: "five_hour", percent: 62 }, { window: "seven_day", percent: 48 }] }, { name: "work", left: [] }],
       accountCount: 2,
@@ -196,7 +196,10 @@ describe("the wall display with nothing waiting", () => {
     });
     expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
     expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forge OKanvil problembox being set up$/);
-    expect(screen.getByText("The Mac answered at 14:30")).toBeInTheDocument();
+    const mac = screen.getByText("The Mac").parentElement!;
+    expect(mac).toHaveTextContent(/^The Mac$/);
+    expect(mac.querySelector(".live")).toBeInTheDocument();
+    expect(screen.queryByText(/answered/)).not.toBeInTheDocument();
     expect(document.querySelectorAll("a, button, input, select, [tabindex]")).toHaveLength(0);
   });
 });
@@ -251,7 +254,7 @@ describe("CPU and memory on the wall display", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /^forge/ })).not.toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent("forge OK CPU 23% mem 58%");
-    expect(screen.getByRole("main")).toHaveTextContent("The Mac CPU 12% mem 41%The Mac answered at 14:30");
+    expect(screen.getByRole("main")).toHaveTextContent(/The Mac CPU 12% mem 41%$/);
   });
 });
 

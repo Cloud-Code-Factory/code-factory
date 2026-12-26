@@ -225,17 +225,20 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
   );
 }
 
-// Mac is the Mac's own figures, where it has any, and when it answered.
+// Mac is the Mac with a green dot, as it answers, and its own figures, where it has any. There is no red dot: when the
+// Mac doesn't answer, Away has the whole screen.
 function Mac({ d }: { d: Display }) {
   return (
-    <>
+    <span className="mac">
+      <span className="live" aria-hidden="true" />
+      <b>The Mac</b>
       {d.mac && (
-        <span className="mac">
-          <b>The Mac</b> <Figures f={d.mac} />
-        </span>
+        <>
+          {" "}
+          <Figures f={d.mac} />
+        </>
       )}
-      <span className="answered">The Mac answered at {clock(d.answeredAt)}</span>
-    </>
+    </span>
   );
 }
 

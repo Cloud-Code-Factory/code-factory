@@ -333,29 +333,26 @@ footer .more {
   flex: none;
 }
 
-.mac,
-.answered {
+.mac {
   flex: none;
   white-space: nowrap;
 }
 
-.answered {
-  margin-left: auto;
+/* The Mac answers. */
+.live {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-right: 0.6rem;
+  border-radius: 50%;
+  background: var(--done-text);
 }
 
 /* In a takeover the Mac is on its last line, at the footer's size. */
-.rest .mac,
-.rest .answered {
-  align-self: center;
-  font-size: 1.35rem;
-}
-
 .rest .mac {
+  align-self: center;
   margin-left: auto;
-}
-
-.rest .mac + .answered {
-  margin-left: 0;
+  font-size: 1.35rem;
 }
 
 /* As the server's level has it, as in the console's header. */

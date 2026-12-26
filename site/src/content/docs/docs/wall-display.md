@@ -14,8 +14,8 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 - **Running now** lists each running job, the machine it runs on, for how long, and its status.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
-- At the foot are how much is left of each account's usage limits, how the workers are, the CPU and memory each machine
-  uses now, and when this Mac last answered. The figures turn amber or red when the console's do. A worker that isn't
+- At the foot are how much is left of each account's usage limits, how the workers are, and the CPU and memory each
+  machine uses now. The green dot beside **The Mac** means the display is connected to it. The figures turn amber or red when the console's do. A worker that isn't
   ready, or has no current figures, shows only how it is.
 - **On a worker's own screen**, two graphs show that worker's CPU and memory over the last 30 minutes, with a gap for any time
   without figures. They start empty when Code Factory starts, and are hidden while **Needs you** has the screen.
