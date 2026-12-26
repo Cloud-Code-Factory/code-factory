@@ -286,15 +286,7 @@ func TestNewRemoteAddressIsNotified(t *testing.T) {
 	bad.RemoteAddr = "192.168.1.30:5000"
 	bad.Header.Del("Authorization")
 	serve(rm.lan, bad) // no sign-in: no notification
-	var got []string
-	for range 100 {
-		if got = rm.notes.all(); len(got) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
-	got = rm.notes.all()
+	got := rm.notes.signIns(1)
 	if len(got) != 1 || !strings.Contains(got[0], "192.168.1.20") || !strings.Contains(got[0], "code-factory remote rotate") || !strings.Contains(got[0], "Rotate remote token…") {
 		t.Errorf("notifications %q", got)
 	}
@@ -465,15 +457,7 @@ func TestNewDeviceNotificationCountsExactAddresses(t *testing.T) {
 			t.Fatalf("%s: %d", addr, w.Code)
 		}
 	}
-	var got []string
-	for range 100 {
-		if got = rm.notes.all(); len(got) >= 2 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	time.Sleep(50 * time.Millisecond)
-	got = rm.notes.all()
+	got := rm.notes.signIns(2)
 	if len(got) != 2 {
 		t.Errorf("notifications %q, want one for each of fd00::20 and fd00::21", got)
 	}

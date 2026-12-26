@@ -157,7 +157,7 @@ func TestALiveTerminalOutlastsTheRemoteIdleTime(t *testing.T) {
 	if err := ps.Approve(pk.ID); err != nil {
 		t.Fatal(err)
 	}
-	session, err := ps.SignIn(internetName, []byte("phone"), 1)
+	session, _, err := ps.SignIn(internetName, []byte("phone"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}

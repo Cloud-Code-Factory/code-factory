@@ -283,7 +283,7 @@ What a passkey sign-in gives a device at the Internet level, for a fixed seven d
 _Avoid_: login, remote session
 
 **Push notifications**:
-The Mac's notifications (a job or a blank Claude terminal needs you, a job failed, a new device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
+The Mac's notifications (a job or a blank Claude terminal needs you, a job failed, a device signed in) sent by web push to a device that turned them on: only a device signed in with a passkey at the Internet level, and only while its passkey stands. code-factory sends them itself, with no third-party service; the Mac's own notifications don't change.
 _Avoid_: mobile notifications, alerts, phone push
 
 **Remote listener**:

@@ -289,8 +289,8 @@ func TestBothLevels(t *testing.T) {
 }
 
 // A change of level (the menu bar's, or a reload) rebuilds the listeners, but not what they remember: an address
-// blocked for wrong tokens stays blocked, and an address already signed in isn't announced again.
-func TestApplyKeepsBlocksAndSeenAddresses(t *testing.T) {
+// blocked for wrong tokens stays blocked. A passkey session used before and after posts no notification.
+func TestApplyKeepsBlocksAndAnnouncesNoSession(t *testing.T) {
 	testharness.Parallel(t)
 	l, dir := remoteListener(t)
 	n := &notes{}
@@ -316,7 +316,7 @@ func TestApplyKeepsBlocksAndSeenAddresses(t *testing.T) {
 	if err := ps.Approve(pk.ID); err != nil {
 		t.Fatal(err)
 	}
-	session, err := ps.SignIn(internetName, []byte("phone"), 1)
+	session, _, err := ps.SignIn(internetName, []byte("phone"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,9 +355,8 @@ func TestApplyKeepsBlocksAndSeenAddresses(t *testing.T) {
 	if code := signedIn(); code != http.StatusOK {
 		t.Fatalf("signing in after the change: %d", code)
 	}
-	time.Sleep(100 * time.Millisecond)
-	if got := n.all(); len(got) != 1 {
-		t.Errorf("notifications %q, want one", got)
+	if got := n.signIns(0); len(got) != 0 {
+		t.Errorf("notifications %q, want none", got)
 	}
 
 	for range 5 {
