@@ -22,7 +22,7 @@ app opens without any. One dash or two is the same, here and on every command.
 | `-tmux-socket <name>` | `auto` | The tmux server jobs on this Mac run on. `auto` is one of their own, `tmux -L code-factory`, unless jobs from an older version still run on the default server. `default` is your default server, and any other name is `tmux -L <name>`. |
 | `-ssh <program>` | `ssh` | The SSH program that reaches [workers](/docs/workers/). |
 | `-ssh-config <file>` | `~/.ssh/config` | Your SSH config, which Code Factory's own config for workers includes. |
-| `-worker-path <folders>` | The usual ones | What goes in front of a worker's `PATH` for Code Factory's commands there, separated by colons. The usual ones are `~/.local/bin`, `~/bin`, `/usr/local/bin` and Homebrew's. |
+| `-worker-path <folders>` | The usual ones | What goes in front of a worker's `PATH` for Code Factory's commands there, separated by colons. It replaces the usual ones, `~/.local/bin`, `~/bin`, `/usr/local/bin` and Homebrew's, so list those you still need. Write the worker's home folder as `$HOME`, not `~`, and put it all in single quotes: `'$HOME/tools/bin:$HOME/.local/bin:/usr/local/bin'`. |
 | `-menubar` | Off | Run as the menu bar app, on macOS. |
 | `-version` | | Print the version and exit. |
 
