@@ -41,7 +41,9 @@ export function Guide({ mac = false, onDone }: { mac?: boolean; onDone: () => vo
         (the mattpocock-skills plugin), which you run by hand in each repo. This list shows what is ready and what is left.
       </p>
       <p>
-        The <DocsLink>Code Factory docs</DocsLink> explain the queue, jobs, merging, accounts and more in full.
+        The <DocsLink>Code Factory docs</DocsLink> explain the queue, jobs, merging, accounts and more in full.{" "}
+        <DocsLink page="prepare-your-work/">Prepare your work</DocsLink> goes through the steps below, and says what an issue
+        needs if you don't use the skills.
       </p>
       {problem && <p role="alert">{problem}</p>}
       <h3>Checklist</h3>
