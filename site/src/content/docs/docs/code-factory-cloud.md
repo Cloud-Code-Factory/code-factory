@@ -172,7 +172,7 @@ workers. Then, in **Settings › Workers** on this Mac:
 2. Click **Add cloud worker**. It opens in the list as **Setting up**, with **Creating** in its details while Code
    Factory Cloud makes it, then **Checking** while the usual [readiness check](/docs/workers/#readiness) runs, then its
    readiness. Until it is made, nothing connects to it: **Check again** is refused. If Code Factory restarts meanwhile,
-   it carries on waiting for it. Its [setup checklist](/docs/workers/#the-setup-checklist) is the same as any worker's,
+   it carries on waiting for it. Its [setup checklist](/docs/add-a-worker/#the-setup-checklist) is the same as any worker's,
    without **GitHub**, as it needs no gh sign-in.
 3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any
    worker (see [Accounts on a worker](/docs/workers/#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude
@@ -189,9 +189,9 @@ Adding one is refused, with the reason, when the account doesn't include cloud w
 may. One that couldn't be made shows **Needs you**.
 
 A cloud worker comes with Node and the tools every job needs. A repo's own tools are checked on it as on any worker (see
-[Tools a repo needs](/docs/workers/#tools-a-repo-needs)), and [Docker](/docs/workers/#docker-on-a-worker) is yours to
-install there by hand. [Test capacity](/docs/workers/#test-capacity) isn't offered on one, as it is billed by use, and
-its jobs lead to no [suggested change](/docs/workers/#a-suggestion-after-real-jobs) to its numbers.
+[Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)), and [Docker](/docs/where-jobs-run/#docker-on-a-worker) is yours to
+install there by hand. [Test capacity](/docs/add-a-worker/#test-capacity) isn't offered on one, as it is billed by use, and
+its jobs lead to no [suggested change](/docs/add-a-worker/#a-suggestion-after-real-jobs) to its numbers.
 
 **Remove**, in its details, deletes the cloud worker and its disk at Code Factory Cloud, and is refused while it has jobs
 or terminals, as for any worker. `code-factory workers remove` refuses a cloud worker. Only the console on this Mac can
@@ -262,7 +262,7 @@ The [check that a worker can push to a repo](/docs/workers/#repos-it-cant-push-t
 
 | | A cloud worker | A worker of your own |
 | --- | --- | --- |
-| **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Add a worker](/docs/workers/#add-a-worker)) |
+| **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Add a worker](/docs/add-a-worker/)) |
 | **Cost** | Billed by use to Code Factory Cloud, up to your spend cap | Your own machine, or what your host charges; nothing in Code Factory |
 | **GitHub** | The Code Factory GitHub App, per job or terminal, ending with it | gh's own sign-in on the worker, for as long as it lasts |
 | **Repos it can reach** | Only those the App is installed on | Whatever its gh sign-in reaches |
@@ -273,7 +273,7 @@ The [check that a worker can push to a repo](/docs/workers/#repos-it-cant-push-t
 Choose a cloud worker for more parallel jobs, or jobs that run while this Mac is closed, without a machine to keep.
 Choose your own when you already have spare compute, need tools or access a cloud worker doesn't have, or would rather
 not pay for compute by use. Both kinds sit side by side, and Auto spreads jobs over them and this Mac alike (see
-[Where Auto puts a job](/docs/workers/#where-auto-puts-a-job)).
+[Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)).
 
 ### How Code Factory reaches a cloud worker
 

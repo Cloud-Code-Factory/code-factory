@@ -50,7 +50,8 @@ Factory merge it.
 - [Open the console from a phone or another computer](/docs/remote-access/).
 - [Get push notifications on a phone](/docs/remote-access/#push-notifications).
 - [Show what's running on a wall display](/docs/wall-display/).
-- [Run jobs on another machine](/docs/workers/#add-a-worker).
+- [Decide whether you want a worker](/docs/workers/), and [run jobs on another machine](/docs/add-a-worker/).
+- [Choose which jobs run where](/docs/where-jobs-run/).
 - [See what Code Factory Cloud will add](/docs/code-factory-cloud/): a relay for remote access, and workers it runs for
   you. It isn't available yet.
 
