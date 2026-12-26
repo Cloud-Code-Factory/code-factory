@@ -31,3 +31,6 @@ export const percent = (n?: number): string => (n === undefined ? "–" : `${n}%
 
 // machineUse is a machine's CPU and memory, in percent.
 export const machineUse = (cpu?: number, memory?: number): string => `CPU ${percent(cpu)} mem ${percent(memory)}`;
+
+// What is said with nothing running, waiting on you or failed.
+export const ALL_QUIET = "All quiet: nothing is running or waiting on you";
