@@ -29,12 +29,10 @@ describe("the tab's icon", () => {
     });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    await screen.findByRole("region", { name: "Needs you" });
     await waitFor(() => expect(icon()).toBe(DOTTED_ICON));
 
     api.state = { ...api.state, needsYou: [] };
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument());
     await waitFor(() => expect(icon()).toBe(PLAIN_ICON));
   });
 

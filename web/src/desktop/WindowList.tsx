@@ -3,7 +3,7 @@ import type { Closed, DeskItem } from "./Desktop";
 import { byName, nameOf } from "./order";
 
 // A job or terminal waiting on you with no window on the desktop (its terminal ended while the job runs on, or it isn't running):
-// the Needs you panel lists it on a wide screen, and the Windows list among the needs-you rows on a phone. canShow says
+// Needs you's list has it on a wide screen, and the Windows list among the needs-you rows on a phone. canShow says
 // it has a job or terminal to show the window of, as Needs you's Show window does; one without isn't a button.
 export interface Waiting {
   key: string;

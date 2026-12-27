@@ -5,7 +5,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
-import { showView } from "./test/views";
+import { needsYouList, showView } from "./test/views";
 import { job, repo, terminal } from "./test/builders";
 
 // A blank or triage Claude terminal with a prompt on its screen waits on you everywhere a job does.
@@ -35,11 +35,11 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("a Claude terminal waiting on you", () => {
   it("is in Needs you with the jobs, in the server's order, with its issue, why, note and Show window", async () => {
-    // a window that doesn't wait, last by name, opens in front, so the banner shows
+    // a window that doesn't wait, last by name, opens in front, so the triage terminal has Show window
     const inFront = job({ id: "j9", repo: "acme/zebra" });
     installFakeApi({ repos: [], jobs: [waitingJob, inFront], terminals: [triage, plain], needsYou: [waits(triage), jobWaits, waits(plain, { note })] });
     open();
-    const panel = await screen.findByRole("region", { name: "Needs you" });
+    const panel = await needsYouList();
     const rows = within(panel).getAllByRole("listitem");
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent(/widgets-triage-9.*#9.*acme\/widgets.*a question on its screen/);

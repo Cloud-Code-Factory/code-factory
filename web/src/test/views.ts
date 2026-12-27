@@ -21,3 +21,13 @@ export async function jobRow(name: string): Promise<HTMLElement> {
   if (rows.length !== 1) throw new Error(`${rows.length} job rows name ${name}`);
   return rows[0]!;
 }
+
+// needsYouChip is the header's Needs you chip, once something waits: while nothing does it is hidden, and has no name to find.
+export const needsYouChip = (): Promise<HTMLElement> => screen.findByRole("button", { name: /^\d+ needs? you$/ });
+
+// needsYouList opens the chip's list, unless it is open, and returns it.
+export async function needsYouList(): Promise<HTMLElement> {
+  const chip = await needsYouChip();
+  if (chip.getAttribute("aria-expanded") !== "true") fireEvent.click(chip);
+  return screen.getByRole("region", { name: "Needs you" });
+}

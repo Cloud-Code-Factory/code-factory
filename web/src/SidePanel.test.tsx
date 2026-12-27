@@ -4,7 +4,7 @@ import type { RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
-import { showView } from "./test/views";
+import { needsYouList, showView } from "./test/views";
 import { job, remote as remoteOf, repo as repoOf } from "./test/builders";
 import { terminal } from "./test/builders";
 
@@ -13,8 +13,6 @@ const gadgets: RepoState = repoOf("acme/gadgets");
 const idle: RepoState = repoOf("acme/idle");
 
 const waiting = job({ id: "b", numbers: [4], status: "needs-you", waiting: "Claude needs your permission to use Bash" });
-// Its window opens in front of waiting's, so the Needs you banner shows.
-const inFront = job({ id: "z", numbers: [9] });
 const shell = terminal({ id: "t1", repo: "acme/gadgets" });
 
 function openLink() {
@@ -65,7 +63,7 @@ describe("the side panel's rail", () => {
   });
 
   it("switches views, hides the panel on the active button, and opens it again on either", async () => {
-    installFakeApi({ repos: [widgets], jobs: [waiting, inFront], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
+    installFakeApi({ repos: [widgets], jobs: [waiting], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
     openLink();
     render(<App />);
     const side = await screen.findByRole("complementary", { name: "Side panel" });
@@ -80,7 +78,7 @@ describe("the side panel's rail", () => {
     expect(within(side).queryByRole("region", { name: "Repos" })).not.toBeInTheDocument();
     expect(await railButton("Repos")).toHaveAttribute("aria-pressed", "false");
     expect(await railButton("Terminals")).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByRole("region", { name: "Needs you" })).toBeVisible();
+    expect(await needsYouList()).toBeVisible();
     expect(screen.getByRole("region", { name: "Desktop" })).toBeVisible();
 
     fireEvent.click(await railButton("Repos"));
@@ -266,17 +264,5 @@ describe("the Terminals view", () => {
     const view = await showView("Terminals");
     expect(await within(view).findByRole("list", { name: "Jobs" })).toBeInTheDocument();
     expect(within(view).getByRole("list", { name: "Terminals" })).toHaveTextContent("gadgets-shell-t1");
-  });
-});
-
-describe("the side panel and Needs you", () => {
-  it("pins Needs you above the side panel and the desktop", async () => {
-    installFakeApi({ repos: [], jobs: [waiting, inFront], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
-    openLink();
-    render(<App />);
-    const needs = await screen.findByRole("region", { name: "Needs you" });
-    const side = screen.getByRole("complementary", { name: "Side panel" });
-    expect(side.contains(needs)).toBe(false);
-    expect(needs.compareDocumentPosition(side) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

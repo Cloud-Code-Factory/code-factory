@@ -41,14 +41,11 @@ import { SidePanel } from "./SidePanel";
 import { CanChooseFolder, NamesFolders } from "./FolderField";
 import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
-import { NeedsYouPanel, waitKey } from "./NeedsYou";
+import { NeedsYouChip, waitKey } from "./NeedsYou";
 import { statusWord } from "./statusWords";
-import { MergeButton } from "./Merge";
-import { NothingToBuildButtons } from "./NothingToBuild";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
 import type { Waiting } from "./desktop/WindowList";
 import { frontWindow, loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
-import { useHeldWhilePressed } from "./pressHold";
 import { isNarrow, useNarrow } from "./desktop/narrow";
 import { type PhoneTab, PhoneTabs } from "./PhoneTabs";
 import { GearIcon } from "./GearIcon";
@@ -155,7 +152,8 @@ export function App() {
   }, []);
   const needsYou = load.kind === "ok" ? (load.state.needsYou ?? []) : null;
   const needsKey = needsYou?.map(waitKey).join("\n");
-  // whyOf is why a window waits on you, and what to know before answering, as Needs you says it: a phone's list row shows it.
+  // whyOf is why a window waits on you, and what to know before answering, as Needs you says it: a phone's list row and
+  // a full window's title bar show it.
   const whyOf = (key: string) => {
     const n = needsYou?.find((x) => waitKey(x) === key);
     return n ? { why: n.why, note: n.note } : {};
@@ -224,14 +222,7 @@ export function App() {
         ])
       : null;
   const fullOn = full && onDesk?.has(full) ? full : null;
-  // The Needs you banner is hidden while the window in front is one that needs you: that window says why itself. Both
-  // move what's under them as they come and go, so neither changes while the pointer is down.
   const front = frontWindow(layout, onDesk ?? [], fullOn);
-  const frontWait = narrow ? undefined : needsYou?.find((n) => waitKey(n) === front);
-  const { banner, reason } = useHeldWhilePressed({
-    banner: frontWait ? [] : (needsYou ?? []),
-    reason: frontWait && front ? { key: front, why: frontWait.why, note: frontWait.note } : null,
-  });
   // A phone's window full screen covers the console's header, and the tab bar goes.
   const phoneFull = narrow && fullOn !== null;
   // The tab behind that window is the one Back lands on, however the window came to be there: its history entry says.
@@ -535,6 +526,19 @@ export function App() {
               workers={load.state.workerMachines}
             />
           )}
+          {/* What waits on you, wherever the desktop shows; its place is kept while nothing does. */}
+          {load.kind === "ok" && configured && !guide && !narrow && (
+            <NeedsYouChip
+              items={needsYou ?? []}
+              jobs={load.state.jobs}
+              terminals={terminals}
+              front={front}
+              flash={flashing.size > 0}
+              onOpen={showKey}
+              onProblem={setProblem}
+              onChange={refresh}
+            />
+          )}
           {load.kind === "ok" && configured && (
             <GlobalPause
               paused={load.state.paused}
@@ -652,28 +656,6 @@ export function App() {
         {guide && <Guide mac={load.kind === "ok" && !load.state.remote.remote} onDone={leaveGuide} />}
         {load.kind === "ok" && configured && !guide && (
           <>
-            {!narrow && (
-              <NeedsYouPanel
-                items={banner}
-                jobs={load.state.jobs}
-                terminals={terminals}
-                onOpen={showKey}
-                actions={(j) => (
-                  <>
-                    <MergeButton
-                      job={j}
-                      onProblem={setProblem}
-                      onChange={refresh}
-                    />
-                    <NothingToBuildButtons
-                      job={j}
-                      onProblem={setProblem}
-                      onChange={refresh}
-                    />
-                  </>
-                )}
-              />
-            )}
             {narrow && !phoneFull && tab === "overview" && (
               <Overview
                 state={load.state}
@@ -814,7 +796,6 @@ export function App() {
                 setLayout={setLayout}
                 full={fullOn}
                 front={front}
-                reason={narrow ? null : reason}
                 onRaise={raise}
                 onFull={(key) => openFull(key)}
                 onExitFull={() => goDesktop()}
