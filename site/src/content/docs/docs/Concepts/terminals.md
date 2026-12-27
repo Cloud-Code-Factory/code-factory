@@ -95,8 +95,8 @@ A **Claude** terminal, a triage or review terminal too, shows in **Needs you** w
 permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. It shows there too
 when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?".
 
-The entry says why, links a triage terminal's issue or a review terminal's pull request, and has **Show window**. While
-the terminal's window is itself in front, the list is [hidden](/docs/concepts/jobs/#statuses) and the window says why. Its
+The entry says why, links a triage terminal's issue or a review terminal's pull request, and has **Show window**, unless
+the terminal's window is already in front (see [Statuses](/docs/concepts/jobs/#statuses)). Its
 window, its taskbar button and its row in the **Terminals** view are marked too, as is the issue's row in the **Triage**
 section or the pull request's in **Open pull requests**. You get one notification, such as "code-factory-triage-9 needs
 you"; clicking it opens the terminal's window (when Code Factory runs as the menu bar app).

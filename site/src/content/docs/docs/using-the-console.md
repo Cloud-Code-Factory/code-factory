@@ -28,7 +28,8 @@ anything. The browser remembers which view was showing. Accounts are in **Settin
 The taskbar lists the desktop's windows in alphabetical order, ignoring case, and **Tile**, **Cascade** and
 **Auto tile** arrange them in the same order. **Auto tile** tiles again when a window
 opens, closes, is minimized or comes back, and when the browser window changes size. A window you moved or resized by hand
-stays there while only **Needs you** comes or goes.
+stays there when only a banner above the desktop, such as an update's, comes or goes. What
+[needs you](/docs/concepts/jobs/#statuses) never moves or resizes a window.
 
 With [workers](/docs/workers/), the taskbar button of a job, a terminal or a tmux window Code Factory doesn't own has 
 the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for both in

@@ -148,18 +148,18 @@ status and its slot, and catches up once the worker is back (see
 | **failed** | It ended without a result (see [Failed jobs](#failed-jobs)). | No |
 | **stopped** | You stopped it, or ended it with nothing to build. | No |
 
-A job that waits on you (needs you, PR open, awaiting merge, merge stuck, stalled or nothing to build) is also listed in
-**Needs you** at the top of the console, with why. **Show window** brings its window forward so you can answer there.
-On a phone, **Needs you** is at the top of [Overview](/docs/using-the-console/#the-overview-tab): tap the job's row.
-Code Factory also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed
-jobs](#failed-jobs)). A Claude terminal you opened by hand is listed there too while a prompt or a question on its
-screen waits (see [When a Claude terminal needs you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)); the
-list puts what has waited longest first.
+A job that waits on you (needs you, PR open, awaiting merge, merge stuck, stalled or nothing to build) is also in
+**Needs you**, a yellow chip in the middle of the console's header that counts everything waiting, such as **2 need
+you**. Click it for the list, what has waited longest first, each with why. **Show window** brings a window forward so you
+can answer there; the window already in front has none. The chip flashes when something new starts waiting. While a
+window is full window, which covers the header, its title bar says why it waits; hover over a long reason for all of it.
 
-While the window in front on the desktop (or the one full window) is itself one that needs you, the whole **Needs you**
-list is hidden, even when others wait too, so the desktop has its room. That window then says why it waits in a line
-under its title bar. Bring another window to the front, or minimize that one, and the list is back; the others that wait
-keep their marks in the taskbar and the **Terminals** view meanwhile.
+On a phone, **Needs you** is at the top of [Overview](/docs/using-the-console/#the-overview-tab): tap the job's row.
+
+Code Factory also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed
+jobs](#failed-jobs)). A Claude terminal you opened by hand is listed in **Needs you** too while a prompt or a question on
+its screen waits (see [When a Claude terminal needs
+you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)).
 
 ## Slots: how many run at once
 
