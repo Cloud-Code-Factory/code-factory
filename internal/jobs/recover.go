@@ -60,7 +60,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 			continue
 		}
 		// through the entry, as any failure: it notifies you, one notification per job, and asks Auto for a pass
-		if _, _, err := m.changeFrom(ctx, j.ID, j.Status, func(x *state.Job) { failedAs(x, *failed) }); err != nil {
+		if _, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, *failed) }); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -183,14 +183,7 @@ func (m *Manager) recoverWorker(ctx context.Context, alias string, ws []tmux.Win
 		if failed == nil {
 			continue
 		}
-		window := j.Window
-		if err := m.move(ctx, j.ID, func(x *state.Job) bool {
-			if !x.Status.Live() || x.Window != window {
-				return false
-			}
-			*x = *failed
-			return true
-		}); err != nil {
+		if _, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, *failed) }); err != nil {
 			slog.Error("the restart check, once a worker was back", "job", j.Name, "worker", alias, "error", err)
 		}
 	}
