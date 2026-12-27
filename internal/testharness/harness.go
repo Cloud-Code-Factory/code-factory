@@ -305,6 +305,19 @@ func build(t *testing.T) string {
 		scutil := "#!/bin/sh\nif [ \"$*\" = '--get ComputerName' ]; then echo '" + MacName + "'; exit 0; fi\nexec /usr/sbin/scutil \"$@\"\n"
 		if err := os.WriteFile(filepath.Join(binDir, "scutil"), []byte(scutil), 0o755); err != nil {
 			buildErr = err
+			return
+		}
+		// These two are written here, once, as every test shares binDir: written again by a later test, they could be
+		// mid-write as another test's server runs them (on Linux, "text file busy").
+		// fly, here and on the worker, is a fake, never this machine's own: it is signed in, mints
+		// fm2_harness, and logs its token and arguments to <WorkerHome>/../fly.log (Server.FlyLog).
+		if err := os.WriteFile(filepath.Join(binDir, "fly"), []byte(fakeFly), 0o700); err != nil {
+			buildErr = err
+			return
+		}
+		// So is sudo, which always needs a password there: nothing on the fake worker runs as this machine's root.
+		if err := os.WriteFile(filepath.Join(binDir, "sudo"), []byte("#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n"), 0o700); err != nil {
+			buildErr = err
 		}
 	})
 	if buildErr != nil {
@@ -541,15 +554,6 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		s.env = append(s.env, "SPRITE_TOKEN=") // a Sprites token of the user's own is never used
 		if o.FlySignedOut {
 			s.env = append(s.env, "FAKE_FLY_SIGNED_OUT=1")
-		}
-		// fly, here and on the worker, is a fake, never this machine's own: it is signed in, mints
-		// fm2_harness, and logs its token and arguments to <WorkerHome>/../fly.log (Server.FlyLog).
-		if err := os.WriteFile(filepath.Join(bin, "fly"), []byte(fakeFly), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		// So is sudo, which always needs a password there: nothing on the fake worker runs as this machine's root.
-		if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n"), 0o700); err != nil {
-			t.Fatal(err)
 		}
 	}
 	if workerSock != "" {
