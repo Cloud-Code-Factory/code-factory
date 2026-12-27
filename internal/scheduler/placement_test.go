@@ -328,6 +328,17 @@ func TestMachinesCarryPlacementsAnswers(t *testing.T) {
 	}
 }
 
+// A worker running a capacity test takes no job, though it has the most free slots: Auto starts them on another worker.
+func TestAWorkerRunningACapacityTestTakesNoJob(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 1, true)},
+		[]config.Worker{{Alias: "mini", SessionsAtOnce: 1}, {Alias: "max", SessionsAtOnce: 2}}, 0)
+	w.s.Placement.Testing = func(alias string) bool { return alias == "max" }
+	w.pass()
+	if want := []string{"acme/widgets#1@mini"}; !slices.Equal(w.started, want) {
+		t.Errorf("started %v, want %v", w.started, want)
+	}
+}
+
 // The Mac running a capacity test takes no job, and Auto goes on starting jobs on the workers.
 func TestTheMacRunningACapacityTestTakesNoJob(t *testing.T) {
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true), repo("acme/gadgets", 3, false)},
