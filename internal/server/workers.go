@@ -8,7 +8,6 @@ import (
 	"runtime"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
-	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -261,26 +260,27 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		err := s.cfg.RemoveWorker(req.Alias, s.inUse)
+		err := s.takeOut(req.Alias)
 		logAction("remove worker", err, "worker", req.Alias)
 		if err != nil {
 			configError(w, err)
 			return
 		}
 	}
-	s.EndOn(req.Alias)
+	// Before the wait for what runs there: another may be added under the alias meanwhile, and keeps what is its own.
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)
 	}
 	if s.Jobs != nil && s.Jobs.Store != nil {
 		s.Jobs.DropClosedTerminals(req.Alias)
 	}
+	s.forgetCloudWorker(req.Alias)
+	s.EndOn(req.Alias)
 	if wk.Address != nil && s.CloseWorker != nil {
 		// While its entry is still there, which says where its connection is (workers.SSH.Close).
 		s.CloseWorker(context.WithoutCancel(r.Context()), req.Alias)
 	}
 	if wk.Cloud != nil || wk.Address != nil {
-		s.forgetCloudWorker(req.Alias)
 		if err := s.writeSSHConfig(); err != nil {
 			slog.Error("removing a worker's alias from Code Factory's ssh config", "worker", req.Alias, "error", err.Error())
 		}
@@ -288,8 +288,13 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
 }
 
-// EndOn forgets the figures and addresses of a worker that was removed, here or by the CLI, and what its jobs said of its memory, and ends what the page runs there: its first-run terminals, its
-// install, its wall display's setup, its capacity test and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
+// takeOut takes a worker out of the config, unless it has jobs or open blank terminals. Nothing begins there from then on.
+func (s *Server) takeOut(alias string) error {
+	return s.Uses.Remove(func() error { return s.cfg.RemoveWorker(alias, s.inUse) })
+}
+
+// EndOn is for a worker that was removed, here or by the CLI: it forgets its figures and addresses, and what its jobs said
+// of its memory, and then has everything Code Factory runs there end, all at once, and waits for that.
 func (s *Server) EndOn(alias string) {
 	s.forgetWorkerUse(alias)
 	if s.Jobs != nil && s.Jobs.Store != nil {
@@ -297,23 +302,7 @@ func (s *Server) EndOn(alias string) {
 			slog.Error("forgetting a removed worker's memory use", "worker", alias, "error", err.Error())
 		}
 	}
-	if s.FirstRuns != nil {
-		s.FirstRuns.EndOn(alias)
-	}
-	if s.Installs != nil {
-		s.Installs.EndOn(alias)
-	}
-	if s.Displays != nil {
-		s.Displays.EndOn(alias)
-	}
-	if s.Capacity != nil {
-		s.Capacity.EndOn(alias)
-	}
-	for _, m := range []*login.Manager{s.Logins, s.GitHubLogins} {
-		if m != nil {
-			m.CancelOn(alias)
-		}
-	}
+	s.Uses.End(alias, s.Ends())
 }
 
 // setMachineSessions sets this machine's own sessions at once (0: no cap) and its implementers at once (0: the

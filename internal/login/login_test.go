@@ -17,6 +17,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
 // The sign-in link claude prints, inside an OSC 8 hyperlink, as `claude auth login` does with no terminal attached.
@@ -471,5 +472,41 @@ func TestALoginHasItsWorkerUntilItIsOver(t *testing.T) {
 	m.Remote = func(ctx context.Context, _, _ string) *exec.Cmd { return exec.CommandContext(ctx, "/no/such/ssh") }
 	if _, err := m.StartAt(tg); err == nil || asked.Load() != 3 || given.Load() != 0 {
 		t.Errorf("one that couldn't start: %v, asked %d times, given %d", err, asked.Load(), given.Load())
+	}
+}
+
+// A worker added again under the alias doesn't take up the old one's sign-in, and ending that leaves its own.
+func TestAWorkerAddedAgainKeepsItsOwnLogin(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	var mu sync.Mutex
+	var workers []string
+	m.Remote = remote(bin, &workers, &mu)
+	added := "first"
+	m.Worker = func(alias string) (uses.Worker, error) { return uses.Worker{Alias: alias, Added: added}, nil }
+	tg := login.Target{Worker: "mini"}
+	if _, err := m.StartAt(tg); err != nil {
+		t.Fatal(err)
+	}
+	waitPhaseAt(t, m, tg, login.Waiting)
+	added = "second"
+	if st, ok := m.StateAt(tg); ok {
+		t.Errorf("the new worker has the old one's sign-in: %+v", st)
+	}
+	if err := m.CodeAt(tg, "good"); !errors.Is(err, login.ErrNotWaiting) {
+		t.Errorf("a code for the new worker went to the old one: %v", err)
+	}
+	if _, err := m.StartAt(tg); err != nil {
+		t.Fatal(err)
+	}
+	waitPhaseAt(t, m, tg, login.Waiting)
+	m.CancelOn("mini")
+	if st, _ := m.StateAt(tg); st.Phase != login.Waiting {
+		t.Errorf("the new worker's sign-in was ended: %+v", st)
+	}
+	added = "first"
+	if st, ok := m.StateAt(tg); ok {
+		t.Errorf("the old one's is kept: %+v", st)
 	}
 }

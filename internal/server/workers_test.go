@@ -109,7 +109,7 @@ func startWorkers(t *testing.T, body string) *workersRig {
 		"box":  {Status: workers.NotReady, Missing: []string{"tmux", "gh sign-in"}, CPUs: 4, Memory: 8 << 30},
 	}}
 	rig.h = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
-	rig.h.Uses = uses.New(rig.store)
+	rig.h.Uses = uses.New(rig.store, cfg.Worker)
 	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store, Uses: rig.h.Uses}
 	rig.h.Workers = rig.checker
 	rig.h.SSHAliases = func() []string { return []string{"box", "mini", "nas"} }

@@ -40,7 +40,7 @@ func capacityRigWith(t *testing.T, repos, worker string) (*workersRig, *atomic.I
 	rig := startWorkers(t, `{"repos": [`+repos+`], "workers": [`+worker+`]}`)
 	rig.checker.results["box"] = workers.Readiness{Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 4, Memory: 8 << 30}
 	sent := &atomic.Int32{}
-	rig.h.Capacity = &capacity.Manager{Dir: t.TempDir(), Hold: rig.h.Use(uses.CapacityTest), Check: rig.h.CapacityCheck, HeldFor: 50 * time.Millisecond, RetryEvery: 20 * time.Millisecond,
+	rig.h.Capacity = &capacity.Manager{Dir: t.TempDir(), Hold: rig.h.Use(uses.CapacityTest), Worker: rig.h.Uses.Now, Check: rig.h.CapacityCheck, HeldFor: 50 * time.Millisecond, RetryEvery: 20 * time.Millisecond,
 		Read: func(context.Context, string) (resources.Reading, error) {
 			return resources.Reading{MemoryTotal: 32 << 30}, nil
 		},

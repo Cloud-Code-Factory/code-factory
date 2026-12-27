@@ -7,6 +7,7 @@ package firstrun
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -16,7 +17,9 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -26,7 +29,7 @@ const (
 	checkEvery = 3 * time.Second
 	checkLimit = 20 * time.Second
 	endLimit   = 25 * time.Second // for FirstRunEndScript, which waits for claude there to be gone
-	closeLimit = 10 * time.Second // the most Close waits
+	closeLimit = 10 * time.Second // the most Close and EndOn wait
 )
 
 // Target is the account a terminal is for: the worker, and the account's config folder there ("" the default account).
@@ -40,11 +43,21 @@ type Manager struct {
 	Run func(ctx context.Context, worker, script string) ([]byte, error)
 	// OnFinished runs once a setup is finished and its claude is gone: the worker's readiness check.
 	OnFinished func(worker string)
+	// Worker is which worker an alias is now (uses.Uses.Now): one added again under it takes over no terminal of the old one's.
+	Worker uses.Now
 
 	mu     sync.Mutex
-	open   map[Target]*run
+	open   map[place]*run
 	closed bool
 }
+
+// place is where a terminal is open: on this very worker, for this account.
+type place struct {
+	worker    uses.Worker
+	configDir string
+}
+
+var errClosed = errors.New("Code Factory is shutting down")
 
 type run struct {
 	once sync.Once
@@ -54,15 +67,18 @@ type run struct {
 
 func (r *run) end() { r.once.Do(func() { close(r.stop) }) }
 
-// EndOn ends the terminals open on the worker, without waiting for them: it was removed.
+// EndOn ends the terminals open on a worker that was removed, and waits for them to be gone from it.
 func (m *Manager) EndOn(worker string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	for t, r := range m.open {
-		if t.Worker == worker {
+	var open []*run
+	for at, r := range m.open {
+		if m.Worker.Ends(at.worker, worker) {
 			r.end()
+			open = append(open, r)
 		}
 	}
+	m.mu.Unlock()
+	wait(open)
 }
 
 // Close ends every terminal and waits for them to be gone from their workers; none opens after it.
@@ -75,6 +91,11 @@ func (m *Manager) Close() {
 		open = append(open, r)
 	}
 	m.mu.Unlock()
+	wait(open)
+}
+
+// wait waits for the runs, told to end, to be gone, for closeLimit at most.
+func wait(open []*run) {
 	timeout := time.NewTimer(closeLimit)
 	defer timeout.Stop()
 	for _, r := range open {
@@ -87,38 +108,45 @@ func (m *Manager) Close() {
 }
 
 // begin makes t's run, once the one open for it, if any, is gone: the page connecting again, or another window, takes it
-// over. false when ctx ends first or the Manager is closed.
-func (m *Manager) begin(ctx context.Context, t Target) (*run, bool) {
+// over. It is done with once end is called. An error when ctx ends first, the Manager is closed, or the worker was removed
+// (config.NotFound): that is looked at as the run is made, so EndOn finds every run there is.
+func (m *Manager) begin(ctx context.Context, t Target) (r *run, end func(), err error) {
 	for {
 		m.mu.Lock()
 		if m.closed {
 			m.mu.Unlock()
-			return nil, false
+			return nil, nil, errClosed
 		}
-		was := m.open[t]
+		worker, err := m.Worker.Is(t.Worker)
+		if err != nil {
+			m.mu.Unlock()
+			return nil, nil, err
+		}
+		at := place{worker, t.ConfigDir}
+		was := m.open[at]
 		if was == nil {
 			r := &run{stop: make(chan struct{}), gone: make(chan struct{})}
 			if m.open == nil {
-				m.open = map[Target]*run{}
+				m.open = map[place]*run{}
 			}
-			m.open[t] = r
+			m.open[at] = r
 			m.mu.Unlock()
-			return r, true
+			return r, func() { m.done(at, r) }, nil
 		}
 		was.end()
 		m.mu.Unlock()
 		select {
 		case <-was.gone:
 		case <-ctx.Done():
-			return nil, false
+			return nil, nil, ctx.Err()
 		}
 	}
 }
 
-func (m *Manager) done(t Target, r *run) {
+func (m *Manager) done(at place, r *run) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.open, t)
+	delete(m.open, at)
 	close(r.gone)
 }
 
@@ -132,12 +160,16 @@ func (m *Manager) isClosed() bool {
 // Serve opens the terminal for t on r's WebSocket, and returns once it is over. The caller has checked who asks, and
 // that t is an account of a worker in the config.
 func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, t Target) {
-	cur, ok := m.begin(r.Context(), t)
-	if !ok {
-		http.Error(w, "Code Factory is shutting down", http.StatusServiceUnavailable)
+	cur, done, err := m.begin(r.Context(), t)
+	if errors.As(err, new(config.NotFound)) {
+		term.Gone(w, r, err.Error())
 		return
 	}
-	defer m.done(t, cur)
+	if err != nil {
+		http.Error(w, errClosed.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	defer done()
 	id := rand.Text()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()

@@ -1,17 +1,20 @@
 // Package uses knows what is using each machine, the Mac or a worker. Whatever Code Factory wants to run on one asks here
 // first (Begin), and in one step either gets the machine or is told what is in the way. What may run beside what, and what
-// keeps a Fly Sprite awake, is said once per kind, in entries. A machine is a worker's alias, or "" for the Mac.
+// keeps a Fly Sprite awake, is said once per kind, in entries. A machine is a worker's alias, or "" for the Mac. Nothing
+// begins on a worker that isn't in the config any more, and removing one tells every kind to end what it has there (End).
 package uses
 
 import (
 	"strings"
 	"sync"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Kind is a kind of use. A new one goes here and in entries.
+// Kind is a kind of use. A new one goes here, in entries, and in the Ends that the server makes (server.Server.Ends): a
+// test fails when it is left out of either.
 type Kind int
 
 const (
@@ -77,34 +80,93 @@ func (e InTheWay) Error() string {
 	return entries[e.Kind].what + " is under way on " + name
 }
 
+// Worker is one worker that has, or had, an alias: one added again under it is another (config.Worker.Added), and may be
+// another machine. The Mac is the zero Worker.
+type Worker struct{ Alias, Added string }
+
+// Now tells which worker an alias is (Uses.Now). A nil one, for tests, knows one worker by each alias, never removed.
+type Now func(alias string) (Worker, error)
+
+// Is is the worker with the alias, or a config.NotFound when there is none.
+func (n Now) Is(alias string) (Worker, error) {
+	if n == nil {
+		return Worker{Alias: alias}, nil
+	}
+	return n(alias)
+}
+
+// Gone is a config.NotFound once w was removed, whether or not another was added under its alias; nil until then.
+func (n Now) Gone(w Worker) error {
+	if now, err := n.Is(w.Alias); err != nil || now != w {
+		return noWorker(w.Alias)
+	}
+	return nil
+}
+
+// Replaced says whether another worker has w's alias now.
+func (n Now) Replaced(w Worker) bool {
+	now, err := n.Is(w.Alias)
+	return err == nil && now != w
+}
+
+// Ends says whether what w has is to end when a worker with the alias was removed: not what one added again has.
+func (n Now) Ends(w Worker, alias string) bool {
+	return w.Alias == alias && (n == nil || n.Gone(w) != nil)
+}
+
+func noWorker(alias string) error { return config.NotFound{Msg: "there is no worker " + alias} }
+
 // Uses are the uses of every machine. A nil one gives every machine to whoever asks, and knows of no use.
 type Uses struct {
 	store *state.Store
+	known func(alias string) (config.Worker, bool)
 
+	// mu is held as the config and the state file are looked at, so nothing that holds one of theirs may wait for it.
 	mu  sync.Mutex
-	now map[string]*[kinds]int // how many uses of each kind there are, by machine
+	now map[Worker]*[kinds]int // how many uses of each kind there are, by machine
 }
 
-// New is a Uses that reads the open jobs and terminals from store.
-func New(store *state.Store) *Uses { return &Uses{store: store, now: map[string]*[kinds]int{}} }
+// New is a Uses that reads the open jobs and terminals from store, and which workers there are from known
+// (config.Config.Worker). A nil known, for tests, has every alias.
+func New(store *state.Store, known func(alias string) (config.Worker, bool)) *Uses {
+	return &Uses{store: store, known: known, now: map[Worker]*[kinds]int{}}
+}
 
-// Begin gives the machine to a use of this kind until end is called, which can be called again; or it is an InTheWay, and
-// nothing began. No other use can begin between the look and the answer.
+// Now is the worker with the alias, or a config.NotFound when the config has none; "" is the Mac.
+func (u *Uses) Now(alias string) (Worker, error) {
+	if u == nil || u.known == nil || alias == "" {
+		return Worker{Alias: alias}, nil
+	}
+	w, ok := u.known(alias)
+	if !ok {
+		return Worker{}, noWorker(alias)
+	}
+	return Worker{Alias: alias, Added: w.Added}, nil
+}
+
+// Begin gives the machine to a use of this kind until end is called, which can be called again; or it is an InTheWay, or a
+// config.NotFound for a worker the config doesn't have, and nothing began. No other use can begin, and no worker can be
+// removed (Remove), between the look and the answer. A use of a worker removed since counts for nothing on another added
+// under its alias.
 func (u *Uses) Begin(machine string, kind Kind) (end func(), err error) {
 	if u == nil {
 		return func() {}, nil
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	w, err := u.Now(machine)
+	if err != nil {
+		return nil, err
+	}
 	if exclude(kind, Job) || exclude(kind, Terminal) {
 		if open := u.open(machine); len(open) > 0 {
 			return nil, InTheWay{Machine: machine, Open: open}
 		}
 	}
-	now := u.now[machine]
+	now := u.now[w]
 	if now == nil {
 		now = &[kinds]int{}
-		u.now[machine] = now
+		u.now[w] = now
 	}
 	for k, n := range now {
 		if n > 0 && exclude(kind, Kind(k)) {
@@ -115,8 +177,61 @@ func (u *Uses) Begin(machine string, kind Kind) (end func(), err error) {
 	return sync.OnceFunc(func() {
 		u.mu.Lock()
 		defer u.mu.Unlock()
-		now[kind]--
+		if now[kind]--; *now == [kinds]int{} {
+			delete(u.now, w)
+		}
 	}), nil
+}
+
+// Keep calls put, which saves the record of a job or a terminal that opened on w, unless w was removed since: false then,
+// with nothing saved. No removal can come in between, so a worker is never removed with one that isn't seen.
+func (u *Uses) Keep(w Worker, put func()) bool {
+	if u != nil {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if Now(u.Now).Gone(w) != nil {
+			return false
+		}
+	}
+	put()
+	return true
+}
+
+// Remove calls out, which takes a worker out of the config or says why it can't be: nothing begins or is kept meanwhile.
+// What runs there goes on until End.
+func (u *Uses) Remove(out func() error) error {
+	if u != nil {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+	}
+	return out()
+}
+
+// Ends says, for each kind, how to end what it has on a worker that was removed, and forget it: it returns once that has
+// ended, or its own limit is up. It leaves alone what another worker added under the alias since has (Now.Ends).
+type Ends [kinds]func(alias string)
+
+// Missing are the kinds it leaves out.
+func (e Ends) Missing() []Kind {
+	var out []Kind
+	for k := Kind(1); k < kinds; k++ {
+		if e[k] == nil {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// End tells every kind to end what it has on the worker with this alias, which the config doesn't have any more, all at
+// once, and waits until each has. The Uses isn't held meanwhile: other machines, and one added again, are given as ever.
+func (u *Uses) End(alias string, how Ends) {
+	var ending sync.WaitGroup
+	for _, end := range how {
+		if end != nil {
+			ending.Go(func() { end(alias) })
+		}
+	}
+	ending.Wait()
 }
 
 // open are the machine's open jobs and terminals.
@@ -146,10 +261,11 @@ func (u *Uses) any(machine string, is func(Kind) bool) bool {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	now := u.now[machine]
-	if now == nil {
+	w, err := u.Now(machine)
+	if err != nil || u.now[w] == nil {
 		return false
 	}
+	now := u.now[w]
 	for k, n := range now {
 		if n > 0 && is(Kind(k)) {
 			return true

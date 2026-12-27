@@ -50,7 +50,7 @@ func startDisplays(t *testing.T, remote string) *displaysRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.h.Uses = uses.New(store)
+	d.h.Uses = uses.New(store, d.sw.Cfg.Worker)
 	d.h.Jobs = &jobs.Manager{Cfg: d.sw.Cfg, Store: store, Uses: d.h.Uses}
 	d.h.Workers = &fakeChecker{results: map[string]workers.Readiness{}}
 	d.h.RunOnWorker = func(_ context.Context, alias, script string) ([]byte, error) {

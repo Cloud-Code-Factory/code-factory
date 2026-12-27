@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -47,6 +48,8 @@ type Manager struct {
 	// Use asks for the worker for a run (uses.Uses.Begin), which has it until end is called: once the worker was checked
 	// again. An error is why it can't have it. nil: every run gets it.
 	Use func(worker string) (end func(), err error)
+	// Worker is which worker an alias is now (uses.Uses.Now): one added again under it has none of the old one's runs.
+	Worker uses.Now
 	// Plan checks the worker now and makes the plan the operator's choice asks for: nil when there is nothing to run, or
 	// it isn't Code Factory's to run there.
 	Plan func(ctx context.Context, worker string, choice workers.InstallChoice) (*workers.InstallPlan, error)
@@ -65,11 +68,12 @@ type Manager struct {
 	What string
 
 	mu     sync.Mutex
-	runs   map[string]*run
+	runs   map[uses.Worker]*run
 	closed bool
 }
 
 type run struct {
+	on      uses.Worker // where it runs
 	st      workers.Install
 	out     [][]byte // each command's output, as it came
 	runs    []workers.InstallCommand
@@ -97,25 +101,29 @@ func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (wo
 		m.mu.Unlock()
 		return workers.Install{}, ErrClosed
 	}
-	before := m.runs[worker]
+	on, err := m.Worker.Is(worker)
+	if err != nil {
+		m.mu.Unlock()
+		return workers.Install{}, err
+	}
+	before := m.runs[on]
 	if before != nil && live(before.st.Phase) {
 		defer m.mu.Unlock()
 		return before.shown(), nil
 	}
 	endUse := func() {}
 	if m.Use != nil {
-		var err error
 		if endUse, err = m.Use(worker); err != nil {
 			m.mu.Unlock()
 			return workers.Install{}, err
 		}
 	}
-	r := &run{st: workers.Install{Plan: planID, Choice: choice, Phase: workers.InstallStarting}, endUse: endUse,
+	r := &run{on: on, st: workers.Install{Plan: planID, Choice: choice, Phase: workers.InstallStarting}, endUse: endUse,
 		stop: make(chan struct{}), stopped: make(chan struct{}), done: make(chan struct{})}
 	if m.runs == nil {
-		m.runs = map[string]*run{}
+		m.runs = map[uses.Worker]*run{}
 	}
-	m.runs[worker] = r
+	m.runs[on] = r
 	m.mu.Unlock()
 
 	// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
@@ -129,6 +137,9 @@ func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (wo
 	if err == nil && r.why != "" {
 		err = errors.New(r.why)
 	}
+	if gone := m.Worker.Gone(on); gone != nil {
+		err = gone
+	}
 	if err == nil && m.OnStart != nil {
 		err = m.OnStart(worker, choice)
 	}
@@ -136,10 +147,10 @@ func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (wo
 		r.endUse()
 		close(r.stopped)
 		close(r.done)
-		if m.runs[worker] == r {
-			delete(m.runs, worker)
+		if m.runs[on] == r {
+			delete(m.runs, on)
 			if before != nil {
-				m.runs[worker] = before
+				m.runs[on] = before
 			}
 		}
 		return workers.Install{}, err
@@ -183,10 +194,12 @@ func (m *Manager) run(worker string, r *run) {
 		m.mu.Unlock()
 	}
 	timeout.Stop()
-	m.cleanUp(worker)
+	if !m.Worker.Replaced(r.on) { // or it would remove the folder of another's install
+		m.cleanUp(worker)
+	}
 	m.mu.Lock()
 	r.st.Phase, r.st.Error = workers.InstallChecking, failed
-	check := !m.closed && m.runs[worker] == r // not of a worker that was removed
+	check := !m.closed && m.runs[r.on] == r && !m.Worker.Replaced(r.on) // not of a worker that was removed
 	m.mu.Unlock()
 	close(r.stopped)
 	if check && m.OnEnded != nil {
@@ -338,12 +351,21 @@ func (r *run) shown() workers.Install {
 	return st
 }
 
+// at is the worker's run, running or the last one; nil when it had none. m.mu is held.
+func (m *Manager) at(worker string) *run {
+	on, err := m.Worker.Is(worker)
+	if err != nil {
+		return nil
+	}
+	return m.runs[on]
+}
+
 // State is the worker's install, running or the last one that ran since code-factory started; its phase is "" when there
 // was none.
 func (m *Manager) State(worker string) workers.Install {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if r := m.runs[worker]; r != nil {
+	if r := m.at(worker); r != nil {
 		return r.shown()
 	}
 	return workers.Install{Runs: []workers.InstallRun{}}
@@ -353,7 +375,7 @@ func (m *Manager) State(worker string) workers.Install {
 // whose commands have ended already stands as it is.
 func (m *Manager) Cancel(worker string) workers.Install {
 	m.mu.Lock()
-	r := m.runs[worker]
+	r := m.at(worker)
 	if r != nil {
 		r.end(m.what() + " was canceled")
 	}
@@ -367,7 +389,7 @@ func (m *Manager) Cancel(worker string) workers.Install {
 // Wait waits for the worker's install, if one is under way, and is how it ended.
 func (m *Manager) Wait(ctx context.Context, worker string) workers.Install {
 	m.mu.Lock()
-	r := m.runs[worker]
+	r := m.at(worker)
 	m.mu.Unlock()
 	if r == nil {
 		return m.State(worker)
@@ -385,13 +407,16 @@ func (m *Manager) Wait(ctx context.Context, worker string) workers.Install {
 // machine.
 func (m *Manager) EndOn(worker string) {
 	m.mu.Lock()
-	r := m.runs[worker]
-	if r != nil {
-		r.end("the worker was removed")
-		delete(m.runs, worker)
+	var all []*run
+	for on, r := range m.runs {
+		if m.Worker.Ends(on, worker) {
+			r.end("the worker was removed")
+			delete(m.runs, on)
+			all = append(all, r)
+		}
 	}
 	m.mu.Unlock()
-	if r != nil {
+	for _, r := range all {
 		r.wait()
 	}
 }

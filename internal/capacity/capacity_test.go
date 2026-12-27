@@ -18,6 +18,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -681,6 +682,38 @@ func TestRemovingAWorkerThatDoesntAnswerIsntHeldUp(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("left %q, held %v", r.folders(), r.isHeld())
 		}
+	}
+}
+
+// A worker added again under the alias has nothing of the old one's test, and ending that leaves its own running, and
+// remembered for a restart.
+func TestAWorkerAddedAgainKeepsItsOwnTest(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	var added atomic.Value
+	added.Store("first")
+	r.Worker = func(alias string) (uses.Worker, error) {
+		return uses.Worker{Alias: alias, Added: added.Load().(string)}, nil
+	}
+	r.start(t, "touch ~/old; sleep 300")
+	r.wait(t, "its command", func(workers.CapacityTest) bool { return r.has("old") })
+	added.Store("second")
+	if st := r.State("box"); st.Phase != "" {
+		t.Errorf("the new worker has the old one's test: %+v", st)
+	}
+	r.start(t, "touch ~/new; sleep 300")
+	r.wait(t, "the new one's command", func(workers.CapacityTest) bool { return r.has("new") })
+	r.EndOn("box")
+	if st := r.State("box"); st.Phase != workers.CapacityRunning {
+		t.Errorf("the new worker's test was ended: %+v", st)
+	}
+	b, err := os.ReadFile(filepath.Join(r.Dir, "capacity-tests.json"))
+	var kept map[string][]string
+	if err == nil {
+		err = json.Unmarshal(b, &kept)
+	}
+	if err != nil || len(kept["box"]) != 1 {
+		t.Errorf("remembered %s: %v", b, err)
 	}
 }
 

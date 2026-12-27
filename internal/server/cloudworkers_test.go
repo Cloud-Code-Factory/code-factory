@@ -24,6 +24,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -66,7 +67,8 @@ func startCloudWorkers(t *testing.T, account testharness.CloudAccount) *cloudWor
 		"forge": {Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 8, Memory: 16 << 30},
 	}}
 	rig.h = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
-	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store}
+	rig.h.Uses = uses.New(rig.store, cfg.Worker)
+	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store, Uses: rig.h.Uses}
 	rig.h.Workers = rig.checker
 	rig.h.CloudDir = rig.dir
 	rig.h.WriteSSHConfig = func() error {
@@ -359,6 +361,37 @@ func TestRemoveCloudWorkerLeavesTheConfigFirstAndComesBackIfTheDeleteFails(t *te
 	}
 	if len(rig.fake.CloudWorkers()) != 0 {
 		t.Error("still at the fake")
+	}
+}
+
+// Nothing begins on a cloud worker while Code Factory Cloud deletes it. One it failed to delete can be used again, signed in
+// to included.
+func TestACloudWorkerThatCouldntBeDeletedCanBeUsedAgain(t *testing.T) {
+	rig := startCloudWorkers(t, cloudWithWorkers)
+	rig.signIn(t)
+	if code, body := rig.addCloud("forge"); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "" })
+	kinds := []uses.Kind{uses.Job, uses.Terminal, uses.Install, uses.FirstRun, uses.SignIn}
+	rig.fake.OnDeleteWorker(func(string) error {
+		for _, k := range kinds {
+			if _, err := rig.h.Use(k)("forge"); err == nil || err.Error() != "there is no worker forge" {
+				t.Errorf("kind %d as it is deleted: %v", k, err)
+			}
+		}
+		return errors.New("the control plane is having a moment")
+	})
+	if resp := rig.do("POST", "/api/worker/remove", `{"alias": "forge"}`); resp.StatusCode == http.StatusOK {
+		t.Fatal("removed")
+	}
+	for _, k := range kinds {
+		end, err := rig.h.Use(k)("forge")
+		if err != nil {
+			t.Errorf("kind %d once it is back: %v", k, err)
+			continue
+		}
+		end()
 	}
 }
 

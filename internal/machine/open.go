@@ -110,10 +110,13 @@ type What struct {
 // check, with the job's cleaned environment in the repo's folder (ErrSignInRefused), and a blank terminal needs only
 // the repo's folder (ErrNotReady); on a worker the gate is its readiness check, for a job and a blank terminal alike
 // (ErrNotReady, or ErrUnreachable). A worker known to be down and not yet due another try fails at once, with no
-// round trip, and so does a machine that a capacity test uses (ErrNotReady). Nothing is made when it refuses. The start
-// uses the machine (package uses) from here until Done.
+// round trip, and so does a machine that a capacity test uses (ErrNotReady), and a worker that was removed
+// (config.NotFound). Nothing is made when it refuses. The start uses the machine (package uses) from here until Done.
 func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
 	done, err := m.a.starting(useOf(w.Kind))
+	if errors.As(err, new(config.NotFound)) {
+		return nil, err
+	}
 	if err != nil {
 		name := "worker " + m.a.name()
 		if _, ok := m.a.(mac); ok {

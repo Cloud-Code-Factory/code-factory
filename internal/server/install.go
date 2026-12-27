@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
-	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -55,12 +54,8 @@ func (s *Server) startInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := s.Installs.Start(req.Alias, req.Plan, choice)
 	logAction("install on a worker", err, "worker", req.Alias, "docker", req.Docker)
-	if errors.Is(err, install.ErrClosed) {
-		httpError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
 	if err != nil {
-		httpError(w, http.StatusConflict, err.Error())
+		notStarted(w, err, http.StatusConflict)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"install": st})

@@ -29,6 +29,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -58,7 +59,7 @@ const (
 	readLimit = 10 * time.Second
 	readsLost = 2                // this many reads of the memory that fail in a row stop it
 	waitLimit = 40 * time.Second // the most a Cancel or a Close waits
-	// removedWait is the most an EndOn waits, which holds up the worker's removal, or the CLI's for every worker.
+	// removedWait is the most an EndOn waits, which holds up the worker's removal.
 	removedWait = 5 * time.Second
 )
 
@@ -104,6 +105,8 @@ type Manager struct {
 	// Hold asks for the worker for a test (uses.Uses.Begin), which has it until release is called, or says why it can't
 	// have it.
 	Hold func(worker string) (release func(), err error)
+	// Worker is which worker an alias is now (uses.Uses.Now): one added again under it has none of the old one's tests.
+	Worker uses.Now
 	// Check looks at the worker, held, and says what it has, or why it can't be tested now.
 	Check func(ctx context.Context, worker string) (Machine, error)
 	// Local is the Mac, which the three above but Hold aren't asked about; nil: it isn't tested.
@@ -119,7 +122,7 @@ type Manager struct {
 	Work workers.CapacityWork
 
 	mu      sync.Mutex
-	tests   map[string]*test
+	tests   map[uses.Worker]*test
 	closed  chan struct{} // closed by Close; made by done
 	closing bool
 	clears  sync.WaitGroup
@@ -162,7 +165,12 @@ func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 		m.mu.Unlock()
 		return workers.CapacityTest{}, ErrClosed
 	}
-	before := m.tests[worker]
+	on, err := m.Worker.Is(worker)
+	if err != nil {
+		m.mu.Unlock()
+		return workers.CapacityTest{}, err
+	}
+	before := m.tests[on]
 	if before != nil && live(before.st.Phase) {
 		defer m.mu.Unlock()
 		return before.shown(), nil
@@ -174,9 +182,9 @@ func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 	}
 	t.ctx, t.cancel = context.WithCancel(context.Background())
 	if m.tests == nil {
-		m.tests = map[string]*test{}
+		m.tests = map[uses.Worker]*test{}
 	}
-	m.tests[worker] = t
+	m.tests[on] = t
 	m.mu.Unlock()
 
 	release, err := m.Hold(worker)
@@ -186,6 +194,10 @@ func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 		if machine, err = m.check(context.Background(), worker); err == nil {
 			t.copies = Copies(machine)
 			err = m.remember(worker, t.id) // before anything of it is made there
+		}
+		if gone := m.Worker.Gone(on); gone != nil {
+			m.forget(worker, t.id)
+			err = gone
 		}
 		if err != nil {
 			release()
@@ -197,10 +209,10 @@ func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 	if err != nil {
 		t.cancel()
 		close(t.stopped)
-		if m.tests[worker] == t {
-			delete(m.tests, worker)
+		if m.tests[on] == t {
+			delete(m.tests, on)
 			if before != nil {
-				m.tests[worker] = before
+				m.tests[on] = before
 			}
 		}
 		return workers.CapacityTest{}, err
@@ -564,12 +576,21 @@ func (t *test) shown() workers.CapacityTest {
 	return st
 }
 
+// at is the worker's test, running or the last one, and where it is kept; nil when it had none. m.mu is held.
+func (m *Manager) at(worker string) (uses.Worker, *test) {
+	on, err := m.Worker.Is(worker)
+	if err != nil {
+		return on, nil
+	}
+	return on, m.tests[on]
+}
+
 // State is the worker's test, running or the last one that ran since code-factory started and wasn't dismissed; its phase
 // is "" when there is none.
 func (m *Manager) State(worker string) workers.CapacityTest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if t := m.tests[worker]; t != nil {
+	if _, t := m.at(worker); t != nil {
 		return t.shown()
 	}
 	return workers.CapacityTest{Rounds: []workers.CapacityRound{}}
@@ -579,38 +600,53 @@ func (m *Manager) State(worker string) workers.CapacityTest {
 func (m *Manager) Dismiss(worker string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if t := m.tests[worker]; t != nil && !live(t.st.Phase) {
-		delete(m.tests, worker)
+	if on, t := m.at(worker); t != nil && !live(t.st.Phase) {
+		delete(m.tests, on)
 	}
 }
 
 // Cancel ends the worker's test, on the worker too, and returns how it stands once nothing of it is left there.
 func (m *Manager) Cancel(worker string) workers.CapacityTest {
-	m.cancel(worker, waitLimit)
-	return m.State(worker)
-}
-
-// cancel ends the worker's test and waits, at most limit, until nothing of it is left there.
-func (m *Manager) cancel(worker string, limit time.Duration) {
 	m.mu.Lock()
-	t := m.tests[worker]
+	_, t := m.at(worker)
 	if t != nil {
 		t.stop(workers.StopCanceled, "")
 	}
 	m.mu.Unlock()
 	if t != nil {
-		t.wait(limit)
+		t.wait(waitLimit)
 	}
+	return m.State(worker)
 }
 
 // EndOn ends the worker's test and forgets it: it was removed, and one added again under its name may be another machine.
 // It waits only a little for a worker that doesn't answer: the guard there removes the test by itself once it hears nothing.
 func (m *Manager) EndOn(worker string) {
-	m.cancel(worker, removedWait)
 	m.mu.Lock()
-	delete(m.tests, worker)
+	old := map[uses.Worker]*test{}
+	for on, t := range m.tests {
+		if m.Worker.Ends(on, worker) {
+			t.stop(workers.StopCanceled, "")
+			old[on] = t
+		}
+	}
 	m.mu.Unlock()
-	if ids := m.remembered()[worker]; len(ids) > 0 {
+	for _, t := range old {
+		t.wait(removedWait)
+	}
+	// Read before the tests are: one added again under the alias may start its own meanwhile, which is left alone.
+	ids := m.remembered()[worker]
+	m.mu.Lock()
+	for on := range old {
+		delete(m.tests, on)
+	}
+	for on, t := range m.tests {
+		if on.Alias == worker {
+			ids = slices.DeleteFunc(ids, func(id string) bool { return id == t.id })
+		}
+	}
+	m.mu.Unlock()
+	if len(ids) > 0 {
 		m.forget(worker, ids...)
 	}
 }
