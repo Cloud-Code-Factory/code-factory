@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // PR is a pull request the fake gh serves.
@@ -74,6 +75,12 @@ func (s *Server) FailGh(repo, msg string) {
 func (s *Server) SetMe(login string) {
 	s.t.Helper()
 	s.editWorld("me", func(json.RawMessage) any { return login })
+}
+
+// SetGhDelay makes every gh call from now on take this long before it answers, as Options.GhDelay does from the start.
+func (s *Server) SetGhDelay(d time.Duration) {
+	s.t.Helper()
+	s.editWorld("delayMs", func(json.RawMessage) any { return d.Milliseconds() })
 }
 
 // editWorld replaces one key of the fake gh's world with what change makes of it, whole (the fake may be reading).

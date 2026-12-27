@@ -9,7 +9,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// The starts of jobs and blank terminals under way: once a worker is removed, those there are cut short (EndStarts), and
+// The starts of jobs and blank terminals under way. The console doesn't remove a worker with one (uses.Uses.Remove), but
+// the CLI, another process, can't see them: once it removed a worker, those there are cut short (EndStarts), and
 // one that got through all the same isn't kept (uses.Uses.Keep) and is undone.
 
 // startsLimit is the most EndStarts waits for a start to be undone.

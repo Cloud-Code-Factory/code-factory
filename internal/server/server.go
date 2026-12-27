@@ -41,6 +41,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -336,7 +337,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		for _, j := range all {
 			if !j.Dismissed {
 				v := jobView(j)
-				if since, down := s.Jobs.Unreachable(j); down {
+				if since, down := s.Jobs.Away(window.OfJob(j)); down {
 					v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 				}
 				st.Jobs = append(st.Jobs, v)
@@ -346,7 +347,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		for _, t := range terms {
 			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
-			if since, down := s.Jobs.TerminalUnreachable(t); down {
+			if since, down := s.Jobs.Away(window.OfTerminal(t)); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 			}
 			st.Terminals = append(st.Terminals, v)
@@ -588,7 +589,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 			term.Gone(w, r, "no running blank terminal with that id")
 			return
 		}
-		s.Terms.ServeOn(w, r, s.Jobs.TmuxOfTerminal(t), t.Pane, adm)
+		s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(t.Worker), t.Pane, adm)
 		return
 	}
 	if id := r.URL.Query().Get("window"); id != "" {
@@ -604,7 +605,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if worker != "" {
-			s.Terms.ServeOn(w, r, s.Jobs.TmuxOfWorker(worker), ws[i].Pane, adm)
+			s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(worker), ws[i].Pane, adm)
 			return
 		}
 		s.Terms.Serve(w, r, ws[i].Pane, adm)
@@ -619,7 +620,7 @@ func (s *Server) terminal(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "that job has no window yet")
 		return
 	}
-	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j), j.Pane, adm)
+	s.Terms.ServeOn(w, r, s.Jobs.TmuxOf(j.Worker), j.Pane, adm)
 }
 
 // noWindow answers a terminal's request for window id on worker ("": the Mac), which isn't among the windows no job
@@ -633,10 +634,7 @@ func (s *Server) noWindow(w http.ResponseWriter, r *http.Request, id, worker str
 			return
 		}
 	}
-	tm := s.Jobs.Tmux
-	if worker != "" {
-		tm = s.Jobs.TmuxOfWorker(worker)
-	}
+	tm := s.Jobs.TmuxOf(worker)
 	ws, err := tm.Windows(r.Context(), sessions.TmuxSession)
 	switch {
 	case tm.Unreachable(err):

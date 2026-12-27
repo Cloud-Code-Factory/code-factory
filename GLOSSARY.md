@@ -29,7 +29,7 @@ The one Claude Code session that runs a job, from its first prompt through its m
 _Avoid_: agent
 
 **Window**:
-A job's session or a blank terminal as the console shows it: a window on the desktop, or a row in a phone's Windows list, opened full screen from there or from Overview.
+A job's session or a blank terminal as the console shows it: a window on the desktop, or a row in a phone's Windows list, opened full screen from there or from Overview. On the server it has one record, held by the job or the blank terminal: the machine it is on, its tmux window and pane, and what is still to end there. That last is set when the job ends, or the terminal is closed, while the worker can't be reached: the window is ended once the worker is back, and forgotten when the worker is removed. It doesn't count as using the worker.
 _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 
 **Overview**:

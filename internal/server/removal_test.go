@@ -266,38 +266,49 @@ func TestARemovalLeavesTheConnectionOfAWorkerAddedAgain(t *testing.T) {
 	}
 }
 
-// The real server: a job or a terminal whose worker is removed as it starts is refused, and leaves nothing running there,
+// The real server: a job or a terminal whose worker the CLI removes as it starts (the console refuses to) is refused, and leaves nothing running there,
 // no claim and no failed job.
 func TestAWorkerRemovedAsAJobOrATerminalStartsThere(t *testing.T) {
 	testharness.Parallel(t)
 	for name, c := range map[string]struct {
 		path, body string
+		before     func(call []string) bool // an earlier gh call, from which on gh is slow
 		reached    func(call []string) bool // the gh call it is removed at
 	}{
 		"a job, as it is claimed": {"/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`,
-			func(c []string) bool { return len(c) > 1 && c[0] == "issue" && c[1] == "comment" }},
-		"a terminal, as its repo is cloned": {"/api/terminal", `{"repo":"acme/widgets","kind":"claude","worker":"cf-test"}`,
+			func(c []string) bool { return len(c) > 1 && c[0] == "repo" && c[1] == "clone" },
+			func(c []string) bool { return len(c) > 1 && c[0] == "issue" && c[1] == "edit" }},
+		"a terminal, as its repo is cloned": {"/api/terminal", `{"repo":"acme/widgets","kind":"claude","worker":"cf-test"}`, nil,
 			func(c []string) bool { return len(c) > 1 && c[0] == "repo" && c[1] == "clone" }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			testharness.Parallel(t)
 			s, _ := onWorker(t, testharness.Options{GhDelay: 500 * time.Millisecond})
 			workerChecked(t, s)
+			slow := func() { s.SetGhDelay(3 * time.Second) } // longer than the server takes to read the config again
+			if c.before == nil {
+				slow()
+			}
 			type answer struct {
 				code int
 				body string
 			}
 			started := make(chan answer)
 			go func() { code, b := s.Post(c.path, c.body); started <- answer{code, string(b)} }()
-			s.WaitFor("the start to get there", func() bool { return slices.ContainsFunc(s.Calls(), c.reached) })
-			if code, b := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusOK {
-				t.Fatalf("remove: %d %s", code, b)
+			if c.before != nil {
+				s.WaitFor("the start to nearly get there", func() bool { return slices.ContainsFunc(s.Calls(), c.before) })
+				slow()
 			}
+			s.WaitFor("the start to get there", func() bool { return slices.ContainsFunc(s.Calls(), c.reached) })
+			if code, out := s.Workers("remove", "cf-test"); code != 0 {
+				t.Fatalf("remove: %d %s", code, out)
+			}
+			a := <-started
 			ws, err := s.WorkerTmux.Windows(context.Background(), "code-factory")
 			if err == nil && slices.ContainsFunc(ws, func(w tmux.Window) bool { return w.Name != "home" }) {
 				t.Errorf("windows left there: %+v", ws)
 			}
-			if a := <-started; a.code != http.StatusConflict || !strings.Contains(a.body, `no worker named \"cf-test\" in the config`) {
+			if a.code != http.StatusConflict || !strings.Contains(a.body, `no worker named \"cf-test\" in the config`) {
 				t.Errorf("the start: %d %s", a.code, a.body)
 			}
 			var st struct {

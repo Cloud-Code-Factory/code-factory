@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 func newUses(t *testing.T) (*uses.Uses, *state.Store) {
@@ -20,7 +22,7 @@ func newUses(t *testing.T) (*uses.Uses, *state.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return uses.New(store, nil), store
+	return uses.New(window.InUseIn(store), nil), store
 }
 
 func begin(t *testing.T, u *uses.Uses, machine string, k uses.Kind) (end func()) {
@@ -168,6 +170,53 @@ func TestWhatKeepsASpriteAwake(t *testing.T) {
 	}
 }
 
+// A job that ended with its window still to end there doesn't keep a Sprite awake or its worker in use; a live one does.
+func TestAnEndedJobUsesNothing(t *testing.T) {
+	u, store, cfg := removable(t, "mini")
+	job := state.Job{ID: "j1", Repo: "o/r", Name: "o-r-1", Status: state.Working, Worker: "mini"}
+	out := func(inUse func(string) []string) error { return cfg.RemoveWorker("mini", inUse) }
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Remove("mini", out); !u.Awake("mini") || err == nil || !strings.Contains(err.Error(), "o-r-1") {
+		t.Errorf("with a live job: awake %v, the removal %v", u.Awake("mini"), err)
+	}
+	job.Status, job.KillOnReach = state.Stopped, "@5"
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
+	if u.Awake("mini") {
+		t.Error("a stopped job keeps mini awake")
+	}
+	if err := u.Remove("mini", out); err != nil {
+		t.Errorf("with a stopped job: %v", err)
+	}
+}
+
+// A job or a terminal that is starting keeps its worker from being removed, before it is on the state file; no other use
+// does.
+func TestWhatIsStartingKeepsItsWorker(t *testing.T) {
+	for _, k := range uses.Kinds() {
+		u, _, cfg := removable(t, "mini")
+		out := func(inUse func(string) []string) error { return cfg.RemoveWorker("mini", inUse) }
+		end := begin(t, u, "mini", k)
+		err := u.Remove("mini", out)
+		if k != uses.Job && k != uses.Terminal {
+			if err != nil {
+				t.Errorf("kind %d: %v", k, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), "one is starting") {
+			t.Errorf("kind %d: removed while it starts: %v", k, err)
+		}
+		end()
+		if err := u.Remove("mini", out); err != nil {
+			t.Errorf("kind %d, once it is done: %v", k, err)
+		}
+	}
+}
+
 // Many starts at the same moment: a capacity test never has a machine together with what it excludes.
 func TestManyStartsAtOnceNeverShareWithATest(t *testing.T) {
 	u, _ := newUses(t)
@@ -226,7 +275,7 @@ func removable(t *testing.T, aliases ...string) (u *uses.Uses, store *state.Stor
 	for _, a := range aliases {
 		add(t, cfg, a)
 	}
-	return uses.New(store, cfg.Worker), store, cfg
+	return uses.New(window.InUseIn(store), cfg.Worker), store, cfg
 }
 
 func add(t *testing.T, cfg *config.Config, alias string) {
@@ -237,7 +286,7 @@ func add(t *testing.T, cfg *config.Config, alias string) {
 }
 
 func remove(u *uses.Uses, cfg *config.Config, alias string) error {
-	return u.Remove(func() error { return cfg.RemoveWorker(alias, nil) })
+	return u.Remove(alias, func(func(string) []string) error { return cfg.RemoveWorker(alias, nil) })
 }
 
 // Once a worker is removed no kind of use begins there, and the refusal says that there is no such worker. The Mac and
@@ -395,15 +444,7 @@ func TestAJobIsNeverKeptOnARemovedWorker(t *testing.T) {
 			})
 		})
 		wg.Go(func() {
-			refused = u.Remove(func() error {
-				return cfg.RemoveWorker("mini", func(string) []string {
-					var names []string
-					for _, j := range store.Jobs() {
-						names = append(names, j.Name)
-					}
-					return names
-				})
-			})
+			refused = u.Remove("mini", func(inUse func(string) []string) error { return cfg.RemoveWorker("mini", inUse) })
 		})
 		wg.Wait()
 		if kept != (refused != nil) || kept != (len(store.Jobs()) == 1) {

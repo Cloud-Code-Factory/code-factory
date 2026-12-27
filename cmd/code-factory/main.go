@@ -51,6 +51,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
 	"github.com/Cloud-Code-Factory/code-factory/web"
@@ -538,7 +539,7 @@ func start(o options) (*started, error) {
 	if err := h.Connect.Clear(); err != nil {
 		slog.Error("removing what machines that weren't added left", "error", err.Error())
 	}
-	h.Uses = uses.New(store, cfg.Worker)
+	h.Uses = uses.New(window.InUseIn(store), cfg.Worker)
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir, made: &sync.Map{}}}

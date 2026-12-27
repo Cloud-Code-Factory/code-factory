@@ -121,9 +121,8 @@ type Job struct {
 	// recorded before jobs kept it.
 	Title   string `json:"title,omitempty"`
 	Account string `json:"account"` // empty: the default account
-	// Worker is the alias of the worker its session runs on (ADR 0007); empty: this machine. Its worktree, plugin
-	// folder, window and pane are the worker's then.
-	Worker string `json:"worker,omitempty"`
+	// WindowRecord is its session's window, and the machine that is on.
+	WindowRecord
 	// Implementers is its machine's implementers at once as it started, which its session was told; 0 in a job recorded
 	// before jobs kept it.
 	Implementers int `json:"implementers,omitempty"`
@@ -136,8 +135,6 @@ type Job struct {
 	Worktree  string    `json:"worktree,omitempty"`
 	Branch    string    `json:"branch,omitempty"`
 	SessionID string    `json:"sessionId,omitempty"`
-	Window    string    `json:"window,omitempty"`    // tmux window id, @N
-	Pane      string    `json:"pane,omitempty"`      // tmux pane id, %N
 	PluginDir string    `json:"pluginDir,omitempty"` // the plugin folder its session runs with: kept while it is live
 	Claimed   bool      `json:"claimed"`             // its claims are on in GitHub
 	HookToken string    `json:"hookToken,omitempty"`
@@ -181,9 +178,6 @@ type Job struct {
 	// after its repo is removed or while no config is loaded. nil in a job recorded before jobs kept them. Merge is
 	// the exception: it is read live from the config, and taken from here only once the repo is out of the config.
 	RepoConfig *config.Repo `json:"repoConfig,omitempty"`
-	// KillOnReach is the window on its worker still to kill, by id, with the job's window name: it ended while
-	// its worker couldn't be reached, and the window goes once the worker is back.
-	KillOnReach string `json:"killOnReach,omitempty"`
 }
 
 // File is the state file's contents.

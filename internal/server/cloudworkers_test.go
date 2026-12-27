@@ -25,6 +25,7 @@ import (
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -67,7 +68,7 @@ func startCloudWorkers(t *testing.T, account testharness.CloudAccount) *cloudWor
 		"forge": {Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 8, Memory: 16 << 30},
 	}}
 	rig.h = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
-	rig.h.Uses = uses.New(rig.store, cfg.Worker)
+	rig.h.Uses = uses.New(window.InUseIn(rig.store), cfg.Worker)
 	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store, Uses: rig.h.Uses}
 	rig.h.Workers = rig.checker
 	rig.h.CloudDir = rig.dir

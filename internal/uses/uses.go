@@ -9,8 +9,6 @@ import (
 	"sync"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
-	"github.com/Cloud-Code-Factory/code-factory/internal/state"
-	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // Kind is a kind of use. A new one goes here, in entries, and in the Ends that the server makes (server.Server.Ends): a
@@ -65,7 +63,7 @@ func exclude(a, b Kind) bool {
 // InTheWay is why a machine wasn't given: the jobs and terminals open there, by name, or else the kind of use there.
 type InTheWay struct {
 	Machine string
-	Open    []string // as workers.InUse names them
+	Open    []string // as window.InUse names them
 	Kind    Kind     // while Open is empty
 }
 
@@ -118,7 +116,7 @@ func noWorker(alias string) error { return config.NotFound{Msg: "there is no wor
 
 // Uses are the uses of every machine. A nil one gives every machine to whoever asks, and knows of no use.
 type Uses struct {
-	store *state.Store
+	open  func(machine string) []string
 	known func(alias string) (config.Worker, bool)
 
 	// mu is held as the config and the state file are looked at, so nothing that holds one of theirs may wait for it.
@@ -126,10 +124,10 @@ type Uses struct {
 	now map[Worker]*[kinds]int // how many uses of each kind there are, by machine
 }
 
-// New is a Uses that reads the open jobs and terminals from store, and which workers there are from known
-// (config.Config.Worker). A nil known, for tests, has every alias.
-func New(store *state.Store, known func(alias string) (config.Worker, bool)) *Uses {
-	return &Uses{store: store, known: known, now: map[Worker]*[kinds]int{}}
+// New is a Uses that asks open for a machine's live jobs and open terminals (window.InUseIn), and known for which workers
+// there are (config.Config.Worker). A nil known, for tests, has every alias.
+func New(open func(machine string) []string, known func(alias string) (config.Worker, bool)) *Uses {
+	return &Uses{open: open, known: known, now: map[Worker]*[kinds]int{}}
 }
 
 // Now is the worker with the alias, or a config.NotFound when the config has none; "" is the Mac.
@@ -197,14 +195,24 @@ func (u *Uses) Keep(w Worker, put func()) bool {
 	return true
 }
 
-// Remove calls out, which takes a worker out of the config or says why it can't be: nothing begins or is kept meanwhile.
-// What runs there goes on until End.
-func (u *Uses) Remove(out func() error) error {
-	if u != nil {
-		u.mu.Lock()
-		defer u.mu.Unlock()
+// Remove calls out, which takes the worker alias out of the config or says why it can't be: nothing begins or is kept
+// meanwhile. inUse is what keeps it from being removed: its live jobs and open terminals, by name, and those starting
+// there, which have no name yet. What else runs there goes on until End.
+func (u *Uses) Remove(alias string, out func(inUse func(alias string) []string) error) error {
+	if u == nil {
+		return out(func(string) []string { return nil })
 	}
-	return out()
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	// Looked at before out, which holds the config as it asks inUse: which worker the alias is can't be read then.
+	starting := u.has(alias, func(k Kind) bool { return k == Job || k == Terminal })
+	return out(func(alias string) []string {
+		open := u.open(alias)
+		if len(open) == 0 && starting {
+			return []string{"one is starting"}
+		}
+		return open
+	})
 }
 
 // Ends says, for each kind, how to end what it has on a worker that was removed, and forget it: it returns once that has
@@ -234,18 +242,13 @@ func (u *Uses) End(alias string, how Ends) {
 	ending.Wait()
 }
 
-// open are the machine's open jobs and terminals.
-func (u *Uses) open(machine string) []string {
-	return workers.InUse(u.store.Jobs(), u.store.Terminals(), machine)
-}
-
 // Testing says whether the machine is held for a capacity test, and takes no job or terminal.
 func (u *Uses) Testing(machine string) bool {
 	return u.any(machine, func(k Kind) bool { return k == CapacityTest })
 }
 
 // Awake says whether anything there keeps the machine awake, were it a Fly Sprite: a use, or an open job or terminal. A
-// terminal closed while the worker was unreachable doesn't, as workers.InUse doesn't count it.
+// window still to end there doesn't, as window.InUse doesn't count it.
 func (u *Uses) Awake(machine string) bool {
 	if u == nil {
 		return false
@@ -261,6 +264,11 @@ func (u *Uses) any(machine string, is func(Kind) bool) bool {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	return u.has(machine, is)
+}
+
+// has is any, with u.mu held.
+func (u *Uses) has(machine string, is func(Kind) bool) bool {
 	w, err := u.Now(machine)
 	if err != nil || u.now[w] == nil {
 		return false

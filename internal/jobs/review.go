@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // Review terminals: a blank Claude terminal for one open pull request (state.Terminal's PullRequest), opened by
@@ -51,7 +51,7 @@ func (m *Manager) ReviewTerminal(ctx context.Context, repo string, pr int) (stat
 
 // awaitReviewEnds waits for the review terminals of repo's pull request that are ending on worker ("" the Mac): until
 // one has, its worktree there has the branch checked out, which a new one's needs. One closed while the worker couldn't
-// be reached (KillOnReach) is ended here, rather than at the next spool pass (closeOnReach), unless the worker still
+// be reached is ended here, rather than at the next spool pass (catchUp), unless the worker still
 // can't be: opening the new one says so.
 func (m *Manager) awaitReviewEnds(ctx context.Context, repo string, pr int, worker string) {
 	for _, t := range m.Store.Terminals() {
@@ -60,7 +60,7 @@ func (m *Manager) awaitReviewEnds(ctx context.Context, repo string, pr int, work
 		}
 		done := m.awaitEnd(t.ID)
 		if m.WorkerReachable(worker) || m.Reach.Due(worker) {
-			_ = m.endClosed(ctx, t.ID) // logged there; a worktree still in the way refuses the new one
+			_ = m.endLeft(ctx, window.OfTerminal(t)) // logged there; a worktree still in the way refuses the new one
 		}
 		done()
 	}
@@ -133,15 +133,6 @@ func firstPrompt(t state.Terminal) string {
 			"no edits, no commits, and no comments or reviews on GitHub, unless I ask for them here.", t.PullRequest, fork)
 	}
 	return ""
-}
-
-// closeRule is what becomes of t's worktree when it ends. A review terminal's branch isn't its own, so what counts is
-// whether origin has all of it. A fork's has a branch of its own, as any Claude terminal has.
-func closeRule(t state.Terminal) machine.Rule {
-	if t.PullRequest > 0 && !t.Fork {
-		return machine.RemoveIfPushed
-	}
-	return machine.RemoveIfUntouched
 }
 
 // Merge in a review terminal (ADR 0016): your click types reviewMergeLine into its session, while its pull request is open and
@@ -219,7 +210,7 @@ func (m *Manager) readPull(ctx context.Context, t state.Terminal) (tracker.PullN
 func (m *Manager) checkReviews(ctx context.Context) (wait func()) {
 	var reads sync.WaitGroup
 	for _, t := range m.Store.Terminals() {
-		if t.PullRequest == 0 || t.Merged || t.KillOnReach != "" {
+		if t.PullRequest == 0 || t.Merged || !window.OfTerminal(t).Open() {
 			continue
 		}
 		reads.Go(func() {
@@ -283,7 +274,7 @@ func (m *Manager) CanMergeTerminal(t state.Terminal) bool {
 	if t.PullRequest == 0 || !t.Mergeable || t.Merged || !t.Idle {
 		return false
 	}
-	if _, down := m.TerminalUnreachable(t); down {
+	if _, down := m.Away(window.OfTerminal(t)); down {
 		return false
 	}
 	m.pullMu.Lock()
@@ -310,7 +301,7 @@ func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal,
 	}
 	// One click at a time: the second finds the first's line typed.
 	defer m.itemLock(t.Repo, t.PullRequest)()
-	if _, down := m.TerminalUnreachable(t); down {
+	if _, down := m.Away(window.OfTerminal(t)); down {
 		return refused("its worker " + t.Worker + " can't be reached")
 	}
 	pr, err := m.readPull(ctx, t)
@@ -322,7 +313,7 @@ func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal,
 	}
 	ctx, cancel := context.WithTimeout(ctx, pullReadTimeout)
 	defer cancel()
-	tm := m.TmuxOfTerminal(t)
+	tm := m.TmuxOf(t.Worker)
 	turn := tm.PaneTurn(ctx, t.Pane)
 	if _, why := screenWait(turn.State, t.Worktree, t.Worker); why != "" {
 		return refused("its session waits for your answer: " + why)

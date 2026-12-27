@@ -8,6 +8,7 @@ import (
 	"runtime"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -29,15 +30,7 @@ func (s *Server) jobsOn(alias string) []string {
 	if s.Jobs == nil || s.Jobs.Store == nil {
 		return []string{}
 	}
-	return append([]string{}, workers.JobsOn(s.Jobs.Store.Jobs(), alias)...)
-}
-
-// inUse are the live jobs and the blank terminals on the worker: while it has any, it can't be removed.
-func (s *Server) inUse(alias string) []string {
-	if s.Jobs == nil || s.Jobs.Store == nil {
-		return nil
-	}
-	return workers.InUse(s.Jobs.Store.Jobs(), s.Jobs.Store.Terminals(), alias)
+	return append([]string{}, window.InUse(s.Jobs.Store.Jobs(), nil, alias)...)
 }
 
 func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
@@ -243,8 +236,8 @@ func (s *Server) dismissSuggestion(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": req.Alias})
 }
 
-// removeWorker takes a worker out, unless it still has jobs or open blank terminals. The records of its terminals
-// closed while it couldn't be reached go with it (jobs.DropClosedTerminals).
+// removeWorker takes a worker out, unless it still has live jobs or open blank terminals. What was still to end there is
+// forgotten with it (EndOn).
 func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
 	if !decode(w, r, &req) {
@@ -271,9 +264,6 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)
 	}
-	if s.Jobs != nil && s.Jobs.Store != nil {
-		s.Jobs.DropClosedTerminals(req.Alias)
-	}
 	s.forgetCloudWorker(req.Alias)
 	s.EndOn(req.Alias)
 	if _, back := s.cfg.Worker(req.Alias); wk.Address != nil && s.CloseWorker != nil && !back {
@@ -289,16 +279,19 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
 }
 
-// takeOut takes a worker out of the config, unless it has jobs or open blank terminals. Nothing begins there from then on.
+// takeOut takes a worker out of the config, unless it has live jobs or open blank terminals, or one is starting there.
+// Nothing begins there from then on.
 func (s *Server) takeOut(alias string) error {
-	return s.Uses.Remove(func() error { return s.cfg.RemoveWorker(alias, s.inUse) })
+	return s.Uses.Remove(alias, func(inUse func(alias string) []string) error { return s.cfg.RemoveWorker(alias, inUse) })
 }
 
-// EndOn is for a worker that was removed, here or by the CLI: it forgets its figures and addresses, and what its jobs said
-// of its memory, and then has everything Code Factory runs there end, all at once, and waits for that.
+// EndOn is for a worker that was removed, here or by the CLI: it forgets its figures and addresses, what its jobs said of
+// its memory and what was still to end there (jobs.ForgetLeft), and then has everything Code Factory runs there end, all at
+// once, and waits for that.
 func (s *Server) EndOn(alias string) {
 	s.forgetWorkerUse(alias)
 	if s.Jobs != nil && s.Jobs.Store != nil {
+		s.Jobs.ForgetLeft()
 		if err := s.Jobs.Store.DropWorkerMemory(func(a string) bool { return a == alias }); err != nil {
 			slog.Error("forgetting a removed worker's memory use", "worker", alias, "error", err.Error())
 		}

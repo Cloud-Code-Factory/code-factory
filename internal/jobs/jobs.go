@@ -25,6 +25,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -106,6 +107,8 @@ type Manager struct {
 	// and the jobs the flow is typing a step into (typing).
 	settleMu sync.Mutex
 	settling map[string]bool
+
+	removals window.Removals // the removals of workers under way that may still put theirs back (KeepLeft)
 
 	usageMu   sync.Mutex
 	usageLeft map[string]bool // worker\x00account pairs whose usage is being left out, logged once (sameLogin)
@@ -428,10 +431,12 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	j.Window, j.Pane, j.Status = opened.Window.ID, opened.Window.Pane, state.Working
 	j.Since = time.Now().UTC()
 	if !m.Uses.Keep(st.on, func() { err = m.Store.Put(j) }) {
-		if _, eerr := m.endWindow(context.WithoutCancel(ctx), &j, machine.Keep); eerr != nil {
+		left, _, eerr := m.endWindow(context.WithoutCancel(ctx), j, machine.Keep)
+		if left.KillOnReach != "" { // it won't be back
+			eerr = machine.ErrUnreachable
+		}
+		if eerr != nil {
 			slog.Warn("a job's session left on a removed worker", "job", j.Name, "worker", worker, "error", eerr)
-		} else if j.KillOnReach != "" { // it won't be back
-			slog.Warn("a job's session left on a removed worker", "job", j.Name, "worker", worker, "error", machine.ErrUnreachable)
 		}
 		j.Window, j.Pane, j.KillOnReach = "", "", ""
 		return unclaim(noWorker(worker), "had its worker removed as it started")

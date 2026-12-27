@@ -2,7 +2,7 @@ package server_test
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"os"
@@ -317,23 +317,35 @@ func TestTheRestartCheckEndsTheGrantOfAJobItFails(t *testing.T) {
 	})
 }
 
-// A cloud worker removed as a job starts there takes the job's grant with it, also when Code Factory Cloud then can't delete
-// the worker and it is put back: no job is left that would end the grant.
+// A cloud worker isn't removed while a job starts there. One taken out of the config by hand then takes the job's grant with
+// it: no job is left that would end the grant, and the worker is still there at Code Factory Cloud.
 func TestTheGrantOfAStartWhoseWorkerWasRemovedIsRevoked(t *testing.T) {
 	testharness.Parallel(t)
 	s, fake := cloudWorkerServer(t)
 	over := make(chan int, 1)
-	fake.OnDeleteWorker(func(string) error {
-		over <- <-over // the start is over before the delete fails
-		return errors.New("no delete now")
-	})
 	go func() {
 		code, _ := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
 		over <- code
 	}()
 	s.WaitFor("the start to have its grant", func() bool { return len(fake.Grants()) == 1 })
-	if code, b := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusBadGateway {
-		t.Fatalf("remove: %d %s", code, b)
+	s.SetGhDelay(3 * time.Second) // its claim then takes longer than the server takes to read the config again
+	if code, b := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusConflict {
+		t.Fatalf("remove while it starts: %d %s", code, b)
+	}
+	b, err := os.ReadFile(s.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["workers"] = []any{}
+	if b, err = json.Marshal(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.ConfigPath, b, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if code := <-over; code != http.StatusConflict {
 		t.Fatalf("the start: %d", code)

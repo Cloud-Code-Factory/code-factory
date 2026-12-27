@@ -13,7 +13,6 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
-	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
@@ -263,11 +262,7 @@ func TestAMachineUnderTestTakesNoStart(t *testing.T) {
 // usesOf is what r's machine asks before a start, with no job or terminal open.
 func usesOf(t *testing.T, r *rig) *uses.Uses {
 	t.Helper()
-	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := uses.New(store, nil)
+	u := uses.New(func(string) []string { return nil }, nil)
 	switch a := r.machine.a.(type) {
 	case worker:
 		a.uses = u
@@ -363,7 +358,7 @@ func TestAStartGivenUpSaysNothingOfItsWorker(t *testing.T) {
 func TestAWorkerRemovedSinceIsNotNotedAsDown(t *testing.T) {
 	r := workerRig(t)
 	added := "1"
-	u := uses.New(nil, func(alias string) (config.Worker, bool) {
+	u := uses.New(func(string) []string { return nil }, func(alias string) (config.Worker, bool) {
 		return config.Worker{Alias: alias, Added: added}, added != ""
 	})
 	w := r.machine.a.(worker)

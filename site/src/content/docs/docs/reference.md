@@ -83,7 +83,7 @@ Give only one of `--auto-cert`, `--lets-encrypt`, or `--cert` with `--key`.
 | `code-factory workers add <alias>` | Add a worker by its `Host` in `~/.ssh/config`, and check it. It takes `-sessions` and `-implementers`: a number left out is [suggested](/docs/add-a-worker/#the-suggested-numbers) from its memory and CPUs. |
 | `code-factory workers test <alias>` | Check whether a worker is [ready](/docs/worker-troubleshooting/#readiness). The exit code is 1 when it isn't. |
 | `code-factory workers set <alias>` | Change a worker's `-sessions`, `-implementers` or both. |
-| `code-factory workers remove <alias>` | Remove a worker. It is refused while the worker has jobs or terminals. |
+| `code-factory workers remove <alias>` | Remove a worker. It is refused while the worker has live jobs or open terminals. |
 | `code-factory workers machine` | Change this Mac's own `-sessions`, `-implementers` or both. |
 
 | Flag | What it does |
