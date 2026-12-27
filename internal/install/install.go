@@ -126,7 +126,7 @@ func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (wo
 	m.runs[on] = r
 	m.mu.Unlock()
 
-	// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
+	// Not cut short by a Cancel: a check given up reads as a worker that can't be reached.
 	plan, err := m.Plan(context.Background(), worker, choice)
 	m.mu.Lock()
 	defer m.mu.Unlock()
