@@ -181,7 +181,7 @@ type Job struct {
 	// after its repo is removed or while no config is loaded. nil in a job recorded before jobs kept them. Merge is
 	// the exception: it is read live from the config, and taken from here only once the repo is out of the config.
 	RepoConfig *config.Repo `json:"repoConfig,omitempty"`
-	// KillOnReach is the window on its worker still to kill, by id, with the job's window name: it was stopped while
+	// KillOnReach is the window on its worker still to kill, by id, with the job's window name: it ended while
 	// its worker couldn't be reached, and the window goes once the worker is back.
 	KillOnReach string `json:"killOnReach,omitempty"`
 }

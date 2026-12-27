@@ -39,14 +39,14 @@ func (m *Manager) downNow(j state.Job) bool {
 	return down
 }
 
-// catchUp does what waits for worker alias to answer: it kills the windows of jobs stopped and blank terminals closed
+// catchUp does what waits for worker alias to answer: it kills the windows of jobs that ended and blank terminals closed
 // while it couldn't be reached.
 func (m *Manager) catchUp(ctx context.Context, alias string) {
 	m.killStopped(ctx, alias)
 	m.closeOnReach(ctx, alias)
 }
 
-// killStopped kills the windows on worker alias of the jobs stopped, or failed, while it couldn't be reached
+// killStopped kills the windows on worker alias of the jobs that ended while it couldn't be reached
 // (KillOnReach), through its machine (machine.End), keeping their worktrees. A window is killed only while it still
 // has the id and the job's name: after a restart of the worker's tmux server, another window may have its id.
 func (m *Manager) killStopped(ctx context.Context, alias string) {
@@ -56,26 +56,16 @@ func (m *Manager) killStopped(ctx context.Context, alias string) {
 		}
 		e := machine.Ending{Window: jobWindow(j, j.KillOnReach), Rule: machine.Keep, Images: j.ID}
 		if _, err := m.end(ctx, alias, e); err != nil {
-			slog.Warn("killing the window of a job stopped while its worker was away", "job", j.Name, "worker", alias, "error", err)
+			slog.Warn("killing the window of a job that ended while its worker was away", "job", j.Name, "worker", alias, "error", err)
 			if errors.Is(err, machine.ErrUnreachable) {
 				return
 			}
 			continue
 		}
 		if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool { x.KillOnReach = ""; return true }); err != nil {
-			slog.Error("saving a stopped job's window killed", "job", j.Name, "error", err)
+			slog.Error("saving an ended job's window killed", "job", j.Name, "error", err)
 			continue
 		}
-		slog.Info("stopped job's window killed now its worker is back", "job", j.Name, "worker", alias)
+		slog.Info("ended job's window killed now its worker is back", "job", j.Name, "worker", alias)
 	}
-}
-
-// stopUnreachable is Stop for j, whose worker can't be reached: the job is stopped (Since now) and its claims released
-// now, and its window is noted to kill once the worker is back (killStopped), which leaves Since alone.
-func (m *Manager) stopUnreachable(ctx context.Context, j state.Job) (state.Job, error) {
-	j.NothingToBuild = j.Status == state.NothingToBuild
-	err := m.release(ctx, &j, "was stopped")
-	stopped, serr := m.markStopped(ctx, j, j.Window)
-	slog.Info("stopped while its worker can't be reached: its window goes once the worker is back", "job", j.Name, "worker", j.Worker)
-	return stopped, errors.Join(err, serr)
 }

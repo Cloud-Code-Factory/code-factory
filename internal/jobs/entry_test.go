@@ -134,22 +134,6 @@ func TestStoppedOnAnUnreachableWorkerGoesThroughTheEntry(t *testing.T) {
 	s.notified(t, "", false)
 }
 
-// A stop doesn't overwrite what changed on the job between its read and its write: here, the last line a hook saved.
-func TestStopKeepsWhatChangedMeanwhile(t *testing.T) {
-	j := runningJob(time.Now().UTC().Add(-time.Hour))
-	m := stopManager(t, "true", j)
-	if _, _, err := m.Store.Update("j1", func(x *state.Job) bool { x.LastLine = "done"; return true }); err != nil {
-		t.Fatal(err)
-	}
-	stale, err := m.markStopped(context.Background(), j, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stale.LastLine != "done" {
-		t.Errorf("LastLine %q, want the one saved meanwhile", stale.LastLine)
-	}
-}
-
 // A job that fails to start notifies you and asks Auto for a pass (OnChange, from no status), as a later failure does.
 func TestFailedAtStartGoesThroughTheEntry(t *testing.T) {
 	m := stopManager(t, "true", state.Job{ID: "other", Status: state.Merged})

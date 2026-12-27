@@ -306,6 +306,25 @@ var testOutcomes = map[string]outcome{
 	"merged":      mergedWith(&prInfo{Number: 7, URL: "https://x/7", State: "MERGED"}),
 	"failed":      failedFor("its session ended"),
 	"server lost": {status: state.Failed, why: "the tmux server stopped", serverLost: true},
+	"stopped":     stopped(),
+}
+
+// untouched checks that an ending did nothing: the job is as before, with its window, worktree and claims, and nobody
+// was told.
+func (b *endingBed) untouched(t *testing.T, got, before state.Job) {
+	t.Helper()
+	if now, _ := b.m.Store.Job("j1"); !reflect.DeepEqual(now, before) || !reflect.DeepEqual(got, before) {
+		t.Errorf("stored %+v, returned %+v; want %+v", now, got, before)
+	}
+	if b.windowGone() || !b.has(b.worktree) || b.ghLog() != "" {
+		t.Errorf("window gone %v, worktree there %v, gh called %q", b.windowGone(), b.has(b.worktree), b.ghLog())
+	}
+	b.s.notified(t, "", false)
+	b.s.mu.Lock()
+	defer b.s.mu.Unlock()
+	if len(b.s.changes) != 0 {
+		t.Errorf("%d OnChange calls, want none", len(b.s.changes))
+	}
 }
 
 // Every outcome, with everything that can happen while a job ends: what is left of the job, its window, its worktree
@@ -315,7 +334,8 @@ func TestAJobEnds(t *testing.T) {
 	type want struct {
 		windowGone  bool
 		killOnReach string
-		errs        []string // each in its error, after the outcome's own reason; none: nothing more there
+		errs        []string // each in its error, after the outcome's own reason (a stopped job's: returned instead); none: nothing more there
+		running     bool     // a stopped job isn't ended at all, and errs says why
 		claimed     bool
 		worktree    bool   // a merged job's; any other is kept
 		note        string // how a merged job's starts; any other's is left alone
@@ -344,7 +364,7 @@ func TestAJobEnds(t *testing.T) {
 		"a claim refused": {set: func(t *testing.T, b *endingBed) { b.touch(t, "refuse") },
 			want: want{windowGone: true, claimed: true, errs: []string{"#12", "HTTP 403"}, worktree: removed, note: "worktree removed"}},
 		"its window can't be ended": {set: func(t *testing.T, b *endingBed) { b.touch(t, "stuck") },
-			want: want{errs: []string{"killing its window"}, worktree: kept, note: "worktree kept: killing its window"}},
+			want: want{errs: []string{"killing its window"}, running: true, worktree: kept, note: "worktree kept: killing its window"}},
 		"unsaved work": {set: func(t *testing.T, b *endingBed) {
 			if err := os.WriteFile(filepath.Join(b.worktree, "new.txt"), nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -359,8 +379,23 @@ func TestAJobEnds(t *testing.T) {
 				}
 				before := time.Now().UTC()
 				got, err := b.m.endAs(context.Background(), b.j, o)
-				if err != nil {
+				problem := got.Error
+				if o.status == state.Stopped && len(c.want.errs) > 0 {
+					if err == nil || got.Error != "" {
+						t.Fatalf("error returned %v, on the job %q; want it returned only", err, got.Error)
+					}
+					problem = err.Error()
+				} else if err != nil {
 					t.Fatal(err)
+				}
+				for _, w := range c.want.errs {
+					if !strings.Contains(problem, w) {
+						t.Errorf("error %q doesn't say %q", problem, w)
+					}
+				}
+				if o.status == state.Stopped && c.want.running {
+					b.untouched(t, got, b.j)
+					return
 				}
 				stored := stamped(t, b.m, "j1", o.status, before)
 				if !reflect.DeepEqual(got, stored) {
@@ -378,16 +413,11 @@ func TestAJobEnds(t *testing.T) {
 				if len(c.want.errs) == 0 && got.Error != o.why || !strings.HasPrefix(got.Error, o.why) {
 					t.Errorf("error %q, want it to start with %q", got.Error, o.why)
 				}
-				for _, w := range c.want.errs {
-					if !strings.Contains(got.Error, w) {
-						t.Errorf("error %q doesn't say %q", got.Error, w)
-					}
-				}
 				if got.Claimed != c.want.claimed {
 					t.Errorf("claimed %v, want %v", got.Claimed, c.want.claimed)
 				}
-				if strings.Contains(got.Error, "#11") {
-					t.Errorf("error %q names an issue whose claim came off", got.Error)
+				if strings.Contains(problem, "#11") {
+					t.Errorf("error %q names an issue whose claim came off", problem)
 				}
 				log := b.ghLog()
 				for _, n := range []string{"11", "12"} {
@@ -399,9 +429,12 @@ func TestAJobEnds(t *testing.T) {
 					t.Errorf("the queue wasn't read again after the claims:\n%s", log)
 				}
 
-				worktree, note, pr, title := kept, "", 0, "Code Factory: acme-1 failed"
-				if o.status == state.Merged {
-					worktree, note, pr, title = c.want.worktree, c.want.note, 7, ""
+				worktree, note, pr, title := kept, "", 0, ""
+				switch o.status {
+				case state.Merged:
+					worktree, note, pr = c.want.worktree, c.want.note, 7
+				case state.Failed:
+					title = "Code Factory: acme-1 failed"
 				}
 				if b.has(b.worktree) != worktree {
 					t.Errorf("worktree there %v, want %v", !worktree, worktree)
@@ -458,36 +491,41 @@ func TestAWorkerThatDropsAfterTheWindowWentEndsTheJobAllTheSame(t *testing.T) {
 }
 
 // A job that moved since its caller read it isn't ended, and the caller is told: its record, its window, its worktree
-// and its claims are as they were.
+// and its claims are as they were. A Stop is yours, not a reading of its status, so it ends a job that is still live in
+// its window whatever its status is by then, and is refused for one that isn't.
 func TestAJobThatMovedIsNotEnded(t *testing.T) {
-	for name, move := range map[string]func(*state.Job){
-		"back at work":               func(j *state.Job) { j.Status, j.Since = state.Working, time.Now().UTC() },
-		"back at the same status":    func(j *state.Job) { j.Since = time.Now().UTC() },
-		"in another window":          func(j *state.Job) { j.Window = "@2" },
-		"ended by something else":    func(j *state.Job) { j.Status, j.Window, j.Pane = state.Stopped, "", "" },
-		"no longer live, window set": func(j *state.Job) { j.Status = state.Stopped },
+	for name, c := range map[string]struct {
+		move  func(*state.Job)
+		stops bool
+	}{
+		"back at work":               {func(j *state.Job) { j.Status, j.Since = state.Working, time.Now().UTC() }, true},
+		"back at the same status":    {func(j *state.Job) { j.Since = time.Now().UTC() }, true},
+		"in another window":          {func(j *state.Job) { j.Window = "@2" }, false},
+		"ended by something else":    {func(j *state.Job) { j.Status, j.Window, j.Pane = state.Failed, "", "" }, false},
+		"no longer live, window set": {func(j *state.Job) { j.Status = state.Failed }, false},
 	} {
 		for as, o := range testOutcomes {
 			t.Run(name+", "+as, func(t *testing.T) {
 				b := newEndingBed(t, "")
-				if _, _, err := b.m.Store.Update("j1", func(j *state.Job) bool { move(j); return true }); err != nil {
+				if _, _, err := b.m.Store.Update("j1", func(j *state.Job) bool { c.move(j); return true }); err != nil {
 					t.Fatal(err)
 				}
 				before, _ := b.m.Store.Job("j1")
 				got, err := b.m.endAs(context.Background(), b.j, o)
+				if o.status == state.Stopped && c.stops {
+					if err != nil || got.Status != state.Stopped || !b.windowGone() || got.Claimed {
+						t.Errorf("%+v, %v, window gone %v; want it stopped", got, err, b.windowGone())
+					}
+					return
+				}
 				if !errors.As(err, new(jobMoved)) {
 					t.Errorf("error %v, want that it moved", err)
 				}
-				if now, _ := b.m.Store.Job("j1"); !reflect.DeepEqual(now, before) || !reflect.DeepEqual(got, before) {
-					t.Errorf("stored %+v, returned %+v; want %+v", now, got, before)
+				var refused Refused
+				if !before.Status.Live() && (!errors.As(err, &refused) || refused.Msg != "job acme-1 isn't running: it's failed") {
+					t.Errorf("error %v, want a click on it refused", err)
 				}
-				if b.windowGone() || !b.has(b.worktree) || b.ghLog() != "" {
-					t.Errorf("window gone %v, worktree there %v, gh called %q", b.windowGone(), b.has(b.worktree), b.ghLog())
-				}
-				b.s.notified(t, "", false)
-				if len(b.s.changes) != 0 {
-					t.Errorf("%d OnChange calls, want none", len(b.s.changes))
-				}
+				b.untouched(t, got, before)
 			})
 		}
 	}
@@ -506,6 +544,10 @@ func TestAJobThatChangesWhileItEnds(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })
 	for as, o := range testOutcomes {
+		other := state.Stopped
+		if o.status == other {
+			other = state.Failed
+		}
 		for name, c := range map[string]struct {
 			change   func(*state.Job)
 			recorded bool
@@ -514,7 +556,7 @@ func TestAJobThatChangesWhileItEnds(t *testing.T) {
 				j.Status, j.Waiting, j.WaitKind, j.Since, j.LastLine = state.NeedsYou, "a prompt", "permission_prompt", time.Now(), "said meanwhile"
 			}, true},
 			"read":                    {func(j *state.Job) { j.LastLine = "said meanwhile" }, true},
-			"ended by something else": {func(j *state.Job) { j.Status, j.Window, j.LastLine = state.Stopped, "", "said meanwhile" }, false},
+			"ended by something else": {func(j *state.Job) { j.Status, j.Window, j.LastLine = other, "", "said meanwhile" }, false},
 		} {
 			t.Run(name+", "+as, func(t *testing.T) {
 				b := newEndingBed(t, "")
@@ -527,7 +569,10 @@ func TestAJobThatChangesWhileItEnds(t *testing.T) {
 				got, err := b.m.endAs(context.Background(), b.j, o)
 				want := o.status
 				if !c.recorded {
-					want = state.Stopped
+					want = other
+					if !errors.As(err, new(Refused)) {
+						t.Errorf("error %v, want a click on it refused", err)
+					}
 				}
 				now, _ := b.m.Store.Job("j1")
 				if (err == nil) != c.recorded || got.Status != want || now.Status != want || now.LastLine != "said meanwhile" || now.Waiting != "" {
@@ -592,5 +637,90 @@ esac
 				t.Errorf("%s in %q, claimed %v, window gone %v, gh called %q; want it left at work", got.Status, got.Window, got.Claimed, b.windowGone(), b.ghLog())
 			}
 		})
+	}
+}
+
+// A job that ends while it waits with nothing to build keeps its report, whichever way it ends, so Auto leaves its item
+// alone; what it waited for, and why a Close or End job didn't finish, go.
+func TestAJobWithNothingToBuildKeepsItsReport(t *testing.T) {
+	for as, o := range testOutcomes {
+		t.Run(as, func(t *testing.T) {
+			b := newEndingBed(t, "")
+			b.j.Status, b.j.Waiting, b.j.WaitKind, b.j.Error = state.NothingToBuild, "merged in #9", "flow", "closing #12: HTTP 403"
+			b.j.Built = []int{12}
+			if err := b.m.Store.Put(b.j); err != nil {
+				t.Fatal(err)
+			}
+			got, err := b.m.endAs(context.Background(), b.j, o)
+			if err != nil || got.Status != o.status || !got.NothingToBuild || !reflect.DeepEqual(got.Built, []int{12}) {
+				t.Errorf("%+v, %v; want its report kept", got, err)
+			}
+			if got.Waiting != "" || got.WaitKind != "" || got.Error != o.why {
+				t.Errorf("waiting %q (%q), error %q", got.Waiting, got.WaitKind, got.Error)
+			}
+		})
+	}
+}
+
+// Stop says nothing of its own on the job: an error it already had stays.
+func TestAStoppedJobKeepsAnEarlierError(t *testing.T) {
+	b := newEndingBed(t, "")
+	b.j.Error = "couldn't claim its issues again: HTTP 403"
+	if err := b.m.Store.Put(b.j); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := b.m.Stop(context.Background(), "j1"); err != nil || got.Status != state.Stopped || got.Error != b.j.Error {
+		t.Errorf("%+v, %v; want it stopped with its error", got, err)
+	}
+}
+
+// Once begun, a Stop is finished though the page that asked for it goes away.
+func TestAStopOutlivesItsPage(t *testing.T) {
+	b := newEndingBed(t, "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got, err := b.m.Stop(ctx, "j1"); err != nil || got.Status != state.Stopped || !b.windowGone() || got.Claimed {
+		t.Errorf("%+v, %v, window gone %v; want it stopped", got, err, b.windowGone())
+	}
+}
+
+// Each click of End job does only what is left: a claim GitHub refused, then the window that couldn't be ended. The job
+// waits on, with the error on it, until all of it is done.
+func TestEndJobDoesWhatIsLeft(t *testing.T) {
+	ctx := context.Background()
+	b := newEndingBed(t, "")
+	b.j.Status, b.j.Waiting, b.j.WaitKind = state.NothingToBuild, "no ticket is ready", "flow"
+	if err := b.m.Store.Put(b.j); err != nil {
+		t.Fatal(err)
+	}
+	click := func(why string, claimed bool) {
+		t.Helper()
+		_, err := b.m.EndJob(ctx, "j1")
+		now, _ := b.m.Store.Job("j1")
+		if err == nil || !strings.Contains(err.Error(), why) || now.Status != state.NothingToBuild || now.Error != err.Error() ||
+			now.Window != "@1" || now.Claimed != claimed {
+			t.Fatalf("%v, job %+v; want it waiting on, with %q", err, now, why)
+		}
+	}
+	b.touch(t, "refuse")
+	click("HTTP 403", true)
+	if err := os.Remove(filepath.Join(b.dir, "refuse")); err != nil {
+		t.Fatal(err)
+	}
+	b.touch(t, "stuck")
+	click("killing its window", false)
+	if log := b.ghLog(); strings.Count(log, "issue edit 11 ") != 1 || strings.Count(log, "issue edit 12 ") != 2 {
+		t.Errorf("want #11 released once and #12 tried again:\n%s", log)
+	}
+	if err := os.Remove(filepath.Join(b.dir, "stuck")); err != nil {
+		t.Fatal(err)
+	}
+	edits := strings.Count(b.ghLog(), "issue edit")
+	got, err := b.m.EndJob(ctx, "j1")
+	if err != nil || got.Status != state.Stopped || !b.windowGone() || got.Error != "" || !got.NothingToBuild || got.Note != "nothing to build: no ticket is ready" {
+		t.Errorf("%+v, %v; want it ended", got, err)
+	}
+	if n := strings.Count(b.ghLog(), "issue edit"); n != edits {
+		t.Errorf("%d more tries at claims already off", n-edits)
 	}
 }
