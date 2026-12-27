@@ -104,7 +104,7 @@ export function saveLayout(l: Layout): void {
 
 /**
  * The key of the window in front, of keys (the windows open): the one full window, else the highest that has a place
- * and isn't minimized. The one definition of "in front": the taskbar, the window frames and the Needs you banner use it.
+ * and isn't minimized. The one definition of "in front": the taskbar, the window frames and Needs you's list use it.
  */
 export function frontWindow(l: Layout, keys: Iterable<string>, full: string | null): string | null {
   if (full !== null) return full;

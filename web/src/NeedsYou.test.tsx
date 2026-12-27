@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRows } from "./test/views";
+import { jobRows, needsYouList } from "./test/views";
 import { job } from "./test/builders";
 
 describe("job states and Needs you", () => {
@@ -30,7 +30,7 @@ describe("job states and Needs you", () => {
     });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    const list = await screen.findByRole("region", { name: "Needs you" });
+    const list = await needsYouList();
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("widgets-spec-4");
@@ -49,17 +49,17 @@ describe("job states and Needs you", () => {
     });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    const list = await screen.findByRole("region", { name: "Needs you" });
+    const list = await needsYouList();
     const row = within(list).getByRole("listitem");
     expect(row).toHaveTextContent(why);
     expect(row).toHaveTextContent(note);
   });
 
-  it("shows no Needs you list when nothing waits on you", async () => {
+  it("shows no Needs you when nothing waits on you", async () => {
     installFakeApi({ repos: [], jobs: [job({ id: "a", numbers: [3] })] });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
     await jobRows();
-    expect(screen.queryByRole("region", { name: "Needs you" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /needs? you$/ })).not.toBeInTheDocument();
   });
 });

@@ -6,7 +6,7 @@ import type { Job } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
-import { jobRows } from "./test/views";
+import { jobRows, needsYouList } from "./test/views";
 import { job } from "./test/builders";
 
 const awaiting = job({
@@ -41,7 +41,7 @@ describe("merging a job's pull request", () => {
     });
     openLink();
     render(<App />);
-    const needs = await screen.findByRole("region", { name: "Needs you" });
+    const needs = await needsYouList();
     expect(within(needs).getByRole("button", { name: "Merge widgets-spec-3" })).toBeInTheDocument();
     const row = (await jobRows())[0]!;
     expect(within(row).getByText("awaiting merge")).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe("merging a job's pull request", () => {
     });
     openLink();
     render(<App />);
-    const needs = await screen.findByRole("region", { name: "Needs you" });
+    const needs = await needsYouList();
     expect(within(needs).getByRole("button", { name: "Merge widgets-spec-3" })).toHaveClass("primary");
     expect(within(needs).getByRole("button", { name: "Show window widgets-spec-3" })).not.toHaveClass("primary");
     const row = (await jobRows())[0]!;

@@ -36,6 +36,10 @@ _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 The first tab of the console on a phone, and where it opens: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap opens a window or a repo's card, and Merge and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. The Windows tab beside it lists every window instead. The desktop has none.
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
+**Needs you**:
+Every job and Claude terminal waiting on you, the longest waiting first, each with why. The desktop shows it as a chip in the header that opens the list; a phone, at the top of Overview; a wall display, over its whole screen.
+_Avoid_: banner, alerts
+
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target

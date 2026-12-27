@@ -4,7 +4,7 @@ import { type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
 import { byKey, byName, nameOf } from "./order";
-import { type Reason, WindowFrame } from "./WindowFrame";
+import { WindowFrame } from "./WindowFrame";
 import { WindowList, type Waiting } from "./WindowList";
 
 // The desktop: a window per item, each moved by its title bar, resized by its edges, snapped to a half or the whole
@@ -47,7 +47,7 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
 
 // A desk that changes size this soon after the browser window did changed because of it.
 const RESIZE_MS = 500;
-// The most a scrollbar takes: the page's comes and goes with Needs you, in a short window.
+// The most a scrollbar takes: the page's comes and goes with a banner or a problem line, in a short window.
 const SCROLLBAR = 20;
 
 // placedByHand is whether any of items' windows was put where it is by hand since it was last tiled; a maximized one, which
@@ -99,7 +99,6 @@ export function Desktop({
   setLayout,
   full,
   front,
-  reason,
   onRaise,
   onFull,
   onExitFull,
@@ -129,7 +128,6 @@ export function Desktop({
   setLayout: Dispatch<SetStateAction<Layout>>;
   full: string | null; // the window the address puts full window
   front: string | null; // the window in front (layout.ts's frontWindow)
-  reason?: Reason | null; // why the window in front waits on you, while it hides the Needs you banner
   onRaise: (key: string, withKeyboard: boolean) => void;
   onFull: (key: string) => void;
   onExitFull: () => void;
@@ -196,7 +194,7 @@ export function Desktop({
       return w ? { ...l, wins: { ...l.wins, [key]: f(w) } } : l;
     });
   // Maximized or snapped to a half, a window follows the desk as it changes size: the browser window resized, or
-  // Needs you coming or going above it.
+  // a banner (an update, installing the console) or a problem line coming or going above it.
   const shown = (w: Win) => (w.max ? maximized(desk) : w.side ? snapRect(w.side, desk) : reachable(w, desk));
 
   const placed = !narrow && desk.w > 0 ? items.filter((i) => layout.wins[i.key]) : [];
@@ -212,11 +210,11 @@ export function Desktop({
   const setAutoTile = (on: boolean) =>
     setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
 
-  // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (Needs you coming or
-  // going, while none was placed by hand). Not when the desktop first shows them (a visit or the screen wide again
-  // finds them where they were left), only on a change seen since.
+  // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (a banner or
+  // problem line coming or going, while none was placed by hand). Not when the desktop first shows them (a visit or
+  // the screen wide again finds them where they were left), only on a change seen since.
   // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
-  // window opening as Needs you appears): Needs you coming or going shouldn't undo it.
+  // window opening as a problem line goes): a banner coming or going shouldn't undo it.
   const onShowKeys = byKey(onShow).map((i) => i.key).join("\n"); // the set, whatever its order
   const lastSize = useRef<Size | null>(null);
   const lastKeys = useRef<string | null>(null);
@@ -243,8 +241,8 @@ export function Desktop({
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
     if (wasKeys === onShowKeys) {
       if (!resized) return;
-      // Selecting a window can change the desk's height (Needs you comes and goes with the window in front), which
-      // mustn't undo an arrangement made by hand. The browser window resized, or the side panel, does.
+      // A banner or problem line coming or going changes the desk's height, which mustn't undo an arrangement made by
+      // hand. The browser window resized, or the side panel, does.
       const browserResized = performance.now() - browserResizedAt.current < RESIZE_MS;
       const panelResized = Math.abs(wasSize.w - desk.w) > SCROLLBAR;
       if (!browserResized && !panelResized && placedByHand(layout, onShow)) return;
@@ -360,7 +358,7 @@ export function Desktop({
               full={full === it.key}
               front={it.key === front}
               attention={it.attention}
-              reason={reason?.key === it.key ? reason : undefined}
+              reason={it.why && it.note ? `${it.why} ${it.note}` : it.why}
               flash={it.flash}
               desk={desk}
               others={onShow.filter((o) => o !== it).map((o) => shown(layout.wins[o.key]!))}
