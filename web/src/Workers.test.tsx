@@ -10,7 +10,7 @@ import {
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "./App";
 import type { Readiness, Worker } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import {
   FAKE_GITHUB_CODE,
   FAKE_HOST_KEY,
@@ -35,7 +35,7 @@ const ready: Readiness = {
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 async function openWorkers() {
@@ -928,6 +928,33 @@ describe("Workers settings", () => {
       api.githubSignIns = { box: { worker: "box", configDir: "", phase: "done" } }; // the readiness stays as it was
       expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
       expect(within(row).getByText(/can't push to acme\/api/)).toBeVisible();
+    });
+
+    it("offers the sign-in again when the workers can't be read once it ends", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+      await within(row).findByRole("button", { name: "Cancel sign-in" });
+      const dropped = Promise.reject(new Error("the connection dropped"));
+      dropped.catch(() => {});
+      api.holdWorkers = dropped;
+      api.githubSignIns = { box: { worker: "box", configDir: "", phase: "done" } };
+      expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
+    });
+
+    it("has nothing left to cancel while the workers are read once it ends", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+      expect(await within(row).findByRole("button", { name: "Cancel sign-in" })).toBeEnabled();
+      let read = () => {};
+      api.holdWorkers = new Promise((resolve) => (read = resolve));
+      api.githubSignIns = { box: { worker: "box", configDir: "", phase: "done" } };
+      await waitFor(() => expect(within(row).getByRole("button", { name: "Cancel sign-in" })).toBeDisabled());
+      read();
+      expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
     });
 
     it("shows a sign-in already under way", async () => {

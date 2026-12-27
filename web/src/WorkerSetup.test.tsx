@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import type { InstallPlan, SetupStep, Worker } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import { problem, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 
@@ -47,10 +47,11 @@ async function openBox() {
 const step = (row: HTMLElement, name: string) => within(row).getByRole("listitem", { name });
 const stepLine = (row: HTMLElement, name: string) => within(step(row, name)).getByRole("button", { name: new RegExp(`^${name} (Done|Needs you|Waiting)`) });
 const posts = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
+const gets = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "GET" && c.path === path).length;
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 describe("A worker's setup checklist", () => {
@@ -380,6 +381,49 @@ describe("Installing a worker's tools", () => {
     expect(await tools(row).findByRole("alert")).toHaveTextContent("the install was canceled");
     expect(posts(api, "/api/worker/install/cancel")).toEqual([{ alias: "box" }]);
     expect(tools(row).getByRole("button", { name: "Install again" })).toBeVisible();
+  });
+
+  it("reads the workers once when it ends, however slow that is, and shows the end with the new plan", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "running" }] };
+    const row = await openBox();
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    const before = gets(api, "/api/workers");
+    let answer = () => {};
+    api.holdWorkers = new Promise((resolve) => (answer = resolve));
+    put(api, lacking("p2", [claude]));
+    api.installs.box = { phase: "failed", error: "it failed", runs: [{ tools: ["node"], command: download, state: "failed" }] };
+    await waitFor(() => expect(gets(api, "/api/workers")).toBe(before + 1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20 * followPoll.ms)));
+    expect(gets(api, "/api/workers")).toBe(before + 1);
+    expect(tools(row).getByText("Installing on box…")).toBeInTheDocument();
+    answer();
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("it failed");
+    fireEvent.click(tools(row).getByRole("button", { name: "Install again" }));
+    expect(tools(row).getByRole("list", { name: "Commands to run" })).toHaveTextContent(claude);
+    expect(gets(api, "/api/workers")).toBe(before + 1);
+  });
+
+  it("keeps saying why a Cancel was refused until the operator acts again, but a failed read only until one works", async () => {
+    const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
+    api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "running" }] };
+    const row = await openBox();
+    await tools(row).findByText("Installing on box…");
+    api.fail = { status: 502, error: "the connection dropped" };
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("the connection dropped");
+    api.fail = undefined;
+    await waitFor(() => expect(tools(row).queryByRole("alert")).not.toBeInTheDocument());
+    expect(tools(row).getByText("Installing on box…")).toBeInTheDocument();
+    api.fail = { status: 409, error: "not now" };
+    fireEvent.click(tools(row).getByRole("button", { name: "Cancel the install" }));
+    await waitFor(() => expect(tools(row).getByRole("button", { name: "Cancel the install" })).toBeEnabled());
+    api.fail = undefined;
+    const refused = gets(api, "/api/worker/install");
+    await waitFor(() => expect(gets(api, "/api/worker/install")).toBeGreaterThan(refused + 3));
+    expect(tools(row).getByRole("alert")).toHaveTextContent("not now");
+    fireEvent.click(tools(row).getByRole("button", { name: "Cancel the install" }));
+    expect(tools(row).queryByText("not now")).not.toBeInTheDocument();
+    expect(await tools(row).findByRole("alert")).toHaveTextContent("the install was canceled");
   });
 
   it("runs nothing the machine has changed under, and has the new commands looked at first", async () => {

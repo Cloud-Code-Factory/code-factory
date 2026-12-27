@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import type { CapacityTest, SetupStep, Worker, Workers } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import { repo, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
@@ -33,11 +33,12 @@ async function openBox() {
 }
 
 const posts = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
+const gets = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "GET" && c.path === path).length;
 const section = () => screen.findByRole("region", { name: "Capacity test on box" });
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 describe("Test capacity", () => {
@@ -124,6 +125,42 @@ describe("Test capacity", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel the test" }));
     expect(await screen.findByText("The test was canceled.")).toBeVisible();
     expect(posts(api, "/api/worker/capacity/cancel")).toEqual([{ alias: "box" }]);
+  });
+
+  it("keeps saying why a Cancel was refused until the operator acts again, but a failed read only until one works", async () => {
+    const api = fake(box(), { phase: "running", rounds: [] });
+    await openBox();
+    await screen.findByText("Running 1 copy at once…");
+    api.fail = { status: 502, error: "the connection dropped" };
+    expect(await within(await section()).findByRole("alert")).toHaveTextContent("the connection dropped");
+    api.fail = undefined;
+    await waitFor(async () => expect(within(await section()).queryByRole("alert")).not.toBeInTheDocument());
+    expect(within(await section()).getByText("Running 1 copy at once…")).toBeInTheDocument();
+    api.fail = { status: 409, error: "not now" };
+    fireEvent.click(within(await section()).getByRole("button", { name: "Cancel the test" }));
+    await waitFor(async () => expect(within(await section()).getByRole("button", { name: "Cancel the test" })).toBeEnabled());
+    api.fail = undefined;
+    const refused = gets(api, "/api/worker/capacity");
+    await waitFor(() => expect(gets(api, "/api/worker/capacity")).toBeGreaterThan(refused + 3));
+    expect(within(await section()).getByRole("alert")).toHaveTextContent("not now");
+    fireEvent.click(within(await section()).getByRole("button", { name: "Cancel the test" }));
+    expect(within(await section()).queryByText("not now")).not.toBeInTheDocument();
+    expect(await screen.findByText("The test was canceled.")).toBeVisible();
+  });
+
+  it("shows the test started again while the last one was being dismissed", async () => {
+    const api = fake(box(), ended({ rounds: [round(1)], stopped: "slow", suggested: { sessions: 1, implementers: 1 } }));
+    await openBox();
+    let dismissed = () => {};
+    let started = () => {};
+    api.hold["/api/worker/capacity/dismiss"] = new Promise((resolve) => (dismissed = resolve));
+    api.hold["/api/worker/capacity"] = new Promise((resolve) => (started = resolve));
+    fireEvent.click(await screen.findByRole("button", { name: "Ignore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Test again" }));
+    dismissed();
+    await waitFor(() => expect(screen.queryByText(/The test suggests/)).not.toBeInTheDocument());
+    started();
+    expect(await screen.findByText("Running 1 copy at once…")).toBeVisible();
   });
 
   it("says why the server refused one", async () => {
