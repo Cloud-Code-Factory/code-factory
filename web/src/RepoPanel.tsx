@@ -12,6 +12,7 @@ import { PopoverIcon } from "./PopoverIcon";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
 import { ByHandOn, useByHand } from "./RepoMachines";
 import { RepoSettings } from "./Repos";
+import { WindowButton } from "./RowIcons";
 import { TerminalAllowed } from "./Terminal";
 import { OpenTerminal } from "./Terminals";
 
@@ -586,9 +587,7 @@ function TriageRow({
       {issue.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
       {terminals &&
         (open ? (
-          <button type="button" aria-label={`Open its terminal #${issue.number}`} onClick={() => onShowTerminal(open)}>
-            Open its terminal
-          </button>
+          <WindowButton does="Open its terminal" of={`#${issue.number}`} onClick={() => onShowTerminal(open)} />
         ) : (
           <PendingButton aria-label={`Start triage #${issue.number}`} busyLabel="Starting…" disabled={!!terminalWhy} title={terminalWhy} onClick={() => onTriage(repo, issue.number)}>
             Start triage

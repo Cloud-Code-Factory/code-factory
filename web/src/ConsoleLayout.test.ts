@@ -127,6 +127,15 @@ describe("the console's layout", () => {
     expect(rule("a.icon-button:focus-visible")).toMatchObject({ outline: "2px solid var(--accent)" });
   });
 
+  // The Terminals view's rows: the name is cut short rather than the buttons moved, a group that doesn't fit beside it goes
+  // to a line of its own at the right edge, and the text has its own lines below.
+  it("keeps a Terminals view row's buttons at its right edge, whatever its name and text", () => {
+    expect(rule(".run-head")).toMatchObject({ display: "flex", "flex-wrap": "wrap", "justify-content": "flex-end" });
+    expect(rule(".run-name")).toMatchObject({ flex: "1 1 7rem", "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" });
+    expect(rule(".run-buttons")).toMatchObject({ "justify-content": "flex-end" });
+    expect(rule(".run-head, .run-facts")).toMatchObject({ flex: "0 0 100%", "min-width": "0" });
+  });
+
   // A repo with hundreds of items: an open section stops at about half the window and scrolls inside itself, so
   // the sections under it stay in reach.
   it("caps an open queue, Held out or Skipped section's height, and scrolls it inside itself", () => {
