@@ -63,7 +63,7 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	}
 	r := w.ssh.Check(ctx, w.alias, accts, needs...)
 	if r.Status == workers.Unreachable {
-		w.reach.Note(w.alias, workers.UnreachableError{Msg: r.Error})
+		w.note(ctx, workers.UnreachableError{Msg: r.Error})
 		return gated{}, refusal{kind: ErrUnreachable, msg: r.Error}
 	}
 	w.reach.Note(w.alias, nil)

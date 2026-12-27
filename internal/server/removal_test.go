@@ -276,6 +276,9 @@ func TestAWorkerRemovedAsAJobOrATerminalStartsThere(t *testing.T) {
 				Terminals []struct{}  `json:"terminals"`
 			}
 			s.StateNow(&st)
+			if runs := s.ClaudeRuns(); len(runs) != 0 {
+				t.Errorf("a session opened there all the same: %+v", runs)
+			}
 			if len(st.Jobs) != 0 || len(st.Terminals) != 0 {
 				t.Errorf("left %+v, %d terminals", st.Jobs, len(st.Terminals))
 			}

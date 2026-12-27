@@ -344,3 +344,16 @@ func TestTheGateOnTheMac(t *testing.T) {
 		t.Errorf("a shell in a missing folder: %v", err)
 	}
 }
+
+// A start given up here, as one is once its worker is removed, doesn't have the worker taken for one that can't be reached.
+func TestAStartGivenUpSaysNothingOfItsWorker(t *testing.T) {
+	r := workerRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := r.machine.Begin(ctx, What{Kind: Shell, Repo: r.repo}); err == nil {
+		t.Fatal("it began")
+	}
+	if _, msg, down := r.reach.Down("cf-test"); down {
+		t.Errorf("noted as down: %s", msg)
+	}
+}

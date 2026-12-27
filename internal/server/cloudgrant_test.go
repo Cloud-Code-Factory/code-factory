@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -314,4 +315,30 @@ func TestTheRestartCheckEndsTheGrantOfAJobItFails(t *testing.T) {
 		g := fake.Grants()
 		return os.IsNotExist(err) && len(g) == 1 && g[0].Revoked
 	})
+}
+
+// A cloud worker removed as a job starts there takes the job's grant with it, also when Code Factory Cloud then can't delete
+// the worker and it is put back: no job is left that would end the grant.
+func TestTheGrantOfAStartWhoseWorkerWasRemovedIsRevoked(t *testing.T) {
+	testharness.Parallel(t)
+	s, fake := cloudWorkerServer(t)
+	over := make(chan int, 1)
+	fake.OnDeleteWorker(func(string) error {
+		over <- <-over // the start is over before the delete fails
+		return errors.New("no delete now")
+	})
+	go func() {
+		code, _ := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
+		over <- code
+	}()
+	s.WaitFor("the start to have its grant", func() bool { return len(fake.Grants()) == 1 })
+	if code, b := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusBadGateway {
+		t.Fatalf("remove: %d %s", code, b)
+	}
+	if code := <-over; code != http.StatusConflict {
+		t.Fatalf("the start: %d", code)
+	}
+	if g := fake.Grants(); len(g) != 1 || !g[0].Revoked {
+		t.Errorf("grants %+v", g)
+	}
 }

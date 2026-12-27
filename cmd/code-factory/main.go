@@ -541,7 +541,7 @@ func start(o options) (*started, error) {
 	h.Uses = uses.New(store, cfg.Worker)
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
-		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
+		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir, made: &sync.Map{}}}
 	h.Terms = term.New(tm)
 	h.Resources = &resources.Sampler{Src: resources.System{}, MinTicks: resources.TicksPerSecond * uint64(runtime.NumCPU())}
 	if o.chooseFolder {

@@ -399,6 +399,15 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return fail(fmt.Errorf("claiming: %w", err))
 	}
 	j.Claimed = true
+	unclaim := func(err error, why string) (state.Job, error) {
+		rerr := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, why)
+		j.Claimed = rerr != nil
+		m.refreshAfterChange(ctx, repo)
+		return fail(errors.Join(fmt.Errorf("starting its session: %w", err), rerr))
+	}
+	if st.gone() { // removed while it was claimed: no session opens there
+		return unclaim(noWorker(worker), "had its worker removed as it started")
+	}
 	// Started is when its session starts, stamped before its window opens: a tmux server lost while the job was being
 	// set up (lostWith) isn't the one its session runs on, and a server seen running after this stamp (a screen check
 	// beside the start) is the one its window opened on.
@@ -406,12 +415,6 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	opened, err := begun.Open(ctx, machine.Opening{Name: j.Name, Dir: j.Worktree, JobID: j.ID, SessionID: j.SessionID,
 		Prompt: prompt, HookToken: j.HookToken})
 	j.PluginDir, j.Spool = opened.PluginDir, opened.Spool
-	unclaim := func(err error, why string) (state.Job, error) {
-		rerr := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, why)
-		j.Claimed = rerr != nil
-		m.refreshAfterChange(ctx, repo)
-		return fail(errors.Join(fmt.Errorf("starting its session: %w", err), rerr))
-	}
 	if err != nil {
 		return unclaim(err, "failed to start its session")
 	}

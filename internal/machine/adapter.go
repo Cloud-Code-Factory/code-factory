@@ -169,11 +169,20 @@ func (w worker) run(ctx context.Context, script string, stdin io.Reader) ([]byte
 		return nil, errNoWorkers
 	}
 	out, err := w.ssh.RunWith(ctx, w.alias, script, stdin)
-	w.reach.Note(w.alias, err)
+	w.note(ctx, err)
 	if workers.IsUnreachable(err) {
 		return out, fmt.Errorf("worker %s %w: %w", w.alias, ErrUnreachable, err)
 	}
 	return out, err
+}
+
+// note notes what a command run with ctx found of whether the worker answers (workers.Reach). One given up here, as a
+// start is once its worker is removed, says nothing of it.
+func (w worker) note(ctx context.Context, err error) {
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	w.reach.Note(w.alias, err)
 }
 
 func (w worker) folders(ctx context.Context) (Folders, error) {

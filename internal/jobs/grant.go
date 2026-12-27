@@ -18,7 +18,8 @@ type Grants interface {
 	Cloud(alias string) bool
 	// Grant is a new grant for job (its id) on the cloud worker alias, for repo (owner/name).
 	Grant(ctx context.Context, alias, repo, job string) (machine.Grant, error)
-	// Revoke revokes job's grant on the cloud worker alias; one already gone is no error.
+	// Revoke revokes job's grant on the cloud worker alias, also once that is out of the config; one already gone, or on
+	// a worker that isn't a cloud worker, is no error.
 	Revoke(ctx context.Context, alias, job string) error
 }
 
@@ -54,7 +55,7 @@ func (m *Manager) endGrant(ctx context.Context, alias, job string) {
 // revokeGrant revokes job's grant on the cloud worker alias at Code Factory Cloud; one it can't revoke lapses at its
 // longest life.
 func (m *Manager) revokeGrant(ctx context.Context, alias, job string) {
-	if m.Grants == nil || !m.Grants.Cloud(alias) {
+	if m.Grants == nil || alias == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
