@@ -162,7 +162,7 @@ their own.
 A **cloud worker** is a [worker](/docs/workers/) that Code Factory Cloud runs for you: a Fly Sprite in Code Factory
 Cloud's own Fly organization, ready for jobs. There is no machine to set up, no Fly account, no SSH key to approve, no
 `~/.ssh/config` entry and no gh sign-in on it. Once it is added, it is a worker like any other: it takes jobs of the
-repos whose **Where jobs run** allows workers, has its own sessions at once and implementers at once, shows as `@ <name>`
+repos that [may use workers](/docs/where-jobs-run/#never-use-workers), has its own sessions at once and implementers at once, shows as `@ <name>`
 in job titles, and opens terminals. What the [Workers](/docs/workers/) page says applies to it, except where this section
 says otherwise.
 
@@ -257,8 +257,8 @@ GitHub without Code Factory, uninstall the App, or remove a repo from it, in you
 A terminal on a cloud worker gets GitHub access of its own the same way, when it opens: its clone or worktree, and gh
 and git in it, use it, and it ends when the terminal is closed.
 
-A repo whose **Where jobs run** allows workers, but without the App, keeps its jobs off cloud workers: they still run on
-your own workers and, unless it is set to **Workers only**, on this Mac. Its settings say so beside **Where jobs run**,
+A repo that may use workers, but without the App, keeps its jobs off cloud workers: they still run on
+your own workers and, unless Auto is set to **Workers only**, on this Mac. Its settings say so under **Where jobs run**,
 with an **Install the Code Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
 The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-cant-push-to) isn't made on a cloud worker.
 

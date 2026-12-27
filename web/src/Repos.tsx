@@ -1,5 +1,5 @@
 import { useContext, useRef, useState } from "react";
-import { WhereJobsRunOptions } from "./WhereJobsRun";
+import { offersWorkers, WhereJobsRunOptions } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
@@ -163,11 +163,11 @@ function SettingsForm({
     skipLabels: repo.skipLabels.join(", "),
     merge: repo.merge,
     whereJobsRun: repo.whereJobsRun,
+    neverUseWorkers: repo.neverUseWorkers,
     workerTools: repo.workerTools.join(" "),
     model: repo.model,
   }));
-  // Where jobs run is offered once there are workers, or while it is set to use them.
-  const workers = repo.machines.some((m) => m.worker !== "") || repo.whereJobsRun !== "mac";
+  const workers = offersWorkers(repo);
   const [problem, setProblem] = useState<string | null>(null);
   const names = useContext(NamesFolders);
   const [saving, onSubmit] = usePendingSubmit(async () => {
@@ -214,15 +214,25 @@ function SettingsForm({
           <Field label="Where jobs run" hint="Where Auto starts its jobs. With Workers only, they wait in the queue while no worker can take one, and never start on the Mac by themselves.">
             {(id) => (
               <select id={id} value={edit.whereJobsRun} onChange={(e) => setEdit({ ...edit, whereJobsRun: e.target.value as RepoState["whereJobsRun"] })}>
-                <WhereJobsRunOptions />
+                <WhereJobsRunOptions never={edit.neverUseWorkers} />
               </select>
             )}
           </Field>
         )}
-        {workers && edit.whereJobsRun !== "mac" && repo.appMissing && (
+        {workers && (
+          <CheckField hint="Keeps everything of this repo's on the Mac: Auto's jobs, the jobs you start and terminals. Off, with Where jobs run on The Mac only, you can still use workers by hand.">
+            <input
+              type="checkbox"
+              checked={edit.neverUseWorkers}
+              onChange={(e) => setEdit({ ...edit, neverUseWorkers: e.target.checked, ...(e.target.checked ? { whereJobsRun: "mac" } : {}) })}
+            />
+            Never use workers
+          </CheckField>
+        )}
+        {workers && !edit.neverUseWorkers && repo.appMissing && (
           <p role="note" className="muted">
-            The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers: they run on your own workers{" "}
-            {edit.whereJobsRun === "workers-only" ? "only" : "and the Mac"}.
+            The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers
+            {edit.whereJobsRun === "mac" ? ", those you start by hand too" : `: they run on your own workers ${edit.whereJobsRun === "workers-only" ? "only" : "and the Mac"}`}.
             {repo.appMissing.installUrl && (
               <>
                 {" "}

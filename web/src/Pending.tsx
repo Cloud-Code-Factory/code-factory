@@ -55,6 +55,10 @@ type PendingButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick
   busyInTitle?: boolean; // an icon button keeps its icon and says busyLabel in its title (hover) instead
 };
 
+// iconLook is the props that make a PendingButton an icon button: the square look, does as its tooltip, and its busy
+// wording there too.
+export const iconLook = (does: string) => ({ className: "icon-button", title: does, busyInTitle: true });
+
 // PendingButton is a console button whose click awaits a server call. While the call is in flight it is disabled,
 // aria-busy, and says busyLabel; when the call settles it is itself again. The console's calls show their own
 // refusals and resolve; one that rejects all the same has its reason shown beside the button, until the next click.

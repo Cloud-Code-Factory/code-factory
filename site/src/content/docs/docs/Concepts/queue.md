@@ -15,7 +15,7 @@ fill any free slots. The icon spins until that's done. Hover over it to see when
 A repo you've just added says **Reading issues from GitHub…** until its queue has been read for the first time. A repo
 whose queue couldn't be read shows the error in its card.
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with Open its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with the window icon that opens its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -192,9 +192,9 @@ After a restart, Auto keeps waiting: it looks for a change from the first time i
 
 ## Steering the queue
 
-- **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Start on**
+- **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Account**
   [picks the account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on). With [workers](/docs/workers/),
-  **Machine** [picks the machine](/docs/where-jobs-run/#start-by-hand); Auto doesn't follow it.
+  **By hand on** [picks the machine](/docs/where-jobs-run/#start-by-hand); Auto doesn't follow it.
 - **Skip** a queue item to hold it: it leaves the queue, and neither you nor Auto can start it, until you click
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
@@ -209,7 +209,7 @@ And in the repo's settings:
 - **Issues per group** sets how many of the oldest ready issues an [issue group](#issue-groups) starts from, 1 to 10 (5 by
   default). A change reads the queue again.
 - **Where jobs run**, once you have [workers](/docs/workers/), says whether Auto starts its jobs on this Mac, on workers or
-  on both (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)).
+  on both (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). It is on the repo's card too.
 
 ## The triage queue
 
@@ -223,7 +223,7 @@ yours.
 Each row links its issue on GitHub. **Start triage** opens a
 [triage terminal](/docs/concepts/terminals/#triage-terminals) for it: a Claude Code session, on the repo's account, that
 starts with `/triage` and the issue's number. It isn't a job, so it holds no slot and claims nothing. While it is open the
-row offers **Open its terminal** instead, and says **needs you** while it
+row has a window icon, **Open its terminal**, instead, and says **needs you** while it
 [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). It stays open after the issue leaves
 the triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
 triage terminal is open, by number only, under **Mine** too.
@@ -257,9 +257,9 @@ Its buttons open the pull request in the console:
 - **Review & fix** opens the same terminal, but its session also fixes what it finds and pushes the fixes to the pull
   request's branch, whoever opened it. A [fork's](/docs/concepts/terminals/#a-pull-request-from-a-fork) row doesn't have
   it.
-- **Open its terminal** replaces both while a review terminal is open. The row says **needs you** while it waits for your
+- **Open its terminal**, a window icon, replaces both while a review terminal is open. The row says **needs you** while it waits for your
   answer.
-- **Open its job** replaces them while a running job has the pull request, and opens the job's window.
+- **Open its job**, the same icon, replaces them while a running job has the pull request, and opens the job's window.
 
 On a remote device, they show only where the live terminal is
 [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do), except **Open its job**.

@@ -80,14 +80,14 @@ public repo you can push to, isn't noticed: a job finds out when it pushes.
 
 ## Accounts on a worker
 
-A repo's **Start on** picks its account, and each account is a Claude Code config folder. A job on a worker runs on
+A repo's **Account** picks its account, and each account is a Claude Code config folder. A job on a worker runs on
 that account's config folder **on the worker**: the same folder under the worker's home as under this Mac's, so an
 account at `~/.claude-work` on this Mac is `~/.claude-work` on the worker, and the default account is `~/.claude`. A
 folder outside your home is the same full path there. Nothing is copied: each folder is signed in on the worker on its
 own, apart from this Mac's and every other worker's.
 
 A worker needs only the accounts of the repos that [may run on
-workers](/docs/where-jobs-run/#which-jobs-run-on-a-worker). An account that is signed out there, or whose first-run
+workers](/docs/where-jobs-run/#never-use-workers). An account that is signed out there, or whose first-run
 setup isn't finished, holds back only its own repos' jobs: the worker takes the others, and the account's
 [problem](/docs/worker-troubleshooting/#ready-with-a-warning) names the repos it holds back. With no usable account among those it needs, the
 worker [takes no jobs](/docs/worker-troubleshooting/#needs-you). With no repo allowed on workers it needs no account, and its details say that

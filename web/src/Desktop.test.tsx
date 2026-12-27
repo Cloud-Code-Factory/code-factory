@@ -401,7 +401,7 @@ describe("the desktop", () => {
     const b = await windowOf("widgets-spec-2");
     await waitFor(() => expect(Number(b.style.zIndex)).toBeGreaterThan(Number(a.style.zIndex)));
     const rows = (await jobRows());
-    fireEvent.click(within(rows[0]!).getByRole("button", { name: "Show window" }));
+    fireEvent.click(within(rows[0]!).getByRole("button", { name: /^Show window/ }));
     await waitFor(() => expect(Number(a.style.zIndex)).toBeGreaterThan(Number(b.style.zIndex)));
     expect(a).toContainElement(document.activeElement as HTMLElement);
     fireEvent.click(within(await needsYouList()).getByRole("button", { name: "Show window widgets-spec-2" }));

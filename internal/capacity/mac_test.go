@@ -217,7 +217,7 @@ func (r *rig) crash(t *testing.T, guardToo bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = crash.Process.Kill() })
-	for deadline := time.Now().Add(30 * time.Second); !r.stubbornRuns(); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(60 * time.Second); !r.stubbornRuns(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("its processes never started")
 		}
@@ -277,7 +277,7 @@ func TestAKilledTestBinaryLeavesNoWorkload(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = helper.Process.Kill(); _ = helper.Wait() })
-	for deadline := time.Now().Add(45 * time.Second); r.read("home") == ""; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(90 * time.Second); r.read("home") == ""; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the helper never got there")
 		}
@@ -334,8 +334,8 @@ func TestACrashLeavesNothingOnTheMac(t *testing.T) {
 				if worker != capacity.Mac {
 					t.Errorf("released %q", worker)
 				}
-			case <-time.After(30 * time.Second):
-				t.Fatal("never released")
+			case <-time.After(60 * time.Second):
+				t.Fatal("not released within 60 s")
 			}
 			for _, p := range stubbornPids {
 				r.gone(t, p)

@@ -18,7 +18,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
-// Blank terminals on a worker: the repo panel's Machine picker decides where Shell, Claude and Start triage
+// Blank terminals on a worker: the repo panel's By hand on menu decides where Shell, Claude and Start triage
 // open, against the fake ssh the worker job tests use (onWorker).
 
 type workerTerminal struct {
@@ -368,7 +368,7 @@ func TestCloseABlankTerminalOnAnUnreachableWorker(t *testing.T) {
 	})
 }
 
-// A repo whose Where jobs run is The Mac only opens no terminal on a worker, Shell or Claude, though the console offers
+// A repo with Never use workers on opens no terminal on a worker, Shell or Claude, though the console offers
 // none there: the server refuses it too, naming the setting.
 func TestBlankTerminalsOnAWorkerForARepoOffWorkersAreRefused(t *testing.T) {
 	testharness.Parallel(t)

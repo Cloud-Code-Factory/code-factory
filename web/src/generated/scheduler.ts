@@ -16,9 +16,13 @@ export interface Machine {
   sessionsAtOnce: number /* int */;
   slotsHeld: number /* int */; // its slots held now, by every repo's jobs
   /**
-   * Why is why Auto puts no job of the repo there: the Machine menu's words for it.
+   * Why is why Auto puts no job of the repo there: the words of the repo card's next job and By hand on menu for it.
    */
   why?: string;
+  /**
+   * WhyAutoOnly says that Why is only the repo's Where jobs run, which By hand on doesn't follow, so its menu leaves it out.
+   */
+  whyAutoOnly?: boolean;
   /**
    * StartWhy is why Start by hand can't start a job there. A worker last seen unreachable has one, though a start that
    * reaches the server is checked afresh. What only a fresh check can tell (its readiness, Code Factory Cloud, the
@@ -30,12 +34,12 @@ export interface Machine {
    */
   terminalWhy?: string;
   /**
-   * MenuDisabled says the Machine menu doesn't let it be picked: no terminal opens there, or it was last seen
+   * MenuDisabled says the By hand on menu doesn't let it be picked: no terminal opens there, or it was last seen
    * unreachable. The menu may still show it, when it has no better one.
    */
   menuDisabled?: boolean;
   /**
-   * Pick is the machine Auto would start the repo's next job on: Start by hand's default. None when no machine can take
+   * Pick is the machine Auto would start the repo's next job on: By hand on's default. None when no machine can take
    * it: a repo on workers only never has it on this machine.
    */
   pick?: boolean;

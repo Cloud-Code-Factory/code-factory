@@ -4,7 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 )
 
 // PR is a pull request the fake gh serves.
@@ -81,6 +85,52 @@ func (s *Server) SetMe(login string) {
 func (s *Server) SetGhDelay(d time.Duration) {
 	s.t.Helper()
 	s.editWorld("delayMs", func(json.RawMessage) any { return d.Milliseconds() })
+}
+
+// HoldGh holds every gh call from now on, which answers only once release is called: what the server does meanwhile, it
+// does without GitHub's answer, however slow the machine is. The end of the test releases them too, passed or failed, and
+// waits for the held gh processes to be gone.
+func (s *Server) HoldGh() (release func()) {
+	s.t.Helper()
+	hold := filepath.Join(s.ghDir, "hold")
+	if err := os.MkdirAll(filepath.Join(s.ghDir, "held"), 0o700); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(hold, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	release = func() {
+		s.t.Helper()
+		if err := os.Remove(hold); err != nil && !os.IsNotExist(err) {
+			s.t.Error(err)
+		}
+	}
+	s.t.Cleanup(func() {
+		release()
+		for deadline := time.Now().Add(waitLimit); ; time.Sleep(20 * time.Millisecond) {
+			left := slices.DeleteFunc(s.heldGh(), func(pid int) bool { return !testwatch.Running(pid) })
+			if len(left) == 0 {
+				return
+			}
+			if time.Now().After(deadline) {
+				s.t.Errorf("held gh processes still running %v after their release: %v", waitLimit, left)
+				return
+			}
+		}
+	})
+	return release
+}
+
+// heldGh is the process of each gh call HoldGh has held so far, the ones released since included.
+func (s *Server) heldGh() []int {
+	files, _ := os.ReadDir(filepath.Join(s.ghDir, "held"))
+	var pids []int
+	for _, f := range files {
+		if pid, err := strconv.Atoi(f.Name()); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
 }
 
 // editWorld replaces one key of the fake gh's world with what change makes of it, whole (the fake may be reading).

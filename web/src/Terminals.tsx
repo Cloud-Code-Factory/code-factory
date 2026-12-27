@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { type ReactNode, useContext } from "react";
 import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, type Window } from "./api";
 import { useConsole } from "./consoleState";
 import type { DeskItem } from "./desktop/Desktop";
@@ -9,8 +9,9 @@ import { MergeButton, MergeTerminalButton, PullRequestAnchor, PullRequestLink } 
 import { statusWord } from "./statusWords";
 import { NothingToBuildButtons } from "./NothingToBuild";
 import { OpenInClaude } from "./OpenInClaude";
-import { PendingButton } from "./Pending";
+import { iconLook, PendingButton } from "./Pending";
 import { UseFigures } from "./Resources";
+import { CloseIcon, WindowButton } from "./RowIcons";
 import { ClearFinishedButton, DismissButton, StopButton, UnknownWindows } from "./Stop";
 import { JobTerminal, TerminalAllowed } from "./Terminal";
 
@@ -28,11 +29,22 @@ const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "C
 // triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
 // terminal from an open pull request's Review).
 // Both are disabled with why, when no terminal opens on the machine picked. Not on a device that may not open the live terminal.
-export function OpenTerminal({ repo, why, onOpen }: { repo: string; why?: string; onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void> }) {
-  if (!useContext(TerminalAllowed)) return null;
+// children is the menu that picks the machine, which leads the row, and shows on such a device too.
+export function OpenTerminal({
+  repo,
+  why,
+  onOpen,
+  children,
+}: {
+  repo: string;
+  why?: string;
+  onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void>;
+  children?: ReactNode;
+}) {
+  if (!useContext(TerminalAllowed)) return children ? <p>{children}</p> : null;
   return (
     <p>
-      <span>Open terminal:</span>{" "}
+      {children || <span>Open terminal:</span>}{" "}
       <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
         Shell
       </PendingButton>{" "}
@@ -43,20 +55,21 @@ export function OpenTerminal({ repo, why, onOpen }: { repo: string; why?: string
   );
 }
 
-// CloseTerminalButton kills a blank terminal's window.
-export function CloseTerminalButton({ terminal }: { terminal: BlankTerminal }) {
+// CloseTerminalButton kills a blank terminal's window. icon draws it as an icon, for the Terminals view's rows; elsewhere
+// it says Close.
+export function CloseTerminalButton({ terminal, icon = false }: { terminal: BlankTerminal; icon?: boolean }) {
   const { act } = useConsole();
   return (
-    <PendingButton aria-label={`Close ${terminal.name}`} busyLabel="Closing…" onClick={() => act(() => closeTerminal(terminal.id))}>
-      Close
+    <PendingButton aria-label={`Close ${terminal.name}`} busyLabel="Closing…" onClick={() => act(() => closeTerminal(terminal.id))} {...(icon && iconLook("Close"))}>
+      {icon ? <CloseIcon /> : "Close"}
     </PendingButton>
   );
 }
 
 // TerminalsView is the side panel's Terminals view: everything running in code-factory's tmux, grouped by repo.
-// Each repo that has any gets a heading, then its jobs (with their issue links, account, status, resources, pull
-// request, Show window, Merge and Stop or Dismiss), then its blank terminals (Open brings the window in front, Close
-// kills it). Repos come in the state's order, alphabetical by owner/name; a job or terminal of a repo no longer
+// Each repo that has any gets a heading, then its jobs (with their issue links, status, resources, pull request, Show
+// window, Merge and Stop or Dismiss), then its blank terminals (Show window brings the window in front, Close kills
+// it), every row laid out alike (Row). Repos come in the state's order, alphabetical by owner/name; a job or terminal of a repo no longer
 // in the config comes after them. Clear finished sits on top while a job has finished, and Other windows (no job or
 // blank terminal owns them) at the bottom.
 export function TerminalsView({
@@ -114,8 +127,18 @@ function RepoGroup({
       {jobs.length > 0 && (
         <ul aria-label="Jobs">
           {jobs.map((j) => (
-            <li key={j.id}>
-              <span>{j.name}</span> <JobMachine job={j} />
+            <Row
+              key={j.id}
+              name={j.name}
+              buttons={
+                <>
+                  {j.live && <WindowButton does="Show window" of={j.name} onClick={() => onShowJob(j)} />}
+                  <MergeButton job={j} />
+                  {j.nothingToBuild ? <NothingToBuildButtons job={j} /> : j.live ? <StopButton job={j} icon /> : <DismissButton job={j} icon />}
+                </>
+              }
+            >
+              <JobMachine job={j} />
               <span>
                 <IssueLinks repo={j.repo} numbers={j.numbers} />
               </span>{" "}
@@ -124,39 +147,48 @@ function RepoGroup({
               <PullRequestLink job={j} />
               {j.error && <span> {j.error}</span>}
               <BaseNotice of={j} />
-              {j.live && (
-                <button type="button" onClick={() => onShowJob(j)}>
-                  Show window
-                </button>
-              )}
-              <MergeButton job={j} />
-              {j.nothingToBuild ? (
-                <NothingToBuildButtons job={j} />
-              ) : j.live ? (
-                <StopButton job={j} />
-              ) : (
-                <DismissButton job={j} />
-              )}
-            </li>
+            </Row>
           ))}
         </ul>
       )}
       {terminals.length > 0 && (
         <ul aria-label="Terminals">
           {terminals.map((t) => (
-            <li key={t.id}>
-              <span>{t.name}</span> <TerminalMachine terminal={t} />
+            <Row
+              key={t.id}
+              name={t.name}
+              buttons={
+                <>
+                  <WindowButton does="Show window" of={t.name} onClick={() => onShowTerminal(t)} />
+                  <CloseTerminalButton terminal={t} icon />
+                </>
+              }
+            >
+              <TerminalMachine terminal={t} />
               <span>{KIND[t.kind]}</span> <MergedMark terminal={t} /> <NeedsYouMark terminal={t} />
-              <UseFigures use={t.resources} /> <BaseNotice of={t} />{" "}
-              <button type="button" aria-label={`Open ${t.name}`} onClick={() => onShowTerminal(t)}>
-                Open
-              </button>{" "}
-              <CloseTerminalButton terminal={t} />
-            </li>
+              <UseFigures use={t.resources} /> <BaseNotice of={t} />
+            </Row>
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+// Row is a job's or blank terminal's row: its name with its buttons at the right edge, then the rest of it below, so
+// that however long the text is it never moves them. A name too long for the line is cut short, and its tooltip has it
+// in full.
+function Row({ name, buttons, children }: { name: string; buttons: ReactNode; children: ReactNode }) {
+  return (
+    <li>
+      <div className="run-head">
+        <span className="run-name" title={name}>
+          {name}
+        </span>
+        <span className="run-buttons">{buttons}</span>
+      </div>
+      <div className="run-facts">{children}</div>
+    </li>
   );
 }
 

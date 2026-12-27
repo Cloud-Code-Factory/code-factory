@@ -196,12 +196,12 @@ describe("the Terminals view", () => {
     expect(named).toHaveTextContent("gadgets-spec-9");
     expect(named).not.toHaveTextContent(/on the|work/);
     expect(within(row).getByRole("link", { name: "#4" })).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Show window" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Show window widgets-spec-4" })).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Stop widgets-spec-4" })).toBeInTheDocument();
     const term = within(within(first).getByRole("list", { name: "Terminals" })).getByRole("listitem");
     expect(term).toHaveTextContent("widgets-claude-t2");
     expect(term).toHaveTextContent("Claude");
-    expect(within(term).getByRole("button", { name: "Open widgets-claude-t2" })).toBeInTheDocument();
+    expect(within(term).getByRole("button", { name: "Show window widgets-claude-t2" })).toBeInTheDocument();
     expect(within(term).getByRole("button", { name: "Close widgets-claude-t2" })).toBeInTheDocument();
 
     const gadgetsGroup = within(view).getByRole("region", { name: "Running in acme/gadgets" });

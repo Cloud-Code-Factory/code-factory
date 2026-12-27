@@ -24,7 +24,7 @@ func placedManager(t *testing.T) *Manager {
 		t.Fatal(err)
 	}
 	return &Manager{Store: store, Uses: uses.New(window.InUseIn(store), nil), Workers: &workers.SSH{}, Cfg: &config.Config{MachineSessions: 1,
-		Repos:   []config.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, {Name: "acme/local", WhereJobsRun: config.MacOnly}},
+		Repos:   []config.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, {Name: "acme/local", WhereJobsRun: config.MacOnly, NeverUseWorkers: true}},
 		Workers: []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}}}
 }
 
@@ -56,7 +56,7 @@ func TestAJobStartRefusesAMachineThatCantTakeIt(t *testing.T) {
 		m := placedManager(t)
 		_, err := start(m, "acme/local", "mini")
 		refusedFor(t, name+", a repo off workers", err, placement.OffWorkers,
-			"mini can't take acme/local's job now: this repo may not run on workers (Where jobs run, in its settings, is The Mac only)")
+			"mini can't take acme/local's job now: this repo may not run on workers (Never use workers, in its settings, is on)")
 
 		m = placedManager(t)
 		if err := m.Store.Put(state.Job{ID: "a", Repo: "acme/other", Numbers: []int{50}, Status: state.Working}); err != nil {
@@ -94,7 +94,7 @@ func TestABlankTerminalRefusesAMachineThatCantTakeIt(t *testing.T) {
 		o.Repo, o.Worker = "acme/local", "mini"
 		_, err := m.OpenTerminal(ctx, o)
 		refusedFor(t, name+", a repo off workers", err, placement.OffWorkers,
-			"acme/local may not run on workers (Where jobs run, in its settings, is The Mac only): no terminal opened on mini")
+			"acme/local may not run on workers (Never use workers, in its settings, is on): no terminal opened on mini")
 
 		m.Cfg.Workers[0].SettingUp = true
 		o.Repo = "acme/widgets"

@@ -103,7 +103,7 @@ func repo(name string, n int, onWorkers bool) config.Repo {
 	if onWorkers {
 		where = config.WorkersFirst
 	}
-	return config.Repo{Name: name, SessionsAtOnce: n, WhereJobsRun: where, Labels: config.Labels{InProgress: "in-progress"}}
+	return config.Repo{Name: name, SessionsAtOnce: n, WhereJobsRun: where, NeverUseWorkers: !onWorkers, Labels: config.Labels{InProgress: "in-progress"}}
 }
 
 // A repo that may not run on workers runs every job on the Mac, however much room the workers have.
@@ -112,6 +112,39 @@ func TestARepoOffWorkersNeverGoesToAWorker(t *testing.T) {
 	w.pass()
 	if got := w.on(); got[""] != 3 || got["mini"] != 0 {
 		t.Errorf("started %v, want all 3 on the Mac", w.started)
+	}
+}
+
+// The Mac only keeps Auto's jobs off workers, with Never use workers off too: a start by hand and a terminal may go there,
+// and what the console shows against the worker says it is Auto's alone.
+func TestTheMacOnlyKeepsAutoOffWorkersAndNothingElse(t *testing.T) {
+	r := repo("acme/widgets", 3, false)
+	r.NeverUseWorkers = false
+	w := newPlaceWorld(t, []config.Repo{r}, []config.Worker{{Alias: "mini", SessionsAtOnce: 4}}, 2)
+	ms := w.s.Machines(r)
+	if m := ms[1]; m.Why != "Auto starts this repo's jobs on the Mac only" || !m.WhyAutoOnly || m.StartWhy != "" || m.TerminalWhy != "" || m.MenuDisabled || m.Pick {
+		t.Errorf("the worker: %+v", m)
+	}
+	if !ms[0].Pick {
+		t.Errorf("the Mac: %+v", ms[0])
+	}
+	w.pass()
+	if got := w.on(); got[""] != 2 || got["mini"] != 0 {
+		t.Errorf("started %v, want 2 on the Mac, which is full, and none on mini", w.started)
+	}
+}
+
+// The Mac only saved while a pass is starting jobs on workers holds for the next one it starts.
+func TestTheMacOnlySavedDuringAPassStopsStartsOnWorkers(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)}, []config.Worker{{Alias: "mini", SessionsAtOnce: 4}}, 0)
+	start := w.s.startItem
+	w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
+		w.cfg.Repos[0].WhereJobsRun = config.MacOnly
+		return start(ctx, repo, kind, numbers, worker)
+	}
+	w.pass()
+	if want := []string{"acme/widgets#1@mini", "acme/widgets#2@", "acme/widgets#3@"}; !slices.Equal(w.started, want) {
+		t.Errorf("started %v, want %v", w.started, want)
 	}
 }
 
@@ -286,7 +319,7 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 		t.Errorf("machines %q", names)
 	}
 	for _, m := range w.s.Machines(w.cfg.RepoList()[1]) {
-		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Where jobs run, in its settings, is The Mac only)") {
+		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Never use workers, in its settings, is on)") {
 			t.Errorf("%s: why %q for a repo off workers", m.Worker, m.Why)
 		}
 		if m.Pick != (m.Worker == "") {
@@ -295,7 +328,7 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 	}
 }
 
-// Each machine carries placement's answer for Auto, for a start by hand and for a terminal, and whether the Machine menu
+// Each machine carries placement's answer for Auto, for a start by hand and for a terminal, and whether the By hand on menu
 // disables it: when no terminal opens there, or it was last seen unreachable. Which reason stops what is package
 // placement's test.
 func TestMachinesCarryPlacementsAnswers(t *testing.T) {

@@ -61,7 +61,7 @@ done and it has no pull request yet, Code Factory types `/code-factory:pull-requ
 to be merged, `/code-factory:merge`.
 
 Each running job's session shows as a window on the console's desktop, where you can watch it and type into it. **Show
-window** in the **Terminals** view, or in **Needs you**, brings it to the front. Because sessions run in tmux and not
+window**, a window icon in the **Terminals** view and a button in **Needs you**, brings it to the front. Because sessions run in tmux and not
 inside the app, they keep running when you close the browser tab or quit Code Factory. When Code Factory starts again it
 finds them and carries on; a job whose window is gone by then becomes a failed job.
 
@@ -276,8 +276,8 @@ When a job's work ends with no pull request, Auto doesn't start the same queue i
 
 ## Stopping and clearing jobs
 
-- **Stop** ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
+- **Stop**, a square icon in the **Terminals** view, ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
   stopped job is not a failed job.
-- **Dismiss** takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, the **Finished**
+- **Dismiss**, an X there, takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, a button in the **Finished**
   section of **Windows**, and **Failed** in **Overview**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
   pause.

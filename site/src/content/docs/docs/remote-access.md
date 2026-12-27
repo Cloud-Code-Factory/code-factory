@@ -316,7 +316,7 @@ its Home Screen, and [push notifications](/docs/using-the-console/#push-notifica
 ## What a remote device can and can't do
 
 A remote device gets the rest of the console: the queue, Start, Merge, Auto and the accounts' usage. Everything in
-a repo's and an account's settings but the folder saves from a remote device (the account, sessions at once, issues per group, the labels, Merge, its model, **Where jobs run**, an account's
+a repo's and an account's settings but the folder saves from a remote device (the account, sessions at once, issues per group, the labels, Merge, its model, **Where jobs run**, **Never use workers**, an account's
 name, usage cap and `CLAUDE.md` switches), and so does the **Default model**. **Remove** still works too.
 
 **The live terminal** is off for remote devices unless you allow it. With it off, a remote device can't open a job's

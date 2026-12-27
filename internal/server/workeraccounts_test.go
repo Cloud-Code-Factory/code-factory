@@ -140,14 +140,14 @@ func TestWhatAWorkerNeedsFollowsTheReposSettings(t *testing.T) {
 	if r := workerAccountsNow(t, s); r.names() != "default" || len(r.Problems) != 0 {
 		t.Errorf("with every repo on the default account: %+v", r)
 	}
-	edit(`{"name":"acme/private","whereJobsRun":"workers-first"}`)
+	edit(`{"name":"acme/private","whereJobsRun":"workers-first","neverUseWorkers":false}`)
 	s.WaitFor("the worker to be checked for the ci account", func() bool {
 		r := workerAccountsNow(t, s)
 		return r.names() == "default ci" && len(r.Problems) == 1 && r.Problems[0].Account == "ci" &&
 			slices.Equal(r.Problems[0].Repos, []string{"acme/private"})
 	})
 	for _, repo := range []string{"widgets", "gadgets", "private"} {
-		edit(`{"name":"acme/` + repo + `","whereJobsRun":"mac"}`)
+		edit(`{"name":"acme/` + repo + `","whereJobsRun":"mac","neverUseWorkers":true}`)
 	}
 	r := workerAccountsNow(t, s)
 	if r.Status != "ready" || len(r.Accounts) != 0 || len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "No repo may run on workers") {
@@ -166,7 +166,7 @@ func TestARepoAllowedOnWorkersWakesNoSprite(t *testing.T) {
 		t.Fatalf("check: %d %s", code, b)
 	}
 	before := len(sshLog(s))
-	if code, b := s.Post("/api/repo", `{"name":"acme/private","whereJobsRun":"workers-first"}`); code != http.StatusOK {
+	if code, b := s.Post("/api/repo", `{"name":"acme/private","whereJobsRun":"workers-first","neverUseWorkers":false}`); code != http.StatusOK {
 		t.Fatalf("allowing it: %d %s", code, b)
 	}
 	r := workerAccountsNow(t, s)

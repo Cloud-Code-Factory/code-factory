@@ -89,12 +89,13 @@ type Repo struct {
 	// OnlyAssignedToMe picks only issues and specs assigned to Options.Me.
 	OnlyAssignedToMe bool     `json:"onlyAssignedToMe,omitempty"`
 	SkipLabels       []string `json:"skipLabels,omitempty"`
-	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"` // 0: the default
-	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
-	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
-	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`   // config.MacOnly (the default), WorkersFirst or WorkersOnly
-	WorkerTools      []string `json:"workerTools,omitempty"`    // the commands its jobs need on a worker
-	Model            string   `json:"model,omitempty"`          // opus or sonnet; empty: the default model
+	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"`  // 0: the default
+	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"`  // 0: the default
+	Merge            string   `json:"merge,omitempty"`           // ask (the default) or auto
+	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`    // config.MacOnly (the default), WorkersFirst or WorkersOnly
+	NeverUseWorkers  *bool    `json:"neverUseWorkers,omitempty"` // nil: as a config without it, on unless WhereJobsRun uses workers
+	WorkerTools      []string `json:"workerTools,omitempty"`     // the commands its jobs need on a worker
+	Model            string   `json:"model,omitempty"`           // opus or sonnet; empty: the default model
 }
 
 // Account is an account the config names.
@@ -391,8 +392,10 @@ func Parallel(t *testing.T) {
 	}
 }
 
-// Serial keeps a test that starts a server serial: Start then doesn't make it parallel, and it runs alone, before the
-// parallel tests. It is for a test that times the server, which other tests' load would slow.
+// Serial keeps a test that starts a server serial: Start then doesn't make it parallel, and it runs before its package's
+// parallel tests, with none of them beside it. It is for a test that times the server, which their load would slow. It
+// keeps out no other load: go test ./... runs other packages' tests at the same time. A test that only has to show that
+// the server doesn't wait for GitHub needs no clock, and so no Serial: it holds gh's answers (HoldGh).
 func Serial(t *testing.T) {
 	parallel.Store(t, true)
 }
@@ -861,9 +864,9 @@ func (s *Server) GetJSON(path string, v any) {
 	s.t.Helper()
 	b := s.getOK(path)
 	if path == "/api/state" {
-		for deadline := time.Now().Add(30 * time.Second); firstReads(b); {
+		for deadline := time.Now().Add(waitLimit); firstReads(b); {
 			if time.Now().After(deadline) {
-				s.t.Fatalf("GET %s: a repo's queue was still being read after 30s: %s", path, b)
+				s.t.Fatalf("GET %s: a repo's queue was still being read after %v: %s", path, waitLimit, b)
 			}
 			time.Sleep(20 * time.Millisecond)
 			b = s.getOK(path)
@@ -1000,16 +1003,18 @@ func (s *Server) claudeCalls(file string) []ClaudeCall {
 	return calls
 }
 
-// WaitFor polls until ok, or fails the test after about ten seconds.
+// waitLimit is how long the harness waits for something to happen before it fails the test. It is long, so that a busy
+// machine doesn't fail one: a wait ends as soon as the thing has happened.
+const waitLimit = 60 * time.Second
+
+// WaitFor polls until ok, or fails the test after about 60 seconds (waitLimit). A context that ok uses must outlast that.
 func (s *Server) WaitFor(what string, ok func() bool) {
 	s.t.Helper()
-	for range 200 {
-		if ok() {
-			return
+	for deadline := time.Now().Add(waitLimit); !ok(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			s.t.Fatalf("timed out after %v waiting for %s", waitLimit, what)
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	s.t.Fatalf("timed out waiting for %s", what)
 }
 
 // GitRepo is a new git repository with one commit on main, as a repo's checkout. Its folder is a tempDir: a job

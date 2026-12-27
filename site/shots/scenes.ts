@@ -994,14 +994,15 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
 });
 
-// Placement (Where jobs run, "Start by hand"): a repo on workers first, its card's Machine menu on Auto's pick (the
-// Mac mini with the most free slots), and the box that isn't ready greyed out with why.
+// Placement (Where jobs run, "Start by hand"): a repo with Auto on, on workers first, its next job and its By hand on menu
+// both on Auto's pick (the Mac mini with the most free slots). The box isn't ready.
 scenes.push({
   name: "workers-placement",
   viewport: { width: 1100, height: 700 },
   state: state({
     repos: [
       repo("storefront", {
+        auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 2,
         whereJobsRun: "workers-first",
@@ -1029,7 +1030,7 @@ scenes.push({
 // worker each under its hint, their labels level with the input.
 scenes.push({
   name: "repo-settings",
-  viewport: { width: 1100, height: 1150 },
+  viewport: { width: 1100, height: 1250 },
   state: state({
     repos: [
       repo("storefront", {

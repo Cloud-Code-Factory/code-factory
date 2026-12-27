@@ -135,7 +135,7 @@ describe("starting a job", () => {
     expect(within(panel).queryByText("Spec: older")).not.toBeInTheDocument();
 
     // Its window is on the desktop (Desktop.test.tsx).
-    expect(within(row).getByRole("button", { name: "Show window" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: /^Show window/ })).toBeInTheDocument();
   });
 
   it("says why a start was refused, and lists a job that failed", async () => {
@@ -167,6 +167,6 @@ describe("starting a job", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(refusals.startSignedOut.error);
     const row = (await jobRows())[0]!;
     expect(row).toHaveTextContent("failed");
-    expect(within(row).queryByRole("button", { name: "Show window" })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /^Show window/ })).not.toBeInTheDocument();
   });
 });

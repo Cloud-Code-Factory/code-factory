@@ -114,13 +114,13 @@ describe("Accounts", () => {
     expect(within(def).queryByRole("button", { name: /Sign in/ })).not.toBeInTheDocument();
   });
 
-  it("switches a repo's account for the jobs started after it in its settings, and Start on follows", async () => {
+  it("switches a repo's account for the jobs started after it in its settings, and the card's Account follows", async () => {
     const api = installFakeApi({ repos: [{ ...repo, folder: "/code/widgets" }], accounts: [personal, work] });
     openLink();
     render(<App />);
     const p = await screen.findByRole("region", { name: "acme/widgets" });
     expect(within(p).getAllByRole("combobox")).toHaveLength(1);
-    const startOn = within(p).getByRole("combobox", { name: "Start on" });
+    const startOn = within(p).getByRole("combobox", { name: "Account" });
     expect(within(startOn).getByRole("option", { selected: true })).toHaveTextContent("default account");
     expect(within(startOn).queryByRole("option", { name: /the repo's account/ })).not.toBeInTheDocument();
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
@@ -131,19 +131,19 @@ describe("Accounts", () => {
     expect(api.calls).toContainEqual(
       expect.objectContaining({ method: "POST", path: "/api/repo", token: FAKE_TOKEN, body: expect.objectContaining({ name: "acme/widgets", account: "work" }) }),
     );
-    expect(await within(within(p).getByRole("combobox", { name: "Start on" })).findByRole("option", { selected: true })).toHaveTextContent("work");
+    expect(await within(within(p).getByRole("combobox", { name: "Account" })).findByRole("option", { selected: true })).toHaveTextContent("work");
   });
 
-  it("saves the account picked in Start on as the repo's, so Auto and Start by hand both run on it", async () => {
+  it("saves the account picked in the card's Account as the repo's, so Auto and Start by hand both run on it", async () => {
     const api = installFakeApi({ repos: [repo], accounts: [personal, work] });
     openLink();
     const { unmount } = render(<App />);
     const p = await screen.findByRole("region", { name: "acme/widgets" });
-    fireEvent.change(within(p).getByRole("combobox", { name: "Start on" }), { target: { value: "work" } });
+    fireEvent.change(within(p).getByRole("combobox", { name: "Account" }), { target: { value: "work" } });
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/repo", token: FAKE_TOKEN, body: { name: "acme/widgets", account: "work" } }),
     );
-    expect(await within(within(p).getByRole("combobox", { name: "Start on" })).findByRole("option", { selected: true })).toHaveTextContent("work");
+    expect(await within(within(p).getByRole("combobox", { name: "Account" })).findByRole("option", { selected: true })).toHaveTextContent("work");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     expect(within(within(form).getByRole("combobox", { name: "Account" })).getByRole("option", { selected: true })).toHaveTextContent("work");
@@ -156,7 +156,7 @@ describe("Accounts", () => {
     render(<App />);
     await showView("Repos");
     const again = await screen.findByRole("region", { name: "acme/widgets" });
-    expect(within(within(again).getByRole("combobox", { name: "Start on" })).getByRole("option", { selected: true })).toHaveTextContent("work");
+    expect(within(within(again).getByRole("combobox", { name: "Account" })).getByRole("option", { selected: true })).toHaveTextContent("work");
   });
 
   it("has no account switches with only the default account", async () => {

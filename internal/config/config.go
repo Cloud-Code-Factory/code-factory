@@ -60,9 +60,13 @@ type Repo struct {
 	// a group holds at most twice that with their blockers. 0 (not set) is DefaultIssuesPerGroup.
 	IssuesPerGroup int `json:"issuesPerGroup,omitempty"`
 	// WhereJobsRun is where Auto puts its jobs (ADR 0007): MacOnly (the default), WorkersFirst or WorkersOnly. A file
-	// with the older mayRunOnWorkers loads as WorkersFirst (UnmarshalJSON). Read it through MayRunOnWorkers and
-	// OnlyOnWorkers.
+	// with the older mayRunOnWorkers loads as WorkersFirst (UnmarshalJSON). It decides Auto's jobs alone: read it through
+	// AutoOffWorkers and OnlyOnWorkers.
 	WhereJobsRun string `json:"whereJobsRun"`
+	// NeverUseWorkers keeps everything of the repo's off workers: Auto's jobs, those started by hand and terminals. It goes
+	// only with MacOnly. A file without it loads with it on unless WhereJobsRun uses workers (UnmarshalJSON), so an update
+	// lets nothing new reach a worker; a save writes it either way. Read it through MayRunOnWorkers.
+	NeverUseWorkers bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs on its PATH, beyond the ones every worker has, to run its jobs (such as
 	// go and make): a worker lacking one runs none of its jobs. The worker's setup checklist installs Go
 	// and the common ones on a click (ADR 0019); empty asks for nothing more.
@@ -82,29 +86,39 @@ const (
 	WorkersOnly  = "workers-only"  // Workers only: Auto never uses the Mac, and waits for a worker
 )
 
-// MayRunOnWorkers says whether the repo's jobs and terminals may go to workers: WorkersFirst or WorkersOnly.
-func (r Repo) MayRunOnWorkers() bool {
-	return r.WhereJobsRun == WorkersFirst || r.WhereJobsRun == WorkersOnly
+// MayRunOnWorkers says whether any of the repo's jobs and terminals may go to workers: Never use workers is off. Auto's
+// may still not (AutoOffWorkers).
+func (r Repo) MayRunOnWorkers() bool { return !r.NeverUseWorkers }
+
+// AutoOffWorkers says whether Auto keeps the repo's jobs off workers.
+func (r Repo) AutoOffWorkers() bool {
+	return r.WhereJobsRun != WorkersFirst && r.WhereJobsRun != WorkersOnly
 }
 
 // OnlyOnWorkers says whether Auto keeps the repo's jobs off the Mac.
 func (r Repo) OnlyOnWorkers() bool { return r.WhereJobsRun == WorkersOnly }
 
 // UnmarshalJSON reads a repo, taking the setting WhereJobsRun replaced, mayRunOnWorkers, for it when the file has no
-// whereJobsRun: true is WorkersFirst, false the default. The next save writes whereJobsRun alone.
+// whereJobsRun: true is WorkersFirst, false the default. With no neverUseWorkers, it is on for a repo whose jobs stay on
+// the Mac, which also kept those started by hand and terminals there before that setting. The next save writes
+// whereJobsRun and neverUseWorkers alone.
 func (r *Repo) UnmarshalJSON(b []byte) error {
 	type plain Repo
 	if err := json.Unmarshal(b, (*plain)(r)); err != nil {
 		return err
 	}
-	var old struct {
-		MayRunOnWorkers bool `json:"mayRunOnWorkers"`
+	var file struct {
+		MayRunOnWorkers bool  `json:"mayRunOnWorkers"`
+		NeverUseWorkers *bool `json:"neverUseWorkers"`
 	}
-	if err := json.Unmarshal(b, &old); err != nil {
+	if err := json.Unmarshal(b, &file); err != nil {
 		return err
 	}
-	if r.WhereJobsRun == "" && old.MayRunOnWorkers {
+	if r.WhereJobsRun == "" && file.MayRunOnWorkers {
 		r.WhereJobsRun = WorkersFirst
+	}
+	if file.NeverUseWorkers == nil {
+		r.NeverUseWorkers = r.AutoOffWorkers()
 	}
 	return nil
 }
@@ -551,6 +565,10 @@ func (c *Config) normalize() error {
 		case MacOnly, WorkersFirst, WorkersOnly:
 		default:
 			return Invalid{fmt.Sprintf("repo %s: whereJobsRun is %q, not %s, %s or %s", r.Name, r.WhereJobsRun, MacOnly, WorkersFirst, WorkersOnly)}
+		}
+		if r.NeverUseWorkers && !r.AutoOffWorkers() {
+			return Invalid{fmt.Sprintf("repo %s: Never use workers (neverUseWorkers) is on, so Where jobs run (whereJobsRun) can only be The Mac only (%s), not %s",
+				r.Name, MacOnly, r.WhereJobsRun)}
 		}
 		if err := checkModel(r.Model, "repo "+r.Name+": model"); err != nil {
 			return err

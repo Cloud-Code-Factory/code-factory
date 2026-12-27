@@ -87,7 +87,7 @@ func TestAutoChecksASpriteBeforeANewlyAllowedReposJob(t *testing.T) {
 		a, _ := accountNamed(accountsNow(t, s), "")
 		return a.LoggedIn
 	})
-	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first"}`); code != http.StatusOK {
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first","neverUseWorkers":false}`); code != http.StatusOK {
 		t.Fatalf("allowing it: %d %s", code, b)
 	}
 	setAuto(t, s, true)

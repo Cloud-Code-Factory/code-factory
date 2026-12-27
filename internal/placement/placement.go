@@ -129,7 +129,9 @@ func (c *Checker) holds(k Kind, repo config.Repo, w config.Worker, cloudWhy func
 			on, r.account = last.OtherLogin(repo.Account), repo.Account
 		}
 	case OffTheMac:
-		on = !isWorker && repo.OnlyOnWorkers() && !c.full(w)
+		on = !isWorker && repo.OnlyOnWorkers()
+	case KeptToTheMac:
+		on = isWorker && repo.AutoOffWorkers()
 	case MemoryPause:
 		on = c.MemoryPaused != nil && c.MemoryPaused(w.Alias)
 	case SlotsFull:

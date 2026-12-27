@@ -25,7 +25,7 @@ then finds what else is missing, and does most of it for you. To do it all yours
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
   worker** (see [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)).
 - **Claude Code**, signed in for the account of each repo that [may run on
-  workers](/docs/where-jobs-run/#which-jobs-run-on-a-worker): `claude auth status` reports a claude.ai sign-in. The
+  workers](/docs/where-jobs-run/#never-use-workers): `claude auth status` reports a claude.ai sign-in. The
   accounts of other repos aren't needed. See [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker).
 
 The console can [install the tools](#install-the-tools) and [sign the worker in](#sign-it-in).
@@ -90,9 +90,10 @@ close it.
 ![A new worker's setup checklist in the console: Connect and Repos done, Tools open with tmux, git and Claude Code missing and the commands Install would run, those that use sudo marked, and GitHub and Claude accounts waiting for Tools](../../../assets/shots/workers-setup.png)
 
 - **Connect**: Code Factory reaches the machine over SSH, and its OS and CPU are ones it runs on. If not, it says why.
-- **Repos**: each repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), the same setting as in
-  the repo's own settings. It decides which tools and accounts a worker needs, and covers every worker, not only this
-  one.
+- **Repos**: each repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), the same setting as on
+  the repo's card and in its settings, for every worker, not only this one. Choosing workers here turns the repo's [**Never use
+  workers**](/docs/where-jobs-run/#never-use-workers) off. A worker needs the tools and accounts of the repos that may use
+  workers.
 - **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included. **Install**
   [installs them](#install-the-tools). What it can't is listed for you to install on the machine yourself: click
   **Check again** once you have.
@@ -287,10 +288,11 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
 1. Click **Finish** in the checklist. It shows once the worker is [Ready](/docs/worker-troubleshooting/#the-list-of-machines), even if a step
    still needs you for something that holds back only some repos, such as one more account. From then on the worker
    takes jobs.
-2. Check that a repo may use it: [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the
-   checklist's **Repos** step or the repo's settings, is **Workers first, then the Mac** or **Workers only**.
+2. Check that a repo may use it: [**Never use workers**](/docs/where-jobs-run/#never-use-workers), in the repo's settings,
+   is off. For Auto to use it, [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), on the repo's card
+   too, is also **Workers first, then the Mac** or **Workers only**.
 3. With Auto on, the repo's next job goes to a worker that can take it. To start one yourself, pick the worker in the
-   **Machine** menu on the repo's card, then click **Start** beside a queue item (see [Start by
+   **By hand on** menu on the repo's card, then click **Start** beside a queue item (see [Start by
    hand](/docs/where-jobs-run/#start-by-hand)).
 
 The job's row says **on** and the worker's name. The first job of a repo there takes longer, as it clones the repo, and

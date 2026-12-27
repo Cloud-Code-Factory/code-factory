@@ -282,11 +282,18 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tracker.Item, refusedBy map[string]placement.Reason) (bool, error) {
 	checked := map[string]bool{}
 	for {
+		if s.Cfg != nil { // each start takes a while: Where jobs run saved during the pass decides the next one
+			now, ok := s.Cfg.Repo(repo.Name)
+			if !ok {
+				return false, nil // removed meanwhile
+			}
+			repo = now
+		}
 		ms := s.Machines(repo)
 		for i := range ms {
 			// The Mac's own why, such as its capacity test's, says it better than its refusal.
 			if why, refused := refusedBy[ms[i].Worker]; refused && (ms[i].Worker != "" || ms[i].why.Kind == placement.None) {
-				ms[i] = ms[i].refusedFor(why)
+				ms[i] = ms[i].passedOver(why)
 			}
 		}
 		m, ok := pick(ms)
