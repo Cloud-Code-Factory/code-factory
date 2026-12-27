@@ -11,6 +11,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
 // gate on the Mac: a job's account through the sign-in check, with the job's cleaned environment in the repo's
@@ -28,8 +29,7 @@ func (m mac) gate(ctx context.Context, w What) (gated, error) {
 	return gated{}, nil
 }
 
-// starting on the Mac counts the start in Starts, as a capacity test there waits for none to be under way.
-func (m mac) starting() (func(), bool) { return m.starts.add("") }
+func (m mac) starting(kind uses.Kind) (func(), error) { return m.uses.Begin("", kind) }
 
 // open on the Mac: the window's environment is code-factory's own, cleaned, with the account's config folder; a
 // job's hooks post to the hook listener with its token, which only its environment carries.

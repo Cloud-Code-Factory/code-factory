@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,6 +49,12 @@ func (r *rig) start(t *testing.T) {
 	if _, err := r.Start("box", "p1", ""); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// On is whether an install is under way on the worker.
+func (r *rig) On(worker string) bool {
+	st := r.State(worker)
+	return st.Phase != "" && !ended(st)
 }
 
 func (r *rig) wait(t *testing.T, what string, ok func(workers.Install) bool) workers.Install {
@@ -259,5 +266,38 @@ func TestOnStartComesBeforeTheCommands(t *testing.T) {
 	}
 	if st := r.Wait(t.Context(), "box"); st.Phase != workers.InstallDone || st.Choice != "set-up" || len(r.checks) != 1 {
 		t.Errorf("after Wait: %+v, checks %d", st, len(r.checks))
+	}
+}
+
+// A run has the worker until it was checked again, and one that joins it asks for nothing. A start that failed gives it
+// back, and one that can't have it leaves the last run's state as it was.
+func TestAnInstallHasTheWorkerUntilItWasCheckedAgain(t *testing.T) {
+	r := newRig(t, "touch ~/ran")
+	var asked, given atomic.Int32
+	r.Use = func(string) (func(), error) {
+		asked.Add(1)
+		given.Add(1)
+		return func() { given.Add(-1) }, nil
+	}
+	r.OnEnded = func(string) {
+		if _, err := r.Start("box", "p1", ""); err != nil || asked.Load() != 1 || given.Load() != 1 {
+			t.Errorf("a start during the check: %v, asked %d times, given %d", err, asked.Load(), given.Load())
+		}
+	}
+	r.start(t)
+	r.wait(t, "the end", func(st workers.Install) bool {
+		had := given.Load()
+		if ended(st) && had != 0 {
+			t.Error("it still has the worker once it is over")
+		}
+		return ended(st)
+	})
+	if _, err := r.Start("box", "another", ""); !errors.Is(err, install.ErrChanged) || asked.Load() != 2 || given.Load() != 0 {
+		t.Errorf("a start that failed: %v, asked %d times, given %d", err, asked.Load(), given.Load())
+	}
+	no := errors.New("in the way")
+	r.Use = func(string) (func(), error) { return nil, no }
+	if _, err := r.Start("box", "p1", ""); !errors.Is(err, no) || r.State("box").Phase != workers.InstallDone {
+		t.Errorf("a worker it can't have: %v, %+v", err, r.State("box"))
 	}
 }

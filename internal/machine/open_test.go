@@ -8,12 +8,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
 // A Claude terminal, blank or triage, starts with Remote Control on under its window name, as a job's session does
@@ -226,77 +227,55 @@ func TestContractAWindowThatFailsToOpenLeavesNoLaunchFile(t *testing.T) {
 	})
 }
 
-// A worker is held from every start, or not at all: a hold is refused while a start is under way, however far it is, and
-// a start, of a job or a terminal, while the worker is held.
-func TestAHeldWorkerTakesNoStart(t *testing.T) {
-	r := workerRig(t)
-	ctx := context.Background()
-	starts := &Starts{}
-	r.machine.a = func() adapter { w := r.machine.a.(worker); w.starts = starts; return w }()
-	idle := func() bool { return true }
-	for _, kind := range []Kind{Job, Shell, Claude} {
-		start, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo})
-		if err != nil {
-			t.Fatal(err)
+// A capacity test keeps every start off the machine, and is kept off by one, however far it is: a job's or a terminal's.
+func TestAMachineUnderTestTakesNoStart(t *testing.T) {
+	for alias, c := range map[string]struct {
+		r    func(*testing.T) rig
+		says string
+	}{
+		"cf-test": {workerRig, "worker cf-test can't take it now: it is running a capacity test"},
+		"":        {macRig, "the Mac can't take it now: it is running a capacity test"},
+	} {
+		r, ctx := c.r(t), context.Background()
+		u := usesOf(t, &r)
+		for _, kind := range []Kind{Job, Shell, Claude} {
+			start, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := u.Begin(alias, uses.CapacityTest); err == nil {
+				t.Errorf("%q, kind %v: tested with a start under way", alias, kind)
+			}
+			start.Done()
+			release, err := u.Begin(alias, uses.CapacityTest)
+			if err != nil {
+				t.Fatalf("%q, kind %v: not tested once it was done: %v", alias, kind, err)
+			}
+			if _, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.HasPrefix(err.Error(), c.says) {
+				t.Errorf("%q, kind %v: a start on a machine under test: %v", alias, kind, err)
+			}
+			release()
 		}
-		if _, ok := starts.Hold("cf-test", idle); ok {
-			t.Errorf("kind %v: held with a start under way", kind)
-		}
-		start.Done()
-		release, ok := starts.Hold("cf-test", idle)
-		if !ok || !starts.Held("cf-test") {
-			t.Fatalf("kind %v: not held once it was done", kind)
-		}
-		if _, ok := starts.Hold("cf-test", idle); ok {
-			t.Errorf("held twice")
-		}
-		if _, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.Contains(err.Error(), "capacity test") {
-			t.Errorf("kind %v: a start on a held worker: %v", kind, err)
-		}
-		release()
-	}
-	if _, ok := starts.Hold("cf-test", func() bool { return false }); ok || starts.Held("cf-test") {
-		t.Error("held with jobs there")
-	}
-	// Whoever is first, never both.
-	for range 200 {
-		var wg sync.WaitGroup
-		var held, began bool
-		wg.Go(func() { _, held = starts.Hold("race", idle) })
-		wg.Go(func() { _, began = starts.add("race") })
-		wg.Wait()
-		if held == began {
-			t.Fatalf("held %v, began %v", held, began)
-		}
-		*starts = Starts{}
 	}
 }
 
-// The Mac is held the same way.
-func TestTheHeldMacTakesNoStart(t *testing.T) {
-	r := macRig(t)
-	ctx := context.Background()
-	starts := &Starts{}
-	r.machine.a = func() adapter { m := r.machine.a.(mac); m.starts = starts; return m }()
-	idle := func() bool { return true }
-	for _, kind := range []Kind{Job, Shell, Claude} {
-		start, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, ok := starts.Hold("", idle); ok {
-			t.Errorf("kind %v: held with a start under way", kind)
-		}
-		start.Done()
-		release, ok := starts.Hold("", idle)
-		if !ok {
-			t.Fatalf("kind %v: not held once it was done", kind)
-		}
-		if _, err := r.machine.Begin(ctx, What{Kind: kind, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.HasPrefix(err.Error(), "the Mac can't take it now: it is running a capacity test") {
-			t.Errorf("kind %v: a start on the held Mac: %v", kind, err)
-		}
-		release()
+// usesOf is what r's machine asks before a start, with no job or terminal open.
+func usesOf(t *testing.T, r *rig) *uses.Uses {
+	t.Helper()
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	u := uses.New(store)
+	switch a := r.machine.a.(type) {
+	case worker:
+		a.uses = u
+		r.machine.a = a
+	case mac:
+		a.uses = u
+		r.machine.a = a
+	}
+	return u
 }
 
 // The gate on a worker is its readiness check: one that doesn't pass refuses the start as not ready, and one that
@@ -305,19 +284,18 @@ func TestTheHeldMacTakesNoStart(t *testing.T) {
 func TestTheGateOnAWorker(t *testing.T) {
 	r := workerRig(t)
 	ctx := context.Background()
-	starts := &Starts{}
-	r.machine.a = func() adapter { w := r.machine.a.(worker); w.starts = starts; return w }()
+	u := usesOf(t, &r)
 	start, err := r.machine.Begin(ctx, What{Kind: Job, Repo: r.repo})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := starts.On("cf-test"); n != 1 {
-		t.Errorf("%d starts under way, want 1", n)
+	if !u.Awake("cf-test") {
+		t.Error("no start under way after Begin")
 	}
 	start.Done()
 	start.Done()
-	if n := starts.On("cf-test"); n != 0 {
-		t.Errorf("%d starts under way once done, want 0", n)
+	if u.Awake("cf-test") {
+		t.Error("a start under way once done")
 	}
 
 	writeIn(t, filepath.Join(r.claude, "worker-auth.json"), `{"loggedIn": false}`)
@@ -331,8 +309,8 @@ func TestTheGateOnAWorker(t *testing.T) {
 	} else {
 		start.Done()
 	}
-	if n := starts.On("cf-test"); n != 0 {
-		t.Errorf("%d starts under way after a refusal, want 0", n)
+	if u.Awake("cf-test") {
+		t.Error("a start under way after a refusal")
 	}
 
 	r.down(true)

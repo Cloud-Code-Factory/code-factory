@@ -49,10 +49,6 @@ func (s *Server) startInstall(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) || !s.installOn(w, req.Alias) {
 		return
 	}
-	if s.Capacity != nil && s.Capacity.On(req.Alias) {
-		httpError(w, http.StatusConflict, "a capacity test is running on "+req.Alias+": install once it has ended")
-		return
-	}
 	choice := workers.InstallTools
 	if req.Docker {
 		choice = workers.InstallDocker

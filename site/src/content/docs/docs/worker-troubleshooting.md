@@ -174,7 +174,7 @@ carries on. The jobs on a worker it can't reach are left as they are, and gone o
 
 ## Asleep
 
-Nothing is wrong: it is a [Fly Sprite](/docs/fly-sprites/) with no jobs. It isn't checked, so it can suspend; it is checked when a job is
+Nothing is wrong: it is a [Fly Sprite](/docs/fly-sprites/) with no jobs, and no terminal, install or sign-in under way. It isn't checked, so it can suspend; it is checked when a job is
 about to start on it. Its details keep what its last check found, and **Check again** still checks it at once.
 
 One whose last check found something that stops its jobs shows **Needs you** instead, and takes no jobs until you fix it and

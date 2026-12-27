@@ -88,6 +88,9 @@ type Manager struct {
 	Timeout, LinkTimeout time.Duration
 	// OnSignedIn runs once a login for the folder ends signed in, before its state says done: the account's check.
 	OnSignedIn func(configDir string)
+	// Use asks for the machine a login runs on, "" this one (uses.Uses.Begin); the login has it until end is called: once
+	// its account or worker was checked again. An error is why it can't have it. nil: every login gets it.
+	Use func(worker string) (end func(), err error)
 	// Remote is the command that runs `claude auth login` for configDir on the worker: over the worker's ssh
 	// connection (workers.SSH.Cmd), the folder made there when missing, its stdin and output claude's. nil: no login
 	// runs on a worker.
@@ -109,6 +112,7 @@ type run struct {
 	token  string // the token it signs in with, until it ends: never in st or an error
 	why    string // set before the kill: canceled, no link, shutting down
 	cancel context.CancelFunc
+	endUse func() // gives the machine back (Manager.Use)
 	done   chan struct{}
 }
 
@@ -148,6 +152,19 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	if t.Worker != "" && m.Remote == nil {
 		return State{}, ErrNoWorkers
 	}
+	endUse := func() {}
+	if m.Use != nil {
+		var err error
+		if endUse, err = m.Use(t.Worker); err != nil {
+			return State{}, err
+		}
+	}
+	started := false
+	defer func() {
+		if !started {
+			endUse()
+		}
+	}()
 	if t.Worker == "" && t.ConfigDir != "" {
 		if err := os.MkdirAll(t.ConfigDir, 0o700); err != nil {
 			return State{}, fmt.Errorf("creating the config folder: %w", err)
@@ -176,7 +193,7 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
-	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, done: make(chan struct{})}
+	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, endUse: endUse, done: make(chan struct{})}
 	w := &output{m: m, r: r}
 	cmd.Stdout, cmd.Stderr = w, w
 	stdin, err := cmd.StdinPipe()
@@ -189,6 +206,7 @@ func (m *Manager) start(t Target, token string) (State, error) {
 		cancel()
 		return State{}, fmt.Errorf("starting %s: %w", m.command(), err)
 	}
+	started = true
 	if m.logins == nil {
 		m.logins = map[Target]*run{}
 	}
@@ -246,6 +264,7 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 		if last := lastLines(out); last != "" {
 			why += ": " + last
 		}
+		r.endUse()
 		r.st.Phase, r.st.Error = Failed, why
 		m.mu.Unlock()
 		close(r.done)
@@ -261,6 +280,7 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 		m.OnWorkerSignedIn(r.st.Worker, r.st.ConfigDir)
 	}
 	m.mu.Lock()
+	r.endUse()
 	r.st.Phase = Done
 	m.mu.Unlock()
 	close(r.done)

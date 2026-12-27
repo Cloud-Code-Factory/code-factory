@@ -44,6 +44,10 @@ _Avoid_: banner, alerts
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target
 
+**Use** (of a machine):
+Something Code Factory runs on a machine, from the moment it is given the machine until it gives it back: a job or a blank terminal, open or only starting, a capacity test, an install, a change to a wall display, a first-run terminal, or a sign-in. Whatever wants to run there asks for the machine first, and gets it or is told which use is in the way. A capacity test runs beside no other use but a sign-in; any other two may run together. A Fly Sprite with no use is asleep. Reading or checking a machine isn't a use, and neither is what its CPU and memory are at (resource use).
+_Avoid_: claim (an issue's), hold, lock, reservation
+
 **Step**:
 One part of a window's life on a machine (making its worktree, opening it, reading its transcript and usage, ending it), written once and run on the Mac or a worker alike (ADR 0010). On a worker, a step is one round trip.
 _Avoid_: action, operation

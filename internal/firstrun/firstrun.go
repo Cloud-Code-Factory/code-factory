@@ -54,18 +54,6 @@ type run struct {
 
 func (r *run) end() { r.once.Do(func() { close(r.stop) }) }
 
-// On is whether a terminal is open on the worker.
-func (m *Manager) On(worker string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for t := range m.open {
-		if t.Worker == worker {
-			return true
-		}
-	}
-	return false
-}
-
 // EndOn ends the terminals open on the worker, without waiting for them: it was removed.
 func (m *Manager) EndOn(worker string) {
 	m.mu.Lock()

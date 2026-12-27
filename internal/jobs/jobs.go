@@ -23,6 +23,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -49,6 +50,8 @@ type Manager struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last): a worker's usage for an account is taken in
 	// only while it is signed in there as here. nil: no worker's usage is taken in.
 	Readiness func(alias string) (workers.Readiness, bool)
+	// Uses is asked for the machine before every start (machine.Begin); nil: every start gets it.
+	Uses *uses.Uses
 	// Placement says whether a machine can take a job or a blank terminal: asked before every start (refusedBy). nil: one
 	// that knows only the config, the state file and the capacity tests, so no cloud worker takes a job.
 	Placement *placement.Checker
@@ -60,12 +63,9 @@ type Manager struct {
 
 	mu       sync.Mutex
 	starting map[string]bool // repo#number of items a Start holds right now
-	// starts counts, by worker alias ("" the Mac), the starts under way on it (machine.Begin): an asleep Fly Sprite isn't
-	// asleep while one is. It keeps them off a machine that is held (HoldWorker).
-	starts machine.Starts
-	queues tracker.Cache // each repo's last queue read
-	idle   idleClock     // how long each busy job's screen has read idle (idle.go)
-	server serverWatch   // the Mac's tmux server's pid, as the screen check last read it (server.go)
+	queues   tracker.Cache   // each repo's last queue read
+	idle     idleClock       // how long each busy job's screen has read idle (idle.go)
+	server   serverWatch     // the Mac's tmux server's pid, as the screen check last read it (server.go)
 
 	// serversMu guards what the round trips to the workers read of their tmux servers (server.go): each one's pid,
 	// the windows of code-factory's session there, and the workers whose jobs the restart check left until they are
@@ -248,7 +248,7 @@ func inQueue(q tracker.Queue, repo, kind string, numbers []int) (tracker.Item, e
 func (m *Manager) refusedBy(ctx context.Context, repo config.Repo, worker string, work placement.Work) error {
 	p := m.Placement
 	if p == nil {
-		p = &placement.Checker{Cfg: m.Cfg, Store: m.Store, Testing: m.WorkerHeld}
+		p = &placement.Checker{Cfg: m.Cfg, Store: m.Store, Testing: m.Uses.Testing}
 	}
 	if why := p.Refuses(ctx, repo, worker, work); why.Kind != placement.None {
 		return WorkerNotReady{Worker: worker, Msg: why.Refusal(work, repo.Name, worker), Reason: why}
@@ -414,7 +414,7 @@ func (m *Manager) failBeforeClaim(worker string, err error, fail func(error) (st
 // machineFor is the machine a job or a blank terminal names by its worker: none is this Mac (ADR 0010).
 func (m *Manager) machineFor(worker string) machine.Machine {
 	return machine.Machines{Dir: m.Dir, Home: m.home(), Env: m.Env, Claude: m.Cfg.ClaudeBin(), Self: m.Self, PluginDir: m.PluginDir,
-		HookBase: m.HookBase, SSH: m.Workers, Reach: m.Reach, WorkerBin: m.WorkerBin, Starts: &m.starts, Tmux: m.Tmux,
+		HookBase: m.HookBase, SSH: m.Workers, Reach: m.Reach, WorkerBin: m.WorkerBin, Uses: m.Uses, Tmux: m.Tmux,
 		WorkerSocket: m.WorkerSocket}.For(worker)
 }
 
@@ -470,37 +470,4 @@ func specPrompt(spec int, ready string, implementers int) string {
 // issuesPrompt is an issue group's first prompt: its numbers, and the machine's implementers at once.
 func issuesPrompt(numbers []int, implementers int) string {
 	return fmt.Sprintf("/code-factory:implement-issues %s --implementers %d", strings.Trim(fmt.Sprint(numbers), "[]"), implementers)
-}
-
-// HoldWorker keeps jobs and terminals off the worker alias ("" the Mac) until release is called, for a capacity test; an error when it
-// has some, or one is starting. No start can begin between that look and the hold.
-func (m *Manager) HoldWorker(alias string) (release func(), err error) {
-	var uses []string
-	release, ok := m.starts.Hold(alias, func() bool {
-		uses = workers.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
-		return len(uses) == 0
-	})
-	name := "worker " + alias
-	if alias == "" {
-		name = "the Mac"
-	}
-	switch {
-	case ok:
-		return release, nil
-	case len(uses) > 0:
-		return nil, Refused{fmt.Sprintf("%s is in use, so its capacity can't be tested now: %s", name, strings.Join(uses, ", "))}
-	}
-	return nil, Refused{fmt.Sprintf("a job or a terminal is starting on %s, or an earlier capacity test is being cleaned up there: try again in a moment", name)}
-}
-
-// WorkerHeld says whether the worker alias ("" the Mac) is held from jobs (HoldWorker).
-func (m *Manager) WorkerHeld(alias string) bool { return m.starts.Held(alias) }
-
-// Busy says whether the worker alias has jobs (workers.JobsOn), one starting on it, or an open blank terminal on it: a
-// Fly Sprite without is asleep, and its shared connection, which a terminal's view is attached over, is closed.
-// A terminal closed while the worker was unreachable (KillOnReach) doesn't keep it awake, as workers.InUse doesn't
-// count it either: its window is killed when the worker is next reached.
-func (m *Manager) Busy(alias string) bool {
-	return m.starts.On(alias) > 0 || len(workers.JobsOn(m.Store.Jobs(), alias)) > 0 ||
-		slices.ContainsFunc(m.Store.Terminals(), func(t state.Terminal) bool { return t.Worker == alias && t.KillOnReach == "" })
 }

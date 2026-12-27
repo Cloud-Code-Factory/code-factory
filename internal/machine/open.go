@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -82,77 +82,12 @@ type gated struct {
 	skills *skillsCopy
 }
 
-// Starts counts, by worker alias ("" the Mac), the starts of jobs and blank terminals under way on each machine: an asleep
-// Fly Sprite isn't asleep while one is. It also keeps them off a machine that is held (Hold). Its zero value is ready to use; a nil
-// Starts counts nothing.
-type Starts struct {
-	mu   sync.Mutex
-	n    map[string]int
-	held map[string]bool
-}
-
-// Hold keeps every start off the worker alias until release is called, unless one is under way there, it is held
-// already, or idle, which is asked with no start able to begin, says it isn't idle: then it is false. A start counts until
-// what it started is on the state file's list, so idle has only that to look at.
-func (s *Starts) Hold(alias string, idle func() bool) (release func(), ok bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.n[alias] > 0 || s.held[alias] || !idle() {
-		return nil, false
+// useOf is the use of a machine (package uses) that a start of kind k is.
+func useOf(k Kind) uses.Kind {
+	if k == Job {
+		return uses.Job
 	}
-	if s.held == nil {
-		s.held = map[string]bool{}
-	}
-	s.held[alias] = true
-	return sync.OnceFunc(func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		delete(s.held, alias)
-	}), true
-}
-
-// Held says whether the worker alias is held (Hold).
-func (s *Starts) Held(alias string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.held[alias]
-}
-
-// On is how many starts are under way on the worker alias.
-func (s *Starts) On(alias string) int {
-	if s == nil {
-		return 0
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.n[alias]
-}
-
-// add counts one more start on alias, and returns what counts it done, once; false when alias is held.
-func (s *Starts) add(alias string) (done func(), ok bool) {
-	if s == nil {
-		return func() {}, true
-	}
-	s.mu.Lock()
-	if s.held[alias] {
-		s.mu.Unlock()
-		return nil, false
-	}
-	if s.n == nil {
-		s.n = map[string]int{}
-	}
-	s.n[alias]++
-	s.mu.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if s.n[alias]--; s.n[alias] <= 0 {
-				delete(s.n, alias)
-			}
-		})
-	}, true
+	return uses.Terminal
 }
 
 // Held follows the name of a held machine to say why it takes no start: only a capacity test holds one
@@ -175,11 +110,11 @@ type What struct {
 // check, with the job's cleaned environment in the repo's folder (ErrSignInRefused), and a blank terminal needs only
 // the repo's folder (ErrNotReady); on a worker the gate is its readiness check, for a job and a blank terminal alike
 // (ErrNotReady, or ErrUnreachable). A worker known to be down and not yet due another try fails at once, with no
-// round trip, and so does one that is held (Starts.Hold: ErrNotReady). Nothing is made when it refuses. The start
-// counts as under way (Starts) from here until Done. The Mac is held the same way.
+// round trip, and so does a machine that a capacity test uses (ErrNotReady). Nothing is made when it refuses. The start
+// uses the machine (package uses) from here until Done.
 func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
-	done, ok := m.a.starting()
-	if !ok {
+	done, err := m.a.starting(useOf(w.Kind))
+	if err != nil {
 		name := "worker " + m.a.name()
 		if _, ok := m.a.(mac); ok {
 			name = "the Mac"
@@ -200,7 +135,7 @@ func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
 	return s, nil
 }
 
-// Done ends the start's count as under way (Starts). It can be called again.
+// Done ends the start's use of the machine. It can be called again.
 func (s *Start) Done() { s.done() }
 
 // Opening is the window a start opens: its name, its folder (Start.Worktree's path, or Start.Checkout), and what

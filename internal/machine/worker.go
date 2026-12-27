@@ -26,6 +26,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workerbin"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -88,8 +89,7 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	return g, nil
 }
 
-// starting on a worker counts the start in Starts.
-func (w worker) starting() (func(), bool) { return w.starts.add(w.alias) }
+func (w worker) starting(kind uses.Kind) (func(), error) { return w.uses.Begin(w.alias, kind) }
 
 // tmuxServer is code-factory's tmux server on the worker, reached over its shared connection.
 func (w worker) tmuxServer() *tmux.Tmux {

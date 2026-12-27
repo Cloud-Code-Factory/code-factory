@@ -23,7 +23,7 @@ type Checker struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last); nil: none was checked.
 	Readiness func(alias string) (workers.Readiness, bool)
 	// Testing says whether the worker ("" the Mac) is running a capacity test, and takes no job or terminal
-	// (jobs.Manager.WorkerHeld); nil: none is.
+	// (uses.Uses.Testing); nil: none is.
 	Testing func(alias string) bool
 	// MemoryPaused says whether the machine ("" the Mac) is memory-paused, as last read: the scheduler reads it, and fills
 	// this in where it asks for Auto. nil: none is.

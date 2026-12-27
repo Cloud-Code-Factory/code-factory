@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -38,8 +39,8 @@ type Machines struct {
 	Reach *workers.Reach
 	// WorkerBin finds code-factory's binary for a worker's OS and CPU (nil: workerbin.Path).
 	WorkerBin func(goos, goarch string) (string, error)
-	// Starts counts the starts under way on each machine, and keeps them off one that is held.
-	Starts *Starts
+	// Uses is asked for the machine before each start; nil: every start gets it.
+	Uses *uses.Uses
 	// Tmux is the Mac's tmux server, and WorkerSocket the one (tmux -L) the windows are on on a worker.
 	Tmux         *tmux.Tmux
 	WorkerSocket string
@@ -49,10 +50,10 @@ type Machines struct {
 func (ms Machines) For(alias string) Machine {
 	if alias == "" {
 		return Machine{a: mac{dir: ms.Dir, home: ms.Home, tm: ms.Tmux, env: ms.Env, claude: ms.Claude, self: ms.Self,
-			plugin: ms.PluginDir, hookBase: ms.HookBase, starts: ms.Starts}}
+			plugin: ms.PluginDir, hookBase: ms.HookBase, uses: ms.Uses}}
 	}
 	return Machine{a: worker{ssh: ms.SSH, reach: ms.Reach, alias: alias, socket: ms.WorkerSocket, macHome: ms.Home,
-		plugin: ms.PluginDir, bin: ms.WorkerBin, starts: ms.Starts}}
+		plugin: ms.PluginDir, bin: ms.WorkerBin, uses: ms.Uses}}
 }
 
 // Machine is the Mac or a worker.

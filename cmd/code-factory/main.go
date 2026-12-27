@@ -50,6 +50,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
 	"github.com/Cloud-Code-Factory/code-factory/web"
@@ -537,9 +538,10 @@ func start(o options) (*started, error) {
 	if err := h.Connect.Clear(); err != nil {
 		slog.Error("removing what machines that weren't added left", "error", err.Error())
 	}
+	h.Uses = uses.New(store)
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
-		Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
+		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
 	h.Terms = term.New(tm)
 	h.Resources = &resources.Sampler{Src: resources.System{}, MinTicks: resources.TicksPerSecond * uint64(runtime.NumCPU())}
 	if o.chooseFolder {
@@ -562,10 +564,9 @@ func start(o options) (*started, error) {
 	}
 	// Workers' readiness is checked on add, on Test and every few minutes.
 	// Its checks and the jobs' own commands share whether each worker can be reached.
-	// A Fly Sprite with no jobs, no install and no first-run terminal open is asleep: not checked, so it can suspend, until a job
-	// starts on it.
+	// A Fly Sprite that nothing uses is asleep: not checked, so it can suspend, until something does.
 	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
-		Busy:             func(alias string) bool { return h.Jobs.Busy(alias) || h.FirstRuns.On(alias) || h.Installs.On(alias) },
+		Busy:             h.Uses.Awake,
 		LocalNetworkHint: runtime.GOOS == "darwin",
 		Accounts:         func() []workers.Account { return withLogins(workers.AccountsOf(cfg), h.Accounts.Last()) },
 		Running: func(alias string) []workers.Account {
@@ -587,7 +588,7 @@ func start(o options) (*started, error) {
 	h.CloudDir = o.dir // Code Factory Cloud: called only once signed in (internal/cloud)
 	h.MacName = cloud.MacName
 	// Whether a machine can take a repo's work: the jobs module asks before every start, the scheduler for the console.
-	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Jobs.WorkerHeld, CloudWhy: h.CloudWhy,
+	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Uses.Testing, CloudWhy: h.CloudWhy,
 		// A repo runs on cloud workers only where the Code Factory GitHub App is installed.
 		GitHubApp: h.GitHubAppWhy}
 	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
@@ -604,14 +605,14 @@ func start(o options) (*started, error) {
 		monitor.Check(context.Background(), worker)
 		h.Sched.Kick()
 	}
-	h.Logins = &login.Manager{Claude: cfg.ClaudeBin, Env: os.Environ(), Dir: o.dir, OnSignedIn: func(configDir string) {
+	h.Logins = &login.Manager{Claude: cfg.ClaudeBin, Env: os.Environ(), Dir: o.dir, Use: h.Use(uses.SignIn), OnSignedIn: func(configDir string) {
 		h.Accounts.Recheck(context.Background(), configDir)
 		h.Sched.Kick()
 	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
 	}, OnWorkerSignedIn: checkSignedIn}
 	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
-	h.GitHubLogins = &login.Manager{GitHub: true, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
+	h.GitHubLogins = &login.Manager{GitHub: true, Use: h.Use(uses.SignIn), Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
 	}, RemoteToken: func(ctx context.Context, worker string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubTokenScript(), false)
@@ -619,13 +620,13 @@ func start(o options) (*started, error) {
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
 	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
-	h.Installs = &install.Manager{Cmd: ssh.Cmd, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
+	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)
 	// Copies of a built-in workload are run there, or on the Mac itself, to see how many implementers it keeps up with. It
 	// takes no job meanwhile.
-	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
+	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Check: h.CapacityCheck, Dir: o.dir,
 		Local:      &capacity.Local{Env: sessions.CleanEnv(os.Environ(), ""), CPUs: runtime.NumCPU(), Memory: resources.System{}.Machine},
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Jobs.OnChange = h.Sched.OnChange
