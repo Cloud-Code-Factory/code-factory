@@ -38,8 +38,11 @@ export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Prom
     takesOn: onWorker ? running : undefined,
     onEnd: async (l) => {
       if (l.phase !== "done") return;
-      await onSignedIn?.();
-      if (onWorker) forget();
+      try {
+        await onSignedIn?.();
+      } finally {
+        if (onWorker) forget(); // also when the workers couldn't be read again: the row is still there then
+      }
     },
   });
   const failed = login?.phase === "failed" ? login.error : null;

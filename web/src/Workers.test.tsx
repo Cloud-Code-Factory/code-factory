@@ -930,6 +930,19 @@ describe("Workers settings", () => {
       expect(within(row).getByText(/can't push to acme\/api/)).toBeVisible();
     });
 
+    it("offers the sign-in again when the workers can't be read once it ends", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+      await within(row).findByRole("button", { name: "Cancel sign-in" });
+      const dropped = Promise.reject(new Error("the connection dropped"));
+      dropped.catch(() => {});
+      api.holdWorkers = dropped;
+      api.githubSignIns = { box: { worker: "box", configDir: "", phase: "done" } };
+      expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
+    });
+
     it("shows a sign-in already under way", async () => {
       const api = installFakeApi(noRepos);
       api.githubSignIns = { box: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "ABCD-1234" } };
