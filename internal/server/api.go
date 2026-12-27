@@ -789,9 +789,9 @@ type CloudSignIn struct {
 }
 
 // Display is GET /api/display: everything the wall display shows, and nothing it doesn't (display.go). Each list holds
-// only the rows there is room for, its count all there are. While NeedsYou has an entry it takes the screen over, so the
-// other lists are empty then and only their counts go out. It never carries a session's text, an id, a folder, a
-// branch, an account's plan or email, an error or a token.
+// only the rows there is room for, its count all there are. While NeedsYou has an entry it takes the place of Running,
+// Failed and UpNext, so those are empty then and only their counts go out. It never carries a session's text, an id, a
+// folder, a branch, an account's plan or email, an error or a token.
 type Display struct {
 	// AnsweredAt is the Mac's own time, with its zone, so a display whose clock or zone is off still says when.
 	AnsweredAt string `json:"answeredAt"`
@@ -816,7 +816,7 @@ type Display struct {
 	Workers      []DisplayWorker  `json:"workers"`
 	WorkerCount  int              `json:"workerCount"`
 	Mac          *DisplayFigures  `json:"mac,omitempty"`   // the Mac's own figures; none where they can't be read
-	Graph        *DisplayGraph    `json:"graph,omitempty"` // only for a display on a worker's own screen, and not in a takeover
+	Graph        *DisplayGraph    `json:"graph,omitempty"` // only for a display on a worker's own screen
 }
 
 // DisplayFigures is a machine's CPU and memory used now, in percent of all it has. CPU is left out until it is known.

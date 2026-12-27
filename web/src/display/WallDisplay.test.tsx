@@ -288,12 +288,21 @@ describe("CPU and memory on the wall display", () => {
     expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent("CPU –");
   });
 
-  it("hides the graph while Needs you takes the screen over, and keeps every machine's figures", async () => {
-    await open({ ...machines, graph, needsYou: [wait()], needsYouCount: 1 });
-    expect(graphs()).toEqual([]);
-    expect(screen.queryByRole("region", { name: /^forge/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forge CPU 23% mem 58%anvil/);
+  it("keeps the graph while Needs you takes the screen over, its worker named once, and the Mac on the takeover's last line", async () => {
+    const takeover = { ...machines, needsYou: [wait()], needsYouCount: 1 };
+    await open({ ...takeover, graph });
+    const own = screen.getByRole("region", { name: "forge, the last 30 minutes" });
+    expect(own).toHaveTextContent("forgeCPU 23%Memory 58%");
+    expect(within(own).getByRole("img", { name: "OK" })).toBeInTheDocument();
+    expect(graphs()).toHaveLength(2);
+    expect(screen.getAllByText("forge")).toHaveLength(1);
+    expect(workers().map((r) => r.textContent)).toEqual(["anvil CPU – mem 97%", "box problem"]);
+    expect(screen.getAllByText("The Mac")).toHaveLength(1);
     expect(screen.getByRole("main")).toHaveTextContent(/The Mac CPU 12% mem 41%$/);
+    cleanup();
+    await open(takeover); // on a screen that is no worker's
+    expect(graphs()).toEqual([]);
+    expect(workers()[0]).toHaveTextContent("forge CPU 23% mem 58%");
   });
 });
 

@@ -334,7 +334,7 @@ func (s *Server) display(now time.Time, on string) Display {
 		}
 		d.Workers = append(d.Workers, v)
 	}
-	if on != "" && d.NeedsYouCount == 0 {
+	if on != "" {
 		d.Graph = s.workerGraph(on, now)
 	}
 	// When some are left out, never the ones worth knowing about: the workers with a problem and the one the display is on,
@@ -422,7 +422,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 	d.NeedsYou, d.NeedsYouCount = firstRows(d.NeedsYou, displayWaits)
 	jobRows, failures, nexts := displayJobs, displayFailures, displayNexts
 	if d.NeedsYouCount > 0 {
-		jobRows, failures, nexts = 0, 0, 0 // Needs you takes the screen over: only their counts show
+		jobRows, failures, nexts = 0, 0, 0 // Needs you takes their place: only their counts show
 	}
 	d.Running, d.RunningCount = firstRows(d.Running, jobRows)
 	d.Failed, d.FailedCount = firstRows(d.Failed, failures)

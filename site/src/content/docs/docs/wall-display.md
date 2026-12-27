@@ -10,7 +10,8 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 
 ## What it shows
 
-- **Needs you** takes over the whole screen as soon as something waits on you, with what has waited longest large.
+- **Needs you** takes over all but the foot of the screen as soon as something waits on you, with what has waited longest
+  large.
 - **Running now** lists each running job, the machine it runs on, for how long, and its status.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
@@ -19,8 +20,7 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 - **The dot** by a machine's name says how it is. By a worker, green is OK, red is a problem, and grey is one being checked or
   set up, with a word for anything but OK. By **The Mac**, green means the display is connected to it.
 - **On a worker's own screen**, that worker has a line of its own: its dot, and two graphs of its CPU and memory over the last
-  30 minutes, with a gap for any time without figures. The graphs start empty when Code Factory starts. While **Needs you** has
-  the screen they are hidden, and the worker is on the line with the others.
+  30 minutes, with a gap for any time without figures. The graphs start empty when Code Factory starts.
 
 The graphs show only on a [worker's](/docs/workers/) own screen, whether you set the display up from Settings or by hand. This
 Mac tells which worker it is by the address the display asks from, so there is nothing to set. A TV, a tablet or any
