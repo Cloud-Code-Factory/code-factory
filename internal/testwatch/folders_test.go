@@ -92,6 +92,41 @@ func TestSweepFoldersRemovesOnlyDeadRuns(t *testing.T) {
 	}
 }
 
+// A folder that can't be removed whole keeps its record, so a later sweep removes it.
+func TestSweepFoldersTriesAgain(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can remove anything")
+	}
+	d := filepath.Join(t.TempDir(), "cft.dead")
+	stuck := filepath.Join(d, "stuck")
+	if err := os.MkdirAll(filepath.Join(stuck, "inside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// This process's pid, with a start that isn't its own: the run it names is gone.
+	if err := os.WriteFile(filepath.Join(d, recordFile), []byte(strconv.Itoa(os.Getpid())+" long ago\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(stuck, 0o700) })
+	if err := SweepFolders(d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(d, recordFile)); err != nil {
+		t.Fatalf("the folder lost its record: %v", err)
+	}
+	if err := os.Chmod(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepFolders(d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(d); !os.IsNotExist(err) {
+		t.Errorf("the folder was kept (%v)", err)
+	}
+}
+
 const waits = "CF_TESTWATCH_WAITS"
 
 // TestWaits isn't a test: it is a process of a run's, which ends when its stdin does.

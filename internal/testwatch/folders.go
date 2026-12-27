@@ -57,10 +57,27 @@ func SweepFolders(pattern string) error {
 			used = used || p.has("TMPDIR="+folder)
 		}
 		if !used {
-			_ = os.RemoveAll(folder)
+			remove(folder)
 		}
 	}
 	return nil
+}
+
+// remove removes folder, its record last: one that can't be removed whole keeps it, for a later sweep to try again.
+func remove(folder string) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.Name() == recordFile {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(folder, e.Name())); err != nil {
+			return
+		}
+	}
+	_ = os.RemoveAll(folder)
 }
 
 // over says whether the process folder's record names has surely ended.

@@ -40,15 +40,16 @@ test: test-go test-web test-plugin test-packaging test-site
 # them, are ended by the binary's own watcher (internal/testwatch), whatever ended the binary, under plain go test too.
 # The folder is removed by the EXIT trap, which a SIGKILL skips, and in dash a SIGTERM or SIGHUP too: so each run first
 # records itself in its folder and removes the cft.* folders of runs that are gone (testrun-sweep), never one of a run
-# still going, in another worktree, or one with no record. Afterwards, testworker-sweep removes any worker container a
-# test binary left behind when it died without its cleanup (a timeout), and keeps live runs' too. -parallel 8: the
-# tests that start a server (internal/testharness) run in parallel and spend most of their time waiting on it, so
-# running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too. GO_TEST_LOAD, in the
-# environment or on the command line, sets how much runs at once instead: the Release workflow's Mac runner is too slow
-# for this much.
+# still going, in another worktree, or one with no record. The trap removes that record (run) last, so a folder it can't
+# remove whole, as a console still ending writes in it, is left to the next run's sweep. Afterwards, testworker-sweep
+# removes any worker container a test binary left behind when it died without its cleanup (a timeout), and keeps live
+# runs' too. -parallel 8: the tests that start a server (internal/testharness) run in parallel and spend most of their
+# time waiting on it, so running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too.
+# GO_TEST_LOAD, in the environment or on the command line, sets how much runs at once instead: the Release workflow's
+# Mac runner is too slow for this much.
 GO_TEST_LOAD ?= -parallel 8
 test-go:
-	@d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
+	@d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; find "$$d" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
 	{ go run ./cmd/testrun-sweep "$$d" $$$$ || true; } && \
 	echo "go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./... (TMPDIR and TMUX_TMPDIR=$$d)" && \
 	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./...'

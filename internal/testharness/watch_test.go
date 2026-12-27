@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 )
 
@@ -27,6 +29,7 @@ const stubborn = `trap '' HUP TERM; while :; do sleep 1; done`
 // folder is still there. Another binary's go on.
 func TestNothingOutlivesItsTestBinary(t *testing.T) {
 	t.Parallel()
+	testenv.RequireTmux(t) // this binary's own watcher too, which ends the victims if this one is killed
 	bystander := startVictim(t, 0)
 	ways := []struct {
 		name string
@@ -155,6 +158,14 @@ func TestVictim(t *testing.T) {
 	dir := os.Getenv(victimEnv)
 	if dir == "" {
 		t.Skip("run by TestNothingOutlivesItsTestBinary")
+	}
+	// Ignored in what ran the tests (nohup, a shell's background job), these are ignored here too, and wouldn't end it.
+	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		if signal.Ignored(sig) {
+			c := make(chan os.Signal, 1)
+			signal.Notify(c, sig)
+			go func() { <-c; os.Exit(2) }()
+		}
 	}
 	buildOnce.Do(func() { binDir = filepath.Join(dir, "bin") })
 	s := Start(t, Options{FakeWorker: true})
