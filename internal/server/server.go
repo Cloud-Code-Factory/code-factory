@@ -518,8 +518,8 @@ func (s *Server) startAccount(repo string, asked *string, j state.Job) string {
 	return name
 }
 
-// start claims a queue item and starts its job. A refusal before anything reached GitHub is 409; a job that failed
-// (the sign-in check among the reasons) is recorded as failed and answered 409 or 502 with it.
+// start claims a queue item and starts its job. A refusal before anything reached GitHub, a machine that can't take the
+// job among them, is 409; a job that failed (the sign-in check among the reasons) is recorded as failed and answered 409 or 502 with it.
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		itemRequest
@@ -535,13 +535,6 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, numbers := req.item()
-	if repo, ok := s.cfg.Repo(req.Repo); ok && s.Sched != nil {
-		if err := s.Sched.CanTake(repo, req.Worker); err != nil {
-			logAction("start", err, "repo", req.Repo, "kind", kind, "numbers", fmt.Sprint(numbers), "worker", req.Worker)
-			httpError(w, http.StatusConflict, err.Error())
-			return
-		}
-	}
 	// The start goes on if the page goes away: the fetch before its worktree may take a while, and a start cut short
 	// there would be a failed job.
 	startItem := s.Jobs.StartItemOn

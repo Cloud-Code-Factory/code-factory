@@ -39,6 +39,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 	"github.com/Cloud-Code-Factory/code-factory/internal/passkey"
 	"github.com/Cloud-Code-Factory/code-factory/internal/picker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/push"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/scheduler"
@@ -585,11 +586,13 @@ func start(o options) (*started, error) {
 	h.SSHAliases = func() []string { return workers.Aliases(operators) }
 	h.CloudDir = o.dir // Code Factory Cloud: called only once signed in (internal/cloud)
 	h.MacName = cloud.MacName
-	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
-		WorkerPressure: remotes.Pressure, Readiness: monitor.Last, CloudWhy: h.CloudWhy,
-		CheckWorker: func(ctx context.Context, alias string) { monitor.Check(ctx, alias) },
+	// Whether a machine can take a repo's work: the jobs module asks before every start, the scheduler for the console.
+	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Jobs.WorkerHeld, CloudWhy: h.CloudWhy,
 		// A repo runs on cloud workers only where the Code Factory GitHub App is installed.
 		GitHubApp: h.GitHubAppWhy}
+	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
+		WorkerPressure: remotes.Pressure, Placement: h.Jobs.Placement,
+		CheckWorker: func(ctx context.Context, alias string) { monitor.Check(ctx, alias) }}
 	// Sign in: claude auth login per config folder, with the jobs' clean environment. Signed in, the account is checked
 	// again at once and Auto takes another pass, so a pause for its login lifts without waiting for the next check.
 	// A worker's account signs in there over the worker's connection; signed in, the worker is checked again at
@@ -625,7 +628,6 @@ func start(o options) (*started, error) {
 	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Jobs.HoldWorker, Check: h.CapacityCheck, Dir: o.dir,
 		Local:      &capacity.Local{Env: sessions.CleanEnv(os.Environ(), ""), CPUs: runtime.NumCPU(), Memory: resources.System{}.Machine},
 		OnReleased: func(string) { h.Sched.Kick() }}
-	h.Sched.Testing = h.Jobs.WorkerHeld
 	h.Jobs.OnChange = h.Sched.OnChange
 	// What waits for a config: the restart check (jobs whose window is gone fail and release their claims; live ones
 	// carry on), then, once serving, the screen watch and the scheduler (Auto, the account checks, the queue reads).

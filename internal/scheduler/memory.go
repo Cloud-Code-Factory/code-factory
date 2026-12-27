@@ -104,10 +104,7 @@ func (s *Scheduler) forgetRemoved() {
 
 // asleep says whether the worker is an asleep Fly Sprite, as its last readiness says.
 func (s *Scheduler) asleep(alias string) bool {
-	if s.Readiness == nil {
-		return false
-	}
-	r, ok := s.Readiness(alias)
+	r, ok := s.readiness(alias)
 	return ok && r.Status == workers.Asleep
 }
 
