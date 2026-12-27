@@ -240,7 +240,7 @@ func TestATerminalShownInTheBackgroundLeavesTheSize(t *testing.T) {
 	if !ok {
 		t.Fatal("no job window")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute) // longer than its two WaitFors
 	defer cancel()
 	open := func(query string) *websocket.Conn {
 		t.Helper()
