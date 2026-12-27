@@ -120,6 +120,7 @@ func main() {
 	}
 	args := os.Args[1:]
 	record(dir, args)
+	waitWhileHeld(dir)
 	var w World
 	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
 		if err := json.Unmarshal(b, &w); err != nil {
@@ -167,6 +168,24 @@ func main() {
 		api(w, args[1:])
 	default:
 		fail("fake gh doesn't know: gh " + strings.Join(args, " "))
+	}
+}
+
+// waitWhileHeld waits for as long as the test holds every gh call ($FAKE_GH_DIR/hold is there, testharness.HoldGh), and
+// leaves its process ID in $FAKE_GH_DIR/held, so that the test can see it end.
+func waitWhileHeld(dir string) {
+	held := func() bool {
+		_, err := os.Stat(filepath.Join(dir, "hold"))
+		return err == nil
+	}
+	if !held() {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, "held", strconv.Itoa(os.Getpid())), nil, 0o600); err != nil {
+		fail(err.Error())
+	}
+	for held() {
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

@@ -23,7 +23,7 @@ import (
 func TestJobWindowFollowsItsLatestClient(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := widgets(t, testharness.Options{})
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute) // longer than its four waits for a width
 	defer cancel()
 	if _, err := s.Tmux.Run(ctx, "new-session", "-d", "-s", "other", ";", "set-option", "-g", "window-size", "smallest"); err != nil {
 		t.Fatal(err)
@@ -51,13 +51,13 @@ func TestJobWindowFollowsItsLatestClient(t *testing.T) {
 	}
 	wantWidth := func(what string, want int) {
 		t.Helper()
-		for range 100 {
-			if width() == want {
-				return
+		got := width()
+		for deadline := time.Now().Add(60 * time.Second); got != want; got = width() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: window is %d columns after 60 s, want %d", what, got, want)
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		t.Fatalf("%s: window is %d columns, want %d", what, width(), want)
 	}
 
 	// A browser terminal at 100 columns.

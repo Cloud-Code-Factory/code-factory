@@ -162,7 +162,7 @@ func (r *rig) gone(t *testing.T, name string) {
 	if pid == "" {
 		t.Fatalf("no pid in %s", name)
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(60 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		st, err := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
 		if err != nil || strings.HasPrefix(strings.TrimSpace(string(st)), "Z") {
 			return

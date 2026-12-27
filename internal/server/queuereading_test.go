@@ -1,7 +1,13 @@
 package server_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"testing"
 	"time"
@@ -26,13 +32,63 @@ func timed(f func()) time.Duration {
 	return time.Since(t0)
 }
 
+// answersWhileHeld sends a request while every gh call is held (HoldGh) and decodes its answer into v, failing the test
+// if the answer waits for GitHub. The limit is only for that failure: a request that doesn't wait can take any time.
+func answersWhileHeld(t *testing.T, s *testharness.Server, method, path string, body, v any) {
+	t.Helper()
+	const limit = 60 * time.Second // under the server's own limit on a gh call (2 minutes), after which it would answer
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	var sent io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent = bytes.NewReader(b)
+	}
+	r := s.Request(method, path, sent).WithContext(ctx)
+	r.Header.Set("Origin", s.URL)
+	var out []byte
+	resp, err := http.DefaultClient.Do(r)
+	if err == nil {
+		defer resp.Body.Close()
+		out, err = io.ReadAll(resp.Body)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("%s %s waits for GitHub: no answer within %v while every gh call was held", method, path, limit)
+	}
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("%s %s: %d %s", method, path, resp.StatusCode, out)
+	}
+	if err := json.Unmarshal(out, v); err != nil {
+		t.Fatalf("%s %s: %v in %s", method, path, err, out)
+	}
+}
+
+// gearsBeingRead looks at the state while every gh call is held, and fails the test unless acme/gears is its one repo
+// and its queue is being read (no queue, no error).
+func gearsBeingRead(t *testing.T, s *testharness.Server) {
+	t.Helper()
+	var st readingState
+	answersWhileHeld(t, s, "GET", "/api/state", nil, &st)
+	if len(st.Repos) != 1 || st.Repos[0].Name != "acme/gears" {
+		t.Fatalf("repos while gh is held: %+v", st.Repos)
+	}
+	if r := st.Repos[0]; !r.QueueReading || r.Error != "" || len(r.Queue) != 0 {
+		t.Errorf("while gh is held: %+v, want its queue being read", r)
+	}
+}
+
 // Add repo answers as soon as the config is written, without waiting on GitHub: the state shows the new repo at
 // once with its queue being read (no queue, no error), two looks at it start one read, and once the read lands the
 // queue shows and the reading flag is gone.
 func TestAddRepoAnswersAtOnceAndReadsTheQueueInTheBackground(t *testing.T) {
-	testharness.Serial(t) // it times requests, which other tests' load would slow
-	const delay = time.Second
-	s := testharness.Start(t, testharness.Options{GhDelay: delay, Refresh: time.Hour, Issues: map[string][]testharness.Issue{"acme/gears": withTickets(
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{Refresh: time.Hour, Issues: map[string][]testharness.Issue{"acme/gears": withTickets(
 		testharness.Issue{Number: 4, Title: "Spec: cogs", Labels: []string{"ready-for-agent"}},
 	)}})
 	// The server's first pass done (it has no repos then), so that the one read counted below is the add's: a pass
@@ -45,21 +101,13 @@ func TestAddRepoAnswersAtOnceAndReadsTheQueueInTheBackground(t *testing.T) {
 		return st.QueuesReadAt != ""
 	})
 	folder := checkout(t, "git@github.com:acme/gears.git")
-	if took := timed(func() { mustPost(t, s, "/api/repos", map[string]any{"folder": folder}) }); took > delay/2 {
-		t.Errorf("Add repo took %v with gh taking %v a call", took, delay)
-	}
+	release := s.HoldGh()
+	var added struct{}
+	answersWhileHeld(t, s, "POST", "/api/repos", map[string]any{"folder": folder}, &added)
 	for range 2 {
-		var st readingState
-		if took := timed(func() { s.StateNow(&st) }); took > delay/2 {
-			t.Errorf("the state took %v during the first read", took)
-		}
-		if len(st.Repos) != 1 || st.Repos[0].Name != "acme/gears" {
-			t.Fatalf("repos right after the add: %+v", st.Repos)
-		}
-		if r := st.Repos[0]; !r.QueueReading || r.Error != "" || len(r.Queue) != 0 {
-			t.Errorf("right after the add: %+v, want its queue being read", r)
-		}
+		gearsBeingRead(t, s)
 	}
+	release()
 
 	r := repoOf(t, s, "acme/gears") // once the read lands
 	if got := specNumbers(r.Queue); !slices.Equal(got, []int{4}) || r.Error != "" {
@@ -90,14 +138,15 @@ func TestAFirstReadThatFailsShowsItsError(t *testing.T) {
 
 // The setup wizard's Finish answers without waiting on the queue read too.
 func TestFinishSetupAnswersAtOnce(t *testing.T) {
-	testharness.Serial(t) // it times requests, which other tests' load would slow
-	const delay = time.Second
-	s := testharness.Start(t, testharness.Options{NoConfig: true, GhDelay: delay, Refresh: time.Hour,
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{NoConfig: true, Refresh: time.Hour,
 		Issues: map[string][]testharness.Issue{"acme/gears": withTickets(testharness.Issue{Number: 4, Title: "Spec: cogs", Labels: []string{"ready-for-agent"}})}})
 	folder := checkout(t, "git@github.com:acme/gears.git")
-	if took := timed(func() { mustPost(t, s, "/api/setup", map[string]any{"repo": map[string]any{"folder": folder}}) }); took > delay/2 {
-		t.Errorf("Finish took %v with gh taking %v a call", took, delay)
-	}
+	release := s.HoldGh()
+	var finished struct{}
+	answersWhileHeld(t, s, "POST", "/api/setup", map[string]any{"repo": map[string]any{"folder": folder}}, &finished)
+	gearsBeingRead(t, s)
+	release()
 	if got := specNumbers(repoOf(t, s, "acme/gears").Queue); !slices.Equal(got, []int{4}) {
 		t.Errorf("queue %v once read, want spec 4", got)
 	}
