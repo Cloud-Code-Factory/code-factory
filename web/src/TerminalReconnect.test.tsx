@@ -293,6 +293,24 @@ describe("a terminal whose connection was lost", () => {
     expect(backToLive()).not.toBeInTheDocument();
   });
 
+  it("keeps nothing of the terminal another one takes the place of", () => {
+    const { container, rerender } = open();
+    draw("history");
+    const el = container.querySelector(".terminal-screen")!;
+    fireEvent.touchStart(el, { touches: [{ clientX: 0, clientY: 0 }] });
+    fireEvent.touchMove(el, { touches: [{ clientX: 0, clientY: 100 }] });
+    fireEvent.touchEnd(el, { touches: [] });
+    expect(frames(last()).some((m) => m.type === "scroll")).toBe(true);
+    close(4000);
+    expect(screen.getByRole("status")).toHaveTextContent("The session has ended.");
+
+    rerender(<JobTerminal target={{ kind: "job", id: "j2" }} name="widgets-spec-4" />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    act(() => terms.at(-1)!.onDataFn?.("y"));
+    expect(frames(last()).filter((m) => m.type === "leave")).toEqual([]);
+    expect(typed(last())).toEqual(["y"]);
+  });
+
   it("takes the size before anything else once a full screen terminal is back in view", async () => {
     render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" fullScreen />);
     draw("screen");

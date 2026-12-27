@@ -208,7 +208,10 @@ export function LiveTerminal({
       inModeRef.current = on;
       setInMode(on);
     };
-    showMode(false); // not another target's
+    // Nothing of another target's terminal, which this one may take the place of.
+    showMode(false);
+    scrolledBack.current = false;
+    setClosed(null);
     // In use here, it sends its size again, unchanged too: another screen may have had the terminal meanwhile.
     const take = () => {
       fitBox();
