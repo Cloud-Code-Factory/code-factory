@@ -54,15 +54,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 			m.recoverLater(j.Worker, j.ID) // its worker can't be reached: gone over once it is back
 			continue
 		}
-		failed, err := m.recoverJob(ctx, j, r.ws)
-		errs = append(errs, err)
-		if failed == nil {
-			continue
-		}
-		// through the entry, as any failure: it notifies you, one notification per job, and asks Auto for a pass
-		if _, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, *failed) }); err != nil {
-			errs = append(errs, err)
-		}
+		errs = append(errs, m.recoverJob(ctx, j, r.ws))
 	}
 	// A blank terminal whose window is gone comes off the list now, before tmux can give its window id to another
 	// window (a job's), which the list would then take for it. A window with its id that isn't marked as its own is
@@ -98,9 +90,9 @@ func (m *Manager) Recover(ctx context.Context) error {
 }
 
 // recoverJob is the restart check of running job j against ws, the windows of code-factory's session on its
-// machine: j failed (its window or session gone), or nil when its session is alive, its window then set to follow its
-// latest client again. An error is a part of that which failed, the job being taken back regardless.
-func (m *Manager) recoverJob(ctx context.Context, j state.Job, ws []tmux.Window) (*state.Job, error) {
+// machine: j fails when its window or session is gone (endAs, which logs what went wrong), and otherwise its window is
+// set to follow its latest client again. An error is its repo's settings that couldn't be saved on it.
+func (m *Manager) recoverJob(ctx context.Context, j state.Job, ws []tmux.Window) error {
 	on := ""
 	if j.Worker != "" {
 		on = " on " + j.Worker
@@ -108,28 +100,27 @@ func (m *Manager) recoverJob(ctx context.Context, j state.Job, ws []tmux.Window)
 	i := slices.IndexFunc(ws, func(w tmux.Window) bool { return w.ID == j.Window })
 	switch {
 	case i < 0 && len(ws) == 0:
-		j.Window, j.Pane = "", "" // nothing to kill
-		j = m.fail(ctx, j, "its tmux server or session"+on+" was gone when Code Factory restarted")
-		j.ServerLost = true
+		end := failedFor("its tmux server or session" + on + " was gone when Code Factory restarted")
+		end.serverLost = true
+		_, _ = m.endAs(ctx, j, end)
+		return nil
 	case i < 0:
-		j.Window, j.Pane = "", "" // nothing to kill
-		j = m.fail(ctx, j, "its tmux window"+on+" was gone when Code Factory restarted")
+		_, _ = m.endAs(ctx, j, failedFor("its tmux window"+on+" was gone when Code Factory restarted"))
+		return nil
 	case ws[i].Dead:
-		j = m.fail(ctx, j, "its session had ended when Code Factory restarted")
-	default:
-		if err := m.TmuxOf(j).SizeToLatest(ctx, j.Window); err != nil {
-			slog.Warn("recover: window-size latest", "job", j.ID, "error", err)
-		}
-		if j.RepoConfig == nil { // recorded before jobs kept their repo's settings: it keeps them from now on
-			if repo, ok := m.Cfg.Repo(j.Repo); ok {
-				if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool { x.RepoConfig = &repo; return true }); err != nil {
-					return nil, err
-				}
-			}
-		}
-		return nil, nil
+		_, _ = m.endAs(ctx, j, failedFor("its session had ended when Code Factory restarted"))
+		return nil
 	}
-	return &j, nil
+	if err := m.TmuxOf(j).SizeToLatest(ctx, j.Window); err != nil {
+		slog.Warn("recover: window-size latest", "job", j.ID, "error", err)
+	}
+	if j.RepoConfig == nil { // recorded before jobs kept their repo's settings: it keeps them from now on
+		if repo, ok := m.Cfg.Repo(j.Repo); ok {
+			_, _, err := m.Store.Update(j.ID, func(x *state.Job) bool { x.RepoConfig = &repo; return true })
+			return err
+		}
+	}
+	return nil
 }
 
 // recoverLater notes that the restart check left job id on worker alias, which it couldn't reach, until it is back:
@@ -176,14 +167,7 @@ func (m *Manager) recoverWorker(ctx context.Context, alias string, ws []tmux.Win
 		if j.Worker != alias || !Running(j) || !left[j.ID] {
 			continue
 		}
-		failed, err := m.recoverJob(ctx, j, ws)
-		if err != nil {
-			slog.Error("the restart check, once a worker was back", "job", j.Name, "worker", alias, "error", err)
-		}
-		if failed == nil {
-			continue
-		}
-		if _, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, *failed) }); err != nil {
+		if err := m.recoverJob(ctx, j, ws); err != nil {
 			slog.Error("the restart check, once a worker was back", "job", j.Name, "worker", alias, "error", err)
 		}
 	}

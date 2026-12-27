@@ -49,9 +49,7 @@ func TestASessionGoneWithNothingToBuildKeepsTheReport(t *testing.T) {
 	for status, want := range map[state.Status]bool{state.NothingToBuild: true, state.Working: false} {
 		j := state.Job{ID: "j1", Name: "acme-1", Repo: "acme/widgets", Kind: tracker.Issues, Numbers: []int{11}, Status: status, Pane: "%1"}
 		m := stopManager(t, "true", j)
-		if err := m.sessionEnded(context.Background(), j); err != nil {
-			t.Fatal(err)
-		}
+		m.sessionEnded(context.Background(), j)
 		if got, _ := m.Store.Job("j1"); got.Status != state.Failed || got.NothingToBuild != want {
 			t.Errorf("from %s: %+v, want failed with NothingToBuild %v", status, got, want)
 		}

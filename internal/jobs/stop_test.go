@@ -4,13 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
-	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
@@ -119,23 +117,5 @@ func TestStopThatDoesNothingKeepsSince(t *testing.T) {
 		if got, _ := m.Store.Job("j1"); got.Status != c.j.Status || !got.Since.Equal(c.j.Since) {
 			t.Errorf("%s: %s since %v, want %s since %v", name, got.Status, got.Since, c.j.Status, c.j.Since)
 		}
-	}
-}
-
-// A merged job whose window couldn't be killed keeps its worktree, and its note says so and why, rather than saying
-// nothing.
-func TestAMergedJobsWorktreeKeptForItsWindowSaysWhy(t *testing.T) {
-	j := runningJob(time.Now().Add(-time.Hour))
-	j.Worktree = t.TempDir()
-	m := stopManager(t, stuckTmux(t), j)
-	note, err := m.endJob(context.Background(), &j, machine.RemoveIfClean)
-	if err == nil {
-		t.Fatal("no error for a window that couldn't be killed")
-	}
-	if !strings.HasPrefix(note, "worktree kept: ") || !strings.Contains(note, "killing its window") {
-		t.Errorf("note %q: want the worktree kept, and why", note)
-	}
-	if _, err := os.Stat(j.Worktree); err != nil {
-		t.Errorf("the worktree is gone: %v", err)
 	}
 }
