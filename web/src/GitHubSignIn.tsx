@@ -10,7 +10,7 @@ import { WORKER_SIGN_INS_DOCS } from "./workersDocs";
 // the worker. It ends signed in (onSignedIn runs, once the worker was checked again) or failed, with why, and Sign in
 // again.
 export function GitHubSignIn({ worker, onSignedIn }: { worker: string; onSignedIn: () => Promise<unknown> }) {
-  const { login, live, problem, setProblem, start, cancel, follow } = useLogin(
+  const { login, live, problem, setProblem, start, cancel, act } = useLogin(
     worker,
     { start: () => startGitHubSignIn(worker), read: () => getGitHubSignIn(worker), cancel: () => cancelGitHubSignIn(worker) },
     async () => void (await onSignedIn()),
@@ -31,7 +31,7 @@ export function GitHubSignIn({ worker, onSignedIn }: { worker: string; onSignedI
         </PendingButton>
       )}
       {!(live && login?.token) && <p className="machine-text">Signing in gives {worker} everything your GitHub account can reach.</p>}
-      {!live && <TokenForm worker={worker} onToken={(token) => follow(() => startGitHubTokenSignIn(worker, token))} onProblem={setProblem} />}
+      {!live && <TokenForm worker={worker} onToken={(token) => act(() => startGitHubTokenSignIn(worker, token))} onProblem={setProblem} />}
       {live && (
         <>
           {login?.code ? (
@@ -63,7 +63,7 @@ export function GitHubSignIn({ worker, onSignedIn }: { worker: string; onSignedI
 
 // TokenForm takes a token to sign in with, for a worker that should reach fewer repos, once asked for. The token leaves
 // the page as it is sent.
-function TokenForm({ worker, onToken, onProblem }: { worker: string; onToken: (token: string) => Promise<void>; onProblem: (problem: string | null) => void }) {
+function TokenForm({ worker, onToken, onProblem }: { worker: string; onToken: (token: string) => Promise<unknown>; onProblem: (problem: string | null) => void }) {
   const [open, setOpen] = useState(false);
   const [token, setToken] = useState("");
   const id = useId();

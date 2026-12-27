@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { cancelInstall, getInstall, type Install, type InstallCommand, type InstallPlan, startInstall } from "./api";
 import { errorMessage, PendingButton } from "./Pending";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import { and } from "./WorkerProblems";
 
 const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
@@ -71,7 +71,7 @@ export function InstallTools({
         },
         (err: unknown) => !stop && setProblem(errorMessage(err)),
       );
-    }, loginPoll.ms);
+    }, followPoll.ms);
     return () => {
       stop = true;
       window.clearInterval(tick);

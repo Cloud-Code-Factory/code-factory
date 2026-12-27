@@ -12,7 +12,7 @@ import {
 import { Output } from "./InstallTools";
 import { errorMessage, PendingButton } from "./Pending";
 import { formatBytes } from "./Resources";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 
 // testable is whether a worker's capacity can be tested: not a cloud worker's or a Fly Sprite's, which are billed by use.
 export const testable = (w: Worker) => !w.cloud && !w.readiness?.sprite;
@@ -126,7 +126,7 @@ export function CapacityTest({ worker, save }: { worker?: Worker; save: (n: Numb
         },
         (err: unknown) => !stop && setProblem(errorMessage(err)),
       );
-    }, loginPoll.ms);
+    }, followPoll.ms);
     return () => {
       stop = true;
       window.clearInterval(tick);

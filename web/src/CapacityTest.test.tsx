@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import type { CapacityTest, SetupStep, Worker, Workers } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import { repo, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
@@ -37,7 +37,7 @@ const section = () => screen.findByRole("region", { name: "Capacity test on box"
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 describe("Test capacity", () => {
