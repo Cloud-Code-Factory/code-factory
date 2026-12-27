@@ -24,7 +24,7 @@ beforeEach(() => resetTerminals());
 describe("the terminal on a touch screen", () => {
   beforeEach(() => {
     screenWidth(390, "coarse");
-    render(<JobTerminal jobId="j1" name="widgets-spec-1" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-1" />);
   });
 
   it("sends each key's bytes as if typed", () => {
@@ -161,7 +161,7 @@ describe("the terminal on a touch screen", () => {
 describe("the terminal with a mouse", () => {
   it("has no key bar or compose box", () => {
     screenWidth(1400, "fine");
-    render(<JobTerminal jobId="j1" name="widgets-spec-1" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-1" />);
     expect(screen.getByRole("region", { name: "Terminal: widgets-spec-1" })).toBeInTheDocument();
     expect(screen.queryByRole("toolbar", { name: "Terminal keys" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Type to the terminal" })).not.toBeInTheDocument();

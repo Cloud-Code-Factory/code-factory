@@ -215,7 +215,7 @@ export function blankWindow(
         <CloseTerminalButton terminal={t} />
       </>
     ),
-    content: <JobTerminal jobId={blankKey(t)} blankTerminal={t.id} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal target={{ kind: "blank", id: t.id }} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }
 

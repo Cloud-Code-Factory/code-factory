@@ -28,8 +28,10 @@ describe("the built page", () => {
       // console.css and keyboardFit.ts may name xterm's input; only xterm itself has its viewport.
       expect(files.get(f), f).toBeDefined();
       expect(files.get(f), f).not.toContain("xterm-viewport");
+      expect(files.get(f), f).not.toContain("/api/term/access"); // what its connection asks (socket.ts)
     }
     // It is in files of its own: one script, one stylesheet.
+    expect([...files].filter(([, text]) => text.includes("/api/term/access"))).toHaveLength(1);
     const later = [...files].filter(([f, text]) => !linked.includes(f) && isTerminal(text)).map(([f]) => f.replace(/.*\./, ""));
     expect(later.sort()).toEqual(["css", "js"]);
   });
