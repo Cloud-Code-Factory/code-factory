@@ -3,6 +3,8 @@ package server_test
 import (
 	"errors"
 	"net/http"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -128,5 +130,39 @@ func TestACloudWorkerPutBackKeepsWhatIsStillToEnd(t *testing.T) {
 	}
 	if j, ok := rig.store.Job("j1"); !ok || j.KillOnReach != "" || j.Status != cfstate.Stopped {
 		t.Errorf("after the removal: %+v", j)
+	}
+}
+
+// One added before the config kept when is put back as no newer than the jobs that ran on it.
+func TestACloudWorkerPutBackWithoutItsDateKeepsWhatIsStillToEnd(t *testing.T) {
+	rig := startCloudWorkers(t, cloudWithWorkers)
+	rig.signIn(t)
+	if code, body := rig.addCloud("forge"); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	rig.waitWorker(t, "forge", func(w server.WorkerView) bool { return w.State == "" })
+	b, err := os.ReadFile(rig.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rig.path, regexp.MustCompile(`"added": *"[^"]*"`).ReplaceAll(b, []byte(`"added": ""`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.h.Jobs.Cfg.ReloadWorkers(); err != nil {
+		t.Fatal(err)
+	}
+	if w, ok := rig.h.Jobs.Cfg.Worker("forge"); !ok || w.Added != "" {
+		t.Fatalf("the worker should have no date: %+v", w)
+	}
+	if err := rig.store.Put(cfstate.Job{ID: "j1", Repo: "acme/app", Name: "acme-app-7", Status: cfstate.Stopped, Worker: "forge", KillOnReach: "@4", Started: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	rig.fake.OnDeleteWorker(func(string) error { return errors.New("the control plane is having a moment") })
+	if resp := rig.do("POST", "/api/worker/remove", `{"alias": "forge"}`); resp.StatusCode == http.StatusOK {
+		t.Fatal("removed though the delete failed")
+	}
+	rig.h.Jobs.ForgetLeft()
+	if j, _ := rig.store.Job("j1"); j.KillOnReach != "@4" {
+		t.Errorf("put back with nothing left to end: %+v", j)
 	}
 }
