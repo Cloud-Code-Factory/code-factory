@@ -282,6 +282,7 @@ func TestAssets(t *testing.T) {
 	s := guarded(t, fstest.MapFS{
 		"assets/index-abc.js":  {Data: []byte("js")},
 		"assets/style-1.css":   {Data: []byte("css")},
+		"assets/font-3.woff2":  {Data: []byte("font")},
 		"assets/blob-2.unknwn": {Data: []byte("blob")},
 	})
 	get := func(p string) *httptest.ResponseRecorder {
@@ -289,7 +290,7 @@ func TestAssets(t *testing.T) {
 		s.ServeHTTP(w, call{path: p}.request())
 		return w
 	}
-	for name, ct := range map[string]string{"index-abc.js": "text/javascript; charset=utf-8", "style-1.css": "text/css; charset=utf-8", "blob-2.unknwn": "application/octet-stream"} {
+	for name, ct := range map[string]string{"index-abc.js": "text/javascript; charset=utf-8", "style-1.css": "text/css; charset=utf-8", "font-3.woff2": "font/woff2", "blob-2.unknwn": "application/octet-stream"} {
 		w := get("/assets/" + name)
 		if w.Code != 200 || w.Header().Get("Content-Type") != ct || w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
 			t.Errorf("%s: %d %q %q", name, w.Code, w.Header().Get("Content-Type"), w.Header().Get("Cache-Control"))

@@ -2,6 +2,7 @@ import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import "./fonts/symbols.css";
 import { useEffect, useRef, useState } from "react";
 import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
@@ -35,7 +36,8 @@ const within = (n: number, [lo, hi]: readonly [number, number]) => Math.min(Math
 
 // Prompts like oh-my-posh and starship draw their icons from a Nerd Font's private-use glyphs, which plain monospace
 // fonts lack (they show as boxes). The page can't read the user's own terminal font, so it tries the common Nerd Fonts
-// first (the Mono variants, whose icons keep one cell's width) and falls back to the console's own monospace stack.
+// first (the Mono variants, whose icons keep one cell's width). A device with none of them, as every phone, gets the
+// icons from the font the console serves (fonts/symbols.css), and the letters from the console's own monospace stack.
 const TERMINAL_FONTS = [
   '"FiraCode Nerd Font Mono"',
   '"CaskaydiaCove Nerd Font Mono"',
@@ -44,6 +46,7 @@ const TERMINAL_FONTS = [
   '"MesloLGS NF"',
   '"Hack Nerd Font Mono"',
   '"Symbols Nerd Font Mono"',
+  '"Code Factory Symbols"',
   "ui-monospace",
   "SFMono-Regular",
   "Menlo",
@@ -204,6 +207,16 @@ export function LiveTerminal({
       }
     };
     fitBox();
+    // xterm keeps the width it measured for each character, so icons drawn before the served font arrived would stay out
+    // of line. It measures and draws again only when a font option changes: to the same list, longer by a font it already
+    // ends with, and back. The console serves no other font, so any that loads is this one. One that fails to load changes
+    // nothing here.
+    const fonts = document.fonts as FontFaceSet | undefined; // jsdom has none
+    const fontLoaded = () => {
+      term.options.fontFamily = `${TERMINAL_FONTS}, monospace`;
+      term.options.fontFamily = TERMINAL_FONTS;
+    };
+    fonts?.addEventListener("loadingdone", fontLoaded);
     const showMode = (on: boolean) => {
       inModeRef.current = on;
       setInMode(on);
@@ -312,6 +325,7 @@ export function LiveTerminal({
     el.addEventListener("pointerdown", take, true);
     return () => {
       detachGestures();
+      fonts?.removeEventListener("loadingdone", fontLoaded);
       leaveCopyMode.current = () => {};
       ro?.disconnect();
       window.removeEventListener("resize", refit);

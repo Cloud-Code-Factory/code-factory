@@ -769,6 +769,9 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ct := mime.TypeByExtension(path.Ext(name))
+	if path.Ext(name) == ".woff2" {
+		ct = "font/woff2" // Go knows it only where the system's own list has it
+	}
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
