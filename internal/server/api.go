@@ -177,6 +177,7 @@ type Job struct {
 	Since     string `json:"since,omitempty"`    // when its status last changed
 	PR        int    `json:"pr,omitempty"`       // its pull request
 	PRURL     string `json:"prUrl,omitempty"`
+	PRDraft   bool   `json:"prDraft,omitempty"` // it was a draft when the open pull requests were last read
 	// Note is, after the merge, whether its worktree was removed or kept, and on a job ended with nothing to build, why.
 	Note string `json:"note,omitempty"`
 	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).

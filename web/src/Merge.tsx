@@ -29,10 +29,11 @@ function MergeClick({ name, title, merge }: Click) {
   );
 }
 
-// PullRequestAnchor links a pull request by its number, behind a pull request icon.
-export function PullRequestAnchor({ href, number }: { href: string; number: number }) {
+// PullRequestAnchor links a pull request by its number, behind a pull request icon: grey for a draft, which its name
+// says too.
+export function PullRequestAnchor({ href, number, draft }: { href: string; number: number; draft?: boolean }) {
   return (
-    <a className="pr-link" href={href} target="_blank" rel="noreferrer" aria-label={`Pull request #${number}`}>
+    <a className="pr-link" data-draft={draft || undefined} href={href} target="_blank" rel="noreferrer" aria-label={`Pull request #${number}${draft ? " (draft)" : ""}`}>
       <PullRequestIcon />#{number}
     </a>
   );
@@ -46,11 +47,12 @@ export function PullRequestLink({ job }: { job: Job }) {
     <>
       {" "}
       {job.prUrl ? (
-        <PullRequestAnchor href={job.prUrl} number={job.pr} />
+        <PullRequestAnchor href={job.prUrl} number={job.pr} draft={job.prDraft} />
       ) : (
-        <span className="pr-link">
+        <span className="pr-link" data-draft={job.prDraft || undefined}>
           <PullRequestIcon />
           <span className="visually-hidden">Pull request </span>#{job.pr}
+          {job.prDraft && <span className="visually-hidden"> (draft)</span>}
         </span>
       )}
       {job.note && <span> {job.note}</span>}

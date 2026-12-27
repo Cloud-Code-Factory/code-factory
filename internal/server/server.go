@@ -309,6 +309,27 @@ func jobView(j state.Job) Job {
 	return v
 }
 
+// addOpenPull fills in v's pull request as its repo's open ones were last read: while none is recorded on j, the open one
+// j has (jobs.HasPull), so it shows before the turn that opened it ends; and whether it is a draft. Only the answer has
+// it: j itself gets its pull request from the merge flow alone, and keeps that one whatever the read says.
+func (s *Server) addOpenPull(v *Job, j state.Job) {
+	q, _ := s.Jobs.LastQueue(j.Repo)
+	i := slices.IndexFunc(q.Pulls, func(pr tracker.PullRequest) bool {
+		if j.PR != 0 {
+			return pr.Number == j.PR
+		}
+		return jobs.HasPull(j, pr.Number, pr.Branch, pr.Fork)
+	})
+	if i < 0 {
+		return
+	}
+	pr := q.Pulls[i]
+	if j.PR == 0 {
+		v.PR, v.PRURL = pr.Number, fmt.Sprintf("https://github.com/%s/pull/%d", j.Repo, pr.Number)
+	}
+	v.PRDraft = pr.Draft
+}
+
 // state is the whole of what the page shows, GET /api/state, gzipped where accepted: see State on what that asks of
 // its fields.
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
@@ -337,6 +358,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		for _, j := range all {
 			if !j.Dismissed {
 				v := jobView(j)
+				s.addOpenPull(&v, j)
 				if since, down := s.Jobs.Away(window.OfJob(j)); down {
 					v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 				}

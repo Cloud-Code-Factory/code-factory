@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -214,6 +215,76 @@ func TestAnOpenPullRequestNamesTheRunningJobThatHasIt(t *testing.T) {
 	if got := jobs(); len(got) != 3 || got[50] != "" {
 		t.Errorf("the pull requests' jobs once it stopped %v, want none", got)
 	}
+}
+
+// A running job has its open pull request in the state answer once a refresh has read it, before its turn ends, and
+// whether it is a draft: its status and what that means stay as they were. A fork's branch of the same name isn't its.
+func TestAWorkingJobShowsItsOpenPullRequest(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedJob(t)
+	branch := branchOf(s, j.ID)
+	fork := testharness.PR{Number: 51, Head: branch, CrossRepository: true}
+	s.SetPRs("acme/widgets", fork)
+	refreshNow(t, s)
+	if got := jobByID(s, j.ID); got.PR != 0 || got.PRURL != "" || got.PRDraft {
+		t.Errorf("with only a fork's: %+v, want no pull request", got)
+	}
+
+	const url = "https://github.com/acme/widgets/pull/50"
+	for _, draft := range []bool{true, false} {
+		s.SetPRs("acme/widgets", testharness.PR{Number: 50, Head: branch, Draft: draft}, fork)
+		before := pullQueries(s)
+		refreshNow(t, s)
+		if n := pullQueries(s) - before; n != 1 {
+			t.Errorf("the refresh asked for the open pull requests %d times, want 1", n)
+		}
+		if got := jobByID(s, j.ID); got.PR != 50 || got.PRURL != url || got.PRDraft != draft {
+			t.Errorf("job %+v, want #50 at %s, draft %v", got, url, draft)
+		}
+		got, st := status(s, j.ID)
+		if v := jobByID(s, j.ID); got != "working" || v.CanMerge || v.WaitsOnYou || len(st.NeedsYou) != 0 {
+			t.Errorf("status %s, job %+v, needs you %+v: want it working on", got, v, st.NeedsYou)
+		}
+	}
+}
+
+// The wall display names a waiting job by the same pull request as the console, before the merge flow records it.
+func TestTheWallDisplayNamesAWaitingJobsOpenPullRequest(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedJob(t)
+	s.SetPRs("acme/widgets", testharness.PR{Number: 50, Head: branchOf(s, j.ID), Draft: true})
+	refreshNow(t, s)
+	s.TypeInto(j.Name, "!ask")
+	s.WaitFor("needs you", func() bool { got, _ := status(s, j.ID); return got == "needs-you" })
+	var d server.Display
+	s.GetJSON("/api/display", &d)
+	if len(d.NeedsYou) != 1 || d.NeedsYou[0].PullRequest != 50 {
+		t.Errorf("needs you on the wall display: %+v, want #50", d.NeedsYou)
+	}
+}
+
+// The pull request the merge flow recorded stays the job's when a refresh can't read the open ones, or lists another
+// from its branch in its place. Whether it is a draft isn't known then.
+func TestARecordedPullRequestOutlastsTheOpenOnes(t *testing.T) {
+	testharness.Parallel(t)
+	s, j, branch := awaitingMerge(t)
+	recorded := jobByID(s, j.ID)
+	check := func(when string, draft bool) {
+		t.Helper()
+		if got := jobByID(s, j.ID); got.PR != 12 || got.PRURL != recorded.PRURL || got.PRDraft != draft || got.Status != "awaiting-merge" {
+			t.Errorf("%s: %+v, want #12 at %s, draft %v", when, got, recorded.PRURL, draft)
+		}
+	}
+	s.SetPRs("acme/widgets", testharness.PR{Number: 12, Head: branch, Draft: true})
+	refreshNow(t, s)
+	check("read as a draft", true)
+	s.FailPRs("acme/widgets", "HTTP 502: Bad Gateway")
+	refreshNow(t, s)
+	check("unread", false)
+	s.FailPRs("acme/widgets", "")
+	s.SetPRs("acme/widgets", testharness.PR{Number: 12, Head: branch}, testharness.PR{Number: 13, Head: branch, Draft: true})
+	refreshNow(t, s)
+	check("with a newer one from its branch", false)
 }
 
 // mineNumbers are the open pull requests marked Mine.
