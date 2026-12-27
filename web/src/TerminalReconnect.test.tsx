@@ -236,6 +236,77 @@ describe("a terminal whose connection was lost", () => {
     expect(frames(last())).toEqual([{ type: "leave" }]);
   });
 
+  const mode = (on: boolean) => act(() => last().onmessage?.({ data: JSON.stringify({ type: "mode", in_mode: on }) }));
+  const backToLive = () => screen.queryByRole("button", { name: "Back to live" });
+
+  it.each([
+    ["the session ends", 4000, "The session has ended."],
+    ["the connection is lost", 1006, LOST],
+    ["the worker can't be reached", 4002, "The worker can't be reached"],
+    ["the terminal couldn't be set up", 4001, "The terminal couldn't connect"],
+    ["this device's access ended", 4003, "This device's access has ended"],
+  ])("drops Back to live when %s", (_, code, says) => {
+    open();
+    draw("history");
+    mode(true);
+    expect(backToLive()).toBeInTheDocument();
+    close(code);
+    expect(screen.getByRole("status")).toHaveTextContent(says);
+    expect(backToLive()).not.toBeInTheDocument();
+  });
+
+  it("shows Back to live again once the terminal is back and still in copy mode", async () => {
+    open();
+    draw("history");
+    mode(true);
+    close(1006);
+    await pass(2000);
+    mode(true); // said before the screen: it isn't back yet
+    expect(backToLive()).not.toBeInTheDocument();
+    draw("history");
+    fireEvent.click(backToLive()!);
+    expect(frames(last())).toEqual([{ type: "leave" }]);
+
+    close(1006);
+    await pass(2000);
+    draw("live"); // no longer in copy mode, or a worker's, which doesn't say
+    expect(backToLive()).not.toBeInTheDocument();
+    mode(true);
+    expect(backToLive()).toBeInTheDocument();
+  });
+
+  it("types straight into the session once the server says copy mode is over", () => {
+    const { container, rerender } = open();
+    const el = container.querySelector(".terminal-screen")!;
+    fireEvent.touchStart(el, { touches: [{ clientX: 0, clientY: 0 }] });
+    fireEvent.touchMove(el, { touches: [{ clientX: 0, clientY: 100 }] });
+    fireEvent.touchEnd(el, { touches: [] });
+    mode(true);
+    mode(false);
+    last().sent.length = 0;
+    act(() => terms[0]!.onDataFn?.("y"));
+    expect(frames(last())).toEqual([]);
+    expect(typed(last())).toEqual(["y"]);
+
+    mode(true); // another terminal in its place isn't in copy mode
+    rerender(<JobTerminal target={{ kind: "job", id: "j2" }} name="widgets-spec-4" />);
+    expect(backToLive()).not.toBeInTheDocument();
+  });
+
+  it("takes the size before anything else once a full screen terminal is back in view", async () => {
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" fullScreen />);
+    draw("screen");
+    last().sent.length = 0;
+    await show("hidden");
+    await show("visible");
+    expect(frames(last())).toEqual([{ type: "resize", cols: 100, rows: 30 }, { type: "ping" }]);
+    act(() => last().onmessage?.({ data: '{"type":"pong"}' })); // heard from: no longer in use here
+    await show("hidden");
+    close(1006);
+    await show("visible");
+    expect(sockets.map((s) => s.background)).toEqual([false, false]);
+  });
+
   it("sends its size once open when it was resized while connecting", async () => {
     open();
     close(1006);
