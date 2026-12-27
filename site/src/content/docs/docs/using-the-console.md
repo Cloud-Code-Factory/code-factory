@@ -11,7 +11,7 @@ and windows, [installing it](#installing-the-console) like an app, using it [on 
 
 The side panel, beside the desktop, has a rail of two buttons at its left edge:
 
-- **Repos** shows each repo's card, with its queue, Auto, **Shell** and **Claude** and settings, then **Add repo**.
+- **Repos** shows each repo's card, with its queue, Auto, settings, and **Shell** and **Claude** terminals, then **Add repo**.
 - **Terminals** shows everything running in Code Factory's tmux session, grouped by repo: each repo's jobs, then its
   [terminals](/docs/concepts/terminals/). **Clear finished** is at the top while a job has finished, and **[Other windows](/docs/concepts/terminals/#other-windows)** at the bottom.
 
