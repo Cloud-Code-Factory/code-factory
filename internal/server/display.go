@@ -370,11 +370,14 @@ func firstRows[T any](list []T, most int) ([]T, int) { return list[:min(len(list
 func (s *Server) displayWork(d *Display, now time.Time) {
 	store := s.Jobs.Store
 	stored := map[string]state.Job{}
+	pulls := map[string]int{} // each job's pull request, as the console shows it (addOpenPull)
 	var views []Job
 	for _, j := range store.Jobs() {
 		if !j.Dismissed {
-			stored[j.ID] = j
-			views = append(views, jobView(j))
+			v := jobView(j)
+			s.addOpenPull(&v, j)
+			stored[j.ID], pulls[j.ID] = j, v.PR
+			views = append(views, v)
 		}
 	}
 	// As the state file has them: the screen check drops those that ended, and reading their windows here would reach
@@ -390,7 +393,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 	for _, n := range needsYou(views, termViews) {
 		v := DisplayWait{Repo: n.Repo, Numbers: []int{}, Seconds: secondsSince(n.Since, now)}
 		if j, ok := stored[n.Job]; ok {
-			v.Numbers, v.PullRequest, v.Title, v.Wait = j.Numbers, j.PR, jobTitle(j), displayWait(j.Status, j.WaitKind)
+			v.Numbers, v.PullRequest, v.Title, v.Wait = j.Numbers, pulls[j.ID], jobTitle(j), displayWait(j.Status, j.WaitKind)
 		} else {
 			t := terms[n.Terminal]
 			v.PullRequest, v.Title, v.Wait = t.PullRequest, s.terminalTitle(t), displayWait("", t.WaitKind)

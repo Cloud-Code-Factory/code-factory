@@ -26,7 +26,8 @@ or you stop it. Starting one does four things, in order:
 
 Every job is listed in the side panel's **Terminals** view, under its repo's name, with its issues, its status
 and, once it has one, its pull request, whose number follows a pull request icon so it reads apart from the issue
-numbers. A running job also shows its session's CPU and memory, such
+numbers. The pull request shows from the first [refresh](/docs/concepts/queue/) that finds it open, even while the
+session is still working, and its icon is grey while it is a draft. A running job also shows its session's CPU and memory, such
 as `CPU 54% · 819 MB` (CPU in percent of one core, so a busy job can go past 100%; see
 [Resource use](/docs/using-the-console/#resource-use)).
 

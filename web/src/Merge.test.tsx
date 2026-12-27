@@ -56,6 +56,20 @@ describe("merging a job's pull request", () => {
     expect(within(row).queryByRole("button", { name: /Merge/ })).not.toBeInTheDocument();
   });
 
+  it("greys the icon of a draft in the job's link, and says it is one, until it is ready", async () => {
+    const working = job({ id: "j1", numbers: [3], status: "working", pr: 12, prUrl: awaiting.prUrl });
+    installFakeApi({ repos: [], jobs: [{ ...working, prDraft: true }, { ...working, id: "j2", numbers: [4], name: "widgets-spec-4" }] });
+    openLink();
+    render(<App />);
+    const rows = await jobRows();
+    const links = rows.map((r) => within(r).getByRole("link", { name: /Pull request/ }));
+    expect(links.map((l) => l.getAttribute("aria-label")).sort()).toEqual(["Pull request #12", "Pull request #12 (draft)"]);
+    for (const l of links) expect(l.matches("[data-draft]")).toBe(l.getAttribute("aria-label")!.includes("draft"));
+    const css = readFileSync(join(import.meta.dirname, "console.css"), "utf8");
+    expect(css).toMatch(/\.pr-link\[data-draft\] svg\.pr-icon \{\s*color: var\(--muted\);/);
+    expect(screen.queryByRole("button", { name: /^Merge/ })).not.toBeInTheDocument();
+  });
+
   it("offers Merge again on a stuck merge, and says why it is stuck", async () => {
     const stuck: Job = { ...awaiting, status: "merge-stuck", failed: true, canMerge: true, error: "CI still fails after 3 rounds" };
     installFakeApi({ repos: [], jobs: [stuck] });

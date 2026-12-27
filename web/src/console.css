@@ -3020,3 +3020,6 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   vertical-align: -0.125em;
   margin-right: 0.15em;
 }
+.pr-link[data-draft] svg.pr-icon {
+  color: var(--muted);
+}
