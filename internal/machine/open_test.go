@@ -323,6 +323,8 @@ func TestTheGateOnAWorker(t *testing.T) {
 	writeIn(t, filepath.Join(r.claude, "worker-auth.json"), `{"loggedIn": false}`)
 	if _, err := r.machine.Begin(ctx, What{Kind: Job, Repo: r.repo}); !errors.Is(err, ErrNotReady) || !strings.Contains(err.Error(), "claude sign-in") {
 		t.Errorf("a signed-out worker: %v", err)
+	} else if name, why := Why(err); name != "worker cf-test" || why.On(name) != err.Error() || !strings.HasPrefix(why.On("cf-test"), "cf-test isn't ready") {
+		t.Errorf("a signed-out worker is refused as %q: %q", name, why)
 	}
 	if start, err := r.machine.Begin(ctx, What{Kind: Shell, Repo: r.repo}); err != nil {
 		t.Errorf("a shell needs no sign-in: %v", err)

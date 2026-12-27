@@ -13,6 +13,8 @@ One such reason is the GitHub sign-in: a repo it can't push to is held back ther
 
 An account a live job there still runs on is read too, needed or not, as whose usage the job writes depends on its login. The last check keeps what it read of each account, and which accounts are needed is worked out from the config each time it is shown. So a repo moved to another account, or allowed on workers, changes what every worker needs at once, without a connection: an asleep Fly Sprite isn't woken. An account no check has looked at yet shows as not checked, and holds nothing back, since the start checks it. Before Auto starts such a job, it has the worker checked and places the job again, as only that check knows the Mac's login for the account and can tell that the worker has another. An awake worker is checked for it within seconds.
 
+Amended: a reason to hold back a repo on a machine, of whatever sort, now goes in placement (`internal/placement`), the one list of reasons for Auto, a start by hand and a blank terminal, which says which of them each reason stops. What an account, a tool or the GitHub sign-in holds back is still decided where this ADR puts it (`workers.Readiness.HoldsBack`); placement asks there, by the last check, and the gate asks there too, by its fresh one.
+
 It applies to cloud workers too ([ADR 0013](0013-cloud-workers-are-ordinary-workers.md)), and amends [ADR 0007](0007-workers-over-plain-ssh.md).
 
 ## Considered options

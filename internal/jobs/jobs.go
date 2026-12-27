@@ -18,6 +18,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
+	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
@@ -48,6 +49,9 @@ type Manager struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last): a worker's usage for an account is taken in
 	// only while it is signed in there as here. nil: no worker's usage is taken in.
 	Readiness func(alias string) (workers.Readiness, bool)
+	// Placement says whether a machine can take a job or a blank terminal: asked before every start (refusedBy). nil: one
+	// that knows only the config, the state file and the capacity tests, so no cloud worker takes a job.
+	Placement *placement.Checker
 	// Grants gives the jobs on a cloud worker their GitHub access (grant.go); nil: none has one.
 	Grants Grants
 	// OnChange is called after every status change (move, watch.go), with the job before and after; a new job's
@@ -130,9 +134,20 @@ type Refused struct{ Msg string }
 
 func (e Refused) Error() string { return e.Msg }
 
-// WorkerNotReady is a start refused because its worker isn't ready or can't be reached: a job never fails for
-// that. Nothing is recorded or claimed, and the item stays in the queue. It is a Refused too.
-type WorkerNotReady struct{ Worker, Msg string }
+// WorkerNotReady is a start refused because of its machine (Worker, "" the Mac), which can't take it, isn't ready or
+// can't be reached: a job never fails for that. Nothing is recorded or claimed, and the item stays in the queue, for
+// another machine. It is a Refused too.
+type WorkerNotReady struct {
+	Worker, Msg string
+	Reason      placement.Reason // why, as Auto shows it: placement's, or StartRefused. A blank terminal's may have only Msg.
+}
+
+// RefusedBy is a start that the machine worker ("" the Mac) refused once placement had let it go ahead, at its gate or
+// for want of a grant. name is what its message calls the machine, "" when it names none.
+func RefusedBy(worker, name string, why workers.Clause) WorkerNotReady {
+	r := placement.Refused(name, why)
+	return WorkerNotReady{Worker: worker, Msg: r.String(), Reason: r}
+}
 
 func (e WorkerNotReady) Error() string { return e.Msg }
 func (e WorkerNotReady) Unwrap() error { return Refused{e.Msg} }
@@ -228,28 +243,45 @@ func inQueue(q tracker.Queue, repo, kind string, numbers []int) (tracker.Item, e
 	return q.Items[i], nil
 }
 
-// settingUp is why nothing starts on a worker whose setup isn't finished.
-func settingUp(worker string) string {
-	return fmt.Sprintf("worker %s is being set up: press Finish in Settings › Workers once it is ready", worker)
+// refusedBy asks placement whether worker ("" the Mac) can take repo's work, about to start: a WorkerNotReady with why
+// not, or nil.
+func (m *Manager) refusedBy(ctx context.Context, repo config.Repo, worker string, work placement.Work) error {
+	p := m.Placement
+	if p == nil {
+		p = &placement.Checker{Cfg: m.Cfg, Store: m.Store, Testing: m.WorkerHeld}
+	}
+	if why := p.Refuses(ctx, repo, worker, work); why.Kind != placement.None {
+		return WorkerNotReady{Worker: worker, Msg: why.Refusal(work, repo.Name, worker), Reason: why}
+	}
+	return nil
+}
+
+// knownWorker refuses a worker the config hasn't got, or any with no way to reach one; "" is the Mac.
+func (m *Manager) knownWorker(worker string) error {
+	if worker == "" {
+		return nil
+	}
+	if _, ok := m.Cfg.Worker(worker); !ok {
+		return RefusedBy(worker, "", workers.Says(fmt.Sprintf("no worker named %q in the config", worker)))
+	}
+	if m.Workers == nil {
+		return RefusedBy(worker, "", workers.Says(errNoWorkers.Error()))
+	}
+	return nil
 }
 
 // startItem is StartItemOn for whatever may lets start, given the queue as read just before.
 func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string, may startable) (state.Job, error) {
-	if worker != "" {
-		wk, ok := m.Cfg.Worker(worker)
-		if !ok {
-			return state.Job{}, Refused{fmt.Sprintf("no worker named %q in the config", worker)}
-		}
-		if wk.SettingUp {
-			return state.Job{}, WorkerNotReady{Worker: worker, Msg: settingUp(worker)}
-		}
-		if m.Workers == nil {
-			return state.Job{}, Refused{errNoWorkers.Error()}
-		}
+	if err := m.knownWorker(worker); err != nil {
+		return state.Job{}, err
 	}
 	repo, ok := m.Cfg.Repo(repoName)
 	if !ok {
 		return state.Job{}, Refused{"no repo " + repoName + " in the config"}
+	}
+	// Auto's starts too: what stops a job by hand stops every job.
+	if err := m.refusedBy(ctx, repo, worker, placement.ByHand); err != nil {
+		return state.Job{}, err
 	}
 	accountName := repo.Account
 	if account != nil {
@@ -322,7 +354,8 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	case errors.Is(err, machine.ErrSignInRefused):
 		return fail(err)
 	case errors.Is(err, machine.ErrNotReady):
-		return state.Job{}, WorkerNotReady{Worker: worker, Msg: err.Error()}
+		name, why := machine.Why(err)
+		return state.Job{}, RefusedBy(worker, name, why)
 	case err != nil:
 		return m.failBeforeClaim(worker, err, fail)
 	}
@@ -373,7 +406,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 // (WorkerNotReady), so the queue item stays queued, and a failed job otherwise.
 func (m *Manager) failBeforeClaim(worker string, err error, fail func(error) (state.Job, error)) (state.Job, error) {
 	if errors.Is(err, machine.ErrUnreachable) {
-		return state.Job{}, WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s is unreachable: %v", worker, err)}
+		return state.Job{}, RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err)))
 	}
 	return fail(err)
 }

@@ -63,17 +63,17 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	r := w.ssh.Check(ctx, w.alias, accts, needs...)
 	if r.Status == workers.Unreachable {
 		w.reach.Note(w.alias, workers.UnreachableError{Msg: r.Error})
-		return gated{}, refusal{ErrUnreachable, r.Error}
+		return gated{}, refusal{kind: ErrUnreachable, msg: r.Error}
 	}
 	w.reach.Note(w.alias, nil)
 	if missing := r.MachineMissing(); len(missing) > 0 {
-		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready: it needs %s", w.alias, strings.Join(missing, ", "))}
+		return gated{}, refusedBy(ErrNotReady, "worker "+w.alias, workers.It(fmt.Sprintf("isn't ready: it needs %s", strings.Join(missing, ", "))))
 	}
 	if why := r.HoldsBack(wh.Repo, wh.Kind.needs()); why != "" {
-		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready for %s: %s", w.alias, wh.Repo.Name, why)}
+		return gated{}, refusedBy(ErrNotReady, "worker "+w.alias, workers.It(fmt.Sprintf("isn't ready for %s: %s", wh.Repo.Name, why)))
 	}
 	if r.Status != workers.Ready {
-		return gated{}, refusal{ErrNotReady, fmt.Sprintf("worker %s isn't ready: it needs %s", w.alias, strings.Join(r.Missing, ", "))}
+		return gated{}, refusedBy(ErrNotReady, "worker "+w.alias, workers.It(fmt.Sprintf("isn't ready: it needs %s", strings.Join(r.Missing, ", "))))
 	}
 	if !strings.HasPrefix(r.Home, "/") {
 		return gated{}, fmt.Errorf("worker %s has no home folder (HOME is %q)", w.alias, r.Home)

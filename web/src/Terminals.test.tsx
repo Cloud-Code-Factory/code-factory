@@ -153,9 +153,9 @@ describe("blank terminals on a worker", () => {
       queue: [{ kind: "spec" as const, number: 3, title: "Spec: gears" }],
       machines: [
         { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
-        { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use" },
-        { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", unreachable: true },
-        { worker: "box", sessionsAtOnce: 1, slotsHeld: 0, why: "it is being set up", settingUp: true },
+        { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" },
+        { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true },
+        { worker: "box", sessionsAtOnce: 1, slotsHeld: 0, why: "it is being set up", startWhy: "it is being set up", terminalWhy: "it is being set up", menuDisabled: true },
       ],
     };
     const api = installFakeApi({ repos: [full] });

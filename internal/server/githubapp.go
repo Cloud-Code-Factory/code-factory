@@ -98,7 +98,7 @@ func (s *Server) readApp(c *cloud.Client, done chan struct{}) {
 }
 
 // GitHubAppWhy is why a cloud worker can't take repo's jobs for want of the Code Factory GitHub App, or "" when the
-// App is installed on it: the scheduler's GitHubApp.
+// App is installed on it: placement.Checker's GitHubApp.
 func (s *Server) GitHubAppWhy(repo string) string {
 	app, err := s.githubApp()
 	switch {

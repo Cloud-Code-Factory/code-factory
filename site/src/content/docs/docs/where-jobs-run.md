@@ -158,10 +158,20 @@ even when Auto can use none, or **No worker: terminals open on the Mac** when th
 a job there all the same. A machine that can't take a job now says why: its sessions at once are in use, it is still
 [being set up](/docs/add-a-worker/#the-setup-checklist), it is unreachable or not ready, the repo's account isn't ready
 there, the GitHub sign-in there can't push to the repo, or the repo may not run on workers (it names the repo's **Where
-jobs run** setting, **The Mac only** by default). A worker that is unreachable or being set up is greyed out, and so is
-every worker of a repo that may not run on workers: no terminal opens on any of them. You can still pick any other, as
-terminals open there, but **Start** waits until the machine picked can take the job. **Start** then starts the job on
-the machine picked. A start by hand isn't held to the repo's sessions at once, but it is held to the machine's.
+jobs run** setting, **The Mac only** by default).
+
+Hover a disabled button for the reason it is disabled on the machine picked:
+
+- **Start**, and every button that opens a terminal (**Shell**, **Claude**, **Start triage**, **Review** and **Review &
+  fix**), while the machine is being set up or runs a [capacity test](/docs/add-a-worker/#test-capacity), or is
+  a worker and the repo may not run on workers. The menu greys that machine out.
+- **Start** alone, while the machine's sessions at once are all in use, or the worker was unreachable at its last check. A
+  terminal holds no slot, and an unreachable worker may be back, so you can still try one there. The menu greys out an
+  unreachable worker too, but may show it when a **Workers only** repo has none that can take a job.
+
+Any other reason, such as a failed readiness check or a [memory pause](#memory-pause-on-each-machine), keeps only Auto
+off: **Start** stays enabled, and a worker is checked afresh when you press it. **Start** starts the job on the machine
+picked. A start by hand isn't held to the repo's sessions at once, but it is held to the machine's.
 
 The **?** icon beside the **Machine** menu says, when you hover, focus or tap it, that **Start on** (shown with more
 than one account) picks the account and **Machine** picks where a job you start runs, and where **Shell**, **Claude**,

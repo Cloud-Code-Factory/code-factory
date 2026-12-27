@@ -107,7 +107,7 @@ func TestWorkersOnlyStaysOffTheMacWhenAWorkerRefusesTheStart(t *testing.T) {
 		if worker == "" {
 			t.Error("started on the Mac")
 		}
-		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini can't reach GitHub for this job"}
+		return state.Job{}, jobs.RefusedBy(worker, "worker mini", workers.It("can't reach GitHub for this job"))
 	}
 	w.pass()
 	// mini still passes its readiness check, so only the refusal says why the jobs wait.
@@ -193,15 +193,15 @@ func TestWorkersOnlyStartsByHandOnTheMac(t *testing.T) {
 	w.withPressure(map[string]string{"": resources.PressureCritical, "mini": resources.PressureNormal})
 	w.s.checkMemory()
 	r := w.cfg.RepoList()[0]
-	if err := w.s.CanTake(r, ""); err != nil {
-		t.Errorf("by hand on the Mac: %v", err)
+	if why := w.startWhy(r, ""); why != "" {
+		t.Errorf("by hand on the Mac: %q", why)
 	}
 	if got := w.s.Machines(r)[0].Why; got != "Auto starts this repo's jobs on workers only" {
 		t.Errorf("the Mac: %q", got)
 	}
 	w.put(state.Job{ID: "a", Repo: "acme/other", Numbers: []int{50}, Status: state.Working})
-	if err := w.s.CanTake(r, ""); err == nil || !strings.Contains(err.Error(), "its 1 session at once is in use") {
-		t.Errorf("by hand on a full Mac: %v", err)
+	if why := w.startWhy(r, ""); why != "its 1 session at once is in use" {
+		t.Errorf("by hand on a full Mac: %q", why)
 	}
 }
 
@@ -220,7 +220,7 @@ func TestWorkersOnlySavedDuringAPassStaysOffTheMac(t *testing.T) {
 		if worker == "" {
 			t.Error("started on the Mac")
 		}
-		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini can't reach GitHub for this job"}
+		return state.Job{}, jobs.RefusedBy(worker, "worker mini", workers.It("can't reach GitHub for this job"))
 	}
 	w.s.Fill(context.Background()) // a whole pass, its queue reads too
 	if got, want := w.waiting(0), "Waiting for a worker: mini can't reach GitHub for this job"; got != want {
