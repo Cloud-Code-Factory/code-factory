@@ -270,6 +270,46 @@ func TestForgetDropsTheAlgorithms(t *testing.T) {
 	wantWarnings(t, "after Forget", m.Check(context.Background(), "mini"))
 }
 
+// holdFirst has m's first ssh of a kind ("" one that runs on the worker, "-v" a read of the algorithms) run, then wait
+// before it ends. held returns once it has run, and release lets it end. Those after it aren't held.
+func (f *fakeSSH) holdFirst(m *workers.Monitor, kind string) (held, release func()) {
+	f.t.Helper()
+	dir := f.t.TempDir()
+	first, ran, end := filepath.Join(dir, "first"), filepath.Join(dir, "ran"), filepath.Join(dir, "end")
+	bin := filepath.Join(dir, "ssh")
+	script := fmt.Sprintf(`#!/bin/sh
+v=""; [ "$1" = -v ] && v=-v
+for a in "$@"; do [ "$a" = -G ] && v=G; done
+if [ "$v" != "%s" ] || ! mkdir "%s" 2>/dev/null; then exec "%s" "$@"; fi
+"%s" "$@"; rc=$?
+: >"%s"
+while [ ! -e "%s" ] && [ -d "%s" ]; do sleep 0.02; done
+exit $rc
+`, kind, first, f.bin, f.bin, ran, end, dir)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	m.SSH.Bin = bin
+	held = func() {
+		f.t.Helper()
+		for stop := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, err := os.Stat(ran); err == nil {
+				return
+			}
+			if time.Now().After(stop) {
+				f.t.Fatal("the check never got there")
+			}
+		}
+	}
+	release = func() {
+		f.t.Helper()
+		if err := os.WriteFile(end, nil, 0o600); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return held, release
+}
+
 // A check still running when its worker is forgotten keeps nothing, whether it was checking or reading the algorithms,
 // and whether or not a worker was added again under the alias, and checked, meanwhile.
 func TestACheckRunningAtForgetKeepsNothing(t *testing.T) {
@@ -278,38 +318,16 @@ func TestACheckRunningAtForgetKeepsNothing(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, added again %v", name, again), func(t *testing.T) {
 				f, m, _ := watched(t, outdated)
 				ctx := context.Background()
-				// The first ssh of its kind runs, then waits for release before it ends.
-				held, release := filepath.Join(f.dir, "held"), filepath.Join(f.dir, "release")
-				bin := filepath.Join(t.TempDir(), "ssh")
-				script := fmt.Sprintf(`#!/bin/sh
-v=""; [ "$1" = -v ] && v=-v
-for a in "$@"; do [ "$a" = -G ] && v=G; done
-if [ "$v" != "%s" ] || ! mkdir "%s" 2>/dev/null; then exec "%s" "$@"; fi
-"%s" "$@"; rc=$?
-while [ ! -e "%s" ]; do sleep 0.02; done
-exit $rc
-`, during, held, f.bin, f.bin, release)
-				if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				m.SSH.Bin = bin
+				held, release := f.holdFirst(m, during)
 				done := make(chan struct{})
 				go func() { defer close(done); m.Check(ctx, "mini") }()
-				for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-					if _, err := os.Stat(held); err == nil {
-						break
-					}
-					if time.Now().After(end) {
-						t.Fatal("the check never got there")
-					}
-				}
-				time.Sleep(200 * time.Millisecond) // the held ssh has printed the old worker's algorithms
+				held()
 				m.Forget("mini")
 				if again {
 					f.file("mini", "kex", current)
 					wantWarnings(t, "added again", m.Check(ctx, "mini"))
 				}
-				f.file("mini", "../release", "")
+				release()
 				<-done
 				r, ok := m.Last("mini")
 				if ok != again || len(r.Warnings) != 0 {

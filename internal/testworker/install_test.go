@@ -384,8 +384,14 @@ func TestAJobFindsTheGoThatWasInstalled(t *testing.T) {
 	if code, b := s.Post("/api/start", job); code == http.StatusOK || !strings.Contains(string(b), "it lacks go") {
 		t.Fatalf("a job on a worker without go: %d %s", code, b)
 	}
-	plan := s.tools().Plan
-	if plan == nil || plan.Go == nil || !slices.Equal(plan.Go.Unread, []string{"acme/widgets"}) || len(plan.Go.Repos) != 0 {
+	step := s.tools()
+	plan := step.Plan
+	if plan == nil {
+		var v json.RawMessage // the worker as the page has it: its last readiness, and its whole tools step
+		s.GetJSON("/api/workers", &v)
+		t.Fatalf("no plan for a repo with no go.mod: the tools step was %+v; the workers now are %s", step, v)
+	}
+	if plan.Go == nil || !slices.Equal(plan.Go.Unread, []string{"acme/widgets"}) || len(plan.Go.Repos) != 0 {
 		t.Fatalf("the plan for a repo with no go.mod: %+v", plan)
 	}
 	s.run()

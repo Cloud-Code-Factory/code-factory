@@ -14,7 +14,7 @@ import (
 )
 
 // Monitor runs the readiness check for each worker, on add, on Test and periodically (Watch), and keeps each one's
-// last result for the console.
+// last result for the console. A worker's checks may overlap: the last is the one that started last, whichever ends last.
 type Monitor struct {
 	SSH SSH
 	// Accounts are the accounts a worker needs (AccountsOf), whose claude sign-in is checked there. Last reads the last
@@ -47,6 +47,8 @@ type Monitor struct {
 	rested map[string]time.Time               // when each asleep worker's shared connection was last closed (Rest)
 	algos  map[string]algorithmsRead          // each worker's last read of what its connection negotiates
 	reads  int                                // how many of those reads have started, which numbers them
+	checks int                                // how many readiness checks have started, which numbers them
+	kept   map[string]int                     // the number (checks) of the check each worker's last is from
 	forgot map[string]int                     // how often each alias was forgotten: what began before the last time keeps nothing
 }
 
@@ -68,8 +70,9 @@ func (m *Monitor) now() time.Time {
 	return time.Now().Round(0) // the wall clock: the monotonic one stops while a Mac sleeps
 }
 
-// Check runs the readiness check on the worker now and keeps its result. About once a day per worker it also reads
-// what its SSH connection negotiates, to warn of outdated algorithms; between reads the last one's warning stays.
+// Check runs the readiness check on the worker now and keeps its result, unless one that started later was kept
+// meanwhile. About once a day per worker it also reads what its SSH connection negotiates, to warn of outdated
+// algorithms; between reads the last one's warning stays.
 func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
 	return m.check(ctx, alias, false)
 }
@@ -81,8 +84,10 @@ func (m *Monitor) Test(ctx context.Context, alias string) Readiness { return m.c
 func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness {
 	m.mu.Lock()
 	forgot := m.forgot[alias]
+	m.checks++ // before the accounts and tools to check are read, so a later number never goes with older ones
+	n := m.checks
 	m.mu.Unlock()
-	r := m.checkReady(ctx, alias, forgot)
+	r := m.checkReady(ctx, alias, forgot, n)
 	if r.Status != Unreachable {
 		m.readAlgorithms(ctx, alias, fresh, forgot)
 	}
@@ -160,8 +165,9 @@ func (m *Monitor) withLocalNetwork(alias string, r Readiness) Readiness {
 
 // checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning and the
 // local network note, which Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps
-// nothing of it: one added again under the alias may be another machine.
-func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Readiness {
+// nothing of it: one added again under the alias may be another machine. Nor does a check (n: its number) that ends
+// after one that started later was kept, whatever either found.
+func (m *Monitor) checkReady(ctx context.Context, alias string, forgot, n int) Readiness {
 	accounts, probed := m.toCheck(alias)
 	var tools []RepoTools
 	if m.Tools != nil {
@@ -171,9 +177,13 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot int) Read
 	sprite := r.Sprite
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.forgot[alias] != forgot {
+	if m.forgot[alias] != forgot || n < m.kept[alias] {
 		return r
 	}
+	if m.kept == nil {
+		m.kept = map[string]int{}
+	}
+	m.kept[alias] = n
 	if r.Status == Unreachable {
 		m.Reach.Note(alias, UnreachableError{r.Error})
 	} else {
@@ -377,6 +387,7 @@ func (m *Monitor) forget(alias string) {
 	}
 	m.forgot[alias]++
 	delete(m.last, alias)
+	delete(m.kept, alias)
 	delete(m.with, alias)
 	delete(m.seen, alias)
 	delete(m.tools, alias)
