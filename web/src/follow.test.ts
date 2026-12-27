@@ -283,6 +283,29 @@ describe("a late answer", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("of a dismissal shows none, but not over one started meanwhile, and looks for none again", async () => {
+    const read = vi.fn(async () => ended("old"));
+    const { result } = follow(read, { takesOn: () => true });
+    await pass();
+    const [dismissal, start] = [held<null>(), held<Run>()];
+    act(() => void result.current.act(() => dismissal.promise));
+    act(() => void result.current.act(() => start.promise));
+    dismissal.answer(null);
+    await pass(5000);
+    expect(result.current.state).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    start.answer(running("new"));
+    await pass();
+    expect(result.current.state).toEqual(running("new"));
+
+    const late = held<null>();
+    act(() => void result.current.act(() => late.promise));
+    await act(() => result.current.act(async () => running("newer")));
+    late.answer(null);
+    await pass();
+    expect(result.current.state).toEqual(running("newer"));
+  });
+
   it("changes nothing after a change of machine, there and back", async () => {
     const { result, rerender, late, read } = await reading();
     const call = held<Run>();
