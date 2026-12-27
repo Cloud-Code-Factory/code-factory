@@ -466,7 +466,10 @@ test("Mac tests runs only nightly or by hand, reads no secret, and tests as the 
   const job = (parsed, id) => new Map(parsed.jobs).get(id);
   const step = (parsed, id) => job(parsed, id).steps.find((s) => s.name === "Test");
   const release = read("release.yml");
-  assert.equal(job(mac, "test")["runs-on"], job(release, "build")["runs-on"]);
+  // The same macOS, on whoever's machine; and the signing keys only on GitHub's own.
+  assert.equal(job(mac, "test")["runs-on"], "macos-15");
+  assert.match(job(release, "build")["runs-on"], /(^|-)macos-15$/);
+  assert.match(job(release, "sign")["runs-on"], /^macos-/);
   assert.deepEqual(step(mac, "test"), step(release, "build"));
 });
 

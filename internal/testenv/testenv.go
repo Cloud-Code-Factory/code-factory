@@ -6,16 +6,23 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 )
 
 // RequireTmuxEnv, when set, makes RequireTmux fail a test rather than skip it. CI sets it
 // (.github/workflows/test.yml), so a runner without tmux can't pass by skipping the end-to-end tests.
 const RequireTmuxEnv = "CODE_FACTORY_REQUIRE_TMUX"
 
-// RequireTmux skips the test when tmux isn't on PATH, or fails it when RequireTmuxEnv is set.
+// RequireTmux skips the test when tmux isn't on PATH, or fails it when RequireTmuxEnv is set. Every test that starts a
+// tmux server or a console calls it before it does: it also starts the test binary's watcher (testwatch.Start), which
+// ends them when the binary is gone.
 func RequireTmux(t testing.TB) {
 	t.Helper()
 	if _, err := exec.LookPath("tmux"); err == nil {
+		if err := testwatch.Start(); err != nil {
+			t.Fatal("starting the test binary's watcher: " + err.Error())
+		}
 		return
 	}
 	if os.Getenv(RequireTmuxEnv) != "" {
