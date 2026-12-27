@@ -18,8 +18,10 @@ type machine struct {
 	SessionsAtOnce int    `json:"sessionsAtOnce"`
 	SlotsHeld      int    `json:"slotsHeld"`
 	Why            string `json:"why"`
+	StartWhy       string `json:"startWhy"`
+	TerminalWhy    string `json:"terminalWhy"`
+	MenuDisabled   bool   `json:"menuDisabled"`
 	Pick           bool   `json:"pick"`
-	SettingUp      bool   `json:"settingUp"`
 }
 
 type placementState struct {

@@ -50,7 +50,8 @@ const noWorkers = "Nothing can start: this repo's jobs run on workers only, and 
 	"change Where jobs run in the repo's settings, or pick the Mac under Machine to start a job there by hand."
 
 // Machines are the machines a job of repo could start on, this machine first, then the workers in the config's
-// order, each with why it can't take one now, and Auto's pick marked.
+// order, each with why it can't take one now, from Auto or by hand, and why no terminal opens there, and Auto's pick
+// marked. It asks nothing of a worker or of Code Factory Cloud.
 func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	jobs := s.Store.Jobs()
 	here := Machine{SlotsHeld: SlotsOn(jobs, "")}
@@ -67,20 +68,14 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 		here.Why = offTheMac
 	}
 	if s.testing("") { // it has no jobs then, and no start by hand gets past it either
-		here.Why, here.Testing = machine.HeldWhy, true
+		here.Why = machine.HeldWhy
 	}
+	s.byHand(repo, config.Worker{}, &here)
 	ms := []Machine{here}
 	for _, w := range ws {
-		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias), SettingUp: w.SettingUp}
-		m.Unreachable = s.readyWhy(w.Alias) == unreachableWhy
-		switch {
-		case !repo.MayRunOnWorkers():
-			m.Why = offWorkers
-		case w.SettingUp:
-			m.Why = settingUp
-		case s.testing(w.Alias):
-			m.Why, m.Testing = machine.HeldWhy, true
-		default:
+		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias)}
+		s.byHand(repo, w, &m)
+		if m.Why = m.TerminalWhy; m.Why == "" { // what keeps a terminal off it keeps every job off too
 			m.Why = s.readyWhy(w.Alias)
 			switch {
 			case m.Why != "":
@@ -106,6 +101,25 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 		}
 	}
 	return ms
+}
+
+// byHand sets why m, which is w (the zero Worker is this machine), takes no blank terminal and no job started by hand,
+// and whether the Machine menu disables it.
+func (s *Scheduler) byHand(repo config.Repo, w config.Worker, m *Machine) {
+	switch {
+	case w.Alias != "" && !repo.MayRunOnWorkers():
+		m.TerminalWhy = offWorkers
+	case w.SettingUp:
+		m.TerminalWhy = settingUp
+	case s.testing(w.Alias):
+		m.TerminalWhy = machine.HeldWhy
+	}
+	down := ""
+	if w.Alias != "" && s.readyWhy(w.Alias) == unreachableWhy {
+		down = unreachableWhy
+	}
+	m.StartWhy = cmp.Or(m.TerminalWhy, down, fullWhy(*m))
+	m.MenuDisabled = m.TerminalWhy != "" || down != ""
 }
 
 // testing says whether the worker alias ("" the Mac) is running a capacity test.
@@ -311,23 +325,14 @@ func noMachine(repo config.Repo, ms []Machine) string {
 }
 
 // CanTake refuses a start by hand of repo's job on worker ("" this machine) when the repo may not run on workers or the
-// machine's slots are full, or while the worker is being set up or the machine runs a capacity test. A worker's readiness isn't asked here: the start checks it afresh; nor is a memory pause:
-// starts by hand don't ask.
+// machine's slots are full, or while the worker is being set up or the machine runs a capacity test. A worker's readiness isn't asked here, so one last seen unreachable (StartWhy) isn't
+// refused: the start checks it afresh; nor is a memory pause: starts by hand don't ask.
 func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
 	for _, m := range s.Machines(repo) {
 		if m.Worker != worker {
 			continue
 		}
-		why := m.Why
-		if worker == "" || repo.MayRunOnWorkers() {
-			why = fullWhy(m)
-		}
-		if wk, ok := s.worker(worker); ok && wk.SettingUp && repo.MayRunOnWorkers() {
-			why = settingUp
-		}
-		if s.testing(worker) && (worker == "" || repo.MayRunOnWorkers()) && why == "" {
-			why = machine.HeldWhy
-		}
+		why := cmp.Or(m.TerminalWhy, fullWhy(m))
 		if why == "" && repo.MayRunOnWorkers() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			why = s.cloudRefuses(ctx, worker)
