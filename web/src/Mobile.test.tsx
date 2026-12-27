@@ -481,7 +481,7 @@ describe("the console crossing 900px", () => {
     await screen.findByRole("article", { name: "widgets-spec-1" });
     await screen.findByRole("article", { name: "widgets-spec-2" });
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    fireEvent.click(within((await jobRows())[0]!).getByRole("button", { name: "Show window" }));
+    fireEvent.click(within((await jobRows())[0]!).getByRole("button", { name: /^Show window/ }));
     await waitFor(() => expect(terms[0]!.focused).toBe(1));
 
     resize(390);

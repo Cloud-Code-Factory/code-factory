@@ -17,7 +17,7 @@ None of them is a job: a terminal has no claim, holds no slot, never counts as f
 on. The one thing it watches for is a Claude terminal that [needs your answer](#when-a-claude-terminal-needs-you).
 
 Each opens in a tmux window of its own, on the console's desktop and listed in the **Terminals** view under the repo,
-after its jobs, with **Open** and **Close**. **Close** ends it. On a remote device, you can open one only when the live
+after its jobs. The window icon there, **Show window**, brings it to the front, and the X, **Close**, ends it. On a remote device, you can open one only when the live
 terminal is [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do); the **Terminals** view lists them
 either way.
 
@@ -62,7 +62,7 @@ has the pull request's own branch checked out, as it is on GitHub at that moment
 [pull request from a fork](#a-pull-request-from-a-fork) is the exception.
 
 A pull request has one review terminal at a time, on any machine, whichever button opened it: while it is open the row
-has **Open its terminal** instead, and says **needs you** while it waits for your answer. **Review & fix** from a page
+has a window icon, **Open its terminal**, instead, and says **needs you** while it waits for your answer. **Review & fix** from a page
 that doesn't show that yet is refused while the open one only reviews: ask for the fixes in that terminal. It survives a
 restart of Code Factory. While a running job has the pull request, the row has the job's window instead, and both buttons
 are back once the job is over.
