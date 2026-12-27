@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // AddJobImage saves an image for running job id's session on its machine (machine.SaveImage), and returns its path
@@ -22,7 +23,7 @@ func (m *Manager) AddJobImage(ctx context.Context, id, ext string, image []byte)
 // AddTerminalImage is AddJobImage for blank terminal id; a shell takes no images (Refused).
 func (m *Manager) AddTerminalImage(ctx context.Context, id, ext string, image []byte) (string, error) {
 	t, ok := m.Store.Terminal(id)
-	if !ok || t.KillOnReach != "" {
+	if !ok || !window.OfTerminal(t).Open() {
 		return "", NoTerminal{id}
 	}
 	if t.Kind != state.TermClaude {

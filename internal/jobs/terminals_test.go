@@ -15,7 +15,6 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
-	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -54,52 +53,6 @@ func TestItemLockIsPerItem(t *testing.T) {
 	defer m.itemMu.Unlock()
 	if len(m.itemLocks) != 0 {
 		t.Errorf("locks kept: %v", m.itemLocks)
-	}
-}
-
-// A blank terminal is named for its repo, kind and id; a triage terminal for its repo and issue, and a
-// review terminal for its repo and pull request, whole however long the repo's name is.
-func TestTerminalName(t *testing.T) {
-	long := "acme/" + strings.Repeat("widget-", 8) + "store"
-	for _, c := range []struct {
-		repo, kind string
-		issue, pr  int
-		want       string
-	}{
-		{"acme/widgets", state.TermClaude, 0, 0, "widgets-claude-abcd"},
-		{"acme/widgets", state.TermShell, 0, 0, "widgets-shell-abcd"},
-		{"acme/widgets", state.TermClaude, 9, 0, "widgets-triage-9"},
-		{"acme/wid.gets", state.TermClaude, 9, 0, "wid-gets-triage-9"},
-		{long, state.TermClaude, 9, 0, "widget-widget-widget-widget-wid-triage-9"},
-		{long, state.TermClaude, 12345, 0, "widget-widget-widget-widget-triage-12345"},
-		{"acme/widgets", state.TermClaude, 0, 20, "widgets-review-20"},
-		{long, state.TermClaude, 0, 12345, "widget-widget-widget-widget-review-12345"},
-	} {
-		got := terminalName(state.Terminal{ID: "abcd1234", Repo: c.repo, Kind: c.kind, Issue: c.issue, PullRequest: c.pr})
-		if got != c.want || len(got) > 40 {
-			t.Errorf("terminalName(%q, %q, issue %d, pull request %d) = %q, want %q", c.repo, c.kind, c.issue, c.pr, got, c.want)
-		}
-	}
-}
-
-// An unmarked window with a terminal's id and name is its own only while the name can't be another's: a triage
-// terminal named for its issue owns a window by its mark alone, one named for its id (from before) by its name too.
-func TestAnUnmarkedWindowIsNotATriageTerminalsByName(t *testing.T) {
-	for _, c := range []struct {
-		name, mark string
-		issue      int
-		want       bool
-	}{
-		{"widgets-triage-9", "", 9, false},
-		{"widgets-triage-9", "abcd1234", 9, true},
-		{"widgets-triage-9", "ef567890", 9, false},
-		{"widgets-claude-abcd", "", 9, true},
-		{"widgets-claude-abcd", "", 0, true},
-	} {
-		term := state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Name: c.name, Issue: c.issue, Window: "@1"}
-		if got := ownsWindow(term, tmux.Window{ID: "@1", Name: c.name, Terminal: c.mark}); got != c.want {
-			t.Errorf("ownsWindow(%s, issue %d, mark %q) = %v, want %v", c.name, c.issue, c.mark, got, c.want)
-		}
 	}
 }
 
@@ -224,8 +177,8 @@ func TestAnOldWorkerTerminalEndsOnTheBranchItsRecordHolds(t *testing.T) {
 	}
 	m := &Manager{Cfg: &config.Config{}, Reach: &workers.Reach{},
 		Workers: &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}}
-	if err := m.endTerminal(context.Background(), state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Worker: "cf-test",
-		Worktree: wt, Branch: "term-abcd", Base: strings.TrimSpace(string(base))}, "", machine.RemoveIfUntouched); err != nil {
+	if _, err := m.endTerminal(context.Background(), state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Worker: "cf-test",
+		Worktree: wt, Branch: "term-abcd", Base: strings.TrimSpace(string(base))}, machine.RemoveIfUntouched); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
@@ -237,7 +190,7 @@ func TestAnOldWorkerTerminalEndsOnTheBranchItsRecordHolds(t *testing.T) {
 }
 
 // A Claude terminal whose window didn't open on a worker that then couldn't be reached keeps nothing there: its new
-// worktree and branch are discarded once the worker is back, as a closed terminal's window is (closeOnReach), and
+// worktree and branch are discarded once the worker is back, as a closed terminal's window is (catchUp), and
 // until then it isn't listed. Its Open is refused as a worker not ready is.
 func TestAnUnopenedTerminalsWorktreeGoesOnceItsWorkerIsBack(t *testing.T) {
 	bin, home := testharness.FakeSSH(t)

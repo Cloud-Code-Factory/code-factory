@@ -19,7 +19,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
-	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // outcome is what a job ended as. Its status is a key of endings.
@@ -100,11 +100,11 @@ func (m *Manager) endAs(ctx context.Context, seen state.Job, o outcome) (state.J
 		return j, err
 	}
 
-	after := j // with what its window's end and the release change on it
-	note, werr := m.endWindow(ctx, &after, rule.worktree)
+	left, note, werr := m.endWindow(ctx, j, rule.worktree)
 	if werr != nil && rule.needsWindow {
 		return j, werr
 	}
+	after := j // with what the release changes on it
 	rerr := m.release(ctx, &after, rule.released(o))
 	var refused error // for the caller
 	if rule.tellsCaller {
@@ -119,7 +119,7 @@ func (m *Manager) endAs(ctx context.Context, seen state.Job, o outcome) (state.J
 		why += err.Error()
 	}
 	now, err := m.recordEnd(ctx, j, func(x *state.Job) {
-		x.Status, x.Waiting, x.WaitKind, x.Window, x.Pane = o.status, "", "", "", ""
+		x.Status, x.Waiting, x.WaitKind, x.WindowRecord = o.status, "", "", left
 		x.Claimed, x.ServerLost = after.Claimed, o.serverLost
 		// Ended while it waited with nothing to build: the report still stands, and its Error, why an earlier click didn't
 		// finish, goes.
@@ -135,9 +135,6 @@ func (m *Manager) endAs(ctx context.Context, seen state.Job, o outcome) (state.J
 		}
 		if o.report != "" {
 			x.Note = o.report
-		}
-		if after.KillOnReach != "" {
-			x.KillOnReach = after.KillOnReach
 		}
 	})
 	if err != nil {
@@ -167,41 +164,20 @@ func (m *Manager) recordEnd(ctx context.Context, seen state.Job, outcome func(*s
 	return j, fmt.Errorf("its end in window %q can't be recorded: %w", seen.Window, notRunning(j))
 }
 
-// jobWindow is the window id of j's to end: killed only while it still has j's name. A tmux server that took the place of
-// the one j ran on gives out the same ids again, so another job's window, or yours, may have it.
-func jobWindow(j state.Job, id string) machine.Window {
-	return machine.Window{ID: id, Name: tmux.WindowName(j.Name)}
-}
-
-// endWindow ends j's window (jobWindow) and applies rule to its worktree (machine.End), and returns the note on its
-// worktree. On a worker that can't be reached, known down or dropping midway alike, the window is noted on j to kill
-// once the worker is back (KillOnReach, killStopped), its worktree is kept, and that is no error. When End fails
-// otherwise (its window unreadable or unkillable), a worktree the rule would have removed is kept, and the note says so
-// and why.
-func (m *Manager) endWindow(ctx context.Context, j *state.Job, rule machine.Rule) (string, error) {
-	if j.Window == "" && (rule == machine.Keep || j.Worktree == "") {
-		return "", nil
-	}
-	e := machine.Ending{Window: jobWindow(*j, j.Window), Worktree: j.Worktree, Rule: rule, Branch: j.Branch, Images: j.ID}
-	var err error
-	ended := machine.Ended{}
-	if m.downNow(*j) { // known down: don't wait on it
-		err = machine.ErrUnreachable
-	} else {
-		ended, err = m.end(ctx, j.Worker, e)
-	}
-	if errors.Is(err, machine.ErrUnreachable) {
-		j.KillOnReach = j.Window
+// endWindow ends j's window and applies rule to its worktree (window.Windows.End), and returns what j keeps of the window
+// and the note on its worktree. On a worker that can't be reached the window goes once it is back, its worktree is kept,
+// and that is no error. When it fails otherwise (its window unreadable or unkillable), a worktree the rule would have
+// removed is kept, and the note says so and why.
+func (m *Manager) endWindow(ctx context.Context, j state.Job, rule machine.Rule) (state.WindowRecord, string, error) {
+	ended, err := m.windows().End(ctx, window.OfJob(j), rule, nil)
+	why := errors.Join(err, ended.Unreachable())
+	if ended.Later {
 		slog.Info("a job ends while its worker can't be reached: its window goes once the worker is back", "job", j.Name, "worker", j.Worker)
-		if rule == machine.Keep || j.Worktree == "" {
-			return "", nil
-		}
-		return fmt.Sprintf("worktree kept: worker %s %v", j.Worker, machine.ErrUnreachable), nil
 	}
-	if err != nil && ended.Note == "" && rule != machine.Keep && j.Worktree != "" {
-		return "worktree kept: " + err.Error(), err
+	if why != nil && ended.Note == "" && rule != machine.Keep && j.Worktree != "" {
+		return ended.Record, "worktree kept: " + why.Error(), err
 	}
-	return ended.Note, err
+	return ended.Record, ended.Note, err
 }
 
 // release takes the job's claims off, if it holds any, and records that on j.
