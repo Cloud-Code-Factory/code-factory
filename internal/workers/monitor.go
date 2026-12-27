@@ -461,12 +461,13 @@ func AccountFor(acc config.Account, home string) Account {
 	return a
 }
 
-// JobsOn are the names of the jobs in list whose sessions run on the worker alias and are live, or whose window there
-// is still to kill once it is back (KillOnReach): those that keep it from being removed.
+// JobsOn are the names of the jobs in list whose sessions run on the worker alias and are live: those that keep it from
+// being removed. One that ended while the worker couldn't be reached (KillOnReach) doesn't count: a worker gone for good
+// would never let it go.
 func JobsOn(list []state.Job, alias string) []string {
 	var out []string
 	for _, j := range list {
-		if j.Worker == alias && (j.Status.Live() || j.KillOnReach != "") {
+		if j.Worker == alias && j.Status.Live() {
 			out = append(out, j.Name)
 		}
 	}
@@ -475,7 +476,7 @@ func JobsOn(list []state.Job, alias string) []string {
 
 // InUse is what keeps the worker alias from being removed: its jobs (JobsOn) and its open blank terminals, each
 // named "terminal <its window's name>". A terminal closed while the worker couldn't be reached (KillOnReach) doesn't
-// count: a worker gone for good would never let it go, and its record goes with the worker.
+// count either, and its record goes with the worker.
 func InUse(jobs []state.Job, terminals []state.Terminal, alias string) []string {
 	out := JobsOn(jobs, alias)
 	for _, t := range terminals {
