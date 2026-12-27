@@ -1004,6 +1004,31 @@ button.danger {
 .account-actions > button.danger {
   margin-left: var(--s4);
 }
+/* the setup wizard's Claude account step (Setup.tsx): the default account's sign-in, then the accounts added, spaced as
+   Settings' accounts are. A sign-in's last line leaves its own margin out, so every account ends the same. */
+.setup-default-login {
+  margin-bottom: var(--s3);
+}
+.setup-accounts {
+  margin-bottom: var(--s4);
+}
+.setup-accounts > li {
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--border);
+}
+.setup-accounts > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.setup-accounts > li:last-child {
+  padding-bottom: 0;
+}
+.setup-accounts > li > :is(p, div) {
+  margin: var(--s2) 0 0;
+}
+.setup-accounts > li > .sign-in > p:last-child {
+  margin-bottom: 0;
+}
 /* a setup wizard step's navigation (Next; Back, Finish setup): its own row, apart from any form above it */
 .step-nav {
   display: flex;

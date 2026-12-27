@@ -499,6 +499,37 @@ function addWizardAccount(wizard: HTMLElement, name: string, configDir: string) 
   fireEvent.click(within(wizard).getByRole("button", { name: "Add" }));
 }
 
+// The wizard isn't in a modal, so Settings' account list rules don't reach it: its lists have classes of their own. jsdom
+// lays nothing out, so these read the classes and their rules; the gaps themselves are checked in a browser.
+describe("The gaps in the setup wizard's Claude account step", () => {
+  const css = readFileSync(join(process.cwd(), "src/console.css"), "utf8");
+  const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0];
+
+  it("sets each added account apart from the next, and the list from what follows it", async () => {
+    installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    addWizardAccount(wizard, "work", "~/.claude-work");
+    expect(within(wizard).getByRole("listitem", { name: "work" }).parentElement).toHaveClass("setup-accounts");
+    expect(rule(".setup-accounts")).toMatch(/margin-bottom: var\(--s4\)/);
+    expect(rule(".setup-accounts > li")).toMatch(/padding: var\(--s3\) 0;\s*border-top: 1px solid var\(--border\)/);
+    expect(rule(".setup-accounts > li:first-child")).toMatch(/padding-top: 0;\s*border-top: 0/);
+    expect(rule(".setup-accounts > li > :is(p, div)")).toMatch(/margin: var\(--s2\) 0 0/);
+  });
+
+  it("sets the default account's Sign in apart from the paragraph below it", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.defaultAccount = accountOf({ loggedIn: false });
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    const signIn = await within(wizard).findByRole("button", { name: "Sign in" });
+    expect(signIn.closest(".setup-default-login")).not.toBeNull();
+    expect(rule(".setup-default-login")).toMatch(/margin-bottom: var\(--s3\)/);
+  });
+});
+
 describe("The setup panels' width", () => {
   const css = readFileSync(join(process.cwd(), "src/console.css"), "utf8");
 
