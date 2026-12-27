@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountEditing } from "./Accounts";
 import {
   addAccount,
@@ -10,11 +10,9 @@ import {
   setDefaultModel,
   type Model,
   finishSetup,
-  getState,
   markGuideSeen,
   reloadConfig,
   type Job,
-  NoToken,
   type QueueItem,
   removeAccount,
   removeRepo,
@@ -30,11 +28,11 @@ import {
   startJob,
   startReview,
   startTriage,
-  type State,
   unskipItem,
   type Window,
 } from "./api";
 import { GlobalPause } from "./Auto";
+import { ConsoleProvider, useConsoleState } from "./consoleState";
 import { RepoPanel } from "./RepoPanel";
 import { RefreshButton } from "./Refresh";
 import { SidePanel } from "./SidePanel";
@@ -74,19 +72,10 @@ import { TerminalAllowed } from "./Terminal";
 import { useFavicon } from "./favicon";
 import { MachineFigures } from "./Resources";
 import { UpdateBanner, updateShown } from "./Update";
-import { reloadPage } from "./reload";
 import { browserPush } from "./webPush";
 import { InstallBanner } from "./Install";
 import { consoleLevel } from "./webInstall";
 
-type Load =
-  | { kind: "loading" }
-  | { kind: "ok"; state: State }
-  | { kind: "noToken"; signIn?: string }
-  | { kind: "error"; message: string };
-
-const TICK_MS = 5000; // how often the page asks for the state again
-const RESTART_GRACE_MS = 2 * 60_000; // how long the page waits for code-factory to come back from an upgrade's restart
 const FLASH_MS = 1800; // how long a window flashes when its job starts waiting on you
 
 export function App() {
@@ -100,14 +89,14 @@ export function App() {
   // page loads at a window's route: that window is full screen with the Windows list behind it, for Back to land on.
   const narrow = useNarrow();
   const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "overview"));
-  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const { load, problem, actions } = useConsoleState();
+  const { act, submit, setProblem, refresh } = actions;
   // The installed app's splash screen (splash.ts) is in the page from before this script ran, over everything but a
   // modal dialog; it goes for good, before the next paint, once there is anything else to show.
   const loading = load.kind === "loading";
   useLayoutEffect(() => {
     if (!loading) document.getElementById("splash")?.remove();
   }, [loading]);
-  const [problem, setProblem] = useState<string | null>(null);
   // The desktop's arrangement, kept in this browser; the job the address puts full window; the jobs whose session
   // ended (their window closes, the job stays listed); and the one pending request to give a window's terminal the
   // keyboard, which that terminal takes once and drops (a remount doesn't take the keyboard again).
@@ -348,145 +337,51 @@ export function App() {
     raise(key, !narrow);
   };
 
-  // restarting: the last state said an upgrade is running or code-factory is restarting after one. The restarting
-  // state lasts well under one poll, so a running upgrade counts too. While it's away the console stays as it was;
-  // once it's back (a fresh server: no upgrade, idle), the page loads again, for the new version's page. A failed
-  // upgrade (running, then failed) doesn't reload. Away for longer than RESTART_GRACE_MS, the restart didn't come
-  // back, and the page says it can't reach code-factory as usual (still reloading if it does come back).
-  const restarting = useRef(false);
-  const awaySince = useRef<number | null>(null);
-  const refresh = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const state = await getState(signal);
-      const upgrade = state.update.upgrade.state;
-      if (restarting.current && upgrade === "idle") {
-        reloadPage();
-        return;
-      }
-      restarting.current = upgrade === "running" || upgrade === "restarting";
-      awaySince.current = null;
-      setLoad({ kind: "ok", state });
-    } catch (err: unknown) {
-      if (signal?.aborted) return;
-      if (restarting.current) {
-        const now = Date.now();
-        awaySince.current ??= now;
-        if (now - awaySince.current < RESTART_GRACE_MS) return;
-      }
-      setLoad(
-        err instanceof NoToken
-          ? { kind: "noToken", signIn: err.signIn }
-          : { kind: "error", message: String(err) },
-      );
-    }
-  }, []);
-
-  useEffect(() => {
-    const ctl = new AbortController();
-    void refresh(ctl.signal);
-    const tick = window.setInterval(() => void refresh(ctl.signal), TICK_MS);
-    return () => {
-      ctl.abort();
-      window.clearInterval(tick);
-    };
-  }, [refresh]);
-
-  // act runs one of the page's calls, says why if it was refused, and reads the state again.
-  const act =
-    (call: (repo: string, it: QueueItem) => Promise<unknown>) =>
-    async (repo: string, it: QueueItem) => {
-      setProblem(null);
-      try {
-        await call(repo, it);
-      } catch (err: unknown) {
-        setProblem(err instanceof Error ? err.message : String(err));
-      }
-      await refresh();
-    };
-  // Each returns its call's promise, which settles once the state is read again, so the button stays pending till then.
-  const skip = act(skipItem);
-  const unskip = act(unskipItem);
-  const run = async (call: () => Promise<unknown>) => {
-    setProblem(null);
-    try {
-      await call();
-    } catch (err: unknown) {
-      setProblem(err instanceof Error ? err.message : String(err));
-    }
-    await refresh();
-  };
+  // Each returns its act's promise, which settles once the state is read again, so the button stays pending till then.
+  const skip = (repo: string, it: QueueItem) => act(() => skipItem(repo, it));
+  const unskip = (repo: string, it: QueueItem) => act(() => unskipItem(repo, it));
   // start is Start by hand, on the machine picked (worker "" is this machine; left out, this machine); anyway, of a
   // spec with no tickets yet.
   const start = (repo: string, it: QueueItem, worker?: string, anyway?: boolean) =>
-    run(() => startJob(repo, it, { worker, anyway }));
-  const auto = (repo: string, on: boolean) => run(() => setAuto(repo, on));
-  const pause = (on: boolean) => run(() => setPaused(on));
+    act(() => startJob(repo, it, { worker, anyway }));
+  const auto = (repo: string, on: boolean) => act(() => setAuto(repo, on));
+  const pause = (on: boolean) => act(() => setPaused(on));
   const label = (repo: string, name: string) =>
-    run(() => createLabel(repo, name));
-  // openBlank opens a blank terminal, on the machine picked (worker "" this machine; left out, this machine), and shows
-  // its window, in front with the keyboard.
+    act(() => createLabel(repo, name));
+  // showNew shows a terminal just opened: its window, in front with the keyboard.
+  const showNew = (t: BlankTerminal) => showKey(blankKey(t));
+  // openBlank opens a blank terminal, on the machine picked (worker "" this machine; left out, this machine).
   const openBlank = (repo: string, kind: BlankTerminal["kind"], worker?: string) =>
-    run(async () => {
-      const t = await openTerminal(repo, kind, worker);
-      await refresh();
-      showKey(blankKey(t));
-    });
+    act(() => openTerminal(repo, kind, worker), showNew);
   // triage is Start triage: the issue's triage terminal (the one open already, if any), shown like a blank terminal.
   const triage = (repo: string, issue: number, worker?: string) =>
-    run(async () => {
-      const t = await startTriage(repo, issue, worker);
-      await refresh();
-      showKey(blankKey(t));
-    });
+    act(() => startTriage(repo, issue, worker), showNew);
   // review is Review, or with fix Review & fix: the pull request's review terminal, in the same way.
   const review = (repo: string, pullRequest: number, fix: boolean, worker?: string) =>
-    run(async () => {
-      const t = await startReview(repo, pullRequest, fix, worker);
-      await refresh();
-      showKey(blankKey(t));
-    });
-  // add, save, remove and the account calls throw a refusal to the form that sent it, which shows it.
-  const add = async (req: RepoAdd) => {
-    await addRepo(req);
-    await refresh();
-  };
-  const changeAccounts = async (call: () => Promise<void>) => {
-    await call();
-    await refresh();
+    act(() => startReview(repo, pullRequest, fix, worker), showNew);
+  // The forms' calls: a refusal is thrown to the form that sent it, which shows it.
+  const add = (req: RepoAdd) => submit(() => addRepo(req));
+  const save = (repo: string, edit: RepoEdit) => submit(() => editRepo(repo, edit));
+  const remove = (repo: string) => submit(() => removeRepo(repo));
+  const saveDefaultModel = (model: Model) => submit(() => setDefaultModel(model));
+  const reload = () => submit(reloadConfig);
+  const accountEditing: AccountEditing = {
+    onAdd: (name, dir) => submit(() => addAccount(name, dir)),
+    onEdit: (name, edit) => submit(() => editAccount(name, edit)),
+    onRemove: (name) => submit(() => removeAccount(name)),
   };
   // startFresh: the setup screen's Start fresh was confirmed, so the wizard shows and its Finish replaces the file.
   const [startFresh, setStartFresh] = useState(false);
-  const finish = async (setup: Setup) => {
-    const done = await finishSetup(
-      startFresh ? { ...setup, startFresh: true } : setup,
-    );
-    setStartFresh(false);
-    // Open at login failing doesn't stop setup: it says why, and the menu bar's Open at login can try again.
-    if (done.openAtLoginError)
-      setProblem(`Open at login didn't turn on: ${done.openAtLoginError}`);
-    await refresh();
-  };
-  const reload = async () => {
-    await reloadConfig();
-    await refresh();
-  };
-  const save = async (repo: string, edit: RepoEdit) => {
-    await editRepo(repo, edit);
-    await refresh();
-  };
-  const saveDefaultModel = async (model: Model) => {
-    await setDefaultModel(model);
-    await refresh();
-  };
-  const remove = async (repo: string) => {
-    await removeRepo(repo);
-    await refresh();
-  };
-  const accountEditing: AccountEditing = {
-    onAdd: (name, dir) => changeAccounts(() => addAccount(name, dir)),
-    onEdit: (name, edit) => changeAccounts(() => editAccount(name, edit)),
-    onRemove: (name) => changeAccounts(() => removeAccount(name)),
-  };
+  const finish = (setup: Setup) =>
+    submit(async () => {
+      const done = await finishSetup(
+        startFresh ? { ...setup, startFresh: true } : setup,
+      );
+      setStartFresh(false);
+      // Open at login failing doesn't stop setup: it says why, and the menu bar's Open at login can try again.
+      if (done.openAtLoginError)
+        setProblem(`Open at login didn't turn on: ${done.openAtLoginError}`);
+    });
 
   // The page's screen follows the config status: the usual console only once a config is loaded.
   const configured =
@@ -498,7 +393,7 @@ export function App() {
     configured &&
     (guideRoute || load.state.guideSeen === false);
   const leaveGuide = () =>
-    void run(async () => {
+    void act(async () => {
       if (load.kind === "ok" && !load.state.guideSeen) await markGuideSeen();
       goDesktop();
     });
@@ -509,6 +404,7 @@ export function App() {
   const terminalAllowed = load.kind === "ok" && load.state.remote.terminal;
 
   return (
+    <ConsoleProvider value={actions}>
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
       {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
@@ -599,7 +495,7 @@ export function App() {
           onRemove={remove}
           onAdd={add}
           accountEditing={accountEditing}
-          onSignedIn={() => refresh()}
+          onSignedIn={refresh}
           push={load.kind === "ok" && load.state.remote.push === true}
           level={load.kind === "ok" ? consoleLevel(load.state.remote) : undefined}
           mac={load.kind === "ok" && !load.state.remote.remote}
@@ -611,7 +507,7 @@ export function App() {
         {load.kind === "ok" && updateShown(load.state.update) && (
           <UpdateBanner
             info={load.state.update}
-            onUpdate={() => run(updateNow)}
+            onUpdate={() => act(updateNow)}
           />
         )}
         {/* The suggestion to install the console as an app; it is in the page's flow, so it covers no window's controls. */}
@@ -835,6 +731,7 @@ export function App() {
       </main>
     </TerminalAllowed.Provider>
     </NamesFolders.Provider>
+    </ConsoleProvider>
   );
 }
 
