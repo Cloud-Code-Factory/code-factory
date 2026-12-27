@@ -58,9 +58,17 @@ func TestRelayPTY(t *testing.T) {
 	if script == "" {
 		t.Skip("run by eachMachine")
 	}
-	if os.Getenv("CF_RELAY_LEAVES") == "1" {
+	switch os.Getenv("CF_RELAY_LEAVES") {
+	case "1":
 		relayLeaving("CF_RELAY_LEAVES=0")
-	} else {
+	case "0":
+		files := inheritedRelayFiles()
+		go func() {
+			_, _ = files[0].Read(make([]byte, 1))
+			os.Exit(0) // the far terminal goes with it, and its programs with that
+		}()
+		relayPTY(script)
+	default:
 		relayPTY(script)
 	}
 	os.Exit(0)
@@ -333,12 +341,14 @@ func TestAClientAWorkerHoldsOnToDoesNotKeepTheSize(t *testing.T) {
 	tm, panes := privateTmux(t, [2]string{"work", "cat"})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	files := relayFiles(t)
 	served := &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Host: "mini", Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
 		if !tty {
 			return exec.CommandContext(ctx, "sh", "-c", script)
 		}
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRelayPTY$")
 		cmd.Env = append(os.Environ(), "CF_RELAY_PTY="+script, "CF_RELAY_LEAVES=1")
+		cmd.ExtraFiles = files
 		return cmd
 	}}
 	w := sizedWindow{t, ctx, tm, panes["work"], serve(t, served, panes)}
