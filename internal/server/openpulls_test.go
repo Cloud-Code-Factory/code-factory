@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -244,6 +245,21 @@ func TestAWorkingJobShowsItsOpenPullRequest(t *testing.T) {
 		if v := jobByID(s, j.ID); got != "working" || v.CanMerge || v.WaitsOnYou || len(st.NeedsYou) != 0 {
 			t.Errorf("status %s, job %+v, needs you %+v: want it working on", got, v, st.NeedsYou)
 		}
+	}
+}
+
+// The wall display names a waiting job by the same pull request as the console, before the merge flow records it.
+func TestTheWallDisplayNamesAWaitingJobsOpenPullRequest(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedJob(t)
+	s.SetPRs("acme/widgets", testharness.PR{Number: 50, Head: branchOf(s, j.ID), Draft: true})
+	refreshNow(t, s)
+	s.TypeInto(j.Name, "!ask")
+	s.WaitFor("needs you", func() bool { got, _ := status(s, j.ID); return got == "needs-you" })
+	var d server.Display
+	s.GetJSON("/api/display", &d)
+	if len(d.NeedsYou) != 1 || d.NeedsYou[0].PullRequest != 50 {
+		t.Errorf("needs you on the wall display: %+v, want #50", d.NeedsYou)
 	}
 }
 
