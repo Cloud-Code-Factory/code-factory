@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -166,7 +167,8 @@ func (m *Monitor) withLocalNetwork(alias string, r Readiness) Readiness {
 // checkReady runs the readiness check on the worker and keeps its result, without the algorithms' warning and the
 // local network note, which Last adds. A worker forgotten since the check began (forgot: Monitor.forgot then) keeps
 // nothing of it: one added again under the alias may be another machine. Nor does a check (n: its number) that ends
-// after one that started later was kept, whatever either found.
+// after one that started later was kept, whatever either found, or one given up here (the page that asked went away):
+// what it says of the worker is only that it was cut short.
 func (m *Monitor) checkReady(ctx context.Context, alias string, forgot, n int) Readiness {
 	accounts, probed := m.toCheck(alias)
 	var tools []RepoTools
@@ -177,7 +179,11 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot, n int) R
 	sprite := r.Sprite
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.forgot[alias] != forgot || n < m.kept[alias] {
+	if m.forgot[alias] != forgot {
+		return r
+	}
+	delete(m.rested, alias) // the check opened its connection: an asleep Sprite's is closed again (Rest)
+	if n < m.kept[alias] || errors.Is(ctx.Err(), context.Canceled) {
 		return r
 	}
 	if m.kept == nil {
@@ -213,7 +219,6 @@ func (m *Monitor) checkReady(ctx context.Context, alias string, forgot, n int) R
 		m.sprite = map[string]bool{}
 	}
 	m.sprite[alias] = sprite
-	delete(m.rested, alias) // the check opened its connection: an asleep Sprite's is closed again (Rest)
 	return r
 }
 

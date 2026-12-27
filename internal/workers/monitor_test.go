@@ -1,6 +1,7 @@
 package workers_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -90,6 +91,26 @@ func TestAnOlderCheckDoesntChangeWhetherAWorkerIsReached(t *testing.T) {
 				t.Errorf("down %v", down)
 			}
 		})
+	}
+}
+
+// A check given up before it ends (the page that asked went away) found nothing: the older one still running is kept.
+func TestACheckGivenUpDoesntReplaceAnOlderOne(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("mini", "Linux", "x86_64", 4)
+	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Reach: &workers.Reach{}}
+	overlap(f, m, func() {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if r := m.Check(ctx, "mini"); r.Status == workers.Ready {
+			t.Errorf("the check given up: %+v", r)
+		}
+		if r, ok := m.Last("mini"); ok {
+			t.Errorf("the check given up was kept: %+v", r)
+		}
+	})
+	if r, ok := m.Last("mini"); !ok || r.Status != workers.Ready {
+		t.Errorf("last %+v %v, want the older check's", r, ok)
 	}
 }
 
