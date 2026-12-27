@@ -39,9 +39,15 @@ export function NeedsYouChip({
   const none = items.length === 0;
   if (none && open) close();
 
-  // A refusal shows in the list while that's open, as it lies over the page's own problem line; else on the page.
+  // A refusal shows in the list while that's open, as it lies over the page's own problem line; else on the page, where
+  // it goes too when the list closes because its last entry went (the read after the refusal can find the wait over).
   const [refused, setRefused] = useState<string | null>(null);
-  if (!open && refused !== null) setRefused(null);
+  if (!open && !none && refused !== null) setRefused(null);
+  useEffect(() => {
+    if (!none || refused === null) return;
+    setRefused(null);
+    onProblem(refused);
+  }, [none, refused, onProblem]);
   const isOpen = useRef(open);
   useEffect(() => {
     isOpen.current = open;
@@ -69,7 +75,20 @@ export function NeedsYouChip({
         </span>
       </button>
       {open && !none && (
-        <div ref={popover} id={popoverId} className="needs-popover" role="region" aria-label="Needs you">
+        <div
+          ref={popover}
+          id={popoverId}
+          className="needs-popover"
+          role="region"
+          aria-label="Needs you"
+          // A double-click's second click does nothing: the first may have settled its row, and the next row's Merge or
+          // End job moved up under the pointer.
+          onClickCapture={(e) => {
+            if (e.detail < 2) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+        >
           {refused && <p role="alert">{refused}</p>}
           <ul>
             {items.map((n) => {

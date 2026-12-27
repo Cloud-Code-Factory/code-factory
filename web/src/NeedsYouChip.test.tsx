@@ -181,6 +181,31 @@ describe("the Needs you chip's list", () => {
   });
 });
 
+describe("a click in the Needs you chip's list", () => {
+  it("keeps a refusal on the page when the last entry goes as it comes", async () => {
+    const api = installFakeApi({ repos: [], jobs: [stuck], needsYou: [stuckWait] });
+    api.mergeRefusal = refusals.mergeNotWaiting;
+    open();
+    const l = await needsYouList();
+    api.state = { ...api.state, needsYou: [] };
+    fireEvent.click(button(l, `Merge ${stuck.name}`));
+    await waitFor(() => expect(list()).not.toBeInTheDocument());
+    expect(await within(screen.getByRole("main")).findByRole("alert")).toHaveTextContent(refusals.mergeNotWaiting.error);
+  });
+
+  it("does nothing as a double-click's second click, which can land on the next row", async () => {
+    const api = installFakeApi({ repos: [], jobs: [stuck], needsYou: [stuckWait] });
+    api.mergeRefusal = refusals.mergeNotWaiting;
+    open();
+    const l = await needsYouList();
+    fireEvent.click(button(l, `Merge ${stuck.name}`), { detail: 2 });
+    expect(button(l, `Merge ${stuck.name}`)).toBeEnabled();
+    fireEvent.click(button(l, `Merge ${stuck.name}`), { detail: 1 });
+    expect(button(l, `Merge ${stuck.name}`)).toBeDisabled();
+    await within(l).findByRole("alert");
+  });
+});
+
 describe("why a window waits", () => {
   it("is in the title bar at full window, on one line with the whole in its tooltip, and not on the desktop", async () => {
     stack("j1", "j3");

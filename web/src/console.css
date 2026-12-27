@@ -354,6 +354,12 @@ header.top .needs-popover {
   overflow-y: auto;
   border-color: var(--warn-border);
 }
+/* why a click was refused: in view however far down the list is scrolled */
+.needs-popover > [role="alert"] {
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
+}
 .needs-popover li {
   display: flex;
   align-items: center;
@@ -1407,10 +1413,11 @@ body:has(.win-full) main {
   border-color: transparent;
   background: transparent;
 }
-/* Why a full window waits on you: what the heading leaves of one line, the rest in its tooltip. */
+/* Why a full window waits on you: what the heading leaves of one line, the rest in its tooltip. Never less than a few
+   words: past that the window's name is cut short instead. */
 .win-why {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 10em;
   overflow: hidden;
   color: var(--warn-text);
   font-size: 12px;

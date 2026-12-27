@@ -66,14 +66,16 @@ describe("the console's layout", () => {
     expect(rule("header.top .machines-popover, header.top .estimate-popover, header.top .needs-popover")).toMatchObject({ position: "absolute" });
     expect(rule("header.top .needs-popover")).toMatchObject({ "max-height": "60vh", "overflow-y": "auto" });
     expect(Number(rule("header.top")["z-index"])).toBeGreaterThan(0);
+    expect(rule('.needs-popover > [role="alert"]')).toMatchObject({ position: "sticky", top: "0" });
   });
 
   it("lays a taskbar button's badge over it, so the button's width, and the taskbar's scrollbar, never change with it", () => {
     expect(rule(".task > .badge")).toMatchObject({ position: "absolute" });
   });
 
-  it("keeps a full window's reason to one line, taking only the room its heading leaves", () => {
-    expect(rule(".win-why")).toMatchObject({ flex: "1 1 0", "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" });
+  it("keeps a full window's reason to one line, in the room its heading leaves but never none, cutting the name short first", () => {
+    expect(rule(".win-name")).toMatchObject({ overflow: "hidden" });
+    expect(rule(".win-why")).toMatchObject({ flex: "1 1 0", "min-width": "10em", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" });
     expect(rule(".win-title")).toMatchObject({ height: "36px" });
   });
 
