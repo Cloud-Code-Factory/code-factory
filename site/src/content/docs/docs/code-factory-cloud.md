@@ -139,6 +139,10 @@ Code Factory Cloud can see the console or the live terminal. That's the differen
 Each device's own address reaches this Mac from the relay, inside the tunnel, so the failed-sign-in block and the
 sign-in notification work per device, as with port forwarding. A device can't set it with a header of its own.
 
+The console tells browsers to use only HTTPS at your relay hostname (HSTS): once a browser has opened it, typing the
+hostname without `https://` never tries plain HTTP, which someone on the same network could answer with a page of
+their own.
+
 ### Compared with forwarding a port
 
 | | Internet level (a forwarded port) | Relay level |
