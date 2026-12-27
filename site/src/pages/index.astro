@@ -7,7 +7,7 @@ import Credits from "../components/Credits.astro";
 import Line from "../components/home/Line.astro";
 import Thread from "../components/home/Thread.astro";
 import { head } from "../head.mjs";
-import { also, alsoHeading, cost, docsOverview, installCommand, installGuide, macOnly, moreDocs, pitch, steps, stepsHeading, summary, title } from "../home";
+import { also, alsoHeading, cost, docsOverview, installCommand, installGuide, macOnly, moreDocs, pitch, steps, stepsHeading, summary, tagline, title } from "../home";
 import { sourcePublic, sourceRepo } from "../licence.mjs";
 import "../styles/home.css";
 
@@ -43,7 +43,10 @@ const canonical = new URL("/", Astro.site).href;
     </header>
     <main>
       <div class="page top">
-        <h1>{pitch}</h1>
+        <div>
+          <p class="tagline">{tagline}</p>
+          <h1>{pitch}</h1>
+        </div>
         <div>
           <p>{summary}</p>
           <div class="install" data-install>
@@ -114,6 +117,11 @@ const canonical = new URL("/", Astro.site).href;
     gap: 24px 64px;
     align-items: end;
     padding-top: 44px;
+  }
+  .tagline {
+    margin-bottom: 12px;
+    color: var(--ink-soft);
+    font-size: 17px;
   }
   h1 {
     font-size: clamp(40px, 6.3vw, 84px);
