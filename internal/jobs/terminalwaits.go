@@ -10,6 +10,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // A blank or triage Claude terminal runs without the job hooks, so the screen check alone says when it waits on you: on
@@ -48,7 +49,7 @@ func (m *Manager) CheckTerminals(ctx context.Context) {
 func (m *Manager) checkTerminals(ctx context.Context, reads *sync.WaitGroup) {
 	on := map[string][]state.Terminal{}
 	for _, t := range m.Store.Terminals() {
-		if t.Kind == state.TermClaude && t.KillOnReach == "" {
+		if t.Kind == state.TermClaude && window.OfTerminal(t).Open() {
 			on[t.Worker] = append(on[t.Worker], t)
 		}
 	}
@@ -77,12 +78,12 @@ func (m *Manager) checkTerminals(ctx context.Context, reads *sync.WaitGroup) {
 
 // checkTerminal reads t's screen, for at most termReadTimeout.
 func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
-	if now, ok := m.Store.Terminal(t.ID); !ok || now.KillOnReach != "" || !m.WorkerReachable(t.Worker) {
+	if now, ok := m.Store.Terminal(t.ID); !ok || !window.OfTerminal(now).Open() || !m.WorkerReachable(t.Worker) {
 		return // closed, or its worker dropped off, while those before it were read
 	}
 	rctx, cancel := context.WithTimeout(ctx, termReadTimeout)
 	defer cancel()
-	turn := m.TmuxOfTerminal(t).PaneTurn(rctx, t.Pane)
+	turn := m.TmuxOf(t.Worker).PaneTurn(rctx, t.Pane)
 	m.noteTerminal(ctx, t.ID, turn.State, turn.Asks)
 	m.noteReviewIdle(ctx, t.ID, turn)
 }
@@ -110,7 +111,7 @@ func (m *Manager) noteTerminal(ctx context.Context, id, seen string, asks tmux.A
 	}
 	started := false
 	_, err := m.Store.UpdateTerminal(id, func(x *state.Terminal) {
-		if x.KillOnReach != "" {
+		if !window.OfTerminal(*x).Open() {
 			return // closed meanwhile
 		}
 		started = kind != "" && x.WaitKind == ""
@@ -132,5 +133,5 @@ func (m *Manager) noteTerminal(ctx context.Context, id, seen string, asks tmux.A
 
 // WaitingTerminals is the open terminals waiting on you, as last read.
 func (m *Manager) WaitingTerminals() []state.Terminal {
-	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return t.WaitKind == "" || t.KillOnReach != "" })
+	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return t.WaitKind == "" || !window.OfTerminal(t).Open() })
 }

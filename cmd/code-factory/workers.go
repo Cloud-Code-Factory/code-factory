@@ -18,6 +18,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -29,7 +30,7 @@ const workersUsage = `usage: code-factory workers <command> [-dir <folder>]
   test <alias>                 run a worker's readiness check
   set <alias> [-sessions N] [-implementers N]
                                change a worker's sessions at once or implementers at once
-  remove <alias>               remove a worker (refused while it has jobs or terminals)
+  remove <alias>               remove a worker (refused while it has live jobs or open terminals)
   machine [-sessions N] [-implementers N]
                                the Mac's own sessions at once across every repo (0: no cap) or implementers
                                at once
@@ -199,7 +200,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 				// Its jobs and terminals can't be told: refuse rather than remove a worker that may still run some.
 				return []string{"(unknown: the state file can't be read: " + err.Error() + ")"}
 			}
-			return workers.InUse(store.Jobs(), store.Terminals(), alias)
+			return window.InUse(store.Jobs(), store.Terminals(), alias)
 		}
 		byAddress := addressed(alias)
 		had, _ := cfg.Worker(alias)

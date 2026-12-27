@@ -240,7 +240,7 @@ numbers** saves them, **Ignore** doesn't, and you can put in others yourself: no
 - **A copy fails**: the output shows why, such as a full disk.
 - **A copy was killed** (exit code 137): the machine may have run out of memory faster than the test could see.
 
-A worker that has jobs or open terminals can't be tested, and one being tested takes no jobs or terminals until the test
+A worker that has live jobs or open terminals can't be tested, and one being tested takes no jobs or terminals until the test
 ends. **Cancel the test** ends it. However it ends, its processes and its folder, in `~/.code-factory/capacity` on the
 worker, are removed; if the worker can't be reached then, Code Factory removes them once it can. If they can't be removed,
 the result names the folder for you to delete.

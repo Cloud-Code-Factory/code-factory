@@ -197,8 +197,8 @@ A cloud worker comes with Node and the tools every job needs. A repo's own tools
 install there by hand. [Test capacity](/docs/add-a-worker/#test-capacity) isn't offered on one, as it is billed by use, and
 its jobs lead to no [suggested change](/docs/add-a-worker/#a-suggestion-after-real-jobs) to its numbers.
 
-**Remove**, in its details, deletes the cloud worker and its disk at Code Factory Cloud, and is refused while it has jobs
-or terminals, as for any worker. `code-factory workers remove` refuses a cloud worker. Only the console on this Mac can
+**Remove**, in its details, deletes the cloud worker and its disk at Code Factory Cloud, and is refused while it has live
+jobs or open terminals, as for [any worker](/docs/worker-troubleshooting/#the-list-of-machines). `code-factory workers remove` refuses a cloud worker. Only the console on this Mac can
 add or remove one: a remote device sees cloud workers and whether they take jobs, but can't add, remove or change them,
 and doesn't see their usage.
 

@@ -16,6 +16,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -71,7 +72,7 @@ type TerminalOpening struct {
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //
 // With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>. An issue has at most
-// one open, on any machine: while one runs, it is returned and nothing new opens. Its name (terminalName) may be
+// one open, on any machine: while one runs, it is returned and nothing new opens. Its name (window.TerminalName) may be
 // another's too: a terminal is told apart by its id, never by its name.
 //
 // With a pull request (above 0) it is a review terminal, one at a time in the same way: the pull request is read again
@@ -106,7 +107,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	}
 	id := newID()
 	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Created: time.Now().UTC(), Issue: issue, PullRequest: o.PullRequest, Fix: o.Fix, Worker: worker}
-	t.Name = terminalName(t)
+	t.Name = window.TerminalName(t)
 	if o.PullRequest > 0 {
 		// One at a time for the pull request, as for an issue's triage.
 		defer m.itemLock(repo.Name, o.PullRequest)()
@@ -158,24 +159,12 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	return m.keepTerminal(ctx, t, opened.Window)
 }
 
-// terminalName is the name blank terminal t is given: <repo>-<kind>-<id4>, for a triage terminal
-// <repo>-triage-<issue>, or for a review terminal <repo>-review-<pull request>, with the repo shortened when the whole
-// is too long for a window name.
-func terminalName(t state.Terminal) string {
-	switch {
-	case t.Issue > 0:
-		return tmux.WindowNameEnding(shortName(t.Repo), fmt.Sprintf("-triage-%d", t.Issue))
-	case t.PullRequest > 0:
-		return tmux.WindowNameEnding(shortName(t.Repo), fmt.Sprintf("-review-%d", t.PullRequest))
-	}
-	return tmux.WindowName(fmt.Sprintf("%s-%s-%s", shortName(t.Repo), t.Kind, t.ID[:4]))
-}
-
 // keepTerminal puts t, opened in window w, on the state file's list; when it can't, its window and worktree go.
 func (m *Manager) keepTerminal(ctx context.Context, t state.Terminal, w tmux.Window) (state.Terminal, error) {
 	t.Window, t.Pane = w.ID, w.Pane
 	if err := m.Store.PutTerminal(t); err != nil {
-		if eerr := m.endTerminal(context.WithoutCancel(ctx), t, w.ID, closeRule(t)); eerr != nil {
+		ended, eerr := m.endTerminal(ctx, t, window.CloseRule(t))
+		if eerr = errors.Join(eerr, ended.Unreachable()); eerr != nil {
 			slog.Warn("blank terminal not kept", "terminal", t.ID, "worker", t.Worker, "error", eerr)
 		}
 		return state.Terminal{}, err
@@ -330,39 +319,43 @@ func (m *Manager) openingNow() map[string]int {
 	return maps.Clone(m.opening)
 }
 
-// endTerminal ends blank terminal t through its machine (machine.End): it kills window (an id; "" none) while it is
-// still t's own (ownsWindow's rule), then applies rule to t's worktree, and logs what it kept. A shell, or a terminal
-// from before worktrees, has no worktree to touch. An error is the window not ended (a machine that can't be reached
-// is machine.ErrUnreachable), and then its worktree is left as it is.
-func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, window string, rule machine.Rule) error {
-	e := machine.Ending{Worktree: t.Worktree, Rule: rule, Branch: t.Branch, Base: t.Base, KeepBranch: t.HadBranch, Images: t.ID}
-	if window != "" {
-		e.Window = machine.Window{ID: window, Terminal: t.ID}
-		if !sharedName(t) {
-			e.Window.Name = t.Name
+// endTerminal ends blank terminal t through its machine (window.Windows.End): it kills its window while that is still t's
+// own, then applies rule to t's worktree. A shell, or a terminal from before worktrees, has no worktree to touch. An
+// error is the window not ended, and then its worktree is left as it is. On a worker that can't be reached it is Later,
+// and Record is for t's entry in the state file: it is ended once the worker is back (catchUp).
+func (m *Manager) endTerminal(ctx context.Context, t state.Terminal, rule machine.Rule) (window.Ended, error) {
+	ctx = context.WithoutCancel(ctx)
+	return m.windows().End(ctx, window.OfTerminal(t), rule, m.aroundTerminal(ctx, t))
+}
+
+// aroundTerminal is what blank terminal t does around the end of its window, now or once its worker is back: its grant
+// goes, commits only GitHub still has count as pushed, and what was kept is logged.
+func (m *Manager) aroundTerminal(ctx context.Context, t state.Terminal) window.Round {
+	return func(end window.Step) (machine.Ended, error) {
+		// Its grant on a cloud worker is revoked whatever happens to its window, at Code Factory Cloud, which doesn't need
+		// the worker; its folder goes with the window.
+		m.revokeGrant(ctx, t.Worker, t.ID)
+		ended, err := end()
+		if err == nil && ended.Unpushed {
+			// Its remote-tracking ref can be gone with its branch, deleted by the merge: GitHub still knows what was pushed.
+			if pushed := m.pushedCommits(ctx, t); len(pushed) > 0 {
+				ended, err = end(pushed...)
+			}
 		}
-	}
-	// Its grant on a cloud worker is revoked whatever happens to its window; its folder goes with the window.
-	m.revokeGrant(ctx, t.Worker, t.ID)
-	ended, err := m.end(ctx, t.Worker, e)
-	if err == nil && ended.Unpushed {
-		// Its remote-tracking ref can be gone with its branch, deleted by the merge: GitHub still knows what was pushed.
-		if e.Pushed = m.pushedCommits(ctx, t); len(e.Pushed) > 0 {
-			ended, err = m.end(ctx, t.Worker, e)
+		if err != nil {
+			return ended, err
 		}
-	}
-	if err == nil {
 		m.dropGrant(ctx, t.Worker, t.ID)
+		if t.Worktree == "" {
+			return ended, nil
+		}
+		log := slog.Warn
+		if ended.Note == "worktree and branch removed" || ended.Note == machine.NoteBranchKept || ended.Note == "" {
+			log = slog.Info
+		}
+		log("blank terminal ended", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "note", ended.Note)
+		return ended, nil
 	}
-	if err != nil || t.Worktree == "" {
-		return err
-	}
-	if ended.Note == "worktree and branch removed" || ended.Note == machine.NoteBranchKept || ended.Note == "" {
-		slog.Info("blank terminal ended", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "note", ended.Note)
-		return nil
-	}
-	slog.Warn("blank terminal ended", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "note", ended.Note)
-	return nil
 }
 
 // claimEnd makes the caller the one that ends blank terminal id: Close, a state read and the screen check can each see
@@ -399,47 +392,25 @@ func (m *Manager) awaitEnd(id string) (done func()) {
 	}
 }
 
-// unopened is the KillOnReach of a blank terminal whose window never opened, on a worker that couldn't be reached
-// to discard its worktree: there is no window to kill, and its worktree and branch go once the worker is back
-// (closeOnReach).
-const unopened = "unopened"
-
 // discardTerminal gives up on blank terminal t, whose window never opened: its worktree and branch go, whatever is in
-// them (machine.Discard). On a worker that can't be reached, t goes on the state file as closed (KillOnReach
-// unopened), and they go once it is back.
+// them (machine.Discard). On a worker that can't be reached, t goes on the state file as closed, and they go once it is
+// back.
 func (m *Manager) discardTerminal(ctx context.Context, t state.Terminal) {
-	err := m.endTerminal(context.WithoutCancel(ctx), t, "", machine.Discard)
-	if err == nil {
+	ended, err := m.endTerminal(ctx, t, machine.Discard)
+	if err = errors.Join(err, ended.Unreachable()); err == nil {
 		return
 	}
-	if errors.Is(err, machine.ErrUnreachable) && t.Worktree != "" {
-		t.Window, t.Pane, t.KillOnReach = "", "", unopened
-		perr := m.Store.PutTerminal(t)
-		if perr == nil {
-			slog.Info("blank terminal not opened: its worktree goes once its worker is back", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree)
-			return
+	if ended.Later {
+		if t.WindowRecord = ended.Record; window.OfTerminal(t).Left() {
+			perr := m.Store.PutTerminal(t)
+			if perr == nil {
+				slog.Info("blank terminal not opened: its worktree goes once its worker is back", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree)
+				return
+			}
+			err = errors.Join(err, perr)
 		}
-		err = errors.Join(err, perr)
 	}
 	slog.Warn("blank terminal not opened: its worktree is kept", "terminal", t.ID, "worker", t.Worker, "worktree", t.Worktree, "error", err)
-}
-
-// TmuxOfTerminal is the tmux server t's window is on: the Mac's, or its worker's (as TmuxOf is for a job).
-func (m *Manager) TmuxOfTerminal(t state.Terminal) *tmux.Tmux {
-	if t.Worker == "" || m.Workers == nil {
-		return m.Tmux
-	}
-	return m.workerTmux(t.Worker)
-}
-
-// TerminalUnreachable is since when the worker blank terminal t runs on can't be reached; false for one on
-// the Mac, or whose worker answers.
-func (m *Manager) TerminalUnreachable(t state.Terminal) (time.Time, bool) {
-	if t.Worker == "" {
-		return time.Time{}, false
-	}
-	since, _, down := m.Reach.Down(t.Worker)
-	return since, down
 }
 
 // termReadTimeout bounds a read of a worker's windows for its blank terminals: a state read waits on it.
@@ -478,130 +449,40 @@ func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Win
 }
 
 // CloseTerminal kills a blank terminal's window and takes it off the list, and then its worktree goes when nothing
-// was done in it (endTerminal). A window that isn't its own any more (see ownsWindow) is never killed: the record
-// just comes off the list. One on a worker that can't be reached comes off the list now, and its window is killed
-// and its worktree seen to once the worker is back (closeOnReach).
+// was done in it (endTerminal). A window that isn't its own any more is never killed: the record just comes off the
+// list. One on a worker that can't be reached comes off the list now, and its window is killed and its worktree seen to
+// once the worker is back (catchUp).
 func (m *Manager) CloseTerminal(ctx context.Context, id string) error {
 	defer m.awaitEnd(id)()
 	t, ok := m.Store.Terminal(id)
-	if !ok || t.KillOnReach != "" {
+	if !ok || !window.OfTerminal(t).Open() {
 		return NoTerminal{id}
 	}
 	if t.Worker != "" && m.Workers == nil {
 		return errNoWorkers
 	}
-	if _, down := m.TerminalUnreachable(t); down {
-		return m.closeLater(ctx, t)
-	}
-	if err := m.endTerminal(context.WithoutCancel(ctx), t, t.Window, closeRule(t)); err != nil {
-		if errors.Is(err, machine.ErrUnreachable) {
-			return m.closeLater(ctx, t)
-		}
+	ended, err := m.endTerminal(ctx, t, window.CloseRule(t))
+	if err != nil {
 		return err
 	}
-	_, err := m.Store.RemoveTerminal(id)
-	return err
+	return m.takeOff(t, ended)
 }
 
-// closeLater is Close for t, whose worker can't be reached: it comes off the list now, and its window is noted to
-// kill once the worker is back (closeOnReach).
-func (m *Manager) closeLater(ctx context.Context, t state.Terminal) error {
-	// Its grant on a cloud worker is revoked now, at Code Factory Cloud, which doesn't need the worker; its
-	// folder goes once the worker is back (endTerminal).
-	m.revokeGrant(context.WithoutCancel(ctx), t.Worker, t.ID)
+// takeOff takes blank terminal t, ended as endTerminal says, off the list. Its entry goes off the state file, or stays
+// as closed until its worker is back.
+func (m *Manager) takeOff(t state.Terminal, ended window.Ended) error {
+	if !ended.Later {
+		_, err := m.Store.RemoveTerminal(t.ID)
+		return err
+	}
 	if _, err := m.Store.UpdateTerminal(t.ID, func(x *state.Terminal) {
-		x.KillOnReach, x.Window, x.Pane = t.Window, "", ""
+		x.WindowRecord = ended.Record
 		x.Waiting, x.WaitKind, x.WaitSince = "", "", time.Time{}
 	}); err != nil {
 		return err
 	}
 	slog.Info("blank terminal closed while its worker can't be reached: its window goes once the worker is back", "terminal", t.Name, "worker", t.Worker)
 	return nil
-}
-
-// closeOnReach kills the windows on worker alias of the blank terminals closed while it couldn't be reached
-// (KillOnReach), only while each is still the terminal's own (ownsWindow), and sees to their worktrees (endTerminal),
-// then takes them off the state file. One whose window never opened (unopened) has its worktree discarded.
-func (m *Manager) closeOnReach(ctx context.Context, alias string) {
-	var closed []state.Terminal
-	for _, t := range m.Store.Terminals() {
-		if t.Worker == alias && t.KillOnReach != "" {
-			closed = append(closed, t)
-		}
-	}
-	for _, t := range closed {
-		done, _ := m.claimEnd(t.ID)
-		if done == nil {
-			continue // a new Review is seeing to it (awaitReviewEnds)
-		}
-		err := m.endClosed(ctx, t.ID)
-		done()
-		if errors.Is(err, machine.ErrUnreachable) {
-			return
-		}
-	}
-}
-
-// endClosed is closeOnReach for the terminal id, which the caller has claimed (claimEnd). Nothing for one that is off the
-// state file, or isn't closed. What went wrong is logged, and returned.
-func (m *Manager) endClosed(ctx context.Context, id string) error {
-	t, ok := m.Store.Terminal(id)
-	if !ok || t.KillOnReach == "" {
-		return nil
-	}
-	window, rule := t.KillOnReach, closeRule(t)
-	if window == unopened {
-		window, rule = "", machine.Discard
-	}
-	if err := m.endTerminal(context.WithoutCancel(ctx), t, window, rule); err != nil {
-		slog.Warn("ending a blank terminal closed while its worker was away", "terminal", t.Name, "worker", t.Worker, "error", err)
-		return err
-	}
-	if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
-		slog.Error("taking a closed blank terminal off", "terminal", t.Name, "error", err)
-		return err
-	}
-	slog.Info("closed blank terminal's window killed now its worker is back", "terminal", t.Name, "worker", t.Worker)
-	return nil
-}
-
-// DropClosedTerminals takes off the state file the blank terminals on worker alias closed while it couldn't be
-// reached (KillOnReach): the worker was removed, so their windows can't be killed or their worktrees seen to here.
-func (m *Manager) DropClosedTerminals(alias string) {
-	for _, t := range m.Store.Terminals() {
-		if t.Worker != alias || t.KillOnReach == "" {
-			continue
-		}
-		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
-			slog.Error("taking a closed blank terminal of a removed worker off", "terminal", t.Name, "worker", alias, "error", err)
-			continue
-		}
-		slog.Info("closed blank terminal dropped with its removed worker: its window and worktree there are left as they are", "terminal", t.Name, "worker", alias)
-	}
-}
-
-// ownsWindow is whether w is t's window: its id matches, and it carries t's id in its tmux.TerminalOption. The id
-// alone isn't enough: once the tmux server that held it exits (a blank terminal's exit can close the session's last
-// window), a later server can give the id to another window, a job's, which has no such option. The option, unlike
-// the name, survives a rename by hand. A window opened before code-factory set the option has none: it is t's while
-// its name is still t's, as before (renamed, it can't be told from another window, and the record drops), unless that
-// name can be another's (sharedName). w must be on t's machine's tmux server.
-func ownsWindow(t state.Terminal, w tmux.Window) bool {
-	if w.ID != t.Window {
-		return false
-	}
-	if w.Terminal == "" {
-		return !sharedName(t) && w.Name == t.Name
-	}
-	return w.Terminal == t.ID
-}
-
-// sharedName is whether t's name can be another terminal's too: a triage or review terminal named
-// for its issue or pull request, not its id. An
-// unmarked window of that name is never taken for t's: windows of such terminals are always marked, and one just made
-// for a later terminal has no mark yet (tmux.NewWindow).
-func sharedName(t state.Terminal) bool {
-	return (t.Issue > 0 || t.PullRequest > 0) && t.Name == terminalName(t)
 }
 
 // Terminal is the blank terminal id when it is still running (as Terminals lists it).
@@ -615,15 +496,15 @@ func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool
 }
 
 // Terminals is every blank terminal still running, on the Mac and on workers. One whose window is gone (it goes
-// when its shell or claude exits; a window with its id that isn't marked as its own is another's, see ownsWindow, and
+// when its shell or claude exits; a window with its id that isn't marked as its own is another's, see window.Window.Is, and
 // is left alone), or whose pane is dead (a window opened before that; it is killed then), drops off the list, and its
 // worktree goes as on Close (endTerminal; on a worker, or for a review terminal, in the background, so a state read doesn't wait on ssh or GitHub). When a machine's tmux can't be read, its terminals are listed as the state
-// file has them: one on a worker that can't be reached is kept, and shown unreachable (TerminalUnreachable). One
+// file has them: one on a worker that can't be reached is kept, and shown unreachable (Away). One
 // closed while its worker couldn't be reached isn't listed.
 func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
 	var all []state.Terminal
 	for _, t := range m.Store.Terminals() {
-		if t.KillOnReach == "" {
+		if window.OfTerminal(t).Open() {
 			all = append(all, t)
 		}
 	}
@@ -672,7 +553,7 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 	var out []state.Terminal
 	var errs []error
 	for _, t := range ts {
-		i := slices.IndexFunc(ws, func(w tmux.Window) bool { return ownsWindow(t, w) })
+		i := slices.IndexFunc(ws, window.OfTerminal(t).Is)
 		if i >= 0 && !ws[i].Dead {
 			out = append(out, t)
 			continue
@@ -693,31 +574,24 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 // a review terminal on its pull request's branch, as that may read GitHub (endTerminal). That review terminal stays on
 // the state file, claimed (claimEnd), until its worktree has been seen to: a new Review of the branch waits for it
 // (awaitReviewEnds), and one code-factory stopped in the middle of is ended when it starts again. When its worker can't be
-// reached to end it, it stays there as closed (closeLater), and is ended once the worker is back.
+// reached to end it, it stays there as closed (takeOff), and is ended once the worker is back.
 func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	var done func()
-	onBranch := closeRule(t) == machine.RemoveIfPushed
+	onBranch := window.CloseRule(t) == machine.RemoveIfPushed
 	wait := t.Worker == "" && !onBranch
 	if wait {
 		done = m.awaitEnd(t.ID)
 	} else if done, _ = m.claimEnd(t.ID); done == nil {
 		return nil
 	}
-	if now, ok := m.Store.Terminal(t.ID); !ok || now.KillOnReach != "" {
+	if now, ok := m.Store.Terminal(t.ID); !ok || !window.OfTerminal(now).Open() {
 		done()
 		return nil // ended, or closed, since its machine's windows were read
 	}
-	end := func() error {
-		return m.endTerminal(context.WithoutCancel(ctx), t, t.Window, closeRule(t))
-	}
 	endThenRemove := func() error {
 		defer done()
-		err := end()
-		if errors.Is(err, machine.ErrUnreachable) {
-			return m.closeLater(ctx, t)
-		}
-		_, rerr := m.Store.RemoveTerminal(t.ID)
-		return errors.Join(err, rerr)
+		ended, err := m.endTerminal(ctx, t, window.CloseRule(t))
+		return errors.Join(err, m.takeOff(t, ended))
 	}
 	if wait {
 		return endThenRemove()
@@ -729,7 +603,10 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 		if err != nil {
 			return err
 		}
-		background = end
+		background = func() error {
+			ended, err := m.endTerminal(ctx, t, window.CloseRule(t))
+			return errors.Join(err, ended.Unreachable())
+		}
 	}
 	// Over ssh, or GitHub's answer, and the state read doesn't wait on either.
 	go func() {

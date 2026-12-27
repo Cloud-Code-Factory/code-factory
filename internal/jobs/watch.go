@@ -108,7 +108,7 @@ func (m *Manager) Hook(ctx context.Context, id, token string, ev HookEvent) erro
 // worker (ReadSpools).
 func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 	id := j.ID
-	tm := m.TmuxOf(j)
+	tm := m.TmuxOf(j.Worker)
 	if ev.AgentID != "" {
 		return nil
 	}
@@ -294,7 +294,7 @@ func (m *Manager) settleStop(ctx context.Context, j state.Job) (seen string, run
 	seen = tmux.StateBusy
 	for end := time.Now().Add(stopSettle); seen == tmux.StateBusy && time.Now().Before(end); {
 		time.Sleep(stopSettleEvery)
-		seen, running, _ = m.TmuxOf(j).PaneStateAgents(ctx, j.Pane)
+		seen, running, _ = m.TmuxOf(j.Worker).PaneStateAgents(ctx, j.Pane)
 	}
 	return seen, running
 }
@@ -322,7 +322,7 @@ func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
 func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 	m.noteServer(ctx)
 	for _, j := range m.Store.Jobs() {
-		if !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || m.downNow(j) || m.recoveringOnReach(j.Worker) {
+		if !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || !m.WorkerReachable(j.Worker) || m.recoveringOnReach(j.Worker) {
 			continue // a job whose worker can't be reached is left as it is until the worker is back
 		}
 		now, ok := m.Store.Job(j.ID)
@@ -338,7 +338,7 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 		seen, agents, screen := "", false, ""
 		if !onLost {
 			var pid int
-			seen, agents, screen, pid = m.TmuxOf(j).PaneStateServer(ctx, j.Pane)
+			seen, agents, screen, pid = m.TmuxOf(j.Worker).PaneStateServer(ctx, j.Pane)
 			if j.Worker != "" && pid > 0 {
 				m.noteWorkerServer(j.Worker, pid)
 				_, onLost = m.lostWith(j)
@@ -558,7 +558,7 @@ func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) {
 	if seen.Worker == "" {
 		m.noteServer(ctx)
 	} else if _, lost := m.lostWith(seen); !lost {
-		if pid, err := m.TmuxOf(seen).ServerPID(ctx); err == nil {
+		if pid, err := m.TmuxOf(seen.Worker).ServerPID(ctx); err == nil {
 			m.noteWorkerServer(seen.Worker, pid)
 		}
 	}

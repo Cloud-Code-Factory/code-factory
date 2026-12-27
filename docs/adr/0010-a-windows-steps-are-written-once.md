@@ -5,7 +5,7 @@ Since workers ([ADR 0007](0007-workers-over-plain-ssh.md)), each step of a windo
 ## Considered options
 
 - **Two implementations behind a step-level interface, with a contract test run against both:** the Mac's path would barely change, but drift would then be caught by a test someone has to write for each behaviour, where one implementation leaves it nowhere to live. A step keeps two implementations only where one can't serve both (the gate, how hooks are delivered), and those have the contract test.
-- **Three entry points (open, look, end) that own the whole sequence:** the fewest calls and round trips, but what a job keeps after a failed start and a blank terminal discards would move into the machine's module, and the claim would become a callback in the middle of opening. The sequence stays with the job and the blank terminal. One record for a window, shared by both, is a later change of its own.
+- **Three entry points (open, look, end) that own the whole sequence:** the fewest calls and round trips, but what a job keeps after a failed start and a blank terminal discards would move into the machine's module, and the claim would become a callback in the middle of opening. The sequence stays with the job and the blank terminal. One record for a window, shared by both, was left as a later change of its own; it is now `state.WindowRecord`, with its rules in `internal/window`.
 - **One verb that runs steps written by its callers:** every step would get batching for nothing, but any code could then run sh on a worker, and callers would still sequence everything.
 - **A third, in-memory machine for tests:** it can't run sh, so its tests would assert the text of scripts. The Mac's own side, run against a temp folder, already is the substitute.
 

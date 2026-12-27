@@ -355,6 +355,27 @@ func TestWorkersCommandRemoveWithTerminals(t *testing.T) {
 	}
 }
 
+// A job that ended while its worker couldn't be reached (a window there still to kill) doesn't hold the worker.
+func TestWorkersCommandRemoveWithOnlyEndedJobs(t *testing.T) {
+	for _, status := range []state.Status{state.Stopped, state.Failed, state.Merged} {
+		dir := t.TempDir()
+		writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1}]}`)
+		store, err := state.Open(filepath.Join(dir, "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(state.Job{ID: "1", Repo: "o/r", Name: "o-r-12", Status: status, Worker: "mini", KillOnReach: "@4"}); err != nil {
+			t.Fatal(err)
+		}
+		if code, _, errOut := runWorkers(t, dir, "remove", "mini"); code != 0 {
+			t.Errorf("%s: remove: %d %q", status, code, errOut)
+		}
+		if cfg, _ := config.Load(filepath.Join(dir, "config.json")); len(cfg.WorkerList()) != 0 {
+			t.Errorf("%s: not removed", status)
+		}
+	}
+}
+
 // -implementers sets a worker's implementers at once on add and set, and the Mac's on machine, keeping what a
 // command leaves out; list shows each.
 func TestWorkersCommandImplementers(t *testing.T) {

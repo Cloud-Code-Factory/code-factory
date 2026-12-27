@@ -8,6 +8,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -148,12 +149,12 @@ func (s *Server) SampleWorkers(ctx context.Context) {
 			}
 			var onTerms []state.Terminal
 			for _, t := range terms {
-				if t.Worker == w.Alias && t.KillOnReach == "" {
+				if t.Worker == w.Alias && window.OfTerminal(t).Open() {
 					onTerms = append(onTerms, t)
 				}
 			}
 			if len(on) > 0 || len(onTerms) > 0 {
-				if pids, err := s.Jobs.TmuxOfWorker(w.Alias).PanePIDs(ctx); err == nil {
+				if pids, err := s.Jobs.TmuxOf(w.Alias).PanePIDs(ctx); err == nil {
 					for _, j := range on {
 						if pids[j.Pane] > 0 {
 							roots["job:"+j.ID] = pids[j.Pane]

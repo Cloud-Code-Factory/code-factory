@@ -302,6 +302,9 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 	if now, ok := s.cfg.Worker(wk.Alias); ok && now.Cloud != nil && now.Cloud.ID == wk.Cloud.ID {
 		wk = now
 	}
+	if s.Jobs != nil {
+		defer s.Jobs.KeepLeft(wk.Alias)() // until it is deleted there, or back in the config
+	}
 	if err := s.cfg.RemoveWorker(wk.Alias, s.inUse); err != nil {
 		return err
 	}
@@ -311,6 +314,11 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 		// Its entry may have gone from the ssh config, had another worker been added or removed meanwhile.
 		s.holdUnwritten(wk.Alias, true)
 		defer s.holdUnwritten(wk.Alias, false)
+		if wk.Added == "" {
+			// Added before that was kept. AddWorker would take it as added now, after what is still to end there, which would
+			// be forgotten as a removed worker's (window.Windows.Forget).
+			wk.Added = time.Time{}.Format(time.RFC3339Nano)
+		}
 		if aerr := s.cfg.AddWorker(wk); aerr != nil {
 			slog.Error("putting back a cloud worker Code Factory Cloud didn't delete", "worker", wk.Alias, "error", aerr.Error())
 		} else if st, ok := s.cloudWorkerState(wk.Alias); ok && st.State != "failed" {

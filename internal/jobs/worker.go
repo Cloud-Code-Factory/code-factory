@@ -18,18 +18,16 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
-// TmuxOf is the tmux server j's window is on: the Mac's, or its worker's.
-func (m *Manager) TmuxOf(j state.Job) *tmux.Tmux {
-	if j.Worker == "" || m.Workers == nil {
+// TmuxOf is code-factory's tmux server on the machine alias: a worker's, or the Mac's for "".
+func (m *Manager) TmuxOf(alias string) *tmux.Tmux {
+	if alias == "" || m.Workers == nil {
 		return m.Tmux
 	}
-	return m.workerTmux(j.Worker)
+	return m.workerTmux(alias)
 }
-
-// TmuxOfWorker is the tmux server of the jobs and blank terminals on the worker alias (workerTmux).
-func (m *Manager) TmuxOfWorker(alias string) *tmux.Tmux { return m.workerTmux(alias) }
 
 // workerTmux is the jobs' tmux server on the worker alias, reached over its shared connection.
 func (m *Manager) workerTmux(alias string) *tmux.Tmux {
@@ -65,12 +63,18 @@ func (m *Manager) ReadSpools(ctx context.Context) {
 	if m.Workers == nil {
 		return
 	}
+	m.ForgetLeft()
 	byWorker := map[string][]state.Job{}
 	var order []string
 	for _, j := range m.Store.Jobs() {
 		live := j.Worker != "" && j.Spool != "" && j.Status.Live()
-		if !live && (j.Worker == "" || j.KillOnReach == "") {
-			continue
+		if !live {
+			if !window.OfJob(j).Left() {
+				continue
+			}
+			if _, ok := m.Cfg.Worker(j.Worker); !ok {
+				continue // being removed (KeepLeft)
+			}
 		}
 		if _, ok := byWorker[j.Worker]; !ok {
 			order = append(order, j.Worker)
@@ -80,16 +84,12 @@ func (m *Manager) ReadSpools(ctx context.Context) {
 			byWorker[j.Worker] = append(byWorker[j.Worker], j)
 		}
 	}
-	// A worker with blank terminals on it is caught up with too: its closed ones' windows, and whether it answers. One
-	// taken out of the config (the CLI's remove, from its own process) has only closed ones left, and they go with it.
+	// A worker with blank terminals on it is caught up with too: its closed ones' windows, and whether it answers.
 	for _, t := range m.Store.Terminals() {
 		if t.Worker == "" {
 			continue
 		}
 		if _, ok := m.Cfg.Worker(t.Worker); !ok {
-			if t.KillOnReach != "" {
-				m.DropClosedTerminals(t.Worker)
-			}
 			continue
 		}
 		if _, ok := byWorker[t.Worker]; !ok {

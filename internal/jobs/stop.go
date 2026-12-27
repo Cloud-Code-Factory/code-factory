@@ -3,9 +3,11 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // NotFound is a job id the state file doesn't have.
@@ -37,17 +39,11 @@ func (m *Manager) Stop(ctx context.Context, id string) (state.Job, error) {
 
 // windowAlive is whether the code-factory tmux session j's window is in (here, or on its worker) still has it.
 func (m *Manager) windowAlive(ctx context.Context, j state.Job) bool {
-	window := j.Window
-	ws, err := m.TmuxOf(j).Windows(ctx, sessions.TmuxSession)
+	ws, err := m.TmuxOf(j.Worker).Windows(ctx, sessions.TmuxSession)
 	if err != nil {
 		return true // can't tell: assume it is
 	}
-	for _, w := range ws {
-		if w.ID == window {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ws, window.OfJob(j).Is)
 }
 
 // Send types your text (one line, already cleaned: tmux.CleanText) into a running job's session and presses Enter,
@@ -63,7 +59,7 @@ func (m *Manager) Send(ctx context.Context, id, text string) (state.Job, error) 
 	if !j.Status.Live() || j.Pane == "" {
 		return j, Refused{fmt.Sprintf("job %s has no running session: it's %s", j.Name, j.Status)}
 	}
-	if err := m.TmuxOf(j).SendLine(ctx, j.Pane, text); err != nil {
+	if err := m.TmuxOf(j.Worker).SendLine(ctx, j.Pane, text); err != nil {
 		return j, Refused{"nothing was sent: " + err.Error()}
 	}
 	return j, nil

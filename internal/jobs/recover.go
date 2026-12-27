@@ -11,6 +11,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // Recover is the restart check: it matches the state file's running jobs against the live tmux windows of their
@@ -58,18 +59,18 @@ func (m *Manager) Recover(ctx context.Context) error {
 	}
 	// A blank terminal whose window is gone comes off the list now, before tmux can give its window id to another
 	// window (a job's), which the list would then take for it. A window with its id that isn't marked as its own is
-	// already another's (ownsWindow). One on a worker is matched against the worker's windows; while they can't be
+	// already another's (window.Window.Is). One on a worker is matched against the worker's windows; while they can't be
 	// read (the worker unreachable), it is kept, and shows its worker unreachable. One closed while its worker was
-	// away waits for the worker (closeOnReach).
+	// away waits for the worker (catchUp).
 	for _, t := range m.Store.Terminals() {
-		if t.KillOnReach != "" {
+		if !window.OfTerminal(t).Open() {
 			continue
 		}
 		r := readOf(t.Worker)
-		if !r.ok || slices.ContainsFunc(r.ws, func(w tmux.Window) bool { return ownsWindow(t, w) }) {
+		if !r.ok || slices.ContainsFunc(r.ws, window.OfTerminal(t).Is) {
 			continue
 		}
-		if closeRule(t) == machine.RemoveIfPushed {
+		if window.CloseRule(t) == machine.RemoveIfPushed {
 			// Its worktree has the pull request's branch checked out, which would keep a new Review from it: it is
 			// ended as when its window goes, in the background. Its window is always marked, so none is taken for it.
 			if err := m.dropEnded(ctx, t); err != nil {
@@ -97,7 +98,7 @@ func (m *Manager) recoverJob(ctx context.Context, j state.Job, ws []tmux.Window)
 	if j.Worker != "" {
 		on = " on " + j.Worker
 	}
-	i := slices.IndexFunc(ws, func(w tmux.Window) bool { return w.ID == j.Window })
+	i := slices.IndexFunc(ws, window.OfJob(j).Is)
 	switch {
 	case i < 0 && len(ws) == 0:
 		end := failedFor("its tmux server or session" + on + " was gone when Code Factory restarted")
@@ -111,7 +112,7 @@ func (m *Manager) recoverJob(ctx context.Context, j state.Job, ws []tmux.Window)
 		_, _ = m.endAs(ctx, j, failedFor("its session had ended when Code Factory restarted"))
 		return nil
 	}
-	if err := m.TmuxOf(j).SizeToLatest(ctx, j.Window); err != nil {
+	if err := m.TmuxOf(j.Worker).SizeToLatest(ctx, j.Window); err != nil {
 		slog.Warn("recover: window-size latest", "job", j.ID, "error", err)
 	}
 	if j.RepoConfig == nil { // recorded before jobs kept their repo's settings: it keeps them from now on
@@ -209,20 +210,12 @@ func (m *Manager) Unknown(ctx context.Context) ([]UnknownWindow, error) {
 	}
 	// Opening before the list: a terminal no longer opening is on the list by then (OpenTerminal puts it first).
 	opening := m.openingNow()
-	jobs, terms := m.Store.Jobs(), m.Store.Terminals()
+	known := window.All(m.Store.Jobs(), m.Store.Terminals())
 	unknown := func(worker string, ws []tmux.Window) []UnknownWindow {
 		var out []UnknownWindow
 		for _, w := range ws {
 			if w.Name == "home" || opening[w.Name] > 0 ||
-				slices.ContainsFunc(jobs, func(j state.Job) bool {
-					return j.Worker == worker && (Running(j) && j.Window == w.ID || j.KillOnReach == w.ID)
-				}) ||
-				slices.ContainsFunc(terms, func(t state.Terminal) bool {
-					// A window with no mark yet: a worker's windows may have been read while it was being made. Here it
-					// is only listed or not, so its id and name are enough even for a name others can have (sharedName).
-					unmarked := w.Terminal == "" && w.ID == t.Window && w.Name == t.Name
-					return t.Worker == worker && (ownsWindow(t, w) || unmarked || t.KillOnReach == w.ID)
-				}) {
+				slices.ContainsFunc(known, func(k window.Window) bool { return k.Known(worker, w) }) {
 				continue
 			}
 			out = append(out, UnknownWindow{Window: w, Worker: worker})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -30,15 +31,16 @@ func (s *Server) jobsOn(alias string) []string {
 	if s.Jobs == nil || s.Jobs.Store == nil {
 		return []string{}
 	}
-	return append([]string{}, workers.JobsOn(s.Jobs.Store.Jobs(), alias)...)
+	return append([]string{}, window.InUse(s.Jobs.Store.Jobs(), nil, alias)...)
 }
 
-// inUse are the live jobs and the blank terminals on the worker: while it has any, it can't be removed.
+// inUse are the live jobs and the blank terminals on the worker, and those starting there: while it has any, it can't be
+// removed.
 func (s *Server) inUse(alias string) []string {
 	if s.Jobs == nil || s.Jobs.Store == nil {
 		return nil
 	}
-	return workers.InUse(s.Jobs.Store.Jobs(), s.Jobs.Store.Terminals(), alias)
+	return s.Jobs.InUse(alias)
 }
 
 func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
@@ -244,8 +246,8 @@ func (s *Server) dismissSuggestion(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": req.Alias})
 }
 
-// removeWorker takes a worker out, unless it still has jobs or open blank terminals. The records of its terminals
-// closed while it couldn't be reached go with it (jobs.DropClosedTerminals).
+// removeWorker takes a worker out, unless it still has live jobs or open blank terminals. What was still to end there is
+// forgotten with it (EndOn).
 func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	var req workerRequest
 	if !decode(w, r, &req) {
@@ -272,9 +274,6 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	if s.Workers != nil {
 		s.Workers.Forget(req.Alias)
 	}
-	if s.Jobs != nil && s.Jobs.Store != nil {
-		s.Jobs.DropClosedTerminals(req.Alias)
-	}
 	if wk.Address != nil && s.CloseWorker != nil {
 		// While its entry is still there, which says where its connection is (workers.SSH.Close).
 		s.CloseWorker(context.WithoutCancel(r.Context()), req.Alias)
@@ -288,11 +287,12 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"removed": req.Alias})
 }
 
-// EndOn forgets the figures and addresses of a worker that was removed, here or by the CLI, and what its jobs said of its memory, and ends what the page runs there: its first-run terminals, its
+// EndOn forgets the figures and addresses of a worker that was removed, here or by the CLI, and what its jobs said of its memory and what was still to end there (jobs.ForgetLeft), and ends what the page runs there: its first-run terminals, its
 // install, its wall display's setup, its capacity test and its sign-ins, whose code would still sign the removed machine in, and which one added again under the alias would rejoin.
 func (s *Server) EndOn(alias string) {
 	s.forgetWorkerUse(alias)
 	if s.Jobs != nil && s.Jobs.Store != nil {
+		s.Jobs.ForgetLeft()
 		if err := s.Jobs.Store.DropWorkerMemory(func(a string) bool { return a == alias }); err != nil {
 			slog.Error("forgetting a removed worker's memory use", "worker", alias, "error", err.Error())
 		}

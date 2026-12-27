@@ -15,7 +15,6 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
-	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -57,52 +56,6 @@ func TestItemLockIsPerItem(t *testing.T) {
 	}
 }
 
-// A blank terminal is named for its repo, kind and id; a triage terminal for its repo and issue, and a
-// review terminal for its repo and pull request, whole however long the repo's name is.
-func TestTerminalName(t *testing.T) {
-	long := "acme/" + strings.Repeat("widget-", 8) + "store"
-	for _, c := range []struct {
-		repo, kind string
-		issue, pr  int
-		want       string
-	}{
-		{"acme/widgets", state.TermClaude, 0, 0, "widgets-claude-abcd"},
-		{"acme/widgets", state.TermShell, 0, 0, "widgets-shell-abcd"},
-		{"acme/widgets", state.TermClaude, 9, 0, "widgets-triage-9"},
-		{"acme/wid.gets", state.TermClaude, 9, 0, "wid-gets-triage-9"},
-		{long, state.TermClaude, 9, 0, "widget-widget-widget-widget-wid-triage-9"},
-		{long, state.TermClaude, 12345, 0, "widget-widget-widget-widget-triage-12345"},
-		{"acme/widgets", state.TermClaude, 0, 20, "widgets-review-20"},
-		{long, state.TermClaude, 0, 12345, "widget-widget-widget-widget-review-12345"},
-	} {
-		got := terminalName(state.Terminal{ID: "abcd1234", Repo: c.repo, Kind: c.kind, Issue: c.issue, PullRequest: c.pr})
-		if got != c.want || len(got) > 40 {
-			t.Errorf("terminalName(%q, %q, issue %d, pull request %d) = %q, want %q", c.repo, c.kind, c.issue, c.pr, got, c.want)
-		}
-	}
-}
-
-// An unmarked window with a terminal's id and name is its own only while the name can't be another's: a triage
-// terminal named for its issue owns a window by its mark alone, one named for its id (from before) by its name too.
-func TestAnUnmarkedWindowIsNotATriageTerminalsByName(t *testing.T) {
-	for _, c := range []struct {
-		name, mark string
-		issue      int
-		want       bool
-	}{
-		{"widgets-triage-9", "", 9, false},
-		{"widgets-triage-9", "abcd1234", 9, true},
-		{"widgets-triage-9", "ef567890", 9, false},
-		{"widgets-claude-abcd", "", 9, true},
-		{"widgets-claude-abcd", "", 0, true},
-	} {
-		term := state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Name: c.name, Issue: c.issue, Window: "@1"}
-		if got := ownsWindow(term, tmux.Window{ID: "@1", Name: c.name, Terminal: c.mark}); got != c.want {
-			t.Errorf("ownsWindow(%s, issue %d, mark %q) = %v, want %v", c.name, c.issue, c.mark, got, c.want)
-		}
-	}
-}
-
 // Two terminals of one name opening at once each keep the name marked until both are done.
 func TestOpeningTerminalsOfTheSameName(t *testing.T) {
 	m := &Manager{}
@@ -140,9 +93,9 @@ func TestClosedTerminalsOfARemovedWorkerAreDropped(t *testing.T) {
 	}
 }
 
-// Busy counts an open blank terminal on a worker, not one closed while the worker was unreachable (KillOnReach), so a
-// Fly Sprite can still go to sleep under a closed one.
-func TestBusyCountsOnlyOpenTerminals(t *testing.T) {
+// Busy counts an open blank terminal or a live job on a worker, not one closed or ended while the worker was unreachable
+// (KillOnReach), so a Fly Sprite can still go to sleep under those.
+func TestBusyCountsOnlyWhatIsOpenOrLive(t *testing.T) {
 	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -154,11 +107,49 @@ func TestBusyCountsOnlyOpenTerminals(t *testing.T) {
 	if m.Busy("mini") {
 		t.Error("a closed terminal keeps mini busy")
 	}
+	job := state.Job{ID: "j1", Repo: "o/r", Name: "o-r-1", Status: state.Stopped, Worker: "mini", KillOnReach: "@5"}
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
+	if m.Busy("mini") || len(m.InUse("mini")) != 0 {
+		t.Error("a stopped job keeps mini busy")
+	}
+	job.Status, job.KillOnReach = state.Working, ""
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Busy("mini") {
+		t.Error("a live job doesn't keep mini busy")
+	}
+	job.Status = state.Stopped
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.PutTerminal(state.Terminal{ID: "t2", Repo: "o/r", Kind: state.TermShell, Name: "shell-2", Worker: "mini"}); err != nil {
 		t.Fatal(err)
 	}
 	if !m.Busy("mini") {
 		t.Error("an open terminal doesn't keep mini busy")
+	}
+}
+
+// What is starting on a machine counts as using it, before it is on the state file's list.
+func TestWhatIsStartingIsInUse(t *testing.T) {
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Store: store, Cfg: &config.Config{}}
+	begun, err := m.machineFor("").Begin(context.Background(), machine.What{Kind: machine.Shell, Repo: config.Repo{Name: "o/r", Folder: t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uses := m.InUse(""); len(uses) != 1 {
+		t.Errorf("in use by %q while one starts", uses)
+	}
+	begun.Done()
+	if uses := m.InUse(""); len(uses) != 0 {
+		t.Errorf("in use by %q once it is done", uses)
 	}
 }
 
@@ -186,8 +177,8 @@ func TestAnOldWorkerTerminalEndsOnTheBranchItsRecordHolds(t *testing.T) {
 	}
 	m := &Manager{Cfg: &config.Config{}, Reach: &workers.Reach{},
 		Workers: &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}}
-	if err := m.endTerminal(context.Background(), state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Worker: "cf-test",
-		Worktree: wt, Branch: "term-abcd", Base: strings.TrimSpace(string(base))}, "", machine.RemoveIfUntouched); err != nil {
+	if _, err := m.endTerminal(context.Background(), state.Terminal{ID: "abcd1234", Repo: "acme/widgets", Kind: state.TermClaude, Worker: "cf-test",
+		Worktree: wt, Branch: "term-abcd", Base: strings.TrimSpace(string(base))}, machine.RemoveIfUntouched); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(wt); !os.IsNotExist(err) {
@@ -199,7 +190,7 @@ func TestAnOldWorkerTerminalEndsOnTheBranchItsRecordHolds(t *testing.T) {
 }
 
 // A Claude terminal whose window didn't open on a worker that then couldn't be reached keeps nothing there: its new
-// worktree and branch are discarded once the worker is back, as a closed terminal's window is (closeOnReach), and
+// worktree and branch are discarded once the worker is back, as a closed terminal's window is (catchUp), and
 // until then it isn't listed. Its Open is refused as a worker not ready is.
 func TestAnUnopenedTerminalsWorktreeGoesOnceItsWorkerIsBack(t *testing.T) {
 	bin, home := testharness.FakeSSH(t)

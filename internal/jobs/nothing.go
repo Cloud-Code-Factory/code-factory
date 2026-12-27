@@ -21,6 +21,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // nothingLine is the report: "NOTHING TO BUILD (#12, #15): <reason>" names the issues already built, and
@@ -57,9 +58,9 @@ func (m *Manager) reported(ctx context.Context, j state.Job) (report, bool, erro
 	if j.Pane == "" {
 		return report{}, false, nil
 	}
-	screen, err := m.TmuxOf(j).Capture(ctx, j.Pane, 0)
+	screen, err := m.TmuxOf(j.Worker).Capture(ctx, j.Pane, 0)
 	if err != nil {
-		if m.downNow(j) {
+		if _, away := m.Away(window.OfJob(j)); away {
 			return report{}, false, err
 		}
 		return report{}, false, nil
