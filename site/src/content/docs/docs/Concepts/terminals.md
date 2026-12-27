@@ -9,7 +9,7 @@ names of their own:
 
 | | Opens with | What it is |
 | --- | --- | --- |
-| [Shell or Claude terminal](#blank-terminals) | **Open terminal** in the repo's card, then **Shell** or **Claude** | A shell, or a Claude Code session with no prompt |
+| [Shell or Claude terminal](#blank-terminals) | **Shell** or **Claude** in the repo's card, beside **Open terminal** or, with workers, **By hand on** | A shell, or a Claude Code session with no prompt |
 | [Triage terminal](#triage-terminals) | **Start triage** in the card's Triage section | A Claude session that triages one issue |
 | [Review terminal](#review-terminals) | **Review** or **Review & fix** on a row of the card's **Open pull requests** | A Claude session that reviews one pull request |
 
@@ -28,7 +28,7 @@ and `code-factory-review-20` for pull request 20's review terminal.
 
 ## Blank terminals
 
-These are the shell and the Claude session you open with **Open terminal**.
+These are the shell and the Claude session you open with **Shell** and **Claude** in the repo's card.
 
 A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there.
 
@@ -112,8 +112,8 @@ terminal stays as it was last seen until the worker is back.
 
 ## Terminals on a worker
 
-With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude**, **Start triage**,
-**Review** and **Review & fix** open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick
+With [workers](/docs/workers/), the repo's card's **By hand on** menu picks where **Shell**, **Claude**, **Start triage**,
+**Review** and **Review & fix** open, as it does for **Start**: Auto's pick until you pick
 another. Without workers there is no menu, and every terminal opens on this Mac. A worker you picked stays picked when its
 sessions at once fill up, and still opens terminals, since they hold no slot. [Start by
 hand](/docs/where-jobs-run/#start-by-hand) says when these buttons are disabled.
@@ -127,7 +127,7 @@ hand](/docs/where-jobs-run/#start-by-hand) says when these buttons are disabled.
   account to pass, as a job's start does, whatever other accounts lack there.
 - The first terminal or job on a worker after an update of Code Factory waits while Code Factory copies itself there.
 - A worker that can't be reached, or isn't ready, refuses the terminal with why, and nothing opens. So
-  does every worker for a repo whose **Where jobs run** is **The Mac only**. A first clone that fails says the clone on the
+  does every worker for a repo that [never uses workers](/docs/where-jobs-run/#never-use-workers). A first clone that fails says the clone on the
   worker failed, with the end of what `gh` said.
 - **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
   do **Review** and **Review & fix** for a pull request.

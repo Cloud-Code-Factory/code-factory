@@ -109,7 +109,7 @@ describe("blank terminals", () => {
   });
 });
 
-// Blank terminals follow the repo panel's Machine picker, as Start by hand does.
+// Blank terminals follow the repo panel's By hand on menu, as Start by hand does.
 describe("blank terminals on a worker", () => {
   const placed = {
     ...widgets,
@@ -130,7 +130,7 @@ describe("blank terminals on a worker", () => {
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "shell", worker: "mini" } }),
     );
-    fireEvent.change(within(panel).getByRole("combobox", { name: "Machine" }), { target: { value: "" } });
+    fireEvent.change(within(panel).getByRole("combobox", { name: "By hand on" }), { target: { value: "" } });
     fireEvent.click(within(panel).getByRole("button", { name: "Open Claude in acme/widgets" }));
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "claude", worker: "" } }),
@@ -150,6 +150,7 @@ describe("blank terminals on a worker", () => {
   it("opens one on a worker kept from jobs, where Start waits for another pick; never on one that is unreachable or being set up", async () => {
     const full = {
       ...placed,
+      neverUseWorkers: false,
       queue: [{ kind: "spec" as const, number: 3, title: "Spec: gears" }],
       machines: [
         { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
@@ -162,11 +163,11 @@ describe("blank terminals on a worker", () => {
     openLink();
     render(<App />);
     const panel = await screen.findByRole("region", { name: "acme/widgets" });
-    const machine = within(panel).getByRole("combobox", { name: "Machine" });
+    const machine = within(panel).getByRole("combobox", { name: "By hand on" });
     const options = within(machine).getAllByRole("option");
-    expect(options[1]).not.toBeDisabled();
-    expect(options[2]).toBeDisabled();
+    expect(options[2]).not.toBeDisabled();
     expect(options[3]).toBeDisabled();
+    expect(options[4]).toBeDisabled();
     expect(within(panel).getByRole("button", { name: "Start #3" })).not.toBeDisabled();
     fireEvent.change(machine, { target: { value: "mini" } });
     const start = within(panel).getByRole("button", { name: "Start #3" });

@@ -122,7 +122,7 @@ func TestToolsOf(t *testing.T) {
 	cfg := &config.Config{Repos: []config.Repo{
 		{Name: "acme/api", WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"go", "make"}},
 		{Name: "acme/web", WhereJobsRun: config.WorkersFirst},
-		{Name: "acme/local", WorkerTools: []string{"cargo"}},
+		{Name: "acme/local", NeverUseWorkers: true, WorkerTools: []string{"cargo"}},
 	}}
 	got := workers.ToolsOf(cfg)
 	want := []workers.RepoTools{{Repo: "acme/api", Tools: []string{"go", "make"}}}

@@ -90,9 +90,10 @@ close it.
 ![A new worker's setup checklist in the console: Connect and Repos done, Tools open with tmux, git and Claude Code missing and the commands Install would run, those that use sudo marked, and GitHub and Claude accounts waiting for Tools](../../../assets/shots/workers-setup.png)
 
 - **Connect**: Code Factory reaches the machine over SSH, and its OS and CPU are ones it runs on. If not, it says why.
-- **Repos**: each repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), the same setting as in
-  the repo's own settings. It decides which tools and accounts a worker needs, and covers every worker, not only this
-  one.
+- **Repos**: each repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), the same setting as on
+  the repo's card and in its settings, for every worker, not only this one. Choosing workers here turns the repo's [**Never use
+  workers**](/docs/where-jobs-run/#never-use-workers) off. A worker needs the tools and accounts of the repos that may use
+  workers.
 - **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included. **Install**
   [installs them](#install-the-tools). What it can't is listed for you to install on the machine yourself: click
   **Check again** once you have.
@@ -288,9 +289,9 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
    still needs you for something that holds back only some repos, such as one more account. From then on the worker
    takes jobs.
 2. Check that a repo may use it: [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the
-   checklist's **Repos** step or the repo's settings, is **Workers first, then the Mac** or **Workers only**.
+   checklist's **Repos** step or on the repo's card, is **Workers first, then the Mac** or **Workers only**.
 3. With Auto on, the repo's next job goes to a worker that can take it. To start one yourself, pick the worker in the
-   **Machine** menu on the repo's card, then click **Start** beside a queue item (see [Start by
+   **By hand on** menu on the repo's card, then click **Start** beside a queue item (see [Start by
    hand](/docs/where-jobs-run/#start-by-hand)).
 
 The job's row says **on** and the worker's name. The first job of a repo there takes longer, as it clones the repo, and

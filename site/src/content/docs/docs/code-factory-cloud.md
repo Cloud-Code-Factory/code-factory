@@ -257,8 +257,8 @@ GitHub without Code Factory, uninstall the App, or remove a repo from it, in you
 A terminal on a cloud worker gets GitHub access of its own the same way, when it opens: its clone or worktree, and gh
 and git in it, use it, and it ends when the terminal is closed.
 
-A repo whose **Where jobs run** allows workers, but without the App, keeps its jobs off cloud workers: they still run on
-your own workers and, unless it is set to **Workers only**, on this Mac. Its settings say so beside **Where jobs run**,
+A repo that may use workers, but without the App, keeps its jobs off cloud workers: they still run on
+your own workers and, unless Auto is set to **Workers only**, on this Mac. Its settings say so under **Where jobs run**,
 with an **Install the Code Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
 The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-cant-push-to) isn't made on a cloud worker.
 

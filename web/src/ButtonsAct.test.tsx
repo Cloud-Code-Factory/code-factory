@@ -140,12 +140,12 @@ describe("a refused click says why at the top of the page, and is busy until the
 describe.each([
   ["the desktop", undefined],
   ["a phone", 390],
-])("a repo panel's Start on, on %s", (_, width) => {
+])("a repo panel's Account, on %s", (_, width) => {
   it("is disabled until the state was read again, and says why it was refused at the top of the page", async () => {
     if (width) screenWidth(width);
     const { api, refuse } = open("/api/repo");
     const place = width ? onTab(/Repos/) : inRepos;
-    const startOn = within(await place()).getByRole("combobox", { name: "Start on" });
+    const startOn = within(await place()).getByRole("combobox", { name: "Account" });
     fireEvent.change(startOn, { target: { value: "work" } });
     expect(startOn).toBeDisabled();
     expect(startOn).toHaveValue("work");

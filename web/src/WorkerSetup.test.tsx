@@ -111,7 +111,7 @@ describe("A worker's setup checklist", () => {
     expect(repos).toHaveTextContent("covers every worker, not only this one");
     fireEvent.change(within(repos).getByLabelText("acme/web"), { target: { value: "workers-first" } });
     expect(await within(row).findByText("Saved.")).toBeInTheDocument();
-    expect(posts(api, "/api/repo")).toEqual([{ name: "acme/web", whereJobsRun: "workers-first" }]);
+    expect(posts(api, "/api/repo")).toEqual([{ name: "acme/web", whereJobsRun: "workers-first", neverUseWorkers: false }]);
     expect(posts(api, "/api/worker/check")).toEqual([{ alias: "box" }]);
     expect(within(repos).getByLabelText("acme/web")).toHaveValue("workers-first");
   });

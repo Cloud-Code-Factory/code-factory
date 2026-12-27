@@ -23,7 +23,7 @@ or a terminal, and installs a tool only when you click **Install**.
 - **[Add a worker](/docs/add-a-worker/)**: from the machine's address to its first job, with its capacity, setting it up by
   hand and the CLI.
 - **[Where jobs run](/docs/where-jobs-run/)**: which repos use workers, the tools they need there, slots, Auto's choice, the
-  **Machine** menu, and what a job does on a worker.
+  **By hand on** menu, and what a job does on a worker.
 - **[Worker sign-ins and security](/docs/worker-sign-ins/)**: its [GitHub](/docs/worker-sign-ins/#github-on-a-worker) and [Claude](/docs/worker-sign-ins/#accounts-on-a-worker)
   sign-ins, how to give it less, and what someone who gets into it could reach.
 - **[Worker troubleshooting](/docs/worker-troubleshooting/)**: what each state in the [list of machines](/docs/worker-troubleshooting/#the-list-of-machines) means, and how to

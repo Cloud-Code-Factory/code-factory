@@ -4,8 +4,11 @@ import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
 import { useChipPopover, useKeptOnScreen } from "./popover";
 import { PopoverIcon } from "./PopoverIcon";
+import { nextJob, RunsOn } from "./RepoMachines";
+import { offersWorkers } from "./WhereJobsRun";
 
-// AutoControls is a repo's Auto switch, its sessions at once and the slots its jobs hold, and why Auto is paused: an
+// AutoControls is a repo's Auto switch, with workers where it runs, its sessions at once and the slots its jobs hold, where
+// its next job would go, and why Auto is paused: an
 // amber icon whose popover gives each pause's reason. A pause for failed jobs is lifted by turning Auto on again,
 // so its Resume Auto stays beside the icon; the others (usage cap, login) lift themselves.
 export function AutoControls({
@@ -16,6 +19,7 @@ export function AutoControls({
   onAuto: (repo: string, on: boolean) => Promise<void>;
 }) {
   const pauses = repo.pauses;
+  const next = nextJob(repo);
   // The switch takes no other change while one is being saved.
   const [switching, run] = usePending();
   return (
@@ -33,9 +37,11 @@ export function AutoControls({
         />
         Auto
       </label>{" "}
+      {offersWorkers(repo) && <RunsOn repo={repo} />}{" "}
       <span>
         {repo.slotsHeld} of {repo.sessionsAtOnce} sessions at once in
         use
+        {next && ` · ${next}`}
       </span>
       {pauses.length > 0 && (
         <>

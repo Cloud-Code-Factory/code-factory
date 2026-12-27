@@ -56,6 +56,9 @@ func (e RepoEdit) apply(r *config.Repo) error {
 			return config.Invalid{Msg: fmt.Sprintf("whereJobsRun is %s, %s or %s", config.MacOnly, config.WorkersFirst, config.WorkersOnly)}
 		}
 	}
+	if e.NeverUseWorkers != nil { // with a worker choice, saved or in this edit, the config's checks refuse it
+		r.NeverUseWorkers = *e.NeverUseWorkers
+	}
 	if e.WorkerTools != nil {
 		tools := []string{}
 		for _, t := range *e.WorkerTools {
@@ -241,7 +244,8 @@ func (s *Server) addRepoToConfig(req RepoAdd, accounts []config.Account, mac mac
 			}
 		}
 		c.Repos = append(c.Repos, config.Repo{Name: name, Folder: top, Account: req.Account, SessionsAtOnce: req.SessionsAtOnce,
-			IssuesPerGroup: req.IssuesPerGroup, OnlyAssignedToMe: req.OnlyAssignedToMe, SkipLabels: []string{}, Merge: config.MergeAsk})
+			IssuesPerGroup: req.IssuesPerGroup, OnlyAssignedToMe: req.OnlyAssignedToMe, SkipLabels: []string{}, Merge: config.MergeAsk,
+			WhereJobsRun: config.MacOnly, NeverUseWorkers: true})
 		return nil
 	})
 	return name, err
@@ -337,7 +341,8 @@ func repoConfigView(r config.Repo) RepoConfig {
 	}
 	return RepoConfig{Name: r.Name, Folder: r.Folder, Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
 		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun,
-		WorkerTools: tools, Model: r.Model}
+		NeverUseWorkers: r.NeverUseWorkers,
+		WorkerTools:     tools, Model: r.Model}
 }
 
 func (s *Server) accountsView() []Account {

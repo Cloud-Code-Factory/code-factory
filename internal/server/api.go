@@ -213,6 +213,8 @@ type RepoConfig struct {
 	Merge            string        `json:"merge" tstype:"'ask' | 'auto'"`
 	// WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
 	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
+	// NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; WhereJobsRun is then mac.
+	NeverUseWorkers bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs for its jobs; none is [].
 	WorkerTools []string `json:"workerTools"`
 	// Model is the model its sessions start with; "" follows State.DefaultModel.
@@ -263,6 +265,8 @@ type RepoEdit struct {
 	SkipLabels       *[]string      `json:"skipLabels,omitempty"`
 	Merge            *string        `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
 	WhereJobsRun     *string        `json:"whereJobsRun,omitempty" tstype:"'mac' | 'workers-first' | 'workers-only'"`
+	// NeverUseWorkers can't be on with a WhereJobsRun that uses workers: an edit that would leave both is refused.
+	NeverUseWorkers *bool `json:"neverUseWorkers,omitempty"`
 	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
 	WorkerTools *[]string `json:"workerTools,omitempty"`
 	Model       *string   `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model

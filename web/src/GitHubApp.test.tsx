@@ -68,9 +68,11 @@ describe("A repo without the Code Factory GitHub App", () => {
     expect(within(note).getByRole("link", { name: "Install the Code Factory GitHub App on it" })).toHaveAttribute("href", INSTALL);
   });
 
-  it("says nothing while its jobs run on the Mac only, or once the App is installed on it", async () => {
-    const form = await repoSettings({ ...repo, whereJobsRun: "mac" });
+  it("says nothing while it never uses workers, and what its jobs still run on otherwise", async () => {
+    const form = await repoSettings({ ...repo, whereJobsRun: "mac", neverUseWorkers: true });
     expect(within(form).queryByRole("note")).toBeNull();
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Never use workers" }));
+    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers, those you start by hand too.");
     const where = within(form).getByRole("combobox", { name: "Where jobs run" });
     fireEvent.change(where, { target: { value: "workers-first" } });
     expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers and the Mac.");

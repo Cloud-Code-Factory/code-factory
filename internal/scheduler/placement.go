@@ -19,7 +19,7 @@ import (
 // its repo (the repo's sessions at once, across every machine) and on its machine (the machine's sessions at once, across
 // every repo: a worker's is set when it is added; this machine's is none unless you set one). Auto puts a job on a worker
 // first: the one that can take it with the most free slots, then by alias. It uses this machine only when no worker can
-// take it, or the repo may not run on workers, and never when the repo runs on workers only: its jobs then wait in the
+// take it, or the repo's jobs run on the Mac only, and never when they run on workers only: they then wait in the
 // queue for a worker. Start by hand may pick any machine that can take the job now.
 
 // free is how many more jobs the machine can take: unlimited without a cap.
@@ -32,7 +32,7 @@ func (m Machine) free() int {
 
 // noWorkers is what a repo that runs on workers only says when the config has none.
 const noWorkers = "Nothing can start: this repo's jobs run on workers only, and there are no workers. Add one in Settings › Workers, " +
-	"change Where jobs run in the repo's settings, or pick the Mac under Machine to start a job there by hand."
+	"change where Auto runs on the repo's card, or pick The Mac under By hand on to start a job there."
 
 // Machines are the machines a job of repo could start on, this machine first, then the workers in the config's
 // order, each with why it can't take one now, from Auto or by hand, and why no terminal opens there (placement), and
@@ -42,7 +42,7 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	machine := func(worker string, atOnce int) Machine {
 		auto, start, terminal := p.Shown(repo, worker, placement.Auto), p.Shown(repo, worker, placement.ByHand), p.Shown(repo, worker, placement.Terminal)
 		return Machine{Worker: worker, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
-			why: auto, Why: auto.String(), StartWhy: start.String(), TerminalWhy: terminal.String(),
+			why: auto, Why: auto.String(), WhyAutoOnly: auto.AutoOnly(), StartWhy: start.String(), TerminalWhy: terminal.String(),
 			MenuDisabled: terminal.Kind != placement.None || start.Kind == placement.Unreachable}
 	}
 	var ms []Machine
@@ -94,7 +94,7 @@ func (s *Scheduler) accountUnchecked(alias, account string) bool {
 
 // refusedFor is m passed over by Auto for why, which its start was refused for.
 func (m Machine) refusedFor(why placement.Reason) Machine {
-	m.why, m.Why = why, why.String()
+	m.why, m.Why, m.WhyAutoOnly = why, why.String(), why.AutoOnly()
 	return m
 }
 

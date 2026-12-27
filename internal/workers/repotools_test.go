@@ -199,7 +199,7 @@ func TestToolsOfReadTheGoVersion(t *testing.T) {
 	cfg := &config.Config{Repos: []config.Repo{
 		{Name: "acme/api", Folder: folder("go 1.25.3\n"), WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"make", "go"}},
 		{Name: "acme/web", Folder: folder("go 1.26.0\n"), WhereJobsRun: config.WorkersOnly, WorkerTools: []string{"make"}},
-		{Name: "acme/mac", Folder: folder("go 1.27.0\n"), WorkerTools: []string{"go", "cargo"}},
+		{Name: "acme/mac", Folder: folder("go 1.27.0\n"), NeverUseWorkers: true, WorkerTools: []string{"go", "cargo"}},
 	}}
 	want := []workers.RepoTools{{Repo: "acme/api", Tools: []string{"make", "go"}, Go: "1.25.3"}, {Repo: "acme/web", Tools: []string{"make"}}}
 	if got := workers.ToolsOf(cfg); !reflect.DeepEqual(got, want) {

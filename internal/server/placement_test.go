@@ -28,6 +28,7 @@ type placementState struct {
 	Repos []struct {
 		Name             string    `json:"name"`
 		WhereJobsRun     string    `json:"whereJobsRun"`
+		NeverUseWorkers  bool      `json:"neverUseWorkers"`
 		Machines         []machine `json:"machines"`
 		WaitingForWorker string    `json:"waitingForWorker"`
 	} `json:"repos"`
@@ -108,13 +109,13 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 		t.Fatalf("a repo off workers: %+v", st.Repos[0])
 	}
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
-	if code != http.StatusConflict || !strings.Contains(string(b), "cf-test can't take acme/widgets's job now: this repo may not run on workers (Where jobs run") {
+	if code != http.StatusConflict || !strings.Contains(string(b), "cf-test can't take acme/widgets's job now: this repo may not run on workers (Never use workers") {
 		t.Fatalf("start on the worker: %d %s", code, b)
 	}
 	if len(ghWrites(s)) != 0 {
 		t.Errorf("gh writes: %q", ghWrites(s))
 	}
-	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first"}`); code != http.StatusOK || !strings.Contains(string(b), `"whereJobsRun":"workers-first"`) {
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first","neverUseWorkers":false}`); code != http.StatusOK || !strings.Contains(string(b), `"whereJobsRun":"workers-first"`) {
 		t.Fatalf("turning it on: %d %s", code, b)
 	}
 	if st := placementNow(t, s); st.Repos[0].WhereJobsRun != config.WorkersFirst || !st.Repos[0].Machines[1].Pick {
@@ -219,6 +220,57 @@ func TestWorkersOnlyNamesAWorkerThatRefusedTheStart(t *testing.T) {
 		st := placementNow(t, s)
 		return len(st.Jobs) > 0 && st.Jobs[0].Worker == "cf-test" && st.Repos[0].WaitingForWorker == ""
 	})
+}
+
+// Never use workers and a worker choice don't go together: an edit that would leave both is refused whole, whichever of
+// them it asks for, and one that turns Never use workers off with the choice is saved.
+func TestNeverUseWorkersRefusesAWorkerChoice(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}}})
+	edit := func(fields string, code int, where string, never bool) {
+		t.Helper()
+		got, b := s.Post("/api/repo", `{"name":"acme/widgets",`+fields+`}`)
+		if got != code || code != http.StatusOK && !strings.Contains(string(b), "Never use workers") {
+			t.Errorf("%s: %d %s", fields, got, b)
+		}
+		if r := placementNow(t, s).Repos[0]; r.WhereJobsRun != where || r.NeverUseWorkers != never {
+			t.Errorf("after %s: %s, never %t; want %s, %t", fields, r.WhereJobsRun, r.NeverUseWorkers, where, never)
+		}
+	}
+	edit(`"sessionsAtOnce":2`, http.StatusOK, config.MacOnly, true)
+	edit(`"whereJobsRun":"workers-first","neverUseWorkers":true`, http.StatusBadRequest, config.MacOnly, true)
+	edit(`"whereJobsRun":"workers-only"`, http.StatusBadRequest, config.MacOnly, true)
+	edit(`"whereJobsRun":"workers-first","neverUseWorkers":false`, http.StatusOK, config.WorkersFirst, false)
+	edit(`"neverUseWorkers":true`, http.StatusBadRequest, config.WorkersFirst, false)
+	edit(`"whereJobsRun":"mac"`, http.StatusOK, config.MacOnly, false)
+	edit(`"neverUseWorkers":true`, http.StatusOK, config.MacOnly, true)
+}
+
+// Under The Mac only with Never use workers off, Auto starts its jobs on the Mac, and a job and a terminal started by
+// hand still go to the worker.
+func TestTheMacOnlyStillTakesAWorkerByHand(t *testing.T) {
+	testharness.Parallel(t)
+	never := false
+	s := placed(t, 2, testharness.Repo{NeverUseWorkers: &never})
+	workerChecked(t, s)
+	if j := startOnWorker(t, s); j.Worker != "cf-test" {
+		t.Errorf("by hand: %+v", j)
+	}
+	if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"shell","worker":"cf-test"}`); code != http.StatusOK {
+		t.Errorf("a shell: %d %s", code, b)
+	}
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","sessionsAtOnce":2}`); code != http.StatusOK {
+		t.Fatalf("a second slot: %d %s", code, b)
+	}
+	setAuto(t, s, true)
+	s.WaitFor("Auto's job", func() bool { return len(placementNow(t, s).Jobs) == 2 })
+	on := map[string]int{}
+	for _, j := range placementNow(t, s).Jobs {
+		on[j.Worker]++
+	}
+	if on[""] != 1 || on["cf-test"] != 1 {
+		t.Errorf("jobs on %v, want Auto's on the Mac", on)
+	}
 }
 
 // The repo's settings refuse a choice there isn't.

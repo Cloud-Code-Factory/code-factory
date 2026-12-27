@@ -164,13 +164,13 @@ describe("collapsing repo panels", () => {
     openLink();
     render(<App />);
     const p = await screen.findByRole("region", { name: "acme/widgets" });
-    fireEvent.change(within(p).getByRole("combobox", { name: "Start on" }), {
+    fireEvent.change(within(p).getByRole("combobox", { name: "Account" }), {
       target: { value: "work" },
     });
     fireEvent.click(await toggle("acme/widgets"));
-    expect(within(p).queryByRole("combobox", { name: "Start on" })).not.toBeInTheDocument();
+    expect(within(p).queryByRole("combobox", { name: "Account" })).not.toBeInTheDocument();
     fireEvent.click(await toggle("acme/widgets"));
-    expect(within(p).getByRole("combobox", { name: "Start on" })).toHaveValue("work");
+    expect(within(p).getByRole("combobox", { name: "Account" })).toHaveValue("work");
   });
 
   it("puts the Settings gear last in the header, after a collapsed repo's summary", async () => {

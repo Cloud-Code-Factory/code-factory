@@ -192,9 +192,9 @@ After a restart, Auto keeps waiting: it looks for a change from the first time i
 
 ## Steering the queue
 
-- **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Start on**
+- **Start** a queue item to have it done now, ahead of the rest. With more than one Claude account, **Account**
   [picks the account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on). With [workers](/docs/workers/),
-  **Machine** [picks the machine](/docs/where-jobs-run/#start-by-hand); Auto doesn't follow it.
+  **By hand on** [picks the machine](/docs/where-jobs-run/#start-by-hand); Auto doesn't follow it.
 - **Skip** a queue item to hold it: it leaves the queue, and neither you nor Auto can start it, until you click
   **Unskip** under **Skipped** (open it from its heading). A skip is yours alone: it lives in Code Factory, not on
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
@@ -209,7 +209,7 @@ And in the repo's settings:
 - **Issues per group** sets how many of the oldest ready issues an [issue group](#issue-groups) starts from, 1 to 10 (5 by
   default). A change reads the queue again.
 - **Where jobs run**, once you have [workers](/docs/workers/), says whether Auto starts its jobs on this Mac, on workers or
-  on both (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)).
+  on both (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). It is on the repo's card too.
 
 ## The triage queue
 

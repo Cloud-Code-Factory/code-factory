@@ -200,8 +200,8 @@ function Repos({
   return (
     <>
       <p>
-        Which repos' jobs may run on workers. It decides the tools and accounts a worker needs, and covers every worker, not
-        only this one.
+        Where Auto starts each repo's jobs. It covers every worker, not only this one. A worker needs the tools and accounts of the
+        repos that may use workers: choosing workers here turns a repo's Never use workers off.
       </p>
       <ul aria-label="Repos" className="setup-repos">
         {repos.map((r) => (

@@ -290,6 +290,10 @@ export interface RepoConfig {
    */
   whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
   /**
+   * NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; WhereJobsRun is then mac.
+   */
+  neverUseWorkers: boolean;
+  /**
    * WorkerTools are the commands a worker needs for its jobs; none is [].
    */
   workerTools: string[];
@@ -350,6 +354,10 @@ export interface RepoEdit {
   skipLabels?: string[];
   merge?: 'ask' | 'auto';
   whereJobsRun?: 'mac' | 'workers-first' | 'workers-only';
+  /**
+   * NeverUseWorkers can't be on with a WhereJobsRun that uses workers: an edit that would leave both is refused.
+   */
+  neverUseWorkers?: boolean;
   /**
    * WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
    */

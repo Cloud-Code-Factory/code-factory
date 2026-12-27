@@ -1,7 +1,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
-import { type Account, type BlankTerminal, editRepo, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
+import { type Account, type BlankTerminal, editRepo, type Job, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { useConsole } from "./consoleState";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./statusWords";
@@ -10,6 +10,7 @@ import { OpenPullRequestsSection } from "./OpenPullRequests";
 import { PendingButton } from "./Pending";
 import { PopoverIcon } from "./PopoverIcon";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
+import { ByHandOn, useByHand } from "./RepoMachines";
 import { RepoSettings } from "./Repos";
 import { TerminalAllowed } from "./Terminal";
 import { OpenTerminal } from "./Terminals";
@@ -21,14 +22,14 @@ type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean)
 
 // A repo's panel: its queue (specs, then issue groups) with Start and Skip, the issues held out and why, and what
 // the operator skipped, with Unskip, its triage queue, with Start triage, and its open pull requests, each a collapsible
-// section (see Sections). With more than one account, its Start
-// on shows the repo's account, and picking another saves it as the repo's (as its settings' Account does), so Auto and
-// Start by hand both start jobs on it; jobs already running keep theirs. With workers, its Machine picks where Start by
-// hand starts a job: Auto's pick until you pick another (a worker, when Auto has none for a repo on workers only), each machine that can't take it now marked with why, and a ?
-// icon whose popover says that Start on picks the account and Machine where it runs, and that Auto follows Where jobs run. Its Open terminal control opens a blank terminal in its
-// checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows. The server says, for each machine, why Start can't start a
-// job there, why no terminal opens there, and whether the picker disables it: Start and the terminal buttons are disabled with
-// that reason, so one kept from jobs (at its sessions at once, say) still opens terminals. The side panel's Terminals view lists the open ones.
+// section (see Sections). With more than one account, its
+// Account shows the repo's, and picking another saves it (as its settings' Account does), so Auto and Start by hand both
+// start jobs on it; jobs already running keep theirs. Its controls are grouped by who starts the work. Beside Auto, with
+// workers, is where it runs and where its next job would go (RunsOn, nextJob). By hand on (ByHandOn) picks the machine for
+// Shell and Claude beside it, which open a blank terminal in its checkout, Start, Start triage and Review: Auto's pick
+// until you pick another. The server says, for each machine, why Start can't start a job there, why no terminal opens
+// there, and whether the menu disables it: Start and the terminal buttons are disabled with that reason, so one kept from
+// jobs (at its sessions at once, say) still opens terminals. The side panel's Terminals view lists the open ones.
 //
 // Its header toggles it between open and collapsed. Until the operator toggles it by hand it follows defaultOpen (App
 // opens the repo of the latest started job); a hand toggle is kept in this browser (see loadOpen). Collapsed, the
@@ -67,8 +68,8 @@ export function RepoPanel({
   onAuto: (repo: string, on: boolean) => Promise<void>;
   onSave?: (repo: string, edit: RepoEdit) => Promise<void>;
   onCreateLabel?: (repo: string, name: string) => Promise<void>;
-  // Shell and Claude, Start triage (the issue's triage terminal) and Review (the pull request's review terminal), on the machine the Machine picker shows (worker
-  // "" this machine; left out when there is no picker).
+  // Shell and Claude, Start triage (the issue's triage terminal) and Review (the pull request's review terminal), on the machine By hand on shows (worker
+  // "" this machine; left out when there is no such menu).
   onOpenTerminal?: (repo: string, kind: BlankTerminal["kind"], worker?: string) => Promise<void>;
   onTriage?: (repo: string, issue: number, worker?: string) => Promise<void>;
   onReview?: (repo: string, pullRequest: number, fix: boolean, worker?: string) => Promise<void>;
@@ -79,25 +80,12 @@ export function RepoPanel({
   const id = `repo-${repo.name.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   const { act } = useConsole();
   const switches = accounts.length > 1;
-  const [saving, setSaving] = useState<string | null>(null); // the Start on account being saved; Start on and Start wait for it
+  const [saving, setSaving] = useState<string | null>(null); // the account being saved; Account and Start wait for it
   const [chosen, setChosen] = useState(() => loadOpen(repo.name));
-  const machines = repo.machines;
-  const [picked, setPicked] = useState<string | null>(null); // the Machine picked by hand; null follows Auto's pick
-  const onWorkers = repo.whereJobsRun !== "mac";
-  const workersOnly = repo.whereJobsRun === "workers-only";
-  // A pick of a machine no longer listed (a worker taken out of the config), or of a worker once the repo may not run
-  // on workers, falls back to Auto's pick.
-  const kept = picked !== null && machines.some((m) => m.worker === picked) && (picked === "" || onWorkers) ? picked : null;
-  // A repo on workers only shows the menu with no workers too: the Mac then takes a job only once it is picked.
-  const menu = machines.length > 1 || (workersOnly && machines.length > 0);
-  const worker = menu ? (kept ?? machines.find((m) => m.pick)?.worker ?? (workersOnly ? aWorker(machines) : "")) : undefined;
-  // Why the server would refuse a start by hand, and a terminal, on the machine the menu shows: their buttons wait for
-  // another pick. With no worker to show, terminals open on the Mac.
-  const shown = menu ? machines.find((m) => m.worker === (worker ?? "")) : undefined;
-  const startWhy = menu && worker === undefined ? "there are no workers: pick the Mac under Machine to start it there" : shown?.startWhy;
-  const terminalWhy = shown?.terminalWhy;
+  const byHand = useByHand(repo);
+  const { worker, startWhy, terminalWhy } = byHand;
   const open = chosen ?? defaultOpen;
-  // Terminals open where the Machine picker shows, as Start by hand does.
+  // Terminals open where By hand on shows, as Start by hand does.
   const triage = (name: string, issue: number) => onTriage(name, issue, worker);
   const toggle = () => {
     const next = !open;
@@ -126,7 +114,7 @@ export function RepoPanel({
         {switches && (
           <p>
             <AccountSelect
-              label="Start on"
+              label="Account"
               accounts={accounts}
               value={saving ?? repo.account}
               disabled={saving !== null}
@@ -137,19 +125,18 @@ export function RepoPanel({
             />
           </p>
         )}
-        {menu && (
-          <MachineSelect machines={machines} value={worker} switches={switches} onChange={setPicked} />
-        )}
         <AutoControls repo={repo} onAuto={onAuto} />
         {repo.waitingForWorker && (
           <p role="status" className="worker-wait">
             {repo.waitingForWorker}
           </p>
         )}
+        <OpenTerminal repo={repo.name} why={terminalWhy} onOpen={(name, kind) => onOpenTerminal(name, kind, worker)}>
+          {byHand.menu && <ByHandOn repo={repo} byHand={byHand} />}
+        </OpenTerminal>
         <p>
           <span>Merge: {repo.merge === "auto" ? "Auto" : "Ask"}</span>
         </p>
-        <OpenTerminal repo={repo.name} why={terminalWhy} onOpen={(name, kind) => onOpenTerminal(name, kind, worker)} />
         {repo.missingLabels.length > 0 && (
           <MissingLabels labels={repo.missingLabels} onCreate={(name) => onCreateLabel(repo.name, name)} />
         )}
@@ -170,69 +157,6 @@ export function RepoPanel({
         />
       </div>
     </section>
-  );
-}
-
-// aWorker is the worker the Machine menu shows for a repo on workers only while Auto has no pick: the first that can take
-// a start by hand, else the first a terminal can open on, else the first; undefined with no workers.
-function aWorker(machines: Machine[]): string | undefined {
-  const ws = machines.filter((m) => m.worker !== "");
-  return (ws.find((m) => !m.startWhy) ?? ws.find((m) => !m.terminalWhy) ?? ws[0])?.worker;
-}
-
-// NO_WORKER is the Machine menu's value while it has none: no alias is a "?".
-const NO_WORKER = "?";
-
-// MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
-// the workers. One that can't take a job now says why, and the server says which are disabled. With no value (a repo on workers only, and no workers)
-// it shows No worker, and that terminals open on the Mac, until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
-// sign-in the job uses, and with switches (a Start on beside it) what Start on picks.
-function MachineSelect({
-  machines,
-  value,
-  switches,
-  onChange,
-}: {
-  machines: Machine[];
-  value: string | undefined;
-  switches: boolean;
-  onChange: (worker: string) => void;
-}) {
-  return (
-    <p className="machine-row">
-      <label>
-        Machine{" "}
-        <select value={value ?? NO_WORKER} onChange={(e) => onChange(e.target.value)}>
-          {value === undefined && (
-            <option value={NO_WORKER} disabled>
-              No worker: terminals open on the Mac
-            </option>
-          )}
-          {machines.map((m) => {
-            const name = m.worker === "" ? "The Mac" : m.worker;
-            return (
-              <option key={m.worker} value={m.worker} disabled={m.menuDisabled}>
-                {m.why ? `${name}: ${m.why}` : name}
-              </option>
-            );
-          })}
-        </select>
-      </label>
-      <PopoverIcon
-        look="help"
-        label="About Machine"
-        popover={
-          <>
-            {switches && "Start on picks the account. "}
-            Machine is for Start by hand and terminals: it picks where a job you start runs, and where Shell, Claude, Start triage and Review open.
-            Auto doesn't follow it: it follows Where jobs run, in the repo's settings.{" "}
-            The job uses the account's own sign-in on that machine: its config folder there, signed in on its own.
-          </>
-        }
-      >
-        <span aria-hidden="true">?</span>
-      </PopoverIcon>
-    </p>
   );
 }
 
@@ -395,8 +319,8 @@ function Sections({
 }: {
   repo: RepoState;
   id: string;
-  starting: boolean; // a Start on account is being saved: Start waits for it
-  startWhy?: string; // why the Machine picked can't take a job now: Start waits for another pick
+  starting: boolean; // an account is being saved: Start waits for it
+  startWhy?: string; // why the machine picked can't take a job now: Start waits for another pick
   terminalWhy?: string; // why no terminal opens on it: Start triage and Review wait too
   onStart: Act;
   onStartAnyway: Act; // a spec with no tickets yet, held out, as an issue job of its own

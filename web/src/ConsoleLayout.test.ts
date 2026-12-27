@@ -133,7 +133,7 @@ describe("the console's layout", () => {
     expect(rule(".repo-body > .section-scroll")).toMatchObject({ "max-height": "50vh", "overflow-y": "auto" });
   });
 
-  // A long option: a Machine option with its reason, or a long account name in Start on, doesn't push its
+  // A long option: a By hand on option with its reason, or a long account name in Account, doesn't push its
   // select past the repo panel. Every select stops at its box's width and may shrink below its longest option; the
   // boxes that hold one (the panel's body, its row, the label) may shrink too; and a label wraps its select under its
   // text when both don't fit, the select then filling the line.
@@ -143,6 +143,7 @@ describe("the console's layout", () => {
     expect(rule(".repo-body > p, .repo-body > div")).toMatchObject({ "min-width": "0", "max-width": "100%" });
     expect(rule("label:has(> select)")).toMatchObject({ "flex-wrap": "wrap", "min-width": "0", "max-width": "100%" });
     expect(rule("label:has(> select) > select")).toMatchObject({ flex: "1 1 auto" });
+    expect(rule(".machine-menu")).toMatchObject({ display: "flex", "min-width": "0", "max-width": "100%" });
   });
 
   // A name too long for its button is cut short, not the worker's tag after it; a very long alias is cut at a width

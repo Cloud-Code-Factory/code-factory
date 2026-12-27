@@ -137,6 +137,7 @@ describe("A repo's settings", () => {
         skipLabels: ["waiting", "blocked"],
         merge: "auto",
         whereJobsRun: "mac",
+        neverUseWorkers: true,
         model: "",
       },
     });

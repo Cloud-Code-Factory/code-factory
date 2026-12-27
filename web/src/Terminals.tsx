@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { type ReactNode, useContext } from "react";
 import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, type Window } from "./api";
 import { useConsole } from "./consoleState";
 import type { DeskItem } from "./desktop/Desktop";
@@ -28,11 +28,22 @@ const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "C
 // triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
 // terminal from an open pull request's Review).
 // Both are disabled with why, when no terminal opens on the machine picked. Not on a device that may not open the live terminal.
-export function OpenTerminal({ repo, why, onOpen }: { repo: string; why?: string; onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void> }) {
-  if (!useContext(TerminalAllowed)) return null;
+// children is the menu that picks the machine, which leads the row, and shows on such a device too.
+export function OpenTerminal({
+  repo,
+  why,
+  onOpen,
+  children,
+}: {
+  repo: string;
+  why?: string;
+  onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void>;
+  children?: ReactNode;
+}) {
+  if (!useContext(TerminalAllowed)) return children ? <p>{children}</p> : null;
   return (
     <p>
-      <span>Open terminal:</span>{" "}
+      {children || <span>Open terminal:</span>}{" "}
       <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
         Shell
       </PendingButton>{" "}
