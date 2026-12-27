@@ -319,7 +319,7 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 		t.Errorf("machines %q", names)
 	}
 	for _, m := range w.s.Machines(w.cfg.RepoList()[1]) {
-		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Where jobs run, in its settings, is The Mac only)") {
+		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Never use workers, in its settings, is on)") {
 			t.Errorf("%s: why %q for a repo off workers", m.Worker, m.Why)
 		}
 		if m.Pick != (m.Worker == "") {

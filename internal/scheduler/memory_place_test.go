@@ -82,7 +82,7 @@ func TestThisMachineAtCriticalPressureLeavesTheWorkers(t *testing.T) {
 			why = l.Attrs["why"]
 		}
 	}
-	if want := "no machine can take a job (the Mac: its memory pressure is critical; mini: this repo may not run on workers (Where jobs run, in its settings, is The Mac only))"; why != want {
+	if want := "no machine can take a job (the Mac: its memory pressure is critical; mini: this repo may not run on workers (Never use workers, in its settings, is on))"; why != want {
 		t.Errorf("acme/local held back for %q, want %q", why, want)
 	}
 	// Start by hand still works on the Mac.
