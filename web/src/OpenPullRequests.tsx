@@ -18,6 +18,7 @@ export function OpenPullRequestsSection({
   open,
   onToggle,
   filtering,
+  terminalWhy,
   onReview,
   onShowTerminal,
   mine,
@@ -31,6 +32,7 @@ export function OpenPullRequestsSection({
   shown: OpenPullRequest[];
   open: boolean;
   onToggle: () => void;
+  terminalWhy?: string; // why no terminal opens on the machine picked: Review waits for another pick
   onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   filtering: boolean; // by the panel's filter
@@ -52,7 +54,7 @@ export function OpenPullRequestsSection({
         ) : (
           <ul aria-label="Open pull requests" id={`${id}-pulls`} className="section-scroll">
             {shown.map((pr) => (
-              <PullRequestRow key={pr.number} repo={repo} pr={pr} onReview={onReview} onShowTerminal={onShowTerminal} onShowJob={onShowJob} />
+              <PullRequestRow key={pr.number} repo={repo} pr={pr} terminalWhy={terminalWhy} onReview={onReview} onShowTerminal={onShowTerminal} onShowJob={onShowJob} />
             ))}
           </ul>
         ))}
@@ -72,12 +74,14 @@ const REVIEW: Record<NonNullable<OpenPullRequest["review"]>, string> = {
 function PullRequestRow({
   repo,
   pr,
+  terminalWhy,
   onReview,
   onShowTerminal,
   onShowJob,
 }: {
   repo: string;
   pr: OpenPullRequest;
+  terminalWhy?: string;
   onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
@@ -117,7 +121,8 @@ function PullRequestRow({
           <PendingButton
             aria-label={`Review #${pr.number}`}
             busyLabel="Opening…"
-            title="Claude reviews it and reports in a terminal. It changes and pushes nothing"
+            disabled={!!terminalWhy}
+            title={terminalWhy ?? "Claude reviews it and reports in a terminal. It changes and pushes nothing"}
             onClick={() => onReview(repo, pr.number, false)}
           >
             Review
@@ -126,7 +131,8 @@ function PullRequestRow({
             <PendingButton
               aria-label={`Review & fix #${pr.number}`}
               busyLabel="Opening…"
-              title="Claude reviews it, fixes what it finds, and pushes the fixes to its branch"
+              disabled={!!terminalWhy}
+              title={terminalWhy ?? "Claude reviews it, fixes what it finds, and pushes the fixes to its branch"}
               onClick={() => onReview(repo, pr.number, true)}
             >
               Review &amp; fix

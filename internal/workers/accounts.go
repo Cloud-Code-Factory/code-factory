@@ -172,8 +172,13 @@ const (
 // check found holds it back. It is the one place that decides this for a repo: placement and the gate before every
 // start ask it. What the check didn't look for holds nothing back: the start's own check does.
 func (r Readiness) HoldsBack(repo config.Repo, what Starting) string {
+	return r.HeldBack(repo, what).String()
+}
+
+// HeldBack is HoldsBack as a Clause, the zero one when nothing holds it back.
+func (r Readiness) HeldBack(repo config.Repo, what Starting) Clause {
 	if what == StartsShell {
-		return ""
+		return Clause{}
 	}
 	for _, p := range r.Problems {
 		if !p.ofAccount() || p.Account != repo.Account {
@@ -184,24 +189,24 @@ func (r Readiness) HoldsBack(repo config.Repo, what Starting) string {
 			dir = " (" + c.Dir + " there)"
 		}
 		if p.Kind == ProblemSignIn {
-			return "it needs a claude sign-in for " + accountLabel(p.Account) + dir + ", which this repo uses: use Sign in beside it in Settings › Workers"
+			return It("needs a claude sign-in for " + accountLabel(p.Account) + dir + ", which this repo uses: use Sign in beside it in Settings › Workers")
 		}
-		return "claude's first-run setup isn't finished for " + accountLabel(p.Account) + dir +
-			", which this repo uses: finish it there, then press Check again in Settings › Workers"
+		return Says("claude's first-run setup isn't finished for " + accountLabel(p.Account) + dir +
+			", which this repo uses: finish it there, then press Check again in Settings › Workers")
 	}
 	if what == StartsJob && slices.ContainsFunc(r.Problems, func(p Problem) bool {
 		return p.Kind == ProblemGitHubPush && slices.Contains(p.Repos, repo.Name)
 	}) {
-		return "its GitHub sign-in can't push to this repo: use Sign in beside it in Settings › Workers, as a login or with a token that can"
+		return Its("GitHub sign-in can't push to this repo: use Sign in beside it in Settings › Workers, as a login or with a token that can")
 	}
 	if lacks := r.Lacks(repo.WorkerTools); what == StartsJob && len(lacks) > 0 {
 		if i := slices.Index(lacks, "docker"); i >= 0 && r.docker.state != "" && r.docker.state != DockerMissing {
 			lacks[i] = "a docker it can use (" + dockerWhy[r.docker.state] + ")"
 		}
-		return "it lacks " + strings.Join(lacks, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup checklist, in Settings › Workers, installs " +
-			map[bool]string{true: "it", false: "them"}[len(lacks) == 1] + " or says what you have to install"
+		return It("lacks " + strings.Join(lacks, ", ") + ", which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup checklist, in Settings › Workers, installs " +
+			map[bool]string{true: "it", false: "them"}[len(lacks) == 1] + " or says what you have to install")
 	}
-	return ""
+	return Clause{}
 }
 
 // missingSignIn is the item for account c, signed out on the worker alias: it names the account, its folder there and the

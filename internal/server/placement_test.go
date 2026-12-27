@@ -18,8 +18,10 @@ type machine struct {
 	SessionsAtOnce int    `json:"sessionsAtOnce"`
 	SlotsHeld      int    `json:"slotsHeld"`
 	Why            string `json:"why"`
+	StartWhy       string `json:"startWhy"`
+	TerminalWhy    string `json:"terminalWhy"`
+	MenuDisabled   bool   `json:"menuDisabled"`
 	Pick           bool   `json:"pick"`
-	SettingUp      bool   `json:"settingUp"`
 }
 
 type placementState struct {
@@ -106,7 +108,7 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 		t.Fatalf("a repo off workers: %+v", st.Repos[0])
 	}
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
-	if code != http.StatusConflict || !strings.Contains(string(b), "may not run on workers") {
+	if code != http.StatusConflict || !strings.Contains(string(b), "cf-test can't take acme/widgets's job now: this repo may not run on workers (Where jobs run") {
 		t.Fatalf("start on the worker: %d %s", code, b)
 	}
 	if len(ghWrites(s)) != 0 {

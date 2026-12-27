@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/scheduler"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
@@ -44,7 +45,7 @@ func appRig(t *testing.T) (*cloudWorkersRig, *testharness.Cloud) {
 	h := server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
 	h.CloudDir = rig.dir
 	ready := func(string) (workers.Readiness, bool) { return workers.Readiness{Status: workers.Ready}, true }
-	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Readiness: ready, GitHubApp: h.GitHubAppWhy}
+	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Placement: &placement.Checker{Cfg: cfg, Store: store, Readiness: ready, GitHubApp: h.GitHubAppWhy}}
 	rig.h, rig.store = h, store
 	rig.signIn(t)
 	return rig, rig.fake

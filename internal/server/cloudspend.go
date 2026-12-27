@@ -10,7 +10,7 @@ import (
 // Spend cap and availability of cloud workers: a cloud worker's card shows its usage this month (the Mac's
 // console only) and, while the account says cloud workers aren't available (signed out, not included, the spend cap
 // reached), why it takes no job (every device). The account is read again whenever Settings › Workers or Code Factory
-// Cloud loads, which Settings does while it is open; the scheduler asks CloudWhy before each start on a cloud worker.
+// Cloud loads, which Settings does while it is open; placement asks CloudWhy before each start on a cloud worker.
 
 // cloudAvailability is the account's last word on cloud workers, made on first use.
 func (s *Server) cloudAvailability() *cloud.Availability {
@@ -22,7 +22,7 @@ func (s *Server) cloudAvailability() *cloud.Availability {
 	return s.cloudAvail
 }
 
-// CloudWhy is why cloud workers take no job now, "" when they can (scheduler.Scheduler.CloudWhy): fresh reads the
+// CloudWhy is why cloud workers take no job now, "" when they can (placement.Checker.CloudWhy): fresh reads the
 // account again.
 func (s *Server) CloudWhy(ctx context.Context, fresh bool) string {
 	return s.cloudAvailability().Why(ctx, fresh)

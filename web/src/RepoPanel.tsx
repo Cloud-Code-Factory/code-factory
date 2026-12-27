@@ -25,9 +25,9 @@ type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean)
 // Start by hand both start jobs on it; jobs already running keep theirs. With workers, its Machine picks where Start by
 // hand starts a job: Auto's pick until you pick another (a worker, when Auto has none for a repo on workers only), each machine that can't take it now marked with why, and a ?
 // icon whose popover says that Start on picks the account and Machine where it runs, and that Auto follows Where jobs run. Its Open terminal control opens a blank terminal in its
-// checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows: only a worker that is unreachable or being set up, or
-// a worker of a repo that may not run on workers, is disabled, so one kept from jobs (at its sessions at once, say) still opens terminals, and Start waits for a machine
-// that can take the job. The side panel's Terminals view lists the open ones.
+// checkout, Start triage a triage terminal, and Review a review terminal, on the machine the picker shows. The server says, for each machine, why Start can't start a
+// job there, why no terminal opens there, and whether the picker disables it: Start and the terminal buttons are disabled with
+// that reason, so one kept from jobs (at its sessions at once, say) still opens terminals. The side panel's Terminals view lists the open ones.
 //
 // Its header toggles it between open and collapsed. Until the operator toggles it by hand it follows defaultOpen (App
 // opens the repo of the latest started job); a hand toggle is kept in this browser (see loadOpen). Collapsed, the
@@ -91,15 +91,11 @@ export function RepoPanel({
   // A repo on workers only shows the menu with no workers too: the Mac then takes a job only once it is picked.
   const menu = machines.length > 1 || (workersOnly && machines.length > 0);
   const worker = menu ? (kept ?? machines.find((m) => m.pick)?.worker ?? (workersOnly ? aWorker(machines) : "")) : undefined;
-  // Why the machine picked can't take a job started by hand now: Start waits for another pick. That is the
-  // server's rule for a start by hand (scheduler.CanTake), not Auto's: only its slots all held, a worker unreachable,
-  // or a worker of a repo that may not run on workers. A memory pause or a failed readiness check doesn't stop it.
-  const startWhy =
-    worker !== undefined
-      ? byHandWhy(machines.find((m) => m.worker === worker), onWorkers)
-      : menu
-        ? "there are no workers: pick the Mac under Machine to start it there"
-        : undefined;
+  // Why the server would refuse a start by hand, and a terminal, on the machine the menu shows: their buttons wait for
+  // another pick. With no worker to show, terminals open on the Mac.
+  const shown = menu ? machines.find((m) => m.worker === (worker ?? "")) : undefined;
+  const startWhy = menu && worker === undefined ? "there are no workers: pick the Mac under Machine to start it there" : shown?.startWhy;
+  const terminalWhy = shown?.terminalWhy;
   const open = chosen ?? defaultOpen;
   // Terminals open where the Machine picker shows, as Start by hand does.
   const triage = (name: string, issue: number) => onTriage(name, issue, worker);
@@ -145,7 +141,7 @@ export function RepoPanel({
           </p>
         )}
         {menu && (
-          <MachineSelect machines={machines} mayRunOnWorkers={onWorkers} value={worker} switches={switches} onChange={setPicked} />
+          <MachineSelect machines={machines} value={worker} switches={switches} onChange={setPicked} />
         )}
         <AutoControls repo={repo} onAuto={onAuto} />
         {repo.waitingForWorker && (
@@ -156,7 +152,7 @@ export function RepoPanel({
         <p>
           <span>Merge: {repo.merge === "auto" ? "Auto" : "Ask"}</span>
         </p>
-        <OpenTerminal repo={repo.name} onOpen={(name, kind) => onOpenTerminal(name, kind, worker)} />
+        <OpenTerminal repo={repo.name} why={terminalWhy} onOpen={(name, kind) => onOpenTerminal(name, kind, worker)} />
         {repo.missingLabels.length > 0 && (
           <MissingLabels labels={repo.missingLabels} onCreate={(name) => onCreateLabel(repo.name, name)} />
         )}
@@ -165,6 +161,7 @@ export function RepoPanel({
           id={id}
           starting={saving !== null}
           startWhy={startWhy}
+          terminalWhy={terminalWhy}
           onStart={(name, it) => onStart(name, it, worker)}
           onStartAnyway={(name, it) => onStart(name, it, worker, true)}
           onSkip={onSkip}
@@ -183,37 +180,23 @@ export function RepoPanel({
 // a start by hand, else the first a terminal can open on, else the first; undefined with no workers.
 function aWorker(machines: Machine[]): string | undefined {
   const ws = machines.filter((m) => m.worker !== "");
-  return (ws.find((m) => !byHandWhy(m, true)) ?? ws.find((m) => !m.unreachable) ?? ws[0])?.worker;
-}
-
-// byHandWhy is why Start by hand can't start a job on m now (scheduler.CanTake), or undefined when it can: its slots
-// all held, a machine running a capacity test, an unreachable worker, or a worker of a repo that may not run on workers.
-function byHandWhy(m: Machine | undefined, mayRunOnWorkers: boolean): string | undefined {
-  if (!m) return undefined;
-  // m.why is Auto's reason, which can name a readiness check or a memory pause ahead of full slots: name the one that
-  // stops a start by hand.
-  if (m.unreachable || m.testing || (m.worker !== "" && !mayRunOnWorkers)) return m.why;
-  if (m.sessionsAtOnce > 0 && m.slotsHeld >= m.sessionsAtOnce) return m.sessionsAtOnce === 1 ? "its 1 session at once is in use" : `its ${m.sessionsAtOnce} sessions at once are in use`;
-  return undefined;
+  return (ws.find((m) => !m.startWhy) ?? ws.find((m) => !m.terminalWhy) ?? ws[0])?.worker;
 }
 
 // NO_WORKER is the Machine menu's value while it has none: no alias is a "?".
 const NO_WORKER = "?";
 
 // MachineSelect is where Start by hand starts a job, and Shell, Claude, Start triage and Review open: this machine first, then
-// the workers. One that can't take a job now says why; only a worker that is unreachable or being set up, a machine running a capacity test, or any worker of a repo that may
-// not run on workers, is disabled, as no terminal opens there either. With no value (a repo on workers only, and no workers)
+// the workers. One that can't take a job now says why, and the server says which are disabled. With no value (a repo on workers only, and no workers)
 // it shows No worker, and that terminals open on the Mac, until the Mac is picked. Its ? icon says what it picks, that Auto doesn't follow it, and whose
 // sign-in the job uses, and with switches (a Start on beside it) what Start on picks.
 function MachineSelect({
   machines,
-  mayRunOnWorkers,
   value,
   switches,
   onChange,
 }: {
   machines: Machine[];
-  mayRunOnWorkers: boolean;
   value: string | undefined;
   switches: boolean;
   onChange: (worker: string) => void;
@@ -231,7 +214,7 @@ function MachineSelect({
           {machines.map((m) => {
             const name = m.worker === "" ? "The Mac" : m.worker;
             return (
-              <option key={m.worker} value={m.worker} disabled={!!m.unreachable || !!m.settingUp || !!m.testing || (m.worker !== "" && !mayRunOnWorkers)}>
+              <option key={m.worker} value={m.worker} disabled={m.menuDisabled}>
                 {m.why ? `${name}: ${m.why}` : name}
               </option>
             );
@@ -403,6 +386,7 @@ function Sections({
   id,
   starting,
   startWhy,
+  terminalWhy,
   onStart,
   onStartAnyway,
   onSkip,
@@ -416,6 +400,7 @@ function Sections({
   id: string;
   starting: boolean; // a Start on account is being saved: Start waits for it
   startWhy?: string; // why the Machine picked can't take a job now: Start waits for another pick
+  terminalWhy?: string; // why no terminal opens on it: Start triage and Review wait too
   onStart: Act;
   onStartAnyway: Act; // a spec with no tickets yet, held out, as an issue job of its own
   onSkip: Act;
@@ -578,6 +563,7 @@ function Sections({
         filtering={m !== null}
         mine={triageMine}
         onMine={setTriageMine}
+        terminalWhy={terminalWhy}
         onTriage={onTriage}
         onShowTerminal={onShowTerminal}
       />
@@ -590,6 +576,7 @@ function Sections({
         open={pullsOpen}
         onToggle={() => setPullsOpen(!pullsOpen)}
         filtering={m !== null}
+        terminalWhy={terminalWhy}
         onReview={onReview}
         onShowTerminal={onShowTerminal}
         mine={pullsMine}
@@ -612,6 +599,7 @@ function TriageSection({
   filtering,
   mine,
   onMine,
+  terminalWhy,
   onTriage,
   onShowTerminal,
 }: {
@@ -624,6 +612,7 @@ function TriageSection({
   filtering: boolean; // by the panel's filter
   mine: boolean; // only Mine
   onMine: (mine: boolean) => void;
+  terminalWhy?: string; // why no terminal opens on the machine picked
   onTriage: (repo: string, issue: number) => Promise<void>;
   onShowTerminal: (id: string) => void;
 }) {
@@ -638,7 +627,7 @@ function TriageSection({
         ) : (
           <ul aria-label="Triage" id={`${id}-triage`} className="section-scroll">
             {shown.map((is) => (
-              <TriageRow key={is.number} repo={repo} issue={is} onTriage={onTriage} onShowTerminal={onShowTerminal} />
+              <TriageRow key={is.number} repo={repo} issue={is} terminalWhy={terminalWhy} onTriage={onTriage} onShowTerminal={onShowTerminal} />
             ))}
           </ul>
         ))}
@@ -651,11 +640,13 @@ function TriageSection({
 function TriageRow({
   repo,
   issue,
+  terminalWhy,
   onTriage,
   onShowTerminal,
 }: {
   repo: string;
   issue: TriageIssue;
+  terminalWhy?: string;
   onTriage: (repo: string, issue: number) => Promise<void>;
   onShowTerminal: (id: string) => void;
 }) {
@@ -676,7 +667,7 @@ function TriageRow({
             Open its terminal
           </button>
         ) : (
-          <PendingButton aria-label={`Start triage #${issue.number}`} busyLabel="Starting…" onClick={() => onTriage(repo, issue.number)}>
+          <PendingButton aria-label={`Start triage #${issue.number}`} busyLabel="Starting…" disabled={!!terminalWhy} title={terminalWhy} onClick={() => onTriage(repo, issue.number)}>
             Start triage
           </PendingButton>
         ))}
