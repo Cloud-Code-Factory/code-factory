@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import type { InstallPlan, SetupStep, Worker } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import { problem, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 
@@ -50,7 +50,7 @@ const posts = (api: FakeApi, path: string) => api.calls.filter((c) => c.method =
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 describe("A worker's setup checklist", () => {

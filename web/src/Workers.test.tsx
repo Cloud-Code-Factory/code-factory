@@ -10,7 +10,7 @@ import {
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "./App";
 import type { Readiness, Worker } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import {
   FAKE_GITHUB_CODE,
   FAKE_HOST_KEY,
@@ -35,7 +35,7 @@ const ready: Readiness = {
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 async function openWorkers() {

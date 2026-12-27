@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { RepoState } from "./api";
 import { App } from "./App";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
+import { SignIn } from "./SignIn";
 import { FAKE_LOGIN_URL, FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account, account as accountOf, repo as repoOf } from "./test/builders";
 
@@ -39,7 +41,7 @@ async function workInSettings(): Promise<HTMLElement> {
 }
 
 beforeEach(() => {
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 describe("Sign in", () => {
@@ -150,6 +152,50 @@ describe("Sign in", () => {
     expect(await within(w).findByRole("alert")).toHaveTextContent("no sign-in link within 1m0s");
   });
 
+  it("takes a failed read's error away once the sign-in is read again", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal, ended] });
+    openSettingsLink();
+    render(<App />);
+    const w = await workInSettings();
+    fireEvent.click(within(w).getByRole("button", { name: "Sign in" }));
+    await within(w).findByRole("link", { name: /sign-in page/ });
+    const reads = () => api.calls.filter((c) => c.method === "GET" && c.path === "/api/login").length;
+    api.fail = { status: 502, error: "the connection dropped" };
+    expect(await within(w).findByRole("alert")).toHaveTextContent("the connection dropped");
+    const failing = reads();
+    await waitFor(() => expect(reads()).toBeGreaterThan(failing + 1));
+    expect(within(w).getByRole("alert")).toHaveTextContent("the connection dropped");
+    api.fail = undefined;
+    await waitFor(() => expect(within(w).queryByRole("alert")).not.toBeInTheDocument());
+    expect(within(w).getByRole("link", { name: /sign-in page/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a code", "Send code"],
+    ["a Cancel", "Cancel sign-in"],
+  ])("keeps saying why %s was refused through good reads, until the operator acts again", async (_, button) => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal, ended] });
+    openSettingsLink();
+    render(<App />);
+    const w = await workInSettings();
+    fireEvent.click(within(w).getByRole("button", { name: "Sign in" }));
+    await within(w).findByRole("link", { name: /sign-in page/ });
+    fireEvent.change(within(w).getByRole("textbox", { name: "Code" }), { target: { value: "abc-123" } });
+    const reads = () => api.calls.filter((c) => c.method === "GET" && c.path === "/api/login").length;
+    api.fail = { status: 409, error: "not now" };
+    fireEvent.click(within(w).getByRole("button", { name: button }));
+    await waitFor(() => expect(within(w).getByRole("button", { name: button })).toBeEnabled());
+    api.fail = undefined;
+    const refused = reads();
+    await waitFor(() => expect(reads()).toBeGreaterThan(refused + 3));
+    expect(within(w).getByRole("alert")).toHaveTextContent("not now");
+    expect(within(w).getByRole("textbox", { name: "Code" })).toHaveValue("abc-123");
+
+    fireEvent.click(within(w).getByRole("button", { name: "Send code" }));
+    expect(within(w).queryByRole("alert")).not.toBeInTheDocument();
+    await waitFor(() => expect(w).toHaveTextContent("pro"));
+  });
+
   it("cancels a sign-in", async () => {
     const api = installFakeApi({ repos: [repo], accounts: [personal, ended] });
     openSettingsLink();
@@ -182,6 +228,21 @@ describe("Sign in", () => {
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/login", token: FAKE_TOKEN, body: { configDir: "~/.claude-home" } });
     fireEvent.click(within(added).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(within(dialog).queryByRole("group", { name: "Sign in home" })).not.toBeInTheDocument());
+  });
+});
+
+describe("Sign in that starts by itself", () => {
+  it("starts once, also in StrictMode, which shows it twice", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal, ended] });
+    openLink();
+    render(
+      <StrictMode>
+        <App />
+        <SignIn configDir="~/.claude-home" autoStart />
+      </StrictMode>,
+    );
+    expect(await screen.findByRole("link", { name: /sign-in page/ })).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.method === "POST" && c.path === "/api/login")).toHaveLength(1);
   });
 });
 

@@ -16,7 +16,7 @@ import { DOCS } from "./docs";
 import { Runs } from "./InstallTools";
 import { errorMessage, PendingButton } from "./Pending";
 import { SettingsTabLink } from "./SettingsTabLink";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 
 const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
 
@@ -77,7 +77,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
         },
         (err: unknown) => !stop && setProblem(errorMessage(err)),
       );
-    }, loginPoll.ms);
+    }, followPoll.ms);
     return () => {
       stop = true;
       window.clearInterval(tick);
