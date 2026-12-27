@@ -172,7 +172,7 @@ function DefaultLogin({ found, onSignedIn }: { found: Found; onSignedIn: () => P
   }
   if (a && a.checked && !a.error) {
     return (
-      <div>
+      <div className="setup-default-login">
         <p role="status">Your Claude login (~/.claude) isn't signed in. Jobs run on it, so sign it in, now or after setup.</p>
         <SignIn configDir="" onSignedIn={onSignedIn} />
       </div>
@@ -284,7 +284,7 @@ function AccountsStep({
         CLAUDE_CONFIG_DIR), add it as a named account. Most setups add none.
       </p>
       {accounts.length > 0 && (
-        <ul>
+        <ul className="setup-accounts">
           {accounts.map((a) => (
             <li key={a.name} aria-label={a.name}>
               <strong>{a.name}</strong> ({a.configDir}){" "}
