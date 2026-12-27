@@ -7,7 +7,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
@@ -18,7 +20,7 @@ func newUses(t *testing.T) (*uses.Uses, *state.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return uses.New(store), store
+	return uses.New(store, nil), store
 }
 
 func begin(t *testing.T, u *uses.Uses, machine string, k uses.Kind) (end func()) {
@@ -213,5 +215,199 @@ func TestANilUsesGivesEveryMachine(t *testing.T) {
 	begin(t, u, "mini", uses.Job)()
 	if u.Testing("mini") || u.Awake("mini") {
 		t.Error("a nil Uses knows of a use")
+	}
+}
+
+// removable is a Uses with the workers of a config of its own, which add adds one to.
+func removable(t *testing.T, aliases ...string) (u *uses.Uses, store *state.Store, cfg *config.Config) {
+	t.Helper()
+	_, store = newUses(t)
+	cfg = &config.Config{}
+	for _, a := range aliases {
+		add(t, cfg, a)
+	}
+	return uses.New(store, cfg.Worker), store, cfg
+}
+
+func add(t *testing.T, cfg *config.Config, alias string) {
+	t.Helper()
+	if err := cfg.AddWorker(config.Worker{Alias: alias, SessionsAtOnce: 1}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func remove(u *uses.Uses, cfg *config.Config, alias string) error {
+	return u.Remove(func() error { return cfg.RemoveWorker(alias, nil) })
+}
+
+// Once a worker is removed no kind of use begins there, and the refusal says that there is no such worker. The Mac and
+// other workers are given as ever.
+func TestNothingBeginsOnARemovedWorker(t *testing.T) {
+	u, _, cfg := removable(t, "mini", "other")
+	if err := remove(u, cfg, "mini"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range uses.Kinds() {
+		_, err := u.Begin("mini", k)
+		if !errors.As(err, new(config.NotFound)) || err.Error() != "there is no worker mini" {
+			t.Errorf("kind %d: %v", k, err)
+		}
+		begin(t, u, "other", k)()
+		begin(t, u, "", k)()
+	}
+	if u.Awake("mini") || u.Testing("mini") {
+		t.Error("a removed worker is in use")
+	}
+}
+
+// Starts at the same moment as a removal: each either began before it, and is there to be told to end, or is refused.
+func TestStartsDuringARemovalAreSeenOrRefused(t *testing.T) {
+	for range 200 {
+		u, _, cfg := removable(t, "mini")
+		var wg sync.WaitGroup
+		var removed atomic.Bool
+		start := make(chan struct{})
+		for _, k := range uses.Kinds() {
+			wg.Go(func() {
+				<-start
+				after := removed.Load()
+				if _, err := u.Begin("mini", k); err == nil && after {
+					t.Errorf("kind %d began after the removal", k)
+				}
+			})
+		}
+		wg.Go(func() {
+			<-start
+			if err := remove(u, cfg, "mini"); err != nil {
+				t.Error(err)
+			}
+			removed.Store(true)
+		})
+		close(start)
+		wg.Wait()
+	}
+}
+
+// Every kind is told to end at once, so one that is slow holds up no other, and End waits for the slowest. Another machine
+// can be used meanwhile, and so can one added again.
+func TestEndTellsEveryKindAtOnce(t *testing.T) {
+	u, _, cfg := removable(t, "mini", "other")
+	if err := remove(u, cfg, "mini"); err != nil {
+		t.Fatal(err)
+	}
+	var told sync.WaitGroup
+	told.Add(len(uses.Kinds()))
+	slow, ended := make(chan struct{}), make(chan struct{})
+	var ends uses.Ends
+	for _, k := range uses.Kinds() {
+		ends[k] = func(alias string) {
+			if alias != "mini" {
+				t.Errorf("told to end on %q", alias)
+			}
+			told.Done()
+			told.Wait() // until every other was told
+			if k == uses.Install {
+				<-slow
+			}
+		}
+	}
+	go func() { defer close(ended); u.End("mini", ends) }()
+	told.Wait()
+	begin(t, u, "other", uses.CapacityTest)()
+	add(t, cfg, "mini")
+	begin(t, u, "mini", uses.CapacityTest)()
+	select {
+	case <-ended:
+		t.Fatal("it didn't wait for the slowest")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(slow)
+	<-ended
+	if left := (uses.Ends{uses.Job: func(string) {}}).Missing(); len(left) != len(uses.Kinds())-1 || slices.Contains(left, uses.Job) {
+		t.Errorf("missing %v", left)
+	}
+}
+
+// A worker added again under the alias is another: what the old one's uses held isn't held there, and their late end frees
+// nothing of its own.
+func TestAnOldWorkersLateEndLeavesTheNewOneAlone(t *testing.T) {
+	u, _, cfg := removable(t, "mini")
+	oldTest, oldSignIn := begin(t, u, "mini", uses.CapacityTest), begin(t, u, "mini", uses.SignIn)
+	was, err := u.Now("mini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remove(u, cfg, "mini"); err != nil {
+		t.Fatal(err)
+	}
+	add(t, cfg, "mini")
+	if u.Testing("mini") || u.Awake("mini") {
+		t.Error("the new worker is held by the old one's uses")
+	}
+	begin(t, u, "mini", uses.Job)()
+	end := begin(t, u, "mini", uses.CapacityTest)
+	oldTest()
+	oldSignIn()
+	if !u.Testing("mini") {
+		t.Error("the old one's end freed the new one")
+	}
+	end()
+	now, _ := u.Now("mini")
+	if n := uses.Now(u.Now); !n.Ends(was, "mini") || n.Ends(now, "mini") || !n.Replaced(was) || n.Gone(was) == nil || n.Gone(now) != nil {
+		t.Errorf("which is which: %+v, %+v", was, now)
+	}
+}
+
+// A worker put back, as a cloud worker that couldn't be deleted is, is the same one, with what runs there.
+func TestAWorkerPutBackIsTheSameOne(t *testing.T) {
+	u, _, cfg := removable(t, "mini")
+	end := begin(t, u, "mini", uses.CapacityTest)
+	was, _ := cfg.Worker("mini")
+	if err := remove(u, cfg, "mini"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.AddWorker(was); err != nil {
+		t.Fatal(err)
+	}
+	if !u.Testing("mini") {
+		t.Error("its test was forgotten")
+	}
+	end()
+	begin(t, u, "mini", uses.Job)()
+}
+
+// A job that opened as its worker is removed is either kept, and then the removal is refused with its name, or it isn't.
+func TestAJobIsNeverKeptOnARemovedWorker(t *testing.T) {
+	for i := range 200 {
+		u, store, cfg := removable(t, "mini")
+		w, err := u.Now("mini")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kept bool
+		var refused error
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			kept = u.Keep(w, func() {
+				if err := store.Put(state.Job{ID: "a", Name: "gears", Repo: "o/r", Worker: "mini", Status: state.Working}); err != nil {
+					t.Error(err)
+				}
+			})
+		})
+		wg.Go(func() {
+			refused = u.Remove(func() error {
+				return cfg.RemoveWorker("mini", func(string) []string {
+					var names []string
+					for _, j := range store.Jobs() {
+						names = append(names, j.Name)
+					}
+					return names
+				})
+			})
+		})
+		wg.Wait()
+		if kept != (refused != nil) || kept != (len(store.Jobs()) == 1) {
+			t.Fatalf("round %d: kept %v, the removal %v, %d jobs", i, kept, refused, len(store.Jobs()))
+		}
 	}
 }

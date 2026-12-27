@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,10 @@ type Manager struct {
 	// shrunk to share a collect (worker.go): their next collect asks for a full part (machine.Spool.Whole).
 	wholeMu    sync.Mutex
 	wholeParts map[string]bool
+
+	// startsMu guards starts: the starts of jobs and blank terminals under way (starts.go).
+	startsMu sync.Mutex
+	starts   map[*starting]bool
 
 	openMu  sync.Mutex
 	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
@@ -262,7 +267,7 @@ func (m *Manager) knownWorker(worker string) error {
 		return nil
 	}
 	if _, ok := m.Cfg.Worker(worker); !ok {
-		return RefusedBy(worker, "", workers.Says(fmt.Sprintf("no worker named %q in the config", worker)))
+		return noWorker(worker)
 	}
 	if m.Workers == nil {
 		return RefusedBy(worker, "", workers.Says(errNoWorkers.Error()))
@@ -339,7 +344,15 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: time.Now().UTC(), Implementers: implementers,
 		RepoConfig: &repo, Title: q.Title(kind, numbers),
 	}
+	st, err := m.startOn(ctx, uses.Job, worker)
+	if err != nil {
+		return state.Job{}, err
+	}
+	defer st.end()
 	fail := func(err error) (state.Job, error) {
+		if st.gone() && !j.Claimed { // with its worker removed, there is no failed job to look into
+			return state.Job{}, noWorker(worker)
+		}
 		j.Status, j.Error = state.Failed, err.Error()
 		j, perr := m.add(ctx, j)
 		if perr != nil {
@@ -349,22 +362,24 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	}
 
 	// The gate (machine.Begin): the rule for a refusal is about its kind, not about the machine.
-	begun, err := m.machineFor(worker).Begin(ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
+	begun, err := m.machineFor(worker).Begin(st.ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
 	switch {
 	case errors.Is(err, machine.ErrSignInRefused):
 		return fail(err)
 	case errors.Is(err, machine.ErrNotReady):
 		name, why := machine.Why(err)
-		return state.Job{}, RefusedBy(worker, name, why)
+		return state.Job{}, st.refused(RefusedBy(worker, name, why))
+	case errors.As(err, new(config.NotFound)):
+		return state.Job{}, noWorker(worker)
 	case err != nil:
-		return m.failBeforeClaim(worker, err, fail)
+		return m.failBeforeClaim(st, err, fail)
 	}
 	defer begun.Done()
 	// A cloud worker's job reaches GitHub through a grant of its own, placed before its clone needs it; a
 	// start that doesn't end with the job running revokes it.
-	granted, err := m.useGrant(ctx, begun, worker, repo.Name, j.ID, "job")
+	granted, err := m.useGrant(st.ctx, begun, worker, repo.Name, j.ID, "job")
 	if err != nil {
-		return state.Job{}, err
+		return state.Job{}, st.refused(err)
 	}
 	if granted {
 		defer func() {
@@ -373,9 +388,9 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 			}
 		}()
 	}
-	wt, err := begun.Worktree(ctx, j.Name)
+	wt, err := begun.Worktree(st.ctx, j.Name)
 	if err != nil {
-		return m.failBeforeClaim(worker, err, fail)
+		return m.failBeforeClaim(st, err, fail)
 	}
 	j.Worktree, j.Branch, j.Name, j.Notice = wt.Path, wt.Branch, wt.Name, wt.Notice
 	err = claims.Claim(ctx, repo, j.Numbers, j.Name)
@@ -391,22 +406,34 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	opened, err := begun.Open(ctx, machine.Opening{Name: j.Name, Dir: j.Worktree, JobID: j.ID, SessionID: j.SessionID,
 		Prompt: prompt, HookToken: j.HookToken})
 	j.PluginDir, j.Spool = opened.PluginDir, opened.Spool
-	w := opened.Window
-	if err != nil {
-		rerr := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, "failed to start its session")
+	unclaim := func(err error, why string) (state.Job, error) {
+		rerr := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, why)
 		j.Claimed = rerr != nil
 		m.refreshAfterChange(ctx, repo)
 		return fail(errors.Join(fmt.Errorf("starting its session: %w", err), rerr))
 	}
-	j.Window, j.Pane, j.Status = w.ID, w.Pane, state.Working
-	return m.add(ctx, j)
+	if err != nil {
+		return unclaim(err, "failed to start its session")
+	}
+	j.Window, j.Pane, j.Status = opened.Window.ID, opened.Window.Pane, state.Working
+	j.Since = time.Now().UTC()
+	if !m.Uses.Keep(st.on, func() { err = m.Store.Put(j) }) {
+		if _, eerr := m.endWindow(context.WithoutCancel(ctx), &j, machine.Keep); eerr != nil {
+			slog.Warn("a job's session left on a removed worker", "job", j.Name, "worker", worker, "error", eerr)
+		}
+		j.Window, j.Pane, j.KillOnReach = "", "", ""
+		return unclaim(noWorker(worker), "had its worker removed as it started")
+	}
+	m.afterChange(ctx, state.Job{}, j)
+	return j, err
 }
 
 // failBeforeClaim is a start that went wrong before anything was claimed: refused when its machine can't be reached
 // (WorkerNotReady), so the queue item stays queued, and a failed job otherwise.
-func (m *Manager) failBeforeClaim(worker string, err error, fail func(error) (state.Job, error)) (state.Job, error) {
+func (m *Manager) failBeforeClaim(st *starting, err error, fail func(error) (state.Job, error)) (state.Job, error) {
+	worker := st.on.Alias
 	if errors.Is(err, machine.ErrUnreachable) {
-		return state.Job{}, RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err)))
+		return state.Job{}, st.refused(RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err))))
 	}
 	return fail(err)
 }

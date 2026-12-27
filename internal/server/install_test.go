@@ -25,7 +25,7 @@ func installs(t *testing.T) (*workersRig, func() []string) {
 	rig.checker.Check(t.Context(), "box")
 	var mu sync.Mutex
 	var sent []string
-	rig.h.Installs = &install.Manager{Use: rig.h.Use(uses.Install), Plan: rig.h.InstallPlan, OnEnded: func(worker string) { rig.checker.Check(context.Background(), worker) },
+	rig.h.Installs = &install.Manager{Use: rig.h.Use(uses.Install), Worker: rig.h.Uses.Now, Plan: rig.h.InstallPlan, OnEnded: func(worker string) { rig.checker.Check(context.Background(), worker) },
 		Cmd: func(ctx context.Context, _, script string, _ bool) *exec.Cmd {
 			mu.Lock()
 			defer mu.Unlock()

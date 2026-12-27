@@ -223,6 +223,53 @@ func TestWatchWorkersForgetsAWorkerTheCLIRemoved(t *testing.T) {
 	waitFor("it to be forgotten", func() bool { r, ok := m.Last("mini"); return !ok && len(r.Warnings) == 0 })
 }
 
+// Ending what ran on a worker the CLI removed doesn't hold up the checks of the others, and is waited for as the watch ends.
+func TestWatchWorkersLooksAfterTheOthersAsOneEnds(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 1}]}`)
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workers.Monitor{SSH: workers.SSH{Bin: fakeSSHBin(t), ControlDir: t.TempDir()}, Reach: &workers.Reach{}}
+	ending, slow := make(chan string, 1), make(chan struct{})
+	removed := func(alias string) { ending <- alias; <-slow }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); watchWorkers(ctx, cfg, m, nil, removed, 10*time.Millisecond, time.Hour) }()
+	checked := func(alias string) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, ok := m.Last(alias); ok {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("%s was never checked", alias)
+			}
+		}
+	}
+	checked("mini")
+	if code, out, errOut := runWorkers(t, dir, "remove", "mini"); code != 0 {
+		t.Fatalf("remove: %d %q %q", code, out, errOut)
+	}
+	if alias := <-ending; alias != "mini" {
+		t.Errorf("ended what runs on %q", alias)
+	}
+	if code, out, errOut := runWorkers(t, dir, "add", "nas"); code != 0 {
+		t.Fatalf("add: %d %q %q", code, out, errOut)
+	}
+	checked("nas")
+	cancel()
+	select {
+	case <-done:
+		t.Error("the watch ended with something still ending")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(slow)
+	<-done
+}
+
 // A worker held (a cloud worker still being made) isn't connected to until it no longer is.
 func TestWatchWorkersLeavesAHeldWorkerAlone(t *testing.T) {
 	dir := t.TempDir()

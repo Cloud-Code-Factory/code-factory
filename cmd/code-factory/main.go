@@ -538,7 +538,7 @@ func start(o options) (*started, error) {
 	if err := h.Connect.Clear(); err != nil {
 		slog.Error("removing what machines that weren't added left", "error", err.Error())
 	}
-	h.Uses = uses.New(store)
+	h.Uses = uses.New(store, cfg.Worker)
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir}}
@@ -605,28 +605,28 @@ func start(o options) (*started, error) {
 		monitor.Check(context.Background(), worker)
 		h.Sched.Kick()
 	}
-	h.Logins = &login.Manager{Claude: cfg.ClaudeBin, Env: os.Environ(), Dir: o.dir, Use: h.Use(uses.SignIn), OnSignedIn: func(configDir string) {
+	h.Logins = &login.Manager{Claude: cfg.ClaudeBin, Env: os.Environ(), Dir: o.dir, Use: h.Use(uses.SignIn), Worker: h.Uses.Now, OnSignedIn: func(configDir string) {
 		h.Accounts.Recheck(context.Background(), configDir)
 		h.Sched.Kick()
 	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
 	}, OnWorkerSignedIn: checkSignedIn}
 	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
-	h.GitHubLogins = &login.Manager{GitHub: true, Use: h.Use(uses.SignIn), Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
+	h.GitHubLogins = &login.Manager{GitHub: true, Use: h.Use(uses.SignIn), Worker: h.Uses.Now, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
 	}, RemoteToken: func(ctx context.Context, worker string) *exec.Cmd {
 		return ssh.Cmd(ctx, worker, workers.GitHubTokenScript(), false)
 	}, OnWorkerSignedIn: checkSignedIn}
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
-	h.FirstRuns = &firstrun.Manager{Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
+	h.FirstRuns = &firstrun.Manager{Worker: h.Uses.Now, Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
-	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
+	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)
 	// Copies of a built-in workload are run there, or on the Mac itself, to see how many implementers it keeps up with. It
 	// takes no job meanwhile.
-	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Check: h.CapacityCheck, Dir: o.dir,
+	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Worker: h.Uses.Now, Check: h.CapacityCheck, Dir: o.dir,
 		Local:      &capacity.Local{Env: sessions.CleanEnv(os.Environ(), ""), CPUs: runtime.NumCPU(), Memory: resources.System{}.Machine},
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Jobs.OnChange = h.Sched.OnChange

@@ -266,7 +266,7 @@ func usesOf(t *testing.T, r *rig) *uses.Uses {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := uses.New(store)
+	u := uses.New(store, nil)
 	switch a := r.machine.a.(type) {
 	case worker:
 		a.uses = u

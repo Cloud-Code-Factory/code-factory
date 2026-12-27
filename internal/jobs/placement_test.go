@@ -22,7 +22,7 @@ func placedManager(t *testing.T) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Manager{Store: store, Uses: uses.New(store), Workers: &workers.SSH{}, Cfg: &config.Config{MachineSessions: 1,
+	return &Manager{Store: store, Uses: uses.New(store, nil), Workers: &workers.SSH{}, Cfg: &config.Config{MachineSessions: 1,
 		Repos:   []config.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, {Name: "acme/local", WhereJobsRun: config.MacOnly}},
 		Workers: []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}}}
 }

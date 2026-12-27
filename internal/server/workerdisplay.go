@@ -49,7 +49,7 @@ type displayRequest struct {
 
 // NewDisplays is the Manager that sets up and removes workers' wall displays, over cmd (workers.SSH.Cmd).
 func (s *Server) NewDisplays(cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd) *install.Manager {
-	return &install.Manager{Cmd: cmd, Use: s.Use(uses.Display), Plan: s.displayPlan, Secret: s.displaySecret, OnStart: s.displayStarts, OnEnded: s.displayEnded,
+	return &install.Manager{Cmd: cmd, Use: s.Use(uses.Display), Worker: s.Uses.Now, Plan: s.displayPlan, Secret: s.displaySecret, OnStart: s.displayStarts, OnEnded: s.displayEnded,
 		Timeout: displayRunLimit, Folder: workers.DisplayWorkDir, What: "the change to the wall display"}
 }
 
@@ -200,6 +200,9 @@ func (s *Server) displayStarts(alias string, choice workers.InstallChoice) error
 // one has left the new one there; a first setup that failed stays unfinished.
 func (s *Server) displayEnded(alias string) {
 	run := s.Displays.State(alias)
+	if run.Phase == "" {
+		return // its worker was removed meanwhile
+	}
 	if run.Error != "" {
 		wrote := slices.ContainsFunc(run.Runs, func(r workers.InstallRun) bool { return r.DisplayToken && r.State == workers.RunDone })
 		if wk, _ := s.cfg.Worker(alias); !wrote || wk.WallDisplay == nil || wk.WallDisplay.Link == "" {
@@ -227,12 +230,8 @@ func (s *Server) startDisplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, err := s.runDisplay(req)
-	if errors.Is(err, install.ErrClosed) {
-		httpError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
 	if err != nil {
-		httpError(w, http.StatusConflict, err.Error())
+		notStarted(w, err, http.StatusConflict)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"install": st})

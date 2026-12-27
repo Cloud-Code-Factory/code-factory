@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -89,12 +90,8 @@ func (s *Server) startCapacityTest(w http.ResponseWriter, alias string) {
 	}
 	st, err := s.Capacity.Start(alias)
 	logAction("test a machine's capacity", err, "machine", machineName(alias))
-	if errors.Is(err, capacity.ErrClosed) {
-		httpError(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
 	if err != nil {
-		httpError(w, http.StatusConflict, err.Error())
+		notStarted(w, err, http.StatusConflict)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"test": st})
@@ -118,7 +115,7 @@ func (s *Server) billed(alias string) bool {
 func (s *Server) CapacityCheck(ctx context.Context, alias string) (capacity.Machine, error) {
 	refuse := func(why string) (capacity.Machine, error) { return capacity.Machine{}, errors.New(why) }
 	if _, ok := s.cfg.Worker(alias); !ok || s.Workers == nil {
-		return refuse("there is no worker " + alias)
+		return capacity.Machine{}, config.NotFound{Msg: "there is no worker " + alias}
 	}
 	rd := s.Workers.Check(ctx, alias)
 	switch {

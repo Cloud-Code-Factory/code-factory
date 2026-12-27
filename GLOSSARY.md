@@ -45,7 +45,7 @@ Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine 
 _Avoid_: host, node, target
 
 **Use** (of a machine):
-Something Code Factory runs on a machine, from the moment it is given the machine until it gives it back: a job or a blank terminal, open or only starting, a capacity test, an install, a change to a wall display, a first-run terminal, or a sign-in. Whatever wants to run there asks for the machine first, and gets it or is told which use is in the way. A capacity test runs beside no other use but a sign-in; any other two may run together. A Fly Sprite with no use is asleep. Reading or checking a machine isn't a use, and neither is what its CPU and memory are at (resource use).
+Something Code Factory runs on a machine, from the moment it is given the machine until it gives it back: a job or a blank terminal, open or only starting, a capacity test, an install, a change to a wall display, a first-run terminal, or a sign-in. Whatever wants to run there asks for the machine first, and gets it or is told which use is in the way. A capacity test runs beside no other use but a sign-in; any other two may run together. Once a worker is removed nothing is given it, and what it was given ends, all at once; one added again under its alias is another worker. A Fly Sprite with no use is asleep. Reading or checking a machine isn't a use, and neither is what its CPU and memory are at (resource use).
 _Avoid_: claim (an issue's), hold, lock, reservation
 
 **Step**:

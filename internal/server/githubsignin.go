@@ -78,14 +78,14 @@ func gitHubSignInStarted(w http.ResponseWriter, t login.Target, st login.State, 
 	if err != nil {
 		code := http.StatusInternalServerError
 		switch {
-		case errors.Is(err, login.ErrClosed), errors.Is(err, login.ErrNoWorkers):
+		case errors.Is(err, login.ErrNoWorkers):
 			code = http.StatusServiceUnavailable
 		case errors.Is(err, login.ErrUnderWay):
 			code = http.StatusConflict
 		case errors.Is(err, login.ErrBadToken):
 			code = http.StatusBadRequest
 		}
-		httpError(w, code, err.Error())
+		notStarted(w, err, code)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"login": st})

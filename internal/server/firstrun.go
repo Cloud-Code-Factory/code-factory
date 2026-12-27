@@ -1,8 +1,10 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
@@ -32,6 +34,10 @@ func (s *Server) firstRun(w http.ResponseWriter, r *http.Request) {
 	}
 	// Asked for before the terminal open there, if one is, is taken over: the worker isn't free in between.
 	end, err := s.Use(uses.FirstRun)(worker)
+	if errors.As(err, new(config.NotFound)) {
+		term.Gone(w, r, err.Error())
+		return
+	}
 	if err != nil {
 		term.CantOpen(w, r, err.Error())
 		return

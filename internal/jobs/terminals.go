@@ -16,6 +16,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -138,9 +139,14 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	if !ok {
 		return state.Terminal{}, Refused{fmt.Sprintf("no account named %q in the config", repo.Account)}
 	}
-	begun, dir, err := m.terminalDir(ctx, repo, acct, &t)
+	st, err := m.startOn(ctx, uses.Terminal, worker)
 	if err != nil {
 		return state.Terminal{}, err
+	}
+	defer st.end()
+	begun, dir, err := m.terminalDir(st.ctx, repo, acct, &t)
+	if err != nil {
+		return state.Terminal{}, st.refused(err)
 	}
 	defer begun.Done()
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
@@ -149,13 +155,17 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: t.PullRequest > 0 && !t.Fork}) // the plugin is for Merge, which a fork's never has
 	if err != nil {
 		m.discardTerminal(ctx, t)
+		if st.gone() {
+			_, _ = m.Store.RemoveTerminal(t.ID) // kept for once its worker is back, which it won't be
+			return state.Terminal{}, noWorker(worker)
+		}
 		if errors.Is(err, machine.ErrUnreachable) {
 			return state.Terminal{}, terminalUnreachable(t.Worker, err)
 		}
 		return state.Terminal{}, err
 	}
 	t.PluginDir = opened.PluginDir
-	return m.keepTerminal(ctx, t, opened.Window)
+	return m.keepTerminal(ctx, st, t, opened.Window)
 }
 
 // terminalName is the name blank terminal t is given: <repo>-<kind>-<id4>, for a triage terminal
@@ -171,10 +181,15 @@ func terminalName(t state.Terminal) string {
 	return tmux.WindowName(fmt.Sprintf("%s-%s-%s", shortName(t.Repo), t.Kind, t.ID[:4]))
 }
 
-// keepTerminal puts t, opened in window w, on the state file's list; when it can't, its window and worktree go.
-func (m *Manager) keepTerminal(ctx context.Context, t state.Terminal, w tmux.Window) (state.Terminal, error) {
+// keepTerminal puts t, which st opened in window w, on the state file's list; when it can't, or its worker was removed
+// meanwhile, its window and worktree go.
+func (m *Manager) keepTerminal(ctx context.Context, st *starting, t state.Terminal, w tmux.Window) (state.Terminal, error) {
 	t.Window, t.Pane = w.ID, w.Pane
-	if err := m.Store.PutTerminal(t); err != nil {
+	var err error
+	if !m.Uses.Keep(st.on, func() { err = m.Store.PutTerminal(t) }) {
+		err = noWorker(t.Worker)
+	}
+	if err != nil {
 		if eerr := m.endTerminal(context.WithoutCancel(ctx), t, w.ID, closeRule(t)); eerr != nil {
 			slog.Warn("blank terminal not kept", "terminal", t.ID, "worker", t.Worker, "error", eerr)
 		}
@@ -202,6 +217,8 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 	refused := func(err error) error {
 		var cf machine.CloneFailed
 		switch {
+		case errors.As(err, new(config.NotFound)):
+			return noWorker(t.Worker)
 		case errors.Is(err, machine.ErrNotReady):
 			return WorkerNotReady{Worker: t.Worker, Msg: err.Error() + ": no terminal opened"}
 		case errors.Is(err, machine.ErrUnreachable):
