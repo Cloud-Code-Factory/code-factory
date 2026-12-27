@@ -68,6 +68,12 @@ instead.
 An app in the terminal never reads your clipboard. It can put text there only just after you click or type in the
 terminal, so a program a job runs can't set it while you're working elsewhere.
 
+## Icons in your prompt
+
+A shell prompt such as oh-my-posh's or starship's draws icons that only a Nerd Font has. They show in the console's
+terminals on any device, a phone too, with no font to install: a device that has none of the common Nerd Fonts gets the
+icons from the console, the first time a terminal shows one.
+
 ## A terminal open on two screens
 
 A terminal has one size, however many screens show it, and **the screen in use sets it**: the one where you last opened

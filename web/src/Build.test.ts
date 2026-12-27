@@ -36,6 +36,29 @@ describe("the built page", () => {
     expect(later.sort()).toEqual(["css", "js"]);
   });
 
+  // The browser downloads a font only for a character in its unicode-range that no font before it in the list has.
+  it("brings the icons' font with the terminal's CSS, for icons only", () => {
+    const fonts = [...files.keys()].filter((f) => f.endsWith(".woff2"));
+    expect(fonts).toHaveLength(1);
+    const naming = [...files].filter(([, text]) => text.includes(fonts[0]!));
+    expect(naming).toHaveLength(1); // no page preloads it
+    const [css, text] = naming[0]!;
+    expect(css).toMatch(/\.css$/);
+    expect(isTerminal(text)).toBe(true);
+    const face = /@font-face\s*\{[^}]*\}/.exec(text)![0];
+    expect(face).toMatch(/font-family:\s*["']?Code Factory Symbols["']?[;}]/);
+    expect(face).toContain(`url(/${fonts[0]})`);
+    const ranges = /unicode-range:([^;}]+)/i.exec(face)![1]!.split(",").map((r) => {
+      const [from, to] = r.trim().replace(/^U\+/i, "").split("-");
+      return [parseInt(from!, 16), parseInt(to ?? from!, 16)] as const;
+    });
+    const covers = (c: number) => ranges.some(([from, to]) => from <= c && c <= to);
+    // Powerline, Devicons, Font Awesome, Octicons, and the first and last of Material Design's.
+    for (const c of [0xe0b0, 0xe0d7, 0xe700, 0xf015, 0xf533, 0xf0001, 0xf1af0]) expect(covers(c), c.toString(16)).toBe(true);
+    // Letters, box drawing, and the prompt mark and lightning that ordinary fonts have.
+    for (const c of ["W", "é", "─", "█", "❯", "⚡", "漢", "😀"]) expect(covers(c.codePointAt(0)!), c).toBe(false);
+  });
+
   it("gives the wall display a page of its own, with none of the terminal's code or the splash screen", () => {
     const linked = linkedBy("display.html");
     expect(linked.map((f) => f.replace(/.*\./, "")).sort()).toEqual(["css", "js", "js"]);

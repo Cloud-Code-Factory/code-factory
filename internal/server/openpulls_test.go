@@ -221,7 +221,13 @@ func TestAnOpenPullRequestNamesTheRunningJobThatHasIt(t *testing.T) {
 // whether it is a draft: its status and what that means stay as they were. A fork's branch of the same name isn't its.
 func TestAWorkingJobShowsItsOpenPullRequest(t *testing.T) {
 	testharness.Parallel(t)
-	s, j := startedJob(t)
+	// Read again only when asked: a pass of the server's own would count as the refresh's.
+	s, _ := widgets(t, testharness.Options{Refresh: time.Hour})
+	code, j, msg := start(t, s, `{"repo":"acme/widgets","number":3}`)
+	if code != http.StatusOK {
+		t.Fatalf("start: %d %q", code, msg)
+	}
+	s.WaitFor("the session", func() bool { return strings.Contains(s.Screen(j.Name), "fake claude: session") })
 	branch := branchOf(s, j.ID)
 	fork := testharness.PR{Number: 51, Head: branch, CrossRepository: true}
 	s.SetPRs("acme/widgets", fork)
