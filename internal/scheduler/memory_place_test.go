@@ -86,8 +86,8 @@ func TestThisMachineAtCriticalPressureLeavesTheWorkers(t *testing.T) {
 		t.Errorf("acme/local held back for %q, want %q", why, want)
 	}
 	// Start by hand still works on the Mac.
-	if err := w.s.CanTake(w.cfg.RepoList()[1], ""); err != nil {
-		t.Errorf("Start by hand here refused: %v", err)
+	if why := w.startWhy(w.cfg.RepoList()[1], ""); why != "" {
+		t.Errorf("Start by hand here refused: %q", why)
 	}
 }
 

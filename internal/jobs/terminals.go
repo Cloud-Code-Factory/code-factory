@@ -12,6 +12,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
@@ -64,8 +65,9 @@ type TerminalOpening struct {
 // (terminalDir), then Open, through code-factory's launcher. A gate that refuses (on this Mac, a repo folder that is
 // missing; on a worker, its readiness check) or a worktree that can't be made is Refused, with nothing opened; when
 // it ends, endTerminal removes the worktree. Both run on the repo's account's environment, without the forbidden
-// variables. No slot is held, here or on a worker. A repo whose Where jobs run is The Mac only
-// opens none on a worker (Refused). On a cloud worker it reaches GitHub through a grant of its own, as a job does:
+// variables. No slot is held, here or on a worker. A machine that
+// can't take one (placement: the repo's Where jobs run is The Mac only, it is being set up, or it runs a capacity test) is
+// a WorkerNotReady. On a cloud worker it reaches GitHub through a grant of its own, as a job does:
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //
 // With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>. An issue has at most
@@ -91,20 +93,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	if o.PullRequest < 0 || (o.PullRequest > 0 && (kind != state.TermClaude || issue > 0)) || (o.Fix && o.PullRequest == 0) {
 		return state.Terminal{}, BadReview{PullRequest: o.PullRequest, Issue: issue, Kind: kind, Fix: o.Fix}
 	}
-	if worker != "" {
-		wk, ok := m.Cfg.Worker(worker)
-		if !ok {
-			return state.Terminal{}, Refused{fmt.Sprintf("no worker named %q in the config", worker)}
-		}
-		if wk.SettingUp {
-			return state.Terminal{}, Refused{settingUp(worker)}
-		}
-		if m.Workers == nil {
-			return state.Terminal{}, Refused{errNoWorkers.Error()}
-		}
-		if !repo.MayRunOnWorkers() {
-			return state.Terminal{}, Refused{fmt.Sprintf("%s may not run on workers (Where jobs run, in its settings, is The Mac only): no terminal opened on %s", repo.Name, worker)}
-		}
+	if err := m.knownWorker(worker); err != nil {
+		return state.Terminal{}, err
 	}
 	if issue > 0 {
 		// One at a time for the issue, so two Start triage clicks at once can't both find none open; other issues' open
@@ -129,6 +119,11 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 			}
 			return open, nil
 		}
+	}
+	if err := m.refusedBy(ctx, repo, worker, placement.Terminal); err != nil {
+		return state.Terminal{}, err
+	}
+	if o.PullRequest > 0 {
 		m.awaitReviewEnds(ctx, repo.Name, o.PullRequest, worker)
 		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest, o.Fix)
 		if err != nil {

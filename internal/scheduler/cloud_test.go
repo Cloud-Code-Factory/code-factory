@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // Cloud workers' availability: while the Code Factory Cloud account says cloud workers aren't available
@@ -34,8 +36,8 @@ func cloudWorld(t *testing.T, acct *cloudAccount) *placeWorld {
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)},
 		[]config.Worker{{Alias: "forge", SessionsAtOnce: 2, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}},
 			{Alias: "mini", SessionsAtOnce: 1}}, 0)
-	w.s.CloudWhy = acct.ask
-	w.s.GitHubApp = func(string) string { return "" } // the Code Factory GitHub App is installed on the repo
+	w.s.Placement.CloudWhy = acct.ask
+	w.s.Placement.GitHubApp = func(string) string { return "" } // the Code Factory GitHub App is installed on the repo
 	return w
 }
 
@@ -66,8 +68,8 @@ func TestAutoAsksTheAccountBeforeEachStartOnACloudWorker(t *testing.T) {
 	acct := &cloudAccount{why: atCap} // the last read said available; the cap was reached since
 	w := cloudWorld(t, acct)
 	w.pass()
-	if acct.fresh == 0 {
-		t.Error("the account wasn't asked before the start")
+	if acct.fresh != 1 {
+		t.Errorf("the account was asked %d times before the start, want once", acct.fresh)
 	}
 	if got := w.on(); got["forge"] != 0 {
 		t.Errorf("started %v, want none on forge", w.started)
@@ -103,14 +105,24 @@ func TestAJobRunningOnACloudWorkerIsLeftToFinish(t *testing.T) {
 	}
 }
 
-// Start by hand on a cloud worker is refused too while it is unavailable, with why.
-func TestCanTakeRefusesAnUnavailableCloudWorker(t *testing.T) {
-	acct := &cloudAccount{why: "this Mac is signed out of Code Factory Cloud"}
-	w := cloudWorld(t, acct)
-	if err := w.s.CanTake(w.cfg.RepoList()[0], "forge"); err == nil || !strings.Contains(err.Error(), "signed out") {
-		t.Errorf("forge, signed out: %v", err)
+// Through the jobs module itself, a start by Auto on a cloud worker asks the account afresh once, and its refusal is what
+// the repo waits for, in the account's own words.
+func TestAutosStartAsksTheAccountOnce(t *testing.T) {
+	acct := &cloudAccount{why: atCap} // the last read said available
+	w := newPlaceWorld(t, []config.Repo{workersOnly("acme/widgets", 3)},
+		[]config.Worker{{Alias: "forge", SessionsAtOnce: 2, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}}}, 0)
+	w.s.Placement.CloudWhy = acct.ask
+	w.s.Placement.GitHubApp = func(string) string { return "" }
+	w.s.Jobs = &jobs.Manager{Cfg: w.cfg, Store: w.store, Workers: &workers.SSH{}, Placement: w.s.Placement}
+	w.s.startItem = nil
+	w.pass()
+	if acct.fresh != 1 {
+		t.Errorf("asked afresh %d times for the start, want once", acct.fresh)
 	}
-	if err := w.s.CanTake(w.cfg.RepoList()[0], "mini"); err != nil {
-		t.Errorf("mini, a self-run worker: %v", err)
+	if got, want := w.waiting(0), "Waiting for a worker: forge: "+atCap; got != want {
+		t.Errorf("says %q, want %q", got, want)
+	}
+	if js := w.store.Jobs(); len(js) != 0 {
+		t.Errorf("jobs recorded: %+v", js)
 	}
 }

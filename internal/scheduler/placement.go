@@ -2,8 +2,6 @@ package scheduler
 
 import (
 	"cmp"
-	"context"
-	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -11,12 +9,13 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
-	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Placement (ADR 0007): which machine a job starts on. A job holds a slot on its repo (the repo's sessions at once,
+// Placing Auto's jobs (ADR 0007): which machine a job starts on. Why a machine can't take a job started by hand or a
+// blank terminal is package placement's; Auto's own reasons, and its choice, are here. A job holds a slot on its repo (the repo's sessions at once,
 // across every machine) and on its machine (the machine's sessions at once, across every repo: a worker's is set when
 // it is added; this machine's is none unless you set one). A memory-paused machine (memory.go) takes no Auto job. Auto puts a job on a worker first: the ready worker with
 // free slots, most free slots first, then by alias. It uses this machine only when no worker can take it, or the repo
@@ -33,15 +32,6 @@ func (m Machine) free() int {
 // Not ready yet: why a worker with no readiness check is passed over.
 const notCheckedYet = "its readiness check hasn't finished yet"
 
-// unreachableWhy is why a worker its last readiness check couldn't reach takes no job.
-const unreachableWhy = "it is unreachable"
-
-// offWorkers is why a worker can't take a job of a repo that may not run on workers: it names the setting.
-const offWorkers = "this repo may not run on workers (Where jobs run, in its settings, is The Mac only)"
-
-// settingUp is why a worker whose setup isn't finished takes no job, by Auto or by hand.
-const settingUp = "it is being set up: press Finish in Settings › Workers once it is ready"
-
 // offTheMac is why Auto puts no job of a repo that runs on workers only on this machine. A start by hand still may.
 const offTheMac = "Auto starts this repo's jobs on workers only"
 
@@ -54,7 +44,7 @@ const noWorkers = "Nothing can start: this repo's jobs run on workers only, and 
 // marked. It asks nothing of a worker or of Code Factory Cloud.
 func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	jobs := s.Store.Jobs()
-	here := Machine{SlotsHeld: SlotsOn(jobs, "")}
+	here := Machine{SlotsHeld: placement.SlotsOn(jobs, "")}
 	var ws []config.Worker
 	if s.Cfg != nil {
 		here.SessionsAtOnce = s.Cfg.MachineSessionsAtOnce()
@@ -67,22 +57,20 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	if repo.OnlyOnWorkers() && fullWhy(here) == "" { // full slots stop a start by hand too, so they are named first
 		here.Why = offTheMac
 	}
-	if s.testing("") { // it has no jobs then, and no start by hand gets past it either
-		here.Why = machine.HeldWhy
+	s.byHand(repo, &here)
+	if here.TerminalWhy != "" { // a capacity test: it has no jobs then, and no start by hand gets past it either
+		here.Why = here.TerminalWhy
 	}
-	s.byHand(repo, config.Worker{}, &here)
 	ms := []Machine{here}
 	for _, w := range ws {
-		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: SlotsOn(jobs, w.Alias)}
-		s.byHand(repo, w, &m)
+		m := Machine{Worker: w.Alias, SessionsAtOnce: w.SessionsAtOnce, SlotsHeld: placement.SlotsOn(jobs, w.Alias)}
+		s.byHand(repo, &m)
 		if m.Why = m.TerminalWhy; m.Why == "" { // what keeps a terminal off it keeps every job off too
 			m.Why = s.readyWhy(w.Alias)
 			switch {
 			case m.Why != "":
-			case s.cloudWhy(w) != "":
-				m.Why = s.cloudWhy(w)
-			case s.appWhy(w, repo) != "":
-				m.Why = s.appWhy(w, repo)
+			case s.placement().LastCloud(repo, w.Alias).Kind != placement.None:
+				m.Why = s.placement().LastCloud(repo, w.Alias).String()
 			case s.heldBack(w.Alias, repo) != "":
 				m.Why = s.heldBack(w.Alias, repo)
 			case s.otherLogin(w.Alias, repo.Account):
@@ -103,38 +91,36 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	return ms
 }
 
-// byHand sets why m, which is w (the zero Worker is this machine), takes no blank terminal and no job started by hand,
-// and whether the Machine menu disables it.
-func (s *Scheduler) byHand(repo config.Repo, w config.Worker, m *Machine) {
-	switch {
-	case w.Alias != "" && !repo.MayRunOnWorkers():
-		m.TerminalWhy = offWorkers
-	case w.SettingUp:
-		m.TerminalWhy = settingUp
-	case s.testing(w.Alias):
-		m.TerminalWhy = machine.HeldWhy
-	}
-	down := ""
-	if w.Alias != "" && s.readyWhy(w.Alias) == unreachableWhy {
-		down = unreachableWhy
-	}
-	m.StartWhy = cmp.Or(m.TerminalWhy, down, fullWhy(*m))
-	m.MenuDisabled = m.TerminalWhy != "" || down != ""
+// byHand sets why m takes no blank terminal and no job of repo started by hand, from the last answers (placement), and
+// whether the Machine menu disables it.
+func (s *Scheduler) byHand(repo config.Repo, m *Machine) {
+	p := s.placement()
+	start, terminal := p.Shown(repo, m.Worker, placement.ByHand), p.Shown(repo, m.Worker, placement.Terminal)
+	m.StartWhy, m.TerminalWhy = start.String(), terminal.String()
+	m.MenuDisabled = terminal.Kind != placement.None || start.Kind == placement.Unreachable
 }
 
-// testing says whether the worker alias ("" the Mac) is running a capacity test.
-func (s *Scheduler) testing(alias string) bool {
-	return s.Testing != nil && s.Testing(alias)
+// placement is Placement, or one that knows only the config and the state file.
+func (s *Scheduler) placement() *placement.Checker {
+	if s.Placement != nil {
+		return s.Placement
+	}
+	return &placement.Checker{Cfg: s.Cfg, Store: s.Store}
+}
+
+// readiness is the worker's last readiness check, and false when none ran.
+func (s *Scheduler) readiness(alias string) (workers.Readiness, bool) {
+	if ask := s.placement().Readiness; ask != nil {
+		return ask(alias)
+	}
+	return workers.Readiness{}, false
 }
 
 // readyWhy is why the worker takes no repo's jobs, from its last readiness check, or "" when it does: what the machine
 // itself lacks. An account that isn't usable there holds back only its own repos (heldBack). An asleep Fly Sprite
 // is as its last check found it, or ready when none ran: its start checks it afresh, which wakes it.
 func (s *Scheduler) readyWhy(alias string) string {
-	if s.Readiness == nil {
-		return notCheckedYet
-	}
-	r, ok := s.Readiness(alias)
+	r, ok := s.readiness(alias)
 	asleep := ok && r.Status == workers.Asleep
 	if asleep {
 		r.Status = r.LastStatus
@@ -149,7 +135,7 @@ func (s *Scheduler) readyWhy(alias string) string {
 	case r.Status == workers.Ready, r.Status == workers.NotReady && missing == "":
 		return ""
 	case r.Status == workers.Unreachable:
-		return unreachableWhy
+		return placement.Reason{Kind: placement.Unreachable}.String()
 	case asleep:
 		// Nothing checks an asleep Sprite on a timer, which would keep it awake: Check again checks it once it is fixed.
 		return "it isn't ready: it needs " + missing + " (it is asleep: press Check again in Settings › Workers once that is fixed)"
@@ -161,19 +147,16 @@ func (s *Scheduler) readyWhy(alias string) string {
 // otherLogin says whether the worker's last readiness check found the account signed in there to another login than
 // here.
 func (s *Scheduler) otherLogin(alias, account string) bool {
-	if s.Readiness == nil {
-		return false
-	}
-	r, ok := s.Readiness(alias)
+	r, ok := s.readiness(alias)
 	return ok && r.OtherLogin(account)
 }
 
 // accountUnchecked says whether no readiness check of the worker has looked at the account, so otherLogin can't tell.
 func (s *Scheduler) accountUnchecked(alias, account string) bool {
-	if alias == "" || s.Readiness == nil || s.CheckWorker == nil {
+	if alias == "" || s.CheckWorker == nil {
 		return false
 	}
-	r, _ := s.Readiness(alias)
+	r, _ := s.readiness(alias)
 	_, looked := r.Account(account)
 	return !looked
 }
@@ -190,23 +173,12 @@ func otherLoginWhy(account string) string {
 
 // heldBack is why the worker takes none of the repo's jobs while it takes others', from its last readiness check, or "".
 func (s *Scheduler) heldBack(alias string, repo config.Repo) string {
-	if s.Readiness == nil {
-		return ""
-	}
-	r, _ := s.Readiness(alias)
+	r, _ := s.readiness(alias)
 	return r.HoldsBack(repo, workers.StartsJob)
 }
 
 // fullWhy says the machine's own slots are all held, or is "".
-func fullWhy(m Machine) string {
-	if m.free() > 0 {
-		return ""
-	}
-	if m.SessionsAtOnce == 1 {
-		return "its 1 session at once is in use"
-	}
-	return fmt.Sprintf("its %d sessions at once are in use", m.SessionsAtOnce)
-}
+func fullWhy(m Machine) string { return placement.Slots(m.SessionsAtOnce, m.SlotsHeld).String() }
 
 // pick is Auto's machine among ms: the worker that can take a job with the most free slots (ties by alias), or this
 // machine when no worker can; false when no machine can.
@@ -322,33 +294,4 @@ func noMachine(repo config.Repo, ms []Machine) string {
 		whys = append(whys, name+": "+m.Why)
 	}
 	return "no machine can take a job (" + strings.Join(whys, "; ") + ")"
-}
-
-// CanTake refuses a start by hand of repo's job on worker ("" this machine) when the repo may not run on workers or the
-// machine's slots are full, or while the worker is being set up or the machine runs a capacity test. A worker's readiness isn't asked here, so one last seen unreachable (StartWhy) isn't
-// refused: the start checks it afresh; nor is a memory pause: starts by hand don't ask.
-func (s *Scheduler) CanTake(repo config.Repo, worker string) error {
-	for _, m := range s.Machines(repo) {
-		if m.Worker != worker {
-			continue
-		}
-		why := cmp.Or(m.TerminalWhy, fullWhy(m))
-		if why == "" && repo.MayRunOnWorkers() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			why = s.cloudRefuses(ctx, worker)
-			cancel()
-		}
-		if wk, ok := s.worker(worker); ok && why == "" && repo.MayRunOnWorkers() {
-			why = s.appWhy(wk, repo)
-		}
-		if why == "" {
-			return nil
-		}
-		name := worker
-		if name == "" {
-			name = "the Mac"
-		}
-		return fmt.Errorf("%s can't take %s's job now: %s", name, repo.Name, why)
-	}
-	return nil // a worker the config hasn't got: the start refuses it
 }
