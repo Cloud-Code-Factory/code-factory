@@ -19,7 +19,7 @@ describe("job states and Needs you", () => {
     render(<App />);
     const rows = await jobRows();
     expect(rows.map((r) => r.querySelector("[data-status]")?.textContent)).toEqual(["working", "needs you", "turn ended"]);
-    for (const r of rows) expect(within(r).getByRole("button", { name: "Show window" })).toBeInTheDocument();
+    for (const r of rows) expect(within(r).getByRole("button", { name: /^Show window/ })).toBeInTheDocument();
   });
 
   it("lists every job waiting on you, with why, and offers to show its window", async () => {

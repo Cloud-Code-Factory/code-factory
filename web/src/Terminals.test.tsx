@@ -71,12 +71,12 @@ describe("blank terminals", () => {
     expect(screen.queryByRole("article", { name: shell.name })).not.toBeInTheDocument();
   });
 
-  it("Open brings its window to the front with the keyboard", async () => {
+  it("Show window brings its window to the front with the keyboard", async () => {
     installFakeApi({ repos: [widgets], terminals: [shell] });
     openLink();
     render(<App />);
     const list = await within(await showView("Terminals")).findByRole("list", { name: "Terminals" });
-    fireEvent.click(within(list).getByRole("button", { name: `Open ${shell.name}` }));
+    fireEvent.click(within(list).getByRole("button", { name: `Show window ${shell.name}` }));
     const win = await screen.findByRole("article", { name: shell.name });
     await waitFor(() => expect(win.querySelector("textarea")).toHaveFocus());
   });

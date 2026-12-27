@@ -50,7 +50,7 @@ describe("Review on an open pull request", () => {
     expect(await screen.findByRole("article", { name: "widgets-review-52" })).toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "claude", pullRequest: 52, fix: true } });
     const row = within(within(list).getAllByRole("listitem")[0]!);
-    await waitFor(() => expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual(["Open its terminal"]));
+    await waitFor(() => expect(row.getAllByRole("button").map((b) => [b.className, b.title])).toEqual([["icon-button", "Open its terminal"]]));
   });
 
   it("says on each button whether it pushes to the branch", async () => {
@@ -87,7 +87,7 @@ describe("Review on an open pull request", () => {
   it("isn't on the row of one a running job has, which opens the job's window", async () => {
     installFakeApi({ repos: [widgets([pr(52, { job: "j3" })])], jobs: [job({ id: "j3", pr: 52 })] });
     const list = await openSection(1);
-    expect(within(list).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open its job"]);
+    expect(within(list).getAllByRole("button").map((b) => [b.className, b.title])).toEqual([["icon-button", "Open its job"]]);
   });
 
   it("says why the server refused it, with nothing opened", async () => {

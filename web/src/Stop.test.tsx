@@ -28,7 +28,7 @@ describe("stopping a job", () => {
     expect(await within(row).findByText("stopped")).toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/stop", token: FAKE_TOKEN, body: { id: "j1" } });
     expect(within(row).queryByRole("button", { name: /Stop/ })).not.toBeInTheDocument();
-    expect(within(row).queryByRole("button", { name: "Show window" })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /^Show window/ })).not.toBeInTheDocument();
     await showView("Repos");
     expect(await screen.findByRole("button", { name: "Start #3" })).toBeInTheDocument();
   });

@@ -4,6 +4,7 @@ import { MineSwitch, noneShown } from "./Mine";
 import { statusWord } from "./statusWords";
 import { PendingButton } from "./Pending";
 import { SectionHeading } from "./QueueSections";
+import { WindowButton } from "./RowIcons";
 import { TerminalAllowed } from "./Terminal";
 
 // OpenPullRequestsSection is a repo's open pull requests under their collapsible heading, with the All / Mine switch,
@@ -106,15 +107,13 @@ function PullRequestRow({
         </p>
       </div>
       {job && (
-        <button type="button" aria-label={`Open its job #${pr.number}`} onClick={() => onShowJob(job)}>
-          Open its job
-        </button>
+        <WindowButton does="Open its job" of={`#${pr.number}`} onClick={() => onShowJob(job)} />
       )}
-      {pr.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
-      {terminals && terminal && (
-        <button type="button" aria-label={`Open its terminal #${pr.number}`} onClick={() => onShowTerminal(terminal)}>
-          Open its terminal
-        </button>
+      {(pr.needsYou || (terminals && terminal)) && (
+        <span className="pr-review">
+          {pr.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
+          {terminals && terminal && <WindowButton does="Open its terminal" of={`#${pr.number}`} onClick={() => onShowTerminal(terminal)} />}
+        </span>
       )}
       {terminals && !terminal && !job && (
         <span className="pr-review">

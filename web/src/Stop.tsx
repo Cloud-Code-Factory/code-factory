@@ -1,24 +1,26 @@
 import { clearFinished, dismissJob, type Job, stopJob, type Window } from "./api";
 import { useConsole } from "./consoleState";
-import { PendingButton } from "./Pending";
+import { iconLook, PendingButton } from "./Pending";
+import { CloseIcon, StopIcon } from "./RowIcons";
 
 // StopButton stops a job: its window goes, its claims are released, its worktree and branch stay.
-export function StopButton({ job }: { job: Job }) {
+// icon draws it as an icon, for the Terminals view's rows; elsewhere it says Stop.
+export function StopButton({ job, icon = false }: { job: Job; icon?: boolean }) {
   const { act } = useConsole();
   return (
-    <PendingButton aria-label={`Stop ${job.name}`} busyLabel="Stopping…" onClick={() => act(() => stopJob(job.id))}>
-      Stop
+    <PendingButton aria-label={`Stop ${job.name}`} busyLabel="Stopping…" onClick={() => act(() => stopJob(job.id))} {...(icon && iconLook("Stop"))}>
+      {icon ? <StopIcon /> : "Stop"}
     </PendingButton>
   );
 }
 
 // DismissButton takes a finished job off the Jobs list. Its worktree and branch stay, and it still counts towards the
-// failed-jobs pause.
-export function DismissButton({ job }: { job: Job }) {
+// failed-jobs pause. icon draws it as an icon, as StopButton's does.
+export function DismissButton({ job, icon = false }: { job: Job; icon?: boolean }) {
   const { act } = useConsole();
   return (
-    <PendingButton aria-label={`Dismiss ${job.name}`} busyLabel="Dismissing…" onClick={() => act(() => dismissJob(job.id))}>
-      Dismiss
+    <PendingButton aria-label={`Dismiss ${job.name}`} busyLabel="Dismissing…" onClick={() => act(() => dismissJob(job.id))} {...(icon && iconLook("Dismiss"))}>
+      {icon ? <CloseIcon /> : "Dismiss"}
     </PendingButton>
   );
 }

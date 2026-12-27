@@ -76,7 +76,9 @@ describe("the triage queue", () => {
     const t = api.state.terminals![0]!;
     expect(await screen.findByRole("article", { name: t.name })).toBeInTheDocument();
     // Its row now offers its terminal instead.
-    expect(await within(list).findByRole("button", { name: "Open its terminal #9" })).toBeInTheDocument();
+    const open = await within(list).findByRole("button", { name: "Open its terminal #9" });
+    expect(open).toHaveClass("icon-button");
+    expect(open).toHaveAttribute("title", "Open its terminal");
     expect(within(list).queryByRole("button", { name: "Start triage #9" })).not.toBeInTheDocument();
     expect(within(list).getByRole("button", { name: "Start triage #12" })).toBeInTheDocument();
     // It is in the Terminals view like any blank terminal.
