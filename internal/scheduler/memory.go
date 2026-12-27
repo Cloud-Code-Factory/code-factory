@@ -24,9 +24,6 @@ const MemoryPauseReason = "the Mac's memory pressure is critical"
 // AllMemoryPauseReason is why it holds Auto back with workers: every machine is memory-paused.
 const AllMemoryPauseReason = "every machine's memory pressure is critical"
 
-// memoryWhy is why placement passes over a memory-paused machine.
-const memoryWhy = "its memory pressure is critical"
-
 // workerPressureTimeout bounds one worker's pressure read, so a slow worker doesn't hold up the pass.
 const workerPressureTimeout = 15 * time.Second
 
@@ -44,10 +41,11 @@ func (s *Scheduler) checkAllMemory(ctx context.Context) {
 	if s.WorkerPressure != nil && s.Cfg != nil {
 		ws := s.Cfg.WorkerList()
 		s.forgetRemoved()
+		p := s.placement()
 		got := make([]bool, len(ws))
 		var wg sync.WaitGroup
 		for i, w := range ws {
-			if w.SettingUp || s.readyWhy(w.Alias) != "" || s.asleep(w.Alias) {
+			if w.SettingUp || !p.Ready(w.Alias) || s.asleep(w.Alias) {
 				continue
 			}
 			wg.Go(func() {

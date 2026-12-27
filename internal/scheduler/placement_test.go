@@ -139,16 +139,6 @@ func TestAutoSkipsWorkersThatArentReady(t *testing.T) {
 	if got := w.on(); got[""] != 3 {
 		t.Errorf("started %v, want all 3 on the Mac", w.started)
 	}
-	ms := w.s.Machines(w.cfg.RepoList()[0])
-	why := map[string]string{}
-	for _, m := range ms {
-		why[m.Worker] = m.Why
-	}
-	for alias, want := range map[string]string{"down": "unreachable", "half": "gh sign-in", "new": "readiness check"} {
-		if !strings.Contains(why[alias], want) {
-			t.Errorf("%s: why %q, want it to mention %q", alias, why[alias], want)
-		}
-	}
 }
 
 // A worker signed in to another login for a repo's account than the Mac takes none of that repo's jobs from Auto:
@@ -165,11 +155,6 @@ func TestAutoSkipsAWorkerSignedInToAnotherLoginForTheAccount(t *testing.T) {
 	want := []string{"acme/widgets#1@", "acme/widgets#2@", "acme/gadgets#1@cf-linux", "acme/gadgets#2@cf-linux"}
 	if !slices.Equal(w.started, want) {
 		t.Errorf("started %v, want %v", w.started, want)
-	}
-	for _, m := range w.s.Machines(widgets) {
-		if m.Worker == "cf-linux" && !strings.Contains(m.Why, "another login") {
-			t.Errorf("cf-linux for acme/widgets: why %q, want it to say the account is signed in to another login", m.Why)
-		}
 	}
 }
 
@@ -217,12 +202,11 @@ func TestAutoStartsNothingOnceTurnedOffDuringTheCheck(t *testing.T) {
 	}
 }
 
-// A worker whose problems are its accounts takes the jobs of the repos on any other, whether it is ready, not ready for
-// having no usable account, or asleep; the repo an account holds back is told which account.
+// A worker whose problems are its accounts takes the jobs of the repos on any other account, whether it is
+// ready, not ready for that alone, or asleep.
 func TestAutoPlacesByTheRepoAccount(t *testing.T) {
 	widgets, gadgets, private := repo("acme/widgets", 1, true), repo("acme/gadgets", 1, true), repo("acme/private", 1, true)
 	gadgets.Account, private.Account = "work", "new"
-	w := newPlaceWorld(t, []config.Repo{widgets, gadgets, private}, []config.Worker{{Alias: "mini", SessionsAtOnce: 8}}, 0)
 	signIn := workers.Problem{Kind: workers.ProblemSignIn, Account: "work", Text: "claude sign-in for the work account"}
 	blocks := signIn
 	blocks.Blocks = true
@@ -231,17 +215,12 @@ func TestAutoPlacesByTheRepoAccount(t *testing.T) {
 		"not ready": {Status: workers.NotReady, Missing: []string{signIn.Text}, Problems: []workers.Problem{blocks}},
 		"asleep":    {Status: workers.Asleep, LastStatus: workers.NotReady, Missing: []string{signIn.Text}, Problems: []workers.Problem{blocks}},
 	} {
+		w := newPlaceWorld(t, []config.Repo{widgets, gadgets, private}, []config.Worker{{Alias: "mini", SessionsAtOnce: 8}}, 0)
 		w.ready["mini"] = r
-		for _, repo := range w.cfg.RepoList() {
-			why := w.s.Machines(repo)[1].Why
-			if held := repo.Account == "work"; held != strings.Contains(why, "the work account") || !held && why != "" {
-				t.Errorf("%s: %s's why %q", name, repo.Name, why)
-			}
+		w.pass()
+		if want := []string{"acme/widgets#1@mini", "acme/gadgets#1@", "acme/private#1@mini"}; !slices.Equal(w.started, want) {
+			t.Errorf("%s: started %v, want %v", name, w.started, want)
 		}
-	}
-	w.pass()
-	if want := []string{"acme/widgets#1@mini", "acme/gadgets#1@", "acme/private#1@mini"}; !slices.Equal(w.started, want) {
-		t.Errorf("started %v, want %v", w.started, want)
 	}
 }
 
@@ -316,132 +295,44 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 	}
 }
 
-// Each machine says why Start can't start a job there and why no terminal opens there, apart from why Auto passes it
-// over, and whether the Machine menu disables it. It answers from what is known: the cloud account isn't asked afresh.
-func TestMachinesSayWhyNoStartAndNoTerminal(t *testing.T) {
+// Each machine carries placement's answer for Auto, for a start by hand and for a terminal, and whether the Machine menu
+// disables it: when no terminal opens there, or it was last seen unreachable. Which reason stops what is package
+// placement's test.
+func TestMachinesCarryPlacementsAnswers(t *testing.T) {
 	const (
-		off   = "this repo may not run on workers (Where jobs run, in its settings, is The Mac only)"
 		setup = "it is being set up: press Finish in Settings › Workers once it is ready"
-		test  = "it is running a capacity test, and takes jobs again once that ends"
 		full  = "its 1 session at once is in use"
 		down  = "it is unreachable"
 	)
-	fill := func(w *placeWorld, alias string) {
-		if err := w.store.Put(state.Job{ID: "held" + alias, Repo: "acme/other", Numbers: []int{50}, Worker: alias, Status: state.Working}); err != nil {
-			w.t.Fatal(err)
-		}
-	}
-	unreachable := func(w *placeWorld) { w.ready["mini"] = workers.Readiness{Status: workers.Unreachable} }
-	notReady := func(w *placeWorld) {
-		w.ready["mini"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"gh sign-in"}}
-	}
-	settingUp := func(w *placeWorld) { w.cfg.Workers[0].SettingUp = true }
-	cloud := func(w *placeWorld) {
-		w.cfg.Workers[0].Cloud = &config.CloudWorker{}
-		w.s.Placement.GitHubApp = func(string) string { return "" }
-	}
-	for _, c := range []struct {
-		name            string
-		where           string // Where jobs run; "" is workers first
-		on              string // the machine asked about
-		set             func(w *placeWorld)
-		auto            string // what Auto's reason contains
-		start, terminal string
-		disabled        bool
-	}{
-		{name: "a free worker", on: "mini"},
-		{name: "a repo off workers", where: config.MacOnly, on: "mini", auto: off, start: off, terminal: off, disabled: true},
-		{name: "off workers comes first", where: config.MacOnly, on: "mini", set: settingUp, auto: off, start: off, terminal: off, disabled: true},
-		{name: "being set up", on: "mini", set: settingUp, auto: setup, start: setup, terminal: setup, disabled: true},
-		{name: "being set up and unreachable", on: "mini", set: func(w *placeWorld) { settingUp(w); unreachable(w) }, auto: setup, start: setup, terminal: setup, disabled: true},
-		{name: "a capacity test on a worker", on: "mini", set: func(w *placeWorld) { w.s.Placement.Testing = func(a string) bool { return a == "mini" } }, auto: test, start: test, terminal: test, disabled: true},
-		{name: "a capacity test on the Mac", set: func(w *placeWorld) { w.s.Placement.Testing = func(a string) bool { return a == "" } }, auto: test, start: test, terminal: test, disabled: true},
-		{name: "a full worker", on: "mini", set: func(w *placeWorld) { fill(w, "mini") }, auto: full, start: full},
-		{name: "a full Mac", set: func(w *placeWorld) { fill(w, "") }, auto: full, start: full},
-		{name: "unreachable", on: "mini", set: unreachable, auto: down, start: down, disabled: true},
-		{name: "unreachable and full", on: "mini", set: func(w *placeWorld) { unreachable(w); fill(w, "mini") }, auto: down, start: down, disabled: true},
-		{name: "not ready", on: "mini", set: notReady, auto: "gh sign-in"},
-		{name: "not ready doesn't hide full slots", on: "mini", set: func(w *placeWorld) { notReady(w); fill(w, "mini") }, auto: "gh sign-in", start: full},
-		{name: "not checked yet", on: "mini", set: func(w *placeWorld) { delete(w.ready, "mini") }, auto: notCheckedYet},
-		{name: "a memory pause on a worker", on: "mini", set: func(w *placeWorld) { w.s.mem = map[string]bool{"mini": true} }, auto: memoryWhy},
-		{name: "a memory pause on the Mac", set: func(w *placeWorld) { w.s.mem = map[string]bool{"": true} }, auto: memoryWhy},
-		{name: "the Mac, for a repo on workers only", where: config.WorkersOnly, auto: offTheMac},
-		{name: "the cloud refuses", on: "mini", set: func(w *placeWorld) {
-			cloud(w)
-			w.s.Placement.CloudWhy = func(_ context.Context, fresh bool) string {
-				if fresh {
-					w.t.Error("the cloud account was asked afresh")
-				}
-				return "the spend cap is reached"
-			}
-		}, auto: "the spend cap is reached"},
-		{name: "no GitHub App", on: "mini", set: func(w *placeWorld) {
-			cloud(w)
-			w.s.Placement.GitHubApp = func(string) string { return "the App isn't installed" }
-		}, auto: "the App isn't installed"},
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)}, []config.Worker{{Alias: "new", SessionsAtOnce: 1, SettingUp: true},
+		{Alias: "full", SessionsAtOnce: 1}, {Alias: "down", SessionsAtOnce: 1}, {Alias: "half", SessionsAtOnce: 1}, {Alias: "free", SessionsAtOnce: 1}}, 1)
+	w.put(state.Job{ID: "held", Repo: "acme/other", Numbers: []int{50}, Worker: "full", Status: state.Working})
+	w.ready["down"] = workers.Readiness{Status: workers.Unreachable}
+	w.ready["half"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"tmux"}}
+	for i, want := range []Machine{
+		{SessionsAtOnce: 1},
+		{Worker: "new", SessionsAtOnce: 1, Why: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
+		{Worker: "full", SessionsAtOnce: 1, SlotsHeld: 1, Why: full, StartWhy: full},
+		{Worker: "down", SessionsAtOnce: 1, Why: down, StartWhy: down, MenuDisabled: true},
+		{Worker: "half", SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux"},
+		{Worker: "free", SessionsAtOnce: 1, Pick: true},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := repo("acme/widgets", 3, true)
-			if c.where != "" {
-				r.WhereJobsRun = c.where
-			}
-			w := newPlaceWorld(t, []config.Repo{r}, []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}, 1)
-			if c.set != nil {
-				c.set(w)
-			}
-			ms := w.s.Machines(w.cfg.RepoList()[0])
-			m := ms[slices.IndexFunc(ms, func(m Machine) bool { return m.Worker == c.on })]
-			if (m.Why == "") != (c.auto == "") || !strings.Contains(m.Why, c.auto) {
-				t.Errorf("Auto: %q, want %q", m.Why, c.auto)
-			}
-			if m.StartWhy != c.start {
-				t.Errorf("a start by hand: %q, want %q", m.StartWhy, c.start)
-			}
-			if m.TerminalWhy != c.terminal {
-				t.Errorf("a terminal: %q, want %q", m.TerminalWhy, c.terminal)
-			}
-			if m.MenuDisabled != c.disabled {
-				t.Errorf("disabled in the menu: %t, want %t", m.MenuDisabled, c.disabled)
-			}
-		})
-	}
-}
-
-// A worker running a capacity test takes no job, by Auto or by hand, and says why.
-func TestAWorkerRunningACapacityTestTakesNoJob(t *testing.T) {
-	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)},
-		[]config.Worker{{Alias: "mini", SessionsAtOnce: 1}, {Alias: "max", SessionsAtOnce: 2}}, 0)
-	w.s.Placement.Testing = func(alias string) bool { return alias == "max" }
-	widgets := w.cfg.RepoList()[0]
-	for _, m := range w.s.Machines(widgets) {
-		if tested := strings.Contains(m.Why, "running a capacity test"); tested != (m.Worker == "max") || m.Pick != (m.Worker == "mini") {
-			t.Errorf("%q: why %q, pick %t", m.Worker, m.Why, m.Pick)
+		got := w.s.Machines(w.cfg.RepoList()[0])[i]
+		if got.why.String() != got.Why {
+			t.Errorf("%q: goes by %q and says %q", got.Worker, got.why, got.Why)
+		}
+		got.why = placement.Reason{}
+		if got != want {
+			t.Errorf("machine %d: %+v, want %+v", i, got, want)
 		}
 	}
-	if why := w.startWhy(widgets, "max"); !strings.Contains(why, "running a capacity test") {
-		t.Errorf("by hand: %q", why)
-	}
-	if why := w.startWhy(widgets, "mini"); why != "" {
-		t.Errorf("by hand on the other: %q", why)
-	}
 }
 
-// The Mac running a capacity test takes no job, by Auto or by hand, whatever else would stop one there, and Auto goes on
-// starting jobs on the workers.
+// The Mac running a capacity test takes no job, and Auto goes on starting jobs on the workers.
 func TestTheMacRunningACapacityTestTakesNoJob(t *testing.T) {
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true), repo("acme/gadgets", 3, false)},
 		[]config.Worker{{Alias: "mini", SessionsAtOnce: 1}}, 0)
 	w.s.Placement.Testing = func(alias string) bool { return alias == "" }
-	for _, r := range w.cfg.RepoList() {
-		for _, m := range w.s.Machines(r) {
-			if tested := strings.Contains(m.Why, "running a capacity test"); tested != (m.Worker == "") {
-				t.Errorf("%s, %q: why %q", r.Name, m.Worker, m.Why)
-			}
-		}
-		if why := w.startWhy(r, ""); !strings.Contains(why, "it is running a capacity test") {
-			t.Errorf("%s by hand on the Mac: %q", r.Name, why)
-		}
-	}
 	w.pass()
 	if want := []string{"acme/widgets#1@mini"}; !slices.Equal(w.started, want) {
 		t.Errorf("started %v, want %v", w.started, want)
@@ -462,7 +353,7 @@ func TestATestBegunAsAutoStartsOnTheMac(t *testing.T) {
 	w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
 		if tries++; tries == 1 {
 			testing = true
-			return state.Job{}, jobs.WorkerNotReady{Msg: "the Mac can't take it now"}
+			return state.Job{}, jobs.RefusedBy("", "the Mac", workers.It("can't take it now"))
 		}
 		return start(ctx, repo, kind, numbers, worker)
 	}
@@ -486,7 +377,7 @@ func TestAWorkerThatRefusesTheStartIsSkippedForThePass(t *testing.T) {
 	w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
 		if worker == "mini" {
 			tries++
-			return state.Job{}, jobs.WorkerNotReady{Worker: "mini", Msg: "worker mini is unreachable"}
+			return state.Job{}, jobs.RefusedBy("mini", "worker mini", workers.It("is unreachable"))
 		}
 		return start(ctx, repo, kind, numbers, worker)
 	}
@@ -559,11 +450,6 @@ func TestARepoWithoutTheGitHubAppStaysOffCloudWorkers(t *testing.T) {
 	want := []string{"acme/widgets#1@mini", "acme/widgets#2@", "acme/widgets#3@", "acme/gadgets#1@forge", "acme/gadgets#2@forge"}
 	if !slices.Equal(w.started, want) {
 		t.Errorf("started %v, want %v", w.started, want)
-	}
-	for _, m := range w.s.Machines(widgets) {
-		if m.Worker == "forge" && !strings.Contains(m.Why, "GitHub App") {
-			t.Errorf("forge for acme/widgets: why %q, want it to name the GitHub App", m.Why)
-		}
 	}
 }
 

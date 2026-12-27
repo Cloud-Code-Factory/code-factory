@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // Grants are the job grants of cloud workers (ADR 0013): a job there reaches GitHub with tokens its worker
@@ -30,14 +31,14 @@ func (m *Manager) useGrant(ctx context.Context, begun *machine.Start, worker, re
 	}
 	g, err := m.Grants.Grant(ctx, worker, repo, job)
 	if err != nil {
-		return false, WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s can't reach GitHub for this %s: %v", worker, what, err)}
+		return false, RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("can't reach GitHub for this %s: %v", what, err)))
 	}
 	if err := begun.UseGrant(ctx, job, g); err != nil {
 		m.endGrant(context.WithoutCancel(ctx), worker, job)
 		if errors.Is(err, machine.ErrUnreachable) {
-			return false, WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s is unreachable: %v", worker, err)}
+			return false, RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err)))
 		}
-		return false, WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s: %v", worker, err)}
+		return false, RefusedBy(worker, "worker "+worker, workers.Says(err.Error()))
 	}
 	return true, nil
 }

@@ -107,7 +107,7 @@ func TestWorkersOnlyStaysOffTheMacWhenAWorkerRefusesTheStart(t *testing.T) {
 		if worker == "" {
 			t.Error("started on the Mac")
 		}
-		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini can't reach GitHub for this job"}
+		return state.Job{}, jobs.RefusedBy(worker, "worker mini", workers.It("can't reach GitHub for this job"))
 	}
 	w.pass()
 	// mini still passes its readiness check, so only the refusal says why the jobs wait.
@@ -220,7 +220,7 @@ func TestWorkersOnlySavedDuringAPassStaysOffTheMac(t *testing.T) {
 		if worker == "" {
 			t.Error("started on the Mac")
 		}
-		return state.Job{}, jobs.WorkerNotReady{Worker: worker, Msg: "worker mini can't reach GitHub for this job"}
+		return state.Job{}, jobs.RefusedBy(worker, "worker mini", workers.It("can't reach GitHub for this job"))
 	}
 	w.s.Fill(context.Background()) // a whole pass, its queue reads too
 	if got, want := w.waiting(0), "Waiting for a worker: mini can't reach GitHub for this job"; got != want {
