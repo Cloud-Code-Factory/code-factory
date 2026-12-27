@@ -44,6 +44,9 @@ var (
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
+	// Use asks for the worker for a run (uses.Uses.Begin), which has it until end is called: once the worker was checked
+	// again. An error is why it can't have it. nil: every run gets it.
+	Use func(worker string) (end func(), err error)
 	// Plan checks the worker now and makes the plan the operator's choice asks for: nil when there is nothing to run, or
 	// it isn't Code Factory's to run there.
 	Plan func(ctx context.Context, worker string, choice workers.InstallChoice) (*workers.InstallPlan, error)
@@ -74,6 +77,7 @@ type run struct {
 	stop    chan struct{} // closed to end it
 	stopped chan struct{} // closed once none of its commands runs
 	done    chan struct{} // closed once it has ended and the worker was checked again
+	endUse  func()        // gives the worker back (Manager.Use)
 	secret  string        // what a command of its got on its standard input: never shown
 }
 
@@ -98,7 +102,15 @@ func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (wo
 		defer m.mu.Unlock()
 		return before.shown(), nil
 	}
-	r := &run{st: workers.Install{Plan: planID, Choice: choice, Phase: workers.InstallStarting},
+	endUse := func() {}
+	if m.Use != nil {
+		var err error
+		if endUse, err = m.Use(worker); err != nil {
+			m.mu.Unlock()
+			return workers.Install{}, err
+		}
+	}
+	r := &run{st: workers.Install{Plan: planID, Choice: choice, Phase: workers.InstallStarting}, endUse: endUse,
 		stop: make(chan struct{}), stopped: make(chan struct{}), done: make(chan struct{})}
 	if m.runs == nil {
 		m.runs = map[string]*run{}
@@ -121,6 +133,7 @@ func (m *Manager) Start(worker, planID string, choice workers.InstallChoice) (wo
 		err = m.OnStart(worker, choice)
 	}
 	if err != nil {
+		r.endUse()
 		close(r.stopped)
 		close(r.done)
 		if m.runs[worker] == r {
@@ -181,6 +194,7 @@ func (m *Manager) run(worker string, r *run) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r.endUse()
 	r.st.Phase = workers.InstallDone
 	if failed != "" {
 		r.st.Phase = workers.InstallFailed
@@ -333,14 +347,6 @@ func (m *Manager) State(worker string) workers.Install {
 		return r.shown()
 	}
 	return workers.Install{Runs: []workers.InstallRun{}}
-}
-
-// On is whether an install is under way on the worker.
-func (m *Manager) On(worker string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	r := m.runs[worker]
-	return r != nil && live(r.st.Phase)
 }
 
 // Cancel ends the worker's install, on the worker too, and returns how it stands once none of its commands runs. One

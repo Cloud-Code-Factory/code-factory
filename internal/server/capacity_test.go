@@ -23,6 +23,7 @@ import (
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -39,7 +40,7 @@ func capacityRigWith(t *testing.T, repos, worker string) (*workersRig, *atomic.I
 	rig := startWorkers(t, `{"repos": [`+repos+`], "workers": [`+worker+`]}`)
 	rig.checker.results["box"] = workers.Readiness{Status: workers.Ready, OS: "linux", Arch: "amd64", CPUs: 4, Memory: 8 << 30}
 	sent := &atomic.Int32{}
-	rig.h.Capacity = &capacity.Manager{Dir: t.TempDir(), Hold: rig.h.Jobs.HoldWorker, Check: rig.h.CapacityCheck, HeldFor: 50 * time.Millisecond, RetryEvery: 20 * time.Millisecond,
+	rig.h.Capacity = &capacity.Manager{Dir: t.TempDir(), Hold: rig.h.Use(uses.CapacityTest), Check: rig.h.CapacityCheck, HeldFor: 50 * time.Millisecond, RetryEvery: 20 * time.Millisecond,
 		Read: func(context.Context, string) (resources.Reading, error) {
 			return resources.Reading{MemoryTotal: 32 << 30}, nil
 		},
@@ -144,8 +145,8 @@ func TestTheCapacityTestsTheAPIRefuses(t *testing.T) {
 			if why := refusal(t, resp); resp.StatusCode != c.code || !strings.Contains(why, c.want) {
 				t.Errorf("%d %q", resp.StatusCode, why)
 			}
-			if sent.Load() != 0 || rig.h.Jobs.WorkerHeld("box") {
-				t.Errorf("sent %d scripts, held %v", sent.Load(), rig.h.Jobs.WorkerHeld("box"))
+			if sent.Load() != 0 || rig.h.Uses.Testing("box") {
+				t.Errorf("sent %d scripts, held %v", sent.Load(), rig.h.Uses.Testing("box"))
 			}
 		})
 	}
@@ -173,7 +174,7 @@ func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 	checking := false
 	rig.h.FirstRuns = &firstrun.Manager{}
 	rig.checker.during = func(alias string) {
-		checking = rig.h.Jobs.WorkerHeld(alias)
+		checking = rig.h.Uses.Testing(alias)
 		resp := rig.do("GET", "/api/term/first-run?worker=box&configDir=~/.claude", "")
 		if why := refusal(t, resp); resp.StatusCode != http.StatusConflict || !strings.Contains(why, "capacity test") {
 			t.Errorf("a first-run terminal during the test: %d %q", resp.StatusCode, why)
@@ -197,7 +198,7 @@ func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 	if v.Test.Stopped != workers.StopError || !strings.Contains(v.Test.Error, "the connection to box was lost: no route") || v.Test.Left == "" || v.Test.Suggested != nil {
 		t.Errorf("a worker whose connection is lost: %+v", v.Test)
 	}
-	if rig.h.Jobs.WorkerHeld("box") {
+	if rig.h.Uses.Testing("box") {
 		t.Error("held once it is over")
 	}
 	if w := rig.view(t, false).Workers[0]; w.SessionsAtOnce != 2 || w.ImplementersAtOnce != 4 {
@@ -249,8 +250,8 @@ func TestTheMacsCapacityTest(t *testing.T) {
 	if resp := rig.do("POST", "/api/machine/capacity", `{}`); resp.StatusCode != http.StatusOK {
 		t.Fatalf("start: %d %s", resp.StatusCode, refusal(t, resp))
 	}
-	if !testing() || rig.h.Jobs.WorkerHeld("box") {
-		t.Errorf("testing %v, box held %v", testing(), rig.h.Jobs.WorkerHeld("box"))
+	if !testing() || rig.h.Uses.Testing("box") {
+		t.Errorf("testing %v, box held %v", testing(), rig.h.Uses.Testing("box"))
 	}
 	for _, kind := range []string{"shell", "claude"} {
 		resp := rig.do("POST", "/api/terminal", `{"repo":"acme/widgets","kind":"`+kind+`"}`)
@@ -309,7 +310,7 @@ func TestTheMacInUseIsntTested(t *testing.T) {
 				}
 				return
 			}
-			if resp.StatusCode != http.StatusConflict || !strings.Contains(string(b), "the Mac is in use") || !strings.Contains(string(b), c.want) || rig.h.Jobs.WorkerHeld("") {
+			if resp.StatusCode != http.StatusConflict || !strings.Contains(string(b), "the Mac is in use") || !strings.Contains(string(b), c.want) || rig.h.Uses.Testing("") {
 				t.Errorf("%d %s", resp.StatusCode, b)
 			}
 			if name == "a job" {

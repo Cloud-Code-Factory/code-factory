@@ -150,3 +150,29 @@ func TestAJobOnASpriteHoldsItAwake(t *testing.T) {
 		}
 	}
 }
+
+// A sign-in keeps a Sprite awake as a job does: it isn't shown asleep while the operator signs it in to GitHub, and is
+// again, its shared connection closed, once the sign-in is over.
+func TestASpriteIsAwakeDuringASignIn(t *testing.T) {
+	testharness.Parallel(t)
+	s := gitHubWorker(t, testharness.Options{WorkerGhSignedOut: true, WorkerHostname: "cf-test.sprites.dev"})
+	s.WaitFor("the worker to show asleep", func() bool { return workerStatus(t, s, "cf-test") == "asleep" })
+
+	startGitHubSignIn(t, s)
+	waitGitHubSignIn(t, s, "waiting")
+	if st := workerStatus(t, s, "cf-test"); st == "asleep" {
+		t.Error("shown asleep while a sign-in runs on it")
+	}
+
+	before := len(sshLog(s))
+	s.ApproveGitHubCode("octocat")
+	waitGitHubSignIn(t, s, "done")
+	if st := workerStatus(t, s, "cf-test"); st != "asleep" {
+		t.Errorf("once signed in it shows %q, want asleep", st)
+	}
+	s.WaitFor("the shared connection to be closed", func() bool {
+		return slices.ContainsFunc(sshLog(s)[before:], func(c string) bool {
+			return strings.Contains(c, "-O stop") && strings.HasSuffix(c, "-- cf-test")
+		})
+	})
+}

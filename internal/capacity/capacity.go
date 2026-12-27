@@ -101,8 +101,8 @@ type Manager struct {
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
 	// Read reads the worker's memory (resources.Remotes.Pressure).
 	Read func(ctx context.Context, worker string) (resources.Reading, error)
-	// Hold keeps jobs and terminals off the worker until release is called, or says why it can't: it has some
-	// (jobs.Manager.HoldWorker).
+	// Hold asks for the worker for a test (uses.Uses.Begin), which has it until release is called, or says why it can't
+	// have it.
 	Hold func(worker string) (release func(), err error)
 	// Check looks at the worker, held, and says what it has, or why it can't be tested now.
 	Check func(ctx context.Context, worker string) (Machine, error)
@@ -574,9 +574,6 @@ func (m *Manager) State(worker string) workers.CapacityTest {
 	}
 	return workers.CapacityTest{Rounds: []workers.CapacityRound{}}
 }
-
-// On is whether a test is under way on the worker.
-func (m *Manager) On(worker string) bool { return live(m.State(worker).Phase) }
 
 // Dismiss forgets the worker's last test, with what it suggests. One under way stays.
 func (m *Manager) Dismiss(worker string) {

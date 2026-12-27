@@ -140,28 +140,6 @@ func TestClosedTerminalsOfARemovedWorkerAreDropped(t *testing.T) {
 	}
 }
 
-// Busy counts an open blank terminal on a worker, not one closed while the worker was unreachable (KillOnReach), so a
-// Fly Sprite can still go to sleep under a closed one.
-func TestBusyCountsOnlyOpenTerminals(t *testing.T) {
-	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.PutTerminal(state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermShell, Name: "shell-1", Worker: "mini", KillOnReach: "@4"}); err != nil {
-		t.Fatal(err)
-	}
-	m := &Manager{Store: store, Cfg: &config.Config{}}
-	if m.Busy("mini") {
-		t.Error("a closed terminal keeps mini busy")
-	}
-	if err := store.PutTerminal(state.Terminal{ID: "t2", Repo: "o/r", Kind: state.TermShell, Name: "shell-2", Worker: "mini"}); err != nil {
-		t.Fatal(err)
-	}
-	if !m.Busy("mini") {
-		t.Error("an open terminal doesn't keep mini busy")
-	}
-}
-
 // A Claude terminal opened on a worker before its branch was code-factory/term-<id> is on term-<id>; it still ends by
 // the same rule, on the branch its record holds: untouched, its worktree and that branch go.
 func TestAnOldWorkerTerminalEndsOnTheBranchItsRecordHolds(t *testing.T) {

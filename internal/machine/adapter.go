@@ -13,6 +13,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -54,9 +55,8 @@ type adapter interface {
 	answered()
 	// gate is the gate before a start (Begin), and what it found that the start needs.
 	gate(ctx context.Context, w What) (gated, error)
-	// starting counts a start as under way on the machine (Starts), and returns what counts it done; false when the
-	// machine is held from starts.
-	starting() (done func(), ok bool)
+	// starting asks for the machine for a start (uses.Uses.Begin), and returns what gives it back.
+	starting(kind uses.Kind) (done func(), err error)
 	// open opens s's window (Start.Open).
 	open(ctx context.Context, s *Start, o Opening) (Opened, error)
 }
@@ -90,7 +90,7 @@ type mac struct {
 	// claude is the claude binary, self this binary, plugin code-factory's plugin, and hookBase where hooks post.
 	claude, self, plugin, hookBase string
 	fetchLimit                     time.Duration // how long a fetch may take (tests set it); 0: defaultFetchLimit
-	starts                         *Starts
+	uses                           *uses.Uses
 }
 
 func (mac) run(ctx context.Context, script string, stdin io.Reader) ([]byte, error) {
@@ -157,7 +157,7 @@ type worker struct {
 	macHome string
 	plugin  string                                    // code-factory's plugin on the Mac, copied over
 	bin     func(goos, goarch string) (string, error) // code-factory's binary for the worker (nil: workerbin.Path)
-	starts  *Starts
+	uses    *uses.Uses
 }
 
 // errNoWorkers is a worker asked for in a code-factory with no way to reach one.
