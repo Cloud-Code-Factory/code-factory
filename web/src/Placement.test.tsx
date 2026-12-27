@@ -313,6 +313,10 @@ describe("Auto's row on the card", () => {
     ["with Auto off", { auto: false }],
     ["without workers", { machines: [{ ...mac, pick: true }] }],
     ["while Waiting for a worker says it", { whereJobsRun: "workers-only", machines: [mac, { ...mini, why: full }], waitingForWorker: "Waiting for a worker: mini" }],
+    [
+      "while Waiting for a worker says the pick refused its start",
+      { whereJobsRun: "workers-only", machines: [mac, { ...mini, pick: true }], waitingForWorker: "Waiting for a worker: mini can't reach GitHub" },
+    ],
   ])("says nothing of the next job %s", async (_, more) => {
     const { p } = await card(more);
     expect(within(p).queryByText(/next job/)).toBeNull();

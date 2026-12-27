@@ -110,6 +110,8 @@ function RunsOn({ repo }: { repo: RepoState }) {
 // that no machine can take it, with each one's why. Only the machines Where jobs run lets Auto use are named. null when the
 // card's Waiting for a worker says it.
 function nextJob(repo: RepoState): string | null {
+  // Before the pick: a worker that refused its start in the last pass is waited for, and may still be the pick.
+  if (repo.waitingForWorker) return null;
   const whys = (ms: Machine[]) => ms.map((m) => `${machineName(m)}: ${m.why}`).join("; ");
   const workers = repo.machines.filter((m) => m.worker !== "");
   const pick = repo.machines.find((m) => m.pick);
@@ -117,7 +119,6 @@ function nextJob(repo: RepoState): string | null {
     const second = pick.worker === "" && repo.whereJobsRun === "workers-first" && workers.length > 0;
     return `next job: ${machineName(pick)}${second ? ` (${whys(workers)})` : ""}`;
   }
-  if (repo.waitingForWorker) return null;
   const may = repo.machines.filter((m) => (m.worker === "" ? repo.whereJobsRun !== "workers-only" : repo.whereJobsRun !== "mac") && m.why);
   return `next job: no machine can take it${may.length > 0 ? ` (${whys(may)})` : ""}`;
 }
