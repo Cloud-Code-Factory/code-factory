@@ -2,15 +2,14 @@ package scheduler
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// A worker that lacks one of the commands a repo's jobs need takes none of that repo's jobs, and says which tool;
-// other repos' jobs still go there.
+// A worker that lacks one of the commands a repo's jobs need takes none of that repo's jobs; other
+// repos' jobs still go there.
 func TestAutoSkipsAWorkerLackingARepoTool(t *testing.T) {
 	api, web := repo("acme/api", 2, true), repo("acme/web", 2, true)
 	api.WorkerTools = []string{"go", "make"}
@@ -20,15 +19,6 @@ func TestAutoSkipsAWorkerLackingARepoTool(t *testing.T) {
 	want := []string{"acme/api#1@", "acme/api#2@", "acme/web#1@cf-linux", "acme/web#2@cf-linux"}
 	if !slices.Equal(w.started, want) {
 		t.Errorf("started %v, want %v", w.started, want)
-	}
-	for _, m := range w.s.Machines(api) {
-		if m.Worker == "cf-linux" && (!strings.Contains(m.Why, "go") || strings.Contains(m.Why, "make")) {
-			t.Errorf("cf-linux for acme/api: why %q, want it to name go, and only go", m.Why)
-		}
-		// It names the setting by its label, which reads as a check, not an install.
-		if m.Worker == "cf-linux" && !strings.Contains(m.Why, `(its "Commands its jobs need on a worker" setting)`) {
-			t.Errorf("cf-linux for acme/api: why %q, want it to name the setting %q", m.Why, "Commands its jobs need on a worker")
-		}
 	}
 }
 

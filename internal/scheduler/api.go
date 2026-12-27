@@ -1,5 +1,7 @@
 package scheduler
 
+import "github.com/Cloud-Code-Factory/code-factory/internal/placement"
+
 // The types of this package the console's API sends and decodes, as JSON: web/src/generated/scheduler.ts is generated from
 // this file (make gen; ADR 0011).
 
@@ -25,4 +27,6 @@ type Machine struct {
 	// Pick is the machine Auto would start the repo's next job on: Start by hand's default. None when no machine can take
 	// it: a repo on workers only never has it on this machine.
 	Pick bool `json:"pick,omitempty"`
+	// why is what Why says, as placement or a refused start gave it: what Auto goes by. Not sent.
+	why placement.Reason
 }

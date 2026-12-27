@@ -162,10 +162,10 @@ func (w worker) skillsFor(ctx context.Context, wh What, home string) (*skillsCop
 		acct = "account " + wh.Account.Name
 	}
 	if errors.Is(err, errNoSkills) {
-		return nil, refusal{ErrNotReady, fmt.Sprintf("/triage comes from the %s plugin, which isn't installed in %s on this Mac: install it there to triage on worker %s",
+		return nil, refusal{kind: ErrNotReady, msg: fmt.Sprintf("/triage comes from the %s plugin, which isn't installed in %s on this Mac: install it there to triage on worker %s",
 			accounts.SkillsPlugin, acct, w.alias)}
 	}
-	return nil, refusal{ErrNotReady, fmt.Sprintf("/triage comes from the %s plugin, whose files in %s on this Mac can't be read (%v): install it again there to triage on worker %s",
+	return nil, refusal{kind: ErrNotReady, msg: fmt.Sprintf("/triage comes from the %s plugin, whose files in %s on this Mac can't be read (%v): install it again there to triage on worker %s",
 		accounts.SkillsPlugin, acct, err, w.alias)}
 }
 

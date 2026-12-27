@@ -20,10 +20,20 @@ const (
 	down  = "it is unreachable"
 	spent = "your spend cap for cloud workers is reached"
 	noApp = "the Code Factory GitHub App isn't installed on this repo"
+
+	unchecked = "its readiness check hasn't finished yet"
+	lacksGH   = "it isn't ready: it needs gh sign-in"
+	pressure  = "its memory pressure is critical"
+	offMac    = "Auto starts this repo's jobs on workers only"
+	lacksGo   = "it lacks go, which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup " +
+		"checklist, in Settings › Workers, installs it or says what you have to install"
+	signedOut = "it needs a claude sign-in for the default account, which this repo uses: use Sign in beside it in Settings › Workers"
+	elsewhere = "the default account is signed in to another login there than on the Mac, so its jobs would spend that login's usage: " +
+		"use Sign in beside it in Settings › Workers"
 )
 
 // world is acme/widgets with one worker, mini, and the Mac, each with one session at once, in a real config and state
-// store; its readiness, capacity test and cloud account are given as data.
+// store; its readiness, capacity test, memory pause and cloud account are given as data.
 type world struct {
 	t       *testing.T
 	repo    config.Repo
@@ -32,6 +42,7 @@ type world struct {
 	c       *placement.Checker
 	ready   map[string]workers.Readiness
 	testing map[string]bool
+	paused  map[string]bool // memory-paused
 	// lastCloud and freshCloud are why the cloud account refuses, as last read and read afresh; asked counts the reads.
 	lastCloud, freshCloud string
 	asked                 int
@@ -46,10 +57,12 @@ func newWorld(t *testing.T) *world {
 	w := &world{t: t, repo: config.Repo{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, store: store,
 		cfg:     &config.Config{Workers: []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}, MachineSessions: 1},
 		ready:   map[string]workers.Readiness{"mini": {Status: workers.Ready}},
-		testing: map[string]bool{}}
+		testing: map[string]bool{}, paused: map[string]bool{}}
 	w.c = &placement.Checker{Cfg: w.cfg, Store: store,
 		Readiness: func(alias string) (workers.Readiness, bool) { r, ok := w.ready[alias]; return r, ok },
 		Testing:   func(alias string) bool { return w.testing[alias] },
+
+		MemoryPaused: func(alias string) bool { return w.paused[alias] },
 		CloudWhy: func(_ context.Context, fresh bool) string {
 			if fresh {
 				w.asked++
@@ -76,13 +89,34 @@ func unreachable(w *world) { w.ready["mini"] = workers.Readiness{Status: workers
 func notReady(w *world) {
 	w.ready["mini"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"gh sign-in"}}
 }
-func cloud(w *world)      { w.cfg.Workers[0].Cloud = &config.CloudWorker{} }
-func capReached(w *world) { cloud(w); w.lastCloud, w.freshCloud = spent, spent }
-func appMissing(w *world) { cloud(w); w.c.GitHubApp = func(string) string { return noApp } }
+func notChecked(w *world) { delete(w.ready, "mini") }
+func toolMissing(w *world) {
+	w.repo.WorkerTools = []string{"go"}
+	w.ready["mini"] = workers.Readiness{Status: workers.Ready, Tools: map[string]bool{"go": false}}
+}
+func otherLogin(w *world) {
+	r := w.ready["mini"]
+	r.Accounts = []workers.AccountCheck{{SignedIn: true, Login: "a@x.com", Differs: "b@x.com"}}
+	w.ready["mini"] = r
+}
+func memoryPaused(w *world) { w.paused["mini"] = true }
+func cloud(w *world)        { w.cfg.Workers[0].Cloud = &config.CloudWorker{} }
+func capReached(w *world)   { cloud(w); w.lastCloud, w.freshCloud = spent, spent }
+func appMissing(w *world)   { cloud(w); w.c.GitHubApp = func(string) string { return noApp } }
 
-// Each reason against each kind of work started by hand: what the console shows from the last answers, and what refuses
-// the work as it starts. An empty string is a yes.
-func TestWhatStopsWorkByHand(t *testing.T) {
+func macTested(w *world)   { w.testing[""] = true }
+func macFull(w *world)     { w.fill("") }
+func macPaused(w *world)   { w.paused[""] = true }
+func workersOnly(w *world) { w.repo.WhereJobsRun = config.WorkersOnly }
+
+// signIn is the default account signed out on a worker: blocks says that no account is usable there.
+func signIn(blocks bool) workers.Problem {
+	return workers.Problem{Kind: workers.ProblemSignIn, Text: "claude sign-in", Blocks: blocks}
+}
+
+// Each reason against each kind of work: what the console shows from the last answers, which is what Auto goes by, and
+// what refuses the work as it starts. An empty string is a yes.
+func TestWhatStopsWork(t *testing.T) {
 	all := func(sets ...func(*world)) func(*world) {
 		return func(w *world) {
 			for _, set := range sets {
@@ -90,66 +124,123 @@ func TestWhatStopsWorkByHand(t *testing.T) {
 			}
 		}
 	}
+	found := func(r workers.Readiness) func(*world) { return func(w *world) { w.ready["mini"] = r } }
 	for _, c := range []struct {
 		name   string
 		worker string // the machine asked about
 		set    func(*world)
+		auto   string // why Auto starts no job there
 		// For a job started by hand, and for a blank terminal: shown, then refused.
 		jobShown, jobRefused   string
 		termShown, termRefused string
 	}{
 		{name: "a free worker", worker: "mini"},
 		{name: "the free Mac"},
-		{name: "a repo off workers", worker: "mini", set: offWorkers, jobShown: off, jobRefused: off, termShown: off, termRefused: off},
+		{name: "a repo off workers", worker: "mini", set: offWorkers, auto: off, jobShown: off, jobRefused: off, termShown: off, termRefused: off},
 		{name: "a repo off workers, on the Mac", set: offWorkers},
-		{name: "being set up", worker: "mini", set: settingUp, jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
-		{name: "a capacity test on a worker", worker: "mini", set: tested, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
-		{name: "a capacity test on the Mac", set: func(w *world) { w.testing[""] = true }, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
-		{name: "a full worker", worker: "mini", set: filled, jobShown: full, jobRefused: full},
-		{name: "a full Mac", set: func(w *world) { w.fill("") }, jobShown: full, jobRefused: full},
+		{name: "being set up", worker: "mini", set: settingUp, auto: setup, jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
+		{name: "a capacity test on a worker", worker: "mini", set: tested, auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
+		{name: "a capacity test on the Mac", set: macTested, auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
+		{name: "a capacity test on another machine", worker: "mini", set: macTested},
+		{name: "a full worker", worker: "mini", set: filled, auto: full, jobShown: full, jobRefused: full},
+		{name: "a full Mac", set: macFull, auto: full, jobShown: full, jobRefused: full},
 		{name: "several sessions at once, all held", worker: "mini", set: func(w *world) {
 			w.cfg.Workers[0].SessionsAtOnce = 2
 			w.fill("mini")
 			if err := w.store.Put(state.Job{ID: "2", Repo: "acme/widgets", Numbers: []int{51}, Worker: "mini", Status: state.Working}); err != nil {
 				w.t.Fatal(err)
 			}
-		}, jobShown: "its 2 sessions at once are in use", jobRefused: "its 2 sessions at once are in use"},
+		}, auto: "its 2 sessions at once are in use", jobShown: "its 2 sessions at once are in use", jobRefused: "its 2 sessions at once are in use"},
 		{name: "a Mac with no cap", set: func(w *world) { w.cfg.MachineSessions = 0; w.fill("") }},
-		{name: "last seen unreachable", worker: "mini", set: unreachable, jobShown: down},
-		{name: "asleep, last seen unreachable", worker: "mini", set: func(w *world) {
-			w.ready["mini"] = workers.Readiness{Status: workers.Asleep, LastStatus: workers.Unreachable}
+		{name: "last seen unreachable", worker: "mini", set: unreachable, auto: down, jobShown: down},
+		{name: "not ready", worker: "mini", set: notReady, auto: lacksGH},
+		{name: "not checked yet", worker: "mini", set: notChecked, auto: unchecked},
+		{name: "no readiness checks here", worker: "mini", set: func(w *world) { w.c.Readiness = nil }, auto: unchecked},
+		{name: "asleep, last seen ready", worker: "mini", set: found(workers.Readiness{Status: workers.Asleep, LastStatus: workers.Ready})},
+		{name: "asleep, never checked", worker: "mini", set: found(workers.Readiness{Status: workers.Asleep})},
+		{name: "asleep, last seen unreachable", worker: "mini", set: found(workers.Readiness{Status: workers.Asleep, LastStatus: workers.Unreachable})},
+		{name: "asleep, last seen not ready", worker: "mini",
+			set:  found(workers.Readiness{Status: workers.Asleep, LastStatus: workers.NotReady, Missing: []string{"tmux", "gh sign-in"}}),
+			auto: "it isn't ready: it needs tmux, gh sign-in (it is asleep: press Check again in Settings › Workers once that is fixed)"},
+		{name: "a tool missing", worker: "mini", set: toolMissing, auto: lacksGo},
+		{name: "only the tools it lacks", worker: "mini", set: func(w *world) {
+			w.repo.WorkerTools = []string{"go", "make"}
+			w.ready["mini"] = workers.Readiness{Status: workers.Ready, Tools: map[string]bool{"go": false, "make": true}}
+		}, auto: lacksGo},
+		{name: "a tool this repo doesn't need", worker: "mini", set: found(workers.Readiness{Status: workers.Ready, Tools: map[string]bool{"go": false}})},
+		{name: "its account signed out", worker: "mini", set: found(workers.Readiness{Status: workers.Ready, Problems: []workers.Problem{signIn(false)}}), auto: signedOut},
+		{name: "its account signed out, with no other usable", worker: "mini",
+			set:  found(workers.Readiness{Status: workers.NotReady, Missing: []string{"claude sign-in"}, Problems: []workers.Problem{signIn(true)}}),
+			auto: signedOut},
+		{name: "its account signed out, asleep", worker: "mini", set: found(workers.Readiness{Status: workers.Asleep, LastStatus: workers.NotReady,
+			Missing: []string{"claude sign-in"}, Problems: []workers.Problem{signIn(true)}}), auto: signedOut},
+		{name: "another repo's account signed out", worker: "mini", set: func(w *world) {
+			w.repo.Account = "work"
+			w.ready["mini"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"claude sign-in"}, Problems: []workers.Problem{signIn(true)}}
 		}},
-		{name: "not ready", worker: "mini", set: notReady},
-		{name: "not checked yet", worker: "mini", set: func(w *world) { delete(w.ready, "mini") }},
-		{name: "a tool missing", worker: "mini", set: func(w *world) {
-			w.repo.WorkerTools = []string{"go"}
-			w.ready["mini"] = workers.Readiness{Status: workers.Ready, Tools: map[string]bool{"go": false}}
-		}},
-		{name: "another login", worker: "mini", set: func(w *world) {
-			w.ready["mini"] = workers.Readiness{Status: workers.Ready, Accounts: []workers.AccountCheck{{SignedIn: true, Login: "a@x.com", Differs: "b@x.com"}}}
-		}},
-		{name: "the Mac, for a repo on workers only", set: func(w *world) { w.repo.WhereJobsRun = config.WorkersOnly }},
-		{name: "the cloud refuses", worker: "mini", set: capReached, jobRefused: spent},
-		{name: "the cloud refused, but doesn't now", worker: "mini", set: func(w *world) { cloud(w); w.lastCloud = spent }},
+		{name: "its account not set up", worker: "mini",
+			set: found(workers.Readiness{Status: workers.Ready, Problems: []workers.Problem{{Kind: workers.ProblemFirstRun}}}),
+			auto: "claude's first-run setup isn't finished for the default account, which this repo uses: finish it there, then press Check again in " +
+				"Settings › Workers"},
+		{name: "a repo its GitHub sign-in can't push to", worker: "mini",
+			set:  found(workers.Readiness{Status: workers.Ready, Problems: []workers.Problem{{Kind: workers.ProblemGitHubPush, Repos: []string{"acme/widgets"}}}}),
+			auto: "its GitHub sign-in can't push to this repo: use Sign in beside it in Settings › Workers, as a login or with a token that can"},
+		{name: "another login", worker: "mini", set: otherLogin, auto: elsewhere},
+		{name: "another login for a named account", worker: "mini", set: func(w *world) {
+			w.repo.Account = "work"
+			w.ready["mini"] = workers.Readiness{Status: workers.Ready, Accounts: []workers.AccountCheck{{Name: "work", SignedIn: true, Login: "a@x.com", Differs: "b@x.com"}}}
+		}, auto: "the work account is signed in to another login there than on the Mac, so its jobs would spend that login's usage: " +
+			"use Sign in beside it in Settings › Workers"},
+		{name: "another login for another repo's account", worker: "mini", set: func(w *world) { otherLogin(w); w.repo.Account = "work" }},
+		{name: "a memory pause on a worker", worker: "mini", set: memoryPaused, auto: pressure},
+		{name: "a memory pause on the Mac", set: macPaused, auto: pressure},
+		{name: "a memory pause on another machine", worker: "mini", set: macPaused},
+		{name: "the Mac, for a repo on workers only", set: workersOnly, auto: offMac},
+		{name: "a worker, for a repo on workers only", worker: "mini", set: workersOnly},
+		{name: "the cloud refuses", worker: "mini", set: capReached, auto: spent, jobRefused: spent},
+		{name: "the cloud refused, but doesn't now", worker: "mini", set: func(w *world) { cloud(w); w.lastCloud = spent }, auto: spent},
 		{name: "the cloud refuses since", worker: "mini", set: func(w *world) { cloud(w); w.freshCloud = spent }, jobRefused: spent},
 		{name: "the cloud's word on a self-run worker", worker: "mini", set: func(w *world) { w.lastCloud, w.freshCloud = spent, spent }},
-		{name: "no GitHub App", worker: "mini", set: appMissing, jobRefused: noApp},
+		{name: "no GitHub App", worker: "mini", set: appMissing, auto: noApp, jobRefused: noApp},
 		{name: "nothing to ask about the App", worker: "mini", set: func(w *world) { cloud(w); w.c.GitHubApp = nil },
+			auto:       "whether the Code Factory GitHub App is installed on this repo isn't known here",
 			jobRefused: "whether the Code Factory GitHub App is installed on this repo isn't known here"},
 
-		// Two at once: the first in the table's order, and one that doesn't stop the work never hides one that does.
-		{name: "off workers and being set up", worker: "mini", set: all(settingUp, offWorkers), jobShown: off, jobRefused: off, termShown: off, termRefused: off},
-		{name: "being set up and unreachable", worker: "mini", set: all(unreachable, settingUp), jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
-		{name: "unreachable and full", worker: "mini", set: all(unreachable, filled), jobShown: down, jobRefused: full},
-		{name: "not ready and full", worker: "mini", set: all(notReady, filled), jobShown: full, jobRefused: full},
-		{name: "the cloud refuses and full", worker: "mini", set: all(capReached, filled), jobShown: full, jobRefused: full},
-		{name: "the cloud refuses and no App", worker: "mini", set: all(appMissing, capReached), jobRefused: spent},
-		{name: "unreachable and the cloud refuses", worker: "mini", set: all(unreachable, capReached), jobShown: down, jobRefused: spent},
+		// Several at once: the first in the table's order, and one that doesn't stop the work never hides one that does. For
+		// Auto on a worker, each is given before the next one down.
+		{name: "off workers and being set up", worker: "mini", set: all(settingUp, offWorkers), auto: off, jobShown: off, jobRefused: off, termShown: off, termRefused: off},
+		{name: "being set up and a capacity test", worker: "mini", set: all(tested, settingUp), auto: setup, jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
+		{name: "being set up and unreachable", worker: "mini", set: all(unreachable, settingUp), auto: setup, jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
+		{name: "a capacity test and not checked yet", worker: "mini", set: all(notChecked, tested), auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
+		{name: "not checked yet and the cloud refuses", worker: "mini", set: all(notChecked, capReached), auto: unchecked, jobRefused: spent},
+		{name: "unreachable and the cloud refuses", worker: "mini", set: all(unreachable, capReached), auto: down, jobShown: down, jobRefused: spent},
+		{name: "not ready and the cloud refuses", worker: "mini", set: all(notReady, capReached), auto: lacksGH, jobRefused: spent},
+		{name: "the cloud refuses and no App", worker: "mini", set: all(appMissing, capReached), auto: spent, jobRefused: spent},
+		{name: "no App and a tool missing", worker: "mini", set: all(toolMissing, appMissing), auto: noApp, jobRefused: noApp},
+		{name: "a tool missing and another login", worker: "mini", set: all(toolMissing, otherLogin), auto: lacksGo},
+		{name: "another login and a memory pause", worker: "mini", set: all(memoryPaused, otherLogin), auto: elsewhere},
+		{name: "a memory pause and full", worker: "mini", set: all(filled, memoryPaused), auto: pressure, jobShown: full, jobRefused: full},
+		{name: "unreachable and full", worker: "mini", set: all(unreachable, filled), auto: down, jobShown: down, jobRefused: full},
+		{name: "not ready and full", worker: "mini", set: all(notReady, filled), auto: lacksGH, jobShown: full, jobRefused: full},
+		{name: "the cloud refuses and full", worker: "mini", set: all(capReached, filled), auto: spent, jobShown: full, jobRefused: full},
+		// On the Mac, workers only is given before a memory pause, but not while its slots are all held: those stop a start by
+		// hand there too.
+		{name: "the Mac under test, with all the rest", set: all(macTested, workersOnly, macPaused, macFull), auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
+		{name: "the Mac, workers only and a memory pause", set: all(workersOnly, macPaused), auto: offMac},
+		{name: "the Mac, workers only and full", set: all(workersOnly, macFull), auto: full, jobShown: full, jobRefused: full},
+		{name: "the Mac, a memory pause and full", set: all(macPaused, macFull), auto: pressure, jobShown: full, jobRefused: full},
+		{name: "the Mac, workers only, a memory pause and full", set: all(workersOnly, macPaused, macFull), auto: pressure, jobShown: full, jobRefused: full},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
 			if c.set != nil {
 				c.set(w)
+			}
+			if got := w.c.Shown(w.repo, c.worker, placement.Auto).String(); got != c.auto {
+				t.Errorf("Auto: %q, want %q", got, c.auto)
+			}
+			if w.asked != 0 {
+				t.Error("Auto's reason asked the cloud account afresh")
 			}
 			for _, k := range []struct {
 				name           string
@@ -167,6 +258,77 @@ func TestWhatStopsWorkByHand(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Named, a reason is a sentence about that machine, as "Waiting for a worker" says it.
+func TestAReasonNamesItsMachine(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*world)
+		want string
+	}{
+		{"nothing", func(*world) {}, ""},
+		{"off workers", offWorkers, "mini: " + off},
+		{"being set up", settingUp, "mini is being set up: press Finish in Settings › Workers once it is ready"},
+		{"a capacity test", tested, "mini is running a capacity test, and takes jobs again once that ends"},
+		{"not checked yet", notChecked, "mini's readiness check hasn't finished yet"},
+		{"unreachable", unreachable, "mini is unreachable"},
+		{"not ready", notReady, "mini isn't ready: it needs gh sign-in"},
+		{"the cloud refuses", capReached, "mini: " + spent},
+		{"no App", appMissing, "mini: " + noApp},
+		{"a tool missing", toolMissing, "mini" + lacksGo[len("it"):]},
+		{"not set up", func(w *world) {
+			w.ready["mini"] = workers.Readiness{Status: workers.Ready, Problems: []workers.Problem{{Kind: workers.ProblemFirstRun}}}
+		}, "mini: claude's first-run setup isn't finished for the default account, which this repo uses: finish it there, then press Check again in " +
+			"Settings › Workers"},
+		{"can't push", func(w *world) {
+			w.ready["mini"] = workers.Readiness{Status: workers.Ready, Problems: []workers.Problem{{Kind: workers.ProblemGitHubPush, Repos: []string{"acme/widgets"}}}}
+		}, "mini's GitHub sign-in can't push to this repo: use Sign in beside it in Settings › Workers, as a login or with a token that can"},
+		{"another login", otherLogin, "mini: " + elsewhere},
+		{"a memory pause", memoryPaused, "mini's memory pressure is critical"},
+		{"full", filled, "mini's 1 session at once is in use"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			c.set(w)
+			if got := w.c.Shown(w.repo, "mini", placement.Auto).On("mini"); got != c.want {
+				t.Errorf("says %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// What the gate or a grant refused a start with is a reason too: as its error says it, and naming the machine once.
+func TestARefusedStartIsAReason(t *testing.T) {
+	for _, c := range []struct {
+		why         placement.Reason
+		says, named string
+	}{
+		{placement.Refused("worker mini", workers.It("is unreachable: timed out")), "worker mini is unreachable: timed out", "mini is unreachable: timed out"},
+		{placement.Refused("worker mini", workers.Says("no such folder")), "worker mini: no such folder", "mini: no such folder"},
+		{placement.Refused("", workers.Says("no worker named that")), "no worker named that", "mini: no worker named that"},
+	} {
+		if c.why.Kind != placement.StartRefused || c.why.String() != c.says || c.why.On("mini") != c.named {
+			t.Errorf("%v: %q and %q, want %q and %q", c.why.Kind, c.why.String(), c.why.On("mini"), c.says, c.named)
+		}
+	}
+}
+
+// Whether a worker is ready for some repo's jobs is apart from what one repo's account or tools lack there.
+func TestReadyIsTheMachinesOwn(t *testing.T) {
+	for name, c := range map[string]struct {
+		set  func(*world)
+		want bool
+	}{
+		"ready": {func(*world) {}, true}, "a tool missing": {toolMissing, true}, "another login": {otherLogin, true}, "full": {filled, true},
+		"not checked yet": {notChecked, false}, "unreachable": {unreachable, false}, "not ready": {notReady, false},
+	} {
+		w := newWorld(t)
+		c.set(w)
+		if got := w.c.Ready("mini"); got != c.want {
+			t.Errorf("%s: ready %t, want %t", name, got, c.want)
+		}
 	}
 }
 
@@ -192,7 +354,7 @@ func TestOnlyAStartOnACloudWorkerAsksTheCloudAfresh(t *testing.T) {
 		}, 0},
 		{"what the console shows of a start", cloud, func(w *world) placement.Reason { return w.c.Shown(w.repo, "mini", placement.ByHand) }, 0},
 		{"what the console shows of a terminal", cloud, func(w *world) placement.Reason { return w.c.Shown(w.repo, "mini", placement.Terminal) }, 0},
-		{"what Auto is told of the account", cloud, func(w *world) placement.Reason { return w.c.LastCloud(w.repo, "mini") }, 0},
+		{"what Auto goes by", cloud, func(w *world) placement.Reason { return w.c.Shown(w.repo, "mini", placement.Auto) }, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)

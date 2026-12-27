@@ -18,12 +18,12 @@ import (
 func (m mac) gate(ctx context.Context, w What) (gated, error) {
 	if w.Kind == Job {
 		if err := sessions.SignInCheck(ctx, m.claude, sessions.CleanEnv(m.env, w.Account.ConfigDir), w.Repo.Folder); err != nil {
-			return gated{}, refusal{ErrSignInRefused, err.Error()}
+			return gated{}, refusal{kind: ErrSignInRefused, msg: err.Error()}
 		}
 		return gated{}, nil
 	}
 	if st, err := os.Stat(w.Repo.Folder); err != nil || !st.IsDir() {
-		return gated{}, refusal{ErrNotReady, fmt.Sprintf("%s's folder %s is missing or isn't a folder", w.Repo.Name, w.Repo.Folder)}
+		return gated{}, refusal{kind: ErrNotReady, msg: fmt.Sprintf("%s's folder %s is missing or isn't a folder", w.Repo.Name, w.Repo.Folder)}
 	}
 	return gated{}, nil
 }

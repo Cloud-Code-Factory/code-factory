@@ -139,7 +139,14 @@ func (e Refused) Error() string { return e.Msg }
 // another machine. It is a Refused too.
 type WorkerNotReady struct {
 	Worker, Msg string
-	Reason      placement.Reason // placement's reason, when that refused it; the gate and a grant give only Msg
+	Reason      placement.Reason // why, as Auto shows it: placement's, or StartRefused. A blank terminal's may have only Msg.
+}
+
+// RefusedBy is a start that the machine worker ("" the Mac) refused once placement had let it go ahead, at its gate or
+// for want of a grant. name is what its message calls the machine, "" when it names none.
+func RefusedBy(worker, name string, why workers.Clause) WorkerNotReady {
+	r := placement.Refused(name, why)
+	return WorkerNotReady{Worker: worker, Msg: r.String(), Reason: r}
 }
 
 func (e WorkerNotReady) Error() string { return e.Msg }
@@ -255,10 +262,10 @@ func (m *Manager) knownWorker(worker string) error {
 		return nil
 	}
 	if _, ok := m.Cfg.Worker(worker); !ok {
-		return WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("no worker named %q in the config", worker)}
+		return RefusedBy(worker, "", workers.Says(fmt.Sprintf("no worker named %q in the config", worker)))
 	}
 	if m.Workers == nil {
-		return WorkerNotReady{Worker: worker, Msg: errNoWorkers.Error()}
+		return RefusedBy(worker, "", workers.Says(errNoWorkers.Error()))
 	}
 	return nil
 }
@@ -347,7 +354,8 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	case errors.Is(err, machine.ErrSignInRefused):
 		return fail(err)
 	case errors.Is(err, machine.ErrNotReady):
-		return state.Job{}, WorkerNotReady{Worker: worker, Msg: err.Error()}
+		name, why := machine.Why(err)
+		return state.Job{}, RefusedBy(worker, name, why)
 	case err != nil:
 		return m.failBeforeClaim(worker, err, fail)
 	}
@@ -398,7 +406,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 // (WorkerNotReady), so the queue item stays queued, and a failed job otherwise.
 func (m *Manager) failBeforeClaim(worker string, err error, fail func(error) (state.Job, error)) (state.Job, error) {
 	if errors.Is(err, machine.ErrUnreachable) {
-		return state.Job{}, WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s is unreachable: %v", worker, err)}
+		return state.Job{}, RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err)))
 	}
 	return fail(err)
 }

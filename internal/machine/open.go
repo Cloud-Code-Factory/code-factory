@@ -50,6 +50,25 @@ var ErrSignInRefused = errors.New("sign-in check")
 type refusal struct {
 	kind error
 	msg  string
+	// name and why are msg's parts when it is about the machine: "worker mini" or "the Mac", and why it can't take the
+	// start.
+	name string
+	why  workers.Clause
+}
+
+// refusedBy is the refusal, of this kind, of the machine called name ("worker mini", "the Mac").
+func refusedBy(kind error, name string, why workers.Clause) refusal {
+	return refusal{kind: kind, msg: why.On(name), name: name, why: why}
+}
+
+// Why is a refused Begin's error as the machine's name in it and why, whose On(name) is the error's words; name is ""
+// when the words aren't about the machine, and why is then all of them.
+func Why(err error) (name string, why workers.Clause) {
+	var r refusal
+	if errors.As(err, &r) && r.name != "" {
+		return r.name, r.why
+	}
+	return "", workers.Says(err.Error())
 }
 
 func (r refusal) Error() string { return r.msg }
@@ -136,8 +155,9 @@ func (s *Starts) add(alias string) (done func(), ok bool) {
 	}, true
 }
 
-// HeldWhy is why a held machine takes no start: only a capacity test holds one (internal/capacity).
-const HeldWhy = "it is running a capacity test, and takes jobs again once that ends"
+// Held follows the name of a held machine to say why it takes no start: only a capacity test holds one
+// (internal/capacity).
+const Held = "is running a capacity test, and takes jobs again once that ends"
 
 // What is what is about to start on a machine: a job's session or a blank terminal, the account it runs on, and
 // the repo.
@@ -164,12 +184,12 @@ func (m Machine) Begin(ctx context.Context, w What) (*Start, error) {
 		if _, ok := m.a.(mac); ok {
 			name = "the Mac"
 		}
-		return nil, refusal{ErrNotReady, name + " can't take it now: " + HeldWhy}
+		return nil, refusedBy(ErrNotReady, name, workers.It("can't take it now: it "+Held))
 	}
 	s := &Start{m: m, what: w, repo: m.a.repo(w.Repo), done: done}
 	if !m.a.due() {
 		s.Done()
-		return nil, refusal{ErrUnreachable, "it gave no answer lately, and isn't due another try yet"}
+		return nil, refusal{kind: ErrUnreachable, msg: "it gave no answer lately, and isn't due another try yet"}
 	}
 	g, err := m.a.gate(ctx, w)
 	if err != nil {

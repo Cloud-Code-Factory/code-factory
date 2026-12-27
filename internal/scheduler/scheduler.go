@@ -31,6 +31,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // Pause kinds. Turning Auto on clears the ones you lift by hand; the others lift themselves (Resume).
@@ -57,9 +58,8 @@ type Scheduler struct {
 	// WorkerPressure reads a worker's memory pressure and figures over its connection (resources.Remotes.Pressure);
 	// nil: no worker is ever memory-paused.
 	WorkerPressure func(ctx context.Context, alias string) (resources.Reading, error)
-	// Placement says why a machine takes no job started by hand and no blank terminal (Machines), as the jobs module's
-	// does; Auto reads each worker's last readiness check and Code Factory Cloud's answers through it. nil: no worker is
-	// ready.
+	// Placement says why a machine takes no job from Auto, no job started by hand and no blank terminal (Machines), as the
+	// jobs module's does; its MemoryPaused is the scheduler's own, whatever it has. nil: no worker is ready.
 	Placement *placement.Checker
 	// CheckWorker runs a worker's readiness check now (workers.Monitor.Check), for an account no check has looked at
 	// (startOnAMachine); nil: the start's own check is the only one.
@@ -97,7 +97,7 @@ type Scheduler struct {
 	// refusedStarts is, for each repo whose last pass ended for want of a machine, the workers that refused its start in
 	// it, and why (noteRefusals). Under refusals.
 	refusals      sync.Mutex
-	refusedStarts map[string]map[string]string
+	refusedStarts map[string]map[string]placement.Reason
 	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartForAuto. Tests fake it.
 	startItem func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error)
 	// readQueue reads repo's queue from GitHub; nil: Jobs.RefreshQueue. Tests fake it.
@@ -226,7 +226,7 @@ func (s *Scheduler) pass(ctx context.Context) {
 }
 
 func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Queue) error {
-	var refusals map[string]string // refusedBy, once no machine is left
+	var refusals map[string]placement.Reason // refusedBy, once no machine is left
 	defer func() { s.noteRefusals(repo.Name, refusals) }()
 	if err := s.checkFailed(repo.Name); err != nil {
 		return err
@@ -243,7 +243,7 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 	if why != "" {
 		return nil
 	}
-	refusedBy := map[string]string{} // machines ("" the Mac) that refused a start this pass (jobs.WorkerNotReady), and why
+	refusedBy := map[string]placement.Reason{} // machines ("" the Mac) that refused a start this pass (jobs.WorkerNotReady), and why
 	for _, it := range q.Items {
 		if free <= 0 || ctx.Err() != nil || !s.canStart(repo.Name) {
 			return nil
@@ -279,14 +279,14 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 // repo is held for that), or Auto may start nothing more here once a worker was checked. A worker no check has looked at for the repo's account, such as an asleep Fly Sprite when a repo
 // is first allowed on workers, is checked before the start and placed again: the start's own check doesn't know the Mac's
 // login for the account, so it can't tell that the worker has another.
-func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tracker.Item, refusedBy map[string]string) (bool, error) {
+func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tracker.Item, refusedBy map[string]placement.Reason) (bool, error) {
 	checked := map[string]bool{}
 	for {
 		ms := s.Machines(repo)
 		for i := range ms {
 			// The Mac's own why, such as its capacity test's, says it better than its refusal.
-			if why, refused := refusedBy[ms[i].Worker]; refused && (ms[i].Worker != "" || ms[i].Why == "") {
-				ms[i].Why = why
+			if why, refused := refusedBy[ms[i].Worker]; refused && (ms[i].Worker != "" || ms[i].why.Kind == placement.None) {
+				ms[i] = ms[i].refusedFor(why)
 			}
 		}
 		m, ok := pick(ms)
@@ -313,9 +313,9 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 			return true, err
 		}
 		slog.Info("Auto start refused by its machine", append(args, "why", notReady.Msg)...)
-		why := notReady.Msg
-		if notReady.Reason.Kind != placement.None {
-			why = notReady.Reason.String()
+		why := notReady.Reason
+		if why.Kind == placement.None { // it must have one, or the machine would be tried again and again
+			why = placement.Refused("", workers.Says(notReady.Msg))
 		}
 		refusedBy[m.Worker] = why
 	}

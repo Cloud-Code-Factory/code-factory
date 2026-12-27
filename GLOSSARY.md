@@ -69,7 +69,7 @@ The ordered commands that install what a worker's last readiness check found mis
 _Avoid_: install script, provisioning, bootstrap
 
 **Placement**:
-Whether a machine, the Mac or a worker, can take a repo's work now, and why not. The jobs module asks it before every job and blank terminal, and the console shows its answer against each machine. One list says which reasons stop a job started by hand and which a blank terminal. What it shows comes from the last answers; only a start on a cloud worker asks Code Factory Cloud afresh. Choosing the machine for Auto's next job is the scheduler's. The gate still makes its own fresh check after it.
+Whether a machine, the Mac or a worker, can take a repo's work now, and why not. Auto passes over the machines it says no to, the jobs module asks it before every job and blank terminal, and the console shows its answer against each machine. One list says which reasons stop a job Auto starts, which a job started by hand and which a blank terminal. What it shows comes from the last answers; only a start on a cloud worker asks Code Factory Cloud afresh. Choosing the machine for Auto's next job is the scheduler's. The gate still makes its own fresh check after it.
 _Avoid_: eligibility, availability check
 
 **Where jobs run**:
