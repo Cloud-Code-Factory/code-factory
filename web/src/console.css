@@ -1757,6 +1757,15 @@ body:has(.win-full) main {
   from { box-shadow: 0 0 0 4px var(--warn-border); }
   to { box-shadow: 0 0 0 0 transparent; }
 }
+/* the chip flashes afresh for each wait that starts, even while it still flashes for the one before: another animation
+   name starts it over */
+.needs-chip[data-flash="even"] {
+  animation-name: flash-again;
+}
+@keyframes flash-again {
+  0% { box-shadow: 0 0 0 0 var(--warn-border); }
+  100% { box-shadow: 0 0 0 8px transparent; }
+}
 @media (prefers-reduced-motion: reduce) {
   .win[data-flash]:not(.win-full),
   .task[data-flash],

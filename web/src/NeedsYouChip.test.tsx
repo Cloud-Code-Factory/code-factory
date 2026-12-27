@@ -106,6 +106,19 @@ describe("the Needs you chip", () => {
     expect(await win(stuck.name)).toHaveAttribute("data-flash");
     await waitFor(() => expect(c).not.toHaveAttribute("data-flash"), { timeout: 4000 });
   });
+
+  it("flashes afresh for a wait that starts while it still flashes for another", async () => {
+    const api = installFakeApi({ repos: [widgets], jobs: [calm, asks, stuck], needsYou: [] });
+    open();
+    await win(calm.name);
+    api.state = { ...api.state, needsYou: [asksWait] };
+    readAgain();
+    const c = await needsYouChip();
+    await waitFor(() => expect(c).toHaveAttribute("data-flash", "odd"));
+    api.state = { ...api.state, needsYou: [asksWait, stuckWait] };
+    readAgain();
+    await waitFor(() => expect(c).toHaveAttribute("data-flash", "even"));
+  });
 });
 
 describe("the Needs you chip's list", () => {
@@ -200,6 +213,79 @@ describe("a click in the Needs you chip's list", () => {
     const l = await needsYouList();
     fireEvent.click(button(l, `Merge ${stuck.name}`), { detail: 2 });
     expect(button(l, `Merge ${stuck.name}`)).toBeEnabled();
+    fireEvent.click(button(l, `Merge ${stuck.name}`), { detail: 1 });
+    expect(button(l, `Merge ${stuck.name}`)).toBeDisabled();
+    await within(l).findByRole("alert");
+  });
+});
+
+describe("the Needs you chip's list, closed", () => {
+  it("passes a refusal it showed to the page", async () => {
+    const api = installFakeApi({ repos: [], jobs: [stuck], needsYou: [stuckWait] });
+    api.mergeRefusal = refusals.mergeNotWaiting;
+    open();
+    const l = await needsYouList();
+    fireEvent.click(button(l, `Merge ${stuck.name}`));
+    await within(l).findByRole("alert");
+    fireEvent.pointerDown(await win(stuck.name));
+    expect(list()).not.toBeInTheDocument();
+    expect(await within(screen.getByRole("main")).findByRole("alert")).toHaveTextContent(refusals.mergeNotWaiting.error);
+  });
+
+  it("keeps a click that still runs, so it can't be made again", async () => {
+    installFakeApi({ repos: [], jobs: [stuck], needsYou: [stuckWait] });
+    open();
+    const l = await needsYouList();
+    fireEvent.click(button(l, `Merge ${stuck.name}`));
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "1 needs you" }));
+    expect(button(list()!, `Merge ${stuck.name}`)).toBeDisabled();
+  });
+
+  it("goes when a window goes full, however it did, and isn't open again after", async () => {
+    installFakeApi({ repos: [], jobs: [calm, asks], needsYou: [asksWait] });
+    open();
+    await needsYouList();
+    act(() => {
+      window.location.hash = "#/job/j1";
+    });
+    await waitFor(() => expect(list()).not.toBeInTheDocument());
+    act(() => {
+      window.location.hash = "#/";
+    });
+    const w = await win(calm.name);
+    await waitFor(() => expect(w).not.toHaveAttribute("data-full"));
+    expect(list()).not.toBeInTheDocument();
+  });
+
+  it("swallows a double-click's second click on Show window, but not a click elsewhere", async () => {
+    stack("j2", "j1");
+    installFakeApi({ repos: [], jobs: [calm, asks], needsYou: [asksWait] });
+    open();
+    const under = await win(calm.name);
+    fireEvent.click(button(await needsYouList(), `Show window ${asks.name}`), { detail: 1, clientX: 300, clientY: 200 });
+    const seen = vi.fn();
+    under.addEventListener("click", seen);
+    fireEvent.click(under, { detail: 2, clientX: 301, clientY: 200 });
+    expect(seen).not.toHaveBeenCalled();
+    fireEvent.click(under, { detail: 1, clientX: 600, clientY: 500 });
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("rows that just moved in the Needs you chip's list", () => {
+  it("take no click from the pointer until a moment later", async () => {
+    const api = installFakeApi({ repos: [widgets], jobs: [asks, stuck], needsYou: [asksWait, stuckWait] });
+    api.mergeRefusal = refusals.mergeNotWaiting;
+    open();
+    const l = await needsYouList();
+    api.state = { ...api.state, needsYou: [stuckWait] };
+    readAgain();
+    await waitFor(() => expect(within(l).getAllByRole("listitem")).toHaveLength(1));
+    fireEvent.click(button(l, `Merge ${stuck.name}`), { detail: 1 });
+    expect(button(l, `Merge ${stuck.name}`)).toBeEnabled();
+    const now = performance.now();
+    vi.spyOn(performance, "now").mockReturnValue(now + 600);
     fireEvent.click(button(l, `Merge ${stuck.name}`), { detail: 1 });
     expect(button(l, `Merge ${stuck.name}`)).toBeDisabled();
     await within(l).findByRole("alert");

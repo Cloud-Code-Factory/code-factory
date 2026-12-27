@@ -145,6 +145,7 @@ export function App() {
   // when the page opened).
   const waiting = useRef<ReadonlySet<string> | null>(null);
   const [flashing, setFlashing] = useState<ReadonlySet<string>>(new Set());
+  const [flashes, setFlashes] = useState(0); // how many times something has started waiting since the page opened
   const flashTimers = useRef(new Set<number>());
   useEffect(() => {
     const timers = flashTimers.current;
@@ -169,6 +170,7 @@ export function App() {
     waiting.current = now;
     if (fresh.length === 0) return;
     setFlashing((f) => new Set([...f, ...fresh]));
+    setFlashes((n) => n + 1);
     // Not cleared by the next change: each flash ends on its own.
     const timer = window.setTimeout(() => {
       flashTimers.current.delete(timer);
@@ -511,7 +513,7 @@ export function App() {
     <TerminalAllowed.Provider value={terminalAllowed}>
       {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
           and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
-      <HeaderCovered.Provider value={phoneFull}>
+      <HeaderCovered.Provider value={fullOn !== null}>
         <header className="top" inert={phoneFull}>
           <div className="title">
             <h1>Code Factory</h1>
@@ -533,7 +535,7 @@ export function App() {
               jobs={load.state.jobs}
               terminals={terminals}
               front={front}
-              flash={flashing.size > 0}
+              flash={flashing.size > 0 ? flashes : 0}
               onOpen={showKey}
               onProblem={setProblem}
               onChange={refresh}
