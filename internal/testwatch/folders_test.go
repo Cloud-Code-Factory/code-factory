@@ -64,18 +64,24 @@ func TestSweepFoldersRemovesOnlyDeadRuns(t *testing.T) {
 	t.Cleanup(func() { _ = in.Close(); _ = orphan.Wait() })
 	stop()
 
+	here, err := place()
+	if err != nil {
+		t.Fatal(err)
+	}
 	keep := map[string]string{
 		"a live run":                      recorded("live", live),
 		"no record":                       folder("none"),
 		"a record cut short":              written("short", strconv.Itoa(ended)),
 		"a record that isn't one":         written("odd", "what is this\n"),
+		"a record with its end missing":   written("cut", strconv.Itoa(live)+" 12 "+here),
+		"a run in a container":            written("elsewhere", strconv.Itoa(ended)+" 12 pid:[1]\n"),
 		"a dead shell with a live test":   orphaned,
 		"a folder that isn't a run's own": filepath.Join(dir, "other"),
 	}
 	if err := os.Mkdir(filepath.Join(dir, "other"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	reused := written("reused", strconv.Itoa(live)+" long ago\n")
+	reused := written("reused", strconv.Itoa(live)+" 12 "+here+"\n")
 
 	if err := SweepFolders(filepath.Join(dir, "cft.*")); err != nil {
 		t.Fatal(err)
@@ -102,8 +108,12 @@ func TestSweepFoldersTriesAgain(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(stuck, "inside"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	here, err := place()
+	if err != nil {
+		t.Fatal(err)
+	}
 	// This process's pid, with a start that isn't its own: the run it names is gone.
-	if err := os.WriteFile(filepath.Join(d, recordFile), []byte(strconv.Itoa(os.Getpid())+" long ago\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(d, recordFile), []byte(strconv.Itoa(os.Getpid())+" 12 "+here+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(stuck, 0o500); err != nil {

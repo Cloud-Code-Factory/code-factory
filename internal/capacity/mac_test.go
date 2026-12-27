@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -204,6 +206,109 @@ func TestCrashHelper(t *testing.T) {
 	time.Sleep(time.Minute)
 }
 
+// crash has a Code Factory of its own (TestCrashHelper) test the rig's Mac with stubborn, and kills it as it does, and its
+// guard first when guardToo.
+func (r *rig) crash(t *testing.T, guardToo bool) {
+	t.Helper()
+	at, _ := json.Marshal([2]string{r.home, r.Dir})
+	crash := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$")
+	crash.Env = append(os.Environ(), crashing+"="+string(at))
+	if err := crash.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = crash.Process.Kill() })
+	for deadline := time.Now().Add(30 * time.Second); !r.stubbornRuns(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("its processes never started")
+		}
+	}
+	if guardToo {
+		guards, _ := filepath.Glob(filepath.Join(r.home, workers.CapacityDir, "*", "guard"))
+		if len(guards) != 1 {
+			t.Fatalf("guards: %q", guards)
+		}
+		if out, err := exec.Command("kill", "-KILL", strings.TrimSpace(string(must(os.ReadFile(guards[0]))))).CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	if err := crash.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	_ = crash.Wait()
+}
+
+// leaving is set in the test binary TestAKilledTestBinaryLeavesNoWorkload kills: the file it writes the rig's home to.
+const leaving = "CF_TEST_CAPACITY_LEAVE"
+
+// The other side of TestAKilledTestBinaryLeavesNoWorkload: a test between the crash and Recover.
+func TestLeavingHelper(t *testing.T) {
+	file := os.Getenv(leaving)
+	if file == "" {
+		t.Skip("only for TestAKilledTestBinaryLeavesNoWorkload")
+	}
+	r := macRig(t)
+	r.crash(t, true)
+	if err := os.WriteFile(file+".new", []byte(r.home), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(file+".new", file); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Minute)
+}
+
+// A test binary killed when nothing of the product's is left to end a workload leaves none of it: its watcher does
+// (testwatch), and not before.
+func TestAKilledTestBinaryLeavesNoWorkload(t *testing.T) {
+	t.Parallel()
+	r := macRig(t) // whose watcher ends the helper, should this binary be killed itself
+	file := filepath.Join(r.home, "home")
+	dir, err := os.MkdirTemp("", "leaving")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // stubborn's folder that can't be written included
+		_ = exec.Command("chmod", "-R", "u+w", dir).Run()
+		_ = os.RemoveAll(dir)
+	})
+	helper := exec.Command(os.Args[0], "-test.run=^TestLeavingHelper$")
+	helper.Env = append(os.Environ(), leaving+"="+file, "TMPDIR="+dir)
+	if err := helper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = helper.Process.Kill(); _ = helper.Wait() })
+	for deadline := time.Now().Add(45 * time.Second); r.read("home") == ""; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the helper never got there")
+		}
+	}
+	pids := map[string]int{}
+	for _, name := range stubbornPids {
+		pids[name] = must(strconv.Atoi(strings.TrimSpace(string(must(os.ReadFile(filepath.Join(r.read("home"), name)))))))
+	}
+	left := func() (names []string) {
+		for name, pid := range pids {
+			if testwatch.Running(pid) {
+				names = append(names, name)
+			}
+		}
+		return names
+	}
+	time.Sleep(1500 * time.Millisecond) // for a watcher that would end them too early
+	if got := left(); len(got) != len(pids) {
+		t.Fatalf("while the test binary lives, only %q still run", got)
+	}
+	if err := helper.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = helper.Wait()
+	for deadline := time.Now().Add(10 * time.Second); len(left()) != 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("still running 10 s after the test binary: %q", left())
+		}
+	}
+}
+
 // A crash of Code Factory ends no local process by itself, as a lost connection would on a worker: the test's guard hears
 // that its input ended and removes the test, and the next start of Code Factory does when the guard died too.
 func TestACrashLeavesNothingOnTheMac(t *testing.T) {
@@ -213,31 +318,7 @@ func TestACrashLeavesNothingOnTheMac(t *testing.T) {
 			t.Parallel()
 			r := macRig(t)
 			alive := bystander(t)
-			at, _ := json.Marshal([2]string{r.home, r.Dir})
-			crash := exec.Command(os.Args[0], "-test.run=^TestCrashHelper$")
-			crash.Env = append(os.Environ(), crashing+"="+string(at))
-			if err := crash.Start(); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = crash.Process.Kill() })
-			for deadline := time.Now().Add(30 * time.Second); !r.stubbornRuns(); time.Sleep(20 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatal("its processes never started")
-				}
-			}
-			if guardToo {
-				guards, _ := filepath.Glob(filepath.Join(r.home, workers.CapacityDir, "*", "guard"))
-				if len(guards) != 1 {
-					t.Fatalf("guards: %q", guards)
-				}
-				if out, err := exec.Command("kill", "-KILL", strings.TrimSpace(string(must(os.ReadFile(guards[0]))))).CombinedOutput(); err != nil {
-					t.Fatalf("%v %s", err, out)
-				}
-			}
-			if err := crash.Process.Signal(syscall.SIGKILL); err != nil {
-				t.Fatal(err)
-			}
-			_ = crash.Wait()
+			r.crash(t, guardToo)
 			if guardToo && len(r.folders()) != 1 {
 				t.Fatalf("before the restart: %q", r.folders())
 			}

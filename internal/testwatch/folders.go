@@ -8,7 +8,8 @@ import (
 	"syscall"
 )
 
-// recordFile, in a run's folder, says which process the run is: its pid and when it started.
+// recordFile, in a run's folder, says which process the run is: its pid, when it started and the place of both, then a
+// newline, so a record cut short isn't taken for one.
 const recordFile = "run"
 
 // Record writes in folder that it belongs to the run of the process pid, for SweepFolders.
@@ -20,12 +21,16 @@ func Record(folder string, pid int) error {
 	if start == "" {
 		return syscall.ESRCH
 	}
-	return os.WriteFile(filepath.Join(folder, recordFile), []byte(strconv.Itoa(pid)+" "+start+"\n"), 0o600)
+	here, err := place()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(folder, recordFile), []byte(strconv.Itoa(pid)+" "+start+" "+here+"\n"), 0o600)
 }
 
 // SweepFolders removes the run folders matching pattern whose run is gone: the process its record names has ended, and
 // no other has the folder as its TMPDIR (a go test can outlive the shell it ran from). A folder with no record is kept,
-// as is one whose run may be alive.
+// as is one whose run may be alive, or is of another place (place), such as a container.
 func SweepFolders(pattern string) error {
 	folders, err := filepath.Glob(pattern)
 	if err != nil {
@@ -47,7 +52,7 @@ func SweepFolders(pattern string) error {
 	if len(dead) == 0 {
 		return nil
 	}
-	all, err := processes()
+	all, err := processes(true)
 	if err != nil {
 		return err
 	}
@@ -86,11 +91,19 @@ func over(folder string) bool {
 	if err != nil {
 		return false
 	}
-	name, was, ok := strings.Cut(trimmed(b), " ")
-	pid, err := strconv.Atoi(name)
-	if !ok || err != nil || pid <= 0 || was == "" {
+	record, whole := strings.CutSuffix(string(b), "\n")
+	f := strings.Split(record, " ")
+	if !whole || len(f) != 3 {
+		return false
+	}
+	pid, err := strconv.Atoi(f[0])
+	if err != nil || pid <= 0 {
+		return false
+	}
+	// From another place, such as a container that shares /tmp, whether its pid runs can't be seen here.
+	if here, err := place(); err != nil || here != f[2] {
 		return false
 	}
 	now, err := startOf(pid)
-	return err == nil && now != was
+	return err == nil && now != f[1]
 }
