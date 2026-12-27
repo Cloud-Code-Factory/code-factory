@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { refreshFromGitHub } from "./api";
-import { errorMessage, usePending } from "./Pending";
+import { useConsole } from "./consoleState";
+import { usePending } from "./Pending";
 
 // readAgo is when the queues were last read from GitHub, as the refresh icon's tooltip says it: "Read from GitHub just
 // now", "… 2 min ago", or, before the first read, "Not read from GitHub yet".
@@ -18,29 +19,12 @@ export function readAgo(readAt: string | undefined, now: number = Date.now()): s
 
 // RefreshButton is the Repos view's refresh icon: it reads every repo's queue and triage queue from GitHub now (a
 // full pass: merged pull requests are noticed and Auto fills free slots too), instead of waiting for the refresh. While
-// the pass runs the icon spins and the button is disabled; when it ends, onChange fetches the state at once. Its
-// tooltip says when GitHub was last read, kept up to date every 30 s with no new props. A refusal goes to onProblem.
-export function RefreshButton({
-  readAt,
-  onChange,
-  onProblem,
-}: {
-  readAt?: string; // the state's queuesReadAt
-  onChange: () => Promise<void>;
-  onProblem: (problem: string | null) => void;
-}) {
+// the pass runs the icon spins and the button is disabled; when it ends, the state is read at once. Its
+// tooltip says when GitHub was last read, kept up to date every 30 s with no new props.
+export function RefreshButton({ readAt }: { readAt?: string /* the state's queuesReadAt */ }) {
   const [busy, run] = usePending();
   const now = useNow(30_000);
-  const click = () =>
-    void run(async () => {
-      onProblem(null);
-      try {
-        await refreshFromGitHub();
-      } catch (err: unknown) {
-        onProblem(errorMessage(err));
-      }
-      await onChange();
-    });
+  const { act } = useConsole();
   return (
     <button
       type="button"
@@ -49,7 +33,7 @@ export function RefreshButton({
       title={busy ? "Reading from GitHub…" : readAgo(readAt, now)}
       disabled={busy}
       aria-busy={busy || undefined}
-      onClick={click}
+      onClick={() => void run(() => act(refreshFromGitHub))}
     >
       <RefreshIcon />
     </button>

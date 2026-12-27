@@ -21,8 +21,6 @@ export function jobWindow(
     fullScreen: boolean;
     onFocused: () => void;
     onEnded: () => void;
-    onProblem: (msg: string | null) => void;
-    onChange: () => Promise<void>;
   },
 ): DeskItem {
   return {
@@ -40,12 +38,12 @@ export function jobWindow(
         </span>
         <JobMachine job={job} />
         <span data-status={job.status}>{statusWord(job.status)}</span>
-        <MergeButton job={job} onProblem={p.onProblem} onChange={p.onChange} />
+        <MergeButton job={job} />
         {job.live && <OpenInClaude name={job.name} of={{ job: job.id }} />}
         {job.nothingToBuild ? (
-          <NothingToBuildButtons job={job} onProblem={p.onProblem} onChange={p.onChange} />
+          <NothingToBuildButtons job={job} />
         ) : (
-          <StopButton job={job} onProblem={p.onProblem} onChange={p.onChange} />
+          <StopButton job={job} />
         )}
       </>
     ),

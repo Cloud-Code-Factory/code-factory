@@ -159,7 +159,7 @@ describe("a shell's copy notice", () => {
 });
 
 describe("which terminals show the copy notice", () => {
-  const p = { focusTick: 0, fullScreen: false, onFocused: () => {}, onEnded: () => {}, onProblem: () => {}, onChange: async () => {} };
+  const p = { focusTick: 0, fullScreen: false, onFocused: () => {}, onEnded: () => {} };
   const windows: [string, ReactNode, boolean][] = [
     ["a blank shell", blankWindow(terminal({ id: "t1", kind: "shell" }), p).content, true],
     ["a tmux window Code Factory doesn't own", unownedWindow({ id: "@7", name: "notes", dead: false }, p).content, true],

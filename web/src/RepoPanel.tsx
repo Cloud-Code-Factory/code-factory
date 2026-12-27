@@ -1,7 +1,8 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
-import { type Account, type BlankTerminal, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
+import { type Account, type BlankTerminal, editRepo, type Job, type Machine, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
+import { useConsole } from "./consoleState";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./statusWords";
 import { MineSwitch, noneShown, underMine, useMine } from "./Mine";
@@ -50,7 +51,6 @@ export function RepoPanel({
   onReview = async () => {},
   onShowTerminal = () => {},
   onShowJob = () => {},
-  onProblem = () => {},
   onRemove,
 }: {
   repo: RepoState;
@@ -74,10 +74,10 @@ export function RepoPanel({
   onReview?: (repo: string, pullRequest: number, fix: boolean, worker?: string) => Promise<void>;
   onShowTerminal?: (id: string) => void; // Open its terminal: an open triage or review terminal, in front
   onShowJob?: (id: string) => void; // Open its job: the window of the running job that has an open pull request, in front
-  onProblem?: (msg: string | null) => void;
   onRemove?: (repo: string) => Promise<void>; // with it, its Settings modal has Remove repo
 }) {
   const id = `repo-${repo.name.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+  const { act } = useConsole();
   const switches = accounts.length > 1;
   const [saving, setSaving] = useState<string | null>(null); // the Start on account being saved; Start on and Start wait for it
   const [chosen, setChosen] = useState(() => loadOpen(repo.name));
@@ -131,11 +131,8 @@ export function RepoPanel({
               value={saving ?? repo.account}
               disabled={saving !== null}
               onChange={(account) => {
-                onProblem(null);
                 setSaving(account);
-                onSave(repo.name, { account })
-                  .catch((err: unknown) => onProblem(err instanceof Error ? err.message : String(err)))
-                  .finally(() => setSaving(null));
+                void act(() => editRepo(repo.name, { account })).finally(() => setSaving(null));
               }}
             />
           </p>

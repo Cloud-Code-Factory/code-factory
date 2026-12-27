@@ -1,27 +1,12 @@
 import { clearFinished, dismissJob, type Job, stopJob, type Window } from "./api";
+import { useConsole } from "./consoleState";
 import { PendingButton } from "./Pending";
 
 // StopButton stops a job: its window goes, its claims are released, its worktree and branch stay.
-export function StopButton({
-  job,
-  onProblem,
-  onChange,
-}: {
-  job: Job;
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
-}) {
-  const stop = async () => {
-    onProblem(null);
-    try {
-      await stopJob(job.id);
-    } catch (err: unknown) {
-      onProblem(err instanceof Error ? err.message : String(err));
-    }
-    await onChange();
-  };
+export function StopButton({ job }: { job: Job }) {
+  const { act } = useConsole();
   return (
-    <PendingButton aria-label={`Stop ${job.name}`} busyLabel="Stopping…" onClick={stop}>
+    <PendingButton aria-label={`Stop ${job.name}`} busyLabel="Stopping…" onClick={() => act(() => stopJob(job.id))}>
       Stop
     </PendingButton>
   );
@@ -29,50 +14,20 @@ export function StopButton({
 
 // DismissButton takes a finished job off the Jobs list. Its worktree and branch stay, and it still counts towards the
 // failed-jobs pause.
-export function DismissButton({
-  job,
-  onProblem,
-  onChange,
-}: {
-  job: Job;
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
-}) {
-  const dismiss = async () => {
-    onProblem(null);
-    try {
-      await dismissJob(job.id);
-    } catch (err: unknown) {
-      onProblem(err instanceof Error ? err.message : String(err));
-    }
-    await onChange();
-  };
+export function DismissButton({ job }: { job: Job }) {
+  const { act } = useConsole();
   return (
-    <PendingButton aria-label={`Dismiss ${job.name}`} busyLabel="Dismissing…" onClick={dismiss}>
+    <PendingButton aria-label={`Dismiss ${job.name}`} busyLabel="Dismissing…" onClick={() => act(() => dismissJob(job.id))}>
       Dismiss
     </PendingButton>
   );
 }
 
 // ClearFinished dismisses every finished job at once.
-export function ClearFinishedButton({
-  onProblem,
-  onChange,
-}: {
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
-}) {
-  const clear = async () => {
-    onProblem(null);
-    try {
-      await clearFinished();
-    } catch (err: unknown) {
-      onProblem(err instanceof Error ? err.message : String(err));
-    }
-    await onChange();
-  };
+export function ClearFinishedButton() {
+  const { act } = useConsole();
   return (
-    <PendingButton busyLabel="Clearing…" onClick={clear}>
+    <PendingButton busyLabel="Clearing…" onClick={() => act(clearFinished)}>
       Clear finished
     </PendingButton>
   );

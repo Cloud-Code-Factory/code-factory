@@ -18,6 +18,13 @@ export interface FakeCall {
   body?: unknown;
 }
 
+// HeldRead is one read of the state a test holds (holdNextRead).
+export interface HeldRead {
+  asked: boolean; // the page has made the read
+  answer: () => void; // answers it with the state as it was when it was asked for
+  fail: (r: Refusal & { signIn?: string }) => void; // answers it with this instead; a 401 is "no token"
+}
+
 export interface FakeApi {
   calls: FakeCall[];
   state: State;
@@ -62,6 +69,9 @@ export interface FakeApi {
   hold: Record<string, Promise<void>>;
   // When given, GET /api/state (the page's load) waits until it resolves.
   holdState?: Promise<void>;
+  // holdNextRead keeps the next GET /api/state open, on its own, until the test answers or fails it: later reads
+  // are answered as usual, so a test can have the answers arrive in any order.
+  holdNextRead: () => HeldRead;
   // When given, GET /api/cloud (the Code Factory Cloud section's status) waits until it resolves.
   holdCloud?: Promise<void>;
   // When given, GET /api/workers waits until it resolves.
@@ -168,8 +178,23 @@ function refused(r: Refusal): Response {
 // installFakeApi installs the fake with the state given, built with the test builders' state (test/builders.ts): what
 // the test leaves out is as the server sends it with nothing to say.
 export function installFakeApi(state: Partial<State> = {}): FakeApi {
+  const heldReads: ((asked: State) => Promise<Response>)[] = [];
   const api: FakeApi = {
     calls: [],
+    holdNextRead: () => {
+      let settle!: (answer: (asked: State) => Response) => void;
+      const settled = new Promise<(asked: State) => Response>((r) => (settle = r));
+      const read: HeldRead = {
+        asked: false,
+        answer: () => settle((asked) => json(200, asked)),
+        fail: ({ status, ...body }) => settle(() => json(status, body)),
+      };
+      heldReads.push(async (asked) => {
+        read.asked = true;
+        return (await settled)(asked);
+      });
+      return read;
+    },
     hold: {},
     logins: {},
     githubSignIns: {},
@@ -214,6 +239,8 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
         return json(401, { error: "no token or the wrong one: open the link Code Factory printed when it started" });
       }
       if (method === "POST" && url.pathname in api.hold) await api.hold[url.pathname];
+      const held = method === "GET" && url.pathname === "/api/state" ? heldReads.shift() : undefined;
+      if (held) return held(api.state);
       if (method === "GET" && url.pathname === "/api/state" && api.holdState) await api.holdState;
       if (method === "GET" && url.pathname === "/api/cloud" && api.holdCloud) await api.holdCloud;
       if (method === "GET" && url.pathname === "/api/workers" && api.holdWorkers) await api.holdWorkers;
