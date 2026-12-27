@@ -28,7 +28,7 @@ async function paste(files: File[], text = ""): Promise<boolean> {
 
 const ADDING = "Adding the image… You can send once it's in.";
 const NOT_IMAGES = "only PNG, JPEG, GIF and WebP work";
-const claude = <JobTerminal jobId="j1" name="widgets-spec-1" claude />;
+const claude = <JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-1" claude />;
 
 beforeEach(() => {
   resetTerminals();
@@ -48,7 +48,7 @@ describe("images in a Claude window", () => {
   });
 
   it("names a blank terminal by its id, and pastes several images one by one, in order", async () => {
-    render(<JobTerminal jobId="blank:t1" blankTerminal="t1" name="c" claude />);
+    render(<JobTerminal target={{ kind: "blank", id: "t1" }} name="c" claude />);
     await paste([image("a.png"), image("b.jpg", "image/jpeg")]);
     expect(added.mock.calls.map(([to, f]) => [to, (f as File).name])).toEqual([
       [{ terminal: "t1" }, "a.png"],
@@ -180,8 +180,8 @@ describe("images in a Claude window", () => {
   });
 
   it.each([
-    ["a shell", <JobTerminal key="s" jobId="blank:t1" blankTerminal="t1" name="shell" copyNotice />],
-    ["a tmux window code-factory doesn't own", <JobTerminal key="w" jobId="tmux:@3" tmuxWindow="@3" name="w" copyNotice />],
+    ["a shell", <JobTerminal key="s" target={{ kind: "blank", id: "t1" }} name="shell" copyNotice />],
+    ["a tmux window code-factory doesn't own", <JobTerminal key="w" target={{ kind: "window", id: "@3" }} name="w" copyNotice />],
   ])("takes none in %s", async (_, page) => {
     screenWidth(390, "coarse");
     render(page);

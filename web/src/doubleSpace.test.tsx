@@ -64,14 +64,14 @@ describe("two quick spaces in the terminal", () => {
 
   it("type a full stop in a Claude terminal on a touch screen", () => {
     screenWidth(390, "coarse");
-    render(<JobTerminal jobId="j1" name="widgets-spec-1" claude />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-1" claude />);
     type("a", " ", " ");
     expect(sent()).toEqual(["a", " ", PERIOD]);
   });
 
   it("stay spaces once a key in the key bar came between", () => {
     screenWidth(390, "coarse");
-    render(<JobTerminal jobId="j1" name="widgets-spec-1" claude />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-1" claude />);
     type("a", " ");
     fireEvent.click(screen.getByRole("button", { name: "Left" }));
     type(" ");
@@ -82,7 +82,7 @@ describe("two quick spaces in the terminal", () => {
     for (const [pointer, claude] of [["coarse", false], ["fine", true]] as const) {
       resetTerminals();
       screenWidth(390, pointer);
-      const { unmount } = render(<JobTerminal jobId="j1" name="widgets" claude={claude} />);
+      const { unmount } = render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets" claude={claude} />);
       type("a", " ", " ");
       expect(sent(), pointer).toEqual(["a", " ", " "]);
       unmount();

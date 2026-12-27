@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { loadedTerminal, loadTerminal } from "./loadTerminal";
 import { reloadPage } from "./reload";
+import type { TerminalTarget } from "./terminalTarget";
 
 // Every view imports this module, for TerminalAllowed or the terminal, so it holds no xterm: the live terminal itself
 // (LiveTerminal.tsx) downloads when one first opens (loadTerminal.ts).
@@ -10,17 +11,13 @@ import { reloadPage } from "./reload";
 export type Outcome = { status: string; error?: string; live: boolean };
 
 export type TerminalProps = {
-  jobId: string;
+  target: TerminalTarget; // what it is connected to: an equal one handed over anew changes nothing
   name: string;
   outcome?: Outcome;
   focusTick?: number;
   onFocused?: () => void;
   fullScreen?: boolean; // its window covers the page, as every window opened on a phone does
   onEnded?: () => void;
-  tmuxWindow?: string;
-  tmuxWorker?: string; // the worker tmuxWindow is on; none for the Mac's
-  blankTerminal?: string;
-  firstRun?: { worker: string; dir: string }; // claude on worker, for the account whose config folder there is dir (FirstRun.tsx)
   copyNotice?: boolean; // say what each copy came to: for a shell, since Claude Code says so itself in its own windows
   claude?: boolean; // Claude Code runs in it: on a touch screen, two quick spaces type a full stop (doubleSpace.ts)
 };

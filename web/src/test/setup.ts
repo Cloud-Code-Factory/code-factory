@@ -3,9 +3,11 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { forgetSections } from "../QueueSections";
-import { resetTerminals } from "./fakeTerminal";
+import { FakeSocket, resetTerminals } from "./fakeTerminal";
 
-// The terminal and its connections are stand-ins in every test file.
+// The terminal and its connections are stand-ins in every test file: xterm, the browser's WebSocket, and the answer to
+// whether this device's access ended (socket.test.ts tests the real one).
+globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
 vi.mock("@xterm/xterm", async () => {
   const { FakeTerm } = await import("./fakeTerminal");
   return { Terminal: FakeTerm };
@@ -15,13 +17,10 @@ vi.mock("@xterm/addon-fit", async () => {
   return { FitAddon: FakeFit };
 });
 vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
-vi.mock("../socket", async () => {
+vi.mock("../socket", async (real) => {
   const fake = await import("./fakeTerminal");
   return {
-    openTerminalSocket: fake.openFakeSocket,
-    openWindowSocket: fake.openFakeWindowSocket,
-    openBlankSocket: fake.openFakeBlankSocket,
-    openFirstRunSocket: fake.openFakeFirstRunSocket,
+    ...(await real<typeof import("../socket")>()),
     terminalAccessEnded: fake.fakeAccessEnded,
   };
 });

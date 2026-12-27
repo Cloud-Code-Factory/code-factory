@@ -22,7 +22,7 @@ describe("a live terminal on a touch screen", () => {
   });
 
   it("scrolls tmux's history with a swipe: down to go back, up to come forward", () => {
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     const el = screenEl();
     // The font is 12px, so a line is about 14px: a 100px swipe down is 7 lines back, sent as the finger moves.
     fireEvent.touchStart(el, { touches: [touch(50, 100)] });
@@ -43,7 +43,7 @@ describe("a live terminal on a touch screen", () => {
   });
 
   it("doesn't scroll for a tap, which still focuses the terminal", () => {
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     const el = screenEl();
     fireEvent.touchStart(el, { touches: [touch(50, 100)] });
     fireEvent.touchMove(el, { touches: [touch(51, 103)] });
@@ -58,7 +58,7 @@ describe("a live terminal on a touch screen", () => {
   });
 
   it("shows Back to live while in copy mode, which leaves it", () => {
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     const s = sockets[0]!.socket;
     expect(screen.queryByRole("button", { name: "Back to live" })).not.toBeInTheDocument();
     act(() => s.onmessage?.({ data: JSON.stringify({ type: "mode", in_mode: true }) }));
@@ -71,7 +71,7 @@ describe("a live terminal on a touch screen", () => {
   it("leaves copy mode before what the compose box sends", () => {
     screenWidth(390, "coarse");
     try {
-      render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+      render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
       const s = sockets[0]!.socket;
       act(() => s.onmessage?.({ data: JSON.stringify({ type: "mode", in_mode: true }) }));
       fireEvent.change(screen.getByRole("textbox", { name: "Type to the terminal" }), { target: { value: "yes" } });
@@ -86,7 +86,7 @@ describe("a live terminal on a touch screen", () => {
   });
 
   it("changes the font size with a pinch, refits, sends the new size and remembers it", () => {
-    const { unmount } = render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    const { unmount } = render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     const el = screenEl();
     const t = terms[0]!;
     expect(t.options.fontSize).toBe(12);
@@ -101,7 +101,7 @@ describe("a live terminal on a touch screen", () => {
     unmount();
 
     // Every terminal on this device starts at the size kept.
-    render(<JobTerminal jobId="j2" name="widgets-spec-4" />);
+    render(<JobTerminal target={{ kind: "job", id: "j2" }} name="widgets-spec-4" />);
     expect(terms[1]!.options.fontSize).toBe(18);
 
     // Within bounds: a wide pinch stops at 20px, a narrow one at 8px.
@@ -147,7 +147,7 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
 
   it("is drawn at the largest size at which they do, and stays kept", () => {
     window.localStorage.setItem(FONT_KEY, "20");
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     expect(terms[0]!.options.fontSize).toBe(14);
     expect(terms[0]!.cols).toBe(42);
     expect(sockets[0]!.cols).toBe(42);
@@ -156,7 +156,7 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
 
   it("grows back to the kept size with more room, and is limited again with less", () => {
     window.localStorage.setItem(FONT_KEY, "20");
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     turn(844);
     expect(terms[0]!.options.fontSize).toBe(20);
     turn(390);
@@ -170,7 +170,7 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
   });
 
   it("isn't reached by a pinch, which keeps the size it drew", () => {
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     pinch(100, 300);
     expect(terms[0]!.options.fontSize).toBe(14);
     expect(terms[0]!.cols).toBe(42);
@@ -179,7 +179,7 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
 
   it("stays kept when a pinch out at the limit changes nothing", () => {
     window.localStorage.setItem(FONT_KEY, "20");
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     pinch(100, 120, 200);
     expect(terms[0]!.options.fontSize).toBe(14);
     expect(resizes()).toEqual([]);
@@ -190,7 +190,7 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
 
   it("is left at once by pinching in, from the size drawn, also in the pinch that went past it", () => {
     window.localStorage.setItem(FONT_KEY, "20");
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     pinch(100, 90);
     expect(terms[0]!.options.fontSize).toBe(13);
     expect(kept()).toBe("13");
@@ -200,14 +200,14 @@ describe("a font size at which 40 columns don't fit the terminal's box", () => {
 
   it("is 8px, cut off, in a box too narrow for any", () => {
     phone.width = 200;
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     expect(terms[0]!.options.fontSize).toBe(8);
     expect(terms[0]!.cols).toBe(40);
     expect(kept()).toBeNull();
   });
 
   it("leaves the default size as it is on a phone", () => {
-    render(<JobTerminal jobId="j1" name="widgets-spec-3" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" />);
     turn(844);
     turn(390);
     expect(terms[0]!.options.fontSize).toBe(12);

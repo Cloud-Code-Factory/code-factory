@@ -48,8 +48,8 @@ describe("loading the live terminal", () => {
     const { JobTerminal } = page;
     render(
       <>
-        <JobTerminal jobId="j1" name="one" />
-        <JobTerminal jobId="j2" name="two" />
+        <JobTerminal target={{ kind: "job", id: "j1" }} name="one" />
+        <JobTerminal target={{ kind: "job", id: "j2" }} name="two" />
       </>,
     );
     await asked();
@@ -61,7 +61,7 @@ describe("loading the live terminal", () => {
     expect(screen.queryByText("Loading the terminal…")).not.toBeInTheDocument();
 
     // One opened later is there at once.
-    render(<JobTerminal jobId="j3" name="three" />);
+    render(<JobTerminal target={{ kind: "job", id: "j3" }} name="three" />);
     expect(sockets.map((s) => s.job)).toEqual(["j1", "j2", "j3"]);
     expect(download.asked).toBe(1);
   });
@@ -70,7 +70,7 @@ describe("loading the live terminal", () => {
     const { JobTerminal, TerminalAllowed } = page;
     render(
       <TerminalAllowed.Provider value={false}>
-        <JobTerminal jobId="j1" name="one" />
+        <JobTerminal target={{ kind: "job", id: "j1" }} name="one" />
       </TerminalAllowed.Provider>,
     );
     await act(() => vi.dynamicImportSettled());
@@ -81,9 +81,9 @@ describe("loading the live terminal", () => {
   it("gives the terminal the keyboard once it is ready, when asked to while it loaded", async () => {
     const { JobTerminal } = page;
     const onFocused = vi.fn();
-    const { rerender } = render(<JobTerminal jobId="j1" name="one" focusTick={0} onFocused={onFocused} />);
+    const { rerender } = render(<JobTerminal target={{ kind: "job", id: "j1" }} name="one" focusTick={0} onFocused={onFocused} />);
     await asked();
-    rerender(<JobTerminal jobId="j1" name="one" focusTick={1} onFocused={onFocused} />);
+    rerender(<JobTerminal target={{ kind: "job", id: "j1" }} name="one" focusTick={1} onFocused={onFocused} />);
     expect(onFocused).not.toHaveBeenCalled();
 
     await settle(download.finish);
@@ -103,7 +103,7 @@ describe("loading the live terminal", () => {
           <button type="button">Elsewhere</button>
           <input aria-label="Name" />
           <output>{tick}</output>
-          <JobTerminal jobId="j1" name="one" focusTick={tick} onFocused={() => setTick(0)} />
+          <JobTerminal target={{ kind: "job", id: "j1" }} name="one" focusTick={tick} onFocused={() => setTick(0)} />
         </>
       );
     }
@@ -122,7 +122,7 @@ describe("loading the live terminal", () => {
 
   it("leaves the keyboard alone when nothing asked for it", async () => {
     const { JobTerminal } = page;
-    render(<JobTerminal jobId="j1" name="one" />);
+    render(<JobTerminal target={{ kind: "job", id: "j1" }} name="one" />);
     await settle(download.finish);
     await vi.waitFor(() => expect(terms).toHaveLength(1));
     expect(terms[0]!.focused).toBe(0);
@@ -133,7 +133,7 @@ describe("loading the live terminal", () => {
     render(
       <>
         <button type="button">Elsewhere</button>
-        <JobTerminal jobId="j1" name="one" />
+        <JobTerminal target={{ kind: "job", id: "j1" }} name="one" />
       </>,
     );
     await asked();
@@ -145,7 +145,7 @@ describe("loading the live terminal", () => {
     expect(reloadPage).toHaveBeenCalledTimes(1);
 
     // Another terminal opened on this page says so too: only a new page can load it.
-    render(<JobTerminal jobId="j2" name="two" />);
+    render(<JobTerminal target={{ kind: "job", id: "j2" }} name="two" />);
     await vi.waitFor(() => expect(screen.getByRole("region", { name: "Terminal: two" })).toHaveTextContent(/couldn't load/i));
     expect(download.asked).toBe(1);
   });
