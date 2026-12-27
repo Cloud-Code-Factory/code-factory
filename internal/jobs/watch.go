@@ -20,7 +20,7 @@ import (
 // check (CheckScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
 //
 // Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, recordEnd for
-// a job that merged or failed, or add for a new job), which saves it, sends the macOS notification when a job starts
+// a job that merged or failed (ending.go), or add for a new job), which saves it, sends the macOS notification when a job starts
 // waiting on you or fails, then calls OnChange (the scheduler's seam) and moves the job on in the PR and merge flow
 // (afterMove, flow.go).
 
@@ -343,9 +343,7 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			}
 		}
 		if onLost {
-			if err := m.sessionEnded(ctx, j); err != nil {
-				slog.Error("session ended", "job", j.Name, "error", err)
-			}
+			m.sessionEnded(ctx, j)
 			continue
 		}
 		if seen == tmux.StateGone && !m.stillLive(j) {
@@ -354,9 +352,7 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			continue
 		}
 		if seen == tmux.StateDead || seen == tmux.StateGone && !m.windowAlive(ctx, j) {
-			if err := m.sessionEnded(ctx, j); err != nil {
-				slog.Error("session ended", "job", j.Name, "error", err)
-			}
+			m.sessionEnded(ctx, j)
 			continue
 		}
 		was := j.Status
@@ -543,57 +539,28 @@ func (m *Manager) stillLive(seen state.Job) bool {
 	return ok && j.Status.Live() && j.Pane == seen.Pane
 }
 
-// sessionEnded fails the live job seen whose session ended: its window goes, its claims are released, its worktree
-// and branch stay. When the tmux server it ran on, on its own machine, went (lostWith), that is the reason, and it doesn't count towards
-// the failed-jobs pause (ServerLost); otherwise the session ended by itself.
-func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) error {
+// sessionEnded fails the live job seen, as the screen check read it, whose session ended (endAs). When the tmux server
+// it ran on, on its own machine, went (lostWith), that is the reason, and it doesn't count towards the failed-jobs
+// pause; otherwise the session ended by itself.
+func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	j, ok := m.Store.Job(seen.ID)
-	if !ok || !j.Status.Live() || j.Pane != seen.Pane {
-		return nil // something else moved it on meanwhile
+	if !m.stillLive(seen) {
+		return // something else ended it meanwhile: its machine isn't asked
 	}
-	why := "its session ended"
 	// The server's pid again, on the job's own machine: the check read it before this job's screen, and a server that
 	// went in between would otherwise pass for one still running, and its job for one whose session ended by itself.
-	if j.Worker == "" {
+	if seen.Worker == "" {
 		m.noteServer(ctx)
-	} else if _, lost := m.lostWith(j); !lost {
-		if pid, err := m.TmuxOf(j).ServerPID(ctx); err == nil {
-			m.noteWorkerServer(j.Worker, pid)
+	} else if _, lost := m.lostWith(seen); !lost {
+		if pid, err := m.TmuxOf(seen).ServerPID(ctx); err == nil {
+			m.noteWorkerServer(seen.Worker, pid)
 		}
 	}
-	pid, lost := m.lostWith(j)
-	if lost {
-		why = lostWhy(j.Worker, pid)
+	end := failedFor("its session ended")
+	if pid, lost := m.lostWith(seen); lost {
+		end = failedFor(lostWhy(seen.Worker, pid))
+		end.serverLost = true
 	}
-	end := m.fail(ctx, j, why)
-	end.ServerLost = lost
-	_, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, end) })
-	return err
-}
-
-// fail is j as a failed job, for why: its window killed, its claims released (an error doing either is added to
-// its Error), its worktree and branch kept. One that waited with nothing to build keeps that (NothingToBuild).
-func (m *Manager) fail(ctx context.Context, j state.Job, why string) state.Job {
-	_, err := m.endJob(ctx, &j, machine.Keep)
-	errs := []error{err}
-	j.NothingToBuild = j.Status == state.NothingToBuild // its session went while it waited: the report still stands
-	j.Status, j.Error, j.Waiting, j.WaitKind, j.Window, j.Pane = state.Failed, why, "", "", "", ""
-	errs = append(errs, m.release(ctx, &j, "failed: "+why))
-	if err := errors.Join(errs...); err != nil {
-		j.Error += "; " + err.Error()
-	}
-	return j
-}
-
-// failedAs applies to x, the job's record as it is now under the store's lock, what fail made of an earlier copy of
-// it (f): its status and why, its window, its claims, whether it went with its tmux server, and whether it had
-// nothing to build. Nothing else is taken from f, so what was saved on the job since that copy was read (a hook's last line, say) stays.
-func failedAs(x *state.Job, f state.Job) {
-	x.Status, x.Error, x.Waiting, x.WaitKind, x.Window, x.Pane = f.Status, f.Error, f.Waiting, f.WaitKind, f.Window, f.Pane
-	x.Claimed, x.ServerLost, x.NothingToBuild = f.Claimed, f.ServerLost, f.NothingToBuild
-	if f.KillOnReach != "" {
-		x.KillOnReach = f.KillOnReach
-	}
+	_, _ = m.endAs(ctx, seen, end)
 }

@@ -4,13 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -185,7 +183,7 @@ func TestFailedLaterGoesThroughTheEntry(t *testing.T) {
 	m := stopManager(t, "true", j)
 	s := watched(m)
 	before := time.Now().UTC()
-	m.failTurn(context.Background(), j, NoPullRequest)
+	_, _ = m.endAs(context.Background(), j, failedFor(NoPullRequest))
 	stamped(t, m, "j1", state.Failed, before)
 	s.changed(t, state.TurnEnded, state.Failed)
 	s.notified(t, "Code Factory: acme-1 failed", true)
@@ -215,7 +213,7 @@ func TestMergedGoesThroughTheEntry(t *testing.T) {
 	m := stopManager(t, "true", j)
 	s := watched(m)
 	before := time.Now().UTC()
-	m.merged(context.Background(), j, config.Repo{Name: j.Repo}, &prInfo{Number: 7, URL: "https://x/7", State: "MERGED"})
+	_, _ = m.endAs(context.Background(), j, mergedWith(&prInfo{Number: 7, URL: "https://x/7", State: "MERGED"}))
 	stamped(t, m, "j1", state.Merged, before)
 	s.changed(t, state.AwaitingMerge, state.Merged)
 	s.notified(t, "", false)
@@ -257,37 +255,6 @@ func TestAChangeFromAnotherStatusDoesNothing(t *testing.T) {
 		t.Errorf("%d OnChange calls, want none", calls)
 	}
 	s.notified(t, "", false)
-}
-
-// A failure made on a copy of the job read earlier (the flow's, the restart check's, the screen check's) applies only
-// what the failure changes to the record as it is now: what was saved on the job meanwhile stays.
-func TestAFailureKeepsWhatChangedMeanwhile(t *testing.T) {
-	j := runningJob(time.Now().UTC().Add(-time.Hour))
-	j.Status = state.TurnEnded
-	m := stopManager(t, "true", j)
-	if _, _, err := m.Store.Update("j1", func(x *state.Job) bool { x.LastLine, x.PR = "done", 7; return true }); err != nil {
-		t.Fatal(err)
-	}
-	m.failTurn(context.Background(), j, NoPullRequest)
-	got, _ := m.Store.Job("j1")
-	if got.Status != state.Failed || got.Error != NoPullRequest || got.Window != "" || got.Pane != "" {
-		t.Errorf("stored %s (%q) in %q %q, want failed for %q with no window", got.Status, got.Error, got.Window, got.Pane, NoPullRequest)
-	}
-	if got.LastLine != "done" || got.PR != 7 {
-		t.Errorf("LastLine %q, PR %d: want those saved meanwhile", got.LastLine, got.PR)
-	}
-}
-
-// failedAs takes from the failure only what fail sets, onto the record as it is now.
-func TestFailedAsTakesOnlyTheFailure(t *testing.T) {
-	now := state.Job{ID: "j1", Status: state.Working, Window: "@1", Pane: "%1", Claimed: true, LastLine: "done", PR: 7, Hooked: true}
-	f := state.Job{ID: "j1", Status: state.Failed, Error: "its tmux window was gone", ServerLost: true, KillOnReach: "@1"}
-	failedAs(&now, f)
-	want := state.Job{ID: "j1", Status: state.Failed, Error: "its tmux window was gone", ServerLost: true, KillOnReach: "@1",
-		LastLine: "done", PR: 7, Hooked: true}
-	if !reflect.DeepEqual(now, want) {
-		t.Errorf("got %+v, want %+v", now, want)
-	}
 }
 
 // A state file that can't be saved still leaves the change in the store, which the server goes by: a failed start
