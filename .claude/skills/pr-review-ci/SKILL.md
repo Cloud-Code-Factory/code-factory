@@ -252,4 +252,4 @@ as your final message.
 
 The Standards and Spec passes, the smell baseline and the rule against merging the axes are adapted
 from the `code-review` skill in Matt Pocock's skills (github.com/mattpocock/skills), MIT License,
-Copyright (c) 2026 Matt Pocock.
+Copyright (c) 2026 Matt Pocock. The licence is in `LICENSE-mattpocock-skills`, beside this file.
