@@ -67,6 +67,8 @@ type flowJob struct {
 	Error    string `json:"error"`
 	Worktree string `json:"worktree"`
 	PR       int    `json:"pr"`
+	PRURL    string `json:"prUrl"`
+	PRDraft  bool   `json:"prDraft"`
 	Note     string `json:"note"`
 	// What its status means, as the server tells the page.
 	Live       bool `json:"live"`

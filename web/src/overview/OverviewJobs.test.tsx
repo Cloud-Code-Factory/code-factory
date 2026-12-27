@@ -54,6 +54,13 @@ describe("Running now in Overview", () => {
     expect(screen.queryByText(quiet)).not.toBeInTheDocument();
   });
 
+  it("links a working job's pull request, and says while it is a draft", async () => {
+    open({ jobs: [{ ...here, pr: 14, prUrl: "https://github.com/acme/widgets/pull/14", prDraft: true }] });
+    const [item] = await items("Running now");
+    expect(item).toHaveTextContent("working");
+    expect(within(item!).getByRole("link", { name: "Pull request #14 (draft)" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/14");
+  });
+
   it("says a job's worker can't be reached in place of its status", async () => {
     open({ jobs: [{ ...away, unreachable: ago(1) }] });
     const [item] = await items("Running now");

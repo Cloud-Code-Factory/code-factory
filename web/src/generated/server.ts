@@ -238,6 +238,7 @@ export interface Job {
   since?: string; // when its status last changed
   pr?: number /* int */; // its pull request
   prUrl?: string;
+  prDraft?: boolean; // it was a draft when the open pull requests were last read
   /**
    * Note is, after the merge, whether its worktree was removed or kept, and on a job ended with nothing to build, why.
    */
