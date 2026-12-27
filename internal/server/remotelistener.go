@@ -394,7 +394,9 @@ func (l *RemoteListener) serveOn(level string, lns []net.Listener, g *RemoteGuar
 	// slow page's requests. The idle time only runs between requests.
 	srv := &levelServer{guard: g, s: l.Server, Server: &http.Server{Handler: l.Server.RemoteHandler(g),
 		ReadHeaderTimeout: 10 * time.Second, IdleTimeout: idle, MaxHeaderBytes: maxRemoteHeaderBytes, TLSConfig: tc,
-		ConnContext: withDeviceAddr}}
+		ConnContext: withDeviceAddr,
+		// OPTIONS * goes to the guard like any request at the Relay level, so its answer has the level's headers too.
+		DisableGeneralOptionsHandler: g.Relay}}
 	for _, ln := range lns {
 		go func() {
 			var err error
