@@ -38,6 +38,36 @@ export function useConsole(): ConsoleActions {
   return actions;
 }
 
+// actionsOn is the actions that read the state with read, and whose problem line is the one setProblem sets.
+function actionsOn(read: () => Promise<void>, setProblem: (problem: string | null) => void): ConsoleActions {
+  return {
+    act: async (call, next) => {
+      setProblem(null);
+      let done: (() => void) | undefined;
+      try {
+        const result = await call();
+        done = () => next?.(result);
+      } catch (err: unknown) {
+        setProblem(errorMessage(err));
+      }
+      await read();
+      done?.();
+    },
+    submit: async (call) => {
+      await call();
+      await read();
+    },
+    setProblem,
+    refresh: read,
+  };
+}
+
+// reportingTo is the console's actions with setProblem in place of the page's problem line, for a part of the page that
+// lies over that line and shows a refusal itself: provided to the buttons in it, they act there as they do elsewhere.
+export function reportingTo(actions: ConsoleActions, setProblem: (problem: string | null) => void): ConsoleActions {
+  return actionsOn(actions.refresh, setProblem);
+}
+
 // useConsoleState holds the console's state, for the page (App), which draws it and provides its actions: the reads
 // every five seconds, the problem line, and following an update's restart.
 export function useConsoleState(): { load: Load; problem: string | null; actions: ConsoleActions } {
@@ -101,29 +131,7 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
     };
   }, [read]);
 
-  const actions = useMemo<ConsoleActions>(
-    () => ({
-      act: async (call, next) => {
-        setProblem(null);
-        let done: (() => void) | undefined;
-        try {
-          const result = await call();
-          done = () => next?.(result);
-        } catch (err: unknown) {
-          setProblem(errorMessage(err));
-        }
-        await read();
-        done?.();
-      },
-      submit: async (call) => {
-        await call();
-        await read();
-      },
-      setProblem,
-      refresh: () => read(),
-    }),
-    [read],
-  );
+  const actions = useMemo(() => actionsOn(() => read(), setProblem), [read]);
 
   return { load, problem, actions };
 }

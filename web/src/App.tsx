@@ -433,8 +433,6 @@ export function App() {
               front={front}
               flash={flashing.size > 0 ? flashes : 0}
               onOpen={showKey}
-              onProblem={setProblem}
-              onChange={refresh}
             />
           )}
           {load.kind === "ok" && configured && (
@@ -563,8 +561,6 @@ export function App() {
                   setRevealing(repo);
                   setTab("repos");
                 }}
-                onProblem={setProblem}
-                onChange={refresh}
               />
             )}
             <div className="workspace">
@@ -586,11 +582,7 @@ export function App() {
                     <>
                       <div className="side-head">
                         <span className="side-title">Repos</span>
-                        <RefreshButton
-                          readAt={load.state.queuesReadAt}
-                          onChange={refresh}
-                          onProblem={setProblem}
-                        />
+                        <RefreshButton readAt={load.state.queuesReadAt} />
                       </div>
                       {load.state.repos.length === 0 ? (
                         <p>No repos in the config yet.</p>
@@ -620,7 +612,6 @@ export function App() {
                             onReview={review}
                             onShowTerminal={(id) => showKey(`term:${id}`)}
                             onShowJob={showKey}
-                            onProblem={setProblem}
                             onRemove={remove}
                           />
                         ))
@@ -639,8 +630,6 @@ export function App() {
                       windows={unowned ?? []}
                       onShowJob={show}
                       onShowTerminal={(t) => showKey(blankKey(t))}
-                      onProblem={setProblem}
-                      onChange={refresh}
                     />
                   }
                 />
@@ -652,8 +641,6 @@ export function App() {
                     ...jobWindow(j, {
                       ...focusOf(j.id),
                       onEnded: () => setEnded((e) => new Set(e).add(j.id)),
-                      onProblem: setProblem,
-                      onChange: refresh,
                     }),
                     ...whyOf(j.id),
                     attention: needsYou?.some((n) => n.job === j.id),
@@ -667,8 +654,6 @@ export function App() {
                           ...focusOf(blankKey(t)),
                           onEnded: () =>
                             setEnded((e) => new Set(e).add(blankKey(t))),
-                          onProblem: setProblem,
-                          onChange: refresh,
                         }),
                         ...whyOf(blankKey(t)),
                         attention: !!t.waitKind,
@@ -708,8 +693,6 @@ export function App() {
                     <FinishedJobs
                       jobs={load.state.jobs.filter((j) => !j.live)}
                       waiting={needsYou ?? []}
-                      onProblem={setProblem}
-                      onChange={refresh}
                     />
                   )
                 }

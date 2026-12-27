@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, type Window } from "./api";
+import { useConsole } from "./consoleState";
 import type { DeskItem } from "./desktop/Desktop";
 import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
@@ -43,26 +44,10 @@ export function OpenTerminal({ repo, why, onOpen }: { repo: string; why?: string
 }
 
 // CloseTerminalButton kills a blank terminal's window.
-export function CloseTerminalButton({
-  terminal,
-  onProblem,
-  onChange,
-}: {
-  terminal: BlankTerminal;
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
-}) {
-  const close = async () => {
-    onProblem(null);
-    try {
-      await closeTerminal(terminal.id);
-    } catch (err: unknown) {
-      onProblem(err instanceof Error ? err.message : String(err));
-    }
-    await onChange();
-  };
+export function CloseTerminalButton({ terminal }: { terminal: BlankTerminal }) {
+  const { act } = useConsole();
   return (
-    <PendingButton aria-label={`Close ${terminal.name}`} busyLabel="Closing…" onClick={close}>
+    <PendingButton aria-label={`Close ${terminal.name}`} busyLabel="Closing…" onClick={() => act(() => closeTerminal(terminal.id))}>
       Close
     </PendingButton>
   );
@@ -81,8 +66,6 @@ export function TerminalsView({
   windows,
   onShowJob,
   onShowTerminal,
-  onProblem,
-  onChange,
 }: {
   repos: string[]; // the config's repos, sorted alphabetically by the server (State.repos)
   jobs: Job[];
@@ -90,8 +73,6 @@ export function TerminalsView({
   windows: Window[]; // the tmux windows no job or blank terminal owns
   onShowJob: (j: Job) => void;
   onShowTerminal: (t: BlankTerminal) => void;
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
 }) {
   const names = [...repos];
   for (const r of [...jobs.map((j) => j.repo), ...terminals.map((t) => t.repo)]) if (!names.includes(r)) names.push(r);
@@ -103,11 +84,11 @@ export function TerminalsView({
     <>
       {jobs.some((j) => !j.live) && (
         <p>
-          <ClearFinishedButton onProblem={onProblem} onChange={onChange} />
+          <ClearFinishedButton />
         </p>
       )}
       {groups.map((g) => (
-        <RepoGroup key={g.repo} {...g} onShowJob={onShowJob} onShowTerminal={onShowTerminal} onProblem={onProblem} onChange={onChange} />
+        <RepoGroup key={g.repo} {...g} onShowJob={onShowJob} onShowTerminal={onShowTerminal} />
       ))}
       <UnknownWindows windows={windows} />
     </>
@@ -120,16 +101,12 @@ function RepoGroup({
   terminals,
   onShowJob,
   onShowTerminal,
-  onProblem,
-  onChange,
 }: {
   repo: string;
   jobs: Job[];
   terminals: BlankTerminal[];
   onShowJob: (j: Job) => void;
   onShowTerminal: (t: BlankTerminal) => void;
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
 }) {
   return (
     <section aria-label={`Running in ${repo}`}>
@@ -152,13 +129,13 @@ function RepoGroup({
                   Show window
                 </button>
               )}
-              <MergeButton job={j} onProblem={onProblem} onChange={onChange} />
+              <MergeButton job={j} />
               {j.nothingToBuild ? (
-                <NothingToBuildButtons job={j} onProblem={onProblem} onChange={onChange} />
+                <NothingToBuildButtons job={j} />
               ) : j.live ? (
-                <StopButton job={j} onProblem={onProblem} onChange={onChange} />
+                <StopButton job={j} />
               ) : (
-                <DismissButton job={j} onProblem={onProblem} onChange={onChange} />
+                <DismissButton job={j} />
               )}
             </li>
           ))}
@@ -174,7 +151,7 @@ function RepoGroup({
               <button type="button" aria-label={`Open ${t.name}`} onClick={() => onShowTerminal(t)}>
                 Open
               </button>{" "}
-              <CloseTerminalButton terminal={t} onProblem={onProblem} onChange={onChange} />
+              <CloseTerminalButton terminal={t} />
             </li>
           ))}
         </ul>
@@ -212,7 +189,7 @@ export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
 // it waits, Merge while a review terminal's can be clicked, Open in Claude for a Claude, and Close in the title bar.
 export function blankWindow(
   t: BlankTerminal,
-  p: { focusTick: number; fullScreen: boolean; onFocused: () => void; onEnded: () => void; onProblem: (msg: string | null) => void; onChange: () => Promise<void> },
+  p: { focusTick: number; fullScreen: boolean; onFocused: () => void; onEnded: () => void },
 ): DeskItem {
   return {
     key: blankKey(t),
@@ -233,9 +210,9 @@ export function blankWindow(
         <span>{KIND[t.kind]}</span>
         <MergedMark terminal={t} />
         <NeedsYouMark terminal={t} />
-        <MergeTerminalButton terminal={t} onProblem={p.onProblem} onChange={p.onChange} />
+        <MergeTerminalButton terminal={t} />
         {t.kind === "claude" && <OpenInClaude name={t.name} of={{ terminal: t.id }} />}
-        <CloseTerminalButton terminal={t} onProblem={p.onProblem} onChange={p.onChange} />
+        <CloseTerminalButton terminal={t} />
       </>
     ),
     content: <JobTerminal jobId={blankKey(t)} blankTerminal={t.id} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
@@ -260,20 +237,16 @@ function WaitsWhy({ waits }: { waits?: NeedsYou }) {
 export function FinishedJobs({
   jobs,
   waiting = [],
-  onProblem,
-  onChange,
 }: {
   jobs: Job[]; // the jobs that aren't live
   waiting?: NeedsYou[]; // what waits on you, as Needs you lists them
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
 }) {
   if (jobs.length === 0) return null;
   return (
     <section className="win-finished" aria-label="Finished">
       <div className="win-finished-head">
         <h2>Finished</h2>
-        <ClearFinishedButton onProblem={onProblem} onChange={onChange} />
+        <ClearFinishedButton />
       </div>
       <ul className="win-list">
         {jobs.map((j) => (
@@ -296,8 +269,8 @@ export function FinishedJobs({
               {statusWord(j.status)}
             </span>
             <span className="win-finished-actions">
-              <MergeButton job={j} onProblem={onProblem} onChange={onChange} />
-              <DismissButton job={j} onProblem={onProblem} onChange={onChange} />
+              <MergeButton job={j} />
+              <DismissButton job={j} />
             </span>
           </li>
         ))}
