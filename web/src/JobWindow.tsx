@@ -47,7 +47,7 @@ export function jobWindow(
         )}
       </>
     ),
-    content: <JobTerminal jobId={job.id} claude name={job.name} outcome={job} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal target={{ kind: "job", id: job.id }} claude name={job.name} outcome={job} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }
 
@@ -68,7 +68,7 @@ export function unownedWindow(w: Window, p: { focusTick: number; fullScreen: boo
         {w.name}
       </span>
     ),
-    content: <JobTerminal jobId={unownedKey(w)} tmuxWindow={w.id} tmuxWorker={w.worker} copyNotice name={w.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
+    content: <JobTerminal target={{ kind: "window", id: w.id, worker: w.worker }} copyNotice name={w.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
     closable: true,
   };
 }

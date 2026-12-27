@@ -1,15 +1,16 @@
 import { vi } from "vitest";
-import type { At } from "../socket";
 
-// Stand-ins for xterm.js (it needs a canvas jsdom hasn't got) and the terminal's WebSocket. The test setup
-// (test/setup.ts) puts them in place of @xterm/xterm, @xterm/addon-fit and ./socket for every test file, so no test
+// Stand-ins for xterm.js (it needs a canvas jsdom hasn't got) and the browser's WebSocket. The test setup
+// (test/setup.ts) puts them in place of @xterm/xterm, @xterm/addon-fit and WebSocket for every test file, so no test
 // mocks them itself: a test reads what the page did through terms, sockets and fit, and calls resetTerminals before
 // each test.
 
 export const terms: FakeTerm[] = [];
 
-// sockets is every terminal socket the page opened, in order: a job's (job), a tmux window's code-factory doesn't own
-// (window, on worker or none for the Mac's), a blank terminal's (terminal) or a first run's (worker alone), with the size it asked for and the URL the real one would open.
+// sockets is every terminal socket the page opened, in order, as its address says: a job's (job), a tmux window's
+// code-factory doesn't own (window, on worker or none for the Mac's), a blank terminal's (terminal) or a first run's
+// (worker alone), with the size it asked for. address is what the browser was given, and url its path and query,
+// decoded so that a test reads easily.
 export const sockets: {
   job: string;
   window?: string;
@@ -18,6 +19,7 @@ export const sockets: {
   cols: number;
   rows: number;
   background: boolean;
+  address: string;
   url: string;
   socket: FakeSocket;
 }[] = [];
@@ -113,6 +115,7 @@ export class FakeFit {
 }
 
 export class FakeSocket {
+  static readonly OPEN = 1; // the only state the page reads
   binaryType = "blob";
   readyState = 1;
   closed = false;
@@ -120,6 +123,22 @@ export class FakeSocket {
   onmessage: ((e: { data: unknown }) => void) | null = null;
   onclose: ((e: { code: number; reason?: string }) => void) | null = null;
   sent: (string | Uint8Array)[] = [];
+  constructor(address: string) {
+    const { pathname, search, searchParams: q } = new URL(address);
+    const named = (name: string) => q.get(name) ?? undefined;
+    sockets.push({
+      job: named("job") ?? "",
+      window: named("window"),
+      worker: named("worker"),
+      terminal: named("terminal"),
+      cols: Number(q.get("cols")),
+      rows: Number(q.get("rows")),
+      background: q.get("background") === "1",
+      address,
+      url: pathname + decodeURIComponent(search),
+      socket: this,
+    });
+  }
   send(d: string | Uint8Array) {
     this.sent.push(d);
   }
@@ -131,43 +150,6 @@ export class FakeSocket {
 // frames is what the page sent on a socket as text frames (resize, scroll and the like), parsed.
 export function frames(s: FakeSocket): Record<string, unknown>[] {
   return s.sent.filter((d): d is string => typeof d === "string").map((d) => JSON.parse(d) as Record<string, unknown>);
-}
-
-const sizeOf = ({ cols, rows, background }: At) => `cols=${cols}&rows=${rows}${background ? "&background=1" : ""}`;
-
-export function openFakeSocket(job: string, at: At): FakeSocket {
-  const socket = new FakeSocket();
-  sockets.push({ job, ...at, url: `/api/term?job=${job}&${sizeOf(at)}`, socket });
-  return socket;
-}
-
-// openFakeWindowSocket stands for the terminal on a tmux window code-factory doesn't own.
-// worker is the worker it is on; none for the Mac's.
-export function openFakeWindowSocket(window: string, at: At, worker?: string, server?: string): FakeSocket {
-  const socket = new FakeSocket();
-  const on = (worker ? `&worker=${worker}` : "") + (server ? `&server=${server}` : "");
-  sockets.push({ job: "", window, worker, ...at, url: `/api/term?window=${window}${on}&${sizeOf(at)}`, socket });
-  return socket;
-}
-
-// openFakeBlankSocket stands for the terminal on a blank terminal.
-export function openFakeBlankSocket(terminal: string, at: At): FakeSocket {
-  const socket = new FakeSocket();
-  sockets.push({
-    job: "",
-    terminal,
-    ...at,
-    url: `/api/term?terminal=${terminal}&${sizeOf(at)}`,
-    socket,
-  });
-  return socket;
-}
-
-// openFakeFirstRunSocket stands for the terminal that finishes an account's first-run setup on a worker.
-export function openFakeFirstRunSocket(worker: string, configDir: string, at: At): FakeSocket {
-  const socket = new FakeSocket();
-  sockets.push({ job: "", worker, ...at, url: `/api/term/first-run?worker=${worker}&configDir=${configDir}&${sizeOf(at)}`, socket });
-  return socket;
 }
 
 // access is the server's answer to whether this device's access to the terminal ended, asked before a terminal connects

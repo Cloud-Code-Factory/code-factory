@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
 import { statusWord } from "./statusWords";
-import { openBlankSocket, openFirstRunSocket, openTerminalSocket, openWindowSocket, terminalAccessEnded } from "./socket";
+import { openTerminalSocket, terminalAccessEnded } from "./socket";
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { filesPasted, isImage, NOT_AN_IMAGE, pastedPath } from "./terminalImages";
 import { attachGestures, FONT_MIN, loadFontSize, saveFontSize } from "./terminalGestures";
+import { afterFailedSetup, imagePlace, targetKey } from "./terminalTarget";
 import { SHIFT_ENTER, type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
 // A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
@@ -75,30 +76,24 @@ const TERMINAL_FONTS = [
 // It never takes the keyboard by itself (a job starting mustn't interrupt your typing): a focusTick above 0 is a
 // request from the page for the keyboard, which it takes (on a change, or on mounting with one pending) and then
 // reports with onFocused, so the page drops the request and a later mount (a remount crossing the narrow breakpoint)
-// doesn't take it again. onEnded is called once its session has ended. With tmuxWindow, it is that tmux window's terminal
-// instead (one code-factory doesn't own), and jobId is only its key; with blankTerminal, that blank terminal's (its id); with
-// firstRun, claude on a worker for an account's first-run setup (jobId its key), which starts anew when it connects again.
+// doesn't take it again. onEnded is called once its session has ended. target says what it is connected to
+// (terminalTarget.ts): the terminal is built again only when that means another terminal.
 // A terminal has one size, on however many screens it shows, and the screen in use sets it (internal/term sizes). So
 // the terminal says which it is: in use (take) when opened by hand (focusTick, or fullScreen), tapped or focused, or
 // back in view with fullScreen; in the background when it shows by itself, connects again by itself, or its box changes
 // size. The server takes any input as use.
 export function LiveTerminal({
-  jobId,
+  target,
   name,
   outcome,
   focusTick = 0,
   onFocused,
   fullScreen = false,
   onEnded,
-  tmuxWindow,
-  tmuxWorker,
-  blankTerminal,
-  firstRun,
   copyNotice = false,
   claude = false,
 }: TerminalProps) {
-  const firstRunWorker = firstRun?.worker;
-  const firstRunDir = firstRun?.dir ?? "";
+  const connectedTo = targetKey(target); // what the effects below depend on, as target can be new at each render
   const box = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const endedRef = useRef(onEnded);
@@ -119,7 +114,7 @@ export function LiveTerminal({
   // and its path there into the prompt, where Claude Code makes it an attached image.
   const [imageNote, setImageNote] = useState<string | null>(null);
   const imageTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const takesImages = claude && !tmuxWindow;
+  const takesImages = claude && imagePlace(target) !== null;
   const addImages = useRef<(files: File[]) => void>(() => {});
   // While images are on their way, Enter and Send do nothing (what is typed stays), so the prompt isn't sent without them.
   const adding = useRef(false);
@@ -232,13 +227,7 @@ export function LiveTerminal({
     // Opened by hand, it is in use from the start; not full screen in a page that loads out of view, as a hidden tab does
     // again after an update.
     let using = focusTick > 0 || (fullRef.current && document.visibilityState !== "hidden");
-    const open = () => {
-      const at = { cols: term.cols, rows: term.rows, background: !using };
-      if (firstRunWorker !== undefined) return openFirstRunSocket(firstRunWorker, firstRunDir, at);
-      if (blankTerminal) return openBlankSocket(blankTerminal, at);
-      if (tmuxWindow) return openWindowSocket(tmuxWindow, at, tmuxWorker, server);
-      return openTerminalSocket(jobId, at);
-    };
+    const open = () => openTerminalSocket(target, { cols: term.cols, rows: term.rows, background: !using }, server);
     // The socket in use, or null while disconnected: waiting to connect again, or for good (final). Events of any other
     // socket are late ones, and change nothing.
     let socket: WebSocket | null = null;
@@ -493,11 +482,12 @@ export function LiveTerminal({
       last?.close();
       term.dispose();
     };
-  }, [jobId, tmuxWindow, tmuxWorker, blankTerminal, firstRunWorker, firstRunDir]);
+  }, [connectedTo]);
 
   useEffect(() => {
     const zone = box.current?.parentElement;
-    if (!zone || !takesImages) return;
+    const place = imagePlace(target);
+    if (!zone || !place || !takesImages) return;
     let gone = false;
     let last = Promise.resolve(); // one image at a time, in the order they came
     let left = 0; // the batches not done yet
@@ -520,7 +510,7 @@ export function LiveTerminal({
       if (images.length > 0) setImageNote("Adding the image… You can send once it's in.");
       for (const file of images) {
         try {
-          const path = await addImage(blankTerminal ? { terminal: blankTerminal } : { job: jobId }, file);
+          const path = await addImage(place, file);
           if (!(await pasteOnce(path))) failed ??= "the terminal isn't connected";
         } catch (e) {
           failed ??= e instanceof Error ? e.message : String(e);
@@ -574,7 +564,7 @@ export function LiveTerminal({
       zone.removeEventListener("dragover", over);
       zone.removeEventListener("drop", drop);
     };
-  }, [jobId, blankTerminal, takesImages, input]);
+  }, [connectedTo, takesImages, input]);
 
   useEffect(() => {
     if (fullScreen && document.visibilityState !== "hidden") takeRef.current(); // hidden, once it is back in view
@@ -594,7 +584,7 @@ export function LiveTerminal({
           {closed.how === "ended"
             ? endedText(outcome)
             : closed.how === "setup"
-              ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: ${firstRun ? "close it to try again" : "reload the page to connect again"}.`
+              ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: ${afterFailedSetup(target)}.`
               : closed.how === "unreachable"
                 ? "The worker can't be reached: the terminal connects again once it's back."
                 : closed.how === "access"

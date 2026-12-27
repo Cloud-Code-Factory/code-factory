@@ -17,7 +17,7 @@ describe("a terminal whose connection was lost", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  const open = () => render(<JobTerminal jobId="j1" name="widgets-spec-3" onEnded={onEnded} />);
+  const open = () => render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" onEnded={onEnded} />);
   const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   const last = () => sockets.at(-1)!.socket;
   const close = (code: number, s: FakeSocket = last()) => act(() => s.onclose?.({ code }));
@@ -172,7 +172,7 @@ describe("a terminal whose connection was lost", () => {
   });
 
   it("names the tmux server a window was on when it connects again", async () => {
-    render(<JobTerminal jobId="w" name="by-hand" tmuxWindow="@3" tmuxWorker="mini" />);
+    render(<JobTerminal target={{ kind: "window", id: "@3", worker: "mini" }} name="by-hand" />);
     act(() => last().onmessage?.({ data: '{"type":"server","server":"41"}' }));
     close(1006);
     await pass(2000);
