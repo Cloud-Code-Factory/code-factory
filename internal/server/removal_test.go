@@ -237,6 +237,35 @@ func TestTheOrderOfARemoval(t *testing.T) {
 	}
 }
 
+// The alias is another worker's by the time what ran on the old one has ended: the new one's connection isn't closed.
+func TestARemovalLeavesTheConnectionOfAWorkerAddedAgain(t *testing.T) {
+	rig := startWorkers(t, `{"repos": [], "workers": [{"alias": "box", "sessionsAtOnce": 1, "address": {"host": "192.168.1.9", "user": "me", "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"}}]}`)
+	rig.checker.results["box"] = lacks("claude")
+	rig.checker.Check(t.Context(), "box")
+	plan := rig.shownPlan(t).ID
+	dir := t.TempDir()
+	there := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
+	rig.h.Installs = &install.Manager{Use: rig.h.Use(uses.Install), Worker: rig.h.Uses.Now, Plan: rig.h.InstallPlan, Cmd: slowToEnd(dir, "install", "let-go")}
+	rig.h.CloseWorker = func(_ context.Context, alias string) { t.Errorf("closed the connection to the new %s", alias) }
+	rig.h.WriteSSHConfig = func() error { return nil }
+	if _, err := rig.h.Installs.Start("box", plan, workers.InstallTools); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "it to run", func() bool { return there("install.runs") })
+	removed := make(chan int)
+	go func() { removed <- rig.do("POST", "/api/worker/remove", testBox).StatusCode }()
+	eventually(t, "it to be told to end", func() bool { return there("install") })
+	if resp := rig.do("POST", "/api/workers", box); resp.StatusCode != http.StatusOK {
+		t.Fatalf("add: %d %s", resp.StatusCode, refusal(t, resp))
+	}
+	if err := os.WriteFile(filepath.Join(dir, "let-go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-removed; code != http.StatusOK {
+		t.Errorf("remove: %d", code)
+	}
+}
+
 // The real server: a job or a terminal whose worker is removed as it starts is refused, and leaves nothing running there,
 // no claim and no failed job.
 func TestAWorkerRemovedAsAJobOrATerminalStartsThere(t *testing.T) {

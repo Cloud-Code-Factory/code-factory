@@ -59,7 +59,7 @@ func TestEveryKindSaysWhatItIs(t *testing.T) {
 func TestWhatRunsBesideWhat(t *testing.T) {
 	for machine, kinds := range map[string][]uses.Kind{
 		"mini": uses.Kinds(),
-		"":     {uses.Job, uses.Terminal, uses.CapacityTest},
+		"":     {uses.Job, uses.Terminal, uses.CapacityTest, uses.SignIn},
 	} {
 		for _, first := range kinds {
 			for _, second := range kinds {

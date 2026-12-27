@@ -152,7 +152,8 @@ type worker struct {
 	ssh    *workers.SSH
 	reach  *workers.Reach
 	alias  string
-	socket string // its tmux server (tmux -L); "" the default
+	is     uses.Worker // which worker the alias was when it was asked for
+	socket string      // its tmux server (tmux -L); "" the default
 	// macHome is the Mac's home folder ("": this process's): where an account's folder and own status line are read.
 	macHome string
 	plugin  string                                    // code-factory's plugin on the Mac, copied over
@@ -177,12 +178,12 @@ func (w worker) run(ctx context.Context, script string, stdin io.Reader) ([]byte
 }
 
 // note notes what a command run with ctx found of whether the worker answers (workers.Reach). One given up here, as a
-// start is once its worker is removed, says nothing of it.
+// start is once its worker is removed, says nothing of it, and one to a worker removed since nothing of its alias.
 func (w worker) note(ctx context.Context, err error) {
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
-	w.reach.Note(w.alias, err)
+	w.uses.Keep(w.is, func() { w.reach.Note(w.alias, err) })
 }
 
 func (w worker) folders(ctx context.Context) (Folders, error) {
@@ -230,5 +231,5 @@ func (w worker) on() string   { return " on " + w.alias }
 func (worker) remote() bool   { return true }
 func (worker) spooled() bool  { return true }
 func (w worker) due() bool    { return w.reach.Due(w.alias) }
-func (w worker) answered()    { w.reach.Note(w.alias, nil) }
+func (w worker) answered()    { w.note(context.Background(), nil) }
 func (w worker) tmux() string { return tmuxWords("tmux", w.socket) }

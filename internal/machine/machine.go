@@ -52,7 +52,12 @@ func (ms Machines) For(alias string) Machine {
 		return Machine{a: mac{dir: ms.Dir, home: ms.Home, tm: ms.Tmux, env: ms.Env, claude: ms.Claude, self: ms.Self,
 			plugin: ms.PluginDir, hookBase: ms.HookBase, uses: ms.Uses}}
 	}
-	return Machine{a: worker{ssh: ms.SSH, reach: ms.Reach, alias: alias, socket: ms.WorkerSocket, macHome: ms.Home,
+	reach := ms.Reach
+	is, err := ms.Uses.Now(alias)
+	if err != nil {
+		reach = nil // removed: what a last command there finds isn't said of one added again under the alias
+	}
+	return Machine{a: worker{ssh: ms.SSH, reach: reach, alias: alias, is: is, socket: ms.WorkerSocket, macHome: ms.Home,
 		plugin: ms.PluginDir, bin: ms.WorkerBin, uses: ms.Uses}}
 }
 

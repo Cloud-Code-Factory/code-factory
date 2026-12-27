@@ -5,8 +5,8 @@ description: Use a Fly Sprite, a hosted sandbox that sleeps when it has no jobs,
 
 A Fly Sprite is a hosted sandbox that can be a [worker](/docs/workers/) like any machine you reach over SSH. It suspends
 itself when nothing has been connected to it for its idle timeout (`auto_idle`), and wakes when
-SSH connects. When the worker's SSH host is a Sprite (`sprites.dev`), Code Factory lets it sleep: while Code Factory runs nothing there (no job, terminal, install or sign-in)
-it shows [**Asleep**](/docs/worker-troubleshooting/#asleep) and gets no checks or readings, and its shared SSH connection is closed once the last of them ends. The
+SSH connects. When the worker's SSH host is a Sprite (`sprites.dev`), Code Factory lets it sleep: while Code Factory runs nothing there,
+it shows [**Asleep**](/docs/worker-troubleshooting/#asleep) and gets no checks or readings, and its shared SSH connection is closed once the last thing running there ends. The
 next job's start checks it first, which wakes it; that can take a few seconds. While it isn't asleep it is checked like any
 worker.
 

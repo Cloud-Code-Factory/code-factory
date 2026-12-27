@@ -349,12 +349,19 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return state.Job{}, err
 	}
 	defer st.end()
+	// With its worker removed, there is no failed job to look into.
 	fail := func(err error) (state.Job, error) {
-		if st.gone() && !j.Claimed { // with its worker removed, there is no failed job to look into
-			return state.Job{}, noWorker(worker)
-		}
 		j.Status, j.Error = state.Failed, err.Error()
-		j, perr := m.add(ctx, j)
+		var perr error
+		if j.Claimed { // kept whatever became of its worker, so that the claim shows
+			j, perr = m.add(ctx, j)
+		} else {
+			j.Since = time.Now().UTC()
+			if !m.Uses.Keep(st.on, func() { perr = m.Store.Put(j) }) {
+				return state.Job{}, noWorker(worker)
+			}
+			m.afterChange(ctx, state.Job{}, j)
+		}
 		if perr != nil {
 			return j, errors.Join(err, perr)
 		}
@@ -423,6 +430,8 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	if !m.Uses.Keep(st.on, func() { err = m.Store.Put(j) }) {
 		if _, eerr := m.endWindow(context.WithoutCancel(ctx), &j, machine.Keep); eerr != nil {
 			slog.Warn("a job's session left on a removed worker", "job", j.Name, "worker", worker, "error", eerr)
+		} else if j.KillOnReach != "" { // it won't be back
+			slog.Warn("a job's session left on a removed worker", "job", j.Name, "worker", worker, "error", machine.ErrUnreachable)
 		}
 		j.Window, j.Pane, j.KillOnReach = "", "", ""
 		return unclaim(noWorker(worker), "had its worker removed as it started")

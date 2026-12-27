@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -355,5 +356,31 @@ func TestAStartGivenUpSaysNothingOfItsWorker(t *testing.T) {
 	}
 	if _, msg, down := r.reach.Down("cf-test"); down {
 		t.Errorf("noted as down: %s", msg)
+	}
+}
+
+// What a command to a worker removed since finds is nothing of its alias, which may be another worker's by then.
+func TestAWorkerRemovedSinceIsNotNotedAsDown(t *testing.T) {
+	r := workerRig(t)
+	added := "1"
+	u := uses.New(nil, func(alias string) (config.Worker, bool) {
+		return config.Worker{Alias: alias, Added: added}, added != ""
+	})
+	w := r.machine.a.(worker)
+	ms := Machines{SSH: w.ssh, Reach: r.reach, Uses: u}
+	r.down(true)
+	run := func(m Machine) { _, _ = m.a.(worker).run(context.Background(), "true", nil) }
+	old := ms.For("cf-test")
+	added = ""
+	run(old)
+	run(ms.For("cf-test")) // asked for once it was gone, as to undo a start
+	added = "2"
+	run(old)
+	if _, msg, down := r.reach.Down("cf-test"); down {
+		t.Errorf("noted as down: %s", msg)
+	}
+	run(ms.For("cf-test"))
+	if _, _, down := r.reach.Down("cf-test"); !down {
+		t.Error("the new one isn't noted as down")
 	}
 }

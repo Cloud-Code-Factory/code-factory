@@ -276,8 +276,9 @@ func (s *Server) removeWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	s.forgetCloudWorker(req.Alias)
 	s.EndOn(req.Alias)
-	if wk.Address != nil && s.CloseWorker != nil {
-		// While its entry is still there, which says where its connection is (workers.SSH.Close).
+	if _, back := s.cfg.Worker(req.Alias); wk.Address != nil && s.CloseWorker != nil && !back {
+		// While its entry is still there, which says where its connection is (workers.SSH.Close). Once another was added under
+		// the alias, that is the new one's: the old one's ends by itself, unused (ControlPersist).
 		s.CloseWorker(context.WithoutCancel(r.Context()), req.Alias)
 	}
 	if wk.Cloud != nil || wk.Address != nil {

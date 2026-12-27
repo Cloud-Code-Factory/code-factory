@@ -183,8 +183,8 @@ func (u *Uses) Begin(machine string, kind Kind) (end func(), err error) {
 	}), nil
 }
 
-// Keep calls put, which saves the record of a job or a terminal that opened on w, unless w was removed since: false then,
-// with nothing saved. No removal can come in between, so a worker is never removed with one that isn't seen.
+// Keep calls put, which keeps something of w, such as the record of a job that opened there, unless w was removed since:
+// false then, with nothing kept. No removal can come in between, so a worker is never removed with one that isn't seen.
 func (u *Uses) Keep(w Worker, put func()) bool {
 	if u != nil {
 		u.mu.Lock()
