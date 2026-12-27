@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepoState } from "./api";
 import { App } from "./App";
+import { ConsoleProvider } from "./consoleState";
 import { RefreshButton, readAgo } from "./Refresh";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
@@ -103,7 +104,9 @@ describe("The refresh icon's tooltip", () => {
   it("keeps time with no new props: just now, then minutes ago", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-19T12:00:00Z") });
     render(
-      <RefreshButton readAt="2026-12-19T12:00:00Z" onChange={() => Promise.resolve()} onProblem={() => {}} />,
+      <ConsoleProvider value={{ act: async () => {}, submit: async () => {}, setProblem: () => {}, refresh: async () => {} }}>
+        <RefreshButton readAt="2026-12-19T12:00:00Z" />
+      </ConsoleProvider>,
     );
     const button = screen.getByRole("button", { name: "Refresh from GitHub" });
     expect(button).toHaveAttribute("title", "Read from GitHub just now");

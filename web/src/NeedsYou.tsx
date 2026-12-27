@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type BlankTerminal, type Job, type NeedsYou, pullUrl } from "./api";
+import { ConsoleProvider, reportingTo, useConsole } from "./consoleState";
 import { IssueLinks } from "./IssueLink";
 import { MergeButton, PullRequestAnchor } from "./Merge";
 import { NothingToBuildButtons } from "./NothingToBuild";
@@ -22,8 +23,6 @@ export function NeedsYouChip({
   front,
   flash,
   onOpen,
-  onProblem,
-  onChange,
 }: {
   items: NeedsYou[];
   jobs: Job[];
@@ -31,9 +30,9 @@ export function NeedsYouChip({
   front: string | null; // the key of the window in front
   flash: number; // while something just started waiting, how many times that has happened; else 0
   onOpen: (key: string) => void;
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
 }) {
+  const page = useConsole();
+  const { setProblem } = page;
   const { open, wrap, popoverId, close, button } = useChipPopover();
   const popover = useRef<HTMLDivElement>(null);
   useKeptOnScreen(popover, open);
@@ -46,8 +45,8 @@ export function NeedsYouChip({
   useEffect(() => {
     if (open || refused === null) return;
     setRefused(null);
-    onProblem(refused);
-  }, [open, refused, onProblem]);
+    setProblem(refused);
+  }, [open, refused, setProblem]);
   const isOpen = useRef(open);
   useEffect(() => {
     isOpen.current = open;
@@ -61,7 +60,7 @@ export function NeedsYouChip({
       return;
     }
     setRefused(null);
-    onProblem(msg);
+    setProblem(msg);
   };
 
   // When the rows last moved: an entry came or went, or a refusal did above them.
@@ -102,54 +101,56 @@ export function NeedsYouChip({
           }}
         >
           {refused && <p role="alert">{refused}</p>}
-          <ul>
-            {items.map((n) => {
-              const key = waitKey(n);
-              const j = jobs.find((x) => x.id === n.job);
-              const t = terminals.find((x) => x.id === n.terminal);
-              const numbers = j?.numbers ?? (t?.issue ? [t.issue] : []);
-              return (
-                <li key={key}>
-                  <div className="needs-text">
-                    <strong>{n.name}</strong>{" "}
-                    {numbers.length > 0 && (
-                      <>
-                        <IssueLinks repo={n.repo} numbers={numbers} />{" "}
-                      </>
-                    )}
-                    {t?.pullRequest && (
-                      <>
-                        <PullRequestAnchor href={pullUrl(n.repo, t.pullRequest)} number={t.pullRequest} />{" "}
-                      </>
-                    )}
-                    <span className="needs-repo">{n.repo}</span>
-                    <p>{n.note ? `${n.why} ${n.note}` : n.why}</p>
-                  </div>
-                  <div className="needs-buttons">
-                    {(j || t) && key !== front && (
-                      <button
-                        type="button"
-                        aria-label={`Show window ${n.name}`}
-                        onClick={(e) => {
-                          swallowSecondClick(e);
-                          close();
-                          onOpen(key);
-                        }}
-                      >
-                        Show window
-                      </button>
-                    )}
-                    {j && (
-                      <>
-                        <MergeButton job={j} onProblem={report} onChange={onChange} />
-                        <NothingToBuildButtons job={j} onProblem={report} onChange={onChange} />
-                      </>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <ConsoleProvider value={reportingTo(page, report)}>
+            <ul>
+              {items.map((n) => {
+                const key = waitKey(n);
+                const j = jobs.find((x) => x.id === n.job);
+                const t = terminals.find((x) => x.id === n.terminal);
+                const numbers = j?.numbers ?? (t?.issue ? [t.issue] : []);
+                return (
+                  <li key={key}>
+                    <div className="needs-text">
+                      <strong>{n.name}</strong>{" "}
+                      {numbers.length > 0 && (
+                        <>
+                          <IssueLinks repo={n.repo} numbers={numbers} />{" "}
+                        </>
+                      )}
+                      {t?.pullRequest && (
+                        <>
+                          <PullRequestAnchor href={pullUrl(n.repo, t.pullRequest)} number={t.pullRequest} />{" "}
+                        </>
+                      )}
+                      <span className="needs-repo">{n.repo}</span>
+                      <p>{n.note ? `${n.why} ${n.note}` : n.why}</p>
+                    </div>
+                    <div className="needs-buttons">
+                      {(j || t) && key !== front && (
+                        <button
+                          type="button"
+                          aria-label={`Show window ${n.name}`}
+                          onClick={(e) => {
+                            swallowSecondClick(e);
+                            close();
+                            onOpen(key);
+                          }}
+                        >
+                          Show window
+                        </button>
+                      )}
+                      {j && (
+                        <>
+                          <MergeButton job={j} />
+                          <NothingToBuildButtons job={j} />
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </ConsoleProvider>
         </div>
       )}
     </div>
