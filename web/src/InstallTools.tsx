@@ -39,7 +39,7 @@ export function InstallTools({
   onStarted?: () => void;
   reload: () => Promise<unknown>;
 }) {
-  const { state: install, running, problem, act, setProblem } = useFollow<Install>(worker, {
+  const { state: install, running, ending, problem, act, setProblem } = useFollow<Install>(worker, {
     read: () => getInstall(worker),
     running: installing,
     takesOn: (i) => installing(i) || i.phase === "failed",
@@ -63,7 +63,7 @@ export function InstallTools({
         <p role="status">{install.phase === "checking" ? `Checking ${worker} again…` : `Installing on ${worker}…`}</p>
         <Runs install={install} />
         {install.phase !== "checking" && (
-          <PendingButton busyLabel="Canceling…" onClick={() => act(() => cancelInstall(worker))}>
+          <PendingButton busyLabel="Canceling…" disabled={ending} onClick={() => act(() => cancelInstall(worker))}>
             Cancel the install
           </PendingButton>
         )}

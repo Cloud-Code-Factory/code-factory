@@ -943,6 +943,20 @@ describe("Workers settings", () => {
       expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
     });
 
+    it("has nothing left to cancel while the workers are read once it ends", async () => {
+      const api = installFakeApi(noRepos);
+      api.workers.workers = [worker({ alias: "box", readiness: signedOut })];
+      const row = openMachine(await openWorkers(), "box");
+      fireEvent.click(within(row).getByRole("button", { name: "Sign in" }));
+      expect(await within(row).findByRole("button", { name: "Cancel sign-in" })).toBeEnabled();
+      let read = () => {};
+      api.holdWorkers = new Promise((resolve) => (read = resolve));
+      api.githubSignIns = { box: { worker: "box", configDir: "", phase: "done" } };
+      await waitFor(() => expect(within(row).getByRole("button", { name: "Cancel sign-in" })).toBeDisabled());
+      read();
+      expect(await within(row).findByRole("button", { name: "Sign in" })).toBeEnabled();
+    });
+
     it("shows a sign-in already under way", async () => {
       const api = installFakeApi(noRepos);
       api.githubSignIns = { box: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "ABCD-1234" } };

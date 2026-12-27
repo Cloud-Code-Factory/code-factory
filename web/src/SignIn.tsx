@@ -27,12 +27,13 @@ export interface LoginCalls {
 }
 
 // useLogin is a sign-in the server runs, followed until it ends; onSignedIn runs once it ends signed in, before that shows.
-// problem is why it failed, or a call did. act takes on the sign-in another call starts. key says which sign-in it is.
+// problem is why it failed, or a call did. ending is while onSignedIn runs, with nothing left to send or cancel. act takes
+// on the sign-in another call starts. key says which sign-in it is.
 // onWorker says it is beside a problem on a worker, which its row goes with once it is fixed. So one under way is taken on
 // again when the row is made anew (the problem moved between those that stop jobs and the warnings), and a row that is still
 // there after onSignedIn (a login that can't push either, say) offers the sign-in again.
 export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Promise<void> | void, onWorker = false) {
-  const { state: login, problem, act, setProblem, forget } = useFollow<LoginState>(key, {
+  const { state: login, ending, problem, act, setProblem, forget } = useFollow<LoginState>(key, {
     read: calls.read,
     running,
     takesOn: onWorker ? running : undefined,
@@ -46,7 +47,7 @@ export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Prom
     },
   });
   const failed = login?.phase === "failed" ? login.error : null;
-  return { login, live: live(login), problem: problem ?? failed, setProblem, start: () => act(calls.start), cancel: () => act(calls.cancel), act };
+  return { login, live: live(login), ending, problem: problem ?? failed, setProblem, start: () => act(calls.start), cancel: () => act(calls.cancel), act };
 }
 
 // SignIn is an account's Sign in: it runs claude auth login for configDir ("" or ~/.claude: the default account) on
@@ -74,7 +75,7 @@ function SignInHere({
   autoStart?: boolean;
 }) {
   const [code, setCode] = useState("");
-  const { login, live, problem, setProblem, start, cancel, act } = useLogin(
+  const { login, live, ending, problem, setProblem, start, cancel, act } = useLogin(
     JSON.stringify([worker, configDir]),
     {
       start: () => startLogin(configDir, worker),
@@ -124,13 +125,13 @@ function SignInHere({
               <label>
                 Code <input type="text" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
               </label>{" "}
-              <PendingButton type="submit" pending={sending} busyLabel="Sending…" disabled={code.trim() === ""}>
+              <PendingButton type="submit" pending={sending} busyLabel="Sending…" disabled={ending || code.trim() === ""}>
                 Send code
               </PendingButton>
             </form>
           )}
           <p>
-            <PendingButton busyLabel="Canceling…" onClick={cancel}>
+            <PendingButton busyLabel="Canceling…" disabled={ending} onClick={cancel}>
               Cancel sign-in
             </PendingButton>
           </p>

@@ -119,6 +119,22 @@ describe("reading it", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it("gives up on a read that never answers, says so, and reads again", async () => {
+    const [never, read] = [held<Run>(), vi.fn(async () => running("back"))];
+    read.mockReturnValueOnce(never.promise);
+    const { result } = follow(read);
+    await act(() => result.current.act(async () => running("before")));
+    await pass(1000 + 29_999);
+    expect(result.current.problem).toBeNull();
+    await pass(1);
+    expect(result.current).toMatchObject({ state: running("before"), problem: "No answer in 30 seconds." });
+    expect(read).toHaveBeenCalledTimes(1);
+    never.answer(ended("late"));
+    await pass(1000);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ state: running("back"), problem: null });
+  });
+
   it("shows a failure while reads go on failing, until one works", async () => {
     let down = true;
     const read = vi.fn(async () => {
@@ -227,6 +243,26 @@ describe("the end", () => {
     expect(result.current.state).toEqual(ended());
   });
 
+  it("is handled once when a cancel sent while it was handled is answered after", async () => {
+    const [after, cancel] = [held<void>(), held<Run>()];
+    const onEnd = vi.fn(() => after.promise);
+    const { result } = follow(async () => ended("read"), { onEnd });
+    await act(() => result.current.act(async () => running()));
+    expect(result.current.ending).toBe(false);
+    await pass(1000);
+    expect(result.current).toMatchObject({ running: true, ending: true });
+    act(() => void result.current.act(() => cancel.promise));
+    after.answer();
+    await pass();
+    expect(result.current).toMatchObject({ state: ended("read"), ending: false });
+    cancel.answer(ended("canceled"));
+    await pass(5000);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toEqual(ended("canceled"));
+    await act(() => result.current.act(async () => ended("another")));
+    expect(onEnd).toHaveBeenCalledTimes(2);
+  });
+
   it("doesn't show when what handles it forgets it", async () => {
     const { result } = follow(async () => ended(), { onEnd: () => result.current.forget() });
     await act(() => result.current.act(async () => running()));
@@ -267,6 +303,21 @@ describe("a late answer", () => {
     await pass(1000);
     expect(read).toHaveBeenCalledTimes(2);
     expect(result.current).toMatchObject({ state: running("next"), problem: "can't cancel now" });
+  });
+
+  it("of a call changes nothing once a later call was answered", async () => {
+    const { result } = follow(async () => running("next"));
+    await act(() => result.current.act(async () => running("mine")));
+    const [code, refused] = [held<Run>(), held<Run>()];
+    const worked = vi.fn();
+    act(() => void result.current.act(() => code.promise).then(worked));
+    act(() => void result.current.act(() => refused.promise));
+    await act(() => result.current.act(async () => ended("canceled")));
+    code.answer(running("late"));
+    refused.fail(new Error("it has ended"));
+    await pass(5000);
+    expect(worked).toHaveBeenCalledWith(true);
+    expect(result.current).toMatchObject({ state: ended("canceled"), running: false, problem: null });
   });
 
   it("changes nothing after it was forgotten, whether of a read or a call", async () => {

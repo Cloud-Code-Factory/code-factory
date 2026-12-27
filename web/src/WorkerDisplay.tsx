@@ -34,7 +34,7 @@ const stateText = (s: DisplayState) =>
 // the display to go first: its commands then open here, once, and onAsked clears it.
 export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: Worker; reload: () => Promise<unknown>; askRemove: boolean; onAsked: () => void }) {
   const { alias, wallDisplay } = worker;
-  const { state: run, running, problem, act, setProblem } = useFollow<Install>(alias, {
+  const { state: run, running, ending, problem, act, setProblem } = useFollow<Install>(alias, {
     read: async () => (await getDisplay(alias)).install,
     running: installing,
     takesOn: (i) => installing(i) || i.phase === "failed",
@@ -109,7 +109,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
           <p role="status">{run?.choice === "remove" ? `Removing the wall display from ${alias}…` : `Setting up the wall display on ${alias}…`}</p>
           <Runs install={run!} label="Wall display" />
           {run?.phase !== "checking" && (
-            <PendingButton busyLabel="Canceling…" onClick={() => act(() => cancelDisplay(alias))}>
+            <PendingButton busyLabel="Canceling…" disabled={ending} onClick={() => act(() => cancelDisplay(alias))}>
               Cancel
             </PendingButton>
           )}

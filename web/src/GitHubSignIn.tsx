@@ -10,7 +10,7 @@ import { WORKER_SIGN_INS_DOCS } from "./workersDocs";
 // the worker. It ends signed in (onSignedIn runs, once the worker was checked again) or failed, with why, and Sign in
 // again.
 export function GitHubSignIn({ worker, onSignedIn }: { worker: string; onSignedIn: () => Promise<unknown> }) {
-  const { login, live, problem, setProblem, start, cancel, act } = useLogin(
+  const { login, live, ending, problem, setProblem, start, cancel, act } = useLogin(
     worker,
     { start: () => startGitHubSignIn(worker), read: () => getGitHubSignIn(worker), cancel: () => cancelGitHubSignIn(worker) },
     async () => void (await onSignedIn()),
@@ -50,7 +50,7 @@ export function GitHubSignIn({ worker, onSignedIn }: { worker: string; onSignedI
             <p role="status">{login?.token ? "Signing in with the token…" : "Starting the sign-in…"}</p>
           )}
           <p>
-            <PendingButton busyLabel="Canceling…" onClick={cancel}>
+            <PendingButton busyLabel="Canceling…" disabled={ending} onClick={cancel}>
               Cancel sign-in
             </PendingButton>
           </p>

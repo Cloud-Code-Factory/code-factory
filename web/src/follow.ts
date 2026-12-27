@@ -4,6 +4,9 @@ import { errorMessage } from "./Pending";
 // followPoll is how long after one read's answer the next is sent (tests make it quicker).
 export const followPoll = { ms: 1000 };
 
+// READ_SECONDS is how long a read may take before it counts as failed: over a connection that died it may never be answered.
+const READ_SECONDS = 30;
+
 // Followed is something the server runs on a machine until it ends: how to read it, and how to tell that it still runs.
 export interface Followed<T> {
   read: () => Promise<T>;
@@ -18,6 +21,7 @@ export interface Followed<T> {
 export interface Follow<T> {
   state: T | null; // as last shown, also once ended; null with none
   running: boolean;
+  ending: boolean; // it has ended, which shows once onEnd is done: there is nothing left to cancel
   problem: string | null; // why what the operator did last was refused, or else why the last read failed
   // act makes a call the operator asked for and resolves whether it worked, once an end it brought is shown. What it answers
   // is followed; null (a dismissal) shows none, unless another came meanwhile; nothing leaves what is shown. Its refusal is
@@ -29,11 +33,12 @@ export interface Follow<T> {
 
 interface View<T> {
   state: T | null;
+  ending: boolean;
   refusal: string | null;
   failure: string | null; // of the last read
 }
 
-const BLANK = { state: null, refusal: null, failure: null };
+const BLANK = { state: null, ending: false, refusal: null, failure: null };
 
 // useFollow follows one thing the server runs: it is read again until it ends, one read at a time, and an answer to what was
 // asked before the operator acted, forgot it, or the page moved on is dropped. key says which one it is (its machine,
@@ -60,8 +65,8 @@ export function useFollow<T extends object>(key: string, followed: Followed<T>):
     setProblem: (problem: string | null) => follower.current!.setProblem(problem),
     forget: () => follower.current!.forget(),
   }));
-  const { state, refusal, failure }: View<T> = shown?.key === key ? shown.view : BLANK;
-  return { state, running: state !== null && followed.running(state), problem: refusal ?? failure, ...actions };
+  const { state, ending, refusal, failure }: View<T> = shown?.key === key ? shown.view : BLANK;
+  return { state, running: state !== null && followed.running(state), ending, problem: refusal ?? failure, ...actions };
 }
 
 // startFollower is useFollow for one key, from when it is shown until close.
@@ -72,6 +77,9 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
   let turn = 0; // a read sent in an earlier one, before an act, a forget or close, is dropped
   let reading = false;
   let calls = 0; // acts not answered yet: nothing is read meanwhile
+  let sent = 0; // acts so far, which numbers them
+  let answered = 0; // the latest act whose answer was taken: a late answer to one before it is dropped
+  let endShown = 0; // the latest act when an end last showed: one up to it that answers an end means that same end
   let looked = followed().takesOn === undefined; // whether one to take on was looked for
   let ending: Promise<void> | null = null; // onEnd running, until the end shows
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -94,16 +102,21 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
   };
 
   // read sends a read, and gives its answer or failure to one of the two unless it is dropped. The next waits for its answer
-  // all the same, so there are never two.
+  // all the same, or until it is given up on, so there are never two waited for.
   const read = async (onAnswer: (t: T) => void, onFailure: (err: unknown) => void) => {
     const mine = turn;
     reading = true;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_, reject) => {
+      giveUp = setTimeout(() => reject(new Error(`No answer in ${READ_SECONDS} seconds.`)), READ_SECONDS * 1000);
+    });
     try {
-      const t = await followed().read();
+      const t = await Promise.race([followed().read(), silence]);
       if (mine === turn) onAnswer(t);
     } catch (err: unknown) {
       if (mine === turn) onFailure(err);
     }
+    clearTimeout(giveUp);
     reading = false;
     next();
   };
@@ -118,14 +131,18 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
     );
 
   // take shows an answer: at once while it runs, and an end once onEnd is done. An end that comes while another is handled
-  // is the same one.
-  const take = (t: T): Promise<void> => {
+  // is the same one, and so is one an act sent before the end showed is answered with (act).
+  const take = (t: T, act?: number): Promise<void> => {
     if (followed().running(t)) {
       ending = null;
+      set({ state: t, ending: false, failure: null });
+      return Promise.resolve();
+    }
+    if (act !== undefined && act <= endShown) {
       set({ state: t, failure: null });
       return Promise.resolve();
     }
-    set({ failure: null });
+    set({ ending: true, failure: null });
     if (ending) return ending;
     const mine = Promise.resolve()
       .then(() => followed().onEnd?.(t))
@@ -133,7 +150,8 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
       .then(() => {
         if (ending !== mine) return;
         ending = null;
-        set({ state: t });
+        endShown = sent;
+        set({ state: t, ending: false });
       });
     ending = mine;
     return mine;
@@ -143,27 +161,31 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
   const none = () => {
     looked = true;
     ending = null;
-    set({ state: null, failure: null });
+    set({ state: null, ending: false, failure: null });
   };
 
   const act = async (call: () => Promise<T | null | void>): Promise<boolean> => {
     const mine = life;
-    const before = view.state;
+    const number = ++sent;
+    const late = () => mine !== life || number < answered;
     turn++;
     calls++;
     clearTimeout(timer);
     set({ refusal: null });
-    let answer: T | null | void = undefined;
     let worked = false;
+    let ended: Promise<void> | undefined;
     try {
-      answer = await call();
+      const answer = await call();
       worked = true;
+      if (answer !== undefined && !late()) {
+        answered = number;
+        if (answer) ended = take(answer, number);
+        else none();
+      }
     } catch (err: unknown) {
-      if (mine === life) set({ refusal: errorMessage(err) });
+      if (!late()) set({ refusal: errorMessage(err) });
     }
     calls--;
-    if (answer === null && mine === life && view.state === before) none();
-    const ended = answer && mine === life ? take(answer) : undefined;
     next();
     await ended;
     return worked;
