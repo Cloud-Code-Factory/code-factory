@@ -13,13 +13,7 @@ const since = (n: NeedsYou): number => Date.parse(n.since ?? "") || Infinity;
 // NeedsYouSection is every job and Claude terminal waiting on you, the longest waiting first and those with no known
 // time last, each by its title with why it waits, what to know before answering and for how long. A tap opens its
 // window, one that closed included; a job that isn't live has none. The buttons that settle a job's wait are on its row.
-export function NeedsYouSection({
-  state,
-  now,
-  onOpen,
-  onProblem,
-  onChange,
-}: { state: State; now: number } & Pick<OverviewActions, "onOpen" | "onProblem" | "onChange">) {
+export function NeedsYouSection({ state, now, onOpen }: { state: State; now: number } & Pick<OverviewActions, "onOpen">) {
   if (state.needsYou.length === 0) return null;
   const waits = [...state.needsYou].sort((a, b) => (since(a) === since(b) ? 0 : since(a) - since(b)));
   return (
@@ -54,8 +48,8 @@ export function NeedsYouSection({
               actions={
                 j && (j.canMerge || j.nothingToBuild) ? (
                   <>
-                    <MergeButton job={j} onProblem={onProblem} onChange={onChange} />
-                    <NothingToBuildButtons job={j} onProblem={onProblem} onChange={onChange} />
+                    <MergeButton job={j} />
+                    <NothingToBuildButtons job={j} />
                   </>
                 ) : undefined
               }

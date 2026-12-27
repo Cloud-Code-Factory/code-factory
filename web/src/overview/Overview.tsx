@@ -15,8 +15,6 @@ export interface OverviewActions {
   onOpen: (key: string) => void; // opens the window of that key full screen, with Overview behind it
   onRepos: () => void; // goes to the Repos tab
   onRepo: (repo: string) => void; // goes to that repo's card in the Repos tab, open
-  onProblem: (msg: string | null) => void;
-  onChange: () => Promise<void>;
 }
 
 export function Overview({ state, ...actions }: { state: State } & OverviewActions) {
@@ -32,7 +30,7 @@ export function Overview({ state, ...actions }: { state: State } & OverviewActio
       {nothingListed && <p className="overview-quiet">{ALL_QUIET}</p>}
       <NeedsYouSection state={state} now={now} {...actions} />
       <RunningSection jobs={running} now={now} {...actions} />
-      <FailedSection jobs={failed} {...actions} />
+      <FailedSection jobs={failed} />
       <UpNextSection state={state} onRepo={actions.onRepo} />
       <AccountsSection accounts={state.accounts} />
       <MachinesSection state={state} />
