@@ -37,7 +37,7 @@ The first tab of the console on a phone, and where it opens: the state of the wo
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
 **Needs you**:
-Every job and Claude terminal waiting on you, the longest waiting first, each with why. The desktop shows it as a chip in the header that opens the list; a phone, at the top of Overview; a wall display, over its whole screen.
+Every job and Claude terminal waiting on you, the longest waiting first, each with why. The desktop shows it as a chip in the header that opens the list; a phone, at the top of Overview; a wall display, over all of its screen but the foot (the accounts, the workers and any graph).
 _Avoid_: banner, alerts
 
 **Machine**:
