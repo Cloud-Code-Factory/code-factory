@@ -1033,9 +1033,9 @@ export interface CloudSignIn {
 }
 /**
  * Display is GET /api/display: everything the wall display shows, and nothing it doesn't (display.go). Each list holds
- * only the rows there is room for, its count all there are. While NeedsYou has an entry it takes the screen over, so the
- * other lists are empty then and only their counts go out. It never carries a session's text, an id, a folder, a
- * branch, an account's plan or email, an error or a token.
+ * only the rows there is room for, its count all there are. While NeedsYou has an entry it takes the place of Running,
+ * Failed and UpNext, so those are empty then and only their counts go out. It never carries a session's text, an id, a
+ * folder, a branch, an account's plan or email, an error or a token.
  */
 export interface Display {
   /**
@@ -1071,7 +1071,7 @@ export interface Display {
   workers: DisplayWorker[];
   workerCount: number /* int */;
   mac?: DisplayFigures; // the Mac's own figures; none where they can't be read
-  graph?: DisplayGraph; // only for a display on a worker's own screen, and not in a takeover
+  graph?: DisplayGraph; // only for a display on a worker's own screen
 }
 /**
  * DisplayFigures is a machine's CPU and memory used now, in percent of all it has. CPU is left out until it is known.

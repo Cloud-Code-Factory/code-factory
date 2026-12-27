@@ -248,7 +248,7 @@ func (m *machineSource) Machine(context.Context) (resources.Reading, error) {
 }
 
 // Reading the summary connects to no worker, and reads only the Mac's own figures: with a placeholder for the CPU until
-// the second reading, and the level the console colours them by. The graph goes while Needs you takes the screen over.
+// the second reading, and the level the console colours them by. The graph stays while Needs you takes the screen over.
 func TestTheSummaryConnectsToNoWorker(t *testing.T) {
 	testharness.Parallel(t)
 	f := startFleet(t, "forge", "anvil")
@@ -263,8 +263,11 @@ func TestTheSummaryConnectsToNoWorker(t *testing.T) {
 		t.Errorf("the Mac's next figures: %s", body)
 	}
 	f.add(t, cfstate.Job{ID: "w", Repo: "acme/widgets", Title: "Waits", Status: cfstate.NeedsYou, Waiting: "x"})
-	if d, body := f.from(t, "192.168.1.30:5000"); d.NeedsYouCount != 1 || d.Graph != nil {
+	if d, body := f.from(t, "192.168.1.30:5000"); d.NeedsYouCount != 1 || d.Graph == nil || d.Graph.Worker != "forge" {
 		t.Errorf("in a takeover: %s", body)
+	}
+	if d, body := f.from(t, "192.168.1.99:5000"); d.NeedsYouCount != 1 || d.Graph != nil {
+		t.Errorf("in a takeover, on a screen that is no worker's: %s", body)
 	}
 	if f.runs != before {
 		t.Errorf("%d connections to workers", f.runs-before)

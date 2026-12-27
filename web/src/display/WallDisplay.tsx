@@ -78,7 +78,7 @@ function Now({ d }: { d: Display }) {
   );
 }
 
-// Takeover is Needs you, over everything else: the longest waiting large, the others under it.
+// Takeover is Needs you, over everything but the footer: the longest waiting large, the others under it.
 function Takeover({ d, longest, others }: { d: Display; longest: DisplayWait; others: DisplayWait[] }) {
   return (
     <main className="takeover">
@@ -209,10 +209,10 @@ function RunningJob({ j }: { j: DisplayJob }) {
   );
 }
 
-// Footer has a row less in a takeover, whose own last line has the Mac: the takeover keeps the room. The worker this
-// display is on is named once: by its graphs, or on the workers line while they are hidden.
+// Footer has a row less in a takeover, whose own last line has the Mac. The worker this display is on is named once: by
+// its graphs, or on the workers line when it has none.
 function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
-  const own = takeover ? undefined : d.workers.find((w) => w.name === d.graph?.worker);
+  const own = d.workers.find((w) => w.name === d.graph?.worker);
   const others = d.workers.filter((w) => w !== own);
   const unshown = d.workerCount - d.workers.length;
   return (
