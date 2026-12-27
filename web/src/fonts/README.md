@@ -10,8 +10,9 @@ it to the live terminal.
 - **Changes**: `fit.py` fits the icons and renames the font (it says why), and leaves none out. Made with
   `pip install fonttools==4.60.1 brotli==1.2.1`, then
   `python3 fit.py SymbolsNerdFontMono-Regular.ttf CodeFactorySymbols.woff2`.
-- **Licences**: those of Nerd Fonts and of each icon set are in `web/public/assets/symbols-nerd-font-licenses.txt`, which
-  ships with the console, at `/assets/symbols-nerd-font-licenses.txt`.
+- **Licences**: those of Nerd Fonts and of each icon set are in `web/public/assets/symbols-nerd-font-3.5.1-licenses.txt`, which
+  ships with the console, at `/assets/symbols-nerd-font-3.5.1-licenses.txt`.
 
-To update it, make the font again from the new release, update the licences and this file, and check that its icons are
+To update it, make the font again from the new release, update the licences and this file, with the new version in the
+licences' name (browsers keep a file under `/assets/` for a year), and check that its icons are
 still in the `unicode-range` of `symbols.css`.

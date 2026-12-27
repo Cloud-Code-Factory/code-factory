@@ -28,11 +28,11 @@ def main(source, target):
     font = TTFont(source)
     em, ascent, descent = font["head"].unitsPerEm, font["hhea"].ascent, font["hhea"].descent
     cell, middle, line_middle = round(em * CELL), (ascent + descent) / 2, em * (TOP + BOTTOM) / 2
-    shape = {glyph: char for char, glyph in font.getBestCmap().items()}
-    glyphs, old = font.getGlyphSet(), font["glyf"]
+    char_of = {glyph: char for char, glyph in font.getBestCmap().items()}
+    glyphs, glyf = font.getGlyphSet(), font["glyf"]
     new = {}
     for name in font.getGlyphOrder():
-        char = shape.get(name, 0)
+        char = char_of.get(name, 0)
         x, y = CELL, CELL
         if char in SEPARATORS:
             y = em * (TOP - BOTTOM) / (ascent - descent)
@@ -45,8 +45,8 @@ def main(source, target):
         outline.replay(TransformPen(pen, fit))
         new[name] = pen.glyph()
     for name, glyph in new.items():
-        old[name] = glyph
-        glyph.recalcBounds(old)
+        glyf[name] = glyph
+        glyph.recalcBounds(glyf)
         font["hmtx"][name] = (cell, getattr(glyph, "xMin", 0))
     for table in ("fpgm", "prep", "cvt ", "gasp", "FFTM"):  # hints for the outlines as they were
         if table in font:
