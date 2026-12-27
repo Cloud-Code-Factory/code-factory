@@ -34,7 +34,7 @@ async function copy(text: string) {
   await send(`;${b64(text)}`);
 }
 
-const shell = <JobTerminal jobId="blank:t1" blankTerminal="t1" name="shell" copyNotice />;
+const shell = <JobTerminal target={{ kind: "blank", id: "t1" }} name="shell" copyNotice />;
 const notice = () => screen.queryByText(/Copied|Couldn't copy/);
 
 beforeEach(() => {
@@ -68,7 +68,7 @@ describe("a shell's copy notice", () => {
   });
 
   it("is turned on or off without rebuilding the terminal", () => {
-    const page = render(<JobTerminal jobId="blank:t1" blankTerminal="t1" name="shell" />);
+    const page = render(<JobTerminal target={{ kind: "blank", id: "t1" }} name="shell" />);
     page.rerender(shell);
     expect(terms).toHaveLength(1);
     expect(sockets).toHaveLength(1);

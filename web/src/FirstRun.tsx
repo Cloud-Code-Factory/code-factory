@@ -42,9 +42,8 @@ export function FirstRun({ worker, dir, account, onEnded }: { worker: string; di
     <div className="first-run">
       <p>Finish Claude's setup here. The terminal closes by itself once it's done.</p>
       <JobTerminal
-        jobId={`first-run ${worker} ${dir}`}
+        target={{ kind: "first-run", worker, dir }}
         name={`Claude's setup, ${account} on ${worker}`}
-        firstRun={{ worker, dir }}
         focusTick={1}
         onEnded={() => void ended()}
       />
