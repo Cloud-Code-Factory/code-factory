@@ -26,6 +26,12 @@ describe("Home", () => {
     );
   });
 
+  it("has the tagline directly above the headline, and not as a heading", () => {
+    const tagline = home.querySelector("h1")!.previousElementSibling;
+    expect(text(tagline)).toBe("Built for developers, by developers.");
+    expect(tagline!.tagName).toBe("P");
+  });
+
   it("links the docs and, while the source is public, GitHub in its header", () => {
     const links = [...home.querySelectorAll("header a")].map((a) => [text(a), a.getAttribute("href")]);
     expect(links).toEqual([["Docs", "/docs/"], ...(sourcePublic ? [["GitHub", sourceRepo]] : [])]);

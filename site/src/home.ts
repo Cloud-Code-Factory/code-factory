@@ -6,6 +6,9 @@ import { title } from "./site-settings.mjs";
 
 export { title };
 
+// Who it is for: a small line above the pitch.
+export const tagline = "Built for developers, by developers.";
+
 export const pitch = "Your GitHub issues, turned into pull requests.";
 
 export const summary =
@@ -76,6 +79,8 @@ export const demo = {
 export function homeMarkdown(site: string): string {
   const url = (path: string) => new URL(path, site).href;
   return `# ${title}
+
+${tagline}
 
 **${pitch}**
 
