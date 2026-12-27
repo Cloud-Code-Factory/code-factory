@@ -20,8 +20,9 @@ export interface Follow<T> {
   running: boolean;
   problem: string | null; // why what the operator did last was refused, or else why the last read failed
   // act makes a call the operator asked for and resolves whether it worked, once an end it brought is shown. What it answers
-  // is followed; one that answers nothing (a dismissal) leaves what is shown. Its refusal is the problem until the next act.
-  act: (call: () => Promise<T | void>) => Promise<boolean>;
+  // is followed; null (a dismissal) shows none, unless another came meanwhile; nothing leaves what is shown. Its refusal is
+  // the problem until the next act.
+  act: (call: () => Promise<T | null | void>) => Promise<boolean>;
   setProblem: (problem: string | null) => void; // a refusal of the user's own, or none
   forget: () => void; // shows none, whatever is still answered
 }
@@ -55,7 +56,7 @@ export function useFollow<T extends object>(key: string, followed: Followed<T>):
     };
   }, [key]);
   const [actions] = useState(() => ({
-    act: (call: () => Promise<T | void>) => follower.current!.act(call),
+    act: (call: () => Promise<T | null | void>) => follower.current!.act(call),
     setProblem: (problem: string | null) => follower.current!.setProblem(problem),
     forget: () => follower.current!.forget(),
   }));
@@ -138,13 +139,21 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
     return mine;
   };
 
-  const act = async (call: () => Promise<T | void>): Promise<boolean> => {
+  // none shows none, and looks for none again.
+  const none = () => {
+    looked = true;
+    ending = null;
+    set({ state: null, failure: null });
+  };
+
+  const act = async (call: () => Promise<T | null | void>): Promise<boolean> => {
     const mine = life;
+    const before = view.state;
     turn++;
     calls++;
     clearTimeout(timer);
     set({ refusal: null });
-    let answer: T | void = undefined;
+    let answer: T | null | void = undefined;
     let worked = false;
     try {
       answer = await call();
@@ -153,6 +162,7 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
       if (mine === life) set({ refusal: errorMessage(err) });
     }
     calls--;
+    if (answer === null && mine === life && view.state === before) none();
     const ended = answer && mine === life ? take(answer) : undefined;
     next();
     await ended;
@@ -162,7 +172,6 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
   const drop = () => {
     life++;
     turn++;
-    ending = null;
     clearTimeout(timer);
   };
   next();
@@ -171,11 +180,11 @@ function startFollower<T extends object>(followed: () => Followed<T>, show: (vie
     setProblem: (refusal: string | null) => set({ refusal }),
     forget: () => {
       drop();
-      looked = true;
-      set({ state: null, failure: null });
+      none();
     },
     close: () => {
       drop();
+      ending = null;
       closed = true;
     },
   };

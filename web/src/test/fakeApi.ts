@@ -64,6 +64,8 @@ export interface FakeApi {
   holdState?: Promise<void>;
   // When given, GET /api/cloud (the Code Factory Cloud section's status) waits until it resolves.
   holdCloud?: Promise<void>;
+  // When given, GET /api/workers waits until it resolves.
+  holdWorkers?: Promise<void>;
   // When given, GET /api/guide (the getting-started guide's checklist) waits until it resolves.
   holdGuide?: Promise<void>;
   // GET /api/setup/machine answers once this resolves.
@@ -214,6 +216,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname in api.hold) await api.hold[url.pathname];
       if (method === "GET" && url.pathname === "/api/state" && api.holdState) await api.holdState;
       if (method === "GET" && url.pathname === "/api/cloud" && api.holdCloud) await api.holdCloud;
+      if (method === "GET" && url.pathname === "/api/workers" && api.holdWorkers) await api.holdWorkers;
       if (method === "GET" && url.pathname === "/api/setup/machine" && api.holdMacSuggestion) await api.holdMacSuggestion;
       if (method === "GET" && url.pathname === "/api/guide" && api.holdGuide) await api.holdGuide;
       if (api.fail) return json(api.fail.status, { error: api.fail.error });
