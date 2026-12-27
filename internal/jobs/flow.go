@@ -33,7 +33,6 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
-	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
@@ -74,7 +73,8 @@ func (m *Manager) afterMove(ctx context.Context, before, after state.Job) {
 	}
 }
 
-// turnEnded moves a job whose turn ended on to its next step.
+// turnEnded moves a job whose turn ended on to its next step. One that is over ends as endAs has it, which logs what
+// went wrong.
 func (m *Manager) turnEnded(ctx context.Context, id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -99,13 +99,13 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 	case pr == nil && j.Step == "":
 		m.typeStep(ctx, j, PullRequestLine, state.StepPullRequest, state.Working, 0, "")
 	case pr == nil && j.Step == state.StepPullRequest:
-		m.failTurn(ctx, j, NoPullRequest+" from "+strings.Join(branches, " or "))
+		_, _ = m.endAs(ctx, j, failedFor(NoPullRequest+" from "+strings.Join(branches, " or ")))
 	case pr == nil:
 		m.wait(ctx, j, state.MergeStuck, "its pull request is gone: no pull request for "+j.Branch)
 	case pr.State == "MERGED":
-		m.merged(ctx, j, repo, pr)
+		_, _ = m.endAs(ctx, j, mergedWith(pr))
 	case pr.State != "OPEN":
-		m.failTurn(ctx, j, fmt.Sprintf("its pull request #%d was closed", pr.Number))
+		_, _ = m.endAs(ctx, j, failedFor(fmt.Sprintf("its pull request #%d was closed", pr.Number)))
 	case j.Step == state.StepMerge:
 		m.wait(ctx, j, state.MergeStuck, m.stuckReason(ctx, j, pr))
 	case m.mergeOf(j, repo) == config.MergeAuto:
@@ -254,12 +254,6 @@ func (m *Manager) changeFrom(ctx context.Context, id string, from state.Status, 
 // its item again until one of its issues changes.
 const NoPullRequest = "its turn ended with no pull request"
 
-// failTurn makes the job a failed one: its window goes, its claims are released, its worktree and branch stay.
-func (m *Manager) failTurn(ctx context.Context, j state.Job, why string) {
-	j = m.fail(ctx, j, why)
-	m.change(ctx, j.ID, func(x *state.Job) { failedAs(x, j) })
-}
-
 // CheckPRs is the refresh's look at jobs whose pull request waits on you (for the Merge click, after Merge Auto
 // couldn't type the merge step, or on a stuck merge): one merged outside the session (on GitHub, by hand) finishes
 // its job as a merge from the session does. It looks at the open review terminals' pull requests too (checkReviews).
@@ -282,69 +276,9 @@ func (m *Manager) CheckPRs(ctx context.Context) {
 			continue
 		}
 		m.mu.Lock()
-		if now, ok := m.Store.Job(j.ID); ok && now.Status == j.Status {
-			m.merged(ctx, now, repo, pr)
-		}
+		_, _ = m.endAs(ctx, j, mergedWith(pr)) // left alone if it moved since it was listed
 		m.mu.Unlock()
 	}
-}
-
-// merged finishes a job whose pull request gh says is merged: its window goes, its claims are released, and its
-// worktree is removed when nothing in it is unsaved (a dirty one is kept, and the note says so).
-func (m *Manager) merged(ctx context.Context, j state.Job, repo config.Repo, pr *prInfo) {
-	was := j.Status
-	var errs []error
-	note, err := m.endJob(ctx, &j, machine.RemoveIfClean)
-	errs = append(errs, err)
-	j.Status, j.Waiting, j.WaitKind, j.Error, j.Window, j.Pane = state.Merged, "", "", "", "", ""
-	j.PR, j.PRURL = pr.Number, pr.URL
-	errs = append(errs, m.release(ctx, &j, "was merged: "+pr.URL))
-	j.Note = note
-	if err := errors.Join(errs...); err != nil {
-		j.Error = err.Error()
-	}
-	m.changeFrom(ctx, j.ID, was, func(x *state.Job) { // only what the merge changed, on the record as it is now
-		x.Status, x.Waiting, x.WaitKind, x.Error, x.Window, x.Pane = j.Status, j.Waiting, j.WaitKind, j.Error, j.Window, j.Pane
-		x.PR, x.PRURL, x.Claimed, x.Note = j.PR, j.PRURL, j.Claimed, j.Note
-		if j.KillOnReach != "" {
-			x.KillOnReach = j.KillOnReach
-		}
-	})
-}
-
-// jobWindow is the window id of j's to end: killed only while it still has j's name. A tmux server that took the place of
-// the one j ran on gives out the same ids again, so another job's window, or yours, may have it.
-func jobWindow(j state.Job, id string) machine.Window {
-	return machine.Window{ID: id, Name: tmux.WindowName(j.Name)}
-}
-
-// endJob ends j's window (jobWindow) and applies rule to its worktree (machine.End), and returns the note on its
-// worktree. On a worker that can't be reached, the window is noted on j to kill once the worker is back (KillOnReach,
-// killStopped), its worktree is kept, and that is no error. When End fails otherwise (its window unreadable or
-// unkillable), a worktree the rule would have removed is kept, and the note says so and why.
-func (m *Manager) endJob(ctx context.Context, j *state.Job, rule machine.Rule) (string, error) {
-	if j.Window == "" && (rule == machine.Keep || j.Worktree == "") {
-		return "", nil
-	}
-	e := machine.Ending{Window: jobWindow(*j, j.Window), Worktree: j.Worktree, Rule: rule, Branch: j.Branch, Images: j.ID}
-	var err error
-	ended := machine.Ended{}
-	if m.downNow(*j) { // known down: don't wait on it (as Stop doesn't)
-		err = fmt.Errorf("worker %s %w", j.Worker, machine.ErrUnreachable)
-	} else {
-		ended, err = m.end(ctx, j.Worker, e)
-	}
-	if errors.Is(err, machine.ErrUnreachable) {
-		j.KillOnReach = j.Window
-		if rule == machine.Keep || j.Worktree == "" {
-			return "", nil
-		}
-		return "worktree kept: " + err.Error(), nil
-	}
-	if err != nil && ended.Note == "" && rule != machine.Keep && j.Worktree != "" {
-		return "worktree kept: " + err.Error(), err
-	}
-	return ended.Note, err
 }
 
 // stuckReason is why a merge step ended with its pull request still open: the merge skill's MERGE STUCK line (from

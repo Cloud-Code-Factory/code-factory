@@ -221,3 +221,23 @@ func TestUnknownWindowsAreNullWhenTmuxCantBeRead(t *testing.T) {
 		t.Errorf("unknown windows once tmux reads again: %+v", st.UnknownWindows)
 	}
 }
+
+// A Stop whose claims GitHub refused names each issue it refused, and only those; the job has stopped all the same.
+func TestStopNamesTheClaimsGitHubRefused(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedGroup(t, testharness.Options{})
+	s.Refuse("acme/widgets", 12, false, true)
+	s.Refuse("acme/widgets", 13, false, true)
+	_, b := s.Post("/api/stop", `{"id":"`+j.ID+`"}`)
+	for n, named := range map[string]bool{"#11:": false, "#12:": true, "#13:": true} {
+		if strings.Contains(string(b), n) != named {
+			t.Errorf("stop said %s; names %s: want %v", b, n, named)
+		}
+	}
+	if got, _ := stateJob(t, s, j.ID); got.Status != "stopped" {
+		t.Errorf("job after Stop: %+v", got)
+	}
+	if _, ok := jobWindow(t, s, j.Name); ok {
+		t.Error("the job's window is still there")
+	}
+}

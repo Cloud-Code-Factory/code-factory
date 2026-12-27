@@ -359,3 +359,42 @@ func TestAutoLeavesTheRestOfAGroupAfterClose(t *testing.T) {
 		t.Errorf("Auto started the rest: %+v", st.Jobs)
 	}
 }
+
+// A session set working again while End job takes its claims off isn't cut off: the click is refused, the job runs on in
+// its window, and it holds its claims again.
+func TestEndJobIsRefusedOnceItsSessionIsBackAtWork(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedGroup(t, testharness.Options{GhDelay: time.Second})
+	reports(s, j, "NOTHING TO BUILD (#11): merged in #9")
+	edits := func(number, flag string) (n int) {
+		for _, w := range ghWrites(s) {
+			if w[1] == "edit" && w[2] == number && flagValue(w, flag) == "in-progress" {
+				n++
+			}
+		}
+		return n
+	}
+	type answer struct {
+		code int
+		body string
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		code, b := s.Post("/api/end-job", `{"id":"`+j.ID+`"}`)
+		answered <- answer{code, string(b)}
+	}()
+	s.WaitFor("the first claim coming off", func() bool { return edits("11", "--remove-label") == 1 })
+	s.TypeInto(j.Name, "look again")
+	if a := <-answered; a.code != 409 || !strings.Contains(a.body, "its session is back") {
+		t.Errorf("end job: %d %s, want it refused", a.code, a.body)
+	}
+	s.WaitFor("claimed again", func() bool {
+		return edits("11", "--add-label") == 2 && edits("12", "--add-label") == 2 && edits("13", "--add-label") == 2
+	})
+	if got, _ := nothingNow(s, j.ID); got.Status == "stopped" || got.Status == "failed" || got.Error != "" {
+		t.Errorf("job %+v, want it running", got)
+	}
+	if _, ok := jobWindow(t, s, j.Name); !ok {
+		t.Error("its window is gone")
+	}
+}

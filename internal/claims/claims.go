@@ -61,16 +61,22 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 }
 
 // Release takes in-progress off each issue, with a comment saying why (stopped, failed, merged), and goes on past a
-// failure; the first error comes back.
+// failure; the error names each issue GitHub refused, with the first thing it said of it.
 func Release(ctx context.Context, r config.Repo, numbers []int, job, why string) error {
-	err := unlabel(ctx, r, numbers)
+	refused := make([]error, len(numbers))
+	for i, n := range numbers {
+		refused[i] = unlabel(ctx, r, []int{n})
+	}
 	body := releaseBody(job, why)
-	for _, n := range numbers {
-		if e := gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body); e != nil && err == nil {
-			err = e
+	for i, n := range numbers {
+		if err := gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body); refused[i] == nil {
+			refused[i] = err
+		}
+		if refused[i] != nil {
+			refused[i] = fmt.Errorf("#%d: %w", n, refused[i])
 		}
 	}
-	return err
+	return errors.Join(refused...)
 }
 
 func releaseBody(job, why string) string {

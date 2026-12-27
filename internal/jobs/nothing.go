@@ -18,7 +18,6 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
-	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
@@ -175,8 +174,9 @@ func (m *Manager) withNothing(id string) (state.Job, error) {
 	return j, nil
 }
 
-// endNothing closes the issues built, takes j's claims off, and ends it, in that order; each step done is saved, so a
-// later click doesn't repeat it. The click finishes even if the page that made it goes away.
+// endNothing closes the issues built, takes j's claims off, and ends it (endAs), in that order; each step done is saved,
+// so a later click doesn't repeat it. The click finishes even if the page that made it goes away. A job whose session
+// went back to work meanwhile isn't ended: the click is Refused, and its claims are put back (reclaim).
 func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (state.Job, error) {
 	ctx = context.WithoutCancel(ctx)
 	repo, ok := m.repoOf(j)
@@ -210,7 +210,6 @@ func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (sta
 			errs = append(errs, fmt.Errorf("releasing its claims: %w", err))
 		}
 		if len(errs) == 0 {
-			j.Claimed = false
 			note(func(x *state.Job) { x.Claimed = false })
 		}
 	}
@@ -218,15 +217,21 @@ func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (sta
 	if len(errs) > 0 {
 		return m.keepsWaiting(j, errors.Join(errs...))
 	}
-	j.KillOnReach = ""
-	if _, err := m.endJob(ctx, &j, machine.Keep); err != nil {
-		return m.keepsWaiting(j, err)
-	}
-	j.NothingToBuild, j.Note = true, "nothing to build: "+j.Waiting
+	report := "nothing to build: " + j.Waiting
 	if len(built) > 0 {
-		j.Note = "closed " + refs(built) + ": " + j.Waiting
+		report = "closed " + refs(built) + ": " + j.Waiting
 	}
-	return m.markStopped(ctx, j, j.KillOnReach)
+	now, err := m.endAs(ctx, j, endedWithNothing(report))
+	if errors.As(err, new(jobMoved)) && now.Status.Live() {
+		// Its session went back to work meanwhile: it gets its claims back, also when it did so before they began to come
+		// off, which afterChange can't see.
+		go m.reclaim(ctx, j.ID)
+		return now, Refused{fmt.Sprintf("job %s wasn't ended: its session is back, and it's %s", now.Name, now.Status)}
+	}
+	if err != nil {
+		return m.keepsWaiting(j, err) // unless it has ended
+	}
+	return now, nil
 }
 
 // reclaim puts job id's claims back once its session works again after a Close or End job that had begun to take them
@@ -259,7 +264,8 @@ func (m *Manager) reclaim(ctx context.Context, id string) {
 	m.refreshAfterChange(ctx, repo)
 }
 
-// keepsWaiting records why a Close or End job didn't finish on j, which goes on waiting.
+// keepsWaiting records why a Close or End job didn't finish on j, which goes on waiting. One that no longer waits
+// is left as it is.
 func (m *Manager) keepsWaiting(j state.Job, why error) (state.Job, error) {
 	now, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
 		if x.Status != state.NothingToBuild {

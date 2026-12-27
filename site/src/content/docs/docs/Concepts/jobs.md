@@ -235,8 +235,9 @@ claim and its session until you choose:
 
 Either one takes the job's claims off, closes its window and ends it as **stopped**; its worktree and branch stay. If
 GitHub refuses part of it, the job goes on waiting and shows the error: click again and it does what is left. If you
-think the session is wrong, type into it instead, and the job is working again. Until the job ends, **Start** refuses
-its issues.
+think the session is wrong, type into it instead, and the job is working again. If it goes back to work just as you
+click, the click is refused: the job isn't ended and gets its claims back, though an issue already closed stays closed.
+Until the job ends, **Start** refuses its issues.
 
 If its session ends before you choose (its tmux server stops, say), the job fails like any other, and Auto leaves its
 item alone in the same way.
