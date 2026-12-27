@@ -189,7 +189,7 @@ func (m *Manager) Start(worker string) (workers.CapacityTest, error) {
 
 	release, err := m.Hold(worker)
 	if err == nil {
-		// Not cut short by a Cancel: a check given up would be kept as a worker that can't be reached.
+		// Not cut short by a Cancel: a check given up reads as a worker that can't be reached.
 		var machine Machine
 		if machine, err = m.check(context.Background(), worker); err == nil {
 			t.copies = Copies(machine)
