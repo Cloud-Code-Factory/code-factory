@@ -2,12 +2,8 @@ package jobs
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"slices"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
-	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 )
@@ -22,10 +18,10 @@ func Running(j state.Job) bool {
 	return j.Status.Live() && j.Window != ""
 }
 
-// Stop kills the job's tmux window and releases its claims; its worktree and branch stay. The job is stopped, not
-// failed, through move, which records when (the estimate's busy time ends there) and asks Auto for a pass (OnChange):
-// its slot is free. A job that isn't running is Refused, with nothing touched. A job whose worker can't be reached is
-// stopped and its claims released at once; its window goes once the worker is back (stopUnreachable).
+// Stop ends a running job as stopped (endAs): its window goes, its claims come off, and its worktree and branch stay. A
+// job that isn't running is Refused, with nothing touched, and one whose window can't be ended runs on, with the error.
+// A claim GitHub refused to take off is an error too, but the job has stopped. On a worker that can't be reached it
+// stops at once, and its window goes once the worker is back.
 func (m *Manager) Stop(ctx context.Context, id string) (state.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -34,63 +30,9 @@ func (m *Manager) Stop(ctx context.Context, id string) (state.Job, error) {
 		return state.Job{}, NotFound{id}
 	}
 	if !Running(j) {
-		return j, Refused{fmt.Sprintf("job %s isn't running: it's %s", j.Name, j.Status)}
+		return j, notRunning(j)
 	}
-	if m.downNow(j) {
-		return m.stopUnreachable(ctx, j)
-	}
-	if _, err := m.end(ctx, j.Worker, machine.Ending{Window: jobWindow(j, j.Window), Rule: machine.Keep, Images: j.ID}); errors.Is(err, machine.ErrUnreachable) {
-		return m.stopUnreachable(ctx, j)
-	} else if err != nil {
-		return j, err
-	}
-	j.NothingToBuild = j.Status == state.NothingToBuild
-	err := m.release(ctx, &j, "was stopped")
-	stopped, serr := m.markStopped(ctx, j, "")
-	return stopped, errors.Join(err, serr)
-}
-
-// markStopped records running job seen stopped, through move, on the record as it is now: its window gone (or, with
-// killOnReach, noted to kill once its worker is back), its claims as seen has them after their release. One ended with
-// nothing to build (seen.NothingToBuild) keeps that, and seen's note. A job no longer running in seen's window
-// (something else ended it meanwhile) is left as it is, and Refused.
-func (m *Manager) markStopped(ctx context.Context, seen state.Job, killOnReach string) (state.Job, error) {
-	j, ok, err := m.moved(ctx, seen.ID, func(x *state.Job) bool {
-		if !Running(*x) || x.Window != seen.Window {
-			return false
-		}
-		x.Status, x.Window, x.Pane, x.Claimed = state.Stopped, "", "", seen.Claimed
-		if seen.NothingToBuild {
-			x.NothingToBuild, x.Note, x.Error, x.Waiting, x.WaitKind = true, seen.Note, "", "", ""
-		}
-		if killOnReach != "" {
-			x.KillOnReach = killOnReach
-		}
-		return true
-	})
-	if err == nil && !ok {
-		err = Refused{fmt.Sprintf("job %s isn't running: it's %s", j.Name, j.Status)}
-	}
-	return j, err
-}
-
-// release takes the job's claims off, if it holds any, and records that on j.
-func (m *Manager) release(ctx context.Context, j *state.Job, why string) error {
-	if !j.Claimed {
-		return nil
-	}
-	repo, ok := m.repoOf(*j)
-	if !ok {
-		return fmt.Errorf("can't release %s's claims: no repo %s in the config", j.Name, j.Repo)
-	}
-	left := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Released, n) })
-	err := claims.Release(context.WithoutCancel(ctx), repo, left, j.Name, why)
-	m.refreshAfterChange(ctx, repo)
-	if err != nil {
-		return fmt.Errorf("releasing its claims: %w", err)
-	}
-	j.Claimed = false
-	return nil
+	return m.endAs(ctx, j, stopped())
 }
 
 // windowAlive is whether the code-factory tmux session j's window is in (here, or on its worker) still has it.

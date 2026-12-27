@@ -20,7 +20,7 @@ import (
 // check (CheckScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
 //
 // Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, recordEnd for
-// a job that merged or failed (ending.go), or add for a new job), which saves it, sends the macOS notification when a job starts
+// a job that ended (ending.go), or add for a new job), which saves it, sends the macOS notification when a job starts
 // waiting on you or fails, then calls OnChange (the scheduler's seam) and moves the job on in the PR and merge flow
 // (afterMove, flow.go).
 
