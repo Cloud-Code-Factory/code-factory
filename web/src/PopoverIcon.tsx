@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-// PopoverIcon is a small icon button whose popover explains something on a repo's card (why Auto is paused, what Machine
-// picks): it opens while a mouse hovers it or the keyboard focuses it, and a tap (or click) toggles it; Escape or a tap
+// PopoverIcon is a small icon button whose popover explains something on a repo's card (why Auto is paused, what By hand
+// on picks): it opens while a mouse hovers it or the keyboard focuses it, and a tap (or click) toggles it; Escape or a tap
 // outside closes it. A tap focuses the button too, so focus from a pointer doesn't open it: the tap's click does.
 // label is the button's accessible name, children what it draws. look picks the classes, and so the colours: paused
 // (amber) or help (neutral).

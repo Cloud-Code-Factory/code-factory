@@ -115,6 +115,41 @@ func TestARepoOffWorkersNeverGoesToAWorker(t *testing.T) {
 	}
 }
 
+// macOnlyByHand is a repo on the Mac only that may use workers by hand: Never use workers is off.
+func macOnlyByHand(name string, n int) config.Repo {
+	r, never := repo(name, n, false), false
+	r.NeverUseWorkers = &never
+	return r
+}
+
+// Under The Mac only, Auto keeps off workers though Never use workers is off, also with the Mac full, while a start by
+// hand and a terminal may use one.
+func TestTheMacOnlyKeepsOnlyAutoOffWorkers(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{macOnlyByHand("acme/widgets", 3)}, []config.Worker{{Alias: "mini", SessionsAtOnce: 4}}, 2)
+	w.pass()
+	if got := w.on(); got[""] != 2 || got["mini"] != 0 {
+		t.Errorf("started %v, want 2 on the Mac, its sessions at once, and none on mini", w.started)
+	}
+	m := w.s.Machines(w.cfg.RepoList()[0])[1]
+	if m.Pick || m.Why != "Auto starts this repo's jobs on the Mac only" || m.MenuWhy != "" || m.StartWhy != "" || m.TerminalWhy != "" || m.MenuDisabled {
+		t.Errorf("mini: %+v, want only Auto kept off it", m)
+	}
+}
+
+// The Mac only saved while a pass is under way holds for the starts left in it: a worker takes no more of them.
+func TestTheMacOnlySavedDuringAPassStaysOffWorkers(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)}, []config.Worker{{Alias: "mini", SessionsAtOnce: 4}}, 0)
+	start := w.s.startItem
+	w.s.startItem = func(ctx context.Context, name, kind string, numbers []int, worker string) (state.Job, error) {
+		w.cfg.Repos[0] = macOnlyByHand("acme/widgets", 3)
+		return start(ctx, name, kind, numbers, worker)
+	}
+	w.pass()
+	if got := w.on(); got["mini"] != 1 || got[""] != 2 {
+		t.Errorf("started %v, want the first on mini and the rest on the Mac", w.started)
+	}
+}
+
 // With the repo on, Auto fills the ready workers first, the one with the most free slots each time (ties by alias),
 // and uses the Mac only once no worker can take a job.
 func TestAutoFillsWorkersFirstThenThisMachine(t *testing.T) {
@@ -286,7 +321,7 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 		t.Errorf("machines %q", names)
 	}
 	for _, m := range w.s.Machines(w.cfg.RepoList()[1]) {
-		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Where jobs run, in its settings, is The Mac only)") {
+		if m.Worker != "" && !strings.Contains(m.Why, "may not run on workers (Never use workers, in its settings, is on)") {
 			t.Errorf("%s: why %q for a repo off workers", m.Worker, m.Why)
 		}
 		if m.Pick != (m.Worker == "") {
@@ -295,7 +330,7 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 	}
 }
 
-// Each machine carries placement's answer for Auto, for a start by hand and for a terminal, and whether the Machine menu
+// Each machine carries placement's answer for Auto, for a start by hand and for a terminal, and whether the By hand on menu
 // disables it: when no terminal opens there, or it was last seen unreachable. Which reason stops what is package
 // placement's test.
 func TestMachinesCarryPlacementsAnswers(t *testing.T) {
@@ -311,10 +346,10 @@ func TestMachinesCarryPlacementsAnswers(t *testing.T) {
 	w.ready["half"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"tmux"}}
 	for i, want := range []Machine{
 		{SessionsAtOnce: 1},
-		{Worker: "new", SessionsAtOnce: 1, Why: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
-		{Worker: "full", SessionsAtOnce: 1, SlotsHeld: 1, Why: full, StartWhy: full},
-		{Worker: "down", SessionsAtOnce: 1, Why: down, StartWhy: down, MenuDisabled: true},
-		{Worker: "half", SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux"},
+		{Worker: "new", SessionsAtOnce: 1, Why: setup, MenuWhy: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
+		{Worker: "full", SessionsAtOnce: 1, SlotsHeld: 1, Why: full, MenuWhy: full, StartWhy: full},
+		{Worker: "down", SessionsAtOnce: 1, Why: down, MenuWhy: down, StartWhy: down, MenuDisabled: true},
+		{Worker: "half", SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux", MenuWhy: "it isn't ready: it needs tmux"},
 		{Worker: "free", SessionsAtOnce: 1, Pick: true},
 	} {
 		got := w.s.Machines(w.cfg.RepoList()[0])[i]

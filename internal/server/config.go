@@ -56,6 +56,9 @@ func (e RepoEdit) apply(r *config.Repo) error {
 			return config.Invalid{Msg: fmt.Sprintf("whereJobsRun is %s, %s or %s", config.MacOnly, config.WorkersFirst, config.WorkersOnly)}
 		}
 	}
+	if e.NeverUseWorkers != nil {
+		r.NeverUseWorkers = e.NeverUseWorkers
+	}
 	if e.WorkerTools != nil {
 		tools := []string{}
 		for _, t := range *e.WorkerTools {
@@ -336,7 +339,7 @@ func repoConfigView(r config.Repo) RepoConfig {
 		tools = []string{}
 	}
 	return RepoConfig{Name: r.Name, Folder: r.Folder, Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
-		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun,
+		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun, NeverUseWorkers: !r.MayRunOnWorkers(),
 		WorkerTools: tools, Model: r.Model}
 }
 

@@ -13,7 +13,7 @@ import (
 
 // The reasons as the console shows them against a machine.
 const (
-	off   = "this repo may not run on workers (Where jobs run, in its settings, is The Mac only)"
+	off   = "this repo may not run on workers (Never use workers, in its settings, is on)"
 	setup = "it is being set up: press Finish in Settings › Workers once it is ready"
 	test  = "it is running a capacity test, and takes jobs again once that ends"
 	full  = "its 1 session at once is in use"
@@ -24,6 +24,7 @@ const (
 	unchecked = "its readiness check hasn't finished yet"
 	lacksGH   = "it isn't ready: it needs gh sign-in"
 	pressure  = "its memory pressure is critical"
+	autosMac  = "Auto starts this repo's jobs on the Mac only"
 	offMac    = "Auto starts this repo's jobs on workers only"
 	lacksGo   = "it lacks go, which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup " +
 		"checklist, in Settings › Workers, installs it or says what you have to install"
@@ -81,7 +82,13 @@ func (w *world) fill(alias string) {
 	}
 }
 
-func offWorkers(w *world)  { w.repo.WhereJobsRun = config.MacOnly }
+func offWorkers(w *world) { w.repo.WhereJobsRun = config.MacOnly }
+
+// macOnly is Where jobs run on The Mac only with Never use workers off: Auto stays off workers, and by hand doesn't.
+func macOnly(w *world) {
+	never := false
+	w.repo.WhereJobsRun, w.repo.NeverUseWorkers = config.MacOnly, &never
+}
 func settingUp(w *world)   { w.cfg.Workers[0].SettingUp = true }
 func tested(w *world)      { w.testing["mini"] = true }
 func filled(w *world)      { w.fill("mini") }
@@ -138,6 +145,10 @@ func TestWhatStopsWork(t *testing.T) {
 		{name: "the free Mac"},
 		{name: "a repo off workers", worker: "mini", set: offWorkers, auto: off, jobShown: off, jobRefused: off, termShown: off, termRefused: off},
 		{name: "a repo off workers, on the Mac", set: offWorkers},
+		{name: "a worker, for a repo on the Mac only that may use workers", worker: "mini", set: macOnly, auto: autosMac},
+		{name: "the Mac, for a repo on the Mac only that may use workers", set: macOnly},
+		{name: "a full worker, for a repo on the Mac only", worker: "mini", set: all(macOnly, filled), auto: full, jobShown: full, jobRefused: full},
+		{name: "a worker not ready, for a repo on the Mac only", worker: "mini", set: all(macOnly, notReady), auto: lacksGH},
 		{name: "being set up", worker: "mini", set: settingUp, auto: setup, jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
 		{name: "a capacity test on a worker", worker: "mini", set: tested, auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
 		{name: "a capacity test on the Mac", set: macTested, auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
@@ -385,7 +396,7 @@ func TestRefusalSentences(t *testing.T) {
 		{"a job of a repo off workers", "mini", offWorkers, placement.ByHand, "mini can't take acme/widgets's job now: " + off},
 		{"a job past the spend cap", "mini", capReached, placement.ByHand, "mini can't take acme/widgets's job now: " + spent},
 		{"a terminal of a repo off workers", "mini", offWorkers, placement.Terminal,
-			"acme/widgets may not run on workers (Where jobs run, in its settings, is The Mac only): no terminal opened on mini"},
+			"acme/widgets may not run on workers (Never use workers, in its settings, is on): no terminal opened on mini"},
 		{"a terminal on a worker being set up", "mini", settingUp, placement.Terminal,
 			"worker mini is being set up: press Finish in Settings › Workers once it is ready"},
 		{"a terminal on a worker under test", "mini", tested, placement.Terminal, "worker mini can't take it now: " + test + ": no terminal opened"},

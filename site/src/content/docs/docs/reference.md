@@ -215,6 +215,7 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | `repos[].account` | **Account**, once you have more than one | Empty: the default account | The [account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on) its jobs run on. |
 | `repos[].onlyAssignedToMe` | **Only assigned to me** | Off | Pick only issues and specs assigned to the GitHub user signed in to `gh`. |
 | `repos[].whereJobsRun` | **Where jobs run**, once you have a worker | `mac` | [Where Auto starts its jobs](/docs/where-jobs-run/#which-jobs-run-on-a-worker): `mac` (**The Mac only**), `workers-first` (**Workers first, then the Mac**) or `workers-only` (**Workers only**). |
+| `repos[].neverUseWorkers` | **Never use workers**, once you have a worker | `true` with `whereJobsRun` at `mac`, otherwise `false` | [Keep everything of the repo's off workers](/docs/where-jobs-run/#which-jobs-run-on-a-worker), what you start by hand and terminals too. `true` goes only with `whereJobsRun` at `mac`: a file with it and a worker choice doesn't load. |
 | `repos[].workerTools` | **Commands its jobs need on a worker**, once you have a worker | None | [Commands a worker must have](/docs/where-jobs-run/#tools-a-repo-needs) to run its jobs, such as `["go", "make"]`. |
 | `repos[].labels.ready` | **Ready label** | `ready-for-agent` | The [label](/docs/prepare-your-work/) on issues that are ready to build. |
 | `repos[].labels.inProgress` | **In-progress label** | `in-progress` | The label Code Factory puts on what it is building. |

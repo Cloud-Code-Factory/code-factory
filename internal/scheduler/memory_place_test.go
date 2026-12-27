@@ -63,7 +63,7 @@ func TestAWorkerAtCriticalPressureTakesNoNewAutoJobs(t *testing.T) {
 }
 
 // The Mac at critical pressure takes no new Auto jobs; the workers still do, and nothing pauses Auto as a whole.
-// A repo that may not run on workers then has no machine, and says why.
+// A repo that may not run on workers then has no machine, and says why, naming only the Mac.
 func TestThisMachineAtCriticalPressureLeavesTheWorkers(t *testing.T) {
 	logs := logtest.Capture(t)
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 4, true), repo("acme/local", 2, false)},
@@ -82,7 +82,7 @@ func TestThisMachineAtCriticalPressureLeavesTheWorkers(t *testing.T) {
 			why = l.Attrs["why"]
 		}
 	}
-	if want := "no machine can take a job (the Mac: its memory pressure is critical; mini: this repo may not run on workers (Where jobs run, in its settings, is The Mac only))"; why != want {
+	if want := "no machine can take a job (the Mac: its memory pressure is critical)"; why != want {
 		t.Errorf("acme/local held back for %q, want %q", why, want)
 	}
 	// Start by hand still works on the Mac.

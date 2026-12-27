@@ -19,7 +19,7 @@ import (
 // its repo (the repo's sessions at once, across every machine) and on its machine (the machine's sessions at once, across
 // every repo: a worker's is set when it is added; this machine's is none unless you set one). Auto puts a job on a worker
 // first: the one that can take it with the most free slots, then by alias. It uses this machine only when no worker can
-// take it, or the repo may not run on workers, and never when the repo runs on workers only: its jobs then wait in the
+// take it, or the repo's Where jobs run is the Mac only, and never when the repo runs on workers only: its jobs then wait in the
 // queue for a worker. Start by hand may pick any machine that can take the job now.
 
 // free is how many more jobs the machine can take: unlimited without a cap.
@@ -32,7 +32,7 @@ func (m Machine) free() int {
 
 // noWorkers is what a repo that runs on workers only says when the config has none.
 const noWorkers = "Nothing can start: this repo's jobs run on workers only, and there are no workers. Add one in Settings › Workers, " +
-	"change Where jobs run in the repo's settings, or pick the Mac under Machine to start a job there by hand."
+	"change Where jobs run in the repo's settings, or pick The Mac under By hand on to start a job there by hand."
 
 // Machines are the machines a job of repo could start on, this machine first, then the workers in the config's
 // order, each with why it can't take one now, from Auto or by hand, and why no terminal opens there (placement), and
@@ -41,8 +41,12 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	jobs, p := s.Store.Jobs(), s.placement()
 	machine := func(worker string, atOnce int) Machine {
 		auto, start, terminal := p.Shown(repo, worker, placement.Auto), p.Shown(repo, worker, placement.ByHand), p.Shown(repo, worker, placement.Terminal)
+		menu := auto.String()
+		if auto.OnlyWhereJobsRun() {
+			menu = ""
+		}
 		return Machine{Worker: worker, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
-			why: auto, Why: auto.String(), StartWhy: start.String(), TerminalWhy: terminal.String(),
+			why: auto, Why: auto.String(), MenuWhy: menu, StartWhy: start.String(), TerminalWhy: terminal.String(),
 			MenuDisabled: terminal.Kind != placement.None || start.Kind == placement.Unreachable}
 	}
 	var ms []Machine
@@ -185,8 +189,8 @@ func waitingWhy(ms []Machine) string {
 	return "Waiting for a worker: " + strings.Join(whys, "; ")
 }
 
-// noMachine is why Auto starts nothing more in a repo for want of a machine: each machine and its why; for a repo on
-// workers only, what WaitingForWorker says.
+// noMachine is why Auto starts nothing more in a repo for want of a machine: each machine Auto may use and its why; for a
+// repo on workers only, what WaitingForWorker says.
 func noMachine(repo config.Repo, ms []Machine) string {
 	if repo.OnlyOnWorkers() {
 		if len(ms) == 1 {
@@ -196,6 +200,9 @@ func noMachine(repo config.Repo, ms []Machine) string {
 	}
 	var whys []string
 	for _, m := range ms {
+		if m.Worker != "" && !repo.AutoOnWorkers() {
+			continue
+		}
 		name := m.Worker
 		if name == "" {
 			name = "the Mac"

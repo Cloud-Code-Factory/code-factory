@@ -1,0 +1,4 @@
+{
+  "status": 400,
+  "error": "repo acme/widgets: Never use workers (neverUseWorkers) is on, so Where jobs run (whereJobsRun) can only be The Mac only (mac), not workers-first"
+}

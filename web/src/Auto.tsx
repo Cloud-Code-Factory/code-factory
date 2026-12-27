@@ -1,23 +1,30 @@
-import { useRef } from "react";
-import type { GlobalEstimate, NoFinish, RepoState } from "./api";
+import { useRef, useState } from "react";
+import { editRepo, type GlobalEstimate, type Machine, type NoFinish, type RepoState } from "./api";
+import { useConsole } from "./consoleState";
 import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
 import { useChipPopover, useKeptOnScreen } from "./popover";
 import { PopoverIcon } from "./PopoverIcon";
+import { machineName, offersWhereJobsRun, type WhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
 
-// AutoControls is a repo's Auto switch, its sessions at once and the slots its jobs hold, and why Auto is paused: an
+// AutoControls is a repo's Auto switch, where Auto starts its jobs (Where jobs run, as in the repo's settings, offered when
+// it is there), its sessions at once and the slots its jobs hold, with machines the machine its next job
+// would go to while Auto is on, and why Auto is paused: an
 // amber icon whose popover gives each pause's reason. A pause for failed jobs is lifted by turning Auto on again,
 // so its Resume Auto stays beside the icon; the others (usage cap, login) lift themselves.
 export function AutoControls({
   repo,
+  machines = false,
   onAuto,
 }: {
   repo: RepoState;
+  machines?: boolean; // the card has a menu of machines (By hand on)
   onAuto: (repo: string, on: boolean) => Promise<void>;
 }) {
   const pauses = repo.pauses;
   // The switch takes no other change while one is being saved.
   const [switching, run] = usePending();
+  const next = machines && repo.auto ? nextJob(repo) : null;
   return (
     <div className="auto-controls">
       <label>
@@ -33,10 +40,12 @@ export function AutoControls({
         />
         Auto
       </label>{" "}
+      {offersWhereJobsRun(repo) && <RunsOn repo={repo} />}{" "}
       <span>
         {repo.slotsHeld} of {repo.sessionsAtOnce} sessions at once in
         use
       </span>
+      {next && <span className="next-job">{next}</span>}
       {pauses.length > 0 && (
         <>
           {" "}
@@ -63,6 +72,54 @@ export function AutoControls({
       )}
     </div>
   );
+}
+
+// RunsOn is the repo's Where jobs run beside its Auto switch, saved as soon as it is changed. While it is being saved it
+// shows the new choice.
+function RunsOn({ repo }: { repo: RepoState }) {
+  const { act } = useConsole();
+  const [saving, run] = usePending();
+  const [chosen, setChosen] = useState<WhereJobsRun | null>(null);
+  const choose = (whereJobsRun: WhereJobsRun) =>
+    void run(async () => {
+      setChosen(whereJobsRun);
+      try {
+        await act(() => editRepo(repo.name, { whereJobsRun }));
+      } finally {
+        setChosen(null);
+      }
+    });
+  return (
+    <label>
+      runs on{" "}
+      {/* Not disabled while it saves, which would lose the focus. */}
+      <select
+        aria-label="Auto runs on"
+        title="Where jobs run"
+        aria-busy={saving || undefined}
+        value={chosen ?? repo.whereJobsRun}
+        onChange={(e) => !saving && choose(e.target.value as WhereJobsRun)}
+      >
+        <WhereJobsRunOptions never={repo.neverUseWorkers} />
+      </select>
+    </label>
+  );
+}
+
+// nextJob is where Auto's next job would go, by the server's pick, with why when that is the Mac for want of a worker; or
+// that no machine can take it, with each one's why. Only the machines Where jobs run lets Auto use are named. null when the
+// card's Waiting for a worker says it.
+function nextJob(repo: RepoState): string | null {
+  const whys = (ms: Machine[]) => ms.map((m) => `${machineName(m)}: ${m.why}`).join("; ");
+  const workers = repo.machines.filter((m) => m.worker !== "");
+  const pick = repo.machines.find((m) => m.pick);
+  if (pick) {
+    const second = pick.worker === "" && repo.whereJobsRun === "workers-first" && workers.length > 0;
+    return `next job: ${machineName(pick)}${second ? ` (${whys(workers)})` : ""}`;
+  }
+  if (repo.waitingForWorker) return null;
+  const may = repo.machines.filter((m) => (m.worker === "" ? repo.whereJobsRun !== "workers-only" : repo.whereJobsRun !== "mac") && m.why);
+  return `next job: no machine can take it${may.length > 0 ? ` (${whys(may)})` : ""}`;
 }
 
 // PausedIcon is the ⚠ that says Auto is paused, named with the reasons. Its popover gives each in full.

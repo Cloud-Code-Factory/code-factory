@@ -4,21 +4,29 @@ description: Which machine a job runs on, with a repo's Where jobs run setting a
 ---
 
 Without workers, every job runs on this Mac. Once you have [added a worker](/docs/add-a-worker/), each repo's settings say
-whether its jobs may run there, and Auto puts each job on a machine that can take it. The **Machine** menu picks the machine
-for what you start by hand.
+whether its jobs may run there, and Auto puts each job on a machine that can take it. **By hand on**, on the repo's card,
+picks the machine for what you start yourself.
 
 ## Which jobs run on a worker
 
-**Where jobs run**, in a repo's settings (the gear by its name), says where Auto starts the repo's jobs:
+**Where jobs run** says where Auto starts a repo's jobs. It is on the repo's card, after **Auto**, as **runs on**, and in the
+repo's settings (the gear by its name): changing it in one changes the other.
 
-- **The Mac only**, the default: its jobs always run on this Mac.
+- **The Mac only**, the default: Auto starts its jobs on this Mac. You can still start one on a worker [by
+  hand](#start-by-hand), once **Never use workers** is off.
 - **Workers first, then the Mac**: Auto puts each job on a worker that can take it, and on this Mac when none can.
 - **Workers only**: Auto starts its jobs on workers and never on this Mac. When no worker can take one, it
   [waits in the queue](#when-jobs-wait-for-a-worker).
 
-The setting shows once you have a worker. If you remove the last one, a repo set to use workers keeps its choice and
-still shows the setting. It replaces the **May run on workers** box: a repo that had the box on is set to **Workers
-first, then the Mac**, and one that had it off to **The Mac only**, so its jobs run where they did.
+**Never use workers**, in the repo's settings, keeps everything of the repo's off workers: Auto's jobs, those you start by
+hand, and terminals. It is on for a new repo. While it is on, **Where jobs run** is **The Mac only** and its other choices are
+greyed out: turn it off to choose one. Choosing one in a worker's [setup
+checklist](/docs/add-a-worker/#the-setup-checklist) turns it off for you. A repo that may use workers, even only by hand, is
+one that each worker is checked for: its account, its tools and its GitHub access.
+
+Both settings show once you have a worker. If you remove the last one, a repo set to use workers keeps its choice and
+still shows them. A repo from before **Never use workers** has it on if it was on **The Mac only**, and off otherwise, so
+nothing of it starts using workers with an update.
 
 ## Tools a repo needs
 
@@ -26,7 +34,7 @@ A repo whose jobs need more than every worker has (its build and test commands, 
 in its settings, under **Commands its jobs need on a worker**: command names, separated by spaces or commas.
 Code Factory sends the repo's jobs only to workers that have all of them. A worker that lacks
 one runs none of that repo's jobs, and says so: the worker's details in **Settings › Workers** warn that the repo needs
-the tool there, and the repo's **Machine** menu says which tool that worker lacks. The worker still takes other repos'
+the tool there, and **By hand on**, on the repo's card, says which tool that worker lacks. The worker still takes other repos'
 jobs. Leave the list empty, the default, when the jobs need nothing else: it then asks for nothing more.
 
 Saving the list installs nothing. The **Tools** step of a worker's [setup
@@ -46,7 +54,7 @@ workers](#which-jobs-run-on-a-worker):
 - **Any other command** is listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where
   it comes from. Install it on the worker, then click **Check again**.
 
-![A repo's settings with workers: Where jobs run on Workers first, then the Mac, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, Never use workers off, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
 
 ### Docker on a worker
 
@@ -106,7 +114,11 @@ one with the most free slots, and by alias when two have as many. With **Workers
 only when no worker can take the job: every worker is full, not ready, unreachable, not checked yet, memory-paused,
 lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the repo's
 [account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. When no
-machine can take a job, Auto starts nothing more in that repo until a slot frees, and the log says why for each machine.
+machine can take a job, Auto starts nothing more in that repo until one can, and the log says why for each machine.
+
+While Auto is on, the card says where its next job would go, such as `next job: mini`. When a **Workers first, then the Mac**
+repo's would go to this Mac, or no machine can take it, it says why for each machine passed over, such as `next job: The Mac
+(box: it is unreachable)`.
 
 ## When jobs wait for a worker
 
@@ -151,20 +163,23 @@ A worker whose pressure can't be read isn't paused, and the log says so once.
 
 ## Start by hand
 
-With workers, a repo's card has a **Machine** menu beside **Start**: **The Mac** and each worker. It starts on the
-machine Auto would pick, until you pick another. The menu is only for **Start** by hand and terminals: Auto doesn't
-follow it, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo it shows a worker
-even when Auto can use none, or **No worker: terminals open on the Mac** when there are none; pick **The Mac** to start
-a job there all the same. A machine that can't take a job now says why: its sessions at once are in use, it is still
-[being set up](/docs/add-a-worker/#the-setup-checklist), it is unreachable or not ready, the repo's account isn't ready
-there, the GitHub sign-in there can't push to the repo, or the repo may not run on workers (it names the repo's **Where
-jobs run** setting, **The Mac only** by default).
+With workers, a repo's card has a **By hand on** menu, with **Shell** and **Claude** beside it. It picks the machine where
+**Start** starts a job, and where **Shell**, **Claude**, **Start triage**, **Review** and **Review & fix** open a terminal:
+
+- **Auto's pick**, the default, names the machine Auto would use now, and follows it as it changes.
+- **The Mac** or a worker stays as you picked it until you reload the page or go back to **Auto's pick**.
+
+Auto never follows this menu, but the repo's [Where jobs run](#which-jobs-run-on-a-worker). For a **Workers only** repo,
+**Auto's pick** stands for a worker even when Auto can use none, and reads **No worker: terminals open on the Mac** when there
+are none; pick **The Mac** to start a job there all the same. A machine that can't take a job now says why: its sessions at
+once are in use, it is still [being set up](/docs/add-a-worker/#the-setup-checklist), it is unreachable or not ready, the
+repo's account isn't ready there, the GitHub sign-in there can't push to the repo, or the repo has **Never use workers** on.
 
 Hover a disabled button for the reason it is disabled on the machine picked:
 
 - **Start**, and every button that opens a terminal (**Shell**, **Claude**, **Start triage**, **Review** and **Review &
   fix**), while the machine is being set up or runs a [capacity test](/docs/add-a-worker/#test-capacity), or is
-  a worker and the repo may not run on workers. The menu greys that machine out.
+  a worker and the repo has **Never use workers** on. The menu greys that machine out.
 - **Start** alone, while the machine's sessions at once are all in use, or the worker was unreachable at its last check. A
   terminal holds no slot, and an unreachable worker may be back, so you can still try one there. The menu greys out an
   unreachable worker too, but may show it when a **Workers only** repo has none that can take a job.
@@ -173,19 +188,16 @@ Any other reason, such as a failed readiness check or a [memory pause](#memory-p
 off: **Start** stays enabled, and a worker is checked afresh when you press it. **Start** starts the job on the machine
 picked. A start by hand isn't held to the repo's sessions at once, but it is held to the machine's.
 
-The **?** icon beside the **Machine** menu says, when you hover, focus or tap it, that **Start on** (shown with more
-than one account) picks the account and **Machine** picks where a job you start runs, and where **Shell**, **Claude**,
-**Start triage**, **Review** and **Review & fix** open, and that Auto follows **Where jobs run** instead. The job uses
-that account's own sign-in on that machine (see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker)).
+The job uses the repo's account's own sign-in on that machine (see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker)).
 
 A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing
 is claimed, and the item stays in the queue. Auto then places the item on another machine that the repo's **Where jobs
 run** allows, and tries that worker
 again at its next pass.
 
-![A repo's card on a Mac with two workers: its Machine menu on mini, Auto's pick, above the queue; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
+![A repo's card on a Mac with two workers: Auto runs on Workers first, then the Mac, with its next job on mini, and By hand on is Auto's pick, mini, beside Shell and Claude; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
 
-Blank, triage and review terminals open on the machine the **Machine** menu shows too, and hold no slot there (see
+Blank, triage and review terminals open on the machine under **By hand on** too, and hold no slot there (see
 [Terminals on a worker](/docs/concepts/terminals/#terminals-on-a-worker)).
 
 ## Jobs on a worker

@@ -387,6 +387,7 @@ scenes.push({
         sessionsAtOnce: 4,
         slotsHeld: 3,
         whereJobsRun: "workers-first",
+        neverUseWorkers: false,
         queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
       }),
     ],
@@ -994,21 +995,23 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
 });
 
-// Placement (Where jobs run, "Start by hand"): a repo on workers first, its card's Machine menu on Auto's pick (the
-// Mac mini with the most free slots), and the box that isn't ready greyed out with why.
+// Placement (Where jobs run, "Start by hand"): a repo on workers first, its card's Auto on, with its next job on
+// the Mac mini with the most free slots, and By hand on at Auto's pick.
 scenes.push({
   name: "workers-placement",
   viewport: { width: 1100, height: 700 },
   state: state({
     repos: [
       repo("storefront", {
+        auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 2,
         whereJobsRun: "workers-first",
+        neverUseWorkers: false,
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
           { worker: "mini", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
-          { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
+          { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in", menuWhy: "it isn't ready: it needs tmux, gh sign-in" },
         ],
         queue: [
           spec(205, "Saved carts"),
@@ -1035,6 +1038,7 @@ scenes.push({
       repo("storefront", {
         sessionsAtOnce: 4,
         whereJobsRun: "workers-first",
+        neverUseWorkers: false,
         workerTools: ["go", "make"],
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },

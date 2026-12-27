@@ -3,6 +3,7 @@ package config_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -402,7 +403,8 @@ func TestReposByNameIgnoresCaseAndKeepsTheConfigsOrder(t *testing.T) {
 }
 
 // Where a repo's jobs run: the older mayRunOnWorkers box loads with the behaviour it had, on as workers first and off
-// or unset as the Mac only, and a save writes the new setting alone. A file with both follows the new one.
+// or unset as the Mac only, and a save writes the new setting alone. A file with both follows the new one. Never use
+// workers, when a file hasn't got it, is on for the Mac only, so no repo starts reaching a worker, and a save writes it.
 func TestWhereJobsRun(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -416,6 +418,9 @@ func TestWhereJobsRun(t *testing.T) {
 		{"the Mac only", map[string]any{"whereJobsRun": "mac"}, "mac", false, false},
 		{"workers first", map[string]any{"whereJobsRun": "workers-first"}, "workers-first", true, false},
 		{"workers only", map[string]any{"whereJobsRun": "workers-only"}, "workers-only", true, true},
+		{"the Mac only, workers by hand", map[string]any{"whereJobsRun": "mac", "neverUseWorkers": false}, "mac", true, false},
+		{"unset, workers by hand", map[string]any{"neverUseWorkers": false}, "mac", true, false},
+		{"never workers", map[string]any{"whereJobsRun": "mac", "neverUseWorkers": true}, "mac", false, false},
 		{"both", map[string]any{"whereJobsRun": "mac", "mayRunOnWorkers": true}, "mac", false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -444,6 +449,8 @@ func TestWhereJobsRun(t *testing.T) {
 			check(again)
 			if b, _ := os.ReadFile(path); strings.Contains(string(b), "mayRunOnWorkers") {
 				t.Errorf("the saved file still has the old setting: %s", b)
+			} else if !strings.Contains(string(b), fmt.Sprintf(`"neverUseWorkers": %t`, !c.may)) {
+				t.Errorf("the saved file hasn't Never use workers at %t: %s", !c.may, b)
 			}
 		})
 	}
@@ -451,5 +458,27 @@ func TestWhereJobsRun(t *testing.T) {
 	var invalid config.Invalid
 	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "whereJobsRun") {
 		t.Errorf("an unknown choice: %v", err)
+	}
+	_, err = config.Load(write(t, map[string]any{"repos": []any{map[string]any{"name": "acme/widgets", "folder": "/w", "whereJobsRun": "workers-first", "neverUseWorkers": true}}}))
+	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "neverUseWorkers") {
+		t.Errorf("never workers and workers first: %v", err)
+	}
+}
+
+// Never use workers stays as saved: a repo moved from Workers first to The Mac only may still use workers by hand.
+func TestTheMacOnlyAfterWorkersStillAllowsThemByHand(t *testing.T) {
+	path := write(t, map[string]any{"repos": []any{map[string]any{"name": "acme/widgets", "folder": "/w", "whereJobsRun": "workers-first"}}})
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.WhereJobsRun = config.MacOnly; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = config.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := cfg.Repo("acme/widgets"); r.WhereJobsRun != config.MacOnly || !r.MayRunOnWorkers() || r.AutoOnWorkers() {
+		t.Errorf("%q, may run on workers %t, Auto on them %t", r.WhereJobsRun, r.MayRunOnWorkers(), r.AutoOnWorkers())
 	}
 }

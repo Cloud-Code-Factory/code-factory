@@ -134,6 +134,8 @@ func (c *Checker) holds(k Kind, repo config.Repo, w config.Worker, cloudWhy func
 		on = c.MemoryPaused != nil && c.MemoryPaused(w.Alias)
 	case SlotsFull:
 		on, r.atOnce = c.full(w), w.SessionsAtOnce
+	case OffAutosWorkers:
+		on = isWorker && !repo.AutoOnWorkers()
 	}
 	if !on {
 		return Reason{}

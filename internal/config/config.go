@@ -60,9 +60,13 @@ type Repo struct {
 	// a group holds at most twice that with their blockers. 0 (not set) is DefaultIssuesPerGroup.
 	IssuesPerGroup int `json:"issuesPerGroup,omitempty"`
 	// WhereJobsRun is where Auto puts its jobs (ADR 0007): MacOnly (the default), WorkersFirst or WorkersOnly. A file
-	// with the older mayRunOnWorkers loads as WorkersFirst (UnmarshalJSON). Read it through MayRunOnWorkers and
+	// with the older mayRunOnWorkers loads as WorkersFirst (UnmarshalJSON). Read it through AutoOnWorkers and
 	// OnlyOnWorkers.
 	WhereJobsRun string `json:"whereJobsRun"`
+	// NeverUseWorkers keeps everything of the repo's off workers: Auto's jobs, those started by hand and terminals. It goes
+	// only with MacOnly. nil is a file from before it, or a new repo: on with MacOnly, off otherwise, as normalize then
+	// writes it, so a repo that stayed off workers still does. Read it through MayRunOnWorkers.
+	NeverUseWorkers *bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs on its PATH, beyond the ones every worker has, to run its jobs (such as
 	// go and make): a worker lacking one runs none of its jobs. The worker's setup checklist installs Go
 	// and the common ones on a click (ADR 0019); empty asks for nothing more.
@@ -82,8 +86,17 @@ const (
 	WorkersOnly  = "workers-only"  // Workers only: Auto never uses the Mac, and waits for a worker
 )
 
-// MayRunOnWorkers says whether the repo's jobs and terminals may go to workers: WorkersFirst or WorkersOnly.
+// MayRunOnWorkers says whether the repo's jobs and terminals may go to workers at all: NeverUseWorkers is off. Whether
+// Auto starts jobs there is AutoOnWorkers.
 func (r Repo) MayRunOnWorkers() bool {
+	if r.NeverUseWorkers == nil {
+		return r.AutoOnWorkers()
+	}
+	return !*r.NeverUseWorkers
+}
+
+// AutoOnWorkers says whether Auto may start the repo's jobs on workers: WorkersFirst or WorkersOnly.
+func (r Repo) AutoOnWorkers() bool {
 	return r.WhereJobsRun == WorkersFirst || r.WhereJobsRun == WorkersOnly
 }
 
@@ -551,6 +564,13 @@ func (c *Config) normalize() error {
 		case MacOnly, WorkersFirst, WorkersOnly:
 		default:
 			return Invalid{fmt.Sprintf("repo %s: whereJobsRun is %q, not %s, %s or %s", r.Name, r.WhereJobsRun, MacOnly, WorkersFirst, WorkersOnly)}
+		}
+		if r.NeverUseWorkers == nil {
+			never := !r.AutoOnWorkers()
+			r.NeverUseWorkers = &never
+		} else if *r.NeverUseWorkers && r.AutoOnWorkers() {
+			return Invalid{fmt.Sprintf("repo %s: Never use workers (neverUseWorkers) is on, so Where jobs run (whereJobsRun) can only be The Mac only (%s), not %s",
+				r.Name, MacOnly, r.WhereJobsRun)}
 		}
 		if err := checkModel(r.Model, "repo "+r.Name+": model"); err != nil {
 			return err

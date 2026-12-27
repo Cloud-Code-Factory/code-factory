@@ -28,21 +28,22 @@ const (
 type Kind int
 
 const (
-	None         Kind = iota // nothing stops it
-	OffWorkers               // the repo may not run on workers
-	SettingUp                // the worker is being set up
-	Testing                  // the machine runs a capacity test
-	NotChecked               // the worker's first readiness check hasn't finished
-	Unreachable              // the worker's last readiness check couldn't reach it
-	NotReady                 // the worker's last readiness check found something of its own missing
-	CloudRefuses             // Code Factory Cloud says cloud workers take no job now
-	NoApp                    // the Code Factory GitHub App isn't installed on the repo, for a cloud worker
-	HoldsBack                // the worker takes other repos' jobs, but not this one's, for its account, tools or GitHub access (ADR 0018)
-	OtherLogin               // the repo's account is signed in to another login there than on the Mac
-	OffTheMac                // the Mac, for a repo on workers only, while it has a slot free: full slots stop a start by hand too, so they are given instead
-	MemoryPause              // the machine's memory pressure is critical
-	SlotsFull                // the machine's own slots are all held
-	StartRefused             // the start got past placement, and the machine's gate or a grant refused it (Refused)
+	None            Kind = iota // nothing stops it
+	OffWorkers                  // the repo may not run on workers: Never use workers is on
+	SettingUp                   // the worker is being set up
+	Testing                     // the machine runs a capacity test
+	NotChecked                  // the worker's first readiness check hasn't finished
+	Unreachable                 // the worker's last readiness check couldn't reach it
+	NotReady                    // the worker's last readiness check found something of its own missing
+	CloudRefuses                // Code Factory Cloud says cloud workers take no job now
+	NoApp                       // the Code Factory GitHub App isn't installed on the repo, for a cloud worker
+	HoldsBack                   // the worker takes other repos' jobs, but not this one's, for its account, tools or GitHub access (ADR 0018)
+	OtherLogin                  // the repo's account is signed in to another login there than on the Mac
+	OffTheMac                   // the Mac, for a repo on workers only, while it has a slot free: full slots stop a start by hand too, so they are given instead
+	MemoryPause                 // the machine's memory pressure is critical
+	SlotsFull                   // the machine's own slots are all held
+	OffAutosWorkers             // a worker, for a repo whose Where jobs run is The Mac only: after what the worker itself lacks, which matters by hand too
+	StartRefused                // the start got past placement, and the machine's gate or a grant refused it (Refused)
 
 	kinds
 )
@@ -61,20 +62,21 @@ const (
 
 // effects is what each kind of reason stops: the one place that says so.
 var effects = [kinds][works]effect{
-	OffWorkers:   {Auto: stops, ByHand: stops, Terminal: stops},
-	SettingUp:    {Auto: stops, ByHand: stops, Terminal: stops},
-	Testing:      {Auto: stops, ByHand: stops, Terminal: stops},
-	NotChecked:   {Auto: stops, ByHand: passes, Terminal: passes},
-	Unreachable:  {Auto: stops, ByHand: shown, Terminal: passes},
-	NotReady:     {Auto: stops, ByHand: passes, Terminal: passes},
-	CloudRefuses: {Auto: stops, ByHand: atStart, Terminal: passes},
-	NoApp:        {Auto: stops, ByHand: atStart, Terminal: passes},
-	HoldsBack:    {Auto: stops, ByHand: passes, Terminal: passes},
-	OtherLogin:   {Auto: stops, ByHand: passes, Terminal: passes},
-	OffTheMac:    {Auto: stops, ByHand: passes, Terminal: passes},
-	MemoryPause:  {Auto: stops, ByHand: passes, Terminal: passes},
-	SlotsFull:    {Auto: stops, ByHand: stops, Terminal: passes},
-	StartRefused: {Auto: elsewhere, ByHand: elsewhere, Terminal: elsewhere},
+	OffWorkers:      {Auto: stops, ByHand: stops, Terminal: stops},
+	SettingUp:       {Auto: stops, ByHand: stops, Terminal: stops},
+	Testing:         {Auto: stops, ByHand: stops, Terminal: stops},
+	NotChecked:      {Auto: stops, ByHand: passes, Terminal: passes},
+	Unreachable:     {Auto: stops, ByHand: shown, Terminal: passes},
+	NotReady:        {Auto: stops, ByHand: passes, Terminal: passes},
+	CloudRefuses:    {Auto: stops, ByHand: atStart, Terminal: passes},
+	NoApp:           {Auto: stops, ByHand: atStart, Terminal: passes},
+	HoldsBack:       {Auto: stops, ByHand: passes, Terminal: passes},
+	OtherLogin:      {Auto: stops, ByHand: passes, Terminal: passes},
+	OffTheMac:       {Auto: stops, ByHand: passes, Terminal: passes},
+	MemoryPause:     {Auto: stops, ByHand: passes, Terminal: passes},
+	SlotsFull:       {Auto: stops, ByHand: stops, Terminal: passes},
+	OffAutosWorkers: {Auto: stops, ByHand: passes, Terminal: passes},
+	StartRefused:    {Auto: elsewhere, ByHand: elsewhere, Terminal: elsewhere},
 }
 
 // Reason is why a machine can't take a repo's work: its kind, and what its sentence needs. The zero Reason is that it
@@ -97,8 +99,11 @@ func Refused(name string, why workers.Clause) Reason {
 
 const (
 	settingUp  = "being set up: press Finish in Settings › Workers once it is ready"
-	offWorkers = "may not run on workers (Where jobs run, in its settings, is The Mac only)"
+	offWorkers = "may not run on workers (Never use workers, in its settings, is on)"
 )
+
+// OnlyWhereJobsRun says whether the machine could take the work but for the repo's Where jobs run, which only Auto follows.
+func (r Reason) OnlyWhereJobsRun() bool { return r.Kind == OffTheMac || r.Kind == OffAutosWorkers }
 
 // String is the reason as a machine's own line says it, such as "it is unreachable"; "" for the zero Reason.
 func (r Reason) String() string {
@@ -138,6 +143,8 @@ func (r Reason) clause() workers.Clause {
 			"use Sign in beside it in Settings › Workers")
 	case OffTheMac:
 		return workers.Says("Auto starts this repo's jobs on workers only")
+	case OffAutosWorkers:
+		return workers.Says("Auto starts this repo's jobs on the Mac only")
 	case MemoryPause:
 		return workers.Its("memory pressure is critical")
 	case SlotsFull:

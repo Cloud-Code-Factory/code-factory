@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Machine, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { refusals } from "./test/refusals";
 import { jobRows } from "./test/views";
-import { account as accountOf, repo as repoOf } from "./test/builders";
+import { repo as repoOf } from "./test/builders";
 
 // Placement: Start by hand's machine choice, and the repo's Where jobs run setting.
 
@@ -21,7 +22,7 @@ const repo: RepoState = repoOf("acme/widgets", {
   machines: [
     { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
     { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
-    { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true },
+    { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", menuWhy: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true },
   ],
 });
 
@@ -40,12 +41,12 @@ describe("Start by hand's machine", () => {
     installFakeApi({ repos: [repo] });
     openLink();
     render(<App />);
-    const machine = within(await panel()).getByRole("combobox", { name: "Machine" });
-    expect(machine).toHaveValue("mini");
+    const machine = within(await panel()).getByRole("combobox", { name: "By hand on" });
+    expect(machine).toHaveDisplayValue("Auto's pick: mini");
     const options = within(machine).getAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["The Mac", "mini", "linux: it is unreachable"]);
-    expect(options[2]).toBeDisabled();
-    expect(options[0]).not.toBeDisabled();
+    expect(options.map((o) => o.textContent)).toEqual(["Auto's pick: mini", "The Mac", "mini", "linux: it is unreachable"]);
+    expect(options[3]).toBeDisabled();
+    expect(options[1]).not.toBeDisabled();
   });
 
   it("starts the job on the machine picked", async () => {
@@ -53,10 +54,37 @@ describe("Start by hand's machine", () => {
     openLink();
     render(<App />);
     const p = await panel();
-    fireEvent.change(within(p).getByRole("combobox", { name: "Machine" }), { target: { value: "" } });
+    fireEvent.change(within(p).getByRole("combobox", { name: "By hand on" }), { target: { value: "" } });
     fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
     expect((await jobRows())[0]).toHaveTextContent("widgets-spec-3");
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3, worker: "" } });
+  });
+
+  it("can be set back to Auto's pick, and picking a machine saves nothing", async () => {
+    const api = installFakeApi({ repos: [repo] });
+    openLink();
+    render(<App />);
+    const p = await panel();
+    const machine = within(p).getByRole("combobox", { name: "By hand on" });
+    fireEvent.change(machine, { target: { value: "" } });
+    expect(machine).toHaveDisplayValue("The Mac");
+    fireEvent.change(machine, { target: { value: "?" } });
+    expect(machine).toHaveDisplayValue("Auto's pick: mini");
+    expect(api.calls.filter((c) => c.method === "POST")).toEqual([]);
+    fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
+    await jobRows();
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3, worker: "mini" } });
+  });
+
+  it("sits on a row with Shell and Claude", async () => {
+    installFakeApi({ repos: [repo] });
+    openLink();
+    render(<App />);
+    const p = await panel();
+    const row = within(p).getByRole("combobox", { name: "By hand on" }).closest("p")!;
+    expect(row).toContainElement(within(p).getByRole("button", { name: "Open a shell in acme/widgets" }));
+    expect(row).toContainElement(within(p).getByRole("button", { name: "Open Claude in acme/widgets" }));
+    expect(within(p).queryByText("Open terminal:")).toBeNull();
   });
 
   it("starts on Auto's pick when left alone", async () => {
@@ -69,39 +97,40 @@ describe("Start by hand's machine", () => {
   });
 
   it("offers no choice without workers", async () => {
-    const api = installFakeApi({ repos: [{ ...repo, whereJobsRun: "mac", machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
+    const api = installFakeApi({ repos: [{ ...repo, whereJobsRun: "mac", neverUseWorkers: true, machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
     openLink();
     render(<App />);
     const p = await panel();
-    expect(within(p).queryByRole("combobox", { name: "Machine" })).toBeNull();
-    expect(within(p).queryByRole("button", { name: "About Machine" })).toBeNull();
-    expect(within(p).queryByText(/Machine is for Start by hand/)).toBeNull();
+    expect(within(p).queryByRole("combobox", { name: "By hand on" })).toBeNull();
+    expect(within(p).queryByRole("button", { name: "About By hand on" })).toBeNull();
+    expect(within(p).queryByRole("combobox", { name: "Auto runs on" })).toBeNull();
+    expect(within(p).getByText("Open terminal:")).toBeInTheDocument();
     fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
     expect((await jobRows())[0]).toHaveTextContent("widgets-spec-3");
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3 } });
   });
 });
 
-describe("the Machine menu's ? icon", () => {
+describe("By hand on's ? icon", () => {
   const one =
-    "Machine is for Start by hand and terminals: it picks where a job you start runs, and where Shell, Claude, Start triage and Review open. " +
-    "Auto doesn't follow it: it follows Where jobs run, in the repo's settings. " +
-    "The job uses the account's own sign-in on that machine: its config folder there, signed in on its own.";
+    "Where a job you start runs, and where Shell, Claude, Start triage, Review and Review & fix open. " +
+    "Auto doesn't follow it, and a machine you pick is kept until you reload the page. " +
+    "The job uses the account's own sign-in on that machine.";
 
-  async function icon(accounts = [accountOf()]) {
-    installFakeApi({ repos: [repo], accounts });
+  async function icon() {
+    installFakeApi({ repos: [repo] });
     openLink();
     render(<App />);
-    return within(await panel()).getByRole("button", { name: "About Machine" });
+    return within(await panel()).getByRole("button", { name: "About By hand on" });
   }
   const closed = () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Machine is for Start by hand/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Where a job you start runs/)).not.toBeInTheDocument();
   };
 
   it("sits beside the menu and keeps the hint out of sight until it is opened", async () => {
     const i = await icon();
-    const machine = within(await panel()).getByRole("combobox", { name: "Machine" });
+    const machine = within(await panel()).getByRole("combobox", { name: "By hand on" });
     expect(machine.closest("p")).toContainElement(i);
     expect(i).toHaveAttribute("aria-expanded", "false");
     closed();
@@ -115,11 +144,6 @@ describe("the Machine menu's ? icon", () => {
     expect(i).toHaveAttribute("aria-expanded", "true");
     fireEvent.pointerLeave(i);
     closed();
-  });
-
-  it("says what Start on picks too with several accounts", async () => {
-    fireEvent.click(await icon([accountOf(), accountOf({ name: "work", configDir: "/Users/me/.claude-work" })]));
-    expect(screen.getByRole("tooltip").textContent).toBe(`Start on picks the account. ${one}`);
   });
 
   it("opens on keyboard focus, and blur or Escape closes it", async () => {
@@ -152,9 +176,10 @@ describe("Where jobs run", () => {
     const off: RepoState = {
       ...repo,
       whereJobsRun: "mac",
+      neverUseWorkers: true,
       machines: [
         { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
-        { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, why: OFF, startWhy: OFF, terminalWhy: OFF, menuDisabled: true },
+        { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, why: OFF, menuWhy: OFF, startWhy: OFF, terminalWhy: OFF, menuDisabled: true },
       ],
     };
     const api = installFakeApi({ repos: [off] });
@@ -165,39 +190,65 @@ describe("Where jobs run", () => {
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     const where = within(form).getByRole("combobox", { name: "Where jobs run" });
     expect(where).toHaveValue("mac");
-    expect(within(where).getAllByRole("option").map((o) => o.textContent)).toEqual(["The Mac only", "Workers first, then the Mac", "Workers only"]);
+    const never = within(form).getByRole("checkbox", { name: /^Never use workers/ });
+    expect(never).toBeChecked();
+    const why = " (Never use workers is on)";
+    const options = () => within(where).getAllByRole("option") as HTMLOptionElement[];
+    expect(options().map((o) => o.textContent)).toEqual(["The Mac only", `Workers first, then the Mac${why}`, `Workers only${why}`]);
+    expect(options().map((o) => o.disabled)).toEqual([false, true, true]);
+    fireEvent.click(never);
+    expect(options().map((o) => o.textContent)).toEqual(["The Mac only", "Workers first, then the Mac", "Workers only"]);
+    expect(options().map((o) => o.disabled)).toEqual([false, false, false]);
     fireEvent.change(where, { target: { value: "workers-only" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await screen.findByRole("region", { name: "acme/widgets" });
     expect(api.calls).toContainEqual(
-      expect.objectContaining({ path: "/api/repo", body: expect.objectContaining({ name: "acme/widgets", whereJobsRun: "workers-only" }) }),
+      expect.objectContaining({ path: "/api/repo", body: expect.objectContaining({ name: "acme/widgets", whereJobsRun: "workers-only", neverUseWorkers: false }) }),
     );
   });
 
-  it("the Mac only, keeps every worker out of the Machine menu, where no terminal opens either", async () => {
+  it("goes back to The Mac only when Never use workers is turned on", async () => {
+    const api = installFakeApi({ repos: [repo] });
+    openLink();
+    render(<App />);
+    fireEvent.click(within(await panel()).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(within(form).getByRole("checkbox", { name: /^Never use workers/ }));
+    expect(within(form).getByRole("combobox", { name: "Where jobs run" })).toHaveValue("mac");
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.calls).toContainEqual(
+      expect.objectContaining({ path: "/api/repo", body: expect.objectContaining({ whereJobsRun: "mac", neverUseWorkers: true }) }),
+    ));
+  });
+
+  it("Never use workers keeps every worker out of By hand on, where no terminal opens either, and off the card's choices", async () => {
     installFakeApi({
       repos: [
         {
           ...repo,
           whereJobsRun: "mac",
+          neverUseWorkers: true,
           machines: [
             { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
-            { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, why: OFF, startWhy: OFF, terminalWhy: OFF, menuDisabled: true },
+            { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, why: OFF, menuWhy: OFF, startWhy: OFF, terminalWhy: OFF, menuDisabled: true },
           ],
         },
       ],
     });
     openLink();
     render(<App />);
-    const machine = within(await panel()).getByRole("combobox", { name: "Machine" });
-    expect(machine).toHaveValue("");
+    const machine = within(await panel()).getByRole("combobox", { name: "By hand on" });
+    expect(machine).toHaveDisplayValue("Auto's pick: The Mac");
     const options = within(machine).getAllByRole("option");
-    expect(options[0]).not.toBeDisabled();
-    expect(options[1]).toBeDisabled();
+    expect(options[1]).not.toBeDisabled();
+    expect(options[2]).toBeDisabled();
+    expect(options[2]).toHaveTextContent(`mini: ${OFF}`);
+    const where = within(await panel()).getByRole("combobox", { name: "Auto runs on" });
+    expect(within(where).getAllByRole("option").map((o) => (o as HTMLOptionElement).disabled)).toEqual([false, true, true]);
   });
 
   it("isn't offered without workers", async () => {
-    installFakeApi({ repos: [{ ...repo, whereJobsRun: "mac", machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
+    installFakeApi({ repos: [{ ...repo, whereJobsRun: "mac", neverUseWorkers: true, machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
     openLink();
     render(<App />);
     fireEvent.click(within(await panel()).getByRole("button", { name: "Settings for acme/widgets" }));
@@ -206,10 +257,92 @@ describe("Where jobs run", () => {
   });
 });
 
+describe("Auto's row on the card", () => {
+  const mac: Machine = { worker: "", sessionsAtOnce: 0, slotsHeld: 0 };
+  const mini: Machine = { worker: "mini", sessionsAtOnce: 1, slotsHeld: 0 };
+  const full = "its 1 session at once is in use";
+  const card = async (more: Partial<RepoState>) => {
+    const api = installFakeApi({ repos: [{ ...repo, auto: true, ...more }] });
+    openLink();
+    render(<App />);
+    return { api, p: await panel() };
+  };
+
+  it("shows Where jobs run and saves it, as the repo's settings then show", async () => {
+    const { api, p } = await card({});
+    const where = within(p).getByRole("combobox", { name: "Auto runs on" });
+    expect(where).toHaveValue("workers-first");
+    fireEvent.change(where, { target: { value: "workers-only" } });
+    await waitFor(() => expect(where).not.toHaveAttribute("aria-busy"));
+    expect(where).toHaveValue("workers-only");
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/repo", token: FAKE_TOKEN, body: { name: "acme/widgets", whereJobsRun: "workers-only" } });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    expect(within(form).getByRole("combobox", { name: "Where jobs run" })).toHaveValue("workers-only");
+  });
+
+  it("goes back to the saved choice when the server refuses the new one", async () => {
+    const { api, p } = await card({});
+    api.repoRefusal = refusals.editRepoNeverUseWorkers;
+    const where = within(p).getByRole("combobox", { name: "Auto runs on" });
+    fireEvent.change(where, { target: { value: "mac" } });
+    await waitFor(() => expect(where).not.toHaveAttribute("aria-busy"));
+    expect(where).toHaveValue("workers-first");
+  });
+
+  it.each<[string, Partial<RepoState>, string]>([
+    ["its pick", { machines: [mac, { ...mini, pick: true }] }, "next job: mini"],
+    ["the Mac, and why no worker", { machines: [{ ...mac, pick: true }, { ...mini, why: full }] }, `next job: The Mac (mini: ${full})`],
+    ["the Mac alone, on The Mac only", { whereJobsRun: "mac", machines: [{ ...mac, pick: true }, { ...mini, why: "Auto starts this repo's jobs on the Mac only" }] }, "next job: The Mac"],
+    [
+      "that none can, with each one's why",
+      { machines: [{ ...mac, why: "its memory pressure is critical" }, { ...mini, why: full }] },
+      `next job: no machine can take it (The Mac: its memory pressure is critical; mini: ${full})`,
+    ],
+    [
+      "only the Mac's why, on The Mac only",
+      { whereJobsRun: "mac", machines: [{ ...mac, why: "its memory pressure is critical" }, { ...mini, why: full }] },
+      "next job: no machine can take it (The Mac: its memory pressure is critical)",
+    ],
+  ])("says where Auto's next job would go: %s", async (_, more, want) => {
+    const { p } = await card(more);
+    expect(within(p).getByText(/^next job/)).toHaveTextContent(new RegExp(`^${want.replace(/[()]/g, "\\$&")}$`));
+  });
+
+  it.each<[string, Partial<RepoState>]>([
+    ["with Auto off", { auto: false }],
+    ["without workers", { machines: [{ ...mac, pick: true }] }],
+    ["while Waiting for a worker says it", { whereJobsRun: "workers-only", machines: [mac, { ...mini, why: full }], waitingForWorker: "Waiting for a worker: mini" }],
+  ])("says nothing of the next job %s", async (_, more) => {
+    const { p } = await card(more);
+    expect(within(p).queryByText(/next job/)).toBeNull();
+  });
+
+  it("follows the pick for by hand's default, not the machine picked by hand", async () => {
+    const { p } = await card({ machines: [mac, { ...mini, pick: true }] });
+    fireEvent.change(within(p).getByRole("combobox", { name: "By hand on" }), { target: { value: "" } });
+    expect(within(p).getByText("next job: mini")).toBeInTheDocument();
+  });
+
+  it("lets a worker be picked by hand on The Mac only, with Never use workers off", async () => {
+    const { api, p } = await card({
+      whereJobsRun: "mac",
+      neverUseWorkers: false,
+      machines: [{ ...mac, pick: true }, { ...mini, why: "Auto starts this repo's jobs on the Mac only" }],
+    });
+    const by = within(p).getByRole("combobox", { name: "By hand on" });
+    expect(within(by).getAllByRole("option").map((o) => o.textContent)).toEqual(["Auto's pick: The Mac", "The Mac", "mini"]);
+    fireEvent.change(by, { target: { value: "mini" } });
+    fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
+    await jobRows();
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3, worker: "mini" } });
+  });
+});
+
 describe("A repo on workers only", () => {
   const mac = { worker: "", sessionsAtOnce: 0, slotsHeld: 0, why: "Auto starts this repo's jobs on workers only" };
-  const down = { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true };
-  const full = { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" };
+  const down = { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", menuWhy: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true };
+  const full = { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use", menuWhy: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" };
   const only = (more: Partial<RepoState>): RepoState => ({ ...repo, whereJobsRun: "workers-only", ...more });
 
   it("says its jobs wait for a worker, and shows a worker rather than the Mac; the Mac still starts one by hand", async () => {
@@ -219,10 +352,10 @@ describe("A repo on workers only", () => {
     render(<App />);
     const p = await panel();
     expect(within(p).getByText(waiting)).toHaveAttribute("role", "status");
-    const machine = within(p).getByRole("combobox", { name: "Machine" });
-    expect(machine).toHaveValue("linux");
+    const machine = within(p).getByRole("combobox", { name: "By hand on" });
+    expect(machine).toHaveDisplayValue("Auto's pick: none now, so linux: it is unreachable");
     expect(within(p).getByRole("button", { name: "Start #3" })).toBeDisabled();
-    expect(within(machine).getAllByRole("option")[0]).not.toBeDisabled();
+    expect(within(machine).getAllByRole("option")[1]).not.toBeDisabled();
     fireEvent.change(machine, { target: { value: "" } });
     fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
     expect((await jobRows())[0]).toHaveTextContent("widgets-spec-3");
@@ -235,7 +368,7 @@ describe("A repo on workers only", () => {
     openLink();
     render(<App />);
     const p = await panel();
-    expect(within(p).getByRole("combobox", { name: "Machine" })).toHaveValue("box");
+    expect(within(p).getByRole("combobox", { name: "By hand on" })).toHaveDisplayValue("Auto's pick: none now, so box");
     const start = within(p).getByRole("button", { name: "Start #3" });
     expect(start).toBeDisabled();
     expect(start).toHaveAttribute("title", why);
@@ -247,11 +380,11 @@ describe("A repo on workers only", () => {
     render(<App />);
     const p = await panel();
     expect(within(p).getByText(/^Nothing can start/)).toBeInTheDocument();
-    const machine = within(p).getByRole("combobox", { name: "Machine" });
+    const machine = within(p).getByRole("combobox", { name: "By hand on" });
     expect(machine).toHaveDisplayValue("No worker: terminals open on the Mac");
     const start = within(p).getByRole("button", { name: "Start #3" });
     expect(start).toBeDisabled();
-    expect(start).toHaveAttribute("title", expect.stringContaining("pick the Mac"));
+    expect(start).toHaveAttribute("title", expect.stringContaining("pick The Mac under By hand on"));
     fireEvent.change(machine, { target: { value: "" } });
     fireEvent.click(within(p).getByRole("button", { name: "Start #3" }));
     expect((await jobRows())[0]).toHaveTextContent("widgets-spec-3");
@@ -293,7 +426,7 @@ describe("the buttons of a repo's card on the machine picked", () => {
     fireEvent.click(p.getByRole("button", { name: "Open pull requests (1)" }));
     const named = (name: string) => p.getByRole("button", { name });
     return {
-      machine: p.getByRole("combobox", { name: "Machine" }),
+      machine: p.getByRole("combobox", { name: "By hand on" }),
       start: named("Start #3"),
       terminals: ["Open a shell in acme/widgets", "Open Claude in acme/widgets", "Start triage #9", "Review #52", "Review & fix #52"].map(named),
     };
@@ -303,7 +436,7 @@ describe("the buttons of a repo's card on the machine picked", () => {
     "disables them all, with the reason, where no terminal opens: %s",
     async (why) => {
       const { machine, start, terminals } = await on({ ...mini, why, startWhy: why, terminalWhy: why, menuDisabled: true });
-      expect(machine).toHaveValue("mini");
+      expect(machine).toHaveDisplayValue(/^Auto's pick: none now, so mini/);
       for (const b of [start, ...terminals]) {
         expect(b).toBeDisabled();
         expect(b).toHaveAttribute("title", why);
@@ -313,8 +446,8 @@ describe("the buttons of a repo's card on the machine picked", () => {
 
   it("disables only Start on a worker last seen unreachable, which the menu shows but doesn't offer", async () => {
     const why = "it is unreachable";
-    const { machine, start, terminals } = await on({ ...mini, why, startWhy: why, menuDisabled: true });
-    expect(machine).toHaveValue("mini");
+    const { machine, start, terminals } = await on({ ...mini, why, menuWhy: why, startWhy: why, menuDisabled: true });
+    expect(machine).toHaveDisplayValue(/^Auto's pick: none now, so mini/);
     expect(within(machine).getByRole("option", { name: `mini: ${why}` })).toBeDisabled();
     expect(start).toBeDisabled();
     expect(start).toHaveAttribute("title", why);
@@ -350,7 +483,7 @@ describe("the buttons of a repo's card on the machine picked", () => {
     ["else the first", [setup, setup], "w0"],
   ])("with no pick by Auto, a repo on workers only shows %s", async (_, whys, want) => {
     const machines = [{ ...free, pick: undefined }, ...whys.map((w, i) => ({ ...mini, worker: `w${i}`, ...w }))];
-    expect((await on(mini, { machines })).machine).toHaveValue(want);
+    expect((await on(mini, { machines })).machine).toHaveDisplayValue(`Auto's pick: none now, so ${want}`);
   });
 });
 
@@ -386,7 +519,7 @@ describe("Commands its jobs need on a worker", () => {
   });
 
   it("isn't offered while the repo has no workers", async () => {
-    installFakeApi({ repos: [{ ...repo, whereJobsRun: "mac", machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
+    installFakeApi({ repos: [{ ...repo, whereJobsRun: "mac", neverUseWorkers: true, machines: [{ worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
     openLink();
     render(<App />);
     const p = await panel();

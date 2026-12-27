@@ -19,6 +19,7 @@ import cloudWorkerLimit from "./refusals/cloudWorkerLimit.json";
 import defaultModelUnknown from "./refusals/defaultModelUnknown.json";
 import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
+import editRepoNeverUseWorkers from "./refusals/editRepoNeverUseWorkers.json";
 import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
 import macCapacityTestInUse from "./refusals/macCapacityTestInUse.json";
@@ -60,6 +61,7 @@ export const refusals = {
   defaultModelUnknown,
   dismissNotFinished,
   editRepoAnotherCheckout,
+  editRepoNeverUseWorkers,
   endJobNotWaiting,
   imageTooLarge,
   macCapacityTestInUse,

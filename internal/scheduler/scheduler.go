@@ -282,6 +282,13 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tracker.Item, refusedBy map[string]placement.Reason) (bool, error) {
 	checked := map[string]bool{}
 	for {
+		// Where jobs run as it is now: saved during the pass, it holds for the starts left in it. The start itself refuses a
+		// machine only for what stops one by hand too.
+		if s.Cfg != nil {
+			if now, ok := s.Cfg.Repo(repo.Name); ok {
+				repo.WhereJobsRun, repo.NeverUseWorkers = now.WhereJobsRun, now.NeverUseWorkers
+			}
+		}
 		ms := s.Machines(repo)
 		for i := range ms {
 			// The Mac's own why, such as its capacity test's, says it better than its refusal.

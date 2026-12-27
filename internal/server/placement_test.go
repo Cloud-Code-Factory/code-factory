@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -28,6 +29,7 @@ type placementState struct {
 	Repos []struct {
 		Name             string    `json:"name"`
 		WhereJobsRun     string    `json:"whereJobsRun"`
+		NeverUseWorkers  bool      `json:"neverUseWorkers"`
 		Machines         []machine `json:"machines"`
 		WaitingForWorker string    `json:"waitingForWorker"`
 	} `json:"repos"`
@@ -108,13 +110,13 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 		t.Fatalf("a repo off workers: %+v", st.Repos[0])
 	}
 	code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
-	if code != http.StatusConflict || !strings.Contains(string(b), "cf-test can't take acme/widgets's job now: this repo may not run on workers (Where jobs run") {
+	if code != http.StatusConflict || !strings.Contains(string(b), "cf-test can't take acme/widgets's job now: this repo may not run on workers (Never use workers") {
 		t.Fatalf("start on the worker: %d %s", code, b)
 	}
 	if len(ghWrites(s)) != 0 {
 		t.Errorf("gh writes: %q", ghWrites(s))
 	}
-	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first"}`); code != http.StatusOK || !strings.Contains(string(b), `"whereJobsRun":"workers-first"`) {
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first","neverUseWorkers":false}`); code != http.StatusOK || !strings.Contains(string(b), `"whereJobsRun":"workers-first"`) {
 		t.Fatalf("turning it on: %d %s", code, b)
 	}
 	if st := placementNow(t, s); st.Repos[0].WhereJobsRun != config.WorkersFirst || !st.Repos[0].Machines[1].Pick {
@@ -123,6 +125,46 @@ func TestARepoOffWorkersStaysHereUntilItsSettingIsOn(t *testing.T) {
 	if j := startOnWorker(t, s); j.Worker != "cf-test" {
 		t.Errorf("job: %+v", j)
 	}
+}
+
+// Never use workers and a worker choice don't go together: the server refuses an edit that asks for both, or that would
+// leave the repo with both, and changes nothing. With it off, The Mac only keeps Auto alone off the worker.
+func TestNeverUseWorkersGoesOnlyWithTheMacOnly(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}}})
+	workerChecked(t, s)
+	refused := func(edit string) {
+		t.Helper()
+		if code, b := s.Post("/api/repo", `{"name":"acme/widgets",`+edit+`}`); code != http.StatusBadRequest || !strings.Contains(string(b), "Never use workers") {
+			t.Errorf("%s: %d %s", edit, code, b)
+		}
+	}
+	saved := func(edit, where string, never bool) {
+		t.Helper()
+		if code, b := s.Post("/api/repo", `{"name":"acme/widgets",`+edit+`}`); code != http.StatusOK {
+			t.Fatalf("%s: %d %s", edit, code, b)
+		}
+		if r := placementNow(t, s).Repos[0]; r.WhereJobsRun != where || r.NeverUseWorkers != never {
+			t.Errorf("%s: %s, never %t; want %s, %t", edit, r.WhereJobsRun, r.NeverUseWorkers, where, never)
+		}
+	}
+	refused(`"whereJobsRun":"workers-first","neverUseWorkers":true`)
+	refused(`"whereJobsRun":"workers-only"`) // it is on: a repo that never used workers
+	code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first"}`)
+	refusals.Check(t, "editRepoNeverUseWorkers", code, b)
+	if r := placementNow(t, s).Repos[0]; r.WhereJobsRun != config.MacOnly || !r.NeverUseWorkers {
+		t.Errorf("after refusals: %+v", r)
+	}
+	saved(`"whereJobsRun":"workers-first","neverUseWorkers":false`, config.WorkersFirst, false)
+	refused(`"neverUseWorkers":true`)
+	saved(`"whereJobsRun":"mac"`, config.MacOnly, false)
+	if ms := placementNow(t, s).Repos[0].Machines; !ms[0].Pick || ms[1].Pick || ms[1].StartWhy != "" || ms[1].TerminalWhy != "" {
+		t.Errorf("machines on the Mac only: %+v", ms)
+	}
+	if j := startOnWorker(t, s); j.Worker != "cf-test" {
+		t.Errorf("started by hand: %+v", j)
+	}
+	openOn(t, s, `{"repo":"acme/widgets","kind":"shell","worker":"cf-test"}`)
 }
 
 // Start by hand on a worker whose sessions at once are all held is refused, naming why; the Mac still takes it.

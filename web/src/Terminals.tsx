@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { type ReactNode, useContext } from "react";
 import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, type Window } from "./api";
 import { useConsole } from "./consoleState";
 import type { DeskItem } from "./desktop/Desktop";
@@ -27,12 +27,24 @@ const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "C
 // OpenTerminal is a repo panel's Open terminal control: a shell in the repo's checkout, or Claude with no prompt in a worktree of its own (a
 // triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
 // terminal from an open pull request's Review).
+// With by, By hand on's menu, it is on the menu's row, and the buttons need no Open terminal before them; the menu still shows where they don't.
 // Both are disabled with why, when no terminal opens on the machine picked. Not on a device that may not open the live terminal.
-export function OpenTerminal({ repo, why, onOpen }: { repo: string; why?: string; onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void> }) {
-  if (!useContext(TerminalAllowed)) return null;
+export function OpenTerminal({
+  repo,
+  why,
+  by,
+  onOpen,
+}: {
+  repo: string;
+  why?: string;
+  by?: ReactNode;
+  onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void>;
+}) {
+  const allowed = useContext(TerminalAllowed);
+  if (!allowed) return by ? <p className="by-hand">{by}</p> : null;
   return (
-    <p>
-      <span>Open terminal:</span>{" "}
+    <p className={by ? "by-hand" : undefined}>
+      {by ?? <span>Open terminal:</span>}{" "}
       <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
         Shell
       </PendingButton>{" "}

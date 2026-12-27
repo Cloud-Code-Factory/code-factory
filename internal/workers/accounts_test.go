@@ -232,9 +232,10 @@ func TestAnAccountAJobStillRunsOnIsRead(t *testing.T) {
 // config folders under the worker's home when they are under the Mac's.
 func TestAccountsOf(t *testing.T) {
 	home, _ := os.UserHomeDir()
+	never := false // a repo on the Mac only may still use workers by hand
 	cfg := &config.Config{
 		Accounts: []config.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}, {Name: "ci", ConfigDir: "/srv/claude"}, {Name: "off", ConfigDir: "/u"}},
-		Repos: []config.Repo{on("o/a", ""), on("o/b", "work"), on("o/c", "work"), on("o/d", "ci"),
+		Repos: []config.Repo{on("o/a", ""), on("o/b", "work"), on("o/c", "work"), {Name: "o/d", Account: "ci", WhereJobsRun: config.MacOnly, NeverUseWorkers: &never},
 			{Name: "o/e", Account: "off"}, {Name: "o/f", Account: "work"}}}
 	want := []workers.Account{{Name: "", Repos: []string{"o/a"}}, {Name: "work", Dir: "~/.claude-work", Repos: []string{"o/b", "o/c"}},
 		{Name: "ci", Dir: "/srv/claude", Repos: []string{"o/d"}}}

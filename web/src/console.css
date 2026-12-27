@@ -608,7 +608,7 @@ section[aria-labelledby^="repo-"][data-open="false"] > .repo-head {
   background: #f5a623;
   box-shadow: 0 0 0 1px var(--warn-border);
 }
-/* a row of the panel's body no wider than the body, so a long select in it (Machine, Start on) shrinks rather than
+/* a row of the panel's body no wider than the body, so a long select in it (By hand on, Account) shrinks rather than
    running past the panel's edge */
 .repo-body > p,
 .repo-body > div {
@@ -2967,15 +2967,29 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   color: var(--warn-text);
   border: 1px solid var(--warn-border);
 }
-/* The ? beside a repo's Machine menu, on the menu's line however long its options: the menu shrinks instead. Its popover
+/* The ? beside a repo's By hand on menu, then Shell and Claude, which wrap under the menu when they don't fit. Its popover
    hangs under the icon (no top: where it would sit in the flow) from the panel's own left edge, and is never wider than
    the panel, so it stays inside the side panel and a phone's screen. */
 .repo-body {
   position: relative;
 }
-.repo-body > .machine-row {
+/* The menu is a set width however long its options, so its label and the ? stay on its line. */
+.repo-body > .by-hand > label {
   flex-wrap: nowrap;
-  align-items: flex-end; /* level with the menu when it goes under its label, so the popover covers neither */
+  white-space: nowrap;
+  max-width: calc(100% - 1.9em - var(--s3));
+}
+.repo-body > .by-hand > label > select {
+  flex: 0 1 14em;
+  width: 14em;
+}
+/* with workers, Auto's row has its Where jobs run and next job, and the By hand on row its menu: a line each */
+.repo-body > .by-hand,
+.repo-body > .auto-controls:has(select) {
+  flex-basis: 100%;
+}
+.next-job {
+  overflow-wrap: anywhere;
 }
 .help-icon-wrap {
   flex: none;

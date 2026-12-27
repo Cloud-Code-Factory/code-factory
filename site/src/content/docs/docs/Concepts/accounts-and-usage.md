@@ -110,7 +110,7 @@ its system prompt.
 ## Which account a job runs on
 
 Each repo has an account, in its settings (the gear beside its name). Auto and **Start** both start the repo's jobs
-on it. With more than one account, the repo's card also has **Start on**: picking an account there makes it the
+on it. With more than one account, the repo's card also has **Account**: picking one there makes it the
 repo's account, as its settings would.
 
 A change of account applies to jobs started after it. Jobs already running keep the account they started on.

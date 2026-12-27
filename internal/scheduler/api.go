@@ -13,19 +13,22 @@ type Machine struct {
 	// SessionsAtOnce is its own sessions at once across every repo; 0 is no cap (this machine only).
 	SessionsAtOnce int `json:"sessionsAtOnce"`
 	SlotsHeld      int `json:"slotsHeld"` // its slots held now, by every repo's jobs
-	// Why is why Auto puts no job of the repo there: the Machine menu's words for it.
+	// Why is why Auto puts no job of the repo there.
 	Why string `json:"why,omitempty"`
+	// MenuWhy is what the card's By hand on menu says against it: Why, but for a machine only the repo's Where jobs run
+	// keeps Auto off, which says nothing of a start by hand.
+	MenuWhy string `json:"menuWhy,omitempty"`
 	// StartWhy is why Start by hand can't start a job there. A worker last seen unreachable has one, though a start that
 	// reaches the server is checked afresh. What only a fresh check can tell (its readiness, Code Factory Cloud, the
 	// GitHub App) isn't one, nor is a memory pause.
 	StartWhy string `json:"startWhy,omitempty"`
 	// TerminalWhy is why no blank terminal opens there.
 	TerminalWhy string `json:"terminalWhy,omitempty"`
-	// MenuDisabled says the Machine menu doesn't let it be picked: no terminal opens there, or it was last seen
+	// MenuDisabled says the By hand on menu doesn't let it be picked: no terminal opens there, or it was last seen
 	// unreachable. The menu may still show it, when it has no better one.
 	MenuDisabled bool `json:"menuDisabled,omitempty"`
-	// Pick is the machine Auto would start the repo's next job on: Start by hand's default. None when no machine can take
-	// it: a repo on workers only never has it on this machine.
+	// Pick is the machine Auto would start the repo's next job on: By hand on's default, and the card's next job. None when no machine can take
+	// it: a repo on workers only never has it on this machine, nor one on the Mac only on a worker.
 	Pick bool `json:"pick,omitempty"`
 	// why is what Why says, as placement or a refused start gave it: what Auto goes by. Not sent.
 	why placement.Reason

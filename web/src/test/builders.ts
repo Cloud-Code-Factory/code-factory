@@ -47,6 +47,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     skipLabels: [],
     merge: "ask",
     whereJobsRun: "mac",
+    neverUseWorkers: (more.whereJobsRun ?? "mac") === "mac",
     workerTools: [],
     model: "",
     queue: [],

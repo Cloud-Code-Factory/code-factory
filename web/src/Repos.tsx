@@ -1,5 +1,5 @@
 import { useContext, useRef, useState } from "react";
-import { WhereJobsRunOptions } from "./WhereJobsRun";
+import { offersWhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
@@ -163,11 +163,12 @@ function SettingsForm({
     skipLabels: repo.skipLabels.join(", "),
     merge: repo.merge,
     whereJobsRun: repo.whereJobsRun,
+    neverUseWorkers: repo.neverUseWorkers,
     workerTools: repo.workerTools.join(" "),
     model: repo.model,
   }));
-  // Where jobs run is offered once there are workers, or while it is set to use them.
-  const workers = repo.machines.some((m) => m.worker !== "") || repo.whereJobsRun !== "mac";
+  // Where jobs run and Never use workers.
+  const workers = offersWhereJobsRun(repo);
   const [problem, setProblem] = useState<string | null>(null);
   const names = useContext(NamesFolders);
   const [saving, onSubmit] = usePendingSubmit(async () => {
@@ -211,15 +212,25 @@ function SettingsForm({
           Only assigned to me
         </CheckField>
         {workers && (
-          <Field label="Where jobs run" hint="Where Auto starts its jobs. With Workers only, they wait in the queue while no worker can take one, and never start on the Mac by themselves.">
+          <Field label="Where jobs run" hint="Where Auto starts its jobs. With Workers only, they wait in the queue while no worker can take one, and never start on the Mac by themselves. What you start by hand runs on the machine under By hand on, on the repo's card.">
             {(id) => (
               <select id={id} value={edit.whereJobsRun} onChange={(e) => setEdit({ ...edit, whereJobsRun: e.target.value as RepoState["whereJobsRun"] })}>
-                <WhereJobsRunOptions />
+                <WhereJobsRunOptions never={edit.neverUseWorkers} />
               </select>
             )}
           </Field>
         )}
-        {workers && edit.whereJobsRun !== "mac" && repo.appMissing && (
+        {workers && (
+          <CheckField>
+            <input
+              type="checkbox"
+              checked={edit.neverUseWorkers}
+              onChange={(e) => setEdit({ ...edit, neverUseWorkers: e.target.checked, whereJobsRun: e.target.checked ? "mac" : edit.whereJobsRun })}
+            />
+            Never use workers: keep its jobs and terminals off them, those you start by hand too
+          </CheckField>
+        )}
+        {workers && !edit.neverUseWorkers && repo.appMissing && (
           <p role="note" className="muted">
             The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers: they run on your own workers{" "}
             {edit.whereJobsRun === "workers-only" ? "only" : "and the Mac"}.

@@ -292,7 +292,8 @@ function WorkerDetails({
     act(
       at,
       async () => {
-        await editRepo(repo, { whereJobsRun });
+        // A repo that may use workers for Auto isn't one that never uses them: both in one save.
+        await editRepo(repo, whereJobsRun === "mac" ? { whereJobsRun } : { whereJobsRun, neverUseWorkers: false });
         // What the worker needs may have changed with it: looked at now. The setting is saved whatever the check does.
         if (!worker.state) await checkWorker(alias).catch(() => {});
       },

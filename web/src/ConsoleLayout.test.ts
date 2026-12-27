@@ -133,7 +133,7 @@ describe("the console's layout", () => {
     expect(rule(".repo-body > .section-scroll")).toMatchObject({ "max-height": "50vh", "overflow-y": "auto" });
   });
 
-  // A long option: a Machine option with its reason, or a long account name in Start on, doesn't push its
+  // A long option: a By hand on option with its reason, or a long account name in Account, doesn't push its
   // select past the repo panel. Every select stops at its box's width and may shrink below its longest option; the
   // boxes that hold one (the panel's body, its row, the label) may shrink too; and a label wraps its select under its
   // text when both don't fit, the select then filling the line.

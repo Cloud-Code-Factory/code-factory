@@ -312,13 +312,13 @@ describe("Where jobs run", () => {
   it("covers a repo's setting and tools, slots, Auto's choice, waiting, the memory pause and starting by hand", () => {
     const text = main().textContent!;
     for (const term of ["The Mac only", "Workers first, then the Mac", "Workers only", "Commands its jobs need on a worker", "Install Docker too",
-      "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "Machine menu", "Machines chip",
+      "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "Never use workers", "By hand on", "next job", "Machines chip",
       "tmux -L code-factory attach"]) {
       expect(text).toContain(term);
     }
   });
 
-  it("shows the repo's settings, the memory pause and the Machine menu", () => {
+  it("shows the repo's settings, the memory pause and the By hand on menu", () => {
     const shots = [...main().querySelectorAll("img")].map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1]);
     expect(shots).toEqual(["repo-settings", "workers-memory-pause", "workers-placement"]);
   });
@@ -551,7 +551,7 @@ describe("Terminals", () => {
   it("covers blank, triage and review terminals, when one needs you, and a worker's", () => {
     const text = main().textContent!.replace(/\s+/g, " ");
     for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Review & fix", "/code-review --fix", "fork",
-      "Needs you", "question mark", "Machine", "worker unreachable", "Other windows"]) {
+      "Needs you", "question mark", "By hand on", "worker unreachable", "Other windows"]) {
       expect(text).toContain(term);
     }
   });

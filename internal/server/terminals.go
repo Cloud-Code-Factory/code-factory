@@ -34,7 +34,7 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 		PullRequest int `json:"pullRequest,omitempty"`
 		// Fix has that review fix what it finds and push it to the pull request's branch: Review & fix.
 		Fix bool `json:"fix,omitempty"`
-		// Worker opens it on the worker with this alias: the repo panel's Machine picker, as shown; left out, on this
+		// Worker opens it on the worker with this alias: the repo card's By hand on menu, as shown; left out, on this
 		// machine.
 		Worker string `json:"worker,omitempty"`
 	}

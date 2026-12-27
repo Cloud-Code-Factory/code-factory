@@ -182,7 +182,7 @@ func TestRemoteStillEditsTheOtherFields(t *testing.T) {
 		rig := startFolders(t, false)
 		if code, msg := rig.post(where, "/api/repo", `{"name": "acme/widgets", "account": "work", "sessionsAtOnce": 3,
 			"issuesPerGroup": 4, "onlyAssignedToMe": true, "labels": {"ready": "go", "inProgress": "doing", "triage": "look"},
-			"skipLabels": ["blocked"], "merge": "auto", "whereJobsRun": "workers-first", "workerTools": ["make"], "model": "sonnet"}`); code != http.StatusOK {
+			"skipLabels": ["blocked"], "merge": "auto", "whereJobsRun": "workers-first", "neverUseWorkers": false, "workerTools": ["make"], "model": "sonnet"}`); code != http.StatusOK {
 			t.Fatalf("%s: editing the repo: %d %s", where, code, msg)
 		}
 		r, _ := rig.config(t).Repo("acme/widgets")
