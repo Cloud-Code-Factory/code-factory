@@ -175,7 +175,8 @@ func (m *Manager) withNothing(id string) (state.Job, error) {
 }
 
 // endNothing closes the issues built, takes j's claims off, and ends it (endAs), in that order; each step done is saved,
-// so a later click doesn't repeat it. The click finishes even if the page that made it goes away.
+// so a later click doesn't repeat it. The click finishes even if the page that made it goes away. A job whose session
+// went back to work meanwhile isn't ended: the click is Refused, and its claims are put back (reclaim).
 func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (state.Job, error) {
 	ctx = context.WithoutCancel(ctx)
 	repo, ok := m.repoOf(j)
@@ -221,6 +222,12 @@ func (m *Manager) endNothing(ctx context.Context, j state.Job, built []int) (sta
 		report = "closed " + refs(built) + ": " + j.Waiting
 	}
 	now, err := m.endAs(ctx, j, endedWithNothing(report))
+	if errors.As(err, new(jobMoved)) && now.Status.Live() {
+		// Its session went back to work meanwhile: it gets its claims back, also when it did so before they began to come
+		// off, which afterChange can't see.
+		go m.reclaim(ctx, j.ID)
+		return now, Refused{fmt.Sprintf("job %s wasn't ended: its session is back, and it's %s", now.Name, now.Status)}
+	}
 	if err != nil {
 		return m.keepsWaiting(j, err) // unless it has ended
 	}

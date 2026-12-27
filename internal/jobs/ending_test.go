@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -722,5 +723,69 @@ func TestEndJobDoesWhatIsLeft(t *testing.T) {
 	}
 	if n := strings.Count(b.ghLog(), "issue edit"); n != edits {
 		t.Errorf("%d more tries at claims already off", n-edits)
+	}
+}
+
+// A session that goes back to work while Close or End job closes its issues or takes its claims off isn't cut off:
+// the click is refused, and the job gets its claims back, but not on the issue Close closed.
+func TestEndingWithNothingLeavesASessionBackAtWork(t *testing.T) {
+	for name, c := range map[string]struct {
+		at    string // the gh call it goes back to work during
+		built []int
+	}{
+		"as End job takes a claim off": {at: "remove-label"},
+		"as Close closes an issue":     {at: "issue close", built: []int{12}},
+	} {
+		t.Run(name, func(t *testing.T) { backAtWorkDuring(t, c.at, c.built) })
+	}
+}
+
+func backAtWorkDuring(t *testing.T, at string, built []int) {
+	t.Helper()
+	ctx := context.Background()
+	b := newEndingBed(t, "")
+	b.j.Status, b.j.Waiting, b.j.WaitKind, b.j.Built = state.NothingToBuild, "no ticket is ready", "flow", built
+	if err := b.m.Store.Put(b.j); err != nil {
+		t.Fatal(err)
+	}
+	gh := "#!/bin/sh\nd='" + b.dir + "'\n" + `case "$*" in
+*"` + at + `"*) touch "$d/asked"; while [ ! -e "$d/go" ]; do sleep 0.02; done ;;
+"issue view"*) echo '{"state":"OPEN"}' ;;
+esac
+echo "$*" >> "$d/gh.log"
+`
+	if err := os.WriteFile(filepath.Join(b.dir, "gh"), []byte(gh), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		if built == nil {
+			_, err = b.m.EndJob(ctx, "j1")
+		} else {
+			_, err = b.m.CloseBuilt(ctx, "j1", built)
+		}
+		done <- err
+	}()
+	for end := time.Now().Add(10 * time.Second); !b.has(filepath.Join(b.dir, "asked")) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := b.m.move(ctx, "j1", func(j *state.Job) bool { j.Status = state.Working; return true }); err != nil {
+		t.Error(err)
+	}
+	b.touch(t, "go")
+	if err := <-done; !errors.As(err, new(Refused)) {
+		t.Errorf("error %v, want the click refused", err)
+	}
+	var got state.Job
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if got, _ = b.m.Store.Job("j1"); got.Claimed && !got.Unclaiming {
+			break
+		}
+	}
+	b.m.mu.Lock() // the reclaim holds it until it has read the queue again, after it saved the claims
+	b.m.mu.Unlock()
+	if got.Status != state.Working || got.Window != "@1" || b.windowGone() || !got.Claimed || got.Unclaiming || got.Error != "" || !slices.Equal(got.Released, built) {
+		t.Errorf("%+v, window gone %v; want it left at work with its claims", got, b.windowGone())
 	}
 }

@@ -44,7 +44,7 @@ type ending struct {
 	worktree machine.Rule
 	released func(outcome) string // what the release comment on its issues says of the job
 	// anyStatus: it doesn't rest on what the job was doing, so one that moved is ended all the same while it is live in
-	// its window.
+	// its window. Close and End job (outcome.report) do rest on it: the job waits with nothing to build.
 	anyStatus bool
 	// needsWindow: a window that can't be ended leaves the job running, with its claims, and the caller is told. Without
 	// it the job ends anyway, and its Error says so. A worker that can't be reached is neither: its window goes later.
@@ -94,7 +94,7 @@ func (m *Manager) endAs(ctx context.Context, seen state.Job, o outcome) (state.J
 		return j, NotFound{seen.ID}
 	}
 	moved := j.Status != seen.Status || !j.Since.Equal(seen.Since)
-	if !j.Status.Live() || j.Window != seen.Window || moved && !rule.anyStatus {
+	if !j.Status.Live() || j.Window != seen.Window || moved && (!rule.anyStatus || o.report != "") {
 		err := jobMoved{seen: seen, now: j}
 		slog.Info("a job is left as it is", "job", j.Name, "repo", j.Repo, "not", o.status, "why", err)
 		return j, err
