@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useRef } from "react";
 import {
   cancelCapacityTest,
   type CapacityTest as Test,
@@ -9,15 +9,15 @@ import {
   startCapacityTest,
   type Worker,
 } from "./api";
+import { useFollow } from "./follow";
 import { Output } from "./InstallTools";
-import { errorMessage, PendingButton } from "./Pending";
+import { PendingButton } from "./Pending";
 import { formatBytes } from "./Resources";
-import { loginPoll } from "./SignIn";
 
 // testable is whether a worker's capacity can be tested: not a cloud worker's or a Fly Sprite's, which are billed by use.
 export const testable = (w: Worker) => !w.cloud && !w.readiness?.sprite;
 
-const live = (t: Test | null) => !!t && t.phase !== "" && t.phase !== "done";
+const live = (t: Test) => t.phase !== "" && t.phase !== "done";
 
 export const numbersText = ({ sessions, implementers }: Numbers) =>
   `${sessions} ${sessions === 1 ? "session" : "sessions"}, ${implementers} ${implementers === 1 ? "implementer" : "implementers"}`;
@@ -97,73 +97,35 @@ export function CapacityTest({ worker, save }: { worker?: Worker; save: (n: Numb
   const alias = worker?.alias ?? "";
   const machine = alias || THE_MAC;
   const offered = !worker || testable(worker);
-  const [test, setTest] = useState<Test | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const { state, running, problem, act } = useFollow<Test>(JSON.stringify([alias, offered]), {
+    read: () => getCapacityTest(alias),
+    running: live,
+    takesOn: offered ? (t) => t.phase !== "" : undefined,
+  });
+  const test = state?.phase ? state : null; // an empty phase is the server saying there is none
   const button = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    if (!offered) return;
-    let stop = false;
-    getCapacityTest(alias).then(
-      (t) => !stop && t.phase !== "" && setTest((cur) => cur ?? t),
-      () => {}, // Start still starts or rejoins one
-    );
-    return () => {
-      stop = true;
-    };
-  }, [alias, offered]);
-
-  const polled = live(test);
-  useEffect(() => {
-    if (!polled) return;
-    let stop = false;
-    const tick = window.setInterval(() => {
-      getCapacityTest(alias).then(
-        (t) => {
-          if (stop) return;
-          setProblem(null);
-          setTest(t.phase === "" ? null : t);
-        },
-        (err: unknown) => !stop && setProblem(errorMessage(err)),
-      );
-    }, loginPoll.ms);
-    return () => {
-      stop = true;
-      window.clearInterval(tick);
-    };
-  }, [polled, alias]);
-
   if (!offered) return null;
-  const attempt = async (f: () => Promise<void>) => {
-    setProblem(null);
-    try {
-      await f();
-    } catch (err: unknown) {
-      setProblem(errorMessage(err));
-    }
-  };
-  const start = () => attempt(async () => setTest(await startCapacityTest(alias)));
-  const cancel = () => attempt(async () => setTest(await cancelCapacityTest(alias)));
   // The buttons go with the test: the focus moves to the one that stays.
   const dismiss = () =>
-    attempt(async () => {
+    act(async () => {
       await dismissCapacityTest(alias);
       button.current?.focus();
-      setTest(null);
+      return null;
     });
   const use = async (n: Numbers) => {
     if (await save(n)) await dismiss();
   };
-  if (live(test)) {
+  if (test && running) {
     return (
       <section aria-label={`Capacity test on ${machine}`} className="capacity-test">
-        <p role="status">{phaseText(test!, machine)}</p>
-        <Rounds test={test!} />
+        <p role="status">{phaseText(test, machine)}</p>
+        <Rounds test={test} />
         <p className="machine-text">
           {worker ? `${alias} takes no jobs until it ends.` : "The Mac may be slow, and no job or terminal starts on it until this ends. Jobs on workers carry on."}
         </p>
-        {test!.phase !== "ending" && (
-          <PendingButton busyLabel="Canceling…" onClick={cancel}>
+        {test.phase !== "ending" && (
+          <PendingButton busyLabel="Canceling…" onClick={() => act(() => cancelCapacityTest(alias))}>
             Cancel the test
           </PendingButton>
         )}
@@ -216,7 +178,7 @@ export function CapacityTest({ worker, save }: { worker?: Worker; save: (n: Numb
           </>
         )}
       </p>
-      <PendingButton ref={button} busyLabel={`Checking ${machine}…`} onClick={start}>
+      <PendingButton ref={button} busyLabel={`Checking ${machine}…`} onClick={() => act(() => startCapacityTest(alias))}>
         {test ? "Test again" : "Test capacity"}
       </PendingButton>
       {problem && <p role="alert">{problem}</p>}

@@ -13,12 +13,10 @@ import {
   type Worker,
 } from "./api";
 import { DOCS } from "./docs";
-import { Runs } from "./InstallTools";
+import { useFollow } from "./follow";
+import { installing, Runs } from "./InstallTools";
 import { errorMessage, PendingButton } from "./Pending";
 import { SettingsTabLink } from "./SettingsTabLink";
-import { loginPoll } from "./SignIn";
-
-const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
 
 const BROWSER = {
   open: "Its browser is open.",
@@ -36,14 +34,16 @@ const stateText = (s: DisplayState) =>
 // the display to go first: its commands then open here, once, and onAsked clears it.
 export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: Worker; reload: () => Promise<unknown>; askRemove: boolean; onAsked: () => void }) {
   const { alias, wallDisplay } = worker;
-  const [run, setRun] = useState<Install | null>(null);
+  const { state: run, running, ending, problem, act, setProblem } = useFollow<Install>(alias, {
+    read: async () => (await getDisplay(alias)).install,
+    running: installing,
+    takesOn: (i) => installing(i) || i.phase === "failed",
+    onEnd: () => reload(),
+  });
   const [check, setCheck] = useState<DisplayCheck | null>(null); // what a click on Set up or Repair found
   const [remove, setRemove] = useState<InstallPlan | null>(null); // the commands a click on Remove showed
   const [state, setState] = useState<DisplayState | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const latest = useRef(reload);
-  latest.current = reload;
   const asked = useRef(onAsked);
   asked.current = onAsked;
 
@@ -52,43 +52,11 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     setState(await getDisplayState(alias));
   }, [alias]);
 
-  useEffect(() => {
-    let stop = false;
-    getDisplay(alias).then(
-      ({ install }) => !stop && (live(install) || install.phase === "failed") && setRun((cur) => cur ?? install),
-      () => {}, // Set up still starts or rejoins one
-    );
-    return () => {
-      stop = true;
-    };
-  }, [alias]);
-
-  const polled = live(run);
-  useEffect(() => {
-    if (!polled) return;
-    let stop = false;
-    const tick = window.setInterval(() => {
-      getDisplay(alias).then(
-        async ({ install }) => {
-          if (stop) return;
-          setProblem(null);
-          if (!live(install)) await latest.current().catch(() => {});
-          if (!stop) setRun(install);
-        },
-        (err: unknown) => !stop && setProblem(errorMessage(err)),
-      );
-    }, loginPoll.ms);
-    return () => {
-      stop = true;
-      window.clearInterval(tick);
-    };
-  }, [polled, alias]);
-
   // How it is, asked once the details open and after each run.
   const set = wallDisplay !== undefined;
   useEffect(() => {
-    if (set && !polled) readState().catch(() => {}); // Check the display says why
-  }, [set, polled, readState]);
+    if (set && !running) readState().catch(() => {}); // Check the display says why
+  }, [set, running, readState]);
 
   const showRemove = useCallback(async () => {
     setProblem(null);
@@ -98,7 +66,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     } catch (err: unknown) {
       setProblem(errorMessage(err));
     }
-  }, [alias]);
+  }, [alias, setProblem]);
   useEffect(() => {
     if (!askRemove) return;
     heading.current?.focus();
@@ -117,24 +85,10 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     }
   };
   const start = async (plan: InstallPlan, choice: "set-up" | "remove") => {
-    setProblem(null);
-    try {
-      setRun(await startDisplay(alias, plan.id ?? "", choice));
-    } catch (err: unknown) {
-      setProblem(errorMessage(err));
-    }
+    await act(() => startDisplay(alias, plan.id ?? "", choice));
     // Either way what was shown is done with: refused, the machine changed, and is looked at anew.
     setCheck(null);
     setRemove(null);
-  };
-  const cancel = async () => {
-    try {
-      const i = await cancelDisplay(alias);
-      if (!live(i)) await reload().catch(() => {});
-      setRun(i);
-    } catch (err: unknown) {
-      setProblem(errorMessage(err));
-    }
   };
 
   return (
@@ -142,7 +96,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
       <h4 ref={heading} tabIndex={-1}>
         Wall display
       </h4>
-      {!set && !polled && (
+      {!set && !running && (
         <p className="field-hint">
           Optional. {alias}&apos;s own screen can show what needs you, what is running and what is up next.{" "}
           <a href={`${DOCS}wall-display/`} target="_blank" rel="noopener noreferrer">
@@ -150,12 +104,12 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
           </a>
         </p>
       )}
-      {polled ? (
+      {running ? (
         <>
           <p role="status">{run?.choice === "remove" ? `Removing the wall display from ${alias}…` : `Setting up the wall display on ${alias}…`}</p>
           <Runs install={run!} label="Wall display" />
           {run?.phase !== "checking" && (
-            <PendingButton busyLabel="Canceling…" onClick={cancel}>
+            <PendingButton busyLabel="Canceling…" disabled={ending} onClick={() => act(() => cancelDisplay(alias))}>
               Cancel
             </PendingButton>
           )}

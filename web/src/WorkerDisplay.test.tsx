@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import type { DisplayCheck, Worker } from "./api";
-import { loginPoll } from "./SignIn";
+import { followPoll } from "./follow";
 import { state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 
@@ -33,11 +33,12 @@ async function openPi() {
 
 const section = () => screen.findByRole("region", { name: "Wall display on pi" });
 const posts = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
+const gets = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "GET" && c.path === path).length;
 const setTo = (api: FakeApi, wallDisplay: Worker["wallDisplay"]) => (api.workers = { ...api.workers, workers: [pi({ wallDisplay })] });
 
 beforeEach(() => {
   window.localStorage.clear();
-  loginPoll.ms = 10;
+  followPoll.ms = 10;
 });
 
 describe("A worker's wall display", () => {
@@ -72,6 +73,53 @@ describe("A worker's wall display", () => {
     api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
     expect(await within(s).findByText(/^Its browser is open\. It last read what it shows at /)).toBeVisible();
     expect(within(s).getByRole("button", { name: /^Repair/ })).toBeVisible();
+  });
+
+  it("reads the workers once when a run ends, however slow that is, and shows the end after it", async () => {
+    const api = fake(pi());
+    api.displayRuns.pi = { choice: "set-up", phase: "running", runs: [] };
+    await openPi();
+    const s = await section();
+    expect(await within(s).findByText("Setting up the wall display on pi…")).toBeVisible();
+    const before = gets(api, "/api/workers");
+    let answer = () => {};
+    api.holdWorkers = new Promise((resolve) => (answer = resolve));
+    setTo(api, "set-up");
+    api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
+    await waitFor(() => expect(gets(api, "/api/workers")).toBe(before + 1));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20 * followPoll.ms)));
+    expect(gets(api, "/api/workers")).toBe(before + 1);
+    expect(within(s).getByText("Setting up the wall display on pi…")).toBeVisible();
+    answer();
+    expect(await within(s).findByText(/^Its browser is open\./)).toBeVisible();
+    expect(gets(api, "/api/workers")).toBe(before + 1);
+  });
+
+  it("keeps saying why a Cancel was refused until the operator acts again, but a failed read only until one works", async () => {
+    const api = fake(pi());
+    api.displayRuns.pi = { choice: "set-up", phase: "running", runs: [] };
+    await openPi();
+    const s = await section();
+    await within(s).findByText("Setting up the wall display on pi…");
+    api.fail = { status: 502, error: "the connection dropped" };
+    expect(await within(s).findByRole("alert")).toHaveTextContent("the connection dropped");
+    api.fail = undefined;
+    await waitFor(() => expect(within(s).queryByRole("alert")).not.toBeInTheDocument());
+    expect(within(s).getByText("Setting up the wall display on pi…")).toBeInTheDocument();
+    api.fail = { status: 409, error: "not now" };
+    fireEvent.click(within(s).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(within(s).getByRole("button", { name: "Cancel" })).toBeEnabled());
+    api.fail = undefined;
+    const refused = gets(api, "/api/worker/display");
+    await waitFor(() => expect(gets(api, "/api/worker/display")).toBeGreaterThan(refused + 3));
+    expect(within(s).getByRole("alert")).toHaveTextContent("not now");
+    fireEvent.click(within(s).getByRole("button", { name: "Cancel" }));
+    expect(within(s).queryByText("not now")).not.toBeInTheDocument();
+    expect(await within(s).findByRole("alert")).toHaveTextContent("the change to the wall display was canceled");
+    // Still said when Settings opens again.
+    cleanup();
+    await openPi();
+    expect(await within(await section()).findByRole("alert")).toHaveTextContent("the change to the wall display was canceled");
   });
 
   it("is removed on a second click, after its commands were shown", async () => {

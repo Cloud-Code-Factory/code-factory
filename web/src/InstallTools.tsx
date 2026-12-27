@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { cancelInstall, getInstall, type Install, type InstallCommand, type InstallPlan, startInstall } from "./api";
-import { errorMessage, PendingButton } from "./Pending";
-import { loginPoll } from "./SignIn";
+import { useFollow } from "./follow";
+import { PendingButton } from "./Pending";
 import { and } from "./WorkerProblems";
 
-const live = (i: Install | null) => i?.phase === "starting" || i?.phase === "running" || i?.phase === "checking";
+// installing is whether an install, or a change to a wall display, still runs.
+export const installing = (i: Install) => i.phase === "starting" || i.phase === "running" || i.phase === "checking";
 
 // failedStill says whether install failed at something plan still has, to run or by hand, under whatever command: once a check
 // found that there, its failure says nothing.
@@ -38,74 +39,31 @@ export function InstallTools({
   onStarted?: () => void;
   reload: () => Promise<unknown>;
 }) {
-  const [install, setInstall] = useState<Install | null>(null);
+  const { state: install, running, ending, problem, act, setProblem } = useFollow<Install>(worker, {
+    read: () => getInstall(worker),
+    running: installing,
+    takesOn: (i) => installing(i) || i.phase === "failed",
+    onEnd: () => reload(), // the step's new state comes with the install's end
+  });
   const [shown, setShown] = useState<{ id: string; docker: boolean } | null>(null); // the plan whose commands were asked for
-  const [problem, setProblem] = useState<string | null>(null);
   const id = useId();
-  const latest = useRef(reload);
-  latest.current = reload;
-
-  useEffect(() => {
-    let stop = false;
-    getInstall(worker).then(
-      (i) => !stop && (live(i) || i.phase === "failed") && setInstall((cur) => cur ?? i),
-      () => {}, // Install still starts or rejoins one
-    );
-    return () => {
-      stop = true;
-    };
-  }, [worker]);
-
-  const polled = live(install);
-  useEffect(() => {
-    if (!polled) return;
-    let stop = false;
-    const tick = window.setInterval(() => {
-      getInstall(worker).then(
-        async (i) => {
-          if (stop) return;
-          setProblem(null);
-          // The step's new state comes with the install's end.
-          if (!live(i)) await latest.current().catch(() => {});
-          if (!stop) setInstall(i);
-        },
-        (err: unknown) => !stop && setProblem(errorMessage(err)),
-      );
-    }, loginPoll.ms);
-    return () => {
-      stop = true;
-      window.clearInterval(tick);
-    };
-  }, [polled, worker]);
 
   const run = async (planID: string) => {
-    setProblem(null);
-    try {
-      setInstall(await startInstall(worker, planID, docker));
+    if (await act(() => startInstall(worker, planID, docker))) {
       setShown(null);
       onStarted?.();
-    } catch (err: unknown) {
-      setProblem(errorMessage(err));
+    } else {
       await reload().catch(() => {}); // the plan for the machine as it is now
     }
   };
-  const cancel = async () => {
-    try {
-      const i = await cancelInstall(worker);
-      if (!live(i)) await reload().catch(() => {});
-      setInstall(i);
-    } catch (err: unknown) {
-      setProblem(errorMessage(err));
-    }
-  };
 
-  if (live(install)) {
+  if (install && running) {
     return (
       <div className="install">
-        <p role="status">{install?.phase === "checking" ? `Checking ${worker} again…` : `Installing on ${worker}…`}</p>
-        <Runs install={install!} />
-        {install?.phase !== "checking" && (
-          <PendingButton busyLabel="Canceling…" onClick={cancel}>
+        <p role="status">{install.phase === "checking" ? `Checking ${worker} again…` : `Installing on ${worker}…`}</p>
+        <Runs install={install} />
+        {install.phase !== "checking" && (
+          <PendingButton busyLabel="Canceling…" disabled={ending} onClick={() => act(() => cancelInstall(worker))}>
             Cancel the install
           </PendingButton>
         )}
