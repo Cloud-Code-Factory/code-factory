@@ -20,6 +20,7 @@ export type {
   Job,
   MacSuggestion,
   NeedsYou,
+  NightHoursEdit,
   Passkey,
   Passkeys,
   Pause,
@@ -51,7 +52,7 @@ export type {
   WorkerView as Worker,
   Workers,
 } from "./generated/server";
-export type { ClaudeFolder, Labels } from "./generated/config";
+export type { ClaudeFolder, Labels, NightHours } from "./generated/config";
 export type { State as LoginState } from "./generated/login";
 export type { Machine as MachineUse, Use as TreeUse } from "./generated/resources";
 export type { Machine } from "./generated/scheduler";
@@ -200,6 +201,11 @@ export async function revokeDisplayToken(): Promise<void> {
 // it answers which have it now, and which couldn't get it and why.
 export async function sendDisplayLink(): Promise<server.DisplayLinksSent> {
   return call("/api/display-link/send", { method: "POST" });
+}
+
+// saveNightHours turns the wall displays' night hours on or off, or changes them, at once.
+export async function saveNightHours(edit: server.NightHoursEdit): Promise<void> {
+  await call("/api/night-hours", { method: "POST", body: JSON.stringify(edit) });
 }
 
 // The Mac's Cloud tab in Settings: the account this Mac is signed in to, a sign-in with GitHub's device flow

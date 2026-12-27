@@ -34,3 +34,10 @@ type ClaudeFolder struct {
 	ConfigDir     string `json:"configDir"`
 	SuggestedName string `json:"suggestedName"`
 }
+
+// NightHours are the daily hours, by this machine's clock, in which every wall display may be dimmed: from From up to
+// To, each HH:MM, over midnight when From is the later. A config without them has them off (nighthours.go).
+type NightHours struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}

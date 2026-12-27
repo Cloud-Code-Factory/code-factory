@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type Guide, type Install, type InstallPlan, type Job, type LoginState, type MacSuggestion, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type Guide, type Install, type InstallPlan, type Job, type LoginState, type MacSuggestion, type NightHoursEdit, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -56,6 +56,8 @@ export interface FakeApi {
   accountRefusal?: Refusal;
   // What POST /api/account/remove answers instead of removing the account.
   removeAccountRefusal?: Refusal;
+  // What POST /api/night-hours answers instead of saving them.
+  nightHoursRefusal?: Refusal;
   // What POST /api/remote-access answers instead of applying or proposing the change.
   remoteRefusal?: Refusal;
   // What the Workers POSTs (/api/workers, /api/workers/cloud, /api/worker, /api/worker/remove, /api/machine) answer
@@ -361,6 +363,13 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
         const { pending } = api.remoteAccess;
         api.remoteAccess = { ...api.remoteAccess, displayTokenMade: undefined, pending: pending && "display" in pending ? null : pending };
         return json(200, {});
+      }
+      if (method === "POST" && url.pathname === "/api/night-hours") {
+        if (api.nightHoursRefusal) return refused(api.nightHoursRefusal);
+        const { on, from = "22:00", to = "07:00" } = body as NightHoursEdit;
+        const nightHours = on ? { from, to } : undefined;
+        api.remoteAccess = { ...api.remoteAccess, nightHours };
+        return json(200, { nightHours: nightHours ?? null });
       }
       if (method === "POST" && url.pathname === "/api/remote-access") return proposeRemote(api, body as RemoteSettings);
       if (method === "GET" && url.pathname === "/api/workers") return json(200, api.workers);

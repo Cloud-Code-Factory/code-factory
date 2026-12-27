@@ -5,6 +5,7 @@ import { Cost } from "./Cost";
 import { DOCS } from "./docs";
 import { Actions, CheckField, Field } from "./Field";
 import { Modal } from "./Modal";
+import { NightHours } from "./NightHours";
 import { errorMessage, PendingButton } from "./Pending";
 import { Passkeys } from "./Remote";
 import { SettingsTabLink } from "./SettingsTabLink";
@@ -168,12 +169,14 @@ const DISPLAY_SHOWS =
 // WallDisplay is the wall display's part of Remote access settings, on the Mac's console only: its display link, on a
 // page of the Mac's own, and the display token's making, replacing and revoking. It works only while the LAN level is
 // on (lan). change makes a call and reads the settings again.
-// old are the workers whose wall display has a link from before this one, and reload reads the settings again.
+// old are the workers whose wall display has a link from before this one, nightHours the ones saved, and reload reads the
+// settings again.
 function WallDisplay({
   lan,
   made,
   madeAt,
   old,
+  nightHours,
   busy,
   change,
   reload,
@@ -182,6 +185,7 @@ function WallDisplay({
   made: boolean;
   madeAt?: string; // when the display link there now was made
   old: string[];
+  nightHours: RemoteAccess["nightHours"];
   busy: boolean;
   change: (what: "propose" | "revoke") => void;
   reload: () => Promise<void>;
@@ -222,6 +226,7 @@ function WallDisplay({
       )}
       {/* What was sent is said of this link only, not of one made since. */}
       <OldDisplays key={madeAt ?? ""} old={old} reload={reload} />
+      {(lan || nightHours) && <NightHours hours={nightHours} reload={reload} />}
     </section>
   );
 }
@@ -643,7 +648,7 @@ export function RemoteAccessSettings({
           </Actions>
         )}
       </form>
-      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} madeAt={view.displayTokenMade} old={view.oldDisplays ?? []} busy={saving} change={changeDisplay} reload={() => load(false)} />}
+      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} madeAt={view.displayTokenMade} old={view.oldDisplays ?? []} nightHours={view.nightHours} busy={saving} change={changeDisplay} reload={() => load(false)} />}
       <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
         <Passkeys cloudAvailable={cloudAvailable} onClose={() => setPasskeys(false)} />
       </Modal>

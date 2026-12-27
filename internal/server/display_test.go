@@ -481,7 +481,7 @@ func keys(t reflect.Type, at string) []string {
 // The summary has these fields and no others, and nothing it was made from but doesn't show gets out in them.
 func TestTheSummaryHoldsOnlyWhatTheDisplayShows(t *testing.T) {
 	testharness.Parallel(t)
-	want := strings.Fields(`answeredAt page
+	want := strings.Fields(`answeredAt dimmed page
 		needsYou needsYou.repo needsYou.numbers needsYou.pullRequest needsYou.title needsYou.wait needsYou.seconds needsYouCount
 		running running.repo running.numbers running.title running.worker running.status running.seconds running.unreachable runningCount
 		failed failed.repo failed.title failedCount

@@ -675,6 +675,10 @@ export interface RemoteAccess {
    */
   oldDisplays?: string[];
   /**
+   * NightHours are when the wall displays may be dimmed, none while they are off: the Mac's console only.
+   */
+  nightHours?: config.NightHours;
+  /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
   relay: RelayStatus;
@@ -683,6 +687,14 @@ export interface RemoteAccess {
    * hostname; "" otherwise.
    */
   relayQr?: string;
+}
+/**
+ * NightHoursEdit is POST /api/night-hours: night hours on or off. On with neither time sets the default hours.
+ */
+export interface NightHoursEdit {
+  on: boolean;
+  from?: string;
+  to?: string;
 }
 /**
  * The Relay level's states (RelayStatus.State).
@@ -1022,6 +1034,10 @@ export interface Display {
    * AnsweredAt is the Mac's own time, with its zone, so a display whose clock or zone is off still says when.
    */
   answeredAt: string;
+  /**
+   * Dimmed is whether to be dimmed now, the same for every display (nighthours.go).
+   */
+  dimmed: boolean;
   /**
    * Page names the built display page this Code Factory serves: a display left open loads itself again when it
    * changes, after an update.

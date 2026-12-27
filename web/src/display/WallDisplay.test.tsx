@@ -11,6 +11,7 @@ const NEW_TOKEN = "e".repeat(64);
 
 const summary = (more: Partial<Display> = {}): Display => ({
   answeredAt: "2026-03-10T14:30:00-05:00",
+  dimmed: false,
   page: "abc",
   needsYou: [], needsYouCount: 0,
   running: [], runningCount: 0,
@@ -322,6 +323,62 @@ describe("the wall display when the Mac doesn't answer", () => {
     answer = ok(summary(running));
     await pass(POLL_MS);
     expect(screen.getByText("Gift cards")).toBeInTheDocument();
+  });
+});
+
+describe("the wall display dimmed", () => {
+  const dimmed = () => document.documentElement.hasAttribute("data-dimmed");
+  const unreachable = () => Promise.reject(new TypeError("network"));
+  afterEach(() => document.documentElement.removeAttribute("data-dimmed"));
+
+  it("is dimmed and bright as the Mac says, within one poll, showing the same", async () => {
+    await open(running);
+    expect(dimmed()).toBe(false);
+    answer = ok(summary({ ...running, dimmed: true }));
+    await pass(POLL_MS);
+    expect(dimmed()).toBe(true);
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+    answer = ok(summary({ needsYou: [wait()], needsYouCount: 1 }));
+    await pass(POLL_MS);
+    expect(dimmed()).toBe(false);
+  });
+
+  it.each([true, false])("stays as it was while the Mac can't be reached (dimmed: %s), until it answers", async (was) => {
+    await open({ dimmed: was });
+    answer = unreachable;
+    await pass(POLL_MS);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(dimmed()).toBe(was);
+    await pass(60 * 60_000);
+    expect(dimmed()).toBe(was);
+    answer = ok(summary({ dimmed: !was }));
+    await pass(POLL_MS);
+    expect(dimmed()).toBe(!was);
+  });
+
+  it("is bright once its link is refused: that needs doing", async () => {
+    await open({ dimmed: true });
+    answer = () => Response.json({ error: "no" }, { status: 401 });
+    await pass(POLL_MS);
+    expect(dimmed()).toBe(false);
+  });
+
+  it("fades where the browser can, and changes though the fade is skipped", async () => {
+    const fade = vi.fn((change: () => void) => {
+      change();
+      return { ready: Promise.reject(new Error("skipped")) };
+    });
+    Object.assign(document, { startViewTransition: fade });
+    try {
+      await open();
+      expect(fade).not.toHaveBeenCalled();
+      answer = ok(summary({ dimmed: true }));
+      await pass(3 * POLL_MS);
+      expect(fade).toHaveBeenCalledTimes(1);
+      expect(dimmed()).toBe(true);
+    } finally {
+      Reflect.deleteProperty(document, "startViewTransition");
+    }
   });
 });
 

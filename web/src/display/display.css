@@ -1,6 +1,6 @@
 /* The wall display: made for 800 × 480, and scaled whole to any larger screen, so the rows that fit there (the counts in
    internal/server/display.go) fit everywhere. Every size is in rem, 1rem being 10px at 800 × 480. Nothing scrolls, and
-   nothing moves. */
+   nothing moves but the fade between dimmed and not. */
 @import "../palette.css";
 
 *,
@@ -11,6 +11,35 @@
 
 :root {
   font-size: calc(min(100vw / 800, 100vh / 480) * 10);
+  cursor: none;
+}
+
+/* Dimmed (WallDisplay.tsx), light mode or dark: palette.css's dark colours at about half their values, which is about a
+   quarter of their light. The quieter texts keep a little more, to be readable up close. */
+:root[data-dimmed] {
+  color-scheme: dark;
+
+  --bg: #08090b;
+  --text: #75777a;
+  --muted: #5f636b;
+  --border: #1c1f23;
+  --row: #111316;
+  --accent: #38588f;
+
+  --warn-bg: #1f190a;
+  --warn-border: #5a4513;
+  --warn-text: #80703f;
+  --bad-bg: #22100f;
+  --bad-text: #8a5c58;
+  --done-text: #486e53;
+  --off-text: #5f636b;
+  --busy-text: #546587;
+}
+
+/* The fade between dimmed and not. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 1s;
 }
 
 body {
@@ -19,7 +48,6 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  cursor: none;
 }
 
 #root {

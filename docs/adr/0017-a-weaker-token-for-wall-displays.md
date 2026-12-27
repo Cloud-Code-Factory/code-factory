@@ -5,6 +5,8 @@
 > Amended by [ADR 0020](0020-a-wall-display-runs-as-the-workers-user.md): the Mac's console can put the display token on a worker, and keeps in memory when each address last read the summary.
 >
 > Amended since: the address a display asks from picks the worker it graphs, and reading the summary reads the Mac's own CPU and memory (below).
+>
+> Amended since: the summary says whether to be dimmed (below).
 
 An always-on screen (a Raspberry Pi on the wall, say) should show what Code Factory is doing. With the remote token it could, but a browser nobody watches would then hold a token that starts jobs, merges and, with the live terminal allowed, runs commands on the Mac. So a **wall display** has a token of its own, the **display token**, which opens one read-only answer, `GET /api/display`, and no other route.
 
@@ -14,6 +16,7 @@ An always-on screen (a Raspberry Pi on the wall, say) should show what Code Fact
 - **Its answer is made for it**, not cut down from the console's state: it carries only what the page shows, so a field added to the console never reaches a screen on the wall. Titles do show, private repos' included: the confirmation and the docs say so, and that the LAN level is plain HTTP.
 - **Reading it starts no work**: a display asks every few seconds, for months, so it shows what Code Factory already knows and reads nothing from GitHub, tmux or a worker. The one thing read for an answer is the Mac's own CPU and memory: a local read, with no process listing, by a sampler apart from the console's, so a display's polls change none of its figures.
 - **The address a display asks from picks the worker it graphs.** The Mac compares it with the addresses its workers have, learned with their figures in the background. On a match with exactly one worker the answer has that worker's CPU and memory over the last 30 minutes, kept in memory; with none, or more than one, it has no graph, never a guess. The address opens nothing: every machine's current figures are in every answer, and no address is. So displays set up from the console or by hand need nothing new, and share one token still.
+- **The Mac says when to be dimmed.** In night hours the answer says so once there has been no activity for a while, so all displays change together, and one with only the first rows of each list needn't work it out. When there last was activity is kept as jobs and terminals change, so reading the summary still starts no work. Night hours aren't in the config's remote block: they give no access, so the Mac's console sets them with no confirmation.
 
 ## Considered options
 

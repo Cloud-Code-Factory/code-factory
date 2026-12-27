@@ -139,6 +139,8 @@ In the tables, **Off** is `false` in the file and on is `true`. A dot is a field
 | `defaultAccountUsageCap` | **Accounts › Usage cap**, on the default account | `70` | The default account's [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), 1 to 100 percent. |
 | `machineSessionsAtOnce` | **Workers › The Mac › Sessions at once** | `0`, no cap | How many jobs hold a [slot on this Mac](/docs/where-jobs-run/#slots-on-each-machine) at once, across every repo. The setup wizard suggests a number. |
 | `machineImplementersAtOnce` | **Workers › The Mac › Implementers at once** | `5` | How many implementer subagents a job on this Mac runs together, 1 to 10. The setup wizard suggests a number. |
+| `nightHours.from` | **Remote access › Wall display › Night hours › From** | None: off | When [night hours](/docs/wall-display/#dimming-it-at-night) start, in which wall displays dim: a time such as `"22:00"`, by this Mac's clock. |
+| `nightHours.to` | **Remote access › Wall display › Night hours › To** | None: off | When they end, such as `"07:00"`: needed with `from`, and a different time. |
 
 ### Accounts
 

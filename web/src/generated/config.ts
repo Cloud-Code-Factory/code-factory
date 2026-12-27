@@ -44,3 +44,11 @@ export interface ClaudeFolder {
   configDir: string;
   suggestedName: string;
 }
+/**
+ * NightHours are the daily hours, by this machine's clock, in which every wall display may be dimmed: from From up to
+ * To, each HH:MM, over midnight when From is the later. A config without them has them off (nighthours.go).
+ */
+export interface NightHours {
+  from: string;
+  to: string;
+}

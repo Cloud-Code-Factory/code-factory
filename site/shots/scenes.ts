@@ -1152,6 +1152,7 @@ scenes.push({
   api: {
     "/api/display": {
       answeredAt: "2026-03-10T14:30:00Z",
+      dimmed: false,
       page: "shot",
       needsYou: [],
       needsYouCount: 0,
