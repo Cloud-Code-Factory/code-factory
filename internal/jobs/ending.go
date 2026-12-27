@@ -171,7 +171,7 @@ func (m *Manager) recordEnd(ctx context.Context, seen state.Job, outcome func(*s
 func (m *Manager) endWindow(ctx context.Context, j state.Job, rule machine.Rule) (state.WindowRecord, string, error) {
 	ended, err := m.windows().End(ctx, window.OfJob(j), rule, nil)
 	why := errors.Join(err, ended.Unreachable())
-	if ended.Later {
+	if ended.Left() {
 		slog.Info("a job ends while its worker can't be reached: its window goes once the worker is back", "job", j.Name, "worker", j.Worker)
 	}
 	if why != nil && ended.Note == "" && rule != machine.Keep && j.Worktree != "" {

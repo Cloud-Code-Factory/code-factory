@@ -44,7 +44,8 @@ its jobs, then:
   from Settings](/docs/wall-display/#on-a-worker-from-settings).
 - **Check again** runs the readiness check now.
 - **Remove**, apart from the rest, takes the worker out. It is refused while the worker still has live jobs or
-  open terminals, naming them: stop or finish the jobs and close the terminals first. Neither a job that was stopped,
+  open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or
+  terminal is starting there too: try again in a moment. Neither a job that was stopped,
   failed or merged nor a terminal you closed holds the worker, even if that was while it couldn't be reached: their windows
   there are left as they are, and the job stays in your **Jobs** list. For a worker
   with a wall display it offers to remove the display first, which it can't do later; **Remove only the worker** leaves the

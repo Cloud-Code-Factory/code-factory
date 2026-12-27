@@ -178,6 +178,18 @@ func eachOwner(t *testing.T, test func(t *testing.T, owner string)) {
 	}
 }
 
+// A job whose window never opened leaves nothing to end on a worker that is away.
+func TestAJobWithNoWindowLeavesNothingToEnd(t *testing.T) {
+	b := newBed(t, "job", "cf-test")
+	if _, _, err := b.ws.Store.Update(jobID, func(j *state.Job) bool { j.Window = ""; return true }); err != nil {
+		t.Fatal(err)
+	}
+	b.away(t)
+	if got := b.end(t); !got.Later || got.Left() {
+		t.Errorf("ended: %+v", got)
+	}
+}
+
 // A window is ended now, or once its worker is back when the worker was away or dropped midway: the same is left, and
 // the same becomes of it. Only the owner's own window ever goes.
 func TestAWindowEnds(t *testing.T) {

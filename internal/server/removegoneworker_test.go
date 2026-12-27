@@ -66,6 +66,31 @@ func TestRemoveAGoneWorkerAJobWasStoppedOn(t *testing.T) {
 	staysOnTheWorker(t, s, j.Name)
 }
 
+// A job that is starting on a worker holds it, before it is in the Jobs list.
+func TestAWorkerAJobIsStartingOnIsntRemoved(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{GhDelay: time.Second, Refresh: time.Hour})
+	s.WaitFor("the first pass", func() bool {
+		var st struct {
+			QueuesReadAt string `json:"queuesReadAt"`
+		}
+		s.GetJSON("/api/state", &st)
+		return st.QueuesReadAt != ""
+	})
+	started := make(chan int, 1)
+	go func() {
+		code, _ := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
+		started <- code
+	}()
+	s.WaitFor("the start to claim the spec", func() bool { return len(ghWrites(s)) > 0 })
+	if code, b := s.Post("/api/worker/remove", `{"alias":"cf-test"}`); code != http.StatusConflict || !strings.Contains(string(b), "one is starting") {
+		t.Errorf("remove while a job starts: %d %s", code, b)
+	}
+	if code := <-started; code != http.StatusOK {
+		t.Errorf("start: %d", code)
+	}
+}
+
 func TestTheCLIRemovesAGoneWorkerAJobWasStoppedOn(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{})

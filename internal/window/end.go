@@ -52,6 +52,10 @@ type Ended struct {
 	Record state.WindowRecord
 }
 
+// Left is whether something is still to end once its machine is back. Later alone doesn't say so: there may have been no
+// window, and a worktree that is kept.
+func (e Ended) Left() bool { return e.Record.KillOnReach != "" }
+
 // Unreachable is why it is Later, as an error (machine.ErrUnreachable); nil when it isn't.
 func (e Ended) Unreachable() error {
 	if !e.Later {
