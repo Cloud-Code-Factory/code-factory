@@ -100,6 +100,7 @@ export function Desktop({
   full,
   front,
   reason,
+  proto,
   onRaise,
   onFull,
   onExitFull,
@@ -130,6 +131,7 @@ export function Desktop({
   full: string | null; // the window the address puts full window
   front: string | null; // the window in front (layout.ts's frontWindow)
   reason?: Reason | null; // why the window in front waits on you, while it hides the Needs you banner
+  proto?: { line: ReactNode; card: ReactNode }; // PROTOTYPE
   onRaise: (key: string, withKeyboard: boolean) => void;
   onFull: (key: string) => void;
   onExitFull: () => void;
@@ -318,8 +320,9 @@ export function Desktop({
     // Hidden on a narrow screen while another tab shows and no window is full screen: it has nothing to show then, and
     // would draw as an empty box under the Repos view. Hidden, not removed, so its windows stay mounted.
     <section aria-label="Desktop" className="desktop" data-narrow={narrow || undefined} hidden={listed && !list}>
-      {!narrow && onShow.length > 0 && (
-        <div className="desk-tools" role="toolbar" aria-label="Arrange">
+      {!narrow && (onShow.length > 0 || proto) && (
+        <div className={proto ? "desk-tools pn" : "desk-tools"} role="toolbar" aria-label="Arrange">
+          {proto?.line}
           <button type="button" onClick={tileAll} aria-label="Tile the windows" title="Tile: side by side">
             Tile
           </button>
@@ -345,6 +348,7 @@ export function Desktop({
           }
         />
         {!narrow && empty}
+        {!full && proto?.card}
         {rendered.map((it) => {
           const w = layout.wins[it.key];
           return (
@@ -360,7 +364,8 @@ export function Desktop({
               full={full === it.key}
               front={it.key === front}
               attention={it.attention}
-              reason={reason?.key === it.key ? reason : undefined}
+              reason={!proto && reason?.key === it.key ? reason : undefined}
+              fullWhy={proto && full === it.key && reason?.key === it.key ? reason.why : undefined}
               flash={it.flash}
               desk={desk}
               others={onShow.filter((o) => o !== it).map((o) => shown(layout.wins[o.key]!))}

@@ -42,6 +42,8 @@ import { CanChooseFolder, NamesFolders } from "./FolderField";
 import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
 import { NeedsYouPanel, waitKey } from "./NeedsYou";
+import { useVariant } from "./prototype/variant"; // PROTOTYPE
+import { VariantA, VariantB, VariantC } from "./prototype/variants"; // PROTOTYPE
 import { statusWord } from "./statusWords";
 import { MergeButton } from "./Merge";
 import { NothingToBuildButtons } from "./NothingToBuild";
@@ -102,6 +104,7 @@ export function App() {
   // A phone: the Overview, Repos and Windows tabs in place of the desktop and side panel. It opens on Overview, unless the
   // page loads at a window's route: that window is full screen with the Windows list behind it, for Back to land on.
   const narrow = useNarrow();
+  const variant = useVariant(); // PROTOTYPE
   const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "overview"));
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   // The installed app's splash screen (splash.ts) is in the page from before this script ran, over everything but a
@@ -229,7 +232,7 @@ export function App() {
   const front = frontWindow(layout, onDesk ?? [], fullOn);
   const frontWait = narrow ? undefined : needsYou?.find((n) => waitKey(n) === front);
   const { banner, reason } = useHeldWhilePressed({
-    banner: frontWait ? [] : (needsYou ?? []),
+    banner: frontWait && variant === "today" ? [] : (needsYou ?? []),
     reason: frontWait && front ? { key: front, why: frontWait.why, note: frontWait.note } : null,
   });
   // A phone's window full screen covers the console's header, and the tab bar goes.
@@ -515,6 +518,21 @@ export function App() {
   // The live terminal, and Sign in (ADR 0009), work on this device: until the state says so, they don't.
   const terminalAllowed = load.kind === "ok" && load.state.remote.terminal;
 
+  // PROTOTYPE
+  const needs = load.kind === "ok" && configured && !guide && !narrow && variant !== "today" ? {
+    items: banner,
+    jobs: load.state.jobs,
+    terminals,
+    front,
+    onOpen: (key: string) => showKey(key),
+    actions: (j: Job) => (
+      <>
+        <MergeButton job={j} onProblem={setProblem} onChange={refresh} />
+        <NothingToBuildButtons job={j} onProblem={setProblem} onChange={refresh} />
+      </>
+    ),
+  } : null;
+
   return (
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
@@ -535,6 +553,7 @@ export function App() {
               workers={load.state.workerMachines}
             />
           )}
+          {needs && variant === "B" && <VariantB {...needs} />}
           {load.kind === "ok" && configured && (
             <GlobalPause
               paused={load.state.paused}
@@ -652,7 +671,7 @@ export function App() {
         {guide && <Guide mac={load.kind === "ok" && !load.state.remote.remote} onDone={leaveGuide} />}
         {load.kind === "ok" && configured && !guide && (
           <>
-            {!narrow && (
+            {!narrow && variant === "today" && (
               <NeedsYouPanel
                 items={banner}
                 jobs={load.state.jobs}
@@ -815,6 +834,7 @@ export function App() {
                 full={fullOn}
                 front={front}
                 reason={narrow ? null : reason}
+                proto={needs ? { line: variant === "A" && <VariantA {...needs} />, card: variant === "C" && <VariantC {...needs} /> } : undefined}
                 onRaise={raise}
                 onFull={(key) => openFull(key)}
                 onExitFull={() => goDesktop()}

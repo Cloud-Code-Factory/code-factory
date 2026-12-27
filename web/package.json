@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prototype": "vite --config vite.prototype.config.ts",
     "build": "tsc --noEmit -p . && vite build",
     "typecheck": "tsc --noEmit -p .",
     "test": "NODE_OPTIONS=--no-experimental-webstorage vitest run",

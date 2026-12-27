@@ -55,6 +55,7 @@ export function WindowFrame(p: {
   full: boolean;
   front: boolean; // in front of the others
   attention?: boolean; // waiting on you: a badge
+  fullWhy?: string; // PROTOTYPE: why, in the title bar at full window
   reason?: Reason; // why, in a line under the title bar
   flash?: boolean; // just started waiting on you
   desk: Size;
@@ -222,6 +223,7 @@ export function WindowFrame(p: {
               !
             </span>
           )}
+          {p.fullWhy && <span className="pn-full-why" title={p.fullWhy}>{p.fullWhy}</span>}
         </div>
         {onDesk && (
           <button
