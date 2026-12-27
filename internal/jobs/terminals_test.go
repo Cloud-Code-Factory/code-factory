@@ -140,9 +140,9 @@ func TestClosedTerminalsOfARemovedWorkerAreDropped(t *testing.T) {
 	}
 }
 
-// Busy counts an open blank terminal on a worker, not one closed while the worker was unreachable (KillOnReach), so a
-// Fly Sprite can still go to sleep under a closed one.
-func TestBusyCountsOnlyOpenTerminals(t *testing.T) {
+// Busy counts an open blank terminal or a live job on a worker, not one closed or ended while the worker was unreachable
+// (KillOnReach), so a Fly Sprite can still go to sleep under those.
+func TestBusyCountsOnlyWhatIsOpenOrLive(t *testing.T) {
 	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -154,11 +154,49 @@ func TestBusyCountsOnlyOpenTerminals(t *testing.T) {
 	if m.Busy("mini") {
 		t.Error("a closed terminal keeps mini busy")
 	}
+	job := state.Job{ID: "j1", Repo: "o/r", Name: "o-r-1", Status: state.Stopped, Worker: "mini", KillOnReach: "@5"}
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
+	if m.Busy("mini") || len(m.InUse("mini")) != 0 {
+		t.Error("a stopped job keeps mini busy")
+	}
+	job.Status, job.KillOnReach = state.Working, ""
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Busy("mini") {
+		t.Error("a live job doesn't keep mini busy")
+	}
+	job.Status = state.Stopped
+	if err := store.Put(job); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.PutTerminal(state.Terminal{ID: "t2", Repo: "o/r", Kind: state.TermShell, Name: "shell-2", Worker: "mini"}); err != nil {
 		t.Fatal(err)
 	}
 	if !m.Busy("mini") {
 		t.Error("an open terminal doesn't keep mini busy")
+	}
+}
+
+// What is starting on a machine counts as using it, before it is on the state file's list.
+func TestWhatIsStartingIsInUse(t *testing.T) {
+	store, err := state.Open(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{Store: store, Cfg: &config.Config{}}
+	begun, err := m.machineFor("").Begin(context.Background(), machine.What{Kind: machine.Shell, Repo: config.Repo{Name: "o/r", Folder: t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if uses := m.InUse(""); len(uses) != 1 {
+		t.Errorf("in use by %q while one starts", uses)
+	}
+	begun.Done()
+	if uses := m.InUse(""); len(uses) != 0 {
+		t.Errorf("in use by %q once it is done", uses)
 	}
 }
 

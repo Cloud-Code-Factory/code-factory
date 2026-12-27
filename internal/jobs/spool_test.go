@@ -62,7 +62,7 @@ func spoolJob(t *testing.T) (m *Manager, j state.Job, spool, home string, handle
 	}
 	var mu sync.Mutex
 	var seen []string
-	m = &Manager{Store: store, Cfg: &config.Config{}, Reach: &workers.Reach{},
+	m = &Manager{Store: store, Cfg: &config.Config{Workers: []config.Worker{{Alias: "cf-test"}}}, Reach: &workers.Reach{},
 		Workers:  &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")},
 		OnChange: func(_, after state.Job) { mu.Lock(); seen = append(seen, after.Waiting); mu.Unlock() }}
 	spool = filepath.Join(home, ".code-factory", "spool", "j1.jsonl")

@@ -29,7 +29,7 @@ const workersUsage = `usage: code-factory workers <command> [-dir <folder>]
   test <alias>                 run a worker's readiness check
   set <alias> [-sessions N] [-implementers N]
                                change a worker's sessions at once or implementers at once
-  remove <alias>               remove a worker (refused while it has jobs or terminals)
+  remove <alias>               remove a worker (refused while it has live jobs or open terminals)
   machine [-sessions N] [-implementers N]
                                the Mac's own sessions at once across every repo (0: no cap) or implementers
                                at once

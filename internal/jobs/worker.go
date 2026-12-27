@@ -65,12 +65,18 @@ func (m *Manager) ReadSpools(ctx context.Context) {
 	if m.Workers == nil {
 		return
 	}
+	m.ForgetLeft()
 	byWorker := map[string][]state.Job{}
 	var order []string
 	for _, j := range m.Store.Jobs() {
 		live := j.Worker != "" && j.Spool != "" && j.Status.Live()
-		if !live && (j.Worker == "" || j.KillOnReach == "") {
-			continue
+		if !live {
+			if j.Worker == "" || j.KillOnReach == "" {
+				continue
+			}
+			if _, ok := m.Cfg.Worker(j.Worker); !ok {
+				continue // being removed (KeepLeft)
+			}
 		}
 		if _, ok := byWorker[j.Worker]; !ok {
 			order = append(order, j.Worker)
@@ -80,16 +86,12 @@ func (m *Manager) ReadSpools(ctx context.Context) {
 			byWorker[j.Worker] = append(byWorker[j.Worker], j)
 		}
 	}
-	// A worker with blank terminals on it is caught up with too: its closed ones' windows, and whether it answers. One
-	// taken out of the config (the CLI's remove, from its own process) has only closed ones left, and they go with it.
+	// A worker with blank terminals on it is caught up with too: its closed ones' windows, and whether it answers.
 	for _, t := range m.Store.Terminals() {
 		if t.Worker == "" {
 			continue
 		}
 		if _, ok := m.Cfg.Worker(t.Worker); !ok {
-			if t.KillOnReach != "" {
-				m.DropClosedTerminals(t.Worker)
-			}
 			continue
 		}
 		if _, ok := byWorker[t.Worker]; !ok {

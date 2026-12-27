@@ -302,6 +302,9 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 	if now, ok := s.cfg.Worker(wk.Alias); ok && now.Cloud != nil && now.Cloud.ID == wk.Cloud.ID {
 		wk = now
 	}
+	if s.Jobs != nil {
+		defer s.Jobs.KeepLeft(wk.Alias)() // until it is deleted there, or back in the config
+	}
 	if err := s.cfg.RemoveWorker(wk.Alias, s.inUse); err != nil {
 		return err
 	}

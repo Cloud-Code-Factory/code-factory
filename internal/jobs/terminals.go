@@ -565,21 +565,6 @@ func (m *Manager) endClosed(ctx context.Context, id string) error {
 	return nil
 }
 
-// DropClosedTerminals takes off the state file the blank terminals on worker alias closed while it couldn't be
-// reached (KillOnReach): the worker was removed, so their windows can't be killed or their worktrees seen to here.
-func (m *Manager) DropClosedTerminals(alias string) {
-	for _, t := range m.Store.Terminals() {
-		if t.Worker != alias || t.KillOnReach == "" {
-			continue
-		}
-		if _, err := m.Store.RemoveTerminal(t.ID); err != nil {
-			slog.Error("taking a closed blank terminal of a removed worker off", "terminal", t.Name, "worker", alias, "error", err)
-			continue
-		}
-		slog.Info("closed blank terminal dropped with its removed worker: its window and worktree there are left as they are", "terminal", t.Name, "worker", alias)
-	}
-}
-
 // ownsWindow is whether w is t's window: its id matches, and it carries t's id in its tmux.TerminalOption. The id
 // alone isn't enough: once the tmux server that held it exits (a blank terminal's exit can close the session's last
 // window), a later server can give the id to another window, a job's, which has no such option. The option, unlike

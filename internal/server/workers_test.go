@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -525,6 +526,37 @@ func TestRemoveWorkerWithTerminalsIsRefused(t *testing.T) {
 	}
 	if !slices.Equal(ids, []string{"t9"}) {
 		t.Errorf("terminals after the removal: %q", ids)
+	}
+}
+
+// A job that ended while its worker couldn't be reached (a window there still to kill) doesn't hold the worker, however it
+// ended: it is removed, and the job stays listed as it was, with nothing left to end.
+func TestRemoveWorkerWithOnlyEndedJobs(t *testing.T) {
+	testharness.Parallel(t)
+	for _, status := range []cfstate.Status{cfstate.Stopped, cfstate.Failed, cfstate.Merged} {
+		rig := startWorkers(t, `{"repos": [], "workers": [{"alias": "mini", "sessionsAtOnce": 2}, {"alias": "box", "sessionsAtOnce": 2}]}`)
+		ended := cfstate.Job{ID: "1", Repo: "o/r", Name: "o-r-12", Status: status, Worker: "mini", PR: 7, PRURL: "https://x/7",
+			Note: "worktree kept", KillOnReach: "@4"}
+		other := cfstate.Job{ID: "2", Repo: "o/r", Name: "o-r-13", Status: status, Worker: "box", KillOnReach: "@5"}
+		for _, j := range []cfstate.Job{ended, other} {
+			if err := rig.store.Put(j); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if v := rig.view(t, false); len(v.Workers[0].Jobs) != 0 {
+			t.Errorf("%s: mini's jobs: %q", status, v.Workers[0].Jobs)
+		}
+		if resp := rig.do("POST", "/api/worker/remove", `{"alias": "mini"}`); resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: remove: %d", status, resp.StatusCode)
+			continue
+		}
+		ended.KillOnReach = ""
+		if got, _ := rig.store.Job("1"); !reflect.DeepEqual(got, ended) {
+			t.Errorf("%s: the job after the removal: %+v, want %+v", status, got, ended)
+		}
+		if got, _ := rig.store.Job("2"); got.KillOnReach != "@5" {
+			t.Errorf("%s: the other worker's job: %+v", status, got)
+		}
 	}
 }
 
