@@ -325,9 +325,11 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 		if !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || m.downNow(j) || m.recoveringOnReach(j.Worker) {
 			continue // a job whose worker can't be reached is left as it is until the worker is back
 		}
-		if !m.stillLive(j) {
+		now, ok := m.Store.Job(j.ID)
+		if !ok || !now.Status.Live() || now.Pane != j.Pane {
 			continue // stopped while the jobs before it were read
 		}
+		j = now // as a hook may have moved it meanwhile: what its screen says next is of the job as it is now
 		// A job that ran on a tmux server since gone ended with it, whatever its pane id shows now: a server in its
 		// place numbers its panes afresh, so another job's pane can have the same id. Each machine's server is its
 		// own: the Mac's, read above, and a worker's, read on the round trips made to it (the read of a screen there
@@ -354,6 +356,9 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 		if seen == tmux.StateDead || seen == tmux.StateGone && !m.windowAlive(ctx, j) {
 			m.sessionEnded(ctx, j)
 			continue
+		}
+		if time.Since(j.Since) < grace {
+			continue // a hook moved it since the list was read, and its session is there: the hook's word stands
 		}
 		was := j.Status
 		if m.lostStop(ctx, j, seen == tmux.StateIdle && !agents, screen, grace) {

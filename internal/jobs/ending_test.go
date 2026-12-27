@@ -789,3 +789,43 @@ echo "$*" >> "$d/gh.log"
 		t.Errorf("%+v, window gone %v; want it left at work with its claims", got, b.windowGone())
 	}
 }
+
+// A session that ended after a hook moved its job, while the screens of the jobs before it were read, is failed on that
+// same check: the job is taken as it is when its own screen is read, not as it was listed.
+func TestASessionThatEndedAfterItsJobMovedFailsOnTheSameCheck(t *testing.T) {
+	ctx := context.Background()
+	b := newEndingBed(t, "")
+	first := b.j
+	first.ID, first.Name, first.Window, first.Pane = "j0", "acme-0", "@5", "%5"
+	first.Numbers, first.Claimed = nil, false
+	if err := b.m.Store.Put(first); err != nil {
+		t.Fatal(err)
+	}
+	// The first screen read, whichever job's it is, waits; both sessions are dead.
+	script := "#!/bin/sh\nd='" + b.dir + "'\n" + `case "$*" in
+*display-message*"-t %"*) if [ ! -e "$d/asked" ]; then echo "$*" > "$d/asked"; while [ ! -e "$d/go" ]; do sleep 0.02; done; fi; exit 1 ;;
+*list-windows*) echo '@9  other' ;;
+esac
+`
+	if err := os.WriteFile(b.m.Tmux.Bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); b.m.CheckScreens(ctx, time.Minute) }()
+	for end := time.Now().Add(10 * time.Second); !b.has(filepath.Join(b.dir, "asked")) && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	asked, _ := os.ReadFile(filepath.Join(b.dir, "asked"))
+	later := "j1"
+	if strings.Contains(string(asked), "%1") {
+		later = "j0"
+	}
+	if err := b.m.move(ctx, later, func(j *state.Job) bool { j.Status = state.Working; return true }); err != nil {
+		t.Error(err)
+	}
+	b.touch(t, "go")
+	<-done
+	if got, _ := b.m.Store.Job(later); got.Status != state.Failed || got.Error != "its session ended" {
+		t.Errorf("%s is %s (%q), want it failed on this check", later, got.Status, got.Error)
+	}
+}
