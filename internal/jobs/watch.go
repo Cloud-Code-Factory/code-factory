@@ -19,9 +19,9 @@ import (
 // A live job moves between working, needs you and turn ended. Its session's hooks say so first (Hook); the screen
 // check (CheckScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
 //
-// Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, or add for
-// a new job), which saves it, sends the macOS notification when a job starts waiting on you or fails, then calls
-// OnChange (the scheduler's seam) and moves the job on in the PR and merge flow
+// Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, recordEnd for
+// a job that merged or failed, or add for a new job), which saves it, sends the macOS notification when a job starts
+// waiting on you or fails, then calls OnChange (the scheduler's seam) and moves the job on in the PR and merge flow
 // (afterMove, flow.go).
 
 // HookEvent is what a Stop or Notification hook posts (Claude Code's hook input); the rest of it is ignored.
@@ -453,8 +453,8 @@ func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen s
 }
 
 // move is the one entry for a change to a job's status (with changeFrom, its form for a status the caller expects,
-// and add, a new job's first): it changes job id with change, under the store's lock, on the record as it is there.
-// When the status, or what the job waits on, changed, it notes when (Since), and the job's change goes on (afterChange).
+// recordEnd, its form for a job whose window was ended, and add, a new job's first): it changes job id
+// with change, under the store's lock, on the record as it is there. When the status, or what the job waits on, changed, it notes when (Since), and the job's change goes on (afterChange).
 func (m *Manager) move(ctx context.Context, id string, change func(*state.Job) bool) error {
 	_, _, err := m.moved(ctx, id, change)
 	return err
@@ -549,9 +549,8 @@ func (m *Manager) stillLive(seen state.Job) bool {
 func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	id, pane := seen.ID, seen.Pane
-	j, ok := m.Store.Job(id)
-	if !ok || !j.Status.Live() || j.Pane != pane {
+	j, ok := m.Store.Job(seen.ID)
+	if !ok || !j.Status.Live() || j.Pane != seen.Pane {
 		return nil // something else moved it on meanwhile
 	}
 	why := "its session ended"
@@ -570,13 +569,8 @@ func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) error {
 	}
 	end := m.fail(ctx, j, why)
 	end.ServerLost = lost
-	return m.move(ctx, id, func(x *state.Job) bool {
-		if x.Pane != pane {
-			return false
-		}
-		failedAs(x, end)
-		return true
-	})
+	_, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, end) })
+	return err
 }
 
 // fail is j as a failed job, for why: its window killed, its claims released (an error doing either is added to

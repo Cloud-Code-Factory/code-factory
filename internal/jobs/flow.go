@@ -256,8 +256,31 @@ const NoPullRequest = "its turn ended with no pull request"
 
 // failTurn makes the job a failed one: its window goes, its claims are released, its worktree and branch stay.
 func (m *Manager) failTurn(ctx context.Context, j state.Job, why string) {
-	j = m.fail(ctx, j, why)
-	m.change(ctx, j.ID, func(x *state.Job) { failedAs(x, j) })
+	failed := m.fail(ctx, j, why)
+	if _, err := m.recordEnd(ctx, j, func(x *state.Job) { failedAs(x, failed) }); err != nil {
+		slog.Error("recording a job as failed", "job", j.Name, "repo", j.Repo, "why", why, "error", err)
+	}
+}
+
+// recordEnd is move for an ending: once the window of job seen (as it was read before that) has been ended, or found
+// gone, outcome is applied to its record as it is now, whatever its status has become meanwhile (its session's hooks and
+// the screen check go on moving it), as long as it is still live in that window. A job that isn't, or is no longer
+// there, is left as it is, with an error: the caller logs it, so no outcome is dropped without a word.
+func (m *Manager) recordEnd(ctx context.Context, seen state.Job, outcome func(*state.Job)) (state.Job, error) {
+	j, ok, err := m.moved(ctx, seen.ID, func(x *state.Job) bool {
+		if !x.Status.Live() || x.Window != seen.Window {
+			return false
+		}
+		outcome(x)
+		return true
+	})
+	switch {
+	case err != nil || ok:
+		return j, err
+	case j.ID == "":
+		return j, NotFound{seen.ID}
+	}
+	return j, fmt.Errorf("job %s is no longer live in window %q: it's %s", j.Name, seen.Window, j.Status)
 }
 
 // CheckPRs is the refresh's look at jobs whose pull request waits on you (for the Merge click, after Merge Auto
@@ -292,7 +315,7 @@ func (m *Manager) CheckPRs(ctx context.Context) {
 // merged finishes a job whose pull request gh says is merged: its window goes, its claims are released, and its
 // worktree is removed when nothing in it is unsaved (a dirty one is kept, and the note says so).
 func (m *Manager) merged(ctx context.Context, j state.Job, repo config.Repo, pr *prInfo) {
-	was := j.Status
+	seen := j
 	var errs []error
 	note, err := m.endJob(ctx, &j, machine.RemoveIfClean)
 	errs = append(errs, err)
@@ -303,13 +326,16 @@ func (m *Manager) merged(ctx context.Context, j state.Job, repo config.Repo, pr 
 	if err := errors.Join(errs...); err != nil {
 		j.Error = err.Error()
 	}
-	m.changeFrom(ctx, j.ID, was, func(x *state.Job) { // only what the merge changed, on the record as it is now
+	_, err = m.recordEnd(ctx, seen, func(x *state.Job) { // only what the merge changed, on the record as it is now
 		x.Status, x.Waiting, x.WaitKind, x.Error, x.Window, x.Pane = j.Status, j.Waiting, j.WaitKind, j.Error, j.Window, j.Pane
 		x.PR, x.PRURL, x.Claimed, x.Note = j.PR, j.PRURL, j.Claimed, j.Note
 		if j.KillOnReach != "" {
 			x.KillOnReach = j.KillOnReach
 		}
 	})
+	if err != nil {
+		slog.Error("recording a job as merged", "job", j.Name, "repo", j.Repo, "pr", pr.URL, "error", err)
+	}
 }
 
 // jobWindow is the window id of j's to end: killed only while it still has j's name. A tmux server that took the place of
