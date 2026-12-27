@@ -314,7 +314,7 @@ func (s *Server) displaySummary(w http.ResponseWriter, r *http.Request) {
 
 // display is the summary for a display on the worker on; "" for one anywhere else.
 func (s *Server) display(now time.Time, on string) Display {
-	d := Display{AnsweredAt: now.Local().Format(time.RFC3339), Page: s.displayPageName(), NeedsYou: []DisplayWait{}, Running: []DisplayJob{},
+	d := Display{AnsweredAt: now.Local().Format(time.RFC3339), Dimmed: s.dimmed(now), Page: s.displayPageName(), NeedsYou: []DisplayWait{}, Running: []DisplayJob{},
 		Failed: []DisplayFailure{}, UpNext: []DisplayNext{}, Accounts: []DisplayAccount{}, Workers: []DisplayWorker{}}
 	if s.Jobs != nil {
 		s.displayWork(&d, now)

@@ -17,6 +17,7 @@ export type Summary =
 
 export interface LastAnswer {
   answeredAt: string;
+  dimmed: boolean;
   at: number;
 }
 
@@ -75,7 +76,7 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
           reloadPage();
           return;
         }
-        lastAnswer = { answeredAt: data.answeredAt, at: performance.now() };
+        lastAnswer = { answeredAt: data.answeredAt, dimmed: data.dimmed, at: performance.now() };
         show({ kind: "ok", data });
       } else {
         away(res.status === 429 ? "blocked" : "unreachable");

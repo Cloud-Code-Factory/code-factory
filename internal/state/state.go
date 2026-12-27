@@ -196,6 +196,8 @@ type File struct {
 	// LoginItemAsked: you were asked about Open at login (the menu bar's question, or Finish setup), so the menu bar
 	// never asks again (guide.go).
 	LoginItemAsked bool `json:"loginItemAsked,omitempty"`
+	// LastActivity is when there was last activity (activity.go).
+	LastActivity time.Time `json:"lastActivity,omitzero"`
 	// Saved is when the file was last written: the last time this code-factory is known to have run, at which a
 	// restart ends a memory pause the file can't hold (auto.go).
 	Saved time.Time `json:"saved,omitzero"`
@@ -288,10 +290,10 @@ func (s *Store) Put(j Job) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if i := slices.IndexFunc(s.f.Jobs, func(x Job) bool { return x.ID == j.ID }); i >= 0 {
-		logStatus(s.f.Jobs[i].Status, j)
+		s.noteStatus(s.f.Jobs[i].Status, j)
 		s.f.Jobs[i] = j
 	} else {
-		logStatus("", j)
+		s.noteStatus("", j)
 		s.f.Jobs = append(s.f.Jobs, j)
 	}
 	return s.save()
@@ -311,9 +313,18 @@ func (s *Store) Update(id string, change func(*Job) bool) (Job, bool, error) {
 	if !change(&j) {
 		return s.f.Jobs[i], true, nil
 	}
-	logStatus(s.f.Jobs[i].Status, j)
+	s.noteStatus(s.f.Jobs[i].Status, j)
 	s.f.Jobs[i] = j
 	return j, true, s.save()
+}
+
+// noteStatus is what every write of a job does with its change of status from from: it logs it, and keeps when it was
+// activity.
+func (s *Store) noteStatus(from Status, j Job) {
+	logStatus(from, j)
+	if isActivity(from, j.Status) {
+		s.f.LastActivity = s.clock()
+	}
 }
 
 // logStatus logs a job's change of status from from, once, with why when there is a reason: what waits on you,

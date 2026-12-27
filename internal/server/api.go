@@ -519,11 +519,20 @@ type RemoteAccess struct {
 	// OldDisplays are the workers whose wall display still has a display link from before this one, which can be sent the
 	// new one: the Mac's console only.
 	OldDisplays []string `json:"oldDisplays,omitempty"`
+	// NightHours are when the wall displays may be dimmed, none while they are off: the Mac's console only.
+	NightHours *config.NightHours `json:"nightHours,omitempty"`
 	// Relay is the Relay level's status: its State is "" while the level is off.
 	Relay RelayStatus `json:"relay"`
 	// RelayQR is the QR code, as SVG, of the relay link (https://<Relay.Hostname>), while the Relay level has a relay
 	// hostname; "" otherwise.
 	RelayQR string `json:"relayQr,omitempty"`
+}
+
+// NightHoursEdit is POST /api/night-hours: night hours on or off. On with neither time sets the default hours.
+type NightHoursEdit struct {
+	On   bool   `json:"on"`
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
 }
 
 // The Relay level's states (RelayStatus.State).
@@ -786,6 +795,8 @@ type CloudSignIn struct {
 type Display struct {
 	// AnsweredAt is the Mac's own time, with its zone, so a display whose clock or zone is off still says when.
 	AnsweredAt string `json:"answeredAt"`
+	// Dimmed is whether to be dimmed now, the same for every display (nighthours.go).
+	Dimmed bool `json:"dimmed"`
 	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
 	// changes, after an update.
 	Page          string           `json:"page"`

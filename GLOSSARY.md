@@ -278,6 +278,14 @@ _Avoid_: remote password, device key
 A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from.
 _Avoid_: dashboard, kiosk, status page, overview (a phone's tab of the console)
 
+**Night hours**:
+The daily hours, by the Mac's clock, in which every wall display may be dimmed: one setting for all of them, off until the operator turns it on. Outside them a wall display is never dimmed, but for one that was as the Mac stopped answering: it stays so until the Mac answers.
+_Avoid_: quiet hours, sleep schedule, dark mode
+
+**Dimmed** (of a wall display):
+Showing the same page darker, in night hours, once five minutes have passed with no activity. Activity is something starting to need you, or a job starting, finishing or failing; a job that only goes on running, or a wait that only goes on, isn't. The page is what darkens, not the screen's backlight.
+_Avoid_: asleep, off, blanked (what the screen's own system does)
+
 **Display token**:
 The read-only token a wall display uses at the LAN level: one for every display, apart from the remote token, and none until the Mac confirms making it. It opens the wall display and nothing else. Replacing or revoking it ends every display and no console; rotating the remote token ends no display.
 _Avoid_: remote token, kiosk token, API key

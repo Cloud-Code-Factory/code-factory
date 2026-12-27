@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
@@ -6,7 +7,28 @@ import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 // The wall display (GET /display): a page to look at, with nothing to press. It shows one summary at a time, whole:
 // the server sends as many rows as fit (internal/server/display.go) and a count of the rest.
 export function WallDisplay() {
-  return <Screen summary={useSummary()} />;
+  const summary = useSummary();
+  useDimmed(isDimmed(summary));
+  return <Screen summary={summary} />;
+}
+
+// isDimmed is whether the page is dimmed: as the Mac says, and while it can't be reached as it last said.
+function isDimmed(summary: Summary): boolean {
+  if (summary.kind === "ok") return summary.data.dimmed;
+  return summary.kind === "away" && !!summary.lastAnswer?.dimmed;
+}
+
+// useDimmed marks the page dimmed or not (display.css has its colours), fading from one to the other where the browser
+// can.
+function useDimmed(dimmed: boolean) {
+  useEffect(() => {
+    const page = document.documentElement;
+    if (page.hasAttribute("data-dimmed") === dimmed) return;
+    const set = () => void page.toggleAttribute("data-dimmed", dimmed);
+    if (!document.startViewTransition) return set();
+    // A fade that is skipped, as on a screen that is off, still changes the page.
+    document.startViewTransition(set).ready.catch(() => {});
+  }, [dimmed]);
 }
 
 export function Screen({ summary }: { summary: Summary }) {

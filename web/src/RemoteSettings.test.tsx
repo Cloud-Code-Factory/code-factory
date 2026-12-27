@@ -628,6 +628,7 @@ describe("the wall display in Remote access settings", () => {
     let section = await openRemoteSettings();
     expect(display(section)).toHaveTextContent("It needs On this network: turn that on and save it first.");
     expect(within(display(section)).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(display(section)).queryByRole("switch")).not.toBeInTheDocument();
     cleanup();
     api.remoteAccess = { ...api.remoteAccess, displayTokenMade: "2026-12-18T12:00:00Z" };
     section = await openRemoteSettings();
@@ -699,6 +700,15 @@ describe("the wall display in Remote access settings", () => {
     api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: undefined };
     await poll();
     expect(await within(section).findByText(/Not confirmed/)).toBeInTheDocument();
+  });
+
+  it("has the night hours, which turn on without a confirmation", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api);
+    const section = await openRemoteSettings();
+    fireEvent.click(within(display(section)).getByRole("switch", { name: "Night hours" }));
+    expect(await within(display(section)).findByLabelText("From")).toHaveValue("22:00");
+    expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument();
   });
 
   it("isn't there on a remote device", async () => {

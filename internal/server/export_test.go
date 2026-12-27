@@ -3,6 +3,7 @@ package server
 import (
 	"net"
 	"sync"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
@@ -54,3 +55,6 @@ func (s *Server) AddAddressed(wk config.Worker) error {
 	return s.addAddressed(wk)
 }
 func (s *Server) WriteSSHConfigNow() error { return s.writeSSHConfig() }
+
+// DimmedAt is whether the summary tells a wall display that asks at now to be dimmed.
+func DimmedAt(s *Server, now time.Time) bool { return s.display(now, "").Dimmed }

@@ -7,6 +7,7 @@ type_mappings:
   # The other packages' types, as server.ts imports them.
   config.Account: config.Account
   config.Labels: config.Labels
+  config.NightHours: config.NightHours
   resources.Machine: resources.Machine
   resources.Use: resources.Use
   scheduler.Machine: scheduler.Machine

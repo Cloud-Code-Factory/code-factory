@@ -28,7 +28,7 @@ other screen that isn't a worker shows every machine's current figures and no gr
 than one worker has.
 
 When this Mac can't be reached, the jobs give way to a message with the time it last answered, and the page comes back
-by itself. It's made for 800 × 480, fills any larger screen, and goes light or dark with the device.
+by itself. It's made for 800 × 480, fills any larger screen, and goes light or dark with the device, but for [night hours](#dimming-it-at-night).
 
 :::caution[Titles are readable on the screen and on the network]
 A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
@@ -49,6 +49,21 @@ Every screen uses the same display link. The page keeps its token in that browse
 the address without the token (`http://<this Mac>:7391/display`) is enough there. The page with the link shows it with
 this Mac's address and with its `.local` name. Use the name if the address can change, and keep to the one you opened: a
 browser keeps the token for each separately.
+
+## Dimming it at night
+
+In **night hours**, every wall display dims while nothing happens. They are off until you turn on **Night hours** in
+**Settings › Remote access**, under **Wall display**, on this Mac. That fills in 22:00 to 07:00, by this Mac's clock.
+To change them, set the two times and choose **Save night hours**. They can go past midnight.
+
+- **It dims** once 5 minutes have passed with no activity: the same page on a dark background, at about a quarter of the
+  brightness, in light mode too.
+- **It brightens** for 5 minutes, within a few seconds, when something starts to need you, or a job starts, finishes or fails. A job
+  that goes on running doesn't brighten it, nor does something that goes on waiting on you: it dims again with
+  **Needs you** still on the screen.
+- **While this Mac can't be reached**, it stays as it was, dimmed or bright, even past the end of night hours.
+
+Only the page darkens. The backlight of an LCD still glows behind it, so the screen isn't black in a dark room.
 
 ## Replacing and revoking it
 

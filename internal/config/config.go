@@ -38,6 +38,9 @@ type Config struct {
 	// MachineImplementers is this machine's own implementers at once: how many implementer subagents a job on it runs
 	// together, 1 to 10; 0 (not set) is DefaultImplementersAtOnce.
 	MachineImplementers int `json:"machineImplementersAtOnce,omitempty"`
+	// NightHours are when the wall displays may be dimmed (nighthours.go); nil, not set, is never. Not in Remote: they
+	// give no access. Read them through WallDisplayNightHours.
+	NightHours *NightHours `json:"nightHours,omitempty"`
 }
 
 // Repo is one repo code-factory finds work in.
@@ -332,7 +335,7 @@ func (c *Config) Update(change func(*Config) error) error {
 		}
 	}
 	c.Repos, c.Accounts, c.Claude, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.DefaultAccountUsageCap
-	c.DefaultModel = next.DefaultModel
+	c.DefaultModel, c.NightHours = next.DefaultModel, next.NightHours
 	if machine {
 		c.MachineSessions, c.MachineImplementers = next.MachineSessions, next.MachineImplementers
 	}
@@ -475,7 +478,7 @@ func (c *Config) Reload() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.Repos, c.Accounts, c.Claude, c.Remote, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.Remote, next.DefaultAccountUsageCap
-	c.DefaultModel = next.DefaultModel
+	c.DefaultModel, c.NightHours = next.DefaultModel, next.NightHours
 	c.Workers, c.MachineSessions, c.MachineImplementers = next.Workers, next.MachineSessions, next.MachineImplementers
 	return nil
 }
@@ -559,6 +562,11 @@ func (c *Config) normalize() error {
 	}
 	if err := c.normalizeWorkers(); err != nil {
 		return err
+	}
+	if c.NightHours != nil {
+		if err := c.NightHours.normalize(); err != nil {
+			return err
+		}
 	}
 	c.Claude = expandHome(c.Claude)
 	if c.Claude == "" {

@@ -238,6 +238,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/remote-access", macOnly, s.proposeRemoteAccess)
 	s.handle("POST /api/display-token", macOnly, s.proposeDisplayToken)
 	s.handle("POST /api/display-token/revoke", macOnly, s.revokeDisplayToken)
+	s.handle("POST /api/night-hours", macOnly, s.configured(s.setNightHours))
 	s.handle("GET /api/workers", anyDevice, s.configured(s.listWorkers))
 	s.handle("POST /api/workers", macOnly, s.configured(s.addWorker))
 	s.handle("POST /api/worker/connect", macOnly, s.configured(s.connectWorker))

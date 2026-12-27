@@ -65,7 +65,8 @@ describe("the built page", () => {
     for (const f of linked) {
       expect(files.get(f), f).toBeDefined();
       expect(files.get(f), f).not.toMatch(/xterm|LiveTerminal|WebSocket/);
-      if (f.endsWith(".css")) expect(files.get(f), f).not.toMatch(/@keyframes|animation|transition/);
+      // Nothing on it moves: its one animation is the fade between dimmed and not.
+      if (f.endsWith(".css")) expect(files.get(f)!.replace(/::view-transition-(old|new)\(root\)\{[^}]*\}/g, ""), f).not.toMatch(/@keyframes|animation|transition/);
     }
     expect(files.get("display.html")).not.toContain("splash");
     expect(files.get("display.html")).toContain('<meta name="display-page" content="'); // the server fills it in

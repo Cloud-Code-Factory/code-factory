@@ -24,6 +24,7 @@ import imageTooLarge from "./refusals/imageTooLarge.json";
 import macCapacityTestInUse from "./refusals/macCapacityTestInUse.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
 import mergeReviewBusy from "./refusals/mergeReviewBusy.json";
+import nightHoursEqual from "./refusals/nightHoursEqual.json";
 import refreshNoConfig from "./refusals/refreshNoConfig.json";
 import remoteCertWithoutKey from "./refusals/remoteCertWithoutKey.json";
 import remoteNotAHostname from "./refusals/remoteNotAHostname.json";
@@ -64,6 +65,7 @@ export const refusals = {
   macCapacityTestInUse,
   mergeNotWaiting,
   mergeReviewBusy,
+  nightHoursEqual,
   refreshNoConfig,
   remoteCertWithoutKey,
   remoteNotAHostname,
