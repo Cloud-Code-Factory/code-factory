@@ -43,10 +43,10 @@ export function RunsOn({ repo }: { repo: RepoState }) {
 }
 
 // nextJob says where Auto's next job would go, by the server's pick, and why when that isn't Where jobs run's first choice
-// or there is none. Nothing with Auto off, with no machines to choose from, or while the card says the repo waits for a
+// or there is none. Nothing with Auto off or paused (paused is the global Pause), with no machines to choose from, or while the card says the repo waits for a
 // worker, which names each worker's reason already.
-export function nextJob(repo: RepoState): string | null {
-  if (!repo.auto || !hasMenu(repo) || repo.waitingForWorker) return null;
+export function nextJob(repo: RepoState, paused: boolean): string | null {
+  if (!repo.auto || paused || repo.pauses.length > 0 || !hasMenu(repo) || repo.waitingForWorker) return null;
   const pick = repo.machines.find((m) => m.pick);
   const mac = repo.machines.filter((m) => m.worker === "");
   const workers = repo.machines.filter((m) => m.worker !== "");
@@ -63,7 +63,7 @@ export function nextJob(repo: RepoState): string | null {
 export interface ByHand {
   menu: boolean;
   picked: string | null; // the machine picked, or null while it follows Auto's pick
-  pick: (worker: string | null) => void;
+  choose: (worker: string | null) => void;
   worker?: string;
   startWhy?: string;
   terminalWhy?: string;
@@ -72,17 +72,17 @@ export interface ByHand {
 // useByHand keeps the machine picked in By hand on, for the visit only: Auto never follows it. A pick of a machine no
 // longer listed (a worker taken out of the config), or of a worker once the repo never uses them, falls back to Auto's.
 export function useByHand(repo: RepoState): ByHand {
-  const [chosen, pick] = useState<string | null>(null);
+  const [chosen, choose] = useState<string | null>(null);
   const { machines } = repo;
   const menu = hasMenu(repo);
-  if (!menu) return { menu, picked: null, pick };
+  if (!menu) return { menu, picked: null, choose };
   const picked = chosen !== null && machines.some((m) => m.worker === chosen) && (chosen === "" || !repo.neverUseWorkers) ? chosen : null;
   const worker = picked ?? followed(repo);
   const shown = machines.find((m) => m.worker === (worker ?? "")); // with no worker to show, terminals open on the Mac
   return {
     menu,
     picked,
-    pick,
+    choose,
     worker,
     startWhy: worker === undefined ? "there are no workers: pick The Mac under By hand on to start it there" : shown?.startWhy,
     terminalWhy: shown?.terminalWhy,
@@ -121,7 +121,7 @@ export function ByHandOn({ repo, byHand }: { repo: RepoState; byHand: ByHand }) 
     <span className="machine-menu">
       <label>
         By hand on{" "}
-        <select value={byHand.picked ?? AUTOS} onChange={(e) => byHand.pick(e.target.value === AUTOS ? null : e.target.value)}>
+        <select value={byHand.picked ?? AUTOS} onChange={(e) => byHand.choose(e.target.value === AUTOS ? null : e.target.value)}>
           <option value={AUTOS}>{followedLabel(repo)}</option>
           {repo.machines.map((m) => (
             <option key={m.worker} value={m.worker} disabled={m.menuDisabled}>

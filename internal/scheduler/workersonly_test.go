@@ -121,6 +121,30 @@ func TestWorkersOnlyStaysOffTheMacWhenAWorkerRefusesTheStart(t *testing.T) {
 	}
 }
 
+// The console doesn't name a worker that refused the last pass's start as Auto's pick, and says why; Auto tries it again.
+func TestShownMachinesPassOverAWorkerThatRefusedTheStart(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 2, true)}, []config.Worker{{Alias: "mini", SessionsAtOnce: 2}}, 1)
+	w.put(state.Job{ID: "a", Repo: "acme/other", Numbers: []int{50}, Status: state.Working})
+	tried := 0
+	w.s.startItem = func(_ context.Context, _, _ string, _ []int, worker string) (state.Job, error) {
+		tried++
+		return state.Job{}, jobs.RefusedBy(worker, "worker mini", workers.It("can't reach GitHub for this job"))
+	}
+	w.pass()
+	for _, m := range w.s.ShownMachines(w.cfg.RepoList()[0]) {
+		if m.Pick {
+			t.Errorf("%q is shown as the pick", m.Worker)
+		}
+		if m.Worker == "mini" && (m.Why != "it can't reach GitHub for this job" || m.StartWhy != "") {
+			t.Errorf("mini: %+v", m)
+		}
+	}
+	w.pass()
+	if tried != 2 {
+		t.Errorf("mini was tried %d times in two passes, want 2", tried)
+	}
+}
+
 // Every worker is named with its own why; the Mac isn't, and Auto has no pick.
 func TestWorkersOnlyNamesEachWorker(t *testing.T) {
 	w := newPlaceWorld(t, []config.Repo{workersOnly("acme/widgets", 1)},
@@ -196,8 +220,9 @@ func TestWorkersOnlyStartsByHandOnTheMac(t *testing.T) {
 	if why := w.startWhy(r, ""); why != "" {
 		t.Errorf("by hand on the Mac: %q", why)
 	}
-	if got := w.s.Machines(r)[0].Why; got != "Auto starts this repo's jobs on workers only" {
-		t.Errorf("the Mac: %q", got)
+	// The Mac's own reason comes before Where jobs run's, which By hand on leaves out.
+	if m := w.s.Machines(r)[0]; m.Why != "its memory pressure is critical" || m.WhyAutoOnly {
+		t.Errorf("the Mac: %+v", m)
 	}
 	w.put(state.Job{ID: "a", Repo: "acme/other", Numbers: []int{50}, Status: state.Working})
 	if why := w.startWhy(r, ""); why != "its 1 session at once is in use" {

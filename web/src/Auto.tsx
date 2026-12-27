@@ -13,13 +13,15 @@ import { offersWorkers } from "./WhereJobsRun";
 // so its Resume Auto stays beside the icon; the others (usage cap, login) lift themselves.
 export function AutoControls({
   repo,
+  paused,
   onAuto,
 }: {
   repo: RepoState;
+  paused: boolean; // the global Pause
   onAuto: (repo: string, on: boolean) => Promise<void>;
 }) {
   const pauses = repo.pauses;
-  const next = nextJob(repo);
+  const next = nextJob(repo, paused);
   // The switch takes no other change while one is being saved.
   const [switching, run] = usePending();
   return (

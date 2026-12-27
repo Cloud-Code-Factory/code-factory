@@ -39,10 +39,10 @@ const (
 	NoApp                    // the Code Factory GitHub App isn't installed on the repo, for a cloud worker
 	HoldsBack                // the worker takes other repos' jobs, but not this one's, for its account, tools or GitHub access (ADR 0018)
 	OtherLogin               // the repo's account is signed in to another login there than on the Mac
-	OffTheMac                // the Mac, for a repo on workers only, while it has a slot free: full slots stop a start by hand too, so they are given instead
 	MemoryPause              // the machine's memory pressure is critical
 	SlotsFull                // the machine's own slots are all held
-	KeptToTheMac             // a worker, for a repo whose jobs Auto starts on the Mac only: after what else is wrong there, which a start by hand meets too
+	OffTheMac                // the Mac, for a repo on workers only: after what else is wrong there, which a start by hand meets too
+	KeptToTheMac             // a worker, for a repo whose jobs Auto starts on the Mac only: after what else is wrong there, as for OffTheMac
 	StartRefused             // the start got past placement, and the machine's gate or a grant refused it (Refused)
 
 	kinds
@@ -72,9 +72,9 @@ var effects = [kinds][works]effect{
 	NoApp:        {Auto: stops, ByHand: atStart, Terminal: passes},
 	HoldsBack:    {Auto: stops, ByHand: passes, Terminal: passes},
 	OtherLogin:   {Auto: stops, ByHand: passes, Terminal: passes},
-	OffTheMac:    {Auto: stops, ByHand: passes, Terminal: passes},
 	MemoryPause:  {Auto: stops, ByHand: passes, Terminal: passes},
 	SlotsFull:    {Auto: stops, ByHand: stops, Terminal: passes},
+	OffTheMac:    {Auto: stops, ByHand: passes, Terminal: passes},
 	KeptToTheMac: {Auto: stops, ByHand: passes, Terminal: passes},
 	StartRefused: {Auto: elsewhere, ByHand: elsewhere, Terminal: elsewhere},
 }
@@ -113,6 +113,9 @@ func (r Reason) String() string {
 	}
 	return r.clause().String()
 }
+
+// Unnamed is String without the name a refusal's own message gives the machine, for a line that already names it.
+func (r Reason) Unnamed() string { return r.clause().String() }
 
 // On is the reason with its machine named, such as "mini is unreachable"; "" for the zero Reason.
 func (r Reason) On(name string) string { return r.clause().On(name) }

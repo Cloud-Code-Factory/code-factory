@@ -231,10 +231,9 @@ func TestWhatStopsWork(t *testing.T) {
 		{name: "Auto on the Mac only and not ready", worker: "mini", set: all(macOnly, notReady), auto: lacksGH},
 		{name: "Auto on the Mac only and full", worker: "mini", set: all(macOnly, filled), auto: full, jobShown: full, jobRefused: full},
 		{name: "Auto on the Mac only and unreachable", worker: "mini", set: all(macOnly, unreachable), auto: down, jobShown: down},
-		// On the Mac, workers only is given before a memory pause, but not while its slots are all held: those stop a start by
-		// hand there too.
+		// Workers only is given after the Mac's own reasons, which a start by hand there meets too or is warned of.
 		{name: "the Mac under test, with all the rest", set: all(macTested, workersOnly, macPaused, macFull), auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
-		{name: "the Mac, workers only and a memory pause", set: all(workersOnly, macPaused), auto: offMac},
+		{name: "the Mac, workers only and a memory pause", set: all(workersOnly, macPaused), auto: pressure},
 		{name: "the Mac, workers only and full", set: all(workersOnly, macFull), auto: full, jobShown: full, jobRefused: full},
 		{name: "the Mac, a memory pause and full", set: all(macPaused, macFull), auto: pressure, jobShown: full, jobRefused: full},
 		{name: "the Mac, workers only, a memory pause and full", set: all(workersOnly, macPaused, macFull), auto: pressure, jobShown: full, jobRefused: full},

@@ -162,7 +162,7 @@ their own.
 A **cloud worker** is a [worker](/docs/workers/) that Code Factory Cloud runs for you: a Fly Sprite in Code Factory
 Cloud's own Fly organization, ready for jobs. There is no machine to set up, no Fly account, no SSH key to approve, no
 `~/.ssh/config` entry and no gh sign-in on it. Once it is added, it is a worker like any other: it takes jobs of the
-repos whose **Where jobs run** allows workers, has its own sessions at once and implementers at once, shows as `@ <name>`
+repos that [may use workers](/docs/where-jobs-run/#never-use-workers), has its own sessions at once and implementers at once, shows as `@ <name>`
 in job titles, and opens terminals. What the [Workers](/docs/workers/) page says applies to it, except where this section
 says otherwise.
 

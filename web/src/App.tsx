@@ -591,6 +591,7 @@ export function App() {
                           <RepoPanel
                             key={r.name}
                             repo={r}
+                            paused={load.state.paused}
                             defaultOpen={
                               r.name ===
                               lastWorked(load.state.repos, load.state.jobs)

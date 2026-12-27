@@ -18,7 +18,7 @@ func (s *Server) autoView(rs *RepoState, repo config.Repo, jobs []state.Job) {
 	rs.SlotsHeld = scheduler.SlotsHeld(jobs, repo.Name)
 	rs.Machines = []scheduler.Machine{}
 	if s.Sched != nil {
-		rs.Machines = s.Sched.Machines(repo)
+		rs.Machines = s.Sched.ShownMachines(repo)
 	}
 	if s.Jobs == nil {
 		return

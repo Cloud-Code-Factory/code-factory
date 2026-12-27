@@ -25,7 +25,7 @@ then finds what else is missing, and does most of it for you. To do it all yours
 - **Each repo's own tools**, such as `go` or `make`, when the repo lists them under **Commands its jobs need on a
   worker** (see [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)).
 - **Claude Code**, signed in for the account of each repo that [may run on
-  workers](/docs/where-jobs-run/#which-jobs-run-on-a-worker): `claude auth status` reports a claude.ai sign-in. The
+  workers](/docs/where-jobs-run/#never-use-workers): `claude auth status` reports a claude.ai sign-in. The
   accounts of other repos aren't needed. See [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker).
 
 The console can [install the tools](#install-the-tools) and [sign the worker in](#sign-it-in).
@@ -288,8 +288,9 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
 1. Click **Finish** in the checklist. It shows once the worker is [Ready](/docs/worker-troubleshooting/#the-list-of-machines), even if a step
    still needs you for something that holds back only some repos, such as one more account. From then on the worker
    takes jobs.
-2. Check that a repo may use it: [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the
-   checklist's **Repos** step or on the repo's card, is **Workers first, then the Mac** or **Workers only**.
+2. Check that a repo may use it: [**Never use workers**](/docs/where-jobs-run/#never-use-workers), in the repo's settings,
+   is off. For Auto to use it, [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), on the repo's card
+   too, is also **Workers first, then the Mac** or **Workers only**.
 3. With Auto on, the repo's next job goes to a worker that can take it. To start one yourself, pick the worker in the
    **By hand on** menu on the repo's card, then click **Start** beside a queue item (see [Start by
    hand](/docs/where-jobs-run/#start-by-hand)).

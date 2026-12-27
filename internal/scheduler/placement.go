@@ -42,8 +42,8 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	machine := func(worker string, atOnce int) Machine {
 		auto, start, terminal := p.Shown(repo, worker, placement.Auto), p.Shown(repo, worker, placement.ByHand), p.Shown(repo, worker, placement.Terminal)
 		return Machine{Worker: worker, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
-			why: auto, Why: auto.String(), WhyAutoOnly: auto.AutoOnly(), StartWhy: start.String(), TerminalWhy: terminal.String(),
-			MenuDisabled: terminal.Kind != placement.None || start.Kind == placement.Unreachable}
+			StartWhy: start.String(), TerminalWhy: terminal.String(),
+			MenuDisabled: terminal.Kind != placement.None || start.Kind == placement.Unreachable}.passedOver(auto)
 	}
 	var ms []Machine
 	if s.Cfg == nil {
@@ -54,12 +54,27 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 			ms = append(ms, machine(w.Alias, w.SessionsAtOnce))
 		}
 	}
-	if best, ok := pick(ms); ok {
-		for i := range ms {
-			ms[i].Pick = ms[i].Worker == best.Worker
-		}
-	}
+	markPick(ms)
 	return ms
+}
+
+// ShownMachines are Machines as the console shows them: a worker that refused repo's start in the last pass can't take
+// one, and isn't Auto's pick. Auto itself goes by Machines, so the next pass tries that worker again.
+func (s *Scheduler) ShownMachines(repo config.Repo) []Machine {
+	ms := s.withRefusals(repo.Name, s.Machines(repo))
+	for i := range ms {
+		ms[i].Why = ms[i].why.Unnamed() // the card names the machine beside it
+	}
+	markPick(ms)
+	return ms
+}
+
+// markPick marks Auto's pick among ms, and no other.
+func markPick(ms []Machine) {
+	best, ok := pick(ms)
+	for i := range ms {
+		ms[i].Pick = ok && ms[i].Worker == best.Worker
+	}
 }
 
 // placement is Placement, or one that knows only the config and the state file, with the memory pauses, which are read
@@ -92,8 +107,8 @@ func (s *Scheduler) accountUnchecked(alias, account string) bool {
 	return !looked
 }
 
-// refusedFor is m passed over by Auto for why, which its start was refused for.
-func (m Machine) refusedFor(why placement.Reason) Machine {
+// passedOver is m passed over by Auto for why; the zero Reason is that it isn't.
+func (m Machine) passedOver(why placement.Reason) Machine {
 	m.why, m.Why, m.WhyAutoOnly = why, why.String(), why.AutoOnly()
 	return m
 }
@@ -167,7 +182,7 @@ func (s *Scheduler) withRefusals(repo string, ms []Machine) []Machine {
 	ms = slices.Clone(ms)
 	for i := range ms {
 		if why, refused := s.refusedStarts[repo][ms[i].Worker]; refused && ms[i].Worker != "" && ms[i].why.Kind == placement.None {
-			ms[i] = ms[i].refusedFor(why)
+			ms[i] = ms[i].passedOver(why)
 		}
 	}
 	return ms

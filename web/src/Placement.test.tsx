@@ -290,6 +290,7 @@ describe("Auto's next job", () => {
       "next job: no machine can take one (mini: its 1 session at once is in use)"],
     ["leaves it to the card's Waiting for a worker", { whereJobsRun: "workers-only", waitingForWorker: "Waiting for a worker: mini is full", machines: [{ ...mac, ...workersOnly }, { ...mini, ...full }] }, null],
     ["says nothing with Auto off", { auto: false, machines: [mac, { ...mini, pick: true }] }, null],
+    ["says nothing while Auto is paused", { pauses: [{ kind: "usage-cap", reason: "over the cap", since: "2026-07-23T10:00:00Z" }], machines: [mac, { ...mini, pick: true }] }, null],
     ["says nothing without workers", { machines: [{ ...mac, pick: true }] }, null],
   ])("%s", async (_, more, want) => {
     installFakeApi({ repos: [{ ...repo, auto: true, ...more }] });
@@ -297,6 +298,13 @@ describe("Auto's next job", () => {
     render(<App />);
     const line = within(await panel()).getByText(/sessions at once in use/);
     expect(line).toHaveTextContent(want === null ? /in use$/ : `in use · ${want}`);
+  });
+
+  it("says nothing while everything is paused", async () => {
+    installFakeApi({ paused: true, repos: [{ ...repo, auto: true, machines: [mac, { ...mini, pick: true }] }] });
+    openLink();
+    render(<App />);
+    expect(within(await panel()).getByText(/sessions at once in use/)).toHaveTextContent(/in use$/);
   });
 });
 

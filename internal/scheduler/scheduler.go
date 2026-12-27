@@ -293,7 +293,7 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 		for i := range ms {
 			// The Mac's own why, such as its capacity test's, says it better than its refusal.
 			if why, refused := refusedBy[ms[i].Worker]; refused && (ms[i].Worker != "" || ms[i].why.Kind == placement.None) {
-				ms[i] = ms[i].refusedFor(why)
+				ms[i] = ms[i].passedOver(why)
 			}
 		}
 		m, ok := pick(ms)

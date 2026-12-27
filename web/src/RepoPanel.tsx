@@ -36,6 +36,7 @@ type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean)
 // header sums the repo up, and the body is hidden but stays mounted, so a choice made in it is still there.
 export function RepoPanel({
   repo,
+  paused = false,
   defaultOpen = true,
   onReveal,
   jobs = [],
@@ -55,6 +56,7 @@ export function RepoPanel({
   onRemove,
 }: {
   repo: RepoState;
+  paused?: boolean; // the global Pause
   defaultOpen?: boolean; // open unless toggled by hand
   // Given while the card is asked for from elsewhere (a phone's Overview): the card opens if it is collapsed, as its
   // header does it, then this is called with it, once.
@@ -125,7 +127,7 @@ export function RepoPanel({
             />
           </p>
         )}
-        <AutoControls repo={repo} onAuto={onAuto} />
+        <AutoControls repo={repo} paused={paused} onAuto={onAuto} />
         {repo.waitingForWorker && (
           <p role="status" className="worker-wait">
             {repo.waitingForWorker}

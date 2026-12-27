@@ -70,7 +70,7 @@ workers](#which-jobs-run-on-a-worker):
 A repo whose build or tests use Docker lists `docker` among those commands. A worker then counts as having it only when
 `docker version` works there over SSH, for the user Code Factory connects as: a `docker` whose daemon is stopped, refuses
 that user or doesn't answer within 10 seconds isn't enough, and the warning says which it is. As with any other command, only
-the jobs of repos that list it are held back. When no repo that [may run on workers](#which-jobs-run-on-a-worker) lists
+the jobs of repos that list it are held back. When no repo that [may run on workers](#never-use-workers) lists
 `docker`, Code Factory neither looks for it nor offers it.
 
 **What it lets jobs do.** With Docker, a job can build and run any container, with nobody watching: programs from the
@@ -125,7 +125,7 @@ lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the rep
 [account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. When no
 machine can take a job, Auto starts nothing more in that repo until a slot frees, and the log says why for each machine.
 
-While Auto is on, the repo's card says where its next job would go, such as `next job: box`. When that isn't the setting's
+While Auto is on and not paused, the repo's card says where its next job would go, such as `next job: box`. When that isn't the setting's
 first choice, it says why, such as `next job: The Mac (box: its 1 session at once is in use)`, and it says so when no machine
 can take one.
 
