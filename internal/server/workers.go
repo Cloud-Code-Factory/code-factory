@@ -9,6 +9,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -30,7 +31,7 @@ func (s *Server) jobsOn(alias string) []string {
 	if s.Jobs == nil || s.Jobs.Store == nil {
 		return []string{}
 	}
-	return append([]string{}, workers.JobsOn(s.Jobs.Store.Jobs(), alias)...)
+	return append([]string{}, window.InUse(s.Jobs.Store.Jobs(), nil, alias)...)
 }
 
 // inUse are the live jobs and the blank terminals on the worker, and those starting there: while it has any, it can't be

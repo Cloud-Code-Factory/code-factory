@@ -23,6 +23,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -102,9 +103,7 @@ type Manager struct {
 	settleMu sync.Mutex
 	settling map[string]bool
 
-	// keepMu guards keepLeft: by worker alias, how many removals under way may still put it back (KeepLeft).
-	keepMu   sync.Mutex
-	keepLeft map[string]int
+	removals window.Removals // the removals of workers under way that may still put theirs back (KeepLeft)
 
 	usageMu   sync.Mutex
 	usageLeft map[string]bool // worker\x00account pairs whose usage is being left out, logged once (sameLogin)
@@ -476,12 +475,12 @@ func issuesPrompt(numbers []int, implementers int) string {
 	return fmt.Sprintf("/code-factory:implement-issues %s --implementers %d", strings.Trim(fmt.Sprint(numbers), "[]"), implementers)
 }
 
-// InUse is what keeps the worker alias from being removed: its live jobs and open blank terminals, named (workers.InUse),
+// InUse is what keeps the worker alias from being removed: its live jobs and open blank terminals, named (window.InUse),
 // and those starting there, which have no name yet.
 func (m *Manager) InUse(alias string) []string {
 	// The starts first: one counts until what it started is on the state file.
 	starting := m.starts.On(alias)
-	uses := workers.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
+	uses := window.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
 	if len(uses) == 0 && starting > 0 {
 		uses = append(uses, "one is starting")
 	}
@@ -493,7 +492,7 @@ func (m *Manager) InUse(alias string) []string {
 func (m *Manager) HoldWorker(alias string) (release func(), err error) {
 	var uses []string
 	release, ok := m.starts.Hold(alias, func() bool {
-		uses = workers.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
+		uses = window.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
 		return len(uses) == 0
 	})
 	name := "worker " + alias
@@ -512,11 +511,7 @@ func (m *Manager) HoldWorker(alias string) (release func(), err error) {
 // WorkerHeld says whether the worker alias ("" the Mac) is held from jobs (HoldWorker).
 func (m *Manager) WorkerHeld(alias string) bool { return m.starts.Held(alias) }
 
-// Busy says whether the worker alias has jobs (workers.JobsOn), one starting on it, or an open blank terminal on it: a
-// Fly Sprite without is asleep, and its shared connection, which a terminal's view is attached over, is closed.
-// A job that ended or a terminal closed while the worker was unreachable (KillOnReach) doesn't keep it awake, as
-// workers.InUse doesn't count it either: its window is killed when the worker is next reached.
-func (m *Manager) Busy(alias string) bool {
-	return m.starts.On(alias) > 0 || len(workers.JobsOn(m.Store.Jobs(), alias)) > 0 ||
-		slices.ContainsFunc(m.Store.Terminals(), func(t state.Terminal) bool { return t.Worker == alias && t.KillOnReach == "" })
-}
+// Busy says whether anything uses the worker alias (InUse): a Fly Sprite nothing uses is asleep, and its shared
+// connection, which a terminal's view is attached over, is closed. A window still to end there doesn't keep it awake: it
+// is ended when the worker is next reached.
+func (m *Manager) Busy(alias string) bool { return len(m.InUse(alias)) > 0 }

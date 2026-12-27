@@ -18,9 +18,10 @@ type Terminal struct {
 	Repo    string    `json:"repo"`
 	Kind    string    `json:"kind"` // TermShell or TermClaude
 	Name    string    `json:"name"` // its window's name
-	Window  string    `json:"window"`
-	Pane    string    `json:"pane"`
 	Created time.Time `json:"created"`
+	// WindowRecord is its window, and the machine that is on. A terminal closed while its worker couldn't be reached is
+	// off the list, and its entry stays only until what is still to end there has.
+	WindowRecord
 	// Issue is the issue a triage terminal is for: its Claude Code session started with /triage <Issue>. 0: none.
 	Issue int `json:"issue,omitempty"`
 	// PullRequest is the pull request a review terminal is for: its Claude Code session started by reviewing it, in a
@@ -53,13 +54,6 @@ type Terminal struct {
 	HadBranch bool `json:"hadBranch,omitempty"`
 	// Notice is what to know about Base (machine.Worktree's Notice): information only, it waits on nothing.
 	Notice string `json:"notice,omitempty"`
-	// Worker is the alias of the worker it runs on (its window is in code-factory's tmux session there, its worktree in
-	// the repo's clone there); "" is the Mac, as for every terminal saved before terminals could run on workers.
-	Worker string `json:"worker,omitempty"`
-	// KillOnReach is the window to kill on its worker once the worker can be reached again: it was closed while the
-	// worker couldn't be. "unopened" is one whose window never opened, whose worktree is discarded then. Such a terminal
-	// is off the list; its record stays only until then.
-	KillOnReach string `json:"killOnReach,omitempty"`
 	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait (screen, trust or setup, as a
 	// job's), and WaitSince since when, as the screen check last read its screen; empty while it doesn't wait.
 	Waiting   string    `json:"waiting,omitempty"`

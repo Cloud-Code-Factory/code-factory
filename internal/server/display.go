@@ -23,6 +23,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -381,7 +382,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 	terms := map[string]state.Terminal{}
 	var termViews []BlankTerminal
 	for _, t := range store.Terminals() {
-		if t.KillOnReach == "" {
+		if window.OfTerminal(t).Open() {
 			terms[t.ID] = t
 			termViews = append(termViews, s.terminalView(t))
 		}
@@ -404,7 +405,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 		switch {
 		case v.WaitsOnYou:
 		case v.Live:
-			_, down := s.Jobs.Unreachable(j)
+			_, down := s.Jobs.Away(window.OfJob(j))
 			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: jobTitle(j), Worker: j.Worker,
 				Status: v.Status, Seconds: secondsSince(v.Started, now), Unreachable: down})
 		case v.Failed:

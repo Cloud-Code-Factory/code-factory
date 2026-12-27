@@ -156,7 +156,7 @@ func (m *Manager) Merge(ctx context.Context, id string) (state.Job, error) {
 	if !j.Status.CanMerge() {
 		return j, Refused{fmt.Sprintf("job %s has no pull request waiting to merge: it's %s", j.Name, j.Status)}
 	}
-	if err := m.TmuxOf(j).TypeLine(ctx, j.Pane, MergeLine); err != nil {
+	if err := m.TmuxOf(j.Worker).TypeLine(ctx, j.Pane, MergeLine); err != nil {
 		return j, Refused{"couldn't type " + MergeLine + ": " + err.Error()}
 	}
 	err := m.move(ctx, id, func(j *state.Job) bool {
@@ -181,7 +181,7 @@ func (m *Manager) typeStepFrom(ctx context.Context, from state.Status, j state.J
 	key := j.ID + " typing"
 	m.startSettle(key)
 	defer m.endSettle(key)
-	if err := m.TmuxOf(j).TypeLine(ctx, j.Pane, line); err != nil {
+	if err := m.TmuxOf(j.Worker).TypeLine(ctx, j.Pane, line); err != nil {
 		why := "Code Factory couldn't type " + line + ": " + err.Error()
 		waiting := state.Stalled
 		if errors.As(err, new(tmux.Blocked)) {
@@ -294,7 +294,7 @@ func (m *Manager) stuckReason(ctx context.Context, j state.Job, pr *prInfo) stri
 	if j.Pane == "" {
 		return noWindow
 	}
-	screen, err := m.TmuxOf(j).Capture(ctx, j.Pane, 0)
+	screen, err := m.TmuxOf(j.Worker).Capture(ctx, j.Pane, 0)
 	if err != nil {
 		return noWindow
 	}

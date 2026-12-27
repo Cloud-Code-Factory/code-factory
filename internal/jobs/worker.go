@@ -18,18 +18,16 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
-// TmuxOf is the tmux server j's window is on: the Mac's, or its worker's.
-func (m *Manager) TmuxOf(j state.Job) *tmux.Tmux {
-	if j.Worker == "" || m.Workers == nil {
+// TmuxOf is code-factory's tmux server on the machine alias: a worker's, or the Mac's for "".
+func (m *Manager) TmuxOf(alias string) *tmux.Tmux {
+	if alias == "" || m.Workers == nil {
 		return m.Tmux
 	}
-	return m.workerTmux(j.Worker)
+	return m.workerTmux(alias)
 }
-
-// TmuxOfWorker is the tmux server of the jobs and blank terminals on the worker alias (workerTmux).
-func (m *Manager) TmuxOfWorker(alias string) *tmux.Tmux { return m.workerTmux(alias) }
 
 // workerTmux is the jobs' tmux server on the worker alias, reached over its shared connection.
 func (m *Manager) workerTmux(alias string) *tmux.Tmux {
@@ -71,7 +69,7 @@ func (m *Manager) ReadSpools(ctx context.Context) {
 	for _, j := range m.Store.Jobs() {
 		live := j.Worker != "" && j.Spool != "" && j.Status.Live()
 		if !live {
-			if j.Worker == "" || j.KillOnReach == "" {
+			if !window.OfJob(j).Left() {
 				continue
 			}
 			if _, ok := m.Cfg.Worker(j.Worker); !ok {

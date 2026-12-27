@@ -8,6 +8,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -30,7 +31,7 @@ func (m *Manager) JobRemoteControl(ctx context.Context, id string) (string, bool
 // there is no such terminal running, or it is a shell (no Claude, no link).
 func (m *Manager) TerminalRemoteControl(ctx context.Context, id string) (string, bool) {
 	t, ok := m.Store.Terminal(id)
-	if !ok || t.KillOnReach != "" || t.Kind != state.TermClaude {
+	if !ok || !window.OfTerminal(t).Open() || t.Kind != state.TermClaude {
 		return "", false
 	}
 	acct := ""
@@ -38,7 +39,7 @@ func (m *Manager) TerminalRemoteControl(ctx context.Context, id string) (string,
 		acct = r.Account
 	}
 	files := m.liveSessionFiles(ctx, t.Worker, acct)
-	if sharedName(t) && t.Worktree != "" {
+	if window.SharedName(t) && t.Worktree != "" {
 		files = sessions.InWorktree(files, t.Worktree)
 	}
 	return sessions.RemoteControlURL(files, "", t.Name), true
