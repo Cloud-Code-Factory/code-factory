@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -62,6 +63,11 @@ func gunzip(t *testing.T, b []byte) []byte {
 	return out
 }
 
+var answeredAt = regexp.MustCompile(`"answeredAt":"[^"]+"`)
+
+// untimed is an answer without the second the state says it was given at, which can change between two reads.
+func untimed(b []byte) []byte { return answeredAt.ReplaceAll(b, []byte(`"answeredAt":""`)) }
+
 // headersBut is w's headers without the two that say how it is encoded.
 func headersBut(w *httptest.ResponseRecorder) string {
 	h := w.Header().Clone()
@@ -104,7 +110,7 @@ func TestGzipWhereAccepted(t *testing.T) {
 					w.Header().Get("Content-Type") != ct || w.Header().Get("Cache-Control") != cache {
 					t.Fatalf("%s %s, gzip: %d %v", name, path, w.Code, w.Header())
 				}
-				if got := gunzip(t, w.Body.Bytes()); !bytes.Equal(got, plain.Body.Bytes()) {
+				if got := gunzip(t, w.Body.Bytes()); !bytes.Equal(untimed(got), untimed(plain.Body.Bytes())) {
 					t.Errorf("%s %s: decompresses to %d bytes, not the %d of the plain answer", name, path, len(got), plain.Body.Len())
 				}
 				if a, b := headersBut(w), headersBut(plain); a != b {

@@ -8,7 +8,7 @@ ready, builds them in Claude Code sessions, each on a branch of its own, and ope
 the **console**, a page in your browser: answer a session when it needs you, and merge what it finishes, or let Code
 Factory merge it.
 
-![The Code Factory console: a Needs you banner with a question from one job, a repo's queue with Start and Skip on each item, and three jobs' sessions running in windows](../../../assets/shots/console-busy.png)
+![The Code Factory console: a chip in the header that says one job needs you, a repo's queue with Start and Skip on each item, and three jobs' sessions running in windows](../../../assets/shots/console-busy.png)
 
 ## The main ideas
 

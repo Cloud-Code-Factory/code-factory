@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, type RefObject, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-// HeaderCovered says a phone's window full screen covers the header, which stays in the page out of reach (App.tsx):
-// whatever a chip in it had open closes.
+// HeaderCovered says a full window covers the header, which stays in the page out of reach (App.tsx): whatever a chip in
+// it had open closes.
 export const HeaderCovered = createContext(false);
 
-// useChipPopover is a header chip that opens a popover (the Machines chip, the finish estimate's, Remote): a click or tap on
+// useChipPopover is a header chip that opens a popover (the Machines chip, the finish estimate's, Remote, Needs you): a click or tap on
 // the button opens and closes it, Escape closes it and returns focus to the button, and a click or tap outside wrap
 // closes it, as does a window covering the header (HeaderCovered). close closes it from inside. button is the chip's props; the popover, rendered inside wrap while open, takes popoverId as its id.
 export function useChipPopover() {
@@ -52,4 +52,43 @@ export function useChipPopover() {
       onClick: () => setOpen((o) => !o),
     },
   };
+}
+
+// How long a double-click's second click can come after its first: macOS and Windows allow 500 ms.
+export const DOUBLE_CLICK_MS = 500;
+
+// swallowSecondClick has a double-click's second click, on what e's click just closed, do nothing: it would land on
+// whatever was under that. A click elsewhere in that time works, as does one from the keyboard.
+export function swallowSecondClick(e: { detail: number; clientX: number; clientY: number }) {
+  if (e.detail === 0) return; // the keyboard's
+  const kinds = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"] as const;
+  const swallow = (next: MouseEvent) => {
+    if (Math.hypot(next.clientX - e.clientX, next.clientY - e.clientY) > 8) return;
+    next.preventDefault();
+    next.stopPropagation();
+  };
+  for (const kind of kinds) window.addEventListener(kind, swallow, true);
+  window.setTimeout(() => {
+    for (const kind of kinds) window.removeEventListener(kind, swallow, true);
+  }, DOUBLE_CLICK_MS);
+}
+
+// useKeptOnScreen moves a chip's popover, which opens under its chip, left when it would run past the screen's right
+// edge, while on. Placed again on every render, as new content changes its width and the header's other items move the
+// chip, and when the window is resized.
+export function useKeptOnScreen(popover: RefObject<HTMLElement | null>, on: boolean) {
+  useLayoutEffect(() => {
+    if (!on) return;
+    const place = () => {
+      const el = popover.current;
+      if (!el) return;
+      el.style.left = "";
+      const margin = 8;
+      const past = el.getBoundingClientRect().right + margin - document.documentElement.clientWidth;
+      if (past > 0) el.style.left = `${-past}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  });
 }

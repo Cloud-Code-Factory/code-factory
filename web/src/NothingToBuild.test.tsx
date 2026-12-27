@@ -5,7 +5,7 @@ import { App } from "./App";
 import { job } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
-import { jobRows } from "./test/views";
+import { jobRows, needsYouList } from "./test/views";
 
 // A job whose session says there is nothing to build waits on you with two ways to end it: Close, which names the
 // issues it closes, and End job, which closes none.
@@ -34,7 +34,7 @@ describe("a job with nothing to build", () => {
   it("says why under Needs you and offers Close, naming its issues, and End job, not Merge or Stop", async () => {
     installFakeApi({ repos: [], jobs: [waiting], needsYou: [needs(waiting)] });
     open();
-    const panel = await screen.findByRole("region", { name: "Needs you" });
+    const panel = await needsYouList();
     expect(panel).toHaveTextContent("merged by hand in #9");
     expect(within(panel).getByRole("button", { name: CLOSE })).toHaveTextContent("Close #11, #13");
     expect(within(panel).getByRole("button", { name: END })).toHaveTextContent("End job");
@@ -59,7 +59,7 @@ describe("a job with nothing to build", () => {
     const none = { ...waiting, built: undefined, waiting: "no ticket is ready" };
     const api = installFakeApi({ repos: [], jobs: [none], needsYou: [needs(none)] });
     open();
-    const panel = await screen.findByRole("region", { name: "Needs you" });
+    const panel = await needsYouList();
     expect(within(panel).queryByRole("button", { name: /^Close / })).not.toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: END }));
     const row = (await jobRows())[0]!;
@@ -73,7 +73,7 @@ describe("a job with nothing to build", () => {
     const api = installFakeApi({ repos: [], jobs: [stuck], needsYou: [needs(stuck, refused)] });
     api.closeBuiltRefusal = refusals.closeBuiltChanged;
     open();
-    const panel = await screen.findByRole("region", { name: "Needs you" });
+    const panel = await needsYouList();
     expect(panel).toHaveTextContent(refused);
     fireEvent.click(within(panel).getByRole("button", { name: CLOSE }));
     expect(await screen.findByText(refusals.closeBuiltChanged.error)).toBeInTheDocument();

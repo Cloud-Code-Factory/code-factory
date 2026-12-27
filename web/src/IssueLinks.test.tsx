@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { issueUrl, type Job, type RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRows } from "./test/views";
+import { jobRows, needsYouList } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
 
 const repo: RepoState = repoOf("acme/widgets", {
@@ -103,7 +103,7 @@ describe("issue and spec numbers link to GitHub", () => {
       ],
     });
     open();
-    const rows = within(await screen.findByRole("region", { name: "Needs you" })).getAllByRole("listitem");
+    const rows = within(await needsYouList()).getAllByRole("listitem");
     expectIssueLinks(rows[0]!, "acme/gadgets", [21, 22]);
     expect(within(rows[0]!).getAllByRole("link", { name: /^#2[12]$/ })).toHaveLength(2);
     // With no matching job, the entry shows no numbers.

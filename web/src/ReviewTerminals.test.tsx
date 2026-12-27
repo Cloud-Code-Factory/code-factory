@@ -7,6 +7,7 @@ import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { refusals } from "./test/refusals";
 import { screenWidth } from "./test/screen";
 import { job, remote as remoteOf, repo, terminal } from "./test/builders";
+import { needsYouList } from "./test/views";
 
 // Review terminals: Review on an open pull request's row opens a Claude terminal that starts by reviewing it; while one
 // is open the row has Open its terminal instead.
@@ -152,15 +153,14 @@ describe("an open review terminal", () => {
   });
 
   it("links its pull request in Needs you while it waits", async () => {
-    // a window that doesn't wait, last by name, opens in front, so the banner shows
     installFakeApi({
       repos: [widgets([pr(52, { terminal: "t7", needsYou: true })])],
-      jobs: [job({ id: "j9", repo: "acme/zebra" })],
+      jobs: [],
       terminals: [{ ...reviewTerm, waiting: "a question on its screen", waitKind: "screen" }],
       needsYou: [{ terminal: "t7", name: reviewTerm.name, repo: "acme/widgets", why: "a question on its screen", waitKind: "screen" }],
     });
     await openSection(1);
-    const panel = await screen.findByRole("region", { name: "Needs you" });
+    const panel = await needsYouList();
     expect(within(panel).getByRole("link", { name: "Pull request #52" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/52");
   });
 });

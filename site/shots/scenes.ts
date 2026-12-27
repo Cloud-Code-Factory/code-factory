@@ -26,10 +26,9 @@ const green = (s: string) => `\x1b[32m${s}\x1b[0m`;
 const blue = (s: string) => `\x1b[34m${s}\x1b[0m`;
 const screen = (...lines: string[]) => lines.join("\r\n");
 
-// inFront brings a window to the front by its title: one that waits on nobody, so the Needs you banner shows.
+// inFront brings a window to the front by its title.
 const inFront = (name: string) => async (page: Page) => {
   await page.getByRole("article", { name }).locator(".win-name").click();
-  await page.getByRole("region", { name: "Needs you" }).waitFor(); // it waits for a double-click to be over (pressHold.ts)
 };
 
 // A busy console: a few queue items, two jobs working, one waiting on you. Shown on Home.
@@ -285,7 +284,11 @@ scenes.push({
       `${blue("✻")} Squash-merging… ${dim("(12s)")}`,
     ),
   },
-  then: inFront(merging.name),
+  then: async (page) => {
+    await inFront(merging.name)(page);
+    await page.getByRole("button", { name: "2 need you" }).click();
+    await page.getByRole("region", { name: "Needs you" }).waitFor();
+  },
 });
 
 // Accounts and usage (the Accounts and usage page): two accounts, the work one over its usage cap, so Auto is paused

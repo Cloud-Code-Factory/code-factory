@@ -436,10 +436,18 @@ func remoteRequest(r *http.Request) *RemoteGuard {
 	return g
 }
 
+// relayHSTS has a browser that has opened the console at the relay hostname once use only HTTPS there for a year. Only
+// the Relay level sends it: the local console and the LAN level are plain HTTP, and the Internet level's hostname is
+// the operator's own, where HSTS would also cover whatever else they serve on it, on any port.
+const relayHSTS = "max-age=31536000"
+
 // RemoteHandler is the server behind g instead of the loopback Guard: what the remote listener serves.
 func (s *Server) RemoteHandler(g *RemoteGuard) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setSecurityHeaders(w)
+		if g.Relay {
+			w.Header().Set("Strict-Transport-Security", relayHSTS)
+		}
 		if code, why := g.admit(r, s.ruleOf(r), s.consoleStylesheet); code == http.StatusSeeOther {
 			http.Redirect(w, r, why, code)
 			return

@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import type { GlobalEstimate, NoFinish, RepoState } from "./api";
 import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
-import { useChipPopover } from "./popover";
+import { useChipPopover, useKeptOnScreen } from "./popover";
 import { PopoverIcon } from "./PopoverIcon";
 
 // AutoControls is a repo's Auto switch, its sessions at once and the slots its jobs hold, and why Auto is paused: an
@@ -145,26 +145,7 @@ function EstimateChip({
   const narrow = useNarrow();
   const { open, wrap, popoverId, button } = useChipPopover();
   const popover = useRef<HTMLDivElement>(null);
-  // Placed again on every render, as new figures change the popover's width and the header's other items move the chip,
-  // and when the window is resized.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const el = popover.current;
-      if (!el) return;
-      el.style.left = "";
-      if (narrow) return;
-      const margin = 8;
-      const past =
-        el.getBoundingClientRect().right +
-        margin -
-        document.documentElement.clientWidth;
-      if (past > 0) el.style.left = `${-past}px`;
-    };
-    place();
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  });
+  useKeptOnScreen(popover, open && !narrow);
   const now = new Date();
   const at = finishTime(finish, now);
   const name = `All repos should finish around ${at}`;

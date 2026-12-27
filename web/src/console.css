@@ -198,7 +198,7 @@ label:has(> select) > select {
   flex: 1 1 auto;
 }
 
-/* header: the title and the global Pause; above the sticky Needs you panel, which its chips' popovers open over */
+/* header: the title, the chips and the global Pause; over main, which its chips' popovers open over */
 header.top {
   position: sticky;
   top: 0;
@@ -267,7 +267,8 @@ header.top .machines-chip[data-level="warn"] {
   border-color: var(--warn-border);
 }
 header.top .machines-popover,
-header.top .estimate-popover {
+header.top .estimate-popover,
+header.top .needs-popover {
   position: absolute;
   top: calc(100% + var(--s1));
   left: 0;
@@ -318,6 +319,72 @@ header.top .estimate-popover {
   color: var(--muted);
   font-size: 0.85em;
 }
+/* Needs you (NeedsYou.tsx): the header's yellow chip, which opens the list of what waits on you. Hidden while nothing
+   waits, it keeps its place, and it is as wide as its longest count whatever it says, so nothing beside it moves. */
+header.top .needs-wrap {
+  position: relative;
+}
+header.top .needs-chip {
+  display: grid;
+  padding: var(--s1) var(--s2);
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 0.85em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+header.top .needs-count {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+}
+header.top .needs-chip::before {
+  content: "999 need you";
+  height: 0;
+  padding-left: calc(16px + var(--s2)); /* the badge and its gap */
+  visibility: hidden;
+}
+header.top .needs-popover {
+  width: 40rem;
+  max-width: 90vw;
+  max-height: 60vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  border-color: var(--warn-border);
+}
+/* why a click was refused: in view however far down the list is scrolled */
+.needs-popover > [role="alert"] {
+  position: sticky;
+  top: 0;
+  flex-shrink: 0;
+}
+.needs-popover li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2);
+}
+.needs-popover li + li {
+  border-top: 1px solid var(--border);
+}
+.needs-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.needs-repo {
+  color: var(--muted);
+}
+.needs-buttons {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  max-width: 50%;
+}
 /* The global Pause: its icon, and while paused the Play icon with an amber Paused tag beside it. */
 header.top .global-pause {
   display: inline-flex;
@@ -349,7 +416,7 @@ header.top .memory-pause {
 }
 
 /* The page is a column as tall as the window: the header, then main, which takes the rest. On the desktop
-   main's own blocks (Remote, problem lines, Needs you) keep their height and the workspace gets what they leave, so the
+   main's own blocks (banners, problem lines) keep their height and the workspace gets what they leave, so the
    desk shrinks to fit and its taskbar stays on screen. A screen taller than the window (setup, the guide) scrolls
    inside main. */
 #root {
@@ -419,7 +486,7 @@ main > section.setup {
   border-radius: var(--radius);
 }
 
-/* lists of rows: Needs you, the Terminals view's jobs and terminals, Accounts, Other windows, held out, skipped */
+/* lists of rows: the Terminals view's jobs and terminals, Accounts, Other windows, held out, skipped */
 main > section > ul > li,
 .side-body > section > ul > li,
 .side-body > section ul[aria-label] > li {
@@ -439,36 +506,6 @@ main > section li > p,
 .side-body > section li > p {
   flex-basis: 100%;
   margin: 0;
-}
-
-/* Needs you: pinned across the top, under the header, whenever it isn't empty. No taller than 30vh: past that its
-   list scrolls inside it, so many jobs waiting can't squeeze the desk to nothing. */
-section[aria-labelledby="needs-you"] {
-  position: sticky;
-  top: 0; /* main scrolls under header.top, not the page */
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  max-height: 30vh;
-  overflow: hidden;
-  border: 1px solid var(--warn-border);
-  border-left-width: 4px;
-  background: var(--warn-bg);
-}
-section[aria-labelledby="needs-you"] h2 {
-  flex-shrink: 0;
-  color: var(--warn-text);
-}
-section[aria-labelledby="needs-you"] > ul {
-  min-height: 0;
-  overflow-y: auto;
-}
-section[aria-labelledby="needs-you"] li {
-  border-top-color: var(--warn-border) !important;
-}
-section[aria-labelledby="needs-you"] li > span:first-child {
-  font-weight: 600;
 }
 
 /* a repo's panel: its header (a toggle with its name, the Settings gear and, collapsed, a summary), then its body:
@@ -550,6 +587,16 @@ section[aria-labelledby^="repo-"][data-open="false"] > .repo-head {
   gap: var(--s1) var(--s3);
   color: var(--muted);
   font-size: 0.9em;
+}
+/* a collapsed repo's needs-you dot, in room kept for it: its coming can't wrap the header and move the repos below */
+.repo-summary {
+  position: relative;
+  padding-left: calc(0.7em + var(--s2));
+}
+.repo-summary > .needs-dot {
+  position: absolute;
+  top: calc(50% - 0.35em);
+  left: 0;
 }
 /* the amber dot that marks needs-you, as on the tab's icon and the menu bar's */
 .needs-dot {
@@ -1235,7 +1282,7 @@ section[aria-labelledby="accounts"] li {
   isolation: isolate;
   flex: 1;
   /* the height the toolbar and taskbar leave, whatever main's other blocks took, but never less than this: a short
-     window with Remote, problem lines and Needs you scrolls main to reach the taskbar instead */
+     window with banners and problem lines scrolls main to reach the taskbar instead */
   min-height: 240px;
   overflow: hidden;
   border-radius: 6px;
@@ -1366,20 +1413,16 @@ body:has(.win-full) main {
   border-color: transparent;
   background: transparent;
 }
-/* Why the window in front waits on you, while it hides the Needs you banner: a line, and at most three of a long
-   reason, the rest scrolling in it, so the terminal keeps its room. */
-.win-reason {
-  flex-shrink: 0;
-  max-height: calc(3 * 1.4em + 2 * var(--s1));
-  margin: 0;
-  padding: var(--s1) var(--s3);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--warn-border);
-  background: var(--warn-bg);
+/* Why a full window waits on you: what the heading leaves of one line, the rest in its tooltip. Never less than a few
+   words: past that the window's name is cut short instead. */
+.win-why {
+  flex: 1 1 0;
+  min-width: 10em;
+  overflow: hidden;
   color: var(--warn-text);
   font-size: 12px;
-  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .win-body {
   display: flex;
@@ -1700,22 +1743,33 @@ body:has(.win-full) main {
 .win-rz[data-edge="nw"] { top: -5px; left: -5px; width: 14px; height: 14px; cursor: nwse-resize; }
 .win-rz[data-edge="se"] { bottom: -5px; right: -5px; width: 14px; height: 14px; cursor: nwse-resize; }
 
-/* Waiting on you (desktop/Taskbar.tsx, WindowFrame.tsx): a warn-coloured edge and badge; just started waiting, a ring
+/* Waiting on you (desktop/Taskbar.tsx, WindowFrame.tsx, and NeedsYou.tsx's chip): a warn-coloured edge and badge; just started waiting, a ring
    that pulses a few times. */
 .win[data-attention="true"] {
   border-color: var(--warn-border);
 }
 .win[data-flash]:not(.win-full),
-.task[data-flash] {
+.task[data-flash],
+.needs-chip[data-flash] {
   animation: flash 600ms ease-out 3;
 }
 @keyframes flash {
   from { box-shadow: 0 0 0 4px var(--warn-border); }
   to { box-shadow: 0 0 0 0 transparent; }
 }
+/* the chip flashes afresh for each wait that starts, even while it still flashes for the one before: another animation
+   name starts it over */
+.needs-chip[data-flash="even"] {
+  animation-name: flash-again;
+}
+@keyframes flash-again {
+  0% { box-shadow: 0 0 0 0 var(--warn-border); }
+  100% { box-shadow: 0 0 0 8px transparent; }
+}
 @media (prefers-reduced-motion: reduce) {
   .win[data-flash]:not(.win-full),
-  .task[data-flash] {
+  .task[data-flash],
+  .needs-chip[data-flash] {
     animation: none;
     box-shadow: 0 0 0 3px var(--warn-border);
   }
@@ -1740,7 +1794,7 @@ body:has(.win-full) main {
   flex-shrink: 0;
   gap: var(--s1);
   overflow-x: auto;
-  padding: var(--s1) 0;
+  padding: var(--s1) var(--s1) var(--s1) 0; /* the last button's badge reaches past it */
 }
 /* Full window: the taskbar stays, a strip along the page's bottom over everything else the full window
    covers, so its buttons take full window to another window or leave it. The full window ends above it. */
@@ -1797,6 +1851,16 @@ body:has(.win-full) main {
 }
 .task[data-attention] {
   border-color: var(--warn-border);
+}
+/* its badge lies on the button's corner, over its padding: in the row, it would widen the button, moving those after it,
+   and could bring the taskbar's scrollbar, which takes its height from the desk */
+.task {
+  position: relative;
+}
+.task > .badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
 }
 
 /* A job's live terminal, filling its window. */

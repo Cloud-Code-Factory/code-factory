@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRow, jobRows, showView } from "./test/views";
+import { jobRow, jobRows, needsYouList, showView } from "./test/views";
 import { resetTerminals, sizeTheDesk, sockets, terms } from "./test/fakeTerminal";
 import { job, repo as repoOf } from "./test/builders";
 
@@ -404,7 +404,7 @@ describe("the desktop", () => {
     fireEvent.click(within(rows[0]!).getByRole("button", { name: "Show window" }));
     await waitFor(() => expect(Number(a.style.zIndex)).toBeGreaterThan(Number(b.style.zIndex)));
     expect(a).toContainElement(document.activeElement as HTMLElement);
-    fireEvent.click(within(screen.getByRole("region", { name: "Needs you" })).getByRole("button", { name: "Show window widgets-spec-2" }));
+    fireEvent.click(within(await needsYouList()).getByRole("button", { name: "Show window widgets-spec-2" }));
     await waitFor(() => expect(Number(b.style.zIndex)).toBeGreaterThan(Number(a.style.zIndex)));
     expect(b).toContainElement(document.activeElement as HTMLElement);
   });
@@ -562,7 +562,7 @@ describe("the taskbar", () => {
     render(<App />);
     const a = await windowOf("widgets-spec-1");
     expect(screen.queryByRole("article", { name: "widgets-spec-2" })).not.toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole("region", { name: "Needs you" })).getByRole("button", { name: "Show window widgets-spec-2" }));
+    fireEvent.click(within(await needsYouList()).getByRole("button", { name: "Show window widgets-spec-2" }));
     const b = await windowOf("widgets-spec-2");
     await waitFor(() => expect(Number(b.style.zIndex)).toBeGreaterThan(Number(a.style.zIndex)));
     expect(b).toContainElement(document.activeElement as HTMLElement);
@@ -577,7 +577,7 @@ describe("the taskbar", () => {
     openLink();
     render(<App />);
     await windowOf("widgets-spec-1");
-    fireEvent.click(within(screen.getByRole("region", { name: "Needs you" })).getByRole("button", { name: "Show window widgets-spec-2" }));
+    fireEvent.click(within(await needsYouList()).getByRole("button", { name: "Show window widgets-spec-2" }));
     expect(screen.queryByRole("article", { name: "widgets-spec-2" })).not.toBeInTheDocument();
     // Its window turning up later doesn't take the keyboard for that old request.
     api.state = { ...api.state, jobs: [one, two] };
@@ -771,7 +771,7 @@ function fakeResizeObserver() {
   };
 }
 
-// The desk takes the height the page leaves it: Needs you appearing or going away resizes it, with no window
+// The desk takes the height the page leaves it: a banner or problem line appearing or going away resizes it, with no window
 // resize, and the windows snapped to it or maximized follow.
 describe("the desktop, when the desk changes size", () => {
   it("keeps a window snapped to a side on that half, and a maximized one on the whole desk", async () => {
@@ -826,7 +826,7 @@ describe("the desktop, when the desk changes size", () => {
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
     drag(titleBar(a), [100, 20], [200, 120]);
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 112, y: 112, w: 1176, h: 382 }));
-    deskResized(1200, 700); // Needs you coming, as another window is selected
+    deskResized(1200, 700); // a problem line coming
     expect(rectOf(a)).toEqual({ x: 112, y: 112, w: 1176, h: 382 });
     fireEvent.click(within(await windowOf("widgets-spec-2")).getByRole("button", { name: "Minimize widgets-spec-2" }));
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 676 }));
@@ -842,7 +842,7 @@ describe("the desktop, when the desk changes size", () => {
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 382 }));
     drag(titleBar(a), [100, 20], [200, 120]);
     await waitFor(() => expect(rectOf(a).x).toBe(112));
-    deskResized(1185, 700); // Needs you coming, and with it the page's scrollbar
+    deskResized(1185, 700); // a banner coming, and with it the page's scrollbar
     expect(rectOf(a).x).toBe(112);
     fireEvent(window, new Event("resize"));
     deskResized(1185, 600);
@@ -871,7 +871,7 @@ describe("the desktop, when the desk changes size", () => {
     const b = await windowOf("widgets-spec-2");
     await waitFor(() => expect(rectOf(b)).toEqual({ x: 12, y: 406, w: 1176, h: 382 }));
     fireEvent.click(within(b).getByRole("button", { name: "Maximize widgets-spec-2" }));
-    deskResized(1200, 780); // Needs you going
+    deskResized(1200, 780); // a banner going
     await waitFor(() => expect(rectOf(a)).toEqual({ x: 12, y: 12, w: 1176, h: 756 }));
     fireEvent.click(within(b).getByRole("button", { name: "Restore widgets-spec-2" }));
     await waitFor(() => expect(rectOf(a).h).toBeLessThan(400));

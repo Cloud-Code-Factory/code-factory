@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(join(import.meta.dirname, "console.css"), "utf8");
 
 // The console fills the window and no more: the page is a column as tall as the window, the workspace takes
-// what the header, Needs you and any problem lines leave it, and the desk flexes into that, so the taskbar under it
+// what the header, the banners and any problem lines leave it, and the desk flexes into that, so the taskbar under it
 // stays on screen. jsdom lays nothing out, so these read the stylesheet's rules: what a browser does with them is
 // checked by eye.
 
@@ -41,7 +41,7 @@ describe("the console's layout", () => {
     expect(css).not.toMatch(/100vh - \d+px/);
   });
 
-  // A short window (Remote, problem lines and Needs you at its cap) doesn't squeeze the desk to a sliver: the desk
+  // A short window (banners, problem lines) doesn't squeeze the desk to a sliver: the desk
   // keeps a floor, nothing between it and main lets it shrink below that, and main scrolls to reach the taskbar.
   it("keeps a floor under the desk, main scrolling to reach the taskbar below it", () => {
     expect(parseInt(rule(".desk")["min-height"] ?? "0", 10)).toBeGreaterThanOrEqual(200);
@@ -59,22 +59,24 @@ describe("the console's layout", () => {
     expect(rule(".terminal-notice > span")).toMatchObject({ position: "absolute" });
   });
 
-  it("caps Needs you at a share of the window, its list scrolling inside it", () => {
-    const needsYou = rule('section[aria-labelledby="needs-you"]');
-    expect(needsYou["max-height"]).toBe("30vh");
-    expect(needsYou).toMatchObject({ display: "flex", "flex-direction": "column", "flex-shrink": "0" });
-    expect(rule('section[aria-labelledby="needs-you"] > ul')).toMatchObject({ "overflow-y": "auto", "min-height": "0" });
+  // The Needs you chip is as wide whatever it counts, so no other header item moves; its list lies over the page and
+  // scrolls inside itself.
+  it("reserves the Needs you chip's longest count, and caps its list, over the page", () => {
+    expect(rule("header.top .needs-chip::before")).toMatchObject({ content: '"999 need you"', visibility: "hidden" });
+    expect(rule("header.top .machines-popover, header.top .estimate-popover, header.top .needs-popover")).toMatchObject({ position: "absolute" });
+    expect(rule("header.top .needs-popover")).toMatchObject({ "max-height": "60vh", "overflow-y": "auto" });
+    expect(Number(rule("header.top")["z-index"])).toBeGreaterThan(0);
+    expect(rule('.needs-popover > [role="alert"]')).toMatchObject({ position: "sticky", top: "0" });
   });
 
-  it("caps a window's line on why it needs you, so a long reason leaves the terminal its room", () => {
-    const reason = rule(".win-reason");
-    expect(reason).toMatchObject({ "flex-shrink": "0", "overflow-y": "auto" });
-    expect(reason["max-height"]).toMatch(/3 \* 1\.4em/);
+  it("lays a taskbar button's badge over it, so the button's width, and the taskbar's scrollbar, never change with it", () => {
+    expect(rule(".task > .badge")).toMatchObject({ position: "absolute" });
   });
 
-  it("puts the header, and the popovers its chips open, above the sticky Needs you panel", () => {
-    const needsYou = rule('section[aria-labelledby="needs-you"]');
-    expect(Number(rule("header.top")["z-index"])).toBeGreaterThan(Number(needsYou["z-index"]));
+  it("keeps a full window's reason to one line, in the room its heading leaves but never none, cutting the name short first", () => {
+    expect(rule(".win-name")).toMatchObject({ overflow: "hidden" });
+    expect(rule(".win-why")).toMatchObject({ flex: "1 1 0", "min-width": "10em", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" });
+    expect(rule(".win-title")).toMatchObject({ height: "36px" });
   });
 
   it("keeps the header, banners and problem lines at their own height, taking it from the desk", () => {

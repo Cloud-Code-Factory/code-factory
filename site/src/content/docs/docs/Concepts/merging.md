@@ -8,7 +8,7 @@ Every job ends in a pull request. Code Factory merges it for you, but only once 
 [merge from a review terminal](#merge-from-a-review-terminal). When a merge can't finish, see
 [Stuck merges](#stuck-merges).
 
-![The Code Factory console: one job's pull request awaiting merge, one merge stuck in Needs you, and one job merging](../../../../assets/shots/console-merging.png)
+![The Code Factory console: the Needs you list open under its chip, with one job's pull request awaiting merge and one merge stuck, and one job merging](../../../../assets/shots/console-merging.png)
 
 ## From finished work to a pull request
 
@@ -197,6 +197,3 @@ To get a stuck merge moving, pick one:
 
 A job can also show as **stalled**: Code Factory couldn't move it on for a reason that's no prompt on its screen
 (GitHub couldn't be read, say). **Needs you** says why. Typing anything into its session sets it working again.
-
-While the window in front is itself one that needs you, **Needs you** is [hidden](/docs/concepts/jobs/#statuses), and that
-window gives the reason under its title bar.
