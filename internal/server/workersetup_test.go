@@ -59,7 +59,8 @@ func TestAWorkerBeingSetUpTakesNothingUntilFinish(t *testing.T) {
 		t.Fatalf("GitHub sign-in: %d %s", code, b)
 	}
 	s.WaitFor("it to be ready", func() bool { return now().CanFinish })
-	if ms := placementNow(t, s).Repos[0].Machines; ms[1].Pick || !ms[1].SettingUp || !strings.Contains(ms[1].Why, "it is being set up") {
+	if ms := placementNow(t, s).Repos[0].Machines; ms[1].Pick || !ms[1].MenuDisabled || !strings.Contains(ms[1].Why, "it is being set up") ||
+		ms[1].StartWhy != ms[1].Why || ms[1].TerminalWhy != ms[1].Why {
 		t.Errorf("ready, but not finished: %+v", ms)
 	}
 	for path, body := range map[string]string{

@@ -299,18 +299,94 @@ func TestMachinesListsEveryMachineWithAutosPick(t *testing.T) {
 	}
 }
 
-// Unreachable marks only a worker its last check couldn't reach, whatever else keeps it from jobs: a blank terminal
-// can open on any other.
-func TestMachinesMarkAnUnreachableWorker(t *testing.T) {
-	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true), repo("acme/gadgets", 3, false)},
-		[]config.Worker{{Alias: "mini", SessionsAtOnce: 1}, {Alias: "max", SessionsAtOnce: 2}}, 0)
-	w.ready["mini"] = workers.Readiness{Status: workers.Unreachable}
-	for _, r := range w.cfg.RepoList() {
-		for _, m := range w.s.Machines(r) {
-			if m.Unreachable != (m.Worker == "mini") {
-				t.Errorf("%s, %q: unreachable %t", r.Name, m.Worker, m.Unreachable)
-			}
+// Each machine says why Start can't start a job there and why no terminal opens there, apart from why Auto passes it
+// over, and whether the Machine menu disables it. It answers from what is known: the cloud account isn't asked afresh.
+func TestMachinesSayWhyNoStartAndNoTerminal(t *testing.T) {
+	const (
+		off   = "this repo may not run on workers (Where jobs run, in its settings, is The Mac only)"
+		setup = "it is being set up: press Finish in Settings › Workers once it is ready"
+		test  = "it is running a capacity test, and takes jobs again once that ends"
+		full  = "its 1 session at once is in use"
+		down  = "it is unreachable"
+	)
+	fill := func(w *placeWorld, alias string) {
+		if err := w.store.Put(state.Job{ID: "held" + alias, Repo: "acme/other", Numbers: []int{50}, Worker: alias, Status: state.Working}); err != nil {
+			w.t.Fatal(err)
 		}
+	}
+	unreachable := func(w *placeWorld) { w.ready["mini"] = workers.Readiness{Status: workers.Unreachable} }
+	notReady := func(w *placeWorld) {
+		w.ready["mini"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"gh sign-in"}}
+	}
+	settingUp := func(w *placeWorld) { w.cfg.Workers[0].SettingUp = true }
+	cloud := func(w *placeWorld) {
+		w.cfg.Workers[0].Cloud = &config.CloudWorker{}
+		w.s.GitHubApp = func(string) string { return "" }
+	}
+	for _, c := range []struct {
+		name            string
+		where           string // Where jobs run; "" is workers first
+		on              string // the machine asked about
+		set             func(w *placeWorld)
+		auto            string // what Auto's reason contains
+		start, terminal string
+		disabled        bool
+	}{
+		{name: "a free worker", on: "mini"},
+		{name: "a repo off workers", where: config.MacOnly, on: "mini", auto: off, start: off, terminal: off, disabled: true},
+		{name: "off workers comes first", where: config.MacOnly, on: "mini", set: settingUp, auto: off, start: off, terminal: off, disabled: true},
+		{name: "being set up", on: "mini", set: settingUp, auto: setup, start: setup, terminal: setup, disabled: true},
+		{name: "being set up and unreachable", on: "mini", set: func(w *placeWorld) { settingUp(w); unreachable(w) }, auto: setup, start: setup, terminal: setup, disabled: true},
+		{name: "a capacity test on a worker", on: "mini", set: func(w *placeWorld) { w.s.Testing = func(a string) bool { return a == "mini" } }, auto: test, start: test, terminal: test, disabled: true},
+		{name: "a capacity test on the Mac", set: func(w *placeWorld) { w.s.Testing = func(a string) bool { return a == "" } }, auto: test, start: test, terminal: test, disabled: true},
+		{name: "a full worker", on: "mini", set: func(w *placeWorld) { fill(w, "mini") }, auto: full, start: full},
+		{name: "a full Mac", set: func(w *placeWorld) { fill(w, "") }, auto: full, start: full},
+		{name: "unreachable", on: "mini", set: unreachable, auto: down, start: down, disabled: true},
+		{name: "unreachable and full", on: "mini", set: func(w *placeWorld) { unreachable(w); fill(w, "mini") }, auto: down, start: down, disabled: true},
+		{name: "not ready", on: "mini", set: notReady, auto: "gh sign-in"},
+		{name: "not ready doesn't hide full slots", on: "mini", set: func(w *placeWorld) { notReady(w); fill(w, "mini") }, auto: "gh sign-in", start: full},
+		{name: "not checked yet", on: "mini", set: func(w *placeWorld) { delete(w.ready, "mini") }, auto: notCheckedYet},
+		{name: "a memory pause on a worker", on: "mini", set: func(w *placeWorld) { w.s.mem = map[string]bool{"mini": true} }, auto: memoryWhy},
+		{name: "a memory pause on the Mac", set: func(w *placeWorld) { w.s.mem = map[string]bool{"": true} }, auto: memoryWhy},
+		{name: "the Mac, for a repo on workers only", where: config.WorkersOnly, auto: offTheMac},
+		{name: "the cloud refuses", on: "mini", set: func(w *placeWorld) {
+			cloud(w)
+			w.s.CloudWhy = func(_ context.Context, fresh bool) string {
+				if fresh {
+					w.t.Error("the cloud account was asked afresh")
+				}
+				return "the spend cap is reached"
+			}
+		}, auto: "the spend cap is reached"},
+		{name: "no GitHub App", on: "mini", set: func(w *placeWorld) {
+			cloud(w)
+			w.s.GitHubApp = func(string) string { return "the App isn't installed" }
+		}, auto: "the App isn't installed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := repo("acme/widgets", 3, true)
+			if c.where != "" {
+				r.WhereJobsRun = c.where
+			}
+			w := newPlaceWorld(t, []config.Repo{r}, []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}, 1)
+			if c.set != nil {
+				c.set(w)
+			}
+			ms := w.s.Machines(w.cfg.RepoList()[0])
+			m := ms[slices.IndexFunc(ms, func(m Machine) bool { return m.Worker == c.on })]
+			if (m.Why == "") != (c.auto == "") || !strings.Contains(m.Why, c.auto) {
+				t.Errorf("Auto: %q, want %q", m.Why, c.auto)
+			}
+			if m.StartWhy != c.start {
+				t.Errorf("a start by hand: %q, want %q", m.StartWhy, c.start)
+			}
+			if m.TerminalWhy != c.terminal {
+				t.Errorf("a terminal: %q, want %q", m.TerminalWhy, c.terminal)
+			}
+			if m.MenuDisabled != c.disabled {
+				t.Errorf("disabled in the menu: %t, want %t", m.MenuDisabled, c.disabled)
+			}
+		})
 	}
 }
 

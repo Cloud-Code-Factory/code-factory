@@ -115,7 +115,8 @@ terminal stays as it was last seen until the worker is back.
 With [workers](/docs/workers/), the repo's card's **Machine** menu picks where **Shell**, **Claude**, **Start triage**,
 **Review** and **Review & fix** open, as it does for **Start**: the machine the menu shows, Auto's pick until you pick
 another. Without workers there is no menu, and every terminal opens on this Mac. A worker you picked stays picked when its
-sessions at once fill up, and still opens terminals, since they hold no slot.
+sessions at once fill up, and still opens terminals, since they hold no slot. [Start by
+hand](/docs/where-jobs-run/#start-by-hand) says when these buttons are disabled.
 
 - A **Shell** on a worker is your login shell there, in the repo's clone on the worker
   (`~/code-factory/<owner>/<repo>`). The repo is cloned there the first time and fetched every time after, without

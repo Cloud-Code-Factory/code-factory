@@ -26,16 +26,16 @@ const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "C
 // OpenTerminal is a repo panel's Open terminal control: a shell in the repo's checkout, or Claude with no prompt in a worktree of its own (a
 // triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
 // terminal from an open pull request's Review).
-// Not on a device that may not open the live terminal.
-export function OpenTerminal({ repo, onOpen }: { repo: string; onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void> }) {
+// Both are disabled with why, when no terminal opens on the machine picked. Not on a device that may not open the live terminal.
+export function OpenTerminal({ repo, why, onOpen }: { repo: string; why?: string; onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void> }) {
   if (!useContext(TerminalAllowed)) return null;
   return (
     <p>
       <span>Open terminal:</span>{" "}
-      <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" onClick={() => onOpen(repo, "shell")}>
+      <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
         Shell
       </PendingButton>{" "}
-      <PendingButton aria-label={`Open Claude in ${repo}`} busyLabel="Opening…" onClick={() => onOpen(repo, "claude")}>
+      <PendingButton aria-label={`Open Claude in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "claude")}>
         Claude
       </PendingButton>
     </p>
