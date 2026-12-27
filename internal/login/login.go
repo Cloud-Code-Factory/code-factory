@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
 // Phase is where a login stands.
@@ -88,6 +89,11 @@ type Manager struct {
 	Timeout, LinkTimeout time.Duration
 	// OnSignedIn runs once a login for the folder ends signed in, before its state says done: the account's check.
 	OnSignedIn func(configDir string)
+	// Use asks for the machine a login runs on, "" this one (uses.Uses.Begin); the login has it until end is called: once
+	// its account or worker was checked again. An error is why it can't have it. nil: every login gets it.
+	Use func(worker string) (end func(), err error)
+	// Worker is which worker an alias is now (uses.Uses.Now): one added again under it has none of the old one's logins.
+	Worker uses.Now
 	// Remote is the command that runs `claude auth login` for configDir on the worker: over the worker's ssh
 	// connection (workers.SSH.Cmd), the folder made there when missing, its stdin and output claude's. nil: no login
 	// runs on a worker.
@@ -98,8 +104,33 @@ type Manager struct {
 	OnWorkerSignedIn func(worker, configDir string)
 
 	mu     sync.Mutex
-	logins map[Target]*run
+	logins map[place]*run
 	closed bool
+}
+
+// place is what a login signs in: this very worker's config folder, or this machine's.
+type place struct {
+	worker    uses.Worker
+	configDir string
+}
+
+// at is t's place, or an error when its worker isn't there any more.
+func (m *Manager) at(t Target) (place, error) {
+	if t.Worker == "" {
+		return place{configDir: t.ConfigDir}, nil
+	}
+	w, err := m.Worker.Is(t.Worker)
+	return place{w, t.ConfigDir}, err
+}
+
+// login is the login at t, running or the last one. m.mu is held.
+func (m *Manager) login(t Target) (place, *run, bool) {
+	at, err := m.at(t)
+	if err != nil {
+		return at, nil, false
+	}
+	r, ok := m.logins[at]
+	return at, r, ok
 }
 
 type run struct {
@@ -109,6 +140,7 @@ type run struct {
 	token  string // the token it signs in with, until it ends: never in st or an error
 	why    string // set before the kill: canceled, no link, shutting down
 	cancel context.CancelFunc
+	endUse func() // gives the machine back (Manager.Use)
 	done   chan struct{}
 }
 
@@ -139,7 +171,11 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	if m.closed {
 		return State{}, ErrClosed
 	}
-	if r, ok := m.logins[t]; ok && !r.st.ended() {
+	at, err := m.at(t)
+	if err != nil {
+		return State{}, err
+	}
+	if r, ok := m.logins[at]; ok && !r.st.ended() {
 		if token != "" {
 			return State{}, ErrUnderWay
 		}
@@ -148,6 +184,18 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	if t.Worker != "" && m.Remote == nil {
 		return State{}, ErrNoWorkers
 	}
+	endUse := func() {}
+	if m.Use != nil {
+		if endUse, err = m.Use(t.Worker); err != nil {
+			return State{}, err
+		}
+	}
+	started := false
+	defer func() {
+		if !started {
+			endUse()
+		}
+	}()
 	if t.Worker == "" && t.ConfigDir != "" {
 		if err := os.MkdirAll(t.ConfigDir, 0o700); err != nil {
 			return State{}, fmt.Errorf("creating the config folder: %w", err)
@@ -176,7 +224,7 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
-	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, done: make(chan struct{})}
+	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, endUse: endUse, done: make(chan struct{})}
 	w := &output{m: m, r: r}
 	cmd.Stdout, cmd.Stderr = w, w
 	stdin, err := cmd.StdinPipe()
@@ -189,10 +237,11 @@ func (m *Manager) start(t Target, token string) (State, error) {
 		cancel()
 		return State{}, fmt.Errorf("starting %s: %w", m.command(), err)
 	}
+	started = true
 	if m.logins == nil {
-		m.logins = map[Target]*run{}
+		m.logins = map[place]*run{}
 	}
-	m.logins[t] = r
+	m.logins[at] = r
 	link := m.LinkTimeout
 	if link <= 0 {
 		link = DefaultLinkTimeout
@@ -246,6 +295,7 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 		if last := lastLines(out); last != "" {
 			why += ": " + last
 		}
+		r.endUse()
 		r.st.Phase, r.st.Error = Failed, why
 		m.mu.Unlock()
 		close(r.done)
@@ -261,6 +311,7 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 		m.OnWorkerSignedIn(r.st.Worker, r.st.ConfigDir)
 	}
 	m.mu.Lock()
+	r.endUse()
 	r.st.Phase = Done
 	m.mu.Unlock()
 	close(r.done)
@@ -311,7 +362,7 @@ func (m *Manager) State(configDir string) (State, bool) {
 func (m *Manager) StateAt(t Target) (State, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r, ok := m.logins[t]
+	_, r, ok := m.login(t)
 	if !ok {
 		return State{Worker: t.Worker, ConfigDir: t.ConfigDir}, false
 	}
@@ -331,7 +382,7 @@ func (m *Manager) CodeAt(t Target, code string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	r, ok := m.logins[t]
+	_, r, ok := m.login(t)
 	if !ok || !r.st.Running() {
 		return ErrNotWaiting
 	}
@@ -347,7 +398,7 @@ func (m *Manager) Cancel(configDir string) State { return m.CancelAt(Target{Conf
 // worker kills claude once its input closes (workers.LoginScript).
 func (m *Manager) CancelAt(t Target) State {
 	m.mu.Lock()
-	r, ok := m.logins[t]
+	at, r, ok := m.login(t)
 	if !ok {
 		m.mu.Unlock()
 		return State{Worker: t.Worker, ConfigDir: t.ConfigDir}
@@ -357,7 +408,7 @@ func (m *Manager) CancelAt(t Target) State {
 		return r.st
 	}
 	if !r.st.Running() {
-		delete(m.logins, t)
+		delete(m.logins, at)
 		m.mu.Unlock()
 		return r.st
 	}
@@ -375,8 +426,8 @@ func (m *Manager) CancelAt(t Target) State {
 func (m *Manager) CancelOn(worker string) {
 	m.mu.Lock()
 	var runs []*run
-	for t, r := range m.logins {
-		if t.Worker != worker {
+	for at, r := range m.logins {
+		if !m.Worker.Ends(at.worker, worker) {
 			continue
 		}
 		if r.st.Running() {
@@ -384,7 +435,7 @@ func (m *Manager) CancelOn(worker string) {
 			r.cancel()
 			runs = append(runs, r)
 		}
-		delete(m.logins, t)
+		delete(m.logins, at)
 	}
 	m.mu.Unlock()
 	for _, r := range runs {

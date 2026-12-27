@@ -26,6 +26,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workerbin"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -62,10 +63,10 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	}
 	r := w.ssh.Check(ctx, w.alias, accts, needs...)
 	if r.Status == workers.Unreachable {
-		w.reach.Note(w.alias, workers.UnreachableError{Msg: r.Error})
+		w.note(ctx, workers.UnreachableError{Msg: r.Error})
 		return gated{}, refusal{kind: ErrUnreachable, msg: r.Error}
 	}
-	w.reach.Note(w.alias, nil)
+	w.note(ctx, nil)
 	if missing := r.MachineMissing(); len(missing) > 0 {
 		return gated{}, refusedBy(ErrNotReady, "worker "+w.alias, workers.It(fmt.Sprintf("isn't ready: it needs %s", strings.Join(missing, ", "))))
 	}
@@ -88,8 +89,7 @@ func (w worker) gate(ctx context.Context, wh What) (gated, error) {
 	return g, nil
 }
 
-// starting on a worker counts the start in Starts.
-func (w worker) starting() (func(), bool) { return w.starts.add(w.alias) }
+func (w worker) starting(kind uses.Kind) (func(), error) { return w.uses.Begin(w.alias, kind) }
 
 // tmuxServer is code-factory's tmux server on the worker, reached over its shared connection.
 func (w worker) tmuxServer() *tmux.Tmux {
@@ -172,7 +172,7 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 			slog.Warn("a launch file left on a worker", "worker", w.alias, "file", file, "error", rerr)
 		}
 		if workers.IsUnreachable(err) || errors.Is(err, context.DeadlineExceeded) {
-			w.reach.Note(w.alias, workers.UnreachableError{Msg: err.Error()})
+			w.note(ctx, workers.UnreachableError{Msg: err.Error()})
 			return got, fmt.Errorf("worker %s %w: %w", w.alias, ErrUnreachable, err)
 		}
 		return got, err

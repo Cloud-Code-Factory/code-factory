@@ -1,10 +1,13 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
 // firstRunPath is GET /api/term/first-run?worker=&configDir=: a terminal's WebSocket (internal/term) on claude, run on
@@ -29,9 +32,16 @@ func (s *Server) firstRun(w http.ResponseWriter, r *http.Request) {
 		term.Gone(w, r, "no account of a repo that may run on workers has that config folder on "+worker)
 		return
 	}
-	if s.Capacity != nil && s.Capacity.On(worker) {
-		term.CantOpen(w, r, "a capacity test is running on the worker: open this once it has ended")
+	// Asked for before the terminal open there, if one is, is taken over: the worker isn't free in between.
+	end, err := s.Use(uses.FirstRun)(worker)
+	if errors.As(err, new(config.NotFound)) {
+		term.Gone(w, r, err.Error())
 		return
 	}
+	if err != nil {
+		term.CantOpen(w, r, err.Error())
+		return
+	}
+	defer end()
 	s.FirstRuns.Serve(w, r, firstrun.Target{Worker: worker, ConfigDir: folder})
 }

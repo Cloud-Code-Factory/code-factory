@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -50,6 +52,8 @@ type Manager struct {
 	// Readiness is a worker's last readiness check (workers.Monitor.Last): a worker's usage for an account is taken in
 	// only while it is signed in there as here. nil: no worker's usage is taken in.
 	Readiness func(alias string) (workers.Readiness, bool)
+	// Uses is asked for the machine before every start (machine.Begin); nil: every start gets it.
+	Uses *uses.Uses
 	// Placement says whether a machine can take a job or a blank terminal: asked before every start (refusedBy). nil: one
 	// that knows only the config, the state file and the capacity tests, so no cloud worker takes a job.
 	Placement *placement.Checker
@@ -61,12 +65,9 @@ type Manager struct {
 
 	mu       sync.Mutex
 	starting map[string]bool // repo#number of items a Start holds right now
-	// starts counts, by worker alias ("" the Mac), the starts under way on it (machine.Begin): an asleep Fly Sprite isn't
-	// asleep while one is. It keeps them off a machine that is held (HoldWorker).
-	starts machine.Starts
-	queues tracker.Cache // each repo's last queue read
-	idle   idleClock     // how long each busy job's screen has read idle (idle.go)
-	server serverWatch   // the Mac's tmux server's pid, as the screen check last read it (server.go)
+	queues   tracker.Cache   // each repo's last queue read
+	idle     idleClock       // how long each busy job's screen has read idle (idle.go)
+	server   serverWatch     // the Mac's tmux server's pid, as the screen check last read it (server.go)
 
 	// serversMu guards what the round trips to the workers read of their tmux servers (server.go): each one's pid,
 	// the windows of code-factory's session there, and the workers whose jobs the restart check left until they are
@@ -81,6 +82,10 @@ type Manager struct {
 	// shrunk to share a collect (worker.go): their next collect asks for a full part (machine.Spool.Whole).
 	wholeMu    sync.Mutex
 	wholeParts map[string]bool
+
+	// startsMu guards starts: the starts of jobs and blank terminals under way (starts.go).
+	startsMu sync.Mutex
+	starts   map[*starting]bool
 
 	openMu  sync.Mutex
 	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
@@ -251,7 +256,7 @@ func inQueue(q tracker.Queue, repo, kind string, numbers []int) (tracker.Item, e
 func (m *Manager) refusedBy(ctx context.Context, repo config.Repo, worker string, work placement.Work) error {
 	p := m.Placement
 	if p == nil {
-		p = &placement.Checker{Cfg: m.Cfg, Store: m.Store, Testing: m.WorkerHeld}
+		p = &placement.Checker{Cfg: m.Cfg, Store: m.Store, Testing: m.Uses.Testing}
 	}
 	if why := p.Refuses(ctx, repo, worker, work); why.Kind != placement.None {
 		return WorkerNotReady{Worker: worker, Msg: why.Refusal(work, repo.Name, worker), Reason: why}
@@ -265,7 +270,7 @@ func (m *Manager) knownWorker(worker string) error {
 		return nil
 	}
 	if _, ok := m.Cfg.Worker(worker); !ok {
-		return RefusedBy(worker, "", workers.Says(fmt.Sprintf("no worker named %q in the config", worker)))
+		return noWorker(worker)
 	}
 	if m.Workers == nil {
 		return RefusedBy(worker, "", workers.Says(errNoWorkers.Error()))
@@ -342,9 +347,24 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		SessionID: sessions.NewSessionID(), HookToken: newID() + newID(), Started: time.Now().UTC(), Implementers: implementers,
 		RepoConfig: &repo, Title: q.Title(kind, numbers),
 	}
+	st, err := m.startOn(ctx, uses.Job, worker)
+	if err != nil {
+		return state.Job{}, err
+	}
+	defer st.end()
+	// With its worker removed, there is no failed job to look into.
 	fail := func(err error) (state.Job, error) {
 		j.Status, j.Error = state.Failed, err.Error()
-		j, perr := m.add(ctx, j)
+		var perr error
+		if j.Claimed { // kept whatever became of its worker, so that the claim shows
+			j, perr = m.add(ctx, j)
+		} else {
+			j.Since = time.Now().UTC()
+			if !m.Uses.Keep(st.on, func() { perr = m.Store.Put(j) }) {
+				return state.Job{}, noWorker(worker)
+			}
+			m.afterChange(ctx, state.Job{}, j)
+		}
 		if perr != nil {
 			return j, errors.Join(err, perr)
 		}
@@ -352,22 +372,24 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	}
 
 	// The gate (machine.Begin): the rule for a refusal is about its kind, not about the machine.
-	begun, err := m.machineFor(worker).Begin(ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
+	begun, err := m.machineFor(worker).Begin(st.ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
 	switch {
 	case errors.Is(err, machine.ErrSignInRefused):
 		return fail(err)
 	case errors.Is(err, machine.ErrNotReady):
 		name, why := machine.Why(err)
-		return state.Job{}, RefusedBy(worker, name, why)
+		return state.Job{}, st.refused(RefusedBy(worker, name, why))
+	case errors.As(err, new(config.NotFound)):
+		return state.Job{}, noWorker(worker)
 	case err != nil:
-		return m.failBeforeClaim(worker, err, fail)
+		return m.failBeforeClaim(st, err, fail)
 	}
 	defer begun.Done()
 	// A cloud worker's job reaches GitHub through a grant of its own, placed before its clone needs it; a
 	// start that doesn't end with the job running revokes it.
-	granted, err := m.useGrant(ctx, begun, worker, repo.Name, j.ID, "job")
+	granted, err := m.useGrant(st.ctx, begun, worker, repo.Name, j.ID, "job")
 	if err != nil {
-		return state.Job{}, err
+		return state.Job{}, st.refused(err)
 	}
 	if granted {
 		defer func() {
@@ -376,9 +398,9 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 			}
 		}()
 	}
-	wt, err := begun.Worktree(ctx, j.Name)
+	wt, err := begun.Worktree(st.ctx, j.Name)
 	if err != nil {
-		return m.failBeforeClaim(worker, err, fail)
+		return m.failBeforeClaim(st, err, fail)
 	}
 	j.Worktree, j.Branch, j.Name, j.Notice = wt.Path, wt.Branch, wt.Name, wt.Notice
 	err = claims.Claim(ctx, repo, j.Numbers, j.Name)
@@ -387,6 +409,15 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return fail(fmt.Errorf("claiming: %w", err))
 	}
 	j.Claimed = true
+	unclaim := func(err error, why string) (state.Job, error) {
+		rerr := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, why)
+		j.Claimed = rerr != nil
+		m.refreshAfterChange(ctx, repo)
+		return fail(errors.Join(fmt.Errorf("starting its session: %w", err), rerr))
+	}
+	if st.gone() { // removed while it was claimed: no session opens there
+		return unclaim(noWorker(worker), "had its worker removed as it started")
+	}
 	// Started is when its session starts, stamped before its window opens: a tmux server lost while the job was being
 	// set up (lostWith) isn't the one its session runs on, and a server seen running after this stamp (a screen check
 	// beside the start) is the one its window opened on.
@@ -394,22 +425,32 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	opened, err := begun.Open(ctx, machine.Opening{Name: j.Name, Dir: j.Worktree, JobID: j.ID, SessionID: j.SessionID,
 		Prompt: prompt, HookToken: j.HookToken})
 	j.PluginDir, j.Spool = opened.PluginDir, opened.Spool
-	w := opened.Window
 	if err != nil {
-		rerr := claims.Release(context.WithoutCancel(ctx), repo, j.Numbers, j.Name, "failed to start its session")
-		j.Claimed = rerr != nil
-		m.refreshAfterChange(ctx, repo)
-		return fail(errors.Join(fmt.Errorf("starting its session: %w", err), rerr))
+		return unclaim(err, "failed to start its session")
 	}
-	j.Window, j.Pane, j.Status = w.ID, w.Pane, state.Working
-	return m.add(ctx, j)
+	j.Window, j.Pane, j.Status = opened.Window.ID, opened.Window.Pane, state.Working
+	j.Since = time.Now().UTC()
+	if !m.Uses.Keep(st.on, func() { err = m.Store.Put(j) }) {
+		left, _, eerr := m.endWindow(context.WithoutCancel(ctx), j, machine.Keep)
+		if left.KillOnReach != "" { // it won't be back
+			eerr = machine.ErrUnreachable
+		}
+		if eerr != nil {
+			slog.Warn("a job's session left on a removed worker", "job", j.Name, "worker", worker, "error", eerr)
+		}
+		j.Window, j.Pane, j.KillOnReach = "", "", ""
+		return unclaim(noWorker(worker), "had its worker removed as it started")
+	}
+	m.afterChange(ctx, state.Job{}, j)
+	return j, err
 }
 
 // failBeforeClaim is a start that went wrong before anything was claimed: refused when its machine can't be reached
 // (WorkerNotReady), so the queue item stays queued, and a failed job otherwise.
-func (m *Manager) failBeforeClaim(worker string, err error, fail func(error) (state.Job, error)) (state.Job, error) {
+func (m *Manager) failBeforeClaim(st *starting, err error, fail func(error) (state.Job, error)) (state.Job, error) {
+	worker := st.on.Alias
 	if errors.Is(err, machine.ErrUnreachable) {
-		return state.Job{}, RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err)))
+		return state.Job{}, st.refused(RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err))))
 	}
 	return fail(err)
 }
@@ -417,7 +458,7 @@ func (m *Manager) failBeforeClaim(worker string, err error, fail func(error) (st
 // machineFor is the machine a job or a blank terminal names by its worker: none is this Mac (ADR 0010).
 func (m *Manager) machineFor(worker string) machine.Machine {
 	return machine.Machines{Dir: m.Dir, Home: m.home(), Env: m.Env, Claude: m.Cfg.ClaudeBin(), Self: m.Self, PluginDir: m.PluginDir,
-		HookBase: m.HookBase, SSH: m.Workers, Reach: m.Reach, WorkerBin: m.WorkerBin, Starts: &m.starts, Tmux: m.Tmux,
+		HookBase: m.HookBase, SSH: m.Workers, Reach: m.Reach, WorkerBin: m.WorkerBin, Uses: m.Uses, Tmux: m.Tmux,
 		WorkerSocket: m.WorkerSocket}.For(worker)
 }
 
@@ -474,44 +515,3 @@ func specPrompt(spec int, ready string, implementers int) string {
 func issuesPrompt(numbers []int, implementers int) string {
 	return fmt.Sprintf("/code-factory:implement-issues %s --implementers %d", strings.Trim(fmt.Sprint(numbers), "[]"), implementers)
 }
-
-// InUse is what keeps the worker alias from being removed: its live jobs and open blank terminals, named (window.InUse),
-// and those starting there, which have no name yet.
-func (m *Manager) InUse(alias string) []string {
-	// The starts first: one counts until what it started is on the state file.
-	starting := m.starts.On(alias)
-	uses := window.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
-	if len(uses) == 0 && starting > 0 {
-		uses = append(uses, "one is starting")
-	}
-	return uses
-}
-
-// HoldWorker keeps jobs and terminals off the worker alias ("" the Mac) until release is called, for a capacity test; an error when it
-// has some, or one is starting. No start can begin between that look and the hold.
-func (m *Manager) HoldWorker(alias string) (release func(), err error) {
-	var uses []string
-	release, ok := m.starts.Hold(alias, func() bool {
-		uses = window.InUse(m.Store.Jobs(), m.Store.Terminals(), alias)
-		return len(uses) == 0
-	})
-	name := "worker " + alias
-	if alias == "" {
-		name = "the Mac"
-	}
-	switch {
-	case ok:
-		return release, nil
-	case len(uses) > 0:
-		return nil, Refused{fmt.Sprintf("%s is in use, so its capacity can't be tested now: %s", name, strings.Join(uses, ", "))}
-	}
-	return nil, Refused{fmt.Sprintf("a job or a terminal is starting on %s, or an earlier capacity test is being cleaned up there: try again in a moment", name)}
-}
-
-// WorkerHeld says whether the worker alias ("" the Mac) is held from jobs (HoldWorker).
-func (m *Manager) WorkerHeld(alias string) bool { return m.starts.Held(alias) }
-
-// Busy says whether anything uses the worker alias (InUse): a Fly Sprite nothing uses is asleep, and its shared
-// connection, which a terminal's view is attached over, is closed. A window still to end there doesn't keep it awake: it
-// is ended when the worker is next reached.
-func (m *Manager) Busy(alias string) bool { return len(m.InUse(alias)) > 0 }

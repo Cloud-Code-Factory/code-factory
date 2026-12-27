@@ -40,6 +40,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -62,6 +63,8 @@ type Server struct {
 	Sched *scheduler.Scheduler
 	// Accounts is each account's plan, login and usage (config.go); nil: none shown.
 	Accounts *accounts.Watcher
+	// Uses knows what is using each machine: whatever runs on one asks it first (uses.go). nil: nothing is in the way.
+	Uses *uses.Uses
 	// Logins signs accounts in from the page (login.go); nil: no Sign in.
 	Logins *login.Manager
 	// GitHubLogins signs workers in to GitHub from the page (githubsignin.go), one at a time each; nil: no Sign in.
@@ -350,7 +353,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		if s.Sched != nil {
 			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
 		}
-		st.MacTesting = s.Jobs.WorkerHeld(capacity.Mac)
+		st.MacTesting = s.Uses.Testing(capacity.Mac)
 		st.QueuesReadAt = s.queuesReadAt()
 		for _, j := range all {
 			if !j.Dismissed {

@@ -125,6 +125,11 @@ func InUse(jobs []state.Job, terminals []state.Terminal, alias string) []string 
 	return out
 }
 
+// InUseIn is InUse of the jobs and terminals in store.
+func InUseIn(store *state.Store) func(alias string) []string {
+	return func(alias string) []string { return InUse(store.Jobs(), store.Terminals(), alias) }
+}
+
 // CloseRule is what becomes of t's worktree when it ends. A review terminal's branch isn't its own, so what counts is
 // whether origin has all of it. A fork's has a branch of its own, as any Claude terminal has.
 func CloseRule(t state.Terminal) machine.Rule {

@@ -110,10 +110,10 @@ func (s *Server) startLogin(w http.ResponseWriter, r *http.Request) {
 	logAction("sign in", err, "worker", folder.Worker, "configDir", folder.ConfigDir)
 	if err != nil {
 		code := http.StatusInternalServerError
-		if errors.Is(err, login.ErrClosed) || errors.Is(err, login.ErrNoWorkers) {
+		if errors.Is(err, login.ErrNoWorkers) {
 			code = http.StatusServiceUnavailable
 		}
-		httpError(w, code, err.Error())
+		notStarted(w, err, code)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"login": st})

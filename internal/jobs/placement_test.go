@@ -10,6 +10,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -21,7 +23,7 @@ func placedManager(t *testing.T) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &Manager{Store: store, Workers: &workers.SSH{}, Cfg: &config.Config{MachineSessions: 1,
+	return &Manager{Store: store, Uses: uses.New(window.InUseIn(store), nil), Workers: &workers.SSH{}, Cfg: &config.Config{MachineSessions: 1,
 		Repos:   []config.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, {Name: "acme/local", WhereJobsRun: config.MacOnly}},
 		Workers: []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}}}
 }
@@ -64,7 +66,7 @@ func TestAJobStartRefusesAMachineThatCantTakeIt(t *testing.T) {
 		refusedFor(t, name+", a full Mac", err, placement.SlotsFull, "the Mac can't take acme/widgets's job now: its 1 session at once is in use")
 
 		m = placedManager(t)
-		release, err := m.HoldWorker("mini")
+		release, err := m.Uses.Begin("mini", uses.CapacityTest)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -100,7 +102,7 @@ func TestABlankTerminalRefusesAMachineThatCantTakeIt(t *testing.T) {
 		refusedFor(t, name+", a worker being set up", err, placement.SettingUp,
 			"worker mini is being set up: press Finish in Settings › Workers once it is ready")
 
-		release, err := m.HoldWorker("")
+		release, err := m.Uses.Begin("", uses.CapacityTest)
 		if err != nil {
 			t.Fatal(err)
 		}

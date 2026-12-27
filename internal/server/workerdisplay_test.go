@@ -22,6 +22,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -49,7 +51,8 @@ func startDisplays(t *testing.T, remote string) *displaysRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d.h.Jobs = &jobs.Manager{Cfg: d.sw.Cfg, Store: store}
+	d.h.Uses = uses.New(window.InUseIn(store), d.sw.Cfg.Worker)
+	d.h.Jobs = &jobs.Manager{Cfg: d.sw.Cfg, Store: store, Uses: d.h.Uses}
 	d.h.Workers = &fakeChecker{results: map[string]workers.Readiness{}}
 	d.h.RunOnWorker = func(_ context.Context, alias, script string) ([]byte, error) {
 		d.mu.Lock()

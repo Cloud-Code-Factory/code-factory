@@ -316,8 +316,9 @@ func printNotes(w io.Writer, r workers.Readiness) {
 // check yet at once, and one whose last check ran with other accounts or logins here than now (as before this
 // machine's logins were first read), and checks every worker every recheck, until ctx ends. A worker added with neither number, whose machine wasn't read yet, gets those suggested for it. A worker the CLI removed is
 // forgotten, even when one was added again under its alias before the next reload: that may be another machine, and
-// starts with nothing of the old one's; removed (nil: nothing) then ends what still runs there. A worker held (server.HoldsWorker) is left alone until it no longer is; nil
-// holds none.
+// starts with nothing of the old one's; removed (nil: nothing) then ends what still runs there, while the other workers
+// are looked after: it is waited for only once ctx ends. A worker held (server.HoldsWorker) is left alone until it no
+// longer is; nil holds none.
 func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, held func(alias string) bool, removed func(alias string), reload, recheck time.Duration) {
 	var mu sync.Mutex
 	checking := map[string]bool{}
@@ -342,12 +343,14 @@ func watchWorkers(ctx context.Context, cfg *config.Config, m *workers.Monitor, h
 		forgets int    // Monitor.Forgets then: a removal here, unlike the CLI's, has forgotten it already
 	}
 	known := map[string]entry{}
+	var ending sync.WaitGroup
+	defer ending.Wait()
 	for {
 		_, _ = cfg.ReloadWorkers()
 		for alias, was := range known {
 			if w, ok := cfg.Worker(alias); !ok || w.Added != was.added {
 				if m.ForgetIf(alias, was.forgets) && removed != nil {
-					removed(alias)
+					ending.Go(func() { removed(alias) })
 				}
 				delete(known, alias)
 			}

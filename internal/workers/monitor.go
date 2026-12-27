@@ -28,8 +28,8 @@ type Monitor struct {
 	// Reach is where each worker's checks note whether it got through, and where Last reads a worker that dropped off
 	// since its last check (the jobs' own commands to it note that too); nil: none.
 	Reach *Reach
-	// Busy says whether the worker has jobs, or one starting: a Fly Sprite without is Asleep. nil: every worker
-	// has, so none sleeps.
+	// Busy says whether anything uses the worker (uses.Uses.Awake): a Fly Sprite that nothing uses is Asleep. nil: every
+	// worker is used, so none sleeps.
 	Busy func(alias string) bool
 	// LocalNetworkHint has an unreachable worker on the local network noted as one macOS may be keeping this process
 	// from (LocalNetworkNote): the app on a Mac sets it. The CLI doesn't, as its ssh runs from a terminal, with that
@@ -252,7 +252,7 @@ func (m *Monitor) isSprite(alias string) bool {
 	return sprite
 }
 
-// asleep says whether the worker is a Fly Sprite with no jobs, none starting.
+// asleep says whether the worker is a Fly Sprite that nothing uses.
 func (m *Monitor) asleep(alias string) bool {
 	return m.Busy != nil && !m.Busy(alias) && m.isSprite(alias)
 }
@@ -317,7 +317,7 @@ func (m *Monitor) Stale(alias string) bool {
 }
 
 // Last is the worker's last readiness check, by the accounts needed now; false when none ran yet. A worker that couldn't
-// be reached since (Reach) is Unreachable, with what ssh said, and LocalNetworkNote where it applies. A Fly Sprite with no jobs that isn't Unreachable is Asleep, with
+// be reached since (Reach) is Unreachable, with what ssh said, and LocalNetworkNote where it applies. A Fly Sprite that nothing uses and that isn't Unreachable is Asleep, with
 // what its last check found in LastStatus, and the rest of that check kept; one never checked is Asleep too, so it
 // can take a job, whose start checks it.
 func (m *Monitor) Last(alias string) (Readiness, bool) {

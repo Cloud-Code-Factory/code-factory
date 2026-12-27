@@ -305,7 +305,7 @@ func (s *Server) removeCloudWorker(ctx context.Context, wk config.Worker) error 
 	if s.Jobs != nil {
 		defer s.Jobs.KeepLeft(wk.Alias)() // until it is deleted there, or back in the config
 	}
-	if err := s.cfg.RemoveWorker(wk.Alias, s.inUse); err != nil {
+	if err := s.takeOut(wk.Alias); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)

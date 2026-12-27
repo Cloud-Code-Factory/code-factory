@@ -10,12 +10,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
 // The sign-in link claude prints, inside an OSC 8 hyperlink, as `claude auth login` does with no terminal attached.
@@ -419,4 +421,92 @@ func waitPhaseAt(t *testing.T, m *login.Manager, tg login.Target, phase login.Ph
 	}
 	t.Fatalf("login for %+v never reached %s: %+v", tg, phase, st)
 	return st
+}
+
+// A login has its worker until the worker was checked again, or it failed; one that rejoins it asks for nothing, and one
+// that couldn't start gives it back.
+func TestALoginHasItsWorkerUntilItIsOver(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	var mu sync.Mutex
+	var workers []string
+	m.Remote = remote(bin, &workers, &mu)
+	var asked, given atomic.Int32
+	m.Use = func(worker string) (func(), error) {
+		if worker != "mini" {
+			t.Errorf("asked for %q", worker)
+		}
+		asked.Add(1)
+		given.Add(1)
+		return func() { given.Add(-1) }, nil
+	}
+	m.OnWorkerSignedIn = func(string, string) {
+		if given.Load() != 1 {
+			t.Error("the worker was given back before it was checked")
+		}
+	}
+	tg := login.Target{Worker: "mini"}
+	for range 2 {
+		if _, err := m.StartAt(tg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitPhaseAt(t, m, tg, login.Waiting)
+	if asked.Load() != 1 || given.Load() != 1 {
+		t.Errorf("asked %d times, given %d, want once", asked.Load(), given.Load())
+	}
+	if err := m.CodeAt(tg, "good"); err != nil {
+		t.Fatal(err)
+	}
+	waitPhaseAt(t, m, tg, login.Done)
+	if given.Load() != 0 {
+		t.Error("it still has the worker once signed in")
+	}
+	if _, err := m.StartAt(tg); err != nil {
+		t.Fatal(err)
+	}
+	if m.CancelAt(tg); given.Load() != 0 {
+		t.Error("it still has the worker once canceled")
+	}
+	m.Remote = func(ctx context.Context, _, _ string) *exec.Cmd { return exec.CommandContext(ctx, "/no/such/ssh") }
+	if _, err := m.StartAt(tg); err == nil || asked.Load() != 3 || given.Load() != 0 {
+		t.Errorf("one that couldn't start: %v, asked %d times, given %d", err, asked.Load(), given.Load())
+	}
+}
+
+// A worker added again under the alias doesn't take up the old one's sign-in, and ending that leaves its own.
+func TestAWorkerAddedAgainKeepsItsOwnLogin(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	var mu sync.Mutex
+	var workers []string
+	m.Remote = remote(bin, &workers, &mu)
+	added := "first"
+	m.Worker = func(alias string) (uses.Worker, error) { return uses.Worker{Alias: alias, Added: added}, nil }
+	tg := login.Target{Worker: "mini"}
+	if _, err := m.StartAt(tg); err != nil {
+		t.Fatal(err)
+	}
+	waitPhaseAt(t, m, tg, login.Waiting)
+	added = "second"
+	if st, ok := m.StateAt(tg); ok {
+		t.Errorf("the new worker has the old one's sign-in: %+v", st)
+	}
+	if err := m.CodeAt(tg, "good"); !errors.Is(err, login.ErrNotWaiting) {
+		t.Errorf("a code for the new worker went to the old one: %v", err)
+	}
+	if _, err := m.StartAt(tg); err != nil {
+		t.Fatal(err)
+	}
+	waitPhaseAt(t, m, tg, login.Waiting)
+	m.CancelOn("mini")
+	if st, _ := m.StateAt(tg); st.Phase != login.Waiting {
+		t.Errorf("the new worker's sign-in was ended: %+v", st)
+	}
+	added = "first"
+	if st, ok := m.StateAt(tg); ok {
+		t.Errorf("the old one's is kept: %+v", st)
+	}
 }

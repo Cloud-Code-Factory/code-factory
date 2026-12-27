@@ -20,6 +20,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -109,7 +111,8 @@ func startWorkers(t *testing.T, body string) *workersRig {
 		"box":  {Status: workers.NotReady, Missing: []string{"tmux", "gh sign-in"}, CPUs: 4, Memory: 8 << 30},
 	}}
 	rig.h = server.New(cfg, os.DirFS(t.TempDir()), &server.Guard{Port: 7390, Token: []byte(rig.local)})
-	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store}
+	rig.h.Uses = uses.New(window.InUseIn(rig.store), cfg.Worker)
+	rig.h.Jobs = &jobs.Manager{Cfg: cfg, Store: rig.store, Uses: rig.h.Uses}
 	rig.h.Workers = rig.checker
 	rig.h.SSHAliases = func() []string { return []string{"box", "mini", "nas"} }
 	// The same server behind the LAN listener's guard: a remote device.

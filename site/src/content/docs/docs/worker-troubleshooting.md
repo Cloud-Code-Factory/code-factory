@@ -12,7 +12,7 @@ line. Then go to what you see:
   [outdated encryption](#outdated-encryption).
 - **[Unreachable](#unreachable)**, or a job with a **worker unreachable** badge: SSH doesn't connect, sometimes [though it
   does from a terminal](#no-route-to-host-but-ssh-works-in-a-terminal).
-- **[Asleep](#asleep)**: a Fly Sprite with no jobs.
+- **[Asleep](#asleep)**: a Fly Sprite with nothing running there.
 
 After a fix made on the worker itself, click **Check again** in its details.
 
@@ -28,7 +28,7 @@ says so on its line: **2 problems stop its jobs**, or **1 warning** for one that
 - **Setting up**: a worker whose [setup](/docs/add-a-worker/#the-setup-checklist) isn't finished, with the step that
   needs you on its line, or **Ready to finish**. It takes no jobs.
 - **[Unreachable](#unreachable)**: SSH doesn't connect.
-- **[Asleep](#asleep)**: a Fly Sprite with no jobs.
+- **[Asleep](#asleep)**: a Fly Sprite with nothing running there.
 - **Not checked yet**: its first check since Code Factory started hasn't finished.
 
 ![The console's Workers settings: the Mac, a ready Mac mini open with its account, its job and its two numbers, a Linux box that needs you, and an asleep Fly Sprite](../../../assets/shots/workers-settings.png)
@@ -45,7 +45,8 @@ its jobs, then:
 - **Check again** runs the readiness check now.
 - **Remove**, apart from the rest, takes the worker out. It is refused while the worker still has live jobs or
   open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or
-  terminal is starting there too: try again in a moment. Neither a job that was stopped,
+  terminal is starting there too: try again in a moment. Removing it with
+  the CLI calls off what is only just starting instead. Anything else Code Factory runs there is ended. Neither a job that was stopped,
   failed or merged nor a terminal you closed holds the worker, even if that was while it couldn't be reached: their windows
   there are left as they are, and the job stays in your **Jobs** list. For a worker
   with a wall display it offers to remove the display first, which it can't do later; **Remove only the worker** leaves the
@@ -176,7 +177,8 @@ carries on. The jobs on a worker it can't reach are left as they are, and gone o
 
 ## Asleep
 
-Nothing is wrong: it is a [Fly Sprite](/docs/fly-sprites/) with no jobs. It isn't checked, so it can suspend; it is checked when a job is
+Nothing is wrong: it is a [Fly Sprite](/docs/fly-sprites/) where Code Factory runs nothing: no job, terminal,
+install, sign-in, capacity test or change to its wall display. It isn't checked, so it can suspend; it is checked when a job is
 about to start on it. Its details keep what its last check found, and **Check again** still checks it at once.
 
 One whose last check found something that stops its jobs shows **Needs you** instead, and takes no jobs until you fix it and
