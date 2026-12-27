@@ -2,8 +2,8 @@ name: Mac tests
 
 # The repo's full test suite (`make test`) on a Mac, every night on main. The Test workflow (test.yml) runs it on Linux
 # only, and Code Factory runs on a Mac: without this, a test that fails only there is first seen when a release's Build
-# job fails on it, as 0.8.0's did. It runs what that job runs before it builds the app (release.yml), on the same runner
-# and with the same settings, so keep the two alike.
+# job fails on it, as 0.8.0's did. It runs what that job runs before it builds the app (release.yml), with the same
+# settings and on the same macOS, so keep the two alike. The machine is GitHub's, which is free, not the release's.
 #
 # A failed run is mailed to whoever last changed the schedule below (GitHub's rule), and shows under Actions > Mac tests. To
 # try a branch on a Mac before it is merged: Run workflow there, and pick the branch.
