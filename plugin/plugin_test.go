@@ -19,6 +19,7 @@ func TestWriteOutWritesThePluginWithoutTests(t *testing.T) {
 		t.Fatalf("WriteOut = %q, want %q", p, want)
 	}
 	for _, f := range []string{".claude-plugin/plugin.json", "skills/merge/SKILL.md", "skills/implement-issues/SKILL.md",
+		"skills/implement-spec/LICENSE-mattpocock-skills",
 		"scripts/merge-gate.ts", "scripts/wait-for-checks.ts", "scripts/needs-node.sh", "package.json"} {
 		if _, err := os.Stat(filepath.Join(p, f)); err != nil {
 			t.Errorf("%s isn't written: %v", f, err)
