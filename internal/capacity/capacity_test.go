@@ -18,6 +18,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/capacity"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -46,6 +47,13 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	r := &rig{on: "box", home: t.TempDir(), sh: "/bin/sh"}
+	// What a test leaves when this test binary dies is ended then. TestCrashHelper has no watcher of its own: what is left
+	// when it dies is for the product to remove, and for the watcher of the binary that started it.
+	if os.Getenv(crashing) == "" {
+		if err := testwatch.Folder(r.home); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r.reads(func() (resources.Reading, error) { return reading(2*gb, 32*gb), nil })
 	r.Manager = r.manager(t, t.TempDir())
 	return r

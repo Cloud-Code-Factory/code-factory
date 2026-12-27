@@ -22,6 +22,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -214,6 +215,9 @@ func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 func macCapacity(t *testing.T, rig *workersRig) (home string) {
 	t.Helper()
 	home = t.TempDir()
+	if err := testwatch.Folder(home); err != nil { // what is tested there has none of this binary's environment
+		t.Fatal(err)
+	}
 	bin := t.TempDir()
 	node, err := exec.LookPath("node")
 	if err != nil {
