@@ -196,8 +196,8 @@ type File struct {
 	// LoginItemAsked: you were asked about Open at login (the menu bar's question, or Finish setup), so the menu bar
 	// never asks again (guide.go).
 	LoginItemAsked bool `json:"loginItemAsked,omitempty"`
-	// Active is when there was last activity (activity.go).
-	Active time.Time `json:"active,omitzero"`
+	// LastActivity is when there was last activity (activity.go).
+	LastActivity time.Time `json:"lastActivity,omitzero"`
 	// Saved is when the file was last written: the last time this code-factory is known to have run, at which a
 	// restart ends a memory pause the file can't hold (auto.go).
 	Saved time.Time `json:"saved,omitzero"`
@@ -323,7 +323,7 @@ func (s *Store) Update(id string, change func(*Job) bool) (Job, bool, error) {
 func (s *Store) noteStatus(from Status, j Job) {
 	logStatus(from, j)
 	if isActivity(from, j.Status) {
-		s.f.Active = s.clock()
+		s.f.LastActivity = s.clock()
 	}
 }
 

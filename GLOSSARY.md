@@ -279,7 +279,7 @@ A page that only shows what Code Factory is doing (what needs you, what is runni
 _Avoid_: dashboard, kiosk, status page, overview (a phone's tab of the console)
 
 **Night hours**:
-The daily hours, by the Mac's clock, in which every wall display may be dimmed: one setting for all of them, off until the operator turns it on. Outside them a wall display is never dimmed.
+The daily hours, by the Mac's clock, in which every wall display may be dimmed: one setting for all of them, off until the operator turns it on. Outside them a wall display is never dimmed, but for one that was as the Mac stopped answering: it stays so until the Mac answers.
 _Avoid_: quiet hours, sleep schedule, dark mode
 
 **Dimmed** (of a wall display):

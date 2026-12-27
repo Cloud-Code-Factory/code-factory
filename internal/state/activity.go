@@ -6,11 +6,11 @@ import "time"
 // finishing or failing. The store sees each as it is written, so when the last one was outlives the wait or the job
 // that made it, and a restart.
 
-// Active is when there was last activity; zero, none is known of.
-func (s *Store) Active() time.Time {
+// LastActivity is when there was last activity; zero, none is known of.
+func (s *Store) LastActivity() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.f.Active
+	return s.f.LastActivity
 }
 
 // isActivity is whether a job going from one status to another is activity; from is "" for a new job. A wait that turns

@@ -61,7 +61,7 @@ func TestActivityBrightensTheDisplaysForFiveMinutes(t *testing.T) {
 	if d, _ := w.summary(t); d.Dimmed || d.NeedsYouCount != 1 {
 		t.Fatalf("as the wait starts: %+v", d)
 	}
-	active := w.store.Active()
+	active := w.store.LastActivity()
 	if server.DimmedAt(w.s, active.Add(5*time.Minute-time.Second)) || server.DimmedAt(w.s, active.Add(-time.Second)) {
 		t.Error("dimmed within five minutes of the wait's start")
 	}

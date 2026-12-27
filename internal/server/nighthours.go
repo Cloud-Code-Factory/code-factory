@@ -25,7 +25,8 @@ func (s *Server) dimmed(now time.Time) bool {
 	}
 	// Abs: activity can be written just after now was read, and one from long after now, as when the clock was set back,
 	// isn't recent.
-	return now.Sub(s.Jobs.Store.Active()).Abs() >= brightFor
+	// Round: by the wall clock, as the monotonic one stands still while a Mac sleeps.
+	return now.Round(0).Sub(s.Jobs.Store.LastActivity()).Abs() >= brightFor
 }
 
 // setNightHours is POST /api/night-hours on this machine's console. It applies at once: it gives no access, so nothing

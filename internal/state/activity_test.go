@@ -14,17 +14,17 @@ func TestActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !s.Active().IsZero() {
-		t.Fatalf("a new state has activity: %v", s.Active())
+	if !s.LastActivity().IsZero() {
+		t.Fatalf("a new state has activity: %v", s.LastActivity())
 	}
 	step := func(what string, active bool, change func() error) {
 		t.Helper()
 		now = now.Add(time.Minute)
-		before := s.Active()
+		before := s.LastActivity()
 		if err := change(); err != nil {
 			t.Fatal(err)
 		}
-		if got := s.Active(); active && !got.Equal(now) || !active && !got.Equal(before) {
+		if got := s.LastActivity(); active && !got.Equal(now) || !active && !got.Equal(before) {
 			t.Errorf("%s at %v: last active %v, before it %v", what, now, got, before)
 		}
 	}
@@ -75,7 +75,7 @@ func TestActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !again.Active().Equal(s.Active()) {
-		t.Errorf("after a restart: %v, want %v", again.Active(), s.Active())
+	if !again.LastActivity().Equal(s.LastActivity()) {
+		t.Errorf("after a restart: %v, want %v", again.LastActivity(), s.LastActivity())
 	}
 }

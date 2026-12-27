@@ -61,7 +61,7 @@ To change them, set the two times and choose **Save night hours**. They can go p
 - **It brightens** for 5 minutes, within a few seconds, when something starts to need you, or a job starts, finishes or fails. A job
   that goes on running doesn't brighten it, nor does something that goes on waiting on you: it dims again with
   **Needs you** still on the screen.
-- **While this Mac can't be reached**, it stays as it was, dimmed or bright.
+- **While this Mac can't be reached**, it stays as it was, dimmed or bright, even past the end of night hours.
 
 Only the page darkens. The backlight of an LCD still glows behind it, so the screen isn't black in a dark room.
 

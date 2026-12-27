@@ -111,7 +111,7 @@ func (s *Store) UpdateTerminal(id string, change func(*Terminal)) (bool, error) 
 	waited := t.WaitKind != ""
 	change(t)
 	if t.WaitKind != "" && !waited {
-		s.f.Active = s.clock()
+		s.f.LastActivity = s.clock()
 	}
 	return true, s.save()
 }
