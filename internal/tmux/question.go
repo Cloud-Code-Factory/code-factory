@@ -210,7 +210,7 @@ func LastParagraph(screen string) string {
 	lines := strings.Split(screen, "\n")
 	end := len(lines) - 1
 	for ; end >= 0 && !finishedLine.MatchString(lines[end]); end-- {
-		if strings.HasPrefix(lines[end], "⏺") {
+		if _, message := messageStart(lines[end]); message {
 			return ""
 		}
 	}
@@ -218,8 +218,8 @@ func LastParagraph(screen string) string {
 	}
 	var rows []string
 	for ; end >= 0 && strings.TrimSpace(lines[end]) != ""; end-- {
-		row := strings.TrimSpace(strings.TrimPrefix(lines[end], "⏺"))
-		rows = append([]string{row}, rows...)
+		row, _ := messageStart(lines[end])
+		rows = append([]string{strings.TrimSpace(row)}, rows...)
 	}
 	return strings.Join(rows, "\n")
 }

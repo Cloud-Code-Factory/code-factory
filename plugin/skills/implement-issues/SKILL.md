@@ -111,7 +111,8 @@ its own, last and as plain text:
 
 The dispatcher reads it: the job waits under Needs you with that text, and nothing is typed into this
 session until they answer. Without the line, it moves the job on or fails it. Before you stop, commit
-finished work and push what this skill has you push.
+finished work, push what this skill has you push, and stop any background command you started and no longer
+wait on, such as a dev server: while one runs, the dispatcher takes you to be still at work.
 
 - **Write it** when the operator asked you to pause (say what you wait to hear), when something is theirs
   to decide and no other work is left that doesn't hang on it, and when you stop on a `NEEDS NODE:` line

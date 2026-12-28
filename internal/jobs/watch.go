@@ -382,7 +382,8 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			kind, why := screenWait(seen, j.Worktree, j.Worker)
 			switch {
 			case (kind == WaitTrust || kind == WaitSetup) && j.WaitKind != kind,
-				kind == waitScreen && j.Status != state.NeedsYou:
+				// a prompt that came up once you answered takes the place of what the session had stopped to ask
+				kind == waitScreen && (j.Status != state.NeedsYou || j.WaitKind == WaitAnswer):
 				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, kind, why
 			case seen == tmux.StateBusy && !busy(j.Status),
 				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt, or waiting for your

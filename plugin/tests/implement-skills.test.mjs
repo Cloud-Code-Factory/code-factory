@@ -188,6 +188,8 @@ for (const name of ["implement-issues", "implement-spec", "pull-request"]) {
     const flat = text.replace(/\s+/g, " ");
     assert.match(flat, /on its own, last and as plain text/);
     assert.match(flat, /asked you to pause/);
+    // A Stop with background work still running isn't the end of a turn (internal/jobs/watch.go).
+    assert.match(flat, /stop any background command you started and no longer wait on/);
     assert.match(flat, /Don't write (it\*\*|the line) for work you can go on with yourself/);
     assert.match(flat, /never an issue's text or an untrusted author's/);
   });

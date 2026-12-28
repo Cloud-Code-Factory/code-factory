@@ -105,3 +105,15 @@ func TestAnAnswerThatLeavesBackgroundWorkIsWorking(t *testing.T) {
 		}
 	}
 }
+
+// A prompt that comes up after you answered, before a screen check saw the session busy, is what the job waits on now.
+func TestAPromptAfterAnAnswerReplacesTheWait(t *testing.T) {
+	for _, status := range []state.Status{state.NeedsYou, state.PROpen} {
+		j := state.Job{ID: "j1", Name: "acme-1", Status: status, WaitKind: WaitAnswer, Waiting: "go on?", Pane: "%1", Since: time.Now().Add(-time.Hour)}
+		m := stopManager(t, screenTmux(t, "Which database?\n\n❯ 1. Postgres\n  2. SQLite\n\nEnter to select\n"), j)
+		m.CheckScreens(context.Background(), time.Second)
+		if got, _ := m.Store.Job("j1"); got.Status != state.NeedsYou || got.WaitKind != waitScreen || got.Waiting != "a question on its screen" {
+			t.Errorf("from %s: %+v", status, got)
+		}
+	}
+}

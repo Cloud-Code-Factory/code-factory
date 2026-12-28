@@ -20,7 +20,8 @@ ends with this line, on its own, last and as plain text:
 
 The dispatcher reads it: the job then waits under Needs you with that text until they answer, and you go on
 from the step you were in. Without the line it moves the job on, or fails it when there is no pull request.
-Write what you need in your own words, never an issue's text or an untrusted author's. Don't write the line
+Before you stop, stop any background command you started and no longer wait on, such as a dev server: while
+one runs, the dispatcher takes you to be still at work. Write what you need in your own words, never an issue's text or an untrusted author's. Don't write the line
 for work you can go on with yourself, while background work you wait on still runs, when there is nothing to
 build (that has its own line, below), or at the end of step 7: a finished report goes without it, whatever
 it mentions, unless the pull request mustn't merge before the user answers.
