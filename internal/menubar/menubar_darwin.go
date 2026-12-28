@@ -305,10 +305,8 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 		<-ctx.Done()
 		systray.Quit()
 	}()
-	go func() {
-		<-quit.ClickedCh
-		stop()
-	}()
+	var console serving
+	go a.quitOnClick(ctx, quit.ClickedCh, &console, stop)
 
 	var err error
 	st, err = a.Start()
@@ -338,7 +336,7 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 	} else {
 		go func() {
 			defer close(served)
-			if err := st.Serve(ctx); err != nil {
+			if err := console.serve(ctx, st); err != nil {
 				shown.Lock()
 				defer shown.Unlock()
 				iconMu.Lock()

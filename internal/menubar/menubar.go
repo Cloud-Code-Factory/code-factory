@@ -39,6 +39,9 @@ type App struct {
 	Confirm func(title, message string) bool
 	// Copy puts text on the clipboard (Copy remote link).
 	Copy func(text string) error
+	// CloseConsole asks the console installed as an app from url, the console's link, to quit, without waiting for it
+	// (quit.go). Nil: Quit leaves it open.
+	CloseConsole func(url string) error
 	// LoginItem is Open at login (loginitem.go); nil outside Code Factory.app, where the menu has no such item.
 	LoginItem *LoginItem
 	// Ask asks a question with two answers in a macOS dialog: true for yes; an error when it couldn't be shown.
