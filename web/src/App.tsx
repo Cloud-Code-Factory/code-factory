@@ -39,6 +39,7 @@ import { SidePanel } from "./SidePanel";
 import { CanChooseFolder, NamesFolders } from "./FolderField";
 import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
+import { NoAnswer } from "./NoAnswer";
 import { NeedsYouChip, waitKey } from "./NeedsYou";
 import { statusWord } from "./statusWords";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
@@ -108,12 +109,14 @@ export function App() {
   const settingsTab = useSettingsTab();
   const settings = settingsTab !== null;
   const guideRoute = useGuide();
-  // At the Internet level the service worker is installed as the page loads: it shows push notifications and opens
-  // the console at a tap (ADR 0008). Nowhere else: the LAN level has no secure context, and loopback gets no push.
-  const pushHere = load.kind === "ok" && load.state.remote.push === true;
+  // On the Mac's own console and at the Internet level the service worker is installed as the page loads (ADR 0008): it
+  // says when the console can't be loaded as Code Factory isn't running, and at the Internet level it shows push
+  // notifications and opens the console at a tap. Installing it asks for no permission. Never at the LAN level, which
+  // has no secure context.
+  const workerHere = load.kind === "ok" && consoleLevel(load.state.remote) !== "lan";
   useEffect(() => {
-    if (pushHere && browserPush.canPush()) browserPush.register().catch(() => {});
-  }, [pushHere]);
+    if (workerHere && browserPush.canRegister()) browserPush.register().catch(() => {});
+  }, [workerHere]);
   const [ended, setEnded] = useState<ReadonlySet<string>>(new Set());
   const [focusReq, setFocusReq] = useState<{
     key: string;
@@ -565,6 +568,7 @@ export function App() {
             <a href={signInHref(load.signIn)}>Sign in with your passkey</a>
           </p>
         )}
+        {load.kind === "noAnswer" && <NoAnswer />}
         {load.kind === "error" && <p role="alert">{load.message}</p>}
         {problem && <p role="alert">{problem}</p>}
         {load.kind === "ok" &&

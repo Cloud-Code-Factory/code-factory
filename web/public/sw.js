@@ -1,7 +1,9 @@
-// The console's service worker (ADR 0008): it shows the push notifications code-factory sends to a device that
-// turned them on at the Internet level (internal/push), and a tap opens the console, or brings it forward, at the
-// notification's route: a job's or terminal's window, or the console itself. Nothing is cached: the console needs this machine.
-// With the passkey session ended, the page sends the device through /login, which lands on the same route.
+// The console's service worker (ADR 0008), on the Mac's own console and at the Internet level. It shows the push
+// notifications code-factory sends to a device that turned them on at the Internet level (internal/push), and a tap
+// opens the console, or brings it forward, at the notification's route: a job's or terminal's window, or the console
+// itself. With the passkey session ended, the page sends the device through /login, which lands on the same route.
+// And when the console's page can't be loaded, as Code Factory isn't running or can't be reached, it answers with a
+// message that says so. Nothing is cached: the console needs this machine, and the message is written here.
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -48,3 +50,99 @@ self.addEventListener("notificationclick", (event) => {
     })(),
   );
 });
+
+// NO_ANSWER_MS is how long the console's page may take before the message shows in its place: a machine that is asleep
+// may never refuse the connection.
+const NO_ANSWER_MS = 30_000;
+
+// Only a load of the console's own page is answered here. The API, the assets, the sign-in and enroll pages and the wall
+// display go to the network as if there were no worker.
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.mode !== "navigate" || request.method !== "GET" || url.origin !== self.location.origin || url.pathname !== "/") return;
+  event.respondWith(consolePage(request));
+});
+
+async function consolePage(request) {
+  let timer;
+  const late = new Promise((_, fail) => (timer = setTimeout(() => fail(new Error("no answer")), NO_ANSWER_MS)));
+  try {
+    const r = await Promise.race([self.fetch(request), late]);
+    if (!(await fromGateway(r))) return r;
+  } catch {
+    // No answer: the message.
+  } finally {
+    clearTimeout(timer);
+  }
+  return noAnswer();
+}
+
+// fromGateway is whether r is the error of a tunnel or proxy in front that couldn't reach Code Factory (502, 503, 504,
+// or Cloudflare's 52x and 530), whose own errors are {"error": reason}. The message's script has a copy of it, so it uses
+// nothing outside itself. The page tells them apart the same way (web/src/api.ts).
+async function fromGateway(r) {
+  if (!((r.status >= 502 && r.status <= 504) || (r.status >= 520 && r.status <= 530))) return false;
+  const body = await r.clone().json().catch(() => null);
+  return typeof body?.error !== "string";
+}
+
+// watch is the message's script: it asks for the console's page every few seconds, and loads it once Code Factory
+// answers, at the same address. A redirect, to the sign-in page, is an answer.
+function watch(fromGateway) {
+  let back = false;
+  const look = async () => {
+    try {
+      const r = await fetch("/", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+      if (back || (await fromGateway(r))) return;
+      back = true;
+      location.reload();
+    } catch {
+      // Still no answer.
+    }
+  };
+  setInterval(look, 3000);
+  document.addEventListener("visibilitychange", look);
+}
+
+// noAnswer is the message, a page of its own: the same words as the open console's (web/src/NoAnswer.tsx), in the
+// colours of web/src/palette.css.
+function noAnswer() {
+  const mac = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(self.location.hostname);
+  const words = mac
+    ? "<p>Code Factory isn't running. Open it from Applications to continue.</p>"
+    : `<h1>Can't reach Code Factory</h1>
+<p>The Mac may be asleep or offline, Code Factory may not be running there, or this device may be offline.</p>`;
+  const nonce = crypto.randomUUID();
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141c2b">
+<title>Code Factory</title>
+<style>
+:root { color-scheme: light dark; --bg: #f4f5f7; --panel: #ffffff; --text: #1d2129; --border: #d9dce1; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15171b; --panel: #1e2126; --text: #e5e7eb; --border: #343941; } }
+body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 34em; margin: 15vh auto 0; padding: 24px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+h1 { margin: 0 0 8px; font-size: 18px; }
+p { margin: 0; }
+</style>
+</head>
+<body>
+<main role="status">${words}</main>
+<script nonce="${nonce}">(${watch})(${fromGateway});</script>
+</body>
+</html>`;
+  return new Response(html, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy":
+        `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; ` +
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
+  });
+}

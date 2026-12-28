@@ -789,8 +789,8 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 }
 
 // contentSecurityPolicy lets only the page's own files load and run, and no other site frame it: issue titles and
-// session screens are text other people wrote. Favicons are data: URIs; the manifest and service worker make the
-// console installable.
+// session screens are text other people wrote. Favicons are data: URIs; the manifest makes the console installable.
+// The service worker's message in place of a console it can't load carries a policy of its own (web/public/sw.js).
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
