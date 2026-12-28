@@ -24,12 +24,11 @@ const Marker = "<!-- code-factory:claim -->"
 
 // Claim puts in-progress on each issue, then a comment naming the job (and no folder: the repo may be public). When a label or a comment
 // can't be added, the claim is taken back: the labels already added come off, the comments already posted are
-// deleted, and the error says why.
+// deleted, and the error says why. It is ErrLeft too when a label couldn't be taken back.
 func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error {
 	for i, n := range numbers {
 		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--add-label", r.Labels.InProgress); err != nil {
-			_ = unlabel(context.WithoutCancel(ctx), r, numbers[:i])
-			return err
+			return errors.Join(err, takeBack(context.WithoutCancel(ctx), r, numbers[:i]))
 		}
 	}
 	body := fmt.Sprintf("%s\nCode Factory claimed this for job `%s`.", Marker, job)
@@ -38,9 +37,20 @@ func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error 
 		url, err := ghOut(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body)
 		if err != nil {
 			ctx := context.WithoutCancel(ctx)
-			return errors.Join(err, unlabel(ctx, r, numbers), deleteComments(ctx, r, posted))
+			return errors.Join(err, takeBack(ctx, r, numbers), deleteComments(ctx, r, posted))
 		}
 		posted = append(posted, url)
+	}
+	return nil
+}
+
+// ErrLeft is a claim that failed and couldn't be taken back whole: in-progress may still be on some of its issues.
+var ErrLeft = errors.New("its claim may still be on")
+
+// takeBack takes in-progress off the issues a claim that failed had put it on; ErrLeft when it can't.
+func takeBack(ctx context.Context, r config.Repo, numbers []int) error {
+	if err := unlabel(ctx, r, numbers); err != nil {
+		return fmt.Errorf("%w: %w", ErrLeft, err)
 	}
 	return nil
 }

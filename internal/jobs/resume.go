@@ -166,24 +166,31 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 		}()
 	}
 
+	// stillClaimed records that the claims just put on may still be there, so that they show, and are known for this job's.
+	stillClaimed := func() error {
+		_, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+			x.Released = slices.DeleteFunc(slices.Clone(x.Released), func(n int) bool { return slices.Contains(claim, n) })
+			x.Claimed = true
+			return true
+		})
+		return err
+	}
 	if len(claim) > 0 {
 		err = claims.Claim(ctx, repo, claim, j.Name)
 		m.refreshAfterChange(ctx, repo)
 		if err != nil {
-			return j, fmt.Errorf("claiming: %w", err)
+			if errors.Is(err, claims.ErrLeft) {
+				err = errors.Join(err, stillClaimed())
+			}
+			now, _ := m.Store.Job(j.ID)
+			return now, fmt.Errorf("claiming: %w", err)
 		}
 	}
 	giveUp := func(err error) (state.Job, error) {
 		rerr := claims.Release(context.WithoutCancel(ctx), repo, claim, j.Name, "couldn't be resumed")
 		m.refreshAfterChange(ctx, repo)
-		if rerr != nil { // so that the claim shows, and is known for this job's
-			if _, _, serr := m.Store.Update(j.ID, func(x *state.Job) bool {
-				x.Released = slices.DeleteFunc(slices.Clone(x.Released), func(n int) bool { return slices.Contains(claim, n) })
-				x.Claimed = true
-				return true
-			}); serr != nil {
-				rerr = errors.Join(rerr, serr)
-			}
+		if rerr != nil {
+			rerr = errors.Join(rerr, stillClaimed())
 		}
 		now, _ := m.Store.Job(j.ID)
 		return now, errors.Join(err, rerr)

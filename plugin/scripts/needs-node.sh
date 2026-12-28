@@ -60,5 +60,7 @@ for node in "${CODE_FACTORY_NODE:-}" "$(command -v node 2>/dev/null)"; do
 	fi
 	[ -n "$said" ] || said=$why
 done
-echo "NEEDS NODE: ${said:-node >=$want isn't installed on this machine (no node on PATH); install it, then run this again}"
+# Not as a default in ${said:-...}: bash, a Mac's sh, takes the apostrophe there for an open quote.
+[ -n "$said" ] || said="node >=$want isn't installed on this machine (no node on PATH); install it, then run this again"
+echo "NEEDS NODE: $said"
 exit 1

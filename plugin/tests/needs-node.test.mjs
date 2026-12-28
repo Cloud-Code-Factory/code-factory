@@ -50,6 +50,14 @@ test("needs-node: a node that doesn't run is no node", () => {
   assert.match(r.stdout, /^NEEDS NODE: .*doesn't run/);
 });
 
+// A Mac's sh is bash, which can stop at a quote that dash takes.
+test("the scripts parse in bash", { skip: spawnSync("bash", ["-c", ":"]).status !== 0 && "no bash here" }, () => {
+  for (const name of ["needs-node.sh", "run.sh", "repo-node.sh"]) {
+    const r = spawnSync("bash", ["-n", join(pluginDir, "scripts", name)], { encoding: "utf8" });
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+  }
+});
+
 for (const name of ["implement-issues", "implement-spec", "pull-request", "merge"]) {
   test(`${name}: checks node before its first script, and never works around it`, () => {
     const skill = readFileSync(join(pluginDir, "skills", name, "SKILL.md"), "utf8");
