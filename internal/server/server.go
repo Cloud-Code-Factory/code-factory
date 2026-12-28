@@ -202,6 +202,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/default-model", anyDevice, s.configured(s.setDefaultModel))
 	s.handle("POST /api/skip-close-terminal-confirm", anyDevice, s.configured(s.setSkipCloseTerminalConfirm))
 	s.handle("POST /api/repos", macOnly, s.configured(s.addRepo))
+	s.handle("GET /api/github-repos", macOnly, s.gitHubRepos)
 	s.handle("POST /api/remove-repo", anyDevice, s.configured(s.removeRepo))
 	s.handle("POST /api/labels", anyDevice, s.configured(s.createLabel))
 	s.handle("POST /api/accounts", macOnly, s.configured(s.addAccount))

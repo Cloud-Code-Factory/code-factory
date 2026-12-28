@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,7 +33,7 @@ func ReadRepo(ctx context.Context, name string) (GitHubRepo, error) {
 	// -f, not -F, which would send a repo named 123 as a number.
 	out, err := ghOut(ctx, "api", "graphql", "-f", "query="+repoQuery, "-f", "owner="+owner, "-f", "name="+repo)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return GitHubRepo{}, fmt.Errorf("GitHub didn't answer within %d seconds", int(repoTimeout.Seconds()))
+		return GitHubRepo{}, noAnswerWithin(repoTimeout)
 	}
 	var answer struct {
 		Data struct {
@@ -70,3 +71,48 @@ func ReadRepo(ctx context.Context, name string) (GitHubRepo, error) {
 const repoQuery = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) { nameWithOwner viewerPermission isArchived }
 }`
+
+// myReposTimeout is the longest MyRepos waits for GitHub: a sign-in in large organizations has many pages.
+const myReposTimeout = time.Minute
+
+// MyRepos is every repo gh's sign-in can push to: its own, its organizations' and those it collaborates on, without the
+// archived ones, the last pushed to first.
+func MyRepos(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, myReposTimeout)
+	defer cancel()
+	out, err := ghOut(ctx, "api", "--paginate",
+		"user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&direction=desc&per_page=100")
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, noAnswerWithin(myReposTimeout)
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	listed := map[string]bool{} // a push while the pages are read moves a repo to another page, so it can come twice
+	d := json.NewDecoder(bytes.NewReader(out))
+	for d.More() {
+		var page []struct {
+			FullName    string `json:"full_name"`
+			Archived    bool   `json:"archived"`
+			Permissions struct {
+				Push bool `json:"push"`
+			} `json:"permissions"`
+		}
+		if err := d.Decode(&page); err != nil {
+			return nil, fmt.Errorf("gh api user/repos: %w", err)
+		}
+		for _, r := range page {
+			if r.Archived || !r.Permissions.Push || listed[r.FullName] {
+				continue
+			}
+			listed[r.FullName] = true
+			names = append(names, r.FullName)
+		}
+	}
+	return names, nil
+}
+
+func noAnswerWithin(d time.Duration) error {
+	return fmt.Errorf("GitHub didn't answer within %d seconds", int(d.Seconds()))
+}

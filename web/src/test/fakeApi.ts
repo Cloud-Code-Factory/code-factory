@@ -50,6 +50,13 @@ export interface FakeApi {
   repoRefusal?: Refusal;
   // What POST /api/repos answers instead of adding the repo.
   addRepoRefusal?: Refusal;
+  // What GET /api/github-repos lists: the repos gh's sign-in can push to, the last pushed to first. Those in the state's
+  // repos are marked as added, as the server does.
+  gitHubRepos: string[];
+  // What it answers instead: a list that couldn't be read.
+  gitHubReposRefusal?: Refusal;
+  // When given, GET /api/github-repos waits until it resolves.
+  holdGitHubRepos?: Promise<void>;
   // What POST /api/setup answers instead of writing the first config.
   setupRefusal?: Refusal;
   // What POST /api/accounts answers instead of adding the account.
@@ -206,6 +213,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     githubSignIns: {},
     installs: {},
     macSuggestion: {},
+    gitHubRepos: [],
     capacity: {},
     displayChecks: {},
     displayStates: {},
@@ -252,6 +260,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "GET" && url.pathname === "/api/workers" && api.holdWorkers) await api.holdWorkers;
       if (method === "GET" && url.pathname === "/api/setup/machine" && api.holdMacSuggestion) await api.holdMacSuggestion;
       if (method === "GET" && url.pathname === "/api/guide" && api.holdGuide) await api.holdGuide;
+      if (method === "GET" && url.pathname === "/api/github-repos" && api.holdGitHubRepos) await api.holdGitHubRepos;
       if (api.fail) return json(api.fail.status, { error: api.fail.error });
       if (method === "GET" && url.pathname === "/api/state") return json(200, api.state);
       if (method === "POST" && url.pathname === "/api/start") return start(api, body as ItemRequest);
@@ -278,6 +287,11 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
         return json(200, body);
       }
       if (method === "POST" && url.pathname === "/api/repos") return addRepo(api, body as RepoAdd);
+      if (method === "GET" && url.pathname === "/api/github-repos") {
+        if (api.gitHubReposRefusal) return refused(api.gitHubReposRefusal);
+        const added = new Set(api.state.repos.map((r) => r.name.toLowerCase()));
+        return json(200, api.gitHubRepos.map((name) => ({ name, added: added.has(name.toLowerCase()) })));
+      }
       if (method === "POST" && url.pathname === "/api/choose-folder") return chooseFolder(api);
       if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string });
       if (method === "GET" && url.pathname === "/api/remote-control") {
