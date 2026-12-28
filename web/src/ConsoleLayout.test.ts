@@ -168,7 +168,7 @@ describe("the console's layout", () => {
     expect(menu).toMatchObject({ display: "flex", "min-width": "0", "max-width": "max-content" });
     expect(menu.flex).toMatch(/^1 1 [\d.]+rem$/);
     expect(select).toMatchObject({ width: "12.25rem", flex: "0 1 auto" });
-    expect(rule(".machine-menu > label")).toMatchObject({ "flex-wrap": "nowrap" });
+    expect(rule(".machine-menu > label")).toMatchObject({ "flex-wrap": "nowrap", "white-space": "nowrap" });
     expect(rule(".terminal-buttons")).toMatchObject({ display: "flex", flex: "none" });
   });
 

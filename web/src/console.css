@@ -3045,6 +3045,7 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
 }
 .machine-menu > label {
   flex-wrap: nowrap; /* the menu shrinks, rather than going under its label */
+  white-space: nowrap; /* on a phone too, where other labels may break: the menu shrinks, not its label */
 }
 /* The menus are as wide as what they usually show, not as their longest option, which may give a long reason: so each
    stays on its label's line. */
