@@ -479,10 +479,14 @@ export interface GuideAccount {
  */
 export interface GuideRepo {
   name: string;
-  folder: string;
   /**
-   * SetUp: its checkout has docs/agents/issue-tracker.md and docs/agents/triage-labels.md
-   * (/setup-matt-pocock-skills writes them).
+   * Folder is its folder on the Mac; OwnClone: Code Factory's own clone, which may not be made yet.
+   */
+  folder: string;
+  ownClone?: boolean;
+  /**
+   * SetUp: its checkout on the Mac, or its default branch on GitHub when there is none, has
+   * docs/agents/issue-tracker.md and docs/agents/triage-labels.md (/setup-matt-pocock-skills writes them).
    */
   setUp: boolean;
   /**

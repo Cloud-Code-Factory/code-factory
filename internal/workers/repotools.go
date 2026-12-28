@@ -113,6 +113,7 @@ func goModVersion(folder string) string {
 	return parseGoMod(string(b))
 }
 
+// parseGoMod is the Go release the go.mod with this text asks for; "" when none.
 func parseGoMod(mod string) string {
 	asked, toolchain, block := "", "", false
 	for line := range strings.Lines(mod) {

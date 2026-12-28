@@ -38,7 +38,9 @@ You don't install it on a [worker](/docs/workers/): Code Factory
 
 ## Set up a repo
 
-In each repo's folder, start Claude Code and run:
+In each repo, start Claude Code and run the command below: in the repo's folder, or, for a repo that uses
+[a clone Code Factory makes](/docs/reference/#a-repo-with-no-folder), in a [Claude
+terminal](/docs/concepts/terminals/#blank-terminals) you open with **Claude** in the repo's card.
 
 ```
 /setup-matt-pocock-skills
@@ -48,6 +50,10 @@ It asks where the repo's issues live and what its labels are called. Choose the 
 **default triage labels**. It writes the answers to `docs/agents/` in the repo, and points to them from its `CLAUDE.md` or
 `AGENTS.md`. Commit those files on the repo's default branch and push them: a job reads them too, and
 [its branch starts from there](/docs/concepts/jobs/#where-a-branch-starts).
+
+The guide looks for the files in the repo's folder or clone on this Mac. After you merge them on GitHub, pull there to see
+the repo ticked: for a clone Code Factory made, run `git pull` in a **Shell** terminal on this Mac. While there is no clone
+on this Mac, the guide looks at the default branch on GitHub.
 
 ## The labels
 
@@ -74,7 +80,7 @@ settings.
 ## From an idea to a spec and its tickets
 
 For a feature, or anything too big for one issue, write a **spec** and split it into **tickets**. Start Claude Code in
-the repo's folder and run these three in the same session, since each builds on the conversation so far:
+the repo, as for its setup above, and run these three in the same session, since each builds on the conversation so far:
 
 1. **Shape the idea.** Run `/grill-with-docs` and describe what you want. It interviews you about the plan, and records
    what you decide in the repo's `GLOSSARY.md` and ADRs (short notes on decisions).
@@ -91,7 +97,7 @@ before it starts the spec.
 ## Small issues and bugs
 
 A bug or a small change doesn't need a spec. Give the issue the `needs-triage` label, and it shows under **Triage** in the
-repo's card. Click **Start triage** there, or run `/triage` with its number in Claude Code in the repo's folder:
+repo's card. Click **Start triage** there, or run `/triage` with its number in Claude Code in the repo:
 
 ```
 /triage 57

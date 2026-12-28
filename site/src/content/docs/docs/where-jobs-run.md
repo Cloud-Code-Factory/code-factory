@@ -51,7 +51,8 @@ checklist](/docs/add-a-worker/#the-setup-checklist) does, when you click **Insta
 workers](#which-jobs-run-on-a-worker):
 
 - **`go`** is installed at the version in the repo's `go.mod` (its `toolchain` line, when that is newer), as this Mac's
-  checkout of the repo has it. When repos ask for different versions, the highest is installed, and when none can be read,
+  checkout of the repo has it, or its default branch on GitHub when there is no checkout on this Mac. GitHub is asked again
+  about every half hour. When repos ask for different versions, the highest is installed, and when none can be read,
   a recent one. The step says which, and why. A Go that is already new enough isn't touched. An older one is a warning that
   keeps no job off the worker, and **Install** puts the newer one in `~/.local`, which jobs find first.
 - **Common commands** come from the machine's package manager: `cmake`, `curl`, `g++`, `gcc`, `git-lfs`, `jq`, `make`, `ninja`,

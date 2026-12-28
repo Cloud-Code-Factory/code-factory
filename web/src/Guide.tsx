@@ -7,7 +7,7 @@ import { MissingLabels } from "./RepoPanel";
 
 // Guide is the getting-started guide: one screen in place of the console, shown once after Finish setup and from the
 // header's ? icon at any time. Its checklist is checked again each time it opens: the mattpocock-skills plugin
-// in each account, each repo's checkout set up for the skills, and each repo's labels on GitHub. Then the workflow,
+// in each account, each repo set up for the skills, and each repo's labels on GitHub. Then the workflow,
 // from shaping an idea to Auto. On the Mac's own console (mac) the checklist ends with an optional test of the Mac.
 export function Guide({ mac = false, onDone }: { mac?: boolean; onDone: () => void }) {
   const [g, setG] = useState<GuideState | null>(null);
@@ -69,7 +69,13 @@ export function Guide({ mac = false, onDone }: { mac?: boolean; onDone: () => vo
           {g.repos.map((r) => (
             <Item key={`setup-${r.name}`} label={`${r.name} set up for the skills`} done={r.setUp}>
               {r.setUp ? (
-                <>{r.name}'s checkout has docs/agents/issue-tracker.md and triage-labels.md.</>
+                <>{r.name} has docs/agents/issue-tracker.md and triage-labels.md.</>
+              ) : r.ownClone ? (
+                <>
+                  Open a Claude terminal in {r.name} from the console, with <strong>Claude</strong> in the repo's card, and run{" "}
+                  <code>/setup-matt-pocock-skills</code> there, with the GitHub issue tracker and the default triage labels.
+                  Then have it commit the files and push them to the repo's default branch.
+                </>
               ) : (
                 <>
                   Run <code>/setup-matt-pocock-skills</code> in Claude Code in <code>{r.folder}</code>, with the GitHub
