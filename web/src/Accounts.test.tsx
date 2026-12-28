@@ -460,6 +460,7 @@ describe("Adding an account by its name", () => {
     const added = await within(list).findByRole("group", { name: "Sign in work" });
     expect(added).toHaveTextContent("~/.claude-work");
     expect(await within(added).findByRole("link", { name: /sign-in page/ })).toBeInTheDocument();
+    expect(added).toHaveTextContent(/sign in there as the account you're adding, work: your browser may still be signed in to claude\.ai as another/);
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/accounts", token: FAKE_TOKEN, body: { name: "work", configDir: "~/.claude-work" } });
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/login", token: FAKE_TOKEN, body: { configDir: "~/.claude-work" } });
     expect(api.loginRuns).toBe(1);
@@ -508,5 +509,108 @@ describe("Adding an account by its name", () => {
     expect(await within(added).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/accounts", token: FAKE_TOKEN, body: { name: "work", configDir: "~/.config/claude-work" } });
     expect(api.loginRuns).toBe(0);
+  });
+});
+
+// Add account looks for the Claude config folders already on the Mac and offers them, as the setup wizard does.
+describe("Adding an account from a folder found on the Mac", () => {
+  async function openAddAccount() {
+    openSettingsLink();
+    render(<App />);
+    const list = within(await settingsDialog()).getByRole("region", { name: "Accounts" });
+    fireEvent.click(within(list).getByRole("button", { name: "Add account" }));
+    return list;
+  }
+
+  it("says a name is enough, also for an account used by signing out and in, in the desktop app or on claude.ai", async () => {
+    installFakeApi({ repos: [repo], accounts: [personal] });
+    const list = await openAddAccount();
+    expect(list).toHaveTextContent("Give the account a name: Code Factory makes its folder and signs it in.");
+    expect(list).toHaveTextContent(/signing out and in again in Claude Code has no folder of its own/);
+    expect(list).toHaveTextContent(/only in the Claude desktop app or on claude\.ai/);
+    expect(list).not.toHaveTextContent("CLAUDE_CONFIG_DIR");
+  });
+
+  it("offers it under its suggested name, and Add saves it with that folder, then offers Sign in without starting it", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal] });
+    api.claudeFolders = [{ configDir: "~/.claude-work", suggestedName: "work" }];
+    const list = await openAddAccount();
+    const found = await within(list).findByRole("group", { name: "Found ~/.claude-work" });
+    expect(within(found).getByLabelText("Name for ~/.claude-work")).toHaveValue("work");
+    expect(within(list).getByRole("form", { name: "Add account" })).toBeInTheDocument();
+    expect(within(list).queryByText(/No other Claude folder/)).not.toBeInTheDocument();
+    fireEvent.click(within(found).getByRole("button", { name: "Add ~/.claude-work" }));
+    const added = await within(list).findByRole("group", { name: "Sign in work" });
+    expect(await within(added).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(api.calls).toContainEqual({ method: "POST", path: "/api/accounts", token: FAKE_TOKEN, body: { name: "work", configDir: "~/.claude-work" } });
+    expect(api.loginRuns).toBe(0);
+  });
+
+  it("adds it signed in when claude is signed in there, under the name it was given", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal] });
+    api.claudeFolders = [{ configDir: "~/.claude-work", suggestedName: "work" }];
+    api.signedInFolders = ["~/.claude-work"];
+    const list = await openAddAccount();
+    fireEvent.change(await within(list).findByLabelText("Name for ~/.claude-work"), { target: { value: "job" } });
+    fireEvent.click(within(list).getByRole("button", { name: "Add ~/.claude-work" }));
+    const added = await within(list).findByRole("group", { name: "Sign in job" });
+    expect(await within(added).findByText(/already signed in/)).toBeInTheDocument();
+  });
+
+  it("shows why it was refused beside that folder, and adds nothing", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal] });
+    api.claudeFolders = [
+      { configDir: "~/.claude-work", suggestedName: "work" },
+      { configDir: "~/.claude-play", suggestedName: "play" },
+    ];
+    api.addAccountRefusal = refusals.accountExists;
+    const list = await openAddAccount();
+    const found = await within(list).findByRole("group", { name: "Found ~/.claude-work" });
+    fireEvent.click(within(found).getByRole("button", { name: "Add ~/.claude-work" }));
+    expect(await within(found).findByRole("alert")).toHaveTextContent(refusals.accountExists.error);
+    expect(within(list).getAllByRole("alert")).toHaveLength(1);
+    expect(within(found).getByLabelText("Name for ~/.claude-work")).toHaveValue("work");
+    expect(api.state.accounts).toHaveLength(1);
+  });
+
+  it("leaves the name empty when an account has the suggested one", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal, work] });
+    api.claudeFolders = [{ configDir: "~/.claude.work", suggestedName: "work" }];
+    const list = await openAddAccount();
+    expect(await within(list).findByLabelText("Name for ~/.claude.work")).toHaveValue("");
+  });
+
+  it("says none was found and a name is all that's needed, with none to offer", async () => {
+    installFakeApi({ repos: [repo], accounts: [personal] });
+    const list = await openAddAccount();
+    expect(await within(list).findByText(/No other Claude folder was found on the Mac.*a name is all/)).toBeInTheDocument();
+  });
+
+  it("doesn't say none was found when the look failed, and still adds by name", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal] });
+    api.claudeFoldersRefusal = { status: 500, error: "reading the home folder: permission denied" };
+    const list = await openAddAccount();
+    await waitFor(() => expect(api.calls.some((c) => c.path === "/api/setup/claude-folders")).toBe(true));
+    const form = within(list).getByRole("form", { name: "Add account" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Name" }), { target: { value: "work" } });
+    expect(within(list).queryByText(/No other Claude folder/)).not.toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Add" }));
+    expect(await within(list).findByRole("group", { name: "Sign in work" })).toBeInTheDocument();
+  });
+
+  it("looks again each time Add account is opened, not before", async () => {
+    const api = installFakeApi({ repos: [repo], accounts: [personal] });
+    openSettingsLink();
+    render(<App />);
+    const list = within(await settingsDialog()).getByRole("region", { name: "Accounts" });
+    const looks = () => api.calls.filter((c) => c.path === "/api/setup/claude-folders").length;
+    expect(looks()).toBe(0);
+    fireEvent.click(within(list).getByRole("button", { name: "Add account" }));
+    await within(list).findByText(/No other Claude folder/);
+    fireEvent.click(within(list).getByRole("button", { name: "Cancel" }));
+    api.claudeFolders = [{ configDir: "~/.claude-work", suggestedName: "work" }];
+    fireEvent.click(within(list).getByRole("button", { name: "Add account" }));
+    expect(await within(list).findByRole("group", { name: "Found ~/.claude-work" })).toBeInTheDocument();
+    expect(looks()).toBe(2);
   });
 });

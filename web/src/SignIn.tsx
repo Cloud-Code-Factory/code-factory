@@ -56,7 +56,8 @@ export function useLogin(key: string, calls: LoginCalls, onSignedIn?: () => Prom
 // in (onSignedIn runs, so the page reads the account again) or failed, with why, and Sign in again. A second Sign in
 // for the same folder, here or elsewhere in the page, rejoins the login already running. With a worker, the login runs
 // on that worker, for the account's folder there, and onSignedIn runs once the worker has been checked again.
-// autoStart starts it as it first shows, with no click: Add account's sign-in of a new account.
+// autoStart starts it as it first shows, with no click: Add account's sign-in of a new account. adding is the name of an
+// account just added: the words then say to sign in as that one, not as whichever the browser is signed in to.
 // Where TerminalAllowed is false (a remote device without the live terminal), it is SIGN_IN_ELSEWHERE instead.
 export function SignIn(props: Parameters<typeof SignInHere>[0]) {
   if (!useContext(TerminalAllowed)) return <p className="sign-in">{SIGN_IN_ELSEWHERE}</p>;
@@ -66,11 +67,13 @@ export function SignIn(props: Parameters<typeof SignInHere>[0]) {
 function SignInHere({
   configDir,
   worker,
+  adding,
   onSignedIn,
   autoStart,
 }: {
   configDir: string;
   worker?: string;
+  adding?: string;
   onSignedIn?: () => Promise<void> | void;
   autoStart?: boolean;
 }) {
@@ -115,7 +118,7 @@ function SignInHere({
               </a>{" "}
               {worker
                 ? `and sign in there. claude.ai then shows a code: paste it here, and it goes to claude on ${worker}.`
-                : "and sign in there. On the Mac that finishes it by itself; elsewhere, claude.ai shows a code to paste here."}
+                : `and sign in there${adding ? ` as the account you're adding, ${adding}: your browser may still be signed in to claude.ai as another` : ""}. On the Mac that finishes it by itself; elsewhere, claude.ai shows a code to paste here.`}
             </p>
           ) : (
             <p role="status">Starting the sign-in…</p>

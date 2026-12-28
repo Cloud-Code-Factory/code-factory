@@ -24,6 +24,7 @@ type accountsState struct {
 }
 
 type account struct {
+	ConfigDir   string `json:"configDir"`
 	Name        string `json:"name"`
 	Plan        string `json:"plan"`
 	LoggedIn    bool   `json:"loggedIn"`
