@@ -28,6 +28,7 @@ export function job(more: Partial<Job> = {}): Job {
     live: !ENDED.includes(status),
     waitsOnYou: more.waiting !== undefined,
     canMerge: false,
+    canResume: false,
     started: "2026-12-17T12:00:00Z",
     ...more,
   };

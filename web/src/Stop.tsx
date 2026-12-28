@@ -1,7 +1,7 @@
-import { clearFinished, dismissJob, type Job, stopJob, type Window } from "./api";
+import { clearFinished, dismissJob, type Job, resumeJob, stopJob, type Window } from "./api";
 import { useConsole } from "./consoleState";
 import { iconLook, PendingButton } from "./Pending";
-import { CloseIcon, StopIcon } from "./RowIcons";
+import { CloseIcon, ResumeIcon, StopIcon } from "./RowIcons";
 
 // StopButton stops a job: its window goes, its claims are released, its worktree and branch stay.
 // It is a hand, in the job's window's title bar and on its row in the Terminals view.
@@ -10,6 +10,18 @@ export function StopButton({ job }: { job: Job }) {
   return (
     <PendingButton aria-label={`Stop ${job.name}`} busyLabel="Stopping…" onClick={() => act(() => stopJob(job.id))} {...iconLook("Stop")}>
       <StopIcon />
+    </PendingButton>
+  );
+}
+
+// ResumeButton has a failed or stopped job go on in its own session, when it had one (canResume); nothing otherwise.
+// icon draws it as an icon, as DismissButton's does, which it sits beside. onResumed runs once the job is working again.
+export function ResumeButton({ job, icon = false, onResumed }: { job: Job; icon?: boolean; onResumed?: (job: Job) => void }) {
+  const { act } = useConsole();
+  if (!job.canResume) return null;
+  return (
+    <PendingButton aria-label={`Resume ${job.name}`} busyLabel="Resuming…" onClick={() => act(() => resumeJob(job.id), onResumed)} {...(icon && iconLook("Resume"))}>
+      {icon ? <ResumeIcon /> : "Resume"}
     </PendingButton>
   );
 }

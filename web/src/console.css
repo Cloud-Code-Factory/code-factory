@@ -1611,8 +1611,8 @@ body:has(.win-full) main {
 .win-row-error {
   color: var(--bad-text);
 }
-/* The Finished section: jobs that aren't live, after the window rows, each with Merge where it applies and
-   Dismiss; Clear finished by its heading. */
+/* The Finished section: jobs that aren't live, after the window rows, each with Merge and Resume where they
+   apply, and Dismiss; Clear finished by its heading. */
 .win-finished {
   margin-top: var(--s4);
 }

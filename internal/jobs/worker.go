@@ -196,8 +196,8 @@ func (m *Manager) handleGained(ctx context.Context, j state.Job, g machine.Gaine
 	gone := false
 	n := handleSpool(out, func(ev HookEvent) error {
 		now, ok := m.Store.Job(j.ID)
-		if !ok {
-			gone = true
+		if !ok || !now.Started.Equal(j.Started) {
+			gone = true // or resumed since the read, which starts past what was read
 			return errors.New("the job is gone")
 		}
 		if err := m.hook(ctx, now, ev); err != nil {
@@ -230,7 +230,13 @@ func (m *Manager) handleGained(ctx context.Context, j state.Job, g machine.Gaine
 		return
 	}
 	read := j.SpoolRead + int64(skipped+n)
-	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool { x.SpoolRead = read; return true }); err != nil {
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+		if !x.Started.Equal(j.Started) {
+			return false
+		}
+		x.SpoolRead = read
+		return true
+	}); err != nil {
 		slog.Error("saving how far a job's spool was read", "job", j.Name, "error", err)
 	}
 }

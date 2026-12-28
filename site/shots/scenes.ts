@@ -170,10 +170,10 @@ const listed = [
     status: "merged", live: false, pr: 231, prUrl: `https://github.com/${ORG}/storefront/pull/231`,
   }),
   job("j5", "docs-site", "issues", [15], 70, {
-    status: "failed", live: false, failed: true,
+    status: "failed", live: false, failed: true, canResume: true,
     error: "its turn ended with no pull request from code-factory/docs-site-issues-15",
   }),
-  job("j6", "billing-api", "issues", [59], 40, { account: "work", status: "stopped", live: false }),
+  job("j6", "billing-api", "issues", [59], 40, { account: "work", status: "stopped", live: false, canResume: true }),
 ];
 
 const jobs: Scene = {
@@ -1117,7 +1117,7 @@ scenes.push({
     ],
     jobs: [
       job("o5", "docs-site", "issues", [15], 190, {
-        title: "Broken links on the changelog page", status: "failed", live: false, failed: true,
+        title: "Broken links on the changelog page", status: "failed", live: false, failed: true, canResume: true,
         error: "its turn ended with no pull request from code-factory/docs-site-issues-15",
       }),
       job("o4", "billing-api", "spec", [57], 101, { title: "Invoices per billing period", account: "work", worker: "forge" }),

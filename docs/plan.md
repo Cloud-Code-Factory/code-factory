@@ -58,6 +58,7 @@ The name is `code-factory`, taking over from your old project of that name on Gi
 - **The usage cap** is a percentage of either window, 5-hour or weekly, set per account on the page and 70% by default. Auto starts again by itself once the window drops back under it, or once the cap is raised over it. Without `rate_limits` in the status line there is no cap, and the page says so.
 - **A failed job** is one whose work turn ended with no PR, whose session exited or crashed, whose sign-in check refused it, or whose merge got stuck. A prompt waiting for you is not a failure, and neither is Stop.
 - **Stop** kills the job's tmux window, takes its claims off, and keeps its worktree and branch.
+- **Resume** has a failed or stopped job go on in its own session, worktree and branch. One whose work turn then ends with no PR is stalled, not failed, and keeps its window.
 - **After a restart,** the server matches its state file against the live tmux windows. A job whose window is gone is a failed job, and its claims come off. A window it doesn't know about is left alone and shown in the page.
 - **The only dialog is Add repo:** folder, sessions at once, account, only assigned to me. All four stay editable in the panel.
 - **Merge is a switch of the same kind:** Ask (the default: a Merge button per job) or Auto, per repo.

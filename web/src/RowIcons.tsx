@@ -19,6 +19,15 @@ export function StopIcon() {
   );
 }
 
+// ResumeIcon is a bar and a triangle: a job's Resume. Resume starting, in the header, is a triangle alone.
+export function ResumeIcon() {
+  return (
+    <RowIcon>
+      <path d="M5 5v14M10 5l10 7-10 7z" />
+    </RowIcon>
+  );
+}
+
 // CloseIcon is an X: Close and Dismiss.
 export function CloseIcon() {
   return (

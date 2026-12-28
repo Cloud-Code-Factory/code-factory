@@ -64,10 +64,10 @@ type Manager struct {
 	OnChange func(before, after state.Job)
 
 	mu       sync.Mutex
-	starting map[string]bool // repo#number of items a Start holds right now
-	queues   tracker.Cache   // each repo's last queue read
-	idle     idleClock       // how long each busy job's screen has read idle (idle.go)
-	server   serverWatch     // the Mac's tmux server's pid, as the screen check last read it (server.go)
+	starting map[string]string // repo#number of the issues a Start or a Resume holds right now, and which ("started", "resumed")
+	queues   tracker.Cache     // each repo's last queue read
+	idle     idleClock         // how long each busy job's screen has read idle (idle.go)
+	server   serverWatch       // the Mac's tmux server's pid, as the screen check last read it (server.go)
 
 	// serversMu guards what the round trips to the workers read of their tmux servers (server.go): each one's pid,
 	// the windows of code-factory's session there, and the workers whose jobs the restart check left until they are
@@ -97,6 +97,9 @@ type Manager struct {
 	// (readReview), by terminal id.
 	pullMu    sync.Mutex
 	pullReads map[string]int
+	// grantMu guards grantEnds: by job id, the last end of its grant under way (endGrantSoon), closed once it is over.
+	grantMu   sync.Mutex
+	grantEnds map[string]chan struct{}
 	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}
@@ -302,22 +305,11 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	if len(numbers) == 0 {
 		return state.Job{}, Refused{"no numbers to start"}
 	}
-	key := fmt.Sprintf("%s#%d", repoName, numbers[0])
-	m.mu.Lock()
-	if m.starting == nil {
-		m.starting = map[string]bool{}
+	release, err := m.hold(repoName, numbers, "started")
+	if err != nil {
+		return state.Job{}, err
 	}
-	if m.starting[key] {
-		m.mu.Unlock()
-		return state.Job{}, Refused{fmt.Sprintf("%s is being started already", refs(numbers))}
-	}
-	m.starting[key] = true
-	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		delete(m.starting, key)
-		m.mu.Unlock()
-	}()
+	defer release()
 
 	// The queue is the truth: the item must still be ready and unclaimed in GitHub, and not skipped.
 	q, err := m.RefreshQueue(ctx, repo)
@@ -428,7 +420,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	if err != nil {
 		return unclaim(err, "failed to start its session")
 	}
-	j.Window, j.Pane, j.Status = opened.Window.ID, opened.Window.Pane, state.Working
+	j.Window, j.Pane, j.Status, j.SessionOpened = opened.Window.ID, opened.Window.Pane, state.Working, true
 	j.Since = time.Now().UTC()
 	if !m.Uses.Keep(st.on, func() { err = m.Store.Put(j) }) {
 		left, _, eerr := m.endWindow(context.WithoutCancel(ctx), j, machine.Keep)

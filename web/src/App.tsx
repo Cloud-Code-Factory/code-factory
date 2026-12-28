@@ -207,6 +207,13 @@ export function App() {
       const { [key]: _gone, ...wins } = l.wins;
       return { ...l, wins, opened: l.opened.filter((k) => k !== key) };
     });
+  // A job that ended has no window to keep closed: resumed, here or on another device, its window shows again.
+  const endedNow = load.kind === "ok" ? load.state.jobs.filter((j) => !j.live && ended.has(j.id)).map((j) => j.id).join("\n") : "";
+  useEffect(() => {
+    if (endedNow === "") return;
+    const over = endedNow.split("\n");
+    setEnded((e) => new Set([...e].filter((id) => !over.includes(id))));
+  }, [endedNow]);
   // The window full window: the one the address names, while it's on the desktop. An address left naming a window
   // that's gone (its job ended, or a reload after) puts nothing full window.
   const terminals = load.kind === "ok" ? load.state.terminals : [];
@@ -364,6 +371,9 @@ export function App() {
     act(() => startJob(repo, it, { worker, anyway }), (j) => {
       if (layoutRef.current.spotlight && !narrow) raise(j.id, false);
     });
+  // resumed shows the window of a job just resumed from the Terminals view as a start's is shown: in front, the keyboard
+  // staying where it was. It may have been minimized as it ended.
+  const resumed = (j: Job) => raise(j.id, false);
   const auto = (repo: string, on: boolean) => act(() => setAuto(repo, on));
   const pause = (on: boolean) => act(() => setPaused(on));
   const label = (repo: string, name: string) =>
@@ -660,6 +670,7 @@ export function App() {
                       terminals={terminals}
                       windows={unowned ?? []}
                       onShowJob={show}
+                      onResumed={resumed}
                       onShowTerminal={(t) => showKey(blankKey(t))}
                     />
                   }

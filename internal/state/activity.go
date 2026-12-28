@@ -2,7 +2,7 @@ package state
 
 import "time"
 
-// Activity, which keeps a wall display from being dimmed, is something starting to need you, or a job starting,
+// Activity, which keeps a wall display from being dimmed, is something starting to need you, or a job starting (resumed too),
 // finishing or failing. The store sees each as it is written, so when the last one was outlives the wait or the job
 // that made it, and a restart.
 
@@ -18,6 +18,6 @@ func (s *Store) LastActivity() time.Time {
 func isActivity(from, to Status) bool {
 	return from == "" ||
 		to.WaitsOnYou() && !from.WaitsOnYou() ||
-		to.Finished() && !from.Finished() ||
+		to.Finished() != from.Finished() || // it finished, or was resumed
 		to.CountsAsFailed() && !from.CountsAsFailed()
 }

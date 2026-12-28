@@ -191,6 +191,8 @@ type Job struct {
 	Live       bool `json:"live"`
 	WaitsOnYou bool `json:"waitsOnYou"`
 	CanMerge   bool `json:"canMerge"`
+	// CanResume: Resume applies: it failed or was stopped, and had a session (state.Job.CanResume).
+	CanResume bool `json:"canResume"`
 	// NothingToBuild: it waits for you because its session says there is nothing to build: End job applies in place of
 	// Stop and, when Built has issues, Close, which closes them.
 	NothingToBuild bool  `json:"nothingToBuild,omitempty"`

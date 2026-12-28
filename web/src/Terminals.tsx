@@ -15,7 +15,7 @@ import { errorMessage, iconLook, PendingButton, usePending } from "./Pending";
 import { swallowSecondClick } from "./popover";
 import { UseFigures } from "./Resources";
 import { CloseIcon, WINDOW_CLOSE, WindowButton } from "./RowIcons";
-import { ClearFinishedButton, DismissButton, StopButton, UnknownWindows } from "./Stop";
+import { ClearFinishedButton, DismissButton, ResumeButton, StopButton, UnknownWindows } from "./Stop";
 import { JobTerminal, TerminalAllowed } from "./Terminal";
 
 // Blank terminals: a shell (in a repo's checkout) or a Claude Code session (in a worktree of its own) opened by hand, in a tmux window of their own:
@@ -151,7 +151,7 @@ function ConfirmClose({ terminal, onCancel, onConfirm }: { terminal: BlankTermin
 
 // TerminalsView is the side panel's Terminals view: everything running in code-factory's tmux, grouped by repo.
 // Each repo that has any gets a heading, then its jobs (with their issue links, status, resources, pull request, Show
-// window, Merge and Stop or Dismiss), then its blank terminals (Show window brings the window in front, Close kills
+// window, Merge, and Stop, or Resume and Dismiss), then its blank terminals (Show window brings the window in front, Close kills
 // it), every row laid out alike (Row). Repos come in the state's order, alphabetical by owner/name; a job or terminal of a repo no longer
 // in the config comes after them. Clear finished sits on top while a job has finished, and Other windows (no job or
 // blank terminal owns them) at the bottom.
@@ -161,6 +161,7 @@ export function TerminalsView({
   terminals,
   windows,
   onShowJob,
+  onResumed,
   onShowTerminal,
 }: {
   repos: string[]; // the config's repos, sorted alphabetically by the server (State.repos)
@@ -168,6 +169,7 @@ export function TerminalsView({
   terminals: BlankTerminal[];
   windows: Window[]; // the tmux windows no job or blank terminal owns
   onShowJob: (j: Job) => void;
+  onResumed: (j: Job) => void; // Resume was clicked on the job here, and it is working again
   onShowTerminal: (t: BlankTerminal) => void;
 }) {
   const names = [...repos];
@@ -184,7 +186,7 @@ export function TerminalsView({
         </p>
       )}
       {groups.map((g) => (
-        <RepoGroup key={g.repo} {...g} onShowJob={onShowJob} onShowTerminal={onShowTerminal} />
+        <RepoGroup key={g.repo} {...g} onShowJob={onShowJob} onResumed={onResumed} onShowTerminal={onShowTerminal} />
       ))}
       <UnknownWindows windows={windows} />
     </>
@@ -196,12 +198,14 @@ function RepoGroup({
   jobs,
   terminals,
   onShowJob,
+  onResumed,
   onShowTerminal,
 }: {
   repo: string;
   jobs: Job[];
   terminals: BlankTerminal[];
   onShowJob: (j: Job) => void;
+  onResumed: (j: Job) => void;
   onShowTerminal: (t: BlankTerminal) => void;
 }) {
   return (
@@ -217,6 +221,7 @@ function RepoGroup({
                 <>
                   {j.live && <WindowButton does="Show window" of={j.name} onClick={() => onShowJob(j)} />}
                   <MergeButton job={j} />
+                  <ResumeButton job={j} icon onResumed={onResumed} />
                   {j.nothingToBuild ? <NothingToBuildButtons job={j} /> : j.live ? <StopButton job={j} /> : <DismissButton job={j} icon />}
                 </>
               }
@@ -346,7 +351,7 @@ function WaitsWhy({ waits }: { waits?: NeedsYou }) {
 }
 
 // FinishedJobs is a phone's Finished section, after the Windows list's rows: every job that isn't live (merged,
-// failed, stopped, ...), each with its status, issue links, pull request, error, Merge where it applies and Dismiss,
+// failed, stopped, ...), each with its status, issue links, pull request, error, Merge and Resume where they apply, Dismiss,
 // and Clear finished on top. What the Terminals view shows of them on a wide screen. A job that waits on you says why,
 // as a Windows list row does (it has no row there). Nothing with none.
 export function FinishedJobs({
@@ -385,6 +390,7 @@ export function FinishedJobs({
             </span>
             <span className="win-finished-actions">
               <MergeButton job={j} />
+              <ResumeButton job={j} />
               <DismissButton job={j} />
             </span>
           </li>

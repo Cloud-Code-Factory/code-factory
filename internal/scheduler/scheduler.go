@@ -134,8 +134,12 @@ func (s *Scheduler) Run(ctx context.Context, refresh time.Duration) {
 	}
 }
 
-// OnChange is the jobs manager's seam: a job that let go of its slot, or failed, asks for a pass.
+// OnChange is the jobs manager's seam: a job that let go of its slot, or failed, asks for a pass. What was
+// kept of how it ended goes once it is resumed.
 func (s *Scheduler) OnChange(before, after state.Job) {
+	if before.Status.Finished() && after.Status.Live() {
+		s.forgetEnd(after.ID)
+	}
 	if before.Status.HoldsSlot() != after.Status.HoldsSlot() || after.Status.CountsAsFailed() {
 		s.Kick()
 	}
@@ -439,6 +443,17 @@ func (s *Scheduler) keepStamp(id, stamp string, comments map[int]int) {
 	s.failedStamps[id], s.failedComments[id] = stamp, maps.Clone(comments)
 }
 
+// forgetEnd drops what is kept of how job id last ended with no pull request: it was resumed, and the next time it ends
+// is another.
+func (s *Scheduler) forgetEnd(id string) {
+	s.stamps.Lock()
+	defer s.stamps.Unlock()
+	delete(s.failedStamps, id)
+	delete(s.failedComments, id)
+	delete(s.trustedSince, id)
+	delete(s.waitLogged, id)
+}
+
 // noteStamps takes the stamp to wait on for every item of q whose last job failed with no pull request, whether or
 // not this pass gets to it: with Auto off, or its slots full, a change made before the pass reaches the item still
 // counts as one, as the console's waiting for a change badge says. Then it looks at who commented (noteComments).
@@ -482,7 +497,12 @@ func (s *Scheduler) noteComments(ctx context.Context, repo string, last state.Jo
 			continue
 		}
 		s.stamps.Lock()
-		s.failedComments[last.ID][n] = count
+		counts, still := s.failedComments[last.ID]
+		if !still { // resumed meanwhile (forgetEnd)
+			s.stamps.Unlock()
+			return
+		}
+		counts[n] = count
 		if found {
 			if s.trustedSince == nil {
 				s.trustedSince = map[string]bool{}
