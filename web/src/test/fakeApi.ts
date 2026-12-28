@@ -102,6 +102,8 @@ export interface FakeApi {
   defaultAccount?: Account;
   // What GET /api/setup/claude-folders finds; left out: none.
   claudeFolders?: ClaudeFolder[];
+  // What it answers instead: a look that failed.
+  claudeFoldersRefusal?: Refusal;
   // The Internet level's passkeys (GET /api/passkeys), and the hostname it listens by; Revoke removes one.
   passkeys: Passkey[];
   internetHostname: string;
@@ -289,7 +291,8 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/remove-repo") return removeRepo(api, body as { name: string });
       if (method === "GET" && url.pathname === "/api/setup/default-account")
         return json(200, api.defaultAccount ?? accountOf());
-      if (method === "GET" && url.pathname === "/api/setup/claude-folders") return json(200, api.claudeFolders ?? []);
+      if (method === "GET" && url.pathname === "/api/setup/claude-folders")
+        return api.claudeFoldersRefusal ? refused(api.claudeFoldersRefusal) : json(200, api.claudeFolders ?? []);
       if (method === "POST" && url.pathname === "/api/login") return startLogin(api, body as LoginRequest);
       if (method === "GET" && url.pathname === "/api/login")
         return json(200, { login: readLogin(api, url.searchParams.get("configDir") ?? "", url.searchParams.get("worker") ?? "") });

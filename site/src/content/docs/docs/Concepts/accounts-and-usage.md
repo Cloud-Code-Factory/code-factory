@@ -14,24 +14,32 @@ An account is a Claude Code login, kept in a config folder of its own.
 
 - **The default account** is the login `claude` already has on this Mac: the one you get when `CLAUDE_CONFIG_DIR`
   isn't set. It's always there, and it's the account a repo uses until you pick another.
-- **A named account** is another config folder, such as `~/.claude-work`, signed in once to a different claude.ai
-  login. It can't be `~/.claude`, which is the default account's, and two accounts can't share a folder: a config that
-  has two on one folder doesn't load, and the error names both.
+- **A named account** is a different claude.ai login, signed in once. You give it a name, and Code Factory makes its
+  config folder, such as `~/.claude-work`. The folder can't be `~/.claude`, which is the default account's, and two
+  accounts can't share one: a config that has two on one folder doesn't load, and the error names both.
 
 ### Adding an account
 
 In **Settings › Accounts** (the gear at the top right, then the **Accounts** tab), or in the setup wizard, click
-**Add account** (**Add another account** in the wizard) and give it a name, such as `work`. The form shows the account's
-config folder, `~/.claude-<name>` (`~/.claude-work`). Click **Add**, and the console adds the account and starts its
-[sign-in](#signing-an-account-in) at once.
+**Add account** (**Add another account** in the wizard) and give it a name, such as `work`. A name is all it needs: the
+form shows the config folder Code Factory makes for it, `~/.claude-<name>` (`~/.claude-work`). Click **Add**, and the
+console adds the account and starts its [sign-in](#signing-an-account-in) at once.
+
+Add an account by its name too when you've used it until now:
+
+- **by signing out and in again in Claude Code** (`/logout`, then `/login`). Your accounts then share `~/.claude`, which
+  holds only the latest login: that one is the default account, and each other one needs adding.
+- **only in the Claude desktop app or on claude.ai**.
 
 - If `~/.claude-<name>` is already there and Claude Code is signed in to it, the account is added signed in, and
   there's no sign-in to do.
 - If you cancel the sign-in, or it fails, the account stays added, not signed in, with **Sign in** beside it to try
   again.
 
-Already using another folder through `CLAUDE_CONFIG_DIR`? Tick **Use a folder that's already signed in** and type
-that folder in **Config folder**, or pick it with **Choose…**.
+Already using another folder through `CLAUDE_CONFIG_DIR`? If it's in your home folder and its name starts with `.claude`,
+such as `~/.claude-work`, the console finds it and offers it, with a name you can change: click **Add** beside it. For
+any other folder, tick **Use a folder that's already signed in** and type it in **Config folder**, or pick it with
+**Choose…**. An account added with its folder is ready if Claude Code is signed in there; otherwise, click **Sign in**.
 
 Adding an account, and changing its **Config folder**, are done
 [on this Mac only](/docs/remote-access/#what-a-remote-device-can-and-cant-do).
@@ -48,7 +56,8 @@ account by its name. You also find it:
 - in the setup wizard, for your Claude login (`~/.claude`) and for each account you add there.
 
 1. Click **Sign in**. The console shows a link to the claude.ai sign-in page.
-2. Open the link and sign in to the claude.ai account it should be.
+2. Open the link and sign in to the claude.ai account it should be. Your browser may still be signed in to claude.ai as
+   another one: switch to the right account there first.
    - On this Mac, that's all: the sign-in finishes by itself.
    - On another device (through [remote access](/docs/remote-access/)), claude.ai shows a code instead. Paste it into
      **Code** and click **Send code**. Another device offers **Sign in** only when the live terminal is

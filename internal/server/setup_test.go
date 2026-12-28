@@ -471,6 +471,50 @@ func TestSetupFindsNoClaudeConfigFolders(t *testing.T) {
 	}
 }
 
+// With a config loaded, Settings' Add account asks the same: a folder an account uses isn't among those found, whichever
+// way the config writes it (the state has it absolute), and comes back once no account uses it.
+func TestClaudeConfigFoldersLeaveOutThoseAccountsUse(t *testing.T) {
+	testharness.Parallel(t)
+	home := t.TempDir()
+	for _, dir := range []string{".claude-work", ".claude-home", ".claude-play", ".claude-new"} {
+		writeFile(t, home, dir+"/.claude.json", `{}`)
+	}
+	s := testharness.Start(t, testharness.Options{
+		Home:  home,
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t)}},
+		Accounts: []testharness.Account{
+			{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")},
+			{Name: "house", ConfigDir: "~/.Claude-Home/"},
+		},
+	})
+	if a, ok := accountNamed(accountsNow(t, s), "house"); !ok || !filepath.IsAbs(a.ConfigDir) {
+		t.Fatalf("the state's house account: %+v, want an absolute folder", a)
+	}
+	offered := func() []string {
+		var found []struct {
+			ConfigDir string `json:"configDir"`
+		}
+		s.GetJSON("/api/setup/claude-folders", &found)
+		dirs := []string{}
+		for _, f := range found {
+			dirs = append(dirs, f.ConfigDir)
+		}
+		return dirs
+	}
+	if got := offered(); !slices.Equal(got, []string{"~/.claude-new", "~/.claude-play"}) {
+		t.Errorf("offered %v, want the two no account uses", got)
+	}
+	if code, out := postJSON(t, s, "/api/accounts", map[string]string{"name": "play", "configDir": "~/.claude-play"}); code != http.StatusOK {
+		t.Fatalf("add: %d %s", code, out)
+	}
+	if code, out := postJSON(t, s, "/api/account/remove", map[string]string{"name": "work"}); code != http.StatusOK {
+		t.Fatalf("remove: %d %s", code, out)
+	}
+	if got := offered(); !slices.Equal(got, []string{"~/.claude-new", "~/.claude-work"}) {
+		t.Errorf("after adding play and removing work, offered %v", got)
+	}
+}
+
 // Finish setup saves the Mac's numbers as they were left in the wizard, no cap included; without them they are the
 // defaults, and one out of range writes nothing.
 func TestFinishSetupSavesTheMacsNumbers(t *testing.T) {

@@ -273,6 +273,7 @@ describe("The setup wizard", () => {
     fireEvent.click(within(found).getByRole("button", { name: "Add ~/.claude-work" }));
     expect(within(found).getByRole("alert")).toHaveTextContent("letters, digits, - and _");
     fireEvent.change(within(found).getByLabelText("Name for ~/.claude-work"), { target: { value: "work" } });
+    await waitFor(() => expect(within(found).getByRole("button", { name: "Add ~/.claude-work" })).toBeEnabled());
     fireEvent.click(within(found).getByRole("button", { name: "Add ~/.claude-work" }));
     expect(within(found).getByRole("alert")).toHaveTextContent("there is already an account named work");
 
@@ -284,16 +285,59 @@ describe("The setup wizard", () => {
     expect(within(wizard).getAllByRole("listitem")).toHaveLength(1);
   });
 
-  it("offers no found folders when there are none, and the step is as it was", async () => {
+  it("says a name is enough for another account, also for one used by signing out and in, in the desktop app or on claude.ai", async () => {
     installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
     openLink();
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
-    await within(wizard).findByText(/Found your Claude login/);
+    expect(wizard).toHaveTextContent("Give the account a name: Code Factory makes its folder and signs it in.");
+    expect(wizard).toHaveTextContent(/signing out and in again in Claude Code has no folder of its own/);
+    expect(wizard).toHaveTextContent(/only in the Claude desktop app or on claude\.ai/);
+    expect(wizard).not.toHaveTextContent("CLAUDE_CONFIG_DIR");
+  });
+
+  it("offers no found folders when there are none, and says a name is all that's needed", async () => {
+    installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    expect(await within(wizard).findByText(/No other Claude folder was found on the Mac.*a name is all/)).toBeInTheDocument();
     expect(within(wizard).queryByRole("group")).not.toBeInTheDocument();
-    expect(within(wizard).queryByText(/Found on the Mac/)).not.toBeInTheDocument();
     expect(within(wizard).getByRole("button", { name: "Add another account" })).toBeInTheDocument();
     expect(within(wizard).getByRole("button", { name: "Next" })).toBeInTheDocument();
+  });
+
+  it("doesn't say none was found when the look for folders failed, and still adds by name", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.claudeFoldersRefusal = { status: 500, error: "open /Users/me: permission denied" };
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    await within(wizard).findByText(/Found your Claude login/);
+    expect(within(wizard).queryByText(/No other Claude folder/)).not.toBeInTheDocument();
+    fireEvent.click(within(wizard).getByRole("button", { name: "Add another account" }));
+    fireEvent.change(within(wizard).getByLabelText("Name"), { target: { value: "work" } });
+    fireEvent.click(within(wizard).getByRole("button", { name: "Add" }));
+    const work = within(wizard).getByRole("listitem", { name: "work" });
+    await within(work).findByRole("link", { name: /sign-in page/ });
+    expect(work).toHaveTextContent(/sign in there as the account you're adding, work/);
+  });
+
+  it("checks whether an added found folder is signed in, and offers Sign in without starting it when it isn't", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.claudeFolders = [
+      { configDir: "~/.claude-work", suggestedName: "work" },
+      { configDir: "~/.claude-play", suggestedName: "play" },
+    ];
+    api.signedInFolders = ["~/.claude-work"];
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    fireEvent.click(await within(wizard).findByRole("button", { name: "Add ~/.claude-work" }));
+    fireEvent.click(within(wizard).getByRole("button", { name: "Add ~/.claude-play" }));
+    expect(await within(within(wizard).getByRole("listitem", { name: "work" })).findByText(/already signed in/)).toBeInTheDocument();
+    expect(await within(within(wizard).getByRole("listitem", { name: "play" })).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(api.loginRuns).toBe(0);
   });
 
   it("goes back from the repo step to the accounts step, keeping both steps' entries", async () => {
