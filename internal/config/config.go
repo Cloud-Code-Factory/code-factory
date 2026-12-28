@@ -48,8 +48,10 @@ type Config struct {
 
 // Repo is one repo code-factory finds work in.
 type Repo struct {
-	Name    string `json:"name"`    // owner/name on GitHub
-	Folder  string `json:"folder"`  // its checkout on this machine
+	Name string `json:"name"` // owner/name on GitHub
+	// Folder is its checkout on this machine, given by the operator; empty, it has its own clone (OwnClone). Where the
+	// repo is on the Mac is MacFolder's to say: nothing else reads this to work there.
+	Folder  string `json:"folder,omitempty"`
 	Account string `json:"account"` // the account its jobs run on; empty is the default account
 	Labels  Labels `json:"labels"`
 	// OnlyAssignedToMe picks only specs and issues assigned to the signed-in gh user.
@@ -558,6 +560,9 @@ func (c *Config) normalize() error {
 		r := &c.Repos[i]
 		if !repoName.MatchString(r.Name) {
 			return Invalid{fmt.Sprintf("repo %d: name %q isn't owner/name", i+1, r.Name)}
+		}
+		if owner, name, _ := strings.Cut(r.Name, "/"); strings.Trim(owner, ".") == "" || strings.Trim(name, ".") == "" {
+			return Invalid{fmt.Sprintf("repo %d: name %q isn't one GitHub has", i+1, r.Name)} // and its clone's place would be another folder
 		}
 		r.Labels = r.Labels.withDefaults()
 		if r.SessionsAtOnce < 0 {

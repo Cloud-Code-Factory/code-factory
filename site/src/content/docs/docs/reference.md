@@ -210,7 +210,7 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | Field | In the repo's settings | Default | What it is |
 | --- | --- | --- | --- |
 | `repos[].name` | Not there: read from the folder | None: needed | The repo on GitHub, as `owner/name`. |
-| `repos[].folder` | **Folder** | None: needed | Its checkout on this Mac. |
+| `repos[].folder` | **Folder** | Left out: Code Factory's own clone | Its checkout on this Mac, or nothing for [a clone Code Factory makes](#a-repo-with-no-folder). |
 | `repos[].sessionsAtOnce` | **Sessions at once** | `1` | How many of its jobs hold a [slot](/docs/concepts/jobs/#slots-how-many-run-at-once) at once, on every machine together. |
 | `repos[].issuesPerGroup` | **Issues per group** | `5` | How many of the oldest ready issues an [issue group](/docs/concepts/queue/#issue-groups) starts from, 1 to 10. |
 | `repos[].account` | **Account**, once you have more than one | Empty: the default account | The [account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on) its jobs run on. |
@@ -226,3 +226,17 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | `repos[].model` | **Model** | Empty: **Default** | `opus` or `sonnet` for this repo, instead of `defaultModel`. |
 
 A repo's **Auto** switch is on its card, not in its settings or the config file. It is off when you add a repo.
+
+### A repo with no folder
+
+Leave `folder` out of a repo's entry in the config file, and it runs on this Mac from a clone of its own, at
+`~/code-factory/<owner>/<repo>`. The first job or terminal that starts on this Mac makes the clone, so that start takes
+longer. A repo whose work all runs on workers never gets one here.
+
+- The clone fetches and pushes over HTTPS with `gh`'s sign-in, so it needs no SSH key. That is set in the clone alone: your
+  own git settings stay as they are.
+- A checkout of the same repo that is already there is used as it is. If anything else is there, starts are refused with its
+  path, and it is left alone.
+- If the clone fails, a job fails with what `gh` and git said, and a terminal doesn't open. The next start tries again.
+- You can delete the clone when nothing in it is unsaved or unpushed: the next start makes it again. Removing the repo from
+  Code Factory leaves the clone on disk.

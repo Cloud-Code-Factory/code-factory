@@ -56,12 +56,16 @@ One part of a window's life on a machine (making its worktree, opening it, readi
 _Avoid_: action, operation
 
 **Gate**:
-The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. A resume passes it too; refused on either, the job stays as it was. Not the merge gate.
+The check a machine makes before a start (Begin): on the Mac the account's sign-in check, once the repo's own clone is there, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. A resume passes it too; refused on either, the job stays as it was. Not the merge gate.
 _Avoid_: preflight
 
 **The Mac**:
 The macOS machine where code-factory is installed and runs its queue, dispatcher and console. Every job runs there unless it runs on a worker. Read on a phone or another device, it is still that Mac.
 _Avoid_: this machine, local, host, local machine
+
+**Own clone** (of a repo):
+The clone of a repo that code-factory makes and looks after on the Mac, at `~/code-factory/<owner>/<repo>`, as on a worker. A repo has one when its folder is left out of the config; otherwise it uses the **folder** the operator gave. The first job or terminal on the Mac makes it, and removing the repo leaves it.
+_Avoid_: managed clone, checkout (that is either one)
 
 **Worker**:
 Another machine that runs sessions for the Mac's code-factory, reached over SSH by an alias from the operator's `~/.ssh/config` or by the address and user the operator gave and the host key they confirmed. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).

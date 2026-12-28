@@ -1,6 +1,6 @@
 // Package machine is Machine (ADR 0010): the steps of a window's life on a machine, the Mac or a worker, each written
 // once as a POSIX sh script that runs on either through one inner seam (adapter). A machine supplies only what truly
-// differs: how it is reached, its folders, its repo (the operator's checkout, or a clone, and how each is fetched), and whether it
+// differs: how it is reached, its folders, its repo (the operator's checkout, or a clone (ownclone.go has the Mac's), and how each is fetched), and whether it
 // can be reached. Callers ask a machine for a step and never ask which machine it is.
 //
 // The steps move here one per change. So far: the worktree (Start.Worktree, or on a branch of origin's Start.BranchWorktree), the repo's checkout a shell works in
@@ -149,7 +149,7 @@ func (s *Start) asked(name string, f []string) bool {
 	return settledOn(name, f[1]) && commitID.MatchString(f[2]) && path.Clean(f[0]) == path.Join(s.folder(), ".claude", "worktrees", f[1])
 }
 
-// Checkout is the repo's checkout, prepared: the operator's folder on the Mac, and on a worker the clone, made on
+// Checkout is the repo's checkout, prepared: the operator's folder or the repo's own clone on the Mac, and on a worker the clone, made on
 // first use and fetched otherwise (the Mac's isn't fetched). Its working tree and checked-out branch are left as they are.
 func (s *Start) Checkout(ctx context.Context) (string, error) {
 	out, err := s.m.a.run(ctx, s.prepare()+`printf '%s\n' "$d"`+"\n", nil)
@@ -207,9 +207,9 @@ func (m Machine) failed(step string, err error) error {
 // that passes on a worker counts.
 var ErrUnreachable = errors.New("can't be reached")
 
-// CloneFailed is a first clone of the repo on a worker that failed, with the last lines of what gh and git said.
+// CloneFailed is a first clone of the repo on a worker, or of its own clone on the Mac, that failed, with the last lines of what gh and git said.
 type CloneFailed struct {
-	Machine string // the worker's alias
+	Machine string // the worker's alias, or "this Mac"
 	Said    string
 }
 
@@ -237,6 +237,11 @@ func cloneFailed(machine string, err error) (CloneFailed, bool) {
 	if _, after, ok := strings.Cut(said, "exit status "); ok {
 		_, said, _ = strings.Cut(after, " ")
 	}
+	return CloneFailed{Machine: machine, Said: lastLines(said)}, true
+}
+
+// lastLines is the end of what gh and git said (cloneFailedTail), as one line.
+func lastLines(said string) string {
 	var lines []string
 	for _, l := range strings.Split(said, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -250,7 +255,7 @@ func cloneFailed(machine string, err error) (CloneFailed, bool) {
 	if tail == "" {
 		tail = "gh said nothing"
 	}
-	return CloneFailed{Machine: machine, Said: tail}, true
+	return tail
 }
 
 // quote is s quoted for sh.

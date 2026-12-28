@@ -106,7 +106,8 @@ type What struct {
 	Triage bool
 }
 
-// Begin is the gate before a start, and returns the start. On the Mac a job's account goes through the sign-in
+// Begin is the gate before a start, and returns the start. On the Mac a repo's own clone is made first when it isn't
+// there (CloneFailed, CloneBlocked). Then a job's account goes through the sign-in
 // check, with the job's cleaned environment in the repo's folder (ErrSignInRefused), and a blank terminal needs only
 // the repo's folder (ErrNotReady); on a worker the gate is its readiness check, for a job and a blank terminal alike
 // (ErrNotReady, or ErrUnreachable). A worker known to be down and not yet due another try fails at once, with no

@@ -80,7 +80,7 @@ type repoPrep struct {
 	folder                               string
 }
 
-// mac is the Mac: sh runs here, the repo is the operator's checkout, and the base is origin's default branch, or the
+// mac is the Mac: sh runs here, the repo is the operator's checkout or its own clone (ownClone), and the base is origin's default branch, or the
 // checkout's HEAD when that is the default branch and has all of origin's (macBase).
 type mac struct {
 	dir  string
@@ -115,8 +115,9 @@ func (m mac) own() string {
 	return quote(m.dir)
 }
 
-func (mac) repo(r config.Repo) repoPrep {
-	return repoPrep{checkout: quote(filepath.Clean(r.Folder)), folder: filepath.Clean(r.Folder), base: macBase}
+func (m mac) repo(r config.Repo) repoPrep {
+	folder := filepath.Clean(r.MacFolder(m.home))
+	return repoPrep{checkout: quote(folder), folder: folder, base: macBase}
 }
 
 func (mac) name() string  { return "this Mac" }
@@ -204,7 +205,7 @@ func (worker) own() string { return `"$HOME"/.code-factory` }
 // and a fetch otherwise, which never touches the clone's working tree or checked-out branch. A clone that fails ends
 // with cloneFailedMark on stderr, after what gh and git said (cloneFailed).
 func (worker) repo(r config.Repo) repoPrep {
-	folder := "code-factory/" + r.Name
+	folder := config.CloneFolder(r.Name)
 	return repoPrep{
 		checkout: `"$HOME"/` + quote(folder),
 		folder:   folder,
