@@ -15,6 +15,7 @@ import {
   type Rect,
   snapAt,
   snapRect,
+  spotlight,
   tile,
   TITLE_H,
 } from "./geometry";
@@ -166,6 +167,58 @@ describe("cascade", () => {
     const c = cascade(2, { w: 3000, h: 2000 }, 10);
     expect(c[0]).toEqual({ x: 12, y: 12, w: 960, h: 640 });
     expect(c[1]).toEqual({ x: 22, y: 22, w: 960, h: 640 });
+  });
+});
+
+describe("spotlight", () => {
+  const whole = { x: 12, y: 12, w: 1416, h: 796 };
+  it("gives nothing for no windows or a desk not measured", () => {
+    expect(spotlight(0, desk)).toBeNull();
+    for (const d of unmeasured) expect(spotlight(2, d)).toBeNull();
+  });
+  it("fills the desk with one window", () => {
+    expect(spotlight(1, desk)).toEqual({ big: whole, column: [] });
+  });
+  it("gives the big window two thirds of the width and the whole height, the others a column on its right", () => {
+    expect(spotlight(3, desk)).toEqual({
+      big: { x: 12, y: 12, w: 936, h: 796 },
+      column: [
+        { x: 960, y: 12, w: 468, h: 392 },
+        { x: 960, y: 416, w: 468, h: 392 },
+      ],
+    });
+  });
+  it("never makes the column narrower than the least width: the big window gives way", () => {
+    expect(spotlight(2, { w: 1200, h: 800 })).toEqual({
+      big: { x: 12, y: 12, w: 704, h: 776 },
+      column: [{ x: 728, y: 12, w: 460, h: 776 }],
+    });
+  });
+  it("has no column on a desk where the big window couldn't be as wide as it", () => {
+    expect(spotlight(2, { w: 956, h: 800 })!.column).toHaveLength(1);
+    expect(spotlight(3, { w: 955, h: 800 })).toEqual({ big: { x: 12, y: 12, w: 931, h: 776 }, column: [] });
+  });
+  it("keeps a few windows apart, inside, and at least the least size", () => {
+    for (const d of [desk, { w: 956, h: 860 }, { w: 1201, h: 859 }, { w: 2560, h: 1300 }]) {
+      for (const n of [2, 3, 8]) {
+        const { big, column } = spotlight(n, d)!;
+        const all = [big, ...column];
+        if (n < 8) expect(all).toHaveLength(n);
+        all.forEach((r, i) => {
+          expect(inside(r, d)).toBe(true);
+          expect(r.w).toBeGreaterThanOrEqual(MIN_W);
+          expect(r.h).toBeGreaterThanOrEqual(MIN_H);
+          for (const o of all.slice(i + 1)) expect(overlap(r, o)).toBe(0);
+        });
+      }
+    }
+  });
+  it("gives the column only as many places as fit at the least height", () => {
+    // Three take 3 times 270 and four gaps of 12.
+    expect(spotlight(7, { w: 1440, h: 858 })!.column.map((r) => [r.y, r.h])).toEqual([[12, 270], [294, 270], [576, 270]]);
+    expect(spotlight(7, { w: 1440, h: 857 })!.column).toHaveLength(2);
+    expect(spotlight(7, { w: 1440, h: 294 })!.column).toHaveLength(1);
+    expect(spotlight(3, { w: 1440, h: 293 })).toEqual({ big: { x: 12, y: 12, w: 1416, h: 269 }, column: [] });
   });
 });
 
@@ -333,6 +386,32 @@ describe("loadLayout and saveLayout", () => {
     expect(loadLayout()).toStrictEqual({ wins: {}, opened: ["a", "b"], recent: ["x", "y"] });
     stored({ wins: {}, opened: "a", recent: "x", autoTile: false });
     expect(loadLayout()).toStrictEqual({ wins: {}, opened: [] });
+  });
+
+  it("reads Spotlight and its column's order, off in an arrangement kept before it, and never on with Auto tile", () => {
+    stored({ wins: {}, opened: [], spotlight: true, column: ["b", 3, "a"] });
+    expect(loadLayout()).toStrictEqual({ wins: {}, opened: [], spotlight: true, column: ["b", "a"] });
+    stored({ wins: {}, opened: [], spotlight: "yes", column: "a" });
+    expect(loadLayout()).toStrictEqual({ wins: {}, opened: [] });
+    stored({ wins: {}, opened: [], spotlight: true, autoTile: true });
+    expect(loadLayout()).toStrictEqual({ wins: {}, opened: [], spotlight: true });
+  });
+
+  it("gives back Spotlight and its column's order as saved", () => {
+    const l: Layout = { wins: { a: win(1), b: win(2) }, opened: [], spotlight: true, column: ["a"] };
+    saveLayout(l);
+    expect(loadLayout()).toEqual(l);
+  });
+
+  it("keeps which windows Spotlight minimized; with Spotlight off, those are shown", () => {
+    const wins = { a: win(1), b: win(2, { min: true, bySpotlight: true }), c: win(3, { min: true }) };
+    const l: Layout = { wins, opened: [], spotlight: true };
+    saveLayout(l);
+    expect(loadLayout()).toEqual(l);
+    saveLayout({ wins, opened: [] });
+    expect(loadLayout().wins).toEqual({ a: win(1), b: win(2, { min: false }), c: win(3, { min: true }) });
+    stored({ wins: { a: { ...win(1), bySpotlight: true }, b: { ...win(2), min: true, bySpotlight: 1 } }, opened: [], spotlight: true });
+    expect(loadLayout().wins).toStrictEqual({ a: win(1), b: win(2, { min: true }) });
   });
 
   it("gives back what it saved", () => {

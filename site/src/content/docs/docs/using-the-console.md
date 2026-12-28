@@ -31,6 +31,27 @@ opens, closes, is minimized or comes back, and when the browser window changes s
 stays there when only a banner above the desktop, such as an update's, comes or goes. What
 [needs you](/docs/concepts/jobs/#statuses) never moves or resizes a window.
 
+**Spotlight** makes the window in front big, at the desktop's full height, and puts the others in a column on its right,
+in alphabetical order to start with. To change the big window, click a small one, in its title bar or its terminal: the
+two trade places when you let go, no other window moves, and you can type in it at once. You can also use a small window
+where it is: its buttons, selecting text, scrolling, dragging and resizing don't make it big.
+
+A window you open here, or show from the taskbar, **Needs you** or a notification, becomes the big one. One you didn't
+open here, such as a job Auto started or a terminal opened from another device, joins the column and leaves the keyboard
+where it was. When the big window closes or is minimized, the one you used last takes its place.
+
+When there are more windows than the column has room for, Spotlight minimizes the ones you used longest ago. They stay in
+the taskbar, with a badge on one that needs you, and come back by themselves, the one used last first, when another window
+closes or is minimized or the desktop gets larger. On a desktop too narrow for a column, only the big window shows. A
+window you minimize yourself stays minimized until you show it.
+
+Spotlight arranges the windows again when the big window changes and whenever Auto tile would, and leaves one you moved
+or resized by hand in the same cases. A maximized window stays maximized until you restore it.
+
+Only one of **Auto tile** and **Spotlight** is on at a time, and the browser remembers which. Turning Spotlight off by its
+own checkbox tiles the windows once; **Tile**, **Cascade** and **Auto tile** turn it off too. Either way, the windows it
+minimized come back.
+
 With [workers](/docs/workers/), the taskbar button of a job, a terminal or a tmux window Code Factory doesn't own has 
 the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for both in
 full. A window on this Mac has no tag.
