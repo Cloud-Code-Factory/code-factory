@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/nodejs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -24,6 +27,9 @@ type Local struct {
 	CPUs int
 	// Memory reads its memory (resources.System.Machine).
 	Memory func(ctx context.Context) (resources.Reading, error)
+
+	mu   sync.Mutex
+	node string // the node the last check found, which the workload runs on
 }
 
 const toolsLimit = 20 * time.Second // for Node and git to say their versions
@@ -78,38 +84,40 @@ func (m *Manager) check(ctx context.Context, worker string) (Machine, error) {
 func (l *Local) cmd(ctx context.Context, script string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
 	cmd.Env = l.Env
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.node != "" {
+		cmd.Env = append(slices.Clone(l.Env), "CODE_FACTORY_NODE="+l.node)
+	}
 	return cmd
 }
 
-// toolsScript prints a line for each of node and git that is there, and then its version, or nothing after its name when
-// it doesn't run: macOS has a git that only says to install the developer tools.
-const toolsScript = `for t in node git; do
-	command -v "$t" >/dev/null 2>&1 || continue
-	v=$("$t" --version 2>/dev/null) || v=
-	echo "$t $v"
-done
+// gitScript prints "git " and its version when git is there, or nothing after its name when it doesn't run: macOS has a
+// git that only says to install the developer tools.
+const gitScript = `command -v git >/dev/null 2>&1 || exit 0
+v=$(git --version 2>/dev/null) || v=
+echo "git $v"
 `
 
 // check says what the Mac has, or why it can't be tested: it lacks the Node or git the workload runs with, or its memory
-// can't be read.
+// can't be read. The Node is found as a job's session finds the one for the plugin's scripts (nodejs.ForScripts).
 func (l *Local) check(ctx context.Context) (Machine, error) {
 	ctx, cancel := context.WithTimeout(ctx, toolsLimit)
 	defer cancel()
-	look := l.cmd(ctx, toolsScript)
+	n := nodejs.ForScripts(ctx, l.Env, "")
+	l.mu.Lock()
+	l.node = n.Path
+	l.mu.Unlock()
+	look := l.cmd(ctx, gitScript)
 	look.WaitDelay = time.Second // a tool that hangs outlives its shell, and would hold the output open
 	out, err := look.Output()
 	if err != nil {
-		return Machine{}, errors.New("the Mac's Node and git couldn't be looked for: " + err.Error())
+		return Machine{}, errors.New("the Mac's git couldn't be looked for: " + err.Error())
 	}
-	found := map[string]string{}
-	for _, line := range strings.Split(string(out), "\n") {
-		if tool, version, ok := strings.Cut(line, " "); ok && (tool == "node" || tool == "git") {
-			found[tool] = strings.TrimSpace(version)
-		}
-	}
-	version, hasNode := found["node"]
-	git, hasGit := found["git"]
-	node, badNode := workers.NodeProblem(hasNode, version)
+	git, hasGit := strings.CutPrefix(string(out), "git ")
+	git = strings.TrimSpace(git)
+	hasNode := n.Path != ""
+	node, badNode := workers.NodeProblem(hasNode, n.Version)
 	switch {
 	case badNode && !hasNode && !hasGit:
 		return Machine{}, errors.New("the Mac has no Node, which the test runs with, and no git: install Node " + node.Need + " or later, and git")

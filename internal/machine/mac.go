@@ -32,7 +32,8 @@ func (m mac) gate(ctx context.Context, w What) (gated, error) {
 func (m mac) starting(kind uses.Kind) (func(), error) { return m.uses.Begin("", kind) }
 
 // open on the Mac: the window's environment is code-factory's own, cleaned, with the account's config folder; a
-// job's hooks post to the hook listener with its token, which only its environment carries.
+// job's hooks post to the hook listener with its token, which only its environment carries. A Claude session's has its
+// Nodes too (withNode).
 func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	tm := m.tm
 	if tm == nil {
@@ -41,12 +42,16 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	launch := filepath.Join(m.dir, "launch")
 	acct := s.what.Account
 	env := sessions.CleanEnv(m.env, acct.ConfigDir)
+	claude, notice := m.claude, ""
+	if s.what.Kind != Shell {
+		env, claude, notice = m.withNode(ctx, env, s.what.Kind, o.Dir)
+	}
 	if s.what.Kind != Job {
 		plugin, plugins := "", []string(nil)
 		if o.Plugin {
 			plugin, plugins = m.plugin, []string{m.plugin}
 		}
-		argv := terminalArgv(m.claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, plugins, o.Prompt)
+		argv := terminalArgv(claude, []string{loginShell(env)}, s.what.Kind, o.Name, s.what.Model, plugins, o.Prompt)
 		w, err := sessions.Open(ctx, tm, m.self, launch, "term-"+o.Terminal, o.Name, false, o.Terminal,
 			sessions.Launch{Dir: o.Dir, Argv: argv, Env: env, Claude: s.what.Kind != Shell})
 		return Opened{Window: w, PluginDir: plugin}, err
@@ -56,7 +61,7 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		statusLine += " " + quote(own)
 	}
 	spec := sessions.Spec{
-		Name: o.Name, Dir: o.Dir, SessionID: o.SessionID, Claude: m.claude, PluginDirs: []string{m.plugin}, Prompt: o.Prompt,
+		Name: o.Name, Dir: o.Dir, SessionID: o.SessionID, Claude: claude, PluginDirs: []string{m.plugin}, Prompt: o.Prompt,
 		Model:    s.what.Model,
 		Settings: sessions.Settings(sessions.Hooks{URL: m.hookBase + "/hook/" + o.JobID, Token: o.HookToken}, statusLine),
 		Env:      append(env, sessions.HookTokenVar+"="+o.HookToken),
@@ -64,5 +69,5 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		HomeInstructions: acct.LoadHomeClaudeMd,
 	}
 	w, err := sessions.Start(ctx, tm, m.self, launch, spec)
-	return Opened{Window: w, PluginDir: m.plugin}, err
+	return Opened{Window: w, PluginDir: m.plugin, Notice: notice}, err
 }

@@ -224,6 +224,7 @@ func CapacityPutScript(id string) string {
 // CapacityRunScript runs copies copies of the workload at once, each in a folder of its own. It prints CapacityStarted as
 // they start, and "<copy> 0" as each has done its work, or "<copy> <exit code>" for one that failed. Each copy then holds
 // its memory until the script's input ends, which the caller sees to once all have done their work: so they overlap.
+// They run on the node on PATH, or on the Mac the one capacity.Local found (CODE_FACTORY_NODE).
 func CapacityRunScript(id string, work CapacityWork, copies int) string {
 	return marked(id, fmt.Sprintf(`rm -rf "${d:?}"/copy-* || exit 1
 exec 4<&0
@@ -231,7 +232,7 @@ echo `+CapacityStarted+`
 i=1
 while [ "$i" -le %d ]; do
 	(
-		node "$d/work.cjs" "$i" %d %d "$d/copy-$i" "$0" 3>&1 >"$d/copy-$i.log" 2>&1 <&4
+		"${CODE_FACTORY_NODE:-node}" "$d/work.cjs" "$i" %d %d "$d/copy-$i" "$0" 3>&1 >"$d/copy-$i.log" 2>&1 <&4
 		rc=$?
 		[ "$rc" = 0 ] || echo "$i $rc"
 	) &

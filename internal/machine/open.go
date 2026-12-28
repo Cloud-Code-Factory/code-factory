@@ -158,11 +158,13 @@ type Opening struct {
 }
 
 // Opened is a window Open opened, with the folder of code-factory's plugin its session runs with ("" none) and, for a
-// job's on a worker, the spool its hooks append to.
+// job's on a worker, the spool its hooks append to. Notice is what to know about a job's Node on the Mac: its repo's
+// .nvmrc asks for one that isn't there; "" when there is nothing.
 type Opened struct {
 	Window    tmux.Window
 	PluginDir string
 	Spool     string
+	Notice    string
 }
 
 // Open builds the window's environment, its settings and its launch file, and opens the window through the

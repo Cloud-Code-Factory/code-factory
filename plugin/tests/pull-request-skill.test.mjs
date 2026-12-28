@@ -36,7 +36,7 @@ test("pull-request: it runs only as a typed command", () => {
 });
 
 test("pull-request: every script it runs ships in the plugin", () => {
-  const scripts = [...skill.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/([\w-]+\.ts)/g)].map((m) => m[1]);
+  const scripts = [...skill.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/run\.sh ([\w-]+\.ts)/g)].map((m) => m[1]);
   assert.deepEqual(
     [...new Set(scripts)].sort(),
     ["claude-review.ts", "request-claude-review.ts", "wait-for-checks.ts"],

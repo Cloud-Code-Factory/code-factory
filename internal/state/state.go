@@ -165,8 +165,8 @@ type Job struct {
 	// NothingToBuild: it ended (Stopped, or Failed as its session went) while in nothing to build, so Auto leaves its
 	// item alone until it changes, as after a job that failed with no pull request.
 	NothingToBuild bool `json:"nothingToBuild,omitempty"`
-	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice): information only, it
-	// waits on nothing.
+	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice), and about its Node
+	// (machine.Opened's): information only, it waits on nothing.
 	Notice string `json:"notice,omitempty"`
 	// ServerLost: it failed because the tmux server its window was on went, taking every job there with it. Nothing
 	// the job did, so it doesn't count towards the failed-jobs pause.
