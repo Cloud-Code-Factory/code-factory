@@ -188,8 +188,8 @@ label {
   gap: var(--s1);
   white-space: nowrap;
 }
-/* a label around a select (a repo panel's By hand on and Account): no wider than its box; when its text and select
-   don't fit on one line, the select goes under the text and fills the line */
+/* a label around a select (a repo panel's Account): no wider than its box; when its text and select don't fit on one
+   line, the select goes under the text and fills the line. By hand on's shrinks instead (.machine-menu) */
 label:has(> select) {
   flex-wrap: wrap;
   min-width: 0;
@@ -3038,14 +3038,25 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
 .machine-menu {
   display: flex;
   gap: var(--s2) var(--s3);
+  flex: 1 1 15rem; /* the label, the menu at about 8rem and the ? icon: the row wraps only when that doesn't fit */
   min-width: 0;
-  max-width: 100%;
-  align-items: flex-end; /* level with the menu when it goes under its label, so the popover covers neither */
+  max-width: max-content;
+  align-items: flex-end;
+}
+.machine-menu > label {
+  flex-wrap: nowrap; /* the menu shrinks, rather than going under its label */
 }
 /* The menus are as wide as what they usually show, not as their longest option, which may give a long reason: so each
    stays on its label's line. */
 .machine-menu select {
   width: 12.25rem;
+  flex: 0 1 auto;
+}
+/* Shell and Claude, which go to the next line together or not at all */
+.terminal-buttons {
+  display: flex;
+  flex: none;
+  gap: var(--s2) var(--s3);
 }
 .auto-controls select {
   width: 14.5rem;

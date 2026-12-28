@@ -115,10 +115,13 @@ describe("the By hand on menu's ? icon", () => {
     expect(screen.queryByText(/The machine for what you start yourself/)).not.toBeInTheDocument();
   };
 
-  it("sits beside the menu and keeps the hint out of sight until it is opened", async () => {
+  it("sits beside the menu, before the group of Shell and Claude, and keeps the hint out of sight until it is opened", async () => {
     const i = await icon();
     const machine = within(await panel()).getByRole("combobox", { name: "By hand on" });
     expect(machine.closest(".machine-menu")).toContainElement(i);
+    const shell = within(await panel()).getByRole("button", { name: "Open a shell in acme/widgets" });
+    expect(shell.parentElement).toHaveClass("terminal-buttons");
+    expect(shell.parentElement).toContainElement(within(await panel()).getByRole("button", { name: "Open Claude in acme/widgets" }));
     expect(i).toHaveAttribute("aria-expanded", "false");
     closed();
   });
