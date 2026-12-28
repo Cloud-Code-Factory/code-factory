@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -34,4 +35,22 @@ func ClaudeFolders(home string) ([]ClaudeFolder, error) {
 		found = append(found, ClaudeFolder{ConfigDir: "~/" + name, SuggestedName: suggested})
 	}
 	return found, nil
+}
+
+// UnusedClaudeFolders are the ClaudeFolders in home that no account has as its config folder, compared as the checks
+// compare two accounts' folders.
+func (c *Config) UnusedClaudeFolders(home string) ([]ClaudeFolder, error) {
+	found, err := ClaudeFolders(home)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	used := map[string]bool{}
+	for _, a := range c.Accounts {
+		used[folderKey(a.ConfigDir)] = true
+	}
+	return slices.DeleteFunc(found, func(f ClaudeFolder) bool {
+		return used[folderKey(filepath.Join(home, strings.TrimPrefix(f.ConfigDir, "~/")))]
+	}), nil
 }

@@ -399,8 +399,9 @@ export async function getSetupDefaultAccount(): Promise<Account> {
   return call<Account>("/api/setup/default-account", {});
 }
 
-// getSetupClaudeFolders is the setup wizard's look for Claude config folders: the .claude* folders in the home folder
-// that claude has used as CLAUDE_CONFIG_DIR, leaving out ~/.claude (the default account).
+// getSetupClaudeFolders is the setup wizard's and Add account's look for Claude config folders: the .claude* folders in
+// the home folder that claude has used as CLAUDE_CONFIG_DIR, leaving out ~/.claude (the default account) and those the
+// config's accounts use. The Mac's alone (ADR 0009).
 export async function getSetupClaudeFolders(): Promise<ClaudeFolder[]> {
   return call<ClaudeFolder[]>("/api/setup/claude-folders", {});
 }

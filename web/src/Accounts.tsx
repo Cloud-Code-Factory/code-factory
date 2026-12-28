@@ -2,6 +2,7 @@ import { Fragment, useContext, useEffect, useId, useRef, useState } from "react"
 import { FolderField, NamesFolders } from "./FolderField";
 import { type Account, type AccountEdit, checkLogin, type UsageWindow } from "./api";
 import { Actions, Field } from "./Field";
+import { AboutAddingAccounts, FoundFolders, useFolderLook } from "./FoundFolders";
 import { errorMessage, PendingButton, usePending, usePendingSubmit } from "./Pending";
 import { SignIn } from "./SignIn";
 
@@ -76,7 +77,7 @@ export function AccountsPanel({
           );
         })}
       </ul>
-      <AddAccount onAdd={edit.onAdd} onSignedIn={onSignedIn} />
+      <AddAccount names={accounts.map((a) => a.name)} onAdd={edit.onAdd} onSignedIn={onSignedIn} />
     </section>
   );
 }
@@ -186,8 +187,9 @@ export function NewAccountFields({
 
 // AddedSignIn is a just-added account's sign-in: it asks the server whether claude is signed in to the account's folder
 // already. If it is, the account is signed in and nothing runs; otherwise it shows Sign in, started at once with
-// autoStart (a new account's folder). A sign-in canceled or failed leaves the account as it is, with Sign in again.
-export function AddedSignIn({ configDir, autoStart, onSignedIn }: { configDir: string; autoStart?: boolean; onSignedIn?: () => Promise<void> | void }) {
+// autoStart (a new account's folder). It says to sign in as that account, name. A sign-in canceled or failed leaves the
+// account as it is, with Sign in again.
+export function AddedSignIn({ name, configDir, autoStart, onSignedIn }: { name: string; configDir: string; autoStart?: boolean; onSignedIn?: () => Promise<void> | void }) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const done = useRef(onSignedIn);
   done.current = onSignedIn;
@@ -208,33 +210,34 @@ export function AddedSignIn({ configDir, autoStart, onSignedIn }: { configDir: s
   }, [configDir]);
   if (signedIn === null) return <p role="status">Checking whether it's signed in…</p>;
   if (signedIn) return <p role="status">It's already signed in: claude has a login in that folder.</p>;
-  return <SignIn configDir={configDir} autoStart={autoStart} onSignedIn={onSignedIn} />;
+  return <SignIn configDir={configDir} adding={name} autoStart={autoStart} onSignedIn={onSignedIn} />;
 }
 
 // AddAccount is Add account's form: a name, then Add saves the account and signs it in at once, in its new folder
-// ~/.claude-<name>, unless claude is signed in there already. "Use a folder that's already signed in" takes a
-// folder instead, and offers Sign in for it should it need one. No step asks the user to type a command; Done closes
-// it. A sign-in that doesn't finish leaves the account saved, with Sign in on its row. A remote device isn't offered it
-// (ADR 0009): a line says to add the account on the Mac instead.
-function AddAccount({ onAdd, onSignedIn }: { onAdd: (name: string, configDir: string) => Promise<void>; onSignedIn?: () => Promise<void> | void }) {
-  const names = useContext(NamesFolders);
-  const [form, setForm] = useState<NewAccount | null>(null);
+// ~/.claude-<name>, unless claude is signed in there already. The Claude config folders found on the Mac are offered
+// above it, and "Use a folder that's already signed in" takes any other; both offer Sign in for the folder should it need
+// one. No step asks the user to type a command; Done closes it. A sign-in that doesn't finish leaves the account saved,
+// with Sign in on its row. names are the accounts' names. A remote device isn't offered any of it (ADR 0009): a line
+// says to add the account on the Mac instead.
+function AddAccount({
+  names,
+  onAdd,
+  onSignedIn,
+}: {
+  names: string[];
+  onAdd: (name: string, configDir: string) => Promise<void>;
+  onSignedIn?: () => Promise<void> | void;
+}) {
+  const namesFolders = useContext(NamesFolders);
+  const [open, setOpen] = useState(false);
   const [added, setAdded] = useState<{ name: string; configDir: string; fresh: boolean } | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [adding, onSubmit] = usePendingSubmit(async () => {
-    if (form === null) return;
-    const a = addedAccount(form);
-    await onAdd(a.name, a.configDir);
-    setForm(null);
-    setAdded({ ...a, fresh: !form.existing });
-  }, setProblem);
   if (added !== null) {
     return (
       <div role="group" aria-label={`Sign in ${added.name}`}>
         <p>
           Added {added.name}, with its config folder <code>{added.configDir}</code>.
         </p>
-        <AddedSignIn configDir={added.configDir} autoStart={added.fresh} onSignedIn={onSignedIn} />
+        <AddedSignIn name={added.name} configDir={added.configDir} autoStart={added.fresh} onSignedIn={onSignedIn} />
         <Actions>
           <button type="button" onClick={() => setAdded(null)}>
             Done
@@ -243,30 +246,60 @@ function AddAccount({ onAdd, onSignedIn }: { onAdd: (name: string, configDir: st
       </div>
     );
   }
-  if (!names && form === null) return <p>Add an account on the Mac, the computer that runs Code Factory.</p>;
-  if (form === null) {
+  if (!namesFolders) return <p>Add an account on the Mac, the computer that runs Code Factory.</p>;
+  if (!open) {
     return (
       <p>
-        <button type="button" onClick={() => setForm(emptyNewAccount)}>
+        <button type="button" onClick={() => setOpen(true)}>
           Add account
         </button>
       </p>
     );
   }
+  const add = async (name: string, configDir: string, fresh: boolean) => {
+    await onAdd(name, configDir);
+    setOpen(false);
+    setAdded({ name, configDir, fresh });
+  };
+  return <AddAccountForm names={names} onAdd={add} onCancel={() => setOpen(false)} />;
+}
+
+// AddAccountForm is Add account once opened, which is when it looks for folders. onAdd's fresh is false for a folder
+// that was there before, found or given: its sign-in is offered, not started.
+function AddAccountForm({
+  names,
+  onAdd,
+  onCancel,
+}: {
+  names: string[];
+  onAdd: (name: string, configDir: string, fresh: boolean) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const look = useFolderLook();
+  const [form, setForm] = useState<NewAccount>(emptyNewAccount);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [adding, onSubmit] = usePendingSubmit(() => {
+    const a = addedAccount(form);
+    return onAdd(a.name, a.configDir, !form.existing);
+  }, setProblem);
   return (
-    <form aria-label="Add account" onSubmit={onSubmit}>
-      <NewAccountFields form={form} onChange={setForm} onProblem={setProblem} />
-      <p>Add signs it in at once, unless it's signed in already.</p>
-      {problem && <p role="alert">{problem}</p>}
-      <Actions>
-        <PendingButton type="submit" pending={adding} busyLabel="Adding…">
-          Add
-        </PendingButton>
-        <button type="button" onClick={() => setForm(null)}>
-          Cancel
-        </button>
-      </Actions>
-    </form>
+    <>
+      <AboutAddingAccounts />
+      <FoundFolders look={look} names={names} onAdd={(name, configDir) => onAdd(name, configDir, false)} />
+      <form aria-label="Add account" onSubmit={onSubmit}>
+        <NewAccountFields form={form} onChange={setForm} onProblem={setProblem} />
+        <p>Add signs it in at once, unless it's signed in already.</p>
+        {problem && <p role="alert">{problem}</p>}
+        <Actions>
+          <PendingButton type="submit" pending={adding} busyLabel="Adding…">
+            Add
+          </PendingButton>
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </Actions>
+      </form>
+    </>
   );
 }
 
