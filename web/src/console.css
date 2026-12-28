@@ -207,7 +207,6 @@ header.top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--s3);
   padding: var(--s3) var(--s5);
   background: var(--panel);
@@ -216,6 +215,19 @@ header.top {
 header.top h1,
 header.top p {
   margin: 0;
+}
+/* Its zones: the sides grow alike from nothing, so Needs you between them is centred while both fit, and neither is
+   narrower than what it holds, so the header wraps before anything overlaps. */
+header.top .header-left,
+header.top .header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex: 1 1 0;
+  min-width: max-content;
+}
+header.top .header-right {
+  justify-content: flex-end;
 }
 header.top .title {
   display: flex;
@@ -226,8 +238,7 @@ header.top .version {
   color: var(--muted);
   font-size: 0.85em;
 }
-/* the global Pause, the Guide link and the Settings gear: one item of the header, which spreads its items out, so they
-   stay together */
+/* the global Pause, the Guide link and the Settings gear, together at the header's end */
 header.top .header-icons {
   display: inline-flex;
   gap: var(--s2);
@@ -405,8 +416,10 @@ header.top .paused-tag {
   line-height: 1.2;
   white-space: nowrap;
 }
-/* A memory pause: red, as the critical pressure that causes it. */
+/* A memory pause: red, as the critical pressure that causes it, on a line of its own under the header's zones. */
 header.top .memory-pause {
+  box-sizing: border-box;
+  flex: 1 0 100%;
   padding: var(--s1) var(--s2);
   border-radius: var(--radius);
   font-size: 0.85em;
@@ -2026,6 +2039,16 @@ button.terminal-live {
   header.top {
     padding: var(--s3) var(--s4);
   }
+  /* no Needs you between them: each side as wide as what it holds, wrapping within itself on the narrowest */
+  header.top .header-left,
+  header.top .header-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  header.top .header-right {
+    margin-left: auto;
+  }
   main > section,
   .side-body > section,
   dialog.modal {
@@ -2086,10 +2109,6 @@ button.terminal-live {
    above it (--vv-height and --vv-top, Modal.tsx), so the focused field and Close stay in view. Fields take 16px text,
    so iOS doesn't zoom in on one, and a row of buttons stacks full width, a destructive one apart. */
 @media (max-width: 600px) {
-  /* the header wraps: Pause, the Guide link and the gear stay at its right end, on a line of their own too */
-  header.top .header-icons {
-    margin-left: auto;
-  }
   dialog.modal {
     position: fixed;
     inset: var(--vv-top, 0) 0 auto 0;
@@ -2244,6 +2263,15 @@ button.remote-chip {
 @media (max-width: 600px) {
   .remote-chip-level {
     display: none;
+  }
+  /* the popover spans the screen, as the header's others do: the chip may be too far left for it to open leftward */
+  .remote-popover {
+    position: fixed;
+    top: auto;
+    left: var(--s2);
+    right: var(--s2);
+    width: auto;
+    max-width: none;
   }
 }
 

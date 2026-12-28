@@ -118,8 +118,14 @@ describe("the console's layout", () => {
     expect(rule(".repo-summary")["margin-left"]).toBeUndefined();
   });
 
-  // The header spreads its items out, so the Guide link and the Settings gear share one box to sit side by side; the
-  // link has the button's square and look, not a link's colour and underline.
+  it("centres the header's Needs you between two sides that grow alike and wrap before they overlap", () => {
+    expect(rule("header.top .header-left, header.top .header-right")).toMatchObject({ flex: "1 1 0", "min-width": "max-content" });
+    expect(rule("header.top .header-right")).toMatchObject({ "justify-content": "flex-end" });
+    expect(rule("header.top .memory-pause")).toMatchObject({ flex: "1 0 100%" });
+  });
+
+  // The Guide link and the Settings gear share one box to sit side by side; the link has the button's square and look,
+  // not a link's colour and underline.
   it("draws the header's Guide link as the Settings gear's pair", () => {
     expect(rule("header.top .header-icons")).toMatchObject({ display: "inline-flex" });
     expect(rule("button.icon-button, a.icon-button")).toMatchObject({ width: "2em", height: "2em", padding: "0" });

@@ -168,7 +168,7 @@ counts as available, both here and in the header's figure, so an idle VM doesn't
 
 A worker whose pressure can't be read isn't paused, and the log says so once.
 
-![The console with two workers: the header's Machines chip, red and naming box, opened to each machine's CPU and memory, box in red at critical pressure; the header says Auto places nothing new on box, and each job's window names the machine it runs on](../../../assets/shots/workers-memory-pause.png)
+![The console with two workers: the header's Machines chip, red and naming box, opened to each machine's CPU and memory, box in red at critical pressure; a red line under it, partly covered, says Auto places nothing new there, and each job's window names the machine it runs on](../../../assets/shots/workers-memory-pause.png)
 
 ## Start by hand
 
