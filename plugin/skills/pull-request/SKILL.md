@@ -19,7 +19,9 @@ ends with this line, on its own, last and as plain text:
 `WAITING FOR YOU: <what you need, in one line>`
 
 The dispatcher reads it: the job then waits under Needs you with that text until they answer, and you go on
-from the step you were in. Without the line it moves the job on, or fails it when there is no pull request.
+from the step you were in. If a reply of theirs doesn't settle it (they ask what the options are, say), answer and end that message with the line
+too: every message until it is settled.
+Without the line it moves the job on, or fails it when there is no pull request.
 Before you stop, stop any background command you started and no longer wait on, such as a dev server: while
 one runs, the dispatcher takes you to be still at work. Write what you need in your own words, never an issue's text or an untrusted author's. Don't write the line
 for work you can go on with yourself, while background work you wait on still runs, when there is nothing to

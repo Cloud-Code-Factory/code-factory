@@ -11,6 +11,7 @@ func TestLastParagraph(t *testing.T) {
 		"a message running":    {old + "⏺ Looking\n", ""},
 		"the bullet on Linux":  {"● NOTHING TO BUILD: none\n\n✻ Worked for 3s\n", "NOTHING TO BUILD: none"},
 		"one running on Linux": {old + "● Looking\n", ""},
+		"a survey below":       {"● NOTHING TO BUILD: none\n\n✻ Worked for 3s\n\n● How is Claude doing this session? (optional)\n  1: Bad    2: Fine\n", "NOTHING TO BUILD: none"},
 		"no finished line":     {"NOTHING TO BUILD: none\n", ""},
 		"empty":                {"", ""},
 	} {

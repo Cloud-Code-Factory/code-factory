@@ -384,7 +384,15 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			case (kind == WaitTrust || kind == WaitSetup) && j.WaitKind != kind,
 				// a prompt that came up once you answered takes the place of what the session had stopped to ask
 				kind == waitScreen && (j.Status != state.NeedsYou || j.WaitKind == WaitAnswer):
+				j.Asked = ""
+				if awaitsAnswer(*j) {
+					j.Asked = j.Waiting
+				}
 				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, kind, why
+			case seen == tmux.StateIdle && !agents && j.Status == state.NeedsYou && j.WaitKind == waitScreen && j.Asked != "":
+				// a menu you opened over what the session had stopped to ask is closed: that waits still. One that was
+				// answered and has ended its turn says so with its Stop hook.
+				j.Status, j.Waiting, j.WaitKind, j.Asked = askedStatus(j.PR != 0), j.Asked, WaitAnswer, ""
 			case seen == tmux.StateBusy && !busy(j.Status),
 				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt, or waiting for your
 				// answer) still waits, unless background agents or shells still run there

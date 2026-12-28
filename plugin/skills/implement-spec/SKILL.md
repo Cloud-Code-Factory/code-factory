@@ -125,7 +125,8 @@ wait on, such as a dev server: while one runs, the dispatcher takes you to be st
   build (that has its own line).
 
 What you need is in your own words, never an issue's text or an untrusted author's. Once they answer, go on
-from where you were.
+from where you were. If a reply of theirs doesn't settle it (they ask what the options are, say), answer and end that message with the line
+too: every message until it is settled.
 
 ## 2. Set up
 

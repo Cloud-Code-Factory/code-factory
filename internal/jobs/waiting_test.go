@@ -117,3 +117,32 @@ func TestAPromptAfterAnAnswerReplacesTheWait(t *testing.T) {
 		}
 	}
 }
+
+// A menu you open while the job waits, such as /model's, and close again leaves it waiting as it was, notified no second
+// time; a session at work once the prompt has gone is working.
+func TestAMenuOverAWaitLeavesItWaiting(t *testing.T) {
+	const menu = "Select model\n\n❯ 1. Opus\n  2. Sonnet\n\nEnter to select\n"
+	for status, pr := range map[state.Status]int{state.NeedsYou: 0, state.PROpen: 12} {
+		j := state.Job{ID: "j1", Name: "acme-1", Status: status, WaitKind: WaitAnswer, Waiting: "go on?", PR: pr, Pane: "%1"}
+		m := stopManager(t, screenTmux(t, ""), j)
+		shows := func(screen string) state.Job {
+			m.Tmux.Bin = screenTmux(t, screen)
+			if _, _, err := m.Store.Update("j1", func(x *state.Job) bool { x.Since = time.Now().Add(-time.Hour); return true }); err != nil {
+				t.Fatal(err)
+			}
+			m.CheckScreens(context.Background(), time.Second)
+			got, _ := m.Store.Job("j1")
+			return got
+		}
+		if got := shows(menu); got.WaitKind != waitScreen {
+			t.Fatalf("the menu, from %s: %+v", status, got)
+		}
+		if got := shows("✻ Worked for 3s\n\n> \n"); got.Status != status || got.WaitKind != WaitAnswer || got.Waiting != "go on?" || got.Asked != "" {
+			t.Errorf("closed, from %s: %+v", status, got)
+		}
+		shows(menu)
+		if got := shows("✶ Flibbertigibbeting… (1m 59s · esc to interrupt)\n"); got.Status != state.Working || got.WaitKind != "" {
+			t.Errorf("at work, from %s: %+v", status, got)
+		}
+	}
+}

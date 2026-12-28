@@ -210,7 +210,8 @@ func LastParagraph(screen string) string {
 	lines := strings.Split(screen, "\n")
 	end := len(lines) - 1
 	for ; end >= 0 && !finishedLine.MatchString(lines[end]); end-- {
-		if _, message := messageStart(lines[end]); message {
+		text, message := messageStart(lines[end])
+		if message && !strings.HasPrefix(text, "How is Claude doing") { // its own survey is no newer message
 			return ""
 		}
 	}

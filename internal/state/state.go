@@ -169,9 +169,12 @@ type Job struct {
 	Started  time.Time `json:"started"`
 	Waiting  string    `json:"waiting,omitempty"`  // in needs you: what waits on you
 	WaitKind string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, answer, or flow
-	Since    time.Time `json:"since,omitzero"`     // when its status last changed
-	Step     string    `json:"step,omitempty"`     // the step its session runs: "" (its work), pull-request, merge
-	PR       int       `json:"pr,omitempty"`       // its pull request's number, once there is one
+	// Asked is what its session had stopped to ask you, while a prompt on its screen has that wait's place: a menu you
+	// opened there, say. The wait is back once the prompt closes with the session idle.
+	Asked    string    `json:"asked,omitempty"`
+	Since    time.Time `json:"since,omitzero"` // when its status last changed
+	Step     string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
+	PR       int       `json:"pr,omitempty"`   // its pull request's number, once there is one
 	PRURL    string    `json:"prUrl,omitempty"`
 	LastLine string    `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook)
 	// Background: its last Stop hook came while background tasks (agents, shells) still ran, so its turn isn't over

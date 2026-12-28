@@ -161,7 +161,7 @@ status and its slot, and catches up once the worker is back (see
 | **awaiting merge** | Its pull request waits for your **Merge** click (the repo's Merge is set to Ask). | No |
 | **merging** | Its session is taking the pull request through the merge. | Yes |
 | **merge stuck** | The merge couldn't finish. It waits for you, and counts as a failed job. | No |
-| **stalled** | Code Factory couldn't move it on (it couldn't read the pull request, say, or a [resumed](#resuming-a-job) job ended its turn with none). It shows why; typing a line into its session sets it working again. | No |
+| **stalled** | Code Factory couldn't move it on (it couldn't read the pull request, say, or a [resumed](#resuming-a-job) job ended its turn with none and [asked you nothing](#when-a-session-stops-to-ask-you)). It shows why; typing a line into its session sets it working again. | No |
 | **nothing to build** | Its session says there is nothing to build: its issues are already built, or none of them can be built now. It shows why, and waits for you to end it (see [Nothing to build](#nothing-to-build)). | No |
 | **merged** | Its pull request merged. The job is done. | No |
 | **failed** | It ended without a result (see [Failed jobs](#failed-jobs)). | No |
@@ -194,6 +194,9 @@ or its merge.
 The session marks such a stop with a last line that starts with `WAITING FOR YOU:`. When Code Factory has asked for the
 pull request and the session ends its turn without one and without that line, a last message that ends in a question mark
 counts too.
+
+The merge step is the exception. A session that stops there without finishing the merge is a
+[stuck merge](/docs/concepts/merging/#stuck-merges), whatever it asks: it waits for you, but holds no slot.
 
 ## Slots: how many run at once
 

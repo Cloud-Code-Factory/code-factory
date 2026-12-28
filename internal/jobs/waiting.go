@@ -20,6 +20,14 @@ import (
 // while, so an idle screen doesn't say it was answered, as it does of a prompt.
 const WaitAnswer = "answer"
 
+// askedStatus is the status of a job that waits for your answer, by whether its pull request is open.
+func askedStatus(prOpen bool) state.Status {
+	if prOpen {
+		return state.PROpen
+	}
+	return state.NeedsYou
+}
+
 const waitingPrefix = "WAITING FOR YOU"
 
 // waitingLine is the report: what the session needs, in one line.
@@ -90,9 +98,9 @@ func (m *Manager) waitForAnswer(ctx context.Context, j state.Job, pr *prInfo) bo
 		return false
 	}
 	m.change(ctx, j.ID, func(x *state.Job) {
-		x.Status, x.Waiting, x.WaitKind = state.NeedsYou, why, WaitAnswer
+		x.Status, x.Waiting, x.WaitKind = askedStatus(pr != nil), why, WaitAnswer
 		if pr != nil {
-			x.Status, x.PR, x.PRURL = state.PROpen, pr.Number, pr.URL
+			x.PR, x.PRURL = pr.Number, pr.URL
 		}
 	})
 	return true
