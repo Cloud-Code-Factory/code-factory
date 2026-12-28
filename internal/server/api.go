@@ -419,7 +419,8 @@ type BlankTerminal struct {
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
 	// Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
-	// left out). Information only: not in Needs you.
+	// left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
+	// Information only: not in Needs you.
 	Notice string `json:"notice,omitempty"`
 	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait and WaitSince since when; none
 	// while it doesn't wait.

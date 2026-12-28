@@ -1,5 +1,5 @@
 // Package claims adds and removes a job's claim on its queue items: the in-progress label and a comment naming the
-// job, so that no other job, repo or hand session takes the same work.
+// job, so that no other job, repo or hand session takes the same work. It also assigns an issue being triaged to you.
 package claims
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -157,6 +158,49 @@ func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string,
 		posted()
 	}
 	return gh(ctx, "issue", "close", n, "--repo", r.Name, "--reason", "completed")
+}
+
+// AssignIfNobodys assigns issue number to the login gh is signed in as here, the one the queue compares assignees with
+// (tracker), when it has no assignee; one it has is left as it is, with nothing written. GitHub ignores a login that
+// can't be assigned in the repo and answers as if all went well, so only its answer naming the login counts.
+func AssignIfNobodys(ctx context.Context, r config.Repo, number int) error {
+	type user struct {
+		Login string `json:"login"`
+	}
+	type issue struct {
+		Assignees []user `json:"assignees"`
+	}
+	read := func(v any, args ...string) error {
+		out, err := ghOut(ctx, args...)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(out), v); err != nil {
+			return fmt.Errorf("gh %s %s: %w", args[0], args[1], err)
+		}
+		return nil
+	}
+	var now issue
+	if err := read(&now, "issue", "view", strconv.Itoa(number), "--repo", r.Name, "--json", "assignees"); err != nil {
+		return err
+	}
+	if len(now.Assignees) > 0 {
+		return nil
+	}
+	var me user
+	if err := read(&me, "api", "user"); err != nil {
+		return err
+	}
+	// Not gh issue edit, which doesn't say who the issue is assigned to afterwards.
+	var after issue
+	if err := read(&after, "api", fmt.Sprintf("repos/%s/issues/%d/assignees", r.Name, number), "--method", "POST",
+		"-f", "assignees[]="+me.Login); err != nil {
+		return err
+	}
+	if !slices.Contains(after.Assignees, me) {
+		return fmt.Errorf("GitHub didn't take %s as an assignee", me.Login)
+	}
+	return nil
 }
 
 func unlabel(ctx context.Context, r config.Repo, numbers []int) error {

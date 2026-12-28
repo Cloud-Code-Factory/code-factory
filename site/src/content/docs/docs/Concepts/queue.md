@@ -132,7 +132,8 @@ You are the account `gh` is signed in as on the Mac. While that account can't be
 
 While **Mine** is on, the heading counts yours out of them all, such as **Triage (2 of 14)**, and the filter searches
 only yours. Each switch starts on **All**, and each browser remembers your choice for each repo. Neither has anything to
-do with the repo's **Only assigned to me** setting, which is about which issues jobs pick.
+do with the repo's **Only assigned to me** setting, which is about which issues jobs pick, and has **Start triage**
+[assign you an issue that is nobody's](/docs/concepts/terminals/#triage-terminals).
 
 ## What keeps an issue out
 
