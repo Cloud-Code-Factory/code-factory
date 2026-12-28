@@ -88,26 +88,27 @@ function PausedIcon({ reasons }: { reasons: string[] }) {
   );
 }
 
-// AutoStatus is what the header says about Auto as a whole: a chip with the finish estimate over every repo with Auto on
-// or with a typical job length while Auto is off, when there is one. Then the one line a memory pause shows while it is
-// on (it covers every repo, so no repo repeats it): Auto paused when every machine is memory-paused, else the machines
-// Auto places nothing new on.
+// GlobalFinish is a chip with the finish estimate over every repo with Auto on or with a typical job length while Auto
+// is off; nothing when there is none.
+export function GlobalFinish({ estimate }: { estimate?: GlobalEstimate }) {
+  if (!estimate?.finish || estimate.why) return null;
+  return <EstimateChip estimate={estimate} finish={new Date(estimate.finish)} />;
+}
+
+// AutoStatus is the header's lines on what Auto can't do now. The one line a memory pause shows while it is on (it
+// covers every repo, so no repo repeats it): Auto paused when every machine is memory-paused, else the machines Auto
+// places nothing new on. And a line while the Mac is running a capacity test.
 export function AutoStatus({
   memoryPaused,
   memoryPausedOn = [],
   macTesting = false,
-  estimate,
 }: {
   memoryPaused: boolean;
   memoryPausedOn?: string[];
   macTesting?: boolean; // the Mac is running a capacity test
-  estimate?: GlobalEstimate;
 }) {
   return (
     <>
-      {estimate?.finish && !estimate.why && (
-        <EstimateChip estimate={estimate} finish={new Date(estimate.finish)} />
-      )}
       {memoryPaused ? (
         <p role="status" className="memory-pause">
           {memoryPausedOn.some((m) => m !== "")

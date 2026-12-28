@@ -31,7 +31,7 @@ import {
   unskipItem,
   type Window,
 } from "./api";
-import { AutoStatus, GlobalPause } from "./Auto";
+import { AutoStatus, GlobalFinish, GlobalPause } from "./Auto";
 import { ConsoleProvider, useConsoleState } from "./consoleState";
 import { RepoPanel } from "./RepoPanel";
 import { RefreshButton } from "./Refresh";
@@ -411,19 +411,23 @@ export function App() {
           and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
       <HeaderCovered.Provider value={fullOn !== null}>
         <header className="top" inert={phoneFull}>
-          <div className="title">
-            <h1>Code Factory</h1>
-            {load.kind === "ok" && load.state.version && (
-              <span className="version">{load.state.version}</span>
+          {/* Three zones: the machine at the left, what waits on you in the middle, Auto's state and the buttons at the
+              right. What Auto can't do goes on lines of its own under them. */}
+          <div className="header-left">
+            <div className="title">
+              <h1>Code Factory</h1>
+              {load.kind === "ok" && load.state.version && (
+                <span className="version">{load.state.version}</span>
+              )}
+            </div>
+            {/* The machine's figures show on every screen, the setup one included. */}
+            {load.kind === "ok" && (
+              <MachineFigures
+                machine={load.state.machine}
+                workers={load.state.workerMachines}
+              />
             )}
           </div>
-          {/* The machine's figures show on every screen, the setup one included. */}
-          {load.kind === "ok" && (
-            <MachineFigures
-              machine={load.state.machine}
-              workers={load.state.workerMachines}
-            />
-          )}
           {/* What waits on you, wherever the desktop shows; its place is kept while nothing does. */}
           {load.kind === "ok" && configured && !guide && !narrow && (
             <NeedsYouChip
@@ -435,45 +439,49 @@ export function App() {
               onOpen={showKey}
             />
           )}
+          <div className="header-right">
+            {load.kind === "ok" && configured && (
+              <GlobalFinish estimate={load.state.estimate} />
+            )}
+            {/* Remote access, while it is on: on every screen, so it is always plain that the console is reachable. */}
+            {load.kind === "ok" && load.state.remote.level && (
+              <RemoteChip remote={load.state.remote} />
+            )}
+            {/* The global Pause, the guide's ? and the Settings gear, side by side at the header's end. */}
+            {(load.kind !== "ok" || configured) && (
+              <div className="header-icons">
+                {load.kind === "ok" && configured && (
+                  <GlobalPause paused={load.state.paused} onPause={pause} />
+                )}
+                {configured && (
+                  <a
+                    href="#/guide"
+                    className="icon-button"
+                    aria-label="Guide"
+                    title="Guide"
+                    aria-current={guide ? "page" : undefined}
+                  >
+                    <HelpIcon />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Settings"
+                  title="Settings"
+                  onClick={() => goSettings()}
+                >
+                  <GearIcon />
+                </button>
+              </div>
+            )}
+          </div>
           {load.kind === "ok" && configured && (
             <AutoStatus
               memoryPaused={load.state.memoryPaused}
               memoryPausedOn={load.state.memoryPausedOn ?? []}
               macTesting={load.state.macTesting}
-              estimate={load.state.estimate}
             />
-          )}
-          {/* Remote access, while it is on: on every screen, so it is always plain that the console is reachable. */}
-          {load.kind === "ok" && load.state.remote.level && (
-            <RemoteChip remote={load.state.remote} />
-          )}
-          {/* The global Pause, the guide's ? and the Settings gear, side by side at the header's end. */}
-          {(load.kind !== "ok" || configured) && (
-            <div className="header-icons">
-              {load.kind === "ok" && configured && (
-                <GlobalPause paused={load.state.paused} onPause={pause} />
-              )}
-              {configured && (
-                <a
-                  href="#/guide"
-                  className="icon-button"
-                  aria-label="Guide"
-                  title="Guide"
-                  aria-current={guide ? "page" : undefined}
-                >
-                  <HelpIcon />
-                </a>
-              )}
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Settings"
-                title="Settings"
-                onClick={() => goSettings()}
-              >
-                <GearIcon />
-              </button>
-            </div>
           )}
         </header>
       </HeaderCovered.Provider>
