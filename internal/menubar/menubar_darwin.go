@@ -299,7 +299,7 @@ func ready(ctx context.Context, stop context.CancelFunc, a App, served chan stru
 	updateNote.Hide()
 	systray.AddSeparator()
 	systray.AddMenuItem(versionLine(a.Version), "").Disable()
-	quit := systray.AddMenuItem("Quit Code Factory", "Stop the server, close the installed console and quit; running jobs keep running in tmux")
+	quit := systray.AddMenuItem("Quit Code Factory", "Stop the server and quit; running jobs keep running in tmux")
 
 	go func() {
 		<-ctx.Done()

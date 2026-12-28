@@ -32,12 +32,12 @@ func (a App) quitOnClick(ctx context.Context, clicked <-chan struct{}, s *servin
 	}
 	defer stop()
 	if url := s.url.Load(); url != nil && a.CloseConsole != nil && ctx.Err() == nil {
-		a.closeConsole(*url, closeWait)
+		a.closeConsole(*url)
 	}
 }
 
-// closeConsole runs CloseConsole, for wait at most. A failure is logged, and Code Factory quits all the same.
-func (a App) closeConsole(url string, wait time.Duration) {
+// closeConsole runs CloseConsole, for closeWait at most. A failure is logged, and Code Factory quits all the same.
+func (a App) closeConsole(url string) {
 	done := make(chan error, 1)
 	go func() { done <- a.CloseConsole(url) }()
 	select {
@@ -45,7 +45,7 @@ func (a App) closeConsole(url string, wait time.Duration) {
 		if err != nil {
 			slog.Error("close the installed console", "error", err.Error())
 		}
-	case <-time.After(wait):
-		slog.Error("close the installed console", "error", "no answer in "+wait.String())
+	case <-time.After(closeWait):
+		slog.Error("close the installed console", "error", "no answer in "+closeWait.String())
 	}
 }

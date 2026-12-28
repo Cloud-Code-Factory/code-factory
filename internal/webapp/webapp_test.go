@@ -23,14 +23,16 @@ func TestIDIsChromiums(t *testing.T) {
 }
 
 // The console's link gives its app's bundle identifiers: by its address, port included, whatever token or route the
-// link carries, and by localhost too, where the same console answers.
+// link carries, and by localhost and [::1] too, where the same console
+// answers. Port 7400's identifier was computed apart from this code, with Python's hashlib, the way that gives the known
+// ones above.
 func TestBundleIDs(t *testing.T) {
 	const def, other = "naiafgbdleppaamcddkinlndncnkogbl", "oejlmafhapiaghilnaekkgfdlkjpbjgf"
 	for console, ids := range map[string][]string{
-		"http://127.0.0.1:7390/#token=abc":           {def, hashID("http://localhost:7390/")},
-		"http://127.0.0.1:7390/#token=abc&/settings": {def, hashID("http://localhost:7390/")},
-		"http://127.0.0.1:7400/#token=abc":           {other, hashID("http://localhost:7400/")},
-		"http://127.0.0.1:80/#token=abc":             {hashID("http://127.0.0.1/"), hashID("http://localhost/")}, // a browser drops http's own port
+		"http://127.0.0.1:7390/#token=abc":           {def, hashID("http://localhost:7390/"), hashID("http://[::1]:7390/")},
+		"http://127.0.0.1:7390/#token=abc&/settings": {def, hashID("http://localhost:7390/"), hashID("http://[::1]:7390/")},
+		"http://127.0.0.1:7400/#token=abc":           {other, hashID("http://localhost:7400/"), hashID("http://[::1]:7400/")},
+		"http://127.0.0.1:80/#token=abc":             {hashID("http://127.0.0.1/"), hashID("http://localhost/"), hashID("http://[::1]/")}, // a browser drops http's own port
 		"https://console.example/#token=abc":         {hashID("https://console.example/")},
 	} {
 		var want []string

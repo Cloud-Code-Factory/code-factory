@@ -16,8 +16,9 @@ const manifestID = "/"
 var browsers = []string{"com.google.Chrome", "com.microsoft.edgemac"}
 
 // bundleIDs are the bundle identifiers the console at the link console has when installed, one per browser and address:
-// <browser>.app.<id> (GetBundleIdentifierForShim in Chromium's web_app_shortcut_mac.mm). A console at 127.0.0.1 also
-// answers at localhost (server.Guard), and one installed from there is an app of its own.
+// <browser>.app.<id> (GetBundleIdentifierForShim in Chromium's web_app_shortcut_mac.mm). The console's link is
+// always at 127.0.0.1, but it answers at localhost and [::1] too (server.Guard's loopbackNames, and -listen), and one
+// installed from there is an app of its own.
 func bundleIDs(console string) ([]string, error) {
 	u, err := url.Parse(console)
 	if err != nil {
@@ -32,7 +33,8 @@ func bundleIDs(console string) ([]string, error) {
 	}
 	hosts := []string{u.Host}
 	if u.Hostname() == "127.0.0.1" {
-		hosts = append(hosts, "localhost"+u.Host[len("127.0.0.1"):])
+		port := u.Host[len("127.0.0.1"):]
+		hosts = append(hosts, "localhost"+port, "[::1]"+port)
 	}
 	var out []string
 	for _, h := range hosts {
