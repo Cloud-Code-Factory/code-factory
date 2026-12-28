@@ -678,6 +678,16 @@ export async function stopJob(id: string): Promise<Job> {
   return r.job;
 }
 
+// resumeJob has a failed or stopped job go on in its own session, its issues claimed again; it is working then. One that
+// can't be resumed stays as it was, and why throws.
+export async function resumeJob(id: string): Promise<Job> {
+  const r = await call<{ job: Job }>("/api/resume", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+  return r.job;
+}
+
 // dismissJob takes a finished job (failed, stopped or merged) off the Jobs list for good; its worktree and branch
 // stay, and it still counts towards the failed-jobs pause. A running job is refused, and that throws.
 export async function dismissJob(id: string): Promise<void> {

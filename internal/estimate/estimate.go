@@ -77,7 +77,7 @@ func ForRepo(a state.Auto, globalPaused bool, jobs []state.Job, q tracker.Queue,
 }
 
 // busyTime is how long, between since and now, at least one of repo's jobs was running: each from its start until it
-// ended (merged, failed or stopped), or until now while it is live. Jobs running at once count once.
+// ended (merged, failed or stopped), or until now while it is live; not between an end and a resume. Jobs running at once count once.
 func busyTime(repo string, jobs []state.Job, since, now time.Time) time.Duration {
 	type span struct{ from, to time.Time }
 	var spans []span
@@ -85,19 +85,17 @@ func busyTime(repo string, jobs []state.Job, since, now time.Time) time.Duration
 		if j.Repo != repo || j.Started.IsZero() {
 			continue
 		}
-		to := now
-		if !j.Status.Live() {
-			to = j.EndedAt()
-		}
-		from := j.Started
-		if from.Before(since) {
-			from = since
-		}
-		if to.After(now) {
-			to = now
-		}
-		if to.After(from) {
-			spans = append(spans, span{from, to})
+		for _, r := range j.Runs(now) {
+			from, to := r.From, r.To
+			if from.Before(since) {
+				from = since
+			}
+			if to.After(now) {
+				to = now
+			}
+			if to.After(from) {
+				spans = append(spans, span{from, to})
+			}
 		}
 	}
 	slices.SortFunc(spans, func(a, b span) int { return a.from.Compare(b.from) })
@@ -147,7 +145,7 @@ func ForRepoAutoOff(repo string, jobs []state.Job, now time.Time) Repo {
 	return e
 }
 
-// JobLength is repo's typical job length: the median time from start to merge of its LengthJobs most recently merged
+// JobLength is repo's typical job length: the median time from start to merge, less any between an end and a resume, of its LengthJobs most recently merged
 // jobs, of any age, however they were started, dismissed or not; false when it has never merged a job.
 func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
 	var merged []state.Job
@@ -163,7 +161,9 @@ func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
 	merged = merged[:min(len(merged), LengthJobs)]
 	lengths := make([]time.Duration, len(merged))
 	for i, j := range merged {
-		lengths[i] = max(j.EndedAt().Sub(j.Started), 0)
+		for _, r := range j.Runs(j.EndedAt()) {
+			lengths[i] += max(r.To.Sub(r.From), 0)
+		}
 	}
 	slices.Sort(lengths)
 	n := len(lengths)

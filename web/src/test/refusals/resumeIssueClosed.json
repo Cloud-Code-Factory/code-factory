@@ -1,0 +1,4 @@
+{
+  "status": 409,
+  "error": "job widgets-spec-3 can't be resumed: #3 is closed"
+}

@@ -61,7 +61,7 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		statusLine += " " + quote(own)
 	}
 	spec := sessions.Spec{
-		Name: o.Name, Dir: o.Dir, SessionID: o.SessionID, Claude: claude, PluginDirs: []string{m.plugin}, Prompt: o.Prompt,
+		Name: o.Name, Dir: o.Dir, SessionID: o.SessionID, Resume: o.Resume, Claude: claude, PluginDirs: []string{m.plugin}, Prompt: o.Prompt,
 		Model:    s.what.Model,
 		Settings: sessions.Settings(sessions.Hooks{URL: m.hookBase + "/hook/" + o.JobID, Token: o.HookToken}, statusLine),
 		Env:      append(env, sessions.HookTokenVar+"="+o.HookToken),

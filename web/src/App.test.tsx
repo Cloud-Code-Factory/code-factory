@@ -155,6 +155,7 @@ describe("starting a job", () => {
         live: false,
         waitsOnYou: false,
         canMerge: false,
+        canResume: false,
         error: refusals.startSignedOut.error,
         started: "2026-12-17T12:00:00Z",
       },

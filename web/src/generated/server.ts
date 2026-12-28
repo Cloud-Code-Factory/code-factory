@@ -261,6 +261,10 @@ export interface Job {
   waitsOnYou: boolean;
   canMerge: boolean;
   /**
+   * CanResume: Resume applies: it failed or was stopped, and had a session (state.Job.CanResume).
+   */
+  canResume: boolean;
+  /**
    * NothingToBuild: it waits for you because its session says there is nothing to build: End job applies in place of
    * Stop and, when Built has issues, Close, which closes them.
    */

@@ -185,7 +185,7 @@ window's link (a reload, a notification's tap), it opens on that window, with **
 
 ### The Overview tab
 
-![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
+![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
 
 **Overview** is one page to scroll, with every row shown. It names work by the title of its spec, issue or pull request,
 and leaves out a section with nothing in it. From top to bottom:
@@ -195,7 +195,8 @@ and leaves out a section with nothing in it. From top to bottom:
   are on the row.
 - **Running now**: every other running job, with its repo, the machine it's on, for how long it has run and its status,
   or **worker unreachable**. Tap one to open its window.
-- **Failed**: failed jobs, the last started first, each with its error and **Dismiss**. They have no window to open.
+- **Failed**: failed jobs, the last started first, each with its error, **Dismiss** and, where it
+  applies, [**Resume**](/docs/concepts/jobs/#resuming-a-job). They have no window to open.
 - **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
   above them when Auto is paused in every repo. Tap one to go to the repo's card in **Repos**, where **Start** is. The tap itself starts
   nothing.
@@ -225,7 +226,7 @@ and each [terminal](/docs/concepts/terminals/).
 - A running job whose window closed keeps its row, and so does a Claude terminal that needs you after its window closed
   (its terminal ended while the session runs on). A tap opens the window again.
 - After the windows, a **Finished** section lists the jobs that aren't running any more (merged, failed, stopped),
-  each with its status, issue links, pull request and error, **Merge** where it applies and **Dismiss**, and
+  each with its status, issue links, pull request and error, **Merge** and **Resume** where they apply, **Dismiss**, and
   **Clear finished** above them. A finished job that still waits on you is listed there only, and says why.
 - With nothing open and nothing finished, the list points you to **Repos**.
 

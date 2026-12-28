@@ -196,7 +196,9 @@ type Spec struct {
 	ClaudeName string
 	Dir        string // its worktree
 	SessionID  string
-	Prompt     string   // the skill line, its first prompt
+	// Resume: the session SessionID names exists already, and claude goes on with it instead of beginning one.
+	Resume     bool
+	Prompt     string   // the skill line, its first prompt; a resumed session's next one
 	Claude     string   // the claude binary
 	PluginDirs []string // code-factory's plugin, and on a worker the Mac's skills plugin
 	Model      string   // the model it starts with (config.ModelFor): claude's alias, opus or sonnet
@@ -218,12 +220,17 @@ func WorkerClaudeName(job, alias string) string { return job + " @ " + alias }
 // several turned down in a row, or many in the session, does auto mode pause and the session go back to prompting,
 // and those prompts reach Needs you). Someone attached can still switch modes. --model
 // overrides the model in the account's settings; /model in the session still switches it. "--" ends the flags before the prompt.
+// A resumed session is named by --resume, in place of the --session-id that begins one.
 func (s Spec) Argv() []string {
 	name := s.Name
 	if s.ClaudeName != "" {
 		name = s.ClaudeName
 	}
-	argv := []string{s.Claude, "--session-id", s.SessionID, "-n", name, "--remote-control", name,
+	session := "--session-id"
+	if s.Resume {
+		session = "--resume"
+	}
+	argv := []string{s.Claude, session, s.SessionID, "-n", name, "--remote-control", name,
 		"--model", s.Model, "--permission-mode", "auto"}
 	for _, p := range s.PluginDirs {
 		argv = append(argv, "--plugin-dir", p)

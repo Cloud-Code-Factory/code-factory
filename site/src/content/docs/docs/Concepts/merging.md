@@ -193,7 +193,8 @@ To get a stuck merge moving, pick one:
 - **Merge it yourself** on GitHub. Code Factory sees the merge on its next refresh and finishes the job as if the
   session had merged it.
 - **Stop the job.** Its terminal closes and its claim comes off; its worktree and branch stay, and so does the pull
-  request.
+  request. You can [resume it](/docs/concepts/jobs/#resuming-a-job) later.
 
 A job can also show as **stalled**: Code Factory couldn't move it on for a reason that's no prompt on its screen
-(GitHub couldn't be read, say). **Needs you** says why. Typing anything into its session sets it working again.
+(GitHub couldn't be read, say, or a job you
+[resumed](/docs/concepts/jobs/#resuming-a-job) ended its turn with no pull request). **Needs you** says why. Typing anything into its session sets it working again.
