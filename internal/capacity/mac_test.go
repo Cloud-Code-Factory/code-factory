@@ -388,7 +388,7 @@ func TestTheMacIsRefusedWithoutNodeOrGit(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			r.Local.Env = []string{"HOME=" + r.home, "PATH=" + bin}
+			r.Local.Env = []string{"HOME=" + r.home, "PATH=" + bin, "HOMEBREW_PREFIX=" + filepath.Join(r.home, "brew")}
 			if c.memory != nil {
 				r.reads(func() (resources.Reading, error) { return resources.Reading{}, c.memory })
 			}
@@ -408,4 +408,41 @@ func TestTheMacIsRefusedWithoutNodeOrGit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// With an nvm default too old for it, the test runs on a new enough Node installed in nvm.
+func TestTheMacsTestRunsOnANewerNodeThanTheDefault(t *testing.T) {
+	t.Parallel()
+	r := macRig(t)
+	nvm := filepath.Join(r.home, ".nvm", "versions", "node")
+	if err := os.MkdirAll(filepath.Join(nvm, "v99.0.0"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(nodeOfAnyAge(t), filepath.Join(nvm, "v99.0.0", "bin")); err != nil {
+		t.Fatal(err)
+	}
+	old, bin := filepath.Join(nvm, "v25.2.0", "bin"), t.TempDir()
+	if err := os.MkdirAll(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "node"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo v25.2.0 && exit\ntouch ~/ran-on-the-old\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(must(exec.LookPath("git")), filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	// This machine's own folders without its node: a test that finds that one proves nothing.
+	r.Local.Env = []string{"HOME=" + r.home, "PATH=" + old + ":" + bin + ":/usr/bin:/bin", "HOMEBREW_PREFIX=" + filepath.Join(r.home, "brew")}
+	r.Work = workers.BuiltInWork()
+	r.Work.Memory, r.Work.Units = 200<<20, 1
+	if _, err := r.Start(capacity.Mac); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.wait(t, "a copy to pass", func(st workers.CapacityTest) bool { return ended(st) || passed(st) >= 1 }); passed(st) < 1 {
+		t.Errorf("%+v", st)
+	}
+	if r.read("ran-on-the-old") != "" {
+		t.Error("the workload ran on the old Node")
+	}
+	r.Cancel(capacity.Mac)
 }

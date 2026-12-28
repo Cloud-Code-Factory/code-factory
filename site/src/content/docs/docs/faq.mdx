@@ -50,6 +50,23 @@ To skip this next time, finish the setup for that account before you start jobs 
 [on this Mac](/docs/concepts/accounts-and-usage/#finishing-a-new-accounts-setup), or
 [on a worker](/docs/worker-sign-ins/#finish-the-first-run-setup).
 
+## A job stops on its Node version
+
+A job that stops with a line such as `NEEDS NODE: node >=26.15.1, but this machine has v25.2.0` found no Node new enough for
+Code Factory's own scripts. On this Mac, install one, and start the job again. Your default Node and the repo's can stay
+older:
+
+```sh
+brew install node     # or brew upgrade node
+nvm install 26        # or this, if you use nvm
+```
+
+On a worker, [install Node there](/docs/add-a-worker/#install-the-tools).
+
+If a job's own build or tests ran on the wrong Node, look for a notice with the job in the **Terminals** view: its repo's
+`.nvmrc` may name a version that nvm doesn't have. See
+[Which Node a job uses](/docs/concepts/jobs/#which-node-a-job-uses).
+
 ## A job is waiting on you
 
 A job that needs an answer (a permission prompt, a question, a dialog) shows in **Needs you**, and the browser tab's

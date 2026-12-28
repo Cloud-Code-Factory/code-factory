@@ -99,14 +99,28 @@ func TestLivePluginDirs(t *testing.T) {
 	}
 }
 
-func TestMarkedPath(t *testing.T) {
-	got, err := markedPath("welcome!\n" + pathMark + "/opt/homebrew/bin:/usr/bin" + pathMark + "\nbye")
+func TestMarked(t *testing.T) {
+	got, err := marked("welcome!\n"+pathMark+"/opt/homebrew/bin:/usr/bin"+pathMark+"\nbye", pathMark)
 	if err != nil || got != "/opt/homebrew/bin:/usr/bin" {
-		t.Fatalf("markedPath = %q, %v", got, err)
+		t.Fatalf("marked = %q, %v", got, err)
 	}
 	for _, out := range []string{"", "no marks", pathMark + pathMark, pathMark + "/bin"} {
-		if _, err := markedPath(out); err == nil {
-			t.Errorf("markedPath(%q): no error", out)
+		if _, err := marked(out, pathMark); err == nil {
+			t.Errorf("marked(%q): no error", out)
+		}
+	}
+}
+
+// The app takes nvm's folder from the login shell with the PATH, exported or not.
+func TestLoginEnv(t *testing.T) {
+	for set, want := range map[string]string{"NVM_DIR=/Users/me/.config/nvm": "/Users/me/.config/nvm", "unset NVM_DIR": "", "NVM_DIR=nvm": ""} {
+		shell := filepath.Join(t.TempDir(), "shell")
+		if err := os.WriteFile(shell, []byte("#!/bin/sh\necho welcome\nPATH=/a:/b\n"+set+"\neval \"$2\"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		path, nvmDir, err := loginEnv(shell)
+		if err != nil || path != "/a:/b" || nvmDir != want {
+			t.Errorf("%s: PATH %q, NVM_DIR %q, %v; want NVM_DIR %q", set, path, nvmDir, err, want)
 		}
 	}
 }

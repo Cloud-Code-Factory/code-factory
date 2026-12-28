@@ -143,6 +143,30 @@ func TestTheBasesNoticesReachTheConsole(t *testing.T) {
 	}
 }
 
+// An .nvmrc naming a Node that isn't installed starts the job all the same, and the console says so after what it says of
+// the base; it puts nothing in Needs you.
+func TestANodeThatIsntInstalledReachesTheConsole(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder := widgets(t, testharness.Options{})
+	if err := os.WriteFile(filepath.Join(folder, ".nvmrc"), []byte("24.3.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(t, folder, "add", ".nvmrc")
+	git(t, folder, "commit", "-q", "-m", "pin Node")
+	code, _, msg := start(t, s, `{"repo":"acme/widgets","number":3}`)
+	if code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, msg)
+	}
+	var st noticesState
+	s.GetJSON("/api/state", &st)
+	if len(st.Jobs) != 1 || !strings.HasSuffix(st.Jobs[0].Notice, "The repo's .nvmrc asks for Node 24.3.0, which isn't installed in nvm, so this started on the default Node.") {
+		t.Errorf("jobs: %+v", st.Jobs)
+	}
+	if len(st.NeedsYou) != 0 {
+		t.Errorf("needs you: %s", st.NeedsYou)
+	}
+}
+
 // A page that reloads or closes while origin is still being fetched doesn't fail the start it asked for: the job and
 // the Claude terminal open all the same.
 func TestAStartOutlivesItsPage(t *testing.T) {

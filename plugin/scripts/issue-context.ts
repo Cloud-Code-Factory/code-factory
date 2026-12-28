@@ -1,6 +1,6 @@
 // Prints an issue for a session to build from, with only what trusted authors wrote.
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/issue-context.ts <issue number>
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh issue-context.ts <issue number>
 //
 // A trusted author is the repo's owner, a member of its organization or a collaborator: GitHub's
 // author_association OWNER, MEMBER or COLLABORATOR. Anyone else can comment on a public repo's issues,
