@@ -31,6 +31,15 @@ opens, closes, is minimized or comes back, and when the browser window changes s
 stays there when only a banner above the desktop, such as an update's, comes or goes. What
 [needs you](/docs/concepts/jobs/#statuses) never moves or resizes a window.
 
+**Spotlight** makes the window in front big, at the desktop's full height, and puts the others in a column on its right,
+in alphabetical order to start with. Bring another window to the front and it becomes the big one, trading places with
+the one before it. Spotlight arranges the windows again whenever Auto tile would, and leaves one you moved or resized by
+hand in the same cases. A maximized window stays maximized until you restore it. When there are more windows than the
+column has room for, they overlap in it, and on a desktop too narrow for a column, the big window covers the others.
+
+Only one of **Auto tile** and **Spotlight** is on at a time, and the browser remembers which. **Tile** and **Cascade** turn
+Spotlight off, and turning it off by its own checkbox tiles the windows once.
+
 With [workers](/docs/workers/), the taskbar button of a job, a terminal or a tmux window Code Factory doesn't own has 
 the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for both in
 full. A window on this Mac has no tag.

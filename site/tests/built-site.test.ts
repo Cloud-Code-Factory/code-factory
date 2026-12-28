@@ -566,7 +566,7 @@ describe("Using the console", () => {
 
   it("covers the side panel, the desktop, images, copying text, installing it, a phone and push notifications", () => {
     const text = main().textContent!.replace(/\s+/g, " ");
-    for (const term of ["side panel", "Auto tile", "Machines", "[Image #1]", "to clipboard", "Option-drag", "Open in Claude", "Add to Dock", "Add to Home Screen", "Windows", "key bar",
+    for (const term of ["side panel", "Auto tile", "Spotlight", "Machines", "[Image #1]", "to clipboard", "Option-drag", "Open in Claude", "Add to Dock", "Add to Home Screen", "Windows", "key bar",
       "compose box", "Back to live", "Turn on notifications", "push-key.pem", "HTTPS"]) {
       expect(text).toContain(term);
     }

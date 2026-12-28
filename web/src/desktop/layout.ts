@@ -28,6 +28,10 @@ export interface Layout {
   recent?: string[];
   /** Auto tile on. */
   autoTile?: boolean;
+  /** Spotlight on; never with autoTile. The big window is the one in front (frontWindow), so it isn't kept. */
+  spotlight?: boolean;
+  /** Spotlight's column, top to bottom, as last arranged; absent until first set. */
+  column?: string[];
 }
 
 const KEY = "code-factory.desktop.v1";
@@ -73,7 +77,10 @@ export function loadLayout(): Layout {
     }
     const l: Layout = { wins, opened: Array.isArray(v.opened) ? strings(v.opened) : [] };
     if (Array.isArray(v.recent)) l.recent = strings(v.recent);
-    if (v.autoTile === true) l.autoTile = true;
+    if (v.spotlight === true) {
+      l.spotlight = true;
+      if (Array.isArray(v.column)) l.column = strings(v.column);
+    } else if (v.autoTile === true) l.autoTile = true;
     return l;
   } catch {
     return emptyLayout();

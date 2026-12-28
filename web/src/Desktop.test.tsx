@@ -5,6 +5,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { jobRow, jobRows, needsYouList, showView } from "./test/views";
 import { resetTerminals, sizeTheDesk, sockets, terms } from "./test/fakeTerminal";
 import { job, repo as repoOf } from "./test/builders";
+import { fakeResizeObserver } from "./test/resizeObserver";
 
 const LAYOUT_KEY = "code-factory.desktop.v1";
 
@@ -738,38 +739,6 @@ describe("the taskbar", () => {
     expect(await windowOf("by-hand")).toBeInTheDocument();
   });
 });
-
-// fakeResizeObserver stands in for the browser's (jsdom has none): deskResized tells every observer its element
-// changed size, as a browser does when the desk grows or shrinks.
-function fakeResizeObserver() {
-  const observers = new Set<() => void>();
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      private cb: () => void;
-      constructor(cb: () => void) {
-        this.cb = () => cb();
-      }
-      observe() {
-        observers.add(this.cb);
-      }
-      unobserve() {
-        observers.delete(this.cb);
-      }
-      disconnect() {
-        observers.delete(this.cb);
-      }
-    },
-  );
-  // also, when given, happens in the same render as the resize.
-  return (width: number, height: number, also?: () => void) => {
-    sizeTheDesk(width, height);
-    act(() => {
-      also?.();
-      observers.forEach((f) => f());
-    });
-  };
-}
 
 // The desk takes the height the page leaves it: a banner or problem line appearing or going away resizes it, with no window
 // resize, and the windows snapped to it or maximized follow.
