@@ -51,6 +51,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/update"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
+	"github.com/Cloud-Code-Factory/code-factory/internal/webapp"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
@@ -284,6 +285,7 @@ func runMenuBar(o options) {
 			c.Stdin = strings.NewReader(text)
 			return c.Run()
 		},
+		CloseConsole: webapp.Quit,
 		Start: func() (menubar.Started, error) {
 			srv, err := start(o)
 			if errors.Is(err, syscall.EADDRINUSE) {

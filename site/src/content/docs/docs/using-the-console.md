@@ -151,6 +151,10 @@ time. Its **✕** closes it for good in that browser. The same offer stays in **
 
 Firefox can't install the console, so nothing is suggested there.
 
+**Quit Code Factory** in the menu bar menu also closes the console installed in Chrome or Edge from this Mac's own
+address. Browser tabs stay open, and so does a console installed from the Internet level's address. An update leaves the
+installed console open.
+
 The installed console opens on a splash screen, the robot from the app's icon, until it's ready. If you added the
 console to an iPhone's or iPad's Home Screen before it had one, the device may show a blank screen first: iOS takes the
 picture it opens with when you add the console. To get it, remove Code Factory from the Home Screen and add it again. That
