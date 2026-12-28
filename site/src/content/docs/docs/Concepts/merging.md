@@ -15,8 +15,8 @@ Every job ends in a pull request. Code Factory merges it for you, but only once 
 When a job's session finishes its work, Code Factory has the same session open the pull request: as a draft first,
 then reviewed and fixed with Claude Code's `/code-review`, then marked ready. Where the repo has a
 [Claude review](#the-claude-review), the session asks for it once. A job whose work ends with no pull request is a failed
-job, unless its session says there is [nothing to build](/docs/concepts/jobs/#nothing-to-build): it then
-waits for you. So does a job you [resumed](/docs/concepts/jobs/#resuming-a-job).
+job, unless its session says there is [nothing to build](/docs/concepts/jobs/#nothing-to-build) or
+[stops to ask you](/docs/concepts/jobs/#when-a-session-stops-to-ask-you) something: it then waits for you. So does a job you [resumed](/docs/concepts/jobs/#resuming-a-job).
 
 A job's pull request is always one from its own branch in the repo itself, never one from a fork, even when the fork's
 branch has the same name. The merge step checks, merges and deletes the branch of that pull request only.
@@ -31,6 +31,10 @@ Each repo has a **Merge** setting, in its settings (the gear beside its name). T
 - **Auto: merge once the gate passes.** Code Factory starts the merge step by itself as soon as the pull request is
   open. If a prompt on the session's screen is in the way, the job shows as **PR open** in **Needs you**: answer
   the prompt, or click **Merge** there.
+
+Under either, a session that [stops to ask you](/docs/concepts/jobs/#when-a-session-stops-to-ask-you) something with its
+pull request open shows as **PR open** in **Needs you**, with what it asked. Nothing merges until you answer it in its
+window, after which the setting applies as above, or click **Merge**.
 
 Either way, the merge step runs in the job's own session (the job shows as **merging**), and the merge gate is the
 same. Ask only adds your click before it.

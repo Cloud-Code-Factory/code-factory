@@ -19,9 +19,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
-	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
-	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // nothingLine is the report: "NOTHING TO BUILD (#12, #15): <reason>" names the issues already built, and
@@ -48,32 +46,14 @@ func parseReport(line string) (report, bool) {
 	return r, true
 }
 
-// reported is the report j's turn ended on: its last message's last line or, when no message came, the one on its
-// screen. An error is a screen that couldn't be read because its worker can't be reached.
+// reported is the report j's turn ended on (lastWords, with its error).
 func (m *Manager) reported(ctx context.Context, j state.Job) (report, bool, error) {
-	if j.LastLine != "" {
-		r, ok := parseReport(j.LastLine)
-		return r, ok, nil
-	}
-	if j.Pane == "" {
-		return report{}, false, nil
-	}
-	screen, err := m.TmuxOf(j.Worker).Capture(ctx, j.Pane, 0)
+	rows, err := m.lastWords(ctx, j)
 	if err != nil {
-		if _, away := m.Away(window.OfJob(j)); away {
-			return report{}, false, err
-		}
-		return report{}, false, nil
+		return report{}, false, err
 	}
-	// Only the message the turn ended on counts, not a report further up from an earlier turn; its reason can be wrapped.
-	rows := strings.Split(tmux.LastParagraph(screen), "\n")
-	for i := range rows {
-		if strings.HasPrefix(rows[i], "NOTHING TO BUILD") {
-			r, ok := parseReport(strings.Join(rows[i:], " "))
-			return r, ok, nil
-		}
-	}
-	return report{}, false, nil
+	r, ok := parseReport(reportLine(rows, "NOTHING TO BUILD"))
+	return r, ok, nil
 }
 
 // nothingToBuild moves job j, whose turn ended with no pull request, on when its session reported nothing to build: to

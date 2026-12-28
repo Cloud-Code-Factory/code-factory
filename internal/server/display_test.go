@@ -546,6 +546,8 @@ func TestTheSummaryNamesEveryKindOfWait(t *testing.T) {
 		"a stalled job":        {cfstate.Stalled, "flow", "stalled"},
 		"nothing to build":     {cfstate.NothingToBuild, "flow", "nothing-to-build"},
 		"a merge step untyped": {cfstate.PROpen, "flow", "screen"},
+		"an answer":            {cfstate.NeedsYou, jobs.WaitAnswer, "question"},
+		"an answer, PR open":   {cfstate.PROpen, jobs.WaitAnswer, "question"},
 	} {
 		w := startWall(t)
 		w.add(t, cfstate.Job{ID: "r", Repo: "acme/widgets", Numbers: []int{1}, Title: "Runs", Status: cfstate.Working, Started: now})

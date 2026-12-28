@@ -155,9 +155,9 @@ status and its slot, and catches up once the worker is back (see
 | Status | What it means | Holds a slot |
 | --- | --- | --- |
 | **working** | Its session is at work, or waits on work it runs in the background (its window says "· 1 shell still running", or agents): that isn't waiting on you. | Yes |
-| **needs you** | A prompt or question on its screen waits for your answer, or Claude Code's first-run setup (its account isn't set up on that machine; see the [FAQ](/docs/faq/#a-job-shows-claude-codes-welcome-or-sign-in-screen)). | Yes |
+| **needs you** | Its session waits for your answer: to a prompt or question on its screen, to what it [stopped to ask you](#when-a-session-stops-to-ask-you), or to Claude Code's first-run setup (its account isn't set up on that machine; see the [FAQ](/docs/faq/#a-job-shows-claude-codes-welcome-or-sign-in-screen)). | Yes |
 | **turn ended** | Its session finished a turn, and Code Factory is moving it on. | Yes |
-| **PR open** | Its pull request is open, but a prompt on its screen kept the merge step from starting. | Yes |
+| **PR open** | Its pull request is open, but its session [stopped to ask you](#when-a-session-stops-to-ask-you) something, or a prompt on its screen kept the merge step from starting. **Merge** works here too. | Yes |
 | **awaiting merge** | Its pull request waits for your **Merge** click (the repo's Merge is set to Ask). | No |
 | **merging** | Its session is taking the pull request through the merge. | Yes |
 | **merge stuck** | The merge couldn't finish. It waits for you, and counts as a failed job. | No |
@@ -180,10 +180,25 @@ jobs](#failed-jobs)). A Claude terminal you opened by hand is listed in **Needs 
 its screen waits (see [When a Claude terminal needs
 you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)).
 
+### When a session stops to ask you
+
+A session works on its own as far as it can. When it can't go on without you, because you typed that it should pause or
+because something is yours to decide, it stops and says what it needs. The job then waits, with that text in
+**Needs you**: as **needs you**, or as **PR open** once it has a pull request. Code Factory types nothing into the session
+meanwhile, whatever the repo's **Merge** setting, and the job keeps its window, its claim and its slot for as long as you
+take.
+
+Type your answer in the job's window. The job is **working** again, and goes on from where it was: to its pull request,
+or its merge.
+
+The session marks such a stop with a last line that starts with `WAITING FOR YOU:`. When Code Factory has asked for the
+pull request and the session ends its turn without one and without that line, a last message that ends in a question mark
+counts too.
+
 ## Slots: how many run at once
 
 Each repo has a number of **sessions at once**, set in its settings (the gear by its name); 1 unless you change it. Each
-of those is a **slot**. A job holds a slot only while its session is working, or while a prompt on its screen waits for
+of those is a **slot**. A job holds a slot only while its session is working or waits for
 your answer. It lets go of it while it waits only for your **Merge** click, on a stuck merge, while stalled, with
 nothing to build, and once it has ended. The repo's card shows how many are in use, such as **2 of 3 sessions at once in
 use**.
@@ -270,7 +285,7 @@ uncommitted changes, the report is ignored and the job carries on to its pull re
 A **failed job** is one that ended without a result:
 
 - its work turn ended with no pull request, even after Code Factory asked for one, and with no word that there was
-  [nothing to build](#nothing-to-build) (a job you [resumed](#resuming-a-job) waits for you instead);
+  [nothing to build](#nothing-to-build) or that it [waits for you](#when-a-session-stops-to-ask-you) (a job you [resumed](#resuming-a-job) waits for you instead);
 - it couldn't start: its worktree, its claim or its session's window couldn't be made;
 - its session exited or crashed, or its window was gone when Code Factory restarted;
 - the tmux server it ran on stopped, which ends every session on it at once (on this Mac, or on the job's
@@ -278,7 +293,7 @@ A **failed job** is one that ended without a result:
 - the sign-in check refused to start it;
 - its merge got stuck (a stuck merge).
 
-A prompt you haven't answered yet is not a failure, and neither is a job you stopped or one with
+A session waiting for your answer is not a failure, and neither is a job you stopped or one with
 [nothing to build](#nothing-to-build).
 
 When a job fails, Code Factory closes its window, takes off its claim (so its issues go back in the queue), and tells
@@ -310,8 +325,8 @@ When a job can't be resumed, the console says why and the job stays as it was:
 - its account is signed out or no longer in Code Factory;
 - its [worker](/docs/workers/) is away, not ready or removed, or its old window there is still to be closed.
 
-A resumed job whose turn ends with no pull request, even after Code Factory asked for one, doesn't fail as a first run
-does. Neither does one whose pull request was closed. It shows as **stalled** in **Needs you**, with the reason, and keeps
+A resumed job whose turn ends with no pull request, even after Code Factory asked for one, and with no
+[question for you](#when-a-session-stops-to-ask-you), doesn't fail as a first run does. Neither does one whose pull request was closed. It shows as **stalled** in **Needs you**, with the reason, and keeps
 its window and its claim but no slot. Type into its session to have it work on, or **Stop** it. If its session exits or
 crashes, the job fails as usual, and you can resume it again.
 

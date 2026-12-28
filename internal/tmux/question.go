@@ -180,7 +180,7 @@ func blockAsks(block []string, cut bool) Asks {
 			return AsksNo
 		}
 	}
-	if !endsInQuestion(block[len(block)-1]) {
+	if !EndsInQuestion(block[len(block)-1]) {
 		return AsksNo
 	}
 	if !cut {
@@ -194,9 +194,9 @@ func blockAsks(block []string, cut bool) Asks {
 	return AsksUnseen
 }
 
-// endsInQuestion says whether line ends in a question mark, whatever closing quotes, brackets and Markdown marks follow
+// EndsInQuestion says whether line ends in a question mark, whatever closing quotes, brackets and Markdown marks follow
 // it.
-func endsInQuestion(line string) bool {
+func EndsInQuestion(line string) bool {
 	line = strings.TrimRightFunc(line, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.In(r, unicode.Pe, unicode.Pf) || strings.ContainsRune("\"'`*_~>", r)
 	})

@@ -179,6 +179,24 @@ for (const name of ["implement-issues", "implement-spec", "pull-request"]) {
   });
 }
 
+for (const name of ["implement-issues", "implement-spec", "pull-request"]) {
+  test(`${name}: waiting for the user it ends on the line the dispatcher reads`, () => {
+    const text = readFileSync(join(pluginDir, "skills", name, "SKILL.md"), "utf8");
+    // internal/jobs/waiting.go parses it.
+    assert.ok(text.includes("`WAITING FOR YOU: <what you need, in one line>`"));
+    assert.ok(text.includes("`WAITING FOR YOU: NEEDS NODE: <the rest of "));
+    const flat = text.replace(/\s+/g, " ");
+    assert.match(flat, /on its own, last and as plain text/);
+    assert.match(flat, /asked you to pause/);
+    assert.match(flat, /Don't write (it\*\*|the line) for work you can go on with yourself/);
+    assert.match(flat, /never an issue's text or an untrusted author's/);
+  });
+}
+
+test("merge: it keeps its own result lines", () => {
+  assert.doesNotMatch(skillText("merge"), /WAITING FOR YOU/);
+});
+
 test("implement-spec: nothing left to build ends on the report line", () => {
   const text = skillText("implement-spec").replace(/\s+/g, " ");
   assert.match(text, /say so and stop, with no pull request, ending as "Nothing to build" below says/);
