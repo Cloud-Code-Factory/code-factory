@@ -100,6 +100,12 @@ type Scheduler struct {
 	refusedStarts map[string]map[string]placement.Reason
 	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartForAuto. Tests fake it.
 	startItem func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error)
+	// cloneDue says whether a start of repo on the Mac would first clone it; nil: Jobs.CloneDue. Tests fake it.
+	cloneDue func(repo config.Repo) bool
+	// cloning is the repos with a start of Auto's under way that makes, or waits for, their own clone on the Mac
+	// (startCloning), under cloningMu.
+	cloningMu sync.Mutex
+	cloning   map[string]bool
 	// readQueue reads repo's queue from GitHub; nil: Jobs.RefreshQueue. Tests fake it.
 	readQueue func(ctx context.Context, repo config.Repo) (tracker.Queue, error)
 	once      sync.Once
@@ -243,6 +249,9 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 	}
 	free := repo.SessionsAtOnce - SlotsHeld(s.Store.Jobs(), repo.Name)
 	why := s.holdReason(repo, q, free)
+	if why == "" && s.isCloning(repo.Name) {
+		why = "its last start is cloning it on the Mac"
+	}
 	s.hold(repo.Name, why)
 	if why != "" {
 		return nil
@@ -280,7 +289,8 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 // startOnAMachine starts it on the machine pick chooses. A machine that refuses the start (jobs.WorkerNotReady: placement
 // or its gate says it can't take it, as it filled up, went down or stopped being ready since) is noted in refusedBy
 // and takes nothing more this pass, and the item goes to another machine. ok is false when no machine can take it (the
-// repo is held for that), or Auto may start nothing more here once a worker was checked. A worker no check has looked at for the repo's account, such as an asleep Fly Sprite when a repo
+// repo is held for that), or Auto may start nothing more here: once a worker was checked, or while a start clones the repo
+// on the Mac, which the pass doesn't wait for (startCloning). A worker no check has looked at for the repo's account, such as an asleep Fly Sprite when a repo
 // is first allowed on workers, is checked before the start and placed again: the start's own check doesn't know the Mac's
 // login for the account, so it can't tell that the worker has another.
 func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tracker.Item, refusedBy map[string]placement.Reason) (bool, error) {
@@ -318,7 +328,11 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 			args = append(args, "worker", m.Worker)
 		}
 		slog.Info("Auto starting", args...)
-		_, err := s.start(ctx, repo.Name, it.Kind, it.Numbers(), m.Worker)
+		if m.Worker == "" && s.needsClone(repo) {
+			s.startCloning(ctx, repo.Name, it)
+			return false, nil
+		}
+		_, err := s.start(ctx, repo.Name, it.Kind, it.Numbers(), m.Worker, nil)
 		var notReady jobs.WorkerNotReady
 		if !errors.As(err, &notReady) {
 			return true, err
@@ -330,6 +344,56 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 		}
 		refusedBy[m.Worker] = why
 	}
+}
+
+// needsClone says whether a start of repo on the Mac would first clone it.
+func (s *Scheduler) needsClone(repo config.Repo) bool {
+	if s.cloneDue != nil {
+		return s.cloneDue(repo)
+	}
+	return s.Jobs != nil && s.Jobs.CloneDue(repo)
+}
+
+func (s *Scheduler) isCloning(repo string) bool {
+	s.cloningMu.Lock()
+	defer s.cloningMu.Unlock()
+	return s.cloning[repo]
+}
+
+// startCloning starts it on the Mac beside the pass, as its repo is cloned first, for minutes maybe: the other repos'
+// queues and starts don't wait for that. Auto starts nothing more in the repo until it is over, and then asks for a pass,
+// unless the clone is still to be made and no job says why: the next refresh tries again.
+func (s *Scheduler) startCloning(ctx context.Context, repo string, it tracker.Item) {
+	s.cloningMu.Lock()
+	if s.cloning == nil {
+		s.cloning = map[string]bool{}
+	}
+	s.cloning[repo] = true
+	s.cloningMu.Unlock()
+	go func() {
+		_, err := s.start(ctx, repo, it.Kind, it.Numbers(), "", func() bool { return s.stillStarts(repo) })
+		if err != nil {
+			slog.Warn("Auto start failed", "repo", repo, "numbers", fmt.Sprint(it.Numbers()), "error", err)
+		}
+		s.cloningMu.Lock()
+		delete(s.cloning, repo)
+		s.cloningMu.Unlock()
+		now, ok := s.Cfg.Repo(repo)
+		if err == nil || errors.As(err, new(jobs.Failed)) || ok && !s.needsClone(now) {
+			s.Kick()
+		}
+	}()
+}
+
+// stillStarts says whether Auto would still start a job of repo on the Mac, once its clone was made: Auto may be off or
+// paused since, or the slots taken.
+func (s *Scheduler) stillStarts(name string) bool {
+	repo, ok := s.Cfg.Repo(name)
+	if a := s.Store.AutoOf(name); !ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || s.Store.MemoryPaused() {
+		return false
+	}
+	mac := s.Machines(repo)[0]
+	return mac.why.Kind == placement.None && mac.free() > 0 && SlotsHeld(s.Store.Jobs(), name) < repo.SessionsAtOnce
 }
 
 // stillHeld says whether a live job of repo has one of the item's issues, whatever GitHub says of its claim: a Close or
@@ -563,11 +627,11 @@ func (s *Scheduler) refreshQueue(ctx context.Context, repo config.Repo) (tracker
 	return s.Jobs.RefreshQueue(ctx, repo)
 }
 
-func (s *Scheduler) start(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
+func (s *Scheduler) start(ctx context.Context, repo, kind string, numbers []int, worker string, still func() bool) (state.Job, error) {
 	if s.startItem != nil {
 		return s.startItem(ctx, repo, kind, numbers, worker)
 	}
-	return s.Jobs.StartForAuto(ctx, repo, kind, numbers, worker)
+	return s.Jobs.StartForAuto(ctx, repo, kind, numbers, worker, still)
 }
 
 // holdReason is why Auto, on in repo, starts nothing there now, or "": the global Pause, a memory pause, the repo's pauses, a

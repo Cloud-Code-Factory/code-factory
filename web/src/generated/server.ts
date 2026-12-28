@@ -133,6 +133,10 @@ export interface RepoState extends RepoConfig {
    */
   queueReading: boolean;
   /**
+   * Cloning: a start on the Mac is making its own clone there, which can take minutes; every start there waits for it.
+   */
+  cloning?: boolean;
+  /**
    * MissingLabels are its configured labels GitHub hasn't got, each with a Create button (labels.go).
    */
   missingLabels: tracker.MissingLabel[];

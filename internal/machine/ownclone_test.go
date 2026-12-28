@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -25,6 +26,7 @@ type gitHub struct {
 	repo      string // acme/widgets' bare repo there
 	gitconfig string // the Mac's global git config
 	broken    string // while this file is there, gh repo clone fails halfway
+	held      string // while this file is there, gh repo clone waits halfway
 	calls     string // each gh repo clone, a line
 }
 
@@ -40,7 +42,7 @@ func ownCloneMac(t *testing.T) (rig, gitHub) {
 	}
 	root, tools := t.TempDir(), t.TempDir()
 	gh := gitHub{repo: filepath.Join(root, "acme", "widgets.git"), gitconfig: filepath.Join(r.home, ".gitconfig"),
-		broken: filepath.Join(tools, "broken"), calls: filepath.Join(tools, "calls")}
+		broken: filepath.Join(tools, "broken"), held: filepath.Join(tools, "held"), calls: filepath.Join(tools, "calls")}
 	git(t, root, "clone", "-q", "--bare", testharness.GitRepo(t), gh.repo)
 
 	serve := &cgi.Handler{Path: backend, Root: "/", Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=octocat"}}
@@ -63,12 +65,13 @@ func ownCloneMac(t *testing.T) (rig, gitHub) {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		w.WriteHeader(http.StatusOK)
+		// Taken over before the answer: what git says next may otherwise be read, and lost, by the HTTP server.
 		from, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			to.Close()
 			return
 		}
+		_, _ = io.WriteString(from, "HTTP/1.1 200 OK\r\n\r\n")
 		var both sync.WaitGroup
 		both.Go(func() { _, _ = io.Copy(to, from); to.Close() })
 		both.Go(func() { _, _ = io.Copy(from, to); from.Close() })
@@ -91,9 +94,15 @@ fi
 url=$3 dir=$4
 shift 5
 echo "$url" >> '` + gh.calls + `'
-if [ -e '` + gh.broken + `' ]; then
+if [ -e '` + gh.broken + `' ] && [ ! -e '` + gh.held + `' ]; then
 	mkdir -p "$dir/.git/objects"; echo half > "$dir/.git/objects/half"
 	echo "error: RPC failed" >&2; echo "fatal: early EOF" >&2; exit 128
+fi
+if [ -e '` + gh.held + `' ]; then
+	mkdir -p "$dir/.git/objects"; echo half > "$dir/.git/objects/half"
+	while [ -e '` + gh.held + `' ]; do sleep 0.05; done
+	rm -rf "$dir"
+	[ ! -e '` + gh.broken + `' ] || { echo "fatal: early EOF" >&2; exit 128; }
 fi
 [ "$url" = https://github.com/acme/widgets ] || { echo "GraphQL: Could not resolve to a Repository" >&2; exit 1; }
 exec git clone "$@" "$url.git" "$dir"
@@ -344,23 +353,185 @@ func tree(t *testing.T, dir string) string {
 	return string(out)
 }
 
-// Two starts at once in one repo leave one good clone.
+// hold has gh's clones wait halfway until the returned release is called.
+func (g gitHub) hold(t *testing.T) (release func()) {
+	t.Helper()
+	if err := os.WriteFile(g.held, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() { _ = os.Remove(g.held) }
+}
+
+// startIn begins a shell in repo, and gives what stops it and what it ends with.
+func startIn(t *testing.T, m Machine, repo config.Repo) (stop func(), ended chan error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ended = make(chan error, 1)
+	go func() {
+		s, err := m.Begin(ctx, What{Kind: Shell, Repo: repo})
+		if err == nil {
+			s.Done()
+		}
+		ended <- err
+	}()
+	return cancel, ended
+}
+
+func endOf(t *testing.T, ended chan error) error {
+	t.Helper()
+	select {
+	case err := <-ended:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("the start is still going")
+		return nil
+	}
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never: " + what)
+		}
+	}
+}
+
+// waiting waits until n starts wait for the rig's clone.
+func waiting(t *testing.T, r rig, n int) {
+	t.Helper()
+	eventually(t, "starts waiting for the clone", func() bool {
+		clones.Lock()
+		defer clones.Unlock()
+		c := clones.under[place(r)]
+		return c != nil && c.starts == n && c.making
+	})
+}
+
+// Two starts at once in one repo make one clone, which is said to be under way meanwhile, and both go on when it is done.
 func TestTwoStartsAtOnceMakeOneClone(t *testing.T) {
 	r, gh := ownCloneMac(t)
-	var both sync.WaitGroup
-	for range 2 {
-		both.Go(func() {
-			s, err := r.machine.Begin(context.Background(), What{Kind: Shell, Repo: r.repo})
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			s.Done()
-		})
+	release := gh.hold(t)
+	if Cloning(place(r)) {
+		t.Error("cloning before any start")
 	}
-	both.Wait()
+	_, one := startIn(t, r.machine, r.repo)
+	_, two := startIn(t, r.machine, r.repo)
+	waiting(t, r, 2)
+	if !Cloning(place(r)) {
+		t.Error("not said to be cloning")
+	}
+	release()
+	for _, e := range []chan error{one, two} {
+		if err := endOf(t, e); err != nil {
+			t.Error(err)
+		}
+	}
 	if n := gh.clones(t); n != 1 {
 		t.Errorf("%d clones", n)
+	}
+	if Cloning(place(r)) {
+		t.Error("still said to be cloning")
+	}
+}
+
+// When the clone two starts wait for fails, both are told why, and neither makes another.
+func TestTwoStartsAreBothToldWhyTheirCloneFailed(t *testing.T) {
+	r, gh := ownCloneMac(t)
+	release := gh.hold(t)
+	if err := os.WriteFile(gh.broken, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, one := startIn(t, r.machine, r.repo)
+	_, two := startIn(t, r.machine, r.repo)
+	waiting(t, r, 2)
+	release()
+	for _, e := range []chan error{one, two} {
+		if err := endOf(t, e); !errors.As(err, new(CloneFailed)) || !strings.Contains(err.Error(), "early EOF") {
+			t.Errorf("%v", err)
+		}
+	}
+	if n := gh.clones(t); n != 1 {
+		t.Errorf("%d clones", n)
+	}
+}
+
+// A start in one repo doesn't wait for the clone of another.
+func TestClonesOfDifferentReposDontWaitForEachOther(t *testing.T) {
+	r, gh := ownCloneMac(t)
+	release := gh.hold(t)
+	defer release()
+	_, one := startIn(t, r.machine, r.repo)
+	waiting(t, r, 1)
+	gadgets := config.Repo{Name: "acme/gadgets"}
+	_, other := startIn(t, r.machine, gadgets)
+	eventually(t, "both clones under way", func() bool { return gh.clones(t) == 2 })
+	release()
+	if err := endOf(t, one); err != nil {
+		t.Error(err)
+	}
+	if err := endOf(t, other); !errors.As(err, new(CloneFailed)) { // GitHub has no such repo here
+		t.Errorf("acme/gadgets: %v", err)
+	}
+}
+
+// Stopping a start stops its wait at once, and the clone only once no other start waits for it, leaving nothing; the next
+// start makes its own.
+func TestStoppingAStartStopsItsClone(t *testing.T) {
+	r, gh := ownCloneMac(t)
+	release := gh.hold(t)
+	stopOne, one := startIn(t, r.machine, r.repo) // the one whose clone it is
+	waiting(t, r, 1)
+	stopTwo, two := startIn(t, r.machine, r.repo)
+	waiting(t, r, 2)
+	stopOne()
+	if err := endOf(t, one); !errors.Is(err, errCloneStopped) {
+		t.Errorf("the first: %v", err)
+	}
+	if !Cloning(place(r)) {
+		t.Error("the clone stopped with a start still waiting for it")
+	}
+	stopTwo()
+	if err := endOf(t, two); !errors.Is(err, errCloneStopped) {
+		t.Errorf("the second: %v", err)
+	}
+	if got := beside(t, r); len(got) != 0 || Cloning(place(r)) {
+		t.Errorf("left %q", got)
+	}
+	release()
+	if _, err := begin(t, r, Shell); err != nil {
+		t.Fatal(err)
+	}
+	if n := gh.clones(t); n != 2 {
+		t.Errorf("%d clones", n)
+	}
+}
+
+// A clone isn't held to the fetch's time limit but to its own, which its error says was reached.
+func TestACloneHasATimeLimitOfItsOwn(t *testing.T) {
+	r, gh := ownCloneMac(t)
+	release := gh.hold(t)
+	a := r.machine.a.(mac)
+	a.fetchLimit = time.Millisecond
+	_, slow := startIn(t, Machine{a: a}, r.repo)
+	waiting(t, r, 1)
+	time.Sleep(50 * time.Millisecond)
+	release()
+	if err := endOf(t, slow); err != nil {
+		t.Errorf("held to the fetch's limit: %v", err)
+	}
+	if err := os.RemoveAll(place(r)); err != nil {
+		t.Fatal(err)
+	}
+	defer gh.hold(t)()
+	a.cloneLimit = 300 * time.Millisecond
+	_, stuck := startIn(t, Machine{a: a}, r.repo)
+	if err := endOf(t, stuck); !errors.As(err, new(CloneFailed)) || !strings.Contains(err.Error(), "time limit") {
+		t.Errorf("stuck: %v", err)
+	}
+	if got := beside(t, r); len(got) != 0 {
+		t.Errorf("left %q", got)
 	}
 }
 

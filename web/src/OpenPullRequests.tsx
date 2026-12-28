@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { type OpenPullRequest, pullUrl } from "./api";
+import { useStartWords } from "./cloning";
 import { MineSwitch, noneShown } from "./Mine";
 import { statusWord } from "./statusWords";
 import { PendingButton } from "./Pending";
@@ -88,6 +89,7 @@ function PullRequestRow({
   onShowJob: (id: string) => void;
 }) {
   const terminals = useContext(TerminalAllowed);
+  const opening = useStartWords(repo, "Opening…");
   const { job, terminal } = pr;
   return (
     <li>
@@ -119,7 +121,7 @@ function PullRequestRow({
         <span className="pr-review">
           <PendingButton
             aria-label={`Review #${pr.number}`}
-            busyLabel="Opening…"
+            busyLabel={opening}
             disabled={!!terminalWhy}
             title={terminalWhy ?? "Claude reviews it and reports in a terminal. It changes and pushes nothing"}
             onClick={() => onReview(repo, pr.number, false)}
@@ -129,7 +131,7 @@ function PullRequestRow({
           {!pr.fork && (
             <PendingButton
               aria-label={`Review & fix #${pr.number}`}
-              busyLabel="Opening…"
+              busyLabel={opening}
               disabled={!!terminalWhy}
               title={terminalWhy ?? "Claude reviews it, fixes what it finds, and pushes the fixes to its branch"}
               onClick={() => onReview(repo, pr.number, true)}

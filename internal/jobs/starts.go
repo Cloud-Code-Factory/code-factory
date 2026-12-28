@@ -13,8 +13,11 @@ import (
 // the CLI, another process, can't see them: once it removed a worker, those there are cut short (EndStarts), and
 // one that got through all the same isn't kept (uses.Uses.Keep) and is undone.
 
-// startsLimit is the most EndStarts waits for a start to be undone.
-const startsLimit = 20 * time.Second
+// startsLimit is the most EndStarts waits for a start to be undone, and quitLimit the most StopStarts does.
+const (
+	startsLimit = 20 * time.Second
+	quitLimit   = 5 * time.Second
+)
 
 // starting is a start under way, from before it asks for its machine until its record is saved or it was given up.
 type starting struct {
@@ -43,6 +46,9 @@ func (m *Manager) startOn(ctx context.Context, kind uses.Kind, worker string) (*
 		m.starts = map[*starting]bool{}
 	}
 	m.starts[s] = true
+	if m.quitting {
+		s.cancel()
+	}
 	return s, nil
 }
 
@@ -56,6 +62,13 @@ func (s *starting) end() {
 
 // gone says whether the worker was removed since the start began.
 func (s *starting) gone() bool { return uses.Now(s.m.Uses.Now).Gone(s.on) != nil }
+
+// stopped says whether the start was stopped before its window opened, as code-factory quits: nothing went wrong, so it
+// is refused and leaves no failed job.
+func (s *starting) stopped() bool { return s.ctx.Err() != nil && !s.gone() }
+
+// errStopped refuses a start that was stopped.
+var errStopped = Refused{"the start was stopped, as Code Factory is quitting"}
 
 // refused is the refusal err, or that there is no such worker when that is why.
 func (s *starting) refused(err error) error {
@@ -77,7 +90,26 @@ func (m *Manager) EndStarts(kind uses.Kind, worker string) {
 		}
 	}
 	m.startsMu.Unlock()
-	limit := time.NewTimer(startsLimit)
+	awaitStarts(all, startsLimit)
+}
+
+// StopStarts stops every start under way, and any that comes after, as code-factory quits: the slow steps before its
+// window opens, a clone among them, end now rather than run on without it. It waits for them, for quitLimit at most.
+func (m *Manager) StopStarts() {
+	m.startsMu.Lock()
+	m.quitting = true
+	var all []*starting
+	for s := range m.starts {
+		s.cancel()
+		all = append(all, s)
+	}
+	m.startsMu.Unlock()
+	awaitStarts(all, quitLimit)
+}
+
+// awaitStarts waits until all are over, for atMost.
+func awaitStarts(all []*starting, atMost time.Duration) {
+	limit := time.NewTimer(atMost)
 	defer limit.Stop()
 	for _, s := range all {
 		select {

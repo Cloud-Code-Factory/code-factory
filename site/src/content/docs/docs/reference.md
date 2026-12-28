@@ -231,12 +231,15 @@ A repo's **Auto** switch is on its card, not in its settings or the config file.
 
 Leave `folder` out of a repo's entry in the config file, and it runs on this Mac from a clone of its own, at
 `~/code-factory/<owner>/<repo>`. The first job or terminal that starts on this Mac makes the clone, so that start takes
-longer. A repo whose work all runs on workers never gets one here.
+longer: its button and the repo's card say it is cloning. Others started there meanwhile wait for the same clone. A repo
+whose work all runs on workers never gets one here.
 
 - The clone fetches and pushes over HTTPS with `gh`'s sign-in, so it needs no SSH key. That is set in the clone alone: your
   own git settings stay as they are.
 - A checkout of the same repo that is already there is used as it is. If anything else is there, starts are refused with its
   path, and it is left alone.
-- If the clone fails, a job fails with what `gh` and git said, and a terminal doesn't open. The next start tries again.
+- If the clone fails, or takes more than an hour, a job fails with what `gh` and git said or that the time was up, and a
+  terminal doesn't open. The next start tries again.
+- Quitting Code Factory stops a clone under way, and the starts that wait for it. The next start makes it again.
 - You can delete the clone when nothing in it is unsaved or unpushed: the next start makes it again. Removing the repo from
   Code Factory leaves the clone on disk.

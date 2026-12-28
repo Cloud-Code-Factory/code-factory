@@ -50,7 +50,7 @@ func TestAJobStartRefusesAMachineThatCantTakeIt(t *testing.T) {
 			return m.StartAnyway(ctx, repo, tracker.Issues, []int{3}, nil, worker)
 		},
 		"Auto": func(m *Manager, repo, worker string) (state.Job, error) {
-			return m.StartForAuto(ctx, repo, tracker.Spec, []int{3}, worker)
+			return m.StartForAuto(ctx, repo, tracker.Spec, []int{3}, worker, nil)
 		},
 	} {
 		m := placedManager(t)
@@ -117,7 +117,7 @@ func TestABlankTerminalRefusesAMachineThatCantTakeIt(t *testing.T) {
 // A machine with nothing left to start a job on is the machine's refusal, not the item's: Auto tries another.
 func TestAWorkerGoneFromTheConfigIsItsMachinesRefusal(t *testing.T) {
 	var machine WorkerNotReady
-	_, err := placedManager(t).StartForAuto(context.Background(), "acme/widgets", tracker.Spec, []int{3}, "gone")
+	_, err := placedManager(t).StartForAuto(context.Background(), "acme/widgets", tracker.Spec, []int{3}, "gone", nil)
 	if !errors.As(err, &machine) || machine.Worker != "gone" || machine.Msg != `no worker named "gone" in the config` {
 		t.Errorf("a removed worker: %#v", err)
 	}

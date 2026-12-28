@@ -92,7 +92,29 @@ func (s *Server) SetGhDelay(d time.Duration) {
 // waits for the held gh processes to be gone.
 func (s *Server) HoldGh() (release func()) {
 	s.t.Helper()
-	hold := filepath.Join(s.ghDir, "hold")
+	return s.holdGh("hold")
+}
+
+// HoldClones is HoldGh for gh repo clone alone, held once it has made half of the clone.
+func (s *Server) HoldClones() (release func()) {
+	s.t.Helper()
+	return s.holdGh("hold-clones")
+}
+
+// HeldRunning is how many of the gh calls held so far still run.
+func (s *Server) HeldRunning() int {
+	n := 0
+	for _, pid := range s.heldGh() {
+		if testwatch.Running(pid) {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Server) holdGh(file string) (release func()) {
+	s.t.Helper()
+	hold := filepath.Join(s.ghDir, file)
 	if err := os.MkdirAll(filepath.Join(s.ghDir, "held"), 0o700); err != nil {
 		s.t.Fatal(err)
 	}

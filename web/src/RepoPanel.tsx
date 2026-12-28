@@ -2,6 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, editRepo, type Job, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
+import { CloningRepos, cloningIn, useStartWords } from "./cloning";
 import { useConsole } from "./consoleState";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./statusWords";
@@ -101,7 +102,7 @@ export function RepoPanel({
     if (open) onReveal(card.current);
     else toggle(); // and once it is open, this runs again
   });
-  return (
+  const panel = (
     <section ref={card} aria-labelledby={id} data-open={open}>
       <div className="repo-head">
         <h2 id={id}>
@@ -134,6 +135,7 @@ export function RepoPanel({
             {repo.waitingForWorker}
           </p>
         )}
+        {repo.cloning && <p role="status">Cloning the repo on the Mac. This can take minutes, and starts there go on once it's done.</p>}
         <OpenTerminal repo={repo.name} why={terminalWhy} onOpen={(name, kind) => onOpenTerminal(name, kind, worker)}>
           {byHand.menu && <ByHandOn repo={repo} byHand={byHand} />}
         </OpenTerminal>
@@ -161,6 +163,8 @@ export function RepoPanel({
       </div>
     </section>
   );
+  // The clone is on the Mac: starts on a worker don't wait for it.
+  return <CloningRepos.Provider value={worker ? [] : cloningIn([repo])}>{panel}</CloningRepos.Provider>;
 }
 
 // Summary is a collapsed repo's header line: its queue (the items Auto waits on counted apart) and live
@@ -178,6 +182,7 @@ function Summary({ repo, jobs }: { repo: RepoState; jobs: Job[] }) {
       {waiting > 0 && <span>{waiting} waiting for a change</span>}
       {settling > 0 && <span>{settling} waiting for tickets to settle</span>}
       {live > 0 && <span>{live} live</span>}
+      {repo.cloning && <span>cloning</span>}
       <span>Auto {repo.auto ? "on" : "off"}</span>
     </span>
   );
@@ -334,6 +339,7 @@ function Sections({
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
 }) {
+  const startWords = useStartWords(repo.name, "Starting…");
   const unread = repo.queueReading || !!repo.error;
   const items = unread ? [] : repo.queue;
   const held = unread ? [] : repo.held;
@@ -395,7 +401,7 @@ function Sections({
                   {rows.map((it) => (
                     <li key={key(it)}>
                       <Item repo={repo.name} item={it} />
-                      <PendingButton aria-label={`Start ${refs(it)}`} busyLabel="Starting…" disabled={starting || !!startWhy} title={startWhy} onClick={() => onStart(repo.name, it)}>
+                      <PendingButton aria-label={`Start ${refs(it)}`} busyLabel={startWords} disabled={starting || !!startWhy} title={startWhy} onClick={() => onStart(repo.name, it)}>
                         Start
                       </PendingButton>
                       <PendingButton aria-label={`Skip ${refs(it)}`} busyLabel="Skipping…" onClick={() => onSkip(repo.name, it)}>
@@ -431,7 +437,7 @@ function Sections({
                       </div>
                       <PendingButton
                         aria-label={`Start anyway #${is.number}`}
-                        busyLabel="Starting…"
+                        busyLabel={startWords}
                         disabled={starting || !!startWhy}
                         title={startWhy ?? "Build the whole spec in one job, without tickets"}
                         onClick={() => onStartAnyway(repo.name, { kind: "issues", issues: [{ number: is.number, title: is.title }] })}
@@ -575,6 +581,7 @@ function TriageRow({
   onShowTerminal: (id: string) => void;
 }) {
   const terminals = useContext(TerminalAllowed);
+  const startWords = useStartWords(repo, "Starting…");
   const open = issue.terminal;
   return (
     <li>
@@ -589,7 +596,7 @@ function TriageRow({
         (open ? (
           <WindowButton does="Open its terminal" of={`#${issue.number}`} onClick={() => onShowTerminal(open)} />
         ) : (
-          <PendingButton aria-label={`Start triage #${issue.number}`} busyLabel="Starting…" disabled={!!terminalWhy} title={terminalWhy} onClick={() => onTriage(repo, issue.number)}>
+          <PendingButton aria-label={`Start triage #${issue.number}`} busyLabel={startWords} disabled={!!terminalWhy} title={terminalWhy} onClick={() => onTriage(repo, issue.number)}>
             Start triage
           </PendingButton>
         ))}

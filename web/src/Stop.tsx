@@ -1,4 +1,5 @@
 import { clearFinished, dismissJob, type Job, resumeJob, stopJob, type Window } from "./api";
+import { useStartWords } from "./cloning";
 import { useConsole } from "./consoleState";
 import { iconLook, PendingButton } from "./Pending";
 import { CloseIcon, ResumeIcon, StopIcon } from "./RowIcons";
@@ -18,9 +19,10 @@ export function StopButton({ job }: { job: Job }) {
 // icon draws it as an icon, as DismissButton's does, which it sits beside. onResumed runs once the job is working again.
 export function ResumeButton({ job, icon = false, onResumed }: { job: Job; icon?: boolean; onResumed?: (job: Job) => void }) {
   const { act } = useConsole();
+  const onMac = useStartWords(job.repo, "Resuming…");
   if (!job.canResume) return null;
   return (
-    <PendingButton aria-label={`Resume ${job.name}`} busyLabel="Resuming…" onClick={() => act(() => resumeJob(job.id), onResumed)} {...(icon && iconLook("Resume"))}>
+    <PendingButton aria-label={`Resume ${job.name}`} busyLabel={job.worker ? "Resuming…" : onMac} onClick={() => act(() => resumeJob(job.id), onResumed)} {...(icon && iconLook("Resume"))}>
       {icon ? <ResumeIcon /> : "Resume"}
     </PendingButton>
   );
