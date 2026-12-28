@@ -36,8 +36,8 @@ const (
 	// installFile is the web app manifest and its icons (ADR 0008), which a browser fetches without the session's
 	// cookie: at the LAN level before the token, as the page; at the Internet level once a passkey exists.
 	installFile
-	// serviceWorker is the push notifications' service worker (ADR 0008): the Internet level's, with a passkey
-	// session; the Mac's only at the LAN level.
+	// serviceWorker is the console's service worker (ADR 0008), for the Mac's own console and the Internet level, there
+	// with a passkey session; the Mac's only at the LAN level.
 	serviceWorker
 	// enrollPage is the enroll page and its script (ADR 0005): at the Internet level always, the enrollment link's
 	// code being what admits it; the Mac's only at the LAN level.

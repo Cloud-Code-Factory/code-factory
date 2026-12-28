@@ -337,8 +337,35 @@ export class NoToken extends Error {
   }
 }
 
+// NoAnswer: Code Factory didn't answer, as it isn't running or can't be reached. Its message is for a button or a form;
+// a read of the state that ends so has the page's own message (NoAnswer.tsx).
+export class NoAnswer extends Error {
+  constructor() {
+    super("Code Factory didn't answer. Try again in a moment.");
+  }
+}
+
+// STATE_MS is how long a read of the state may take. A Mac that fell asleep may never refuse the connection, so without
+// it the console would go on showing what was there before.
+const STATE_MS = 30_000;
+
 export async function getState(signal?: AbortSignal): Promise<State> {
-  return call<State>("/api/state", { signal });
+  const stop = new AbortController();
+  const abort = () => stop.abort();
+  signal?.addEventListener("abort", abort);
+  let timer: number | undefined;
+  const late = new Promise<never>((_, fail) => {
+    timer = window.setTimeout(() => {
+      fail(new NoAnswer());
+      abort();
+    }, STATE_MS);
+  });
+  try {
+    return await Promise.race([call<State>("/api/state", { signal: stop.signal }), late]);
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 // startJob claims a queue item and starts its job, on the account named account ("" the default one) or, left out,
@@ -844,8 +871,12 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (t) headers.Authorization = `Bearer ${t}`;
   if (init.body !== undefined) headers["Content-Type"] = init.body instanceof Blob ? init.body.type || "application/octet-stream" : "application/json";
-  const r = await fetch(path, { ...init, headers });
-  const data: unknown = await r.json().catch(() => ({}));
+  // The network's own error, whatever its words, is no answer; a call given up by its signal keeps the signal's.
+  const lost = (err: unknown): never => {
+    throw init.signal?.aborted ? err : new NoAnswer();
+  };
+  const r = await fetch(path, { ...init, headers }).catch(lost);
+  const data = json(await r.text().catch(lost));
   if (r.status === 401) {
     const signIn =
       typeof data === "object" && data && "signIn" in data
@@ -857,8 +888,22 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
     const msg =
       typeof data === "object" && data && "error" in data
         ? String(data.error)
-        : `HTTP ${r.status}`;
-    throw new Error(msg);
+        : undefined;
+    if (msg === undefined && gatewayStatus(r.status)) throw new NoAnswer();
+    throw new Error(msg ?? `HTTP ${r.status}`);
   }
   return data as T;
+}
+
+// gatewayStatus is whether a tunnel or proxy in front of Code Factory answers with status when it can't reach it: 502, 503,
+// 504, or Cloudflare's 52x and 530. Code Factory answers with some of them too, always as {"error": reason}. The service
+// worker tells them apart the same way (web/public/sw.js, fromGateway).
+const gatewayStatus = (status: number) => (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
+
+function json(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return {};
+  }
 }

@@ -88,14 +88,14 @@ const phone: [string, Button, Place][] = [
   ["Repos", refresh, onTab(/Repos/)],
 ];
 
-const LOST = "the connection was lost";
+const LOST = "Code Factory didn't answer. Try again in a moment.";
 
 // open shows the console, with the call to path on its way until refuse, and the read after it until its answer.
 function open(path: string) {
   const api = installFakeApi(state);
   let refuse = () => {};
   api.hold[path] = new Promise<void>((_, reject) => {
-    refuse = () => reject(new Error(LOST));
+    refuse = () => reject(new TypeError("Failed to fetch"));
   });
   render(<App />);
   return { api, refuse: () => act(async () => refuse()) };

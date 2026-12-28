@@ -1,11 +1,11 @@
 ---
 title: Using the console
-description: The console's side panel, windows, images, copying text and Open in Claude, installing it like an app, and using it on a phone, with push notifications.
+description: The console's side panel, windows, images, copying text and Open in Claude, installing it like an app, what it shows when Code Factory isn't running, and using it on a phone, with push notifications.
 ---
 
 The **console** is the page where you watch your jobs and answer them. This page covers its [side panel](#the-side-panel)
-and windows, [installing it](#installing-the-console) like an app, using it [on a phone](#on-a-phone), and
-[push notifications](#push-notifications).
+and windows, [installing it](#installing-the-console) like an app, what it shows
+[when Code Factory isn't running](#when-code-factory-isnt-running), using it [on a phone](#on-a-phone), and [push notifications](#push-notifications).
 
 ## The side panel
 
@@ -161,6 +161,17 @@ means signing in with your passkey again there, and turning notifications on aga
 Browsers allow installing the console, and push notifications, only on a secure (HTTPS) page. The LAN level is plain
 HTTP on an address, so it offers neither: use the Internet level for them. This Mac's own console can be installed because
 browsers count `127.0.0.1` as secure.
+
+## When Code Factory isn't running
+
+With Code Factory stopped, the console on this Mac says **Code Factory isn't running. Open it from Applications to
+continue.** On another device it says **Can't reach Code Factory**, as it can't tell why: this Mac may be asleep or
+offline, Code Factory may not be running, or the device itself may be offline. Either way there's nothing to reload: the
+console comes back by itself, where you were, a few seconds after Code Factory answers again.
+
+You see the same message when you open the console meanwhile, installed or in a browser tab, if that browser has opened it
+before while Code Factory was running. At the [LAN level](/docs/remote-access/#the-levels) only a console that's already
+open shows it, and opening one gives the browser's own error page: browsers allow what it takes only on a secure page.
 
 ## On a phone
 

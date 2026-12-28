@@ -1,8 +1,16 @@
 # Push notifications by web push, at the Internet level only, sent by code-factory itself
 
+> Amended: the service worker is the Mac's own console's too, where it only says that Code Factory isn't running (below). Push notifications stay at the Internet level.
+
 Away from this machine, the operator had no way to learn that a job or a Claude terminal needs them, a job failed, or a new device signed in: those notifications showed only on this Mac. We now make the console an installable web app and send those same notifications as push notifications, by web push, to each device that turns them on. Only a device signed in with a passkey at the Internet level can turn them on, and its subscription is kept with that passkey, so revoking the passkey stops them. A synced passkey (iCloud Keychain, say) signs in on several devices, so a passkey keeps one subscription per device, by its endpoint: each device turns its own on and off, and the push service dropping one leaves the others. code-factory sends each push itself, encrypted to the device (RFC 8291) and signed with its own VAPID key (RFC 8292), straight to the push service of the device's browser. A subscription's endpoint must be one of the browsers' push services (Google's, Mozilla's, Microsoft's, Apple's), checked when the device subscribes and again before each send, and a push service's redirect isn't followed: a passkey session mustn't be able to point this machine at hosts on its own network. The key is made once and kept in code-factory's folder; only its public half reaches the page. There is one list of notifications: the Mac's notifier fans out to the devices' push notifications, which never delay or block the Mac's.
 
 Web push needs a secure context, which the LAN level (plain HTTP on IP addresses and the `.local` name) isn't, and the Internet level is the only place a device has an identity of its own (its passkey) to hang a subscription on and take it off again. The LAN level and the console on this machine get no push notifications.
+
+## The message when Code Factory doesn't answer
+
+A console opened while Code Factory is stopped, or can't be reached, would show the browser's own error page. The same service worker now answers a failed load of the console's page (`/`) with a message that says so, and loads the console again once Code Factory answers. A tunnel's gateway error (502, 503, 504, Cloudflare's 52x and 530) without Code Factory's own `{"error": …}` counts as no answer. The worker leaves every other request alone, and still caches nothing: the message is written in the worker, with a Content-Security-Policy of its own, so no copy of the console or its data is kept.
+
+For that the console on this machine registers the worker too, as browsers count a loopback address as secure. Registering asks for no permission, and push isn't offered there. The LAN level can't have it, for the reason above: only a console already open there shows the message.
 
 ## Considered options
 
