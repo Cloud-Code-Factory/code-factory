@@ -99,13 +99,13 @@ describe("a terminal's Close", () => {
     const win = await windowOf(shell.name);
     if (where === "full window") fireEvent.click(inBar(win, `${shell.name} full window`));
     let refuse = () => {};
-    api.hold["/api/terminal/close"] = new Promise<void>((_, reject) => (refuse = () => reject(new Error("no answer"))));
+    api.hold["/api/terminal/close"] = new Promise<void>((_, reject) => (refuse = () => reject(new TypeError("Failed to fetch"))));
     fireEvent.click(inBar(win, `Close ${shell.name}`));
     fireEvent.click(screen.getByRole("button", { name: "Close terminal" }));
     await act(async () => refuse());
     const reason = await within(bar(win)).findByRole("alert");
-    expect(reason).toHaveTextContent("no answer");
-    expect(reason).toHaveAttribute("title", "no answer"); // in full, where the bar cuts it short
+    expect(reason).toHaveTextContent("Code Factory didn't answer. Try again in a moment.");
+    expect(reason).toHaveAttribute("title", "Code Factory didn't answer. Try again in a moment."); // in full, where the bar cuts it short
     expect(bar(win).lastElementChild).toBe(inBar(win, `Close ${shell.name}`));
   });
 });

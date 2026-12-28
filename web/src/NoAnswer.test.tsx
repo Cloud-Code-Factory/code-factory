@@ -109,6 +109,21 @@ describe("an open console when Code Factory stops", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("keeps the console while an update restarts Code Factory, and says so only once that took too long", async () => {
+    installFakeApi({
+      repos: [widgets],
+      update: { current: "v0.1.0", latest: "v0.2.0", newer: true, updatable: true, command: "", upgrade: { state: "restarting" } },
+    });
+    render(<App />);
+    const panel = await console_();
+    stopped();
+    await tick(60_000);
+    expect(panel).toBeInTheDocument();
+    expect(screen.queryByText(MAC)).not.toBeInTheDocument();
+    await tick(90_000);
+    expect(screen.getByText(MAC)).toBeInTheDocument();
+  });
+
   it("says a click got no answer when Code Factory is there again by the next read", async () => {
     installFakeApi({ repos: [widgets] });
     render(<App />);
