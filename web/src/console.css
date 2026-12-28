@@ -1378,6 +1378,10 @@ body:has(.win-full) main {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent), 0 6px 20px rgb(0 0 0 / 0.25);
 }
+/* Over the others while it's dragged: a small window in Spotlight isn't raised by a press. Its own z-index is inline. */
+.win[data-drag] {
+  z-index: 1000 !important;
+}
 .win[data-drag="move"] {
   will-change: transform;
   cursor: grabbing;

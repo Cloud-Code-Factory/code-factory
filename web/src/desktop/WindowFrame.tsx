@@ -1,5 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { useKeyboardFit } from "../keyboardFit";
+import { TAP_SLOP } from "../terminalGestures";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
 // A window's frame on the desktop: its title bar and controls, moved by the title bar, resized by its edges, snapped
@@ -59,12 +60,14 @@ function plainClick(e: ReactPointerEvent<HTMLElement>, node: HTMLElement, done: 
   if (e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest(USED)) return;
   const at = { x: e.clientX, y: e.clientY, title: !!(e.target as Element).closest(".win-title") };
   const mouse = e.pointerType !== "touch" && e.pointerType !== "pen";
+  // A finger wobbles more: as far as its tap in a terminal may. The title bar is dragged from SLOP on, by a finger too.
+  const slop = mouse || at.title ? SLOP : TAP_SLOP;
   const listening = new AbortController();
   const on = <K extends keyof WindowEventMap>(name: K, f: (ev: WindowEventMap[K]) => void) =>
     window.addEventListener(name, f, { capture: true, signal: listening.signal });
   const stop = () => listening.abort();
   on("pointermove", (ev) => {
-    if (Math.abs(ev.clientX - at.x) >= SLOP || Math.abs(ev.clientY - at.y) >= SLOP) stop();
+    if (Math.abs(ev.clientX - at.x) >= slop || Math.abs(ev.clientY - at.y) >= slop) stop();
   });
   on("pointerdown", stop); // a second finger or button, or the next press
   on("pointercancel", stop);

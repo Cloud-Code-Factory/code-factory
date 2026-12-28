@@ -386,19 +386,22 @@ export function Desktop({
   };
 
   // A plain click on a small window in Spotlight makes it big, with the keyboard. The rest of a double click
-  // (DOUBLE_MS) lands on the window that took its place, and mustn't swap them back or maximize that one: on the title
-  // it maximizes the window clicked, as on any.
-  const swapped = useRef<Clicked & { key: string; when: number }>(null);
+  // (its press within DOUBLE_MS, whenever it's let go) lands on the window that took its place, and mustn't swap them back
+  // or maximize that one: on the title it maximizes the window clicked, as on any.
+  const swapped = useRef<Clicked & { key: string; when: number; again: boolean }>(null);
   const swapTo = (key: string, at: Clicked) => {
-    swapped.current = { ...at, key, when: performance.now() };
+    swapped.current = { ...at, key, when: performance.now(), again: false };
     onRaise(key, true);
   };
   const dropDouble = (e: ReactMouseEvent) => {
     if (!swapped.current) return;
-    const { key, when, x, y, title } = swapped.current;
-    if (performance.now() - when > DOUBLE_MS || Math.abs(e.clientX - x) > DOUBLE_PX || Math.abs(e.clientY - y) > DOUBLE_PX) return;
+    const { key, when, x, y, title, again } = swapped.current;
+    if (e.type === "pointerdown" && performance.now() - when > DOUBLE_MS) swapped.current = null; // a new click
+    if (!swapped.current || (!again && performance.now() - when > DOUBLE_MS)) return;
+    if (Math.abs(e.clientX - x) > DOUBLE_PX || Math.abs(e.clientY - y) > DOUBLE_PX) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.type === "pointerdown") swapped.current.again = true;
     if (e.type !== "dblclick") return;
     swapped.current = null;
     if (title) toggleMax(key);
@@ -535,8 +538,9 @@ export function Desktop({
                   if (s) return { ...base, ...snapRect(s, desk), max: false, restore: { x: g.x, y: g.y, w: g.w, h: g.h }, side: s };
                   return { ...base, ...g, max: false, restore: undefined, side: undefined };
                 });
-                // Maximized by a drag to the top, a small window in Spotlight comes to the front, as by its button.
-                if (s === "max") onRaise(it.key, false);
+                // Maximized by a drag to the top, a small window in Spotlight comes to the front, as by its button;
+                // not one minimized while it was dragged.
+                if (s === "max" && lastKeys.current?.split("\n").includes(it.key)) onRaise(it.key, false);
               }}
               onSnapPreview={(s) => setSnap((was) => (s ? { rect: snapRect(s, desk), on: true } : was && { ...was, on: false }))}
               // Maximize, Restore, Full window and Exit full window end with the window's terminal holding the

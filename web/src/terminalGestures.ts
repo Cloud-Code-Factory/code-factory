@@ -11,7 +11,7 @@ export const FONT_DEFAULT = 12;
 const FONT_KEY = "code-factory.terminal-font.v1";
 
 // A finger that moves less than this (px) is a tap, which still focuses the terminal, not a swipe.
-const TAP_SLOP = 8;
+export const TAP_SLOP = 8;
 
 const clampFont = (n: number) => Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(n)));
 

@@ -270,6 +270,23 @@ describe("a click on a small window", () => {
     await places({ cat: big, ant: upper, bee: lower });
   });
 
+  it("works with a finger that wobbles as far as a tap in a terminal may, but no further", async () => {
+    await inThree();
+    const part = screenOf(await windowOf("cat"));
+    const finger = { button: 0, pointerId: 5, pointerType: "touch", clientX: 900, clientY: 600 };
+    const wobble = (x: number) => {
+      fireEvent.pointerDown(part, finger);
+      fireEvent.pointerMove(part, { ...finger, clientX: x });
+      fireEvent.pointerUp(part, { ...finger, clientX: x });
+      fireEvent.click(part, { ...finger, clientX: x });
+    };
+    wobble(908);
+    await settled();
+    await places({ bee: big, cat: lower });
+    wobble(906);
+    await places({ cat: big, bee: lower });
+  });
+
   it("is one swap when it's a double click on the title, which maximizes it", async () => {
     await inThree();
     click(titleBar(await windowOf("ant")), [900, 30]);
@@ -279,6 +296,24 @@ describe("a click on a small window", () => {
     fireEvent.doubleClick(bar, { clientX: 901, clientY: 30 });
     await places({ ant: { x: 0, y: 0, w: 1200, h: 800 }, bee: upper, cat: lower }); // as on any title
     await keyboardIn(await windowOf("ant"));
+  });
+
+  it("maximizes the window clicked when the double click's second press is let go late", async () => {
+    await inThree();
+    const now = vi.spyOn(performance, "now");
+    const t = performance.now();
+    now.mockReturnValue(t);
+    click(titleBar(await windowOf("ant")), [900, 30]);
+    await places({ ant: big, bee: upper });
+    const bar = titleBar(await windowOf("bee"));
+    const pointer = { button: 0, pointerId: 1, clientX: 900, clientY: 30 };
+    now.mockReturnValue(t + 450);
+    fireEvent.pointerDown(bar, pointer);
+    now.mockReturnValue(t + 560);
+    fireEvent.pointerUp(bar, pointer);
+    fireEvent.click(bar, pointer);
+    fireEvent.doubleClick(bar, pointer);
+    await places({ ant: { x: 0, y: 0, w: 1200, h: 800 }, bee: upper, cat: lower });
   });
 
   it("is one swap when it's a double click in the terminal", async () => {
@@ -772,6 +807,38 @@ describe("more windows than fit", () => {
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 800, clientY: 420 });
     await settled();
     await showing({ bee: big, cat: upper, gnu: lower });
+  });
+
+  it("doesn't bring back one minimized while being dragged when it's let go at the top", async () => {
+    const { api } = await crowded();
+    const bar = titleBar(await windowOf("dog"));
+    fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 900, clientY: 420 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 800, clientY: 420 });
+    api.state = { ...api.state, terminals: [terminal({ id: "t1", name: "gnu" })] };
+    refresh();
+    await showing({ bee: big, cat: upper, gnu: lower });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 800, clientY: 2 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 800, clientY: 2 });
+    await settled();
+    await showing({ bee: big, cat: upper, gnu: lower });
+  });
+
+  it("makes one full screen on a phone-width screen the big one once it's wide", async () => {
+    const resize = screenWidth(1400);
+    await crowded();
+    resize(390);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Windows/ }));
+    fireEvent.click(within(await screen.findByRole("list", { name: "Windows" })).getByRole("button", { name: /elk/ }));
+    await windowOf("elk");
+    resize(1400);
+    await settled();
+    act(() => {
+      window.history.replaceState(null, "", "/#/"); // left by the address, not the window's button
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(async () => expect(await windowOf("elk")).not.toHaveAttribute("data-full"));
+    await waitFor(() => expect(rectOf(screen.getByRole("article", { name: "elk" }))).toEqual(big));
   });
 
   it("leaves them as they were across a phone-width screen", async () => {

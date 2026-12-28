@@ -224,12 +224,13 @@ export function App() {
       : null;
   const fullOn = full && onDesk?.has(full) ? full : null;
   const front = frontWindow(layout, onDesk ?? [], fullOn);
-  // A window the address puts full window (a notification's) is the big one in Spotlight, however full window is left.
+  // A window the address puts full window (a notification's) is the big one in Spotlight, however full window is left; so is
+  // one full screen on a phone-width screen that becomes wide.
   const { spotlight } = layout;
   useEffect(() => {
     if (fullOn !== null && spotlight && !narrow) raise(fullOn, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fullOn]);
+  }, [fullOn, narrow]);
   // A phone's window full screen covers the console's header, and the tab bar goes.
   const phoneFull = narrow && fullOn !== null;
   // The tab behind that window is the one Back lands on, however the window came to be there: its history entry says.
