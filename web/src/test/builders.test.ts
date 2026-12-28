@@ -16,6 +16,7 @@ describe("the test builders", () => {
       live: true,
       waitsOnYou: false,
       canMerge: false,
+      canResume: false,
       started: "2026-12-17T12:00:00Z",
     });
     expect(job({ id: "j7", repo: "acme/gears", kind: "issues" })).toMatchObject({ numbers: [7], name: "gears-issues-7" });
