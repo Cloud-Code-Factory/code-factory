@@ -325,7 +325,8 @@ export function Desktop({
       // what changes while there's no desktop isn't a change seen: wide again, they stay put
       lastSize.current = null;
       lastKeys.current = null;
-      lastFront.current = null;
+      // On a wide screen not measured yet, the one in front as the page opened, for one raised before the first showing.
+      lastFront.current = narrow ? null : (lastFront.current ?? inFront);
       return;
     }
     const wasSize = lastSize.current;
@@ -337,8 +338,13 @@ export function Desktop({
     lastAway.current = away;
     lastFront.current = inFront;
     if (wasSize === null || wasKeys === null || !(layout.autoTile || layout.spotlight)) {
-      // First showing, nothing moves; but with only windows Spotlight minimized (the big one ended since), it shows one.
-      if (layout.spotlight && inFront === null && away.length > 0) setLayout(inSpotlight);
+      if (!layout.spotlight) return;
+      // First showing, nothing moves; but with only windows Spotlight minimized (the big one ended since), it shows one,
+      // and one raised since the page opened (its address puts it full window) becomes the big one.
+      if (inFront === null && away.length > 0) setLayout(inSpotlight);
+      else if (wasSize === null && wasFront !== null && wasFront !== inFront) {
+        setLayout((l) => inSpotlight(handedOver(l, orderedKeys, wasFront, onShowKeys.split("\n"))));
+      }
       return;
     }
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;

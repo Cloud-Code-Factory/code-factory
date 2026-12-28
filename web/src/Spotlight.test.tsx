@@ -841,6 +841,18 @@ describe("more windows than fit", () => {
     await waitFor(() => expect(rectOf(screen.getByRole("article", { name: "elk" }))).toEqual(big));
   });
 
+  it("makes the one the page opens at, full window, the big one", async () => {
+    const { unmount } = await crowded(); // which leaves the token and the arrangement kept
+    unmount();
+    window.history.replaceState(null, "", "/#/job/j5");
+    render(<App />);
+    await waitFor(async () => expect(await windowOf("elk")).toHaveAttribute("data-full", "true"));
+    act(() => {
+      window.location.hash = "#/"; // Back
+    });
+    await showing({ elk: big, cat: upper, bee: lower });
+  });
+
   it("leaves them as they were across a phone-width screen", async () => {
     const resize = screenWidth(1400);
     await crowded();
