@@ -142,7 +142,7 @@ describe("a button with a call in flight", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
-    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/gears" } });
     const add = within(dialog).getByRole("button", { name: "Add" });
     fireEvent.click(add);
     fireEvent.submit(add.closest("form")!);

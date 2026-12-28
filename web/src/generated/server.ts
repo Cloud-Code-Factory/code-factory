@@ -377,11 +377,19 @@ export interface RepoEdit {
   model?: '' | 'opus' | 'sonnet'; // "" follows the default model
 }
 /**
- * RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo
+ * RepoAdd is the Add repo dialog: POST /api/repos. It has the repo's Name or its Folder, one of the two. A new repo
  * starts with Auto off and Merge set to Ask, and the default label names.
  */
 export interface RepoAdd {
-  folder: string;
+  /**
+   * Name is the repo on GitHub: owner/name, a link to it, or its HTTPS or SSH clone address. It is saved under the name
+   * GitHub gives it, with no folder, so it uses its own clone.
+   */
+  name?: string;
+  /**
+   * Folder is a checkout of the repo on the Mac, whose owner/name is its GitHub remote's.
+   */
+  folder?: string;
   sessionsAtOnce: number /* int */; // 0 is 1
   issuesPerGroup: number /* int */; // 0 is config.DefaultIssuesPerGroup
   account: string; // "" is the default account

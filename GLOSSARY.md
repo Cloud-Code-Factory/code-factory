@@ -64,7 +64,7 @@ The macOS machine where code-factory is installed and runs its queue, dispatcher
 _Avoid_: this machine, local, host, local machine
 
 **Own clone** (of a repo):
-The clone of a repo that code-factory makes and looks after on the Mac, at `~/code-factory/<owner>/<repo>`, as on a worker. A repo has one when its folder is left out of the config; otherwise it uses the **folder** the operator gave. The first job or terminal on the Mac makes it, and its start is **cloning** until it is there; starts at once share one clone. Removing the repo leaves it.
+The clone of a repo that code-factory makes and looks after on the Mac, at `~/code-factory/<owner>/<repo>`, as on a worker. A repo has one when its folder is left out of the config, as it is when the repo is added by its GitHub name; otherwise it uses the **folder** the operator gave. The first job or terminal on the Mac makes it, and its start is **cloning** until it is there; starts at once share one clone. Removing the repo leaves it.
 _Avoid_: managed clone, checkout (that is either one)
 
 **Worker**:

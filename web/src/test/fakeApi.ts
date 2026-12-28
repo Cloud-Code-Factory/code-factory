@@ -632,12 +632,14 @@ function byName(repos: RepoState[]): RepoState[] {
   return [...repos].sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.name, b.name));
 }
 
-// addRepo adds a repo, its owner/name standing in for the checkout's GitHub remote: acme/<the folder's last part>.
+// addRepo adds a repo by the name typed, or by the owner/name at the end of a link, with no folder; or from a folder,
+// with acme/<the folder's last part> standing in for the checkout's GitHub remote.
 function addRepo(api: FakeApi, req: RepoAdd): Response {
   if (api.addRepoRefusal) return refused(api.addRepoRefusal);
-  const name = `acme/${req.folder.split("/").filter(Boolean).pop()}`;
+  const last = (path: string, n: number) => path.split("/").filter(Boolean).slice(-n).join("/");
+  const name = req.name ? last(req.name, 2) : `acme/${last(req.folder ?? "", 1)}`;
   const repo = repoOf(name, {
-    folder: req.folder,
+    folder: req.folder ?? "",
     account: req.account,
     sessionsAtOnce: req.sessionsAtOnce || 1,
     issuesPerGroup: req.issuesPerGroup || 5,

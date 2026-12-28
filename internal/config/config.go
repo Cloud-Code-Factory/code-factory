@@ -561,8 +561,8 @@ func (c *Config) normalize() error {
 		if !repoName.MatchString(r.Name) {
 			return Invalid{fmt.Sprintf("repo %d: name %q isn't owner/name", i+1, r.Name)}
 		}
-		if owner, name, _ := strings.Cut(r.Name, "/"); strings.Trim(owner, ".") == "" || strings.Trim(name, ".") == "" {
-			return Invalid{fmt.Sprintf("repo %d: name %q isn't one GitHub has", i+1, r.Name)} // and its clone's place would be another folder
+		if !validRepoName(r.Name) {
+			return Invalid{fmt.Sprintf("repo %d: name %q isn't one GitHub has", i+1, r.Name)}
 		}
 		r.Labels = r.Labels.withDefaults()
 		if r.SessionsAtOnce < 0 {

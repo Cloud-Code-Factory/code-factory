@@ -170,13 +170,13 @@ describe("a refusal", () => {
 
   it("of a form shows in the form, and not at the top of the page", async () => {
     const api = installFakeApi({ repos: [widgets] });
-    api.addRepoRefusal = refusals.addRepoNotACheckout;
+    api.addRepoRefusal = refusals.addRepoNotOnGitHub;
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
-    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/tmp/not-a-repo" } });
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/typo" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusals.addRepoNotACheckout.error);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusals.addRepoNotOnGitHub.error);
     expect(screen.getAllByRole("alert")).toHaveLength(1); // the form's
   });
 });

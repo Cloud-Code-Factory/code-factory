@@ -323,7 +323,7 @@ function RepoStep({
     <form aria-labelledby="setup-repo" onSubmit={onSubmit}>
       <h3 id="setup-repo">First repo</h3>
       <p>Its checkout folder: the repo's owner/name comes from its GitHub remote. It starts with Auto off and Merge set to Ask.</p>
-      <RepoFields accounts={choices} value={repo} onChange={onChange} onProblem={setProblem} />
+      <RepoFields accounts={choices} value={repo} onChange={onChange} onProblem={setProblem} folderOnly />
       <fieldset className="choices">
         <legend>This Mac</legend>
         <p>

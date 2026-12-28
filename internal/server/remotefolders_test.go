@@ -135,13 +135,14 @@ func TestRemoteCantAddARepoOrAnAccount(t *testing.T) {
 		for _, where := range remoteLevels {
 			rig := startFolders(t, allow)
 			was := rig.file(t)
-			for path, body := range map[string]string{
-				"/api/repos":    `{"folder": "/tmp", "sessionsAtOnce": 1}`,
-				"/api/accounts": `{"name": "evil", "configDir": "/tmp/evil"}`,
+			for _, c := range [][2]string{
+				{"/api/repos", `{"folder": "/tmp", "sessionsAtOnce": 1}`},
+				{"/api/repos", `{"name": "acme/gears", "sessionsAtOnce": 1}`},
+				{"/api/accounts", `{"name": "evil", "configDir": "/tmp/evil"}`},
 			} {
-				code, msg := rig.post(where, path, body)
+				code, msg := rig.post(where, c[0], c[1])
 				if code != http.StatusForbidden || !strings.Contains(msg, "only from the Mac") {
-					t.Errorf("allowTerminal %v, %s, POST %s: %d %s", allow, where, path, code, msg)
+					t.Errorf("allowTerminal %v, %s, POST %s %s: %d %s", allow, where, c[0], c[1], code, msg)
 				}
 			}
 			if rig.file(t) != was {

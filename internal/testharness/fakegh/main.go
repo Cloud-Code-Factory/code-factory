@@ -87,6 +87,9 @@ type World struct {
 	// Permissions is what the sign-in may do in a repo (GraphQL's viewerPermission), by login then repo: WRITE where none
 	// is given, and "" for a repo it can't see.
 	Permissions map[string]map[string]string `json:"permissions,omitempty"`
+	// RepoNames is the name GitHub gives a repo asked for by another one, and Archived are the repos archived there.
+	RepoNames map[string]string `json:"repoNames,omitempty"`
+	Archived  []string          `json:"archived,omitempty"`
 	// DelayMs makes every call wait this many milliseconds before it answers, as a slow GitHub does.
 	DelayMs int `json:"delayMs"`
 }
@@ -710,6 +713,10 @@ func graphql(w World, me string, args []string) {
 	for _, kv := range f["-f"] {
 		k, v, _ := strings.Cut(kv, "=")
 		raw[k] = v
+	}
+	if strings.Contains(query, "isArchived") {
+		repoDetails(w, me, raw["owner"]+"/"+raw["name"])
+		return
 	}
 	if strings.Contains(query, "viewerPermission") {
 		permissions(w, me, query)

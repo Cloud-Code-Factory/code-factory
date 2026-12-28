@@ -209,7 +209,7 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 
 | Field | In the repo's settings | Default | What it is |
 | --- | --- | --- | --- |
-| `repos[].name` | Not there: read from the folder | None: needed | The repo on GitHub, as `owner/name`. |
+| `repos[].name` | Not there: given in **Add repo**, or read from the folder | None: needed | The repo on GitHub, as `owner/name`. |
 | `repos[].folder` | **Folder** | Left out: Code Factory's own clone | Its checkout on this Mac, or nothing for [a clone Code Factory makes](#a-repo-with-no-folder). |
 | `repos[].sessionsAtOnce` | **Sessions at once** | `1` | How many of its jobs hold a [slot](/docs/concepts/jobs/#slots-how-many-run-at-once) at once, on every machine together. |
 | `repos[].issuesPerGroup` | **Issues per group** | `5` | How many of the oldest ready issues an [issue group](/docs/concepts/queue/#issue-groups) starts from, 1 to 10. |
@@ -229,10 +229,11 @@ A repo's **Auto** switch is on its card, not in its settings or the config file.
 
 ### A repo with no folder
 
-Leave `folder` out of a repo's entry in the config file, and it runs on this Mac from a clone of its own, at
-`~/code-factory/<owner>/<repo>`. The first job or terminal that starts on this Mac makes the clone, so that start takes
-longer: its button and the repo's card say it is cloning. Others started there meanwhile wait for the same clone. A repo
-whose work all runs on workers never gets one here.
+A repo [added by its GitHub name](/docs/prepare-your-work/#add-a-repo) has no `folder` in the config file, and you can leave
+it out by hand too. The repo then runs on this Mac from a clone of its own, at `~/code-factory/<owner>/<repo>`. The first
+job or terminal that starts on this Mac makes the clone, so that start takes longer: its button and the repo's card say it
+is cloning. Others started there meanwhile wait for the same clone. A repo whose work all runs on workers never gets one
+here.
 
 - The clone fetches and pushes over HTTPS with `gh`'s sign-in, so it needs no SSH key. That is set in the clone alone: your
   own git settings stay as they are.
