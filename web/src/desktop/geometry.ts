@@ -110,19 +110,20 @@ export function tile(n: number, desk: Size): Rect[] {
 }
 
 /**
- * One big window at the desk's full height and about two thirds of its width, the other n - 1 in a column on its right
- * that is never narrower than MIN_W. More than the column holds at MIN_H overlap in it, as tile's do. column is empty
- * when there's one window, or when the big one couldn't be at least as wide as the column: it then has the whole desk.
- * null for no windows or a desk not measured.
+ * One big window at the desk's full height and about two thirds of its width, and as many of the other n - 1 as fit, none
+ * under MIN_H, in a column on its right that is never narrower than MIN_W: 1 + column.length windows fit. column is
+ * empty when there's one window, when the big one couldn't be at least as wide as the column, or when the desk is too low
+ * for a window in it: the big one then has the whole desk. null for no windows or a desk not measured.
  */
 export function spotlight(n: number, desk: Size): { big: Rect; column: Rect[] } | null {
   const whole = tile(1, desk)[0];
   if (n <= 0 || !whole) return null;
   const room = desk.w - 3 * GAP;
   const w = Math.max(MIN_W, Math.floor(room / 3));
-  if (n === 1 || room - w < w) return { big: whole, column: [] };
+  const rows = Math.min(n - 1, Math.floor((desk.h - GAP) / (MIN_H + GAP)));
+  if (rows < 1 || room - w < w) return { big: whole, column: [] };
   const big = { ...whole, w: room - w };
-  const down = spread(n - 1, desk.h, MIN_H);
+  const down = spread(rows, desk.h, MIN_H);
   return { big, column: down.starts.map((y) => ({ x: big.x + big.w + GAP, y, w, h: down.size })) };
 }
 

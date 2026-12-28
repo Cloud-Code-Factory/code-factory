@@ -40,13 +40,17 @@ A window you open here, or show from the taskbar, **Needs you** or a notificatio
 open here, such as a job Auto started or a terminal opened from another device, joins the column and leaves the keyboard
 where it was. When the big window closes or is minimized, the one you used last takes its place.
 
-Spotlight arranges the windows again when the big window changes and whenever Auto tile would, and leaves one you moved
-or resized by hand in the same cases. A maximized window stays maximized until you restore it. When there are more
-windows than the column has room for, they overlap in it, and on a desktop too narrow for a column, the big window
-covers the others.
+When there are more windows than the column has room for, Spotlight minimizes the ones you used longest ago. They stay in
+the taskbar, with a badge on one that needs you, and come back by themselves, the one used last first, when another window
+closes or is minimized or the desktop gets larger. On a desktop too narrow for a column, only the big window shows. A
+window you minimize yourself stays minimized until you show it.
 
-Only one of **Auto tile** and **Spotlight** is on at a time, and the browser remembers which. **Tile** and **Cascade** turn
-Spotlight off, and turning it off by its own checkbox tiles the windows once.
+Spotlight arranges the windows again when the big window changes and whenever Auto tile would, and leaves one you moved
+or resized by hand in the same cases. A maximized window stays maximized until you restore it.
+
+Only one of **Auto tile** and **Spotlight** is on at a time, and the browser remembers which. Turning Spotlight off by its
+own checkbox tiles the windows once; **Tile**, **Cascade** and **Auto tile** turn it off too. Either way, the windows it
+minimized come back.
 
 With [workers](/docs/workers/), the taskbar button of a job, a terminal or a tmux window Code Factory doesn't own has 
 the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for both in

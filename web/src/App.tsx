@@ -43,7 +43,7 @@ import { NeedsYouChip, waitKey } from "./NeedsYou";
 import { statusWord } from "./statusWords";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
 import type { Waiting } from "./desktop/WindowList";
-import { frontWindow, loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
+import { frontWindow, type Layout, loadLayout, raised, saveLayout, withWindow } from "./desktop/layout";
 import { isNarrow, useNarrow } from "./desktop/narrow";
 import { type PhoneTab, PhoneTabs } from "./PhoneTabs";
 import { GearIcon } from "./GearIcon";
@@ -130,10 +130,12 @@ export function App() {
   // raise brings a window in front of the others and, asked to, gives its terminal the keyboard.
   // In Spotlight a window turning up goes behind the big one, unless it was opened by hand here: raised before the
   // desktop has given it a place, it is remembered as such (shownByHand).
+  // A phone leaves what Spotlight arranged as it was: a window it had minimized, shown there, would be one too many.
   const shownByHand = useRef(new Set<string>());
+  const inFront = (l: Layout, key: string) => (narrow && l.spotlight ? l : raised(l, key));
   const raise = (id: string, withKeyboard: boolean) => {
     shownByHand.current.add(id);
-    setLayout((l) => raised(l, id));
+    setLayout((l) => inFront(l, id));
     if (withKeyboard) askFocus(id);
   };
   // The jobs and terminals that started waiting on you since the page last looked flash for a moment (not those already waiting
@@ -196,7 +198,8 @@ export function App() {
   }, [unownedKeys]);
   const openWindow = (key: string) => {
     shownByHand.current.add(key);
-    setLayout((l) => withWindow(l, key, false));
+    // One open before, whose place is kept (its tmux went without its X), comes back in front, shown.
+    setLayout((l) => inFront(withWindow(l, key, false), key));
     askFocus(key);
   };
   const closeWindow = (key: string) =>
