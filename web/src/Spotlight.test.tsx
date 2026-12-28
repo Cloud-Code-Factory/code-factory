@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Job } from "./api";
+import type { Job, RepoState } from "./api";
 import { App } from "./App";
-import { job } from "./test/builders";
+import { job, repo, terminal } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets, terms } from "./test/fakeTerminal";
 import { fakeResizeObserver } from "./test/resizeObserver";
 import { screenWidth } from "./test/screen";
+import { needsYouList } from "./test/views";
 
 // Spotlight: the window in front big, the others in a column on its right, arranged again as windows come and go and
 // as another comes to the front, until it's turned off.
@@ -49,8 +50,8 @@ function keep(wins: Record<string, Kept>, more: object = {}) {
 }
 const kept = () => JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "{}");
 
-function open(jobs: Job[]) {
-  const api = installFakeApi({ repos: [], jobs });
+function open(jobs: Job[], repos: RepoState[] = []) {
+  const api = installFakeApi({ repos, jobs });
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
   return { api, ...render(<App />) };
 }
@@ -82,6 +83,18 @@ function drag(el: HTMLElement, from: [number, number], to: [number, number]) {
   fireEvent.pointerMove(window, { pointerId: 1, clientX: to[0], clientY: to[1] });
   fireEvent.pointerUp(window, { pointerId: 1, clientX: to[0], clientY: to[1] });
 }
+
+// click presses and lets go in one place, as a mouse does; more is what else is so of the press (a finger's, a key held).
+function click(el: HTMLElement, at: [number, number], more: object = {}) {
+  const pointer = { button: 0, pointerId: 1, clientX: at[0], clientY: at[1], ...more };
+  fireEvent.pointerDown(el, pointer);
+  fireEvent.pointerUp(el, pointer);
+  fireEvent.click(el, pointer);
+}
+const screenOf = (win: HTMLElement) => win.querySelector<HTMLElement>(".terminal-screen")!;
+const keyboardIn = (win: HTMLElement) => waitFor(() => expect(win).toContainElement(document.activeElement as HTMLElement));
+// settled waits long enough for a swap to have come, where none should.
+const settled = () => act(() => new Promise((r) => setTimeout(r, 30)));
 
 beforeEach(() => {
   resetTerminals();
@@ -165,12 +178,12 @@ describe("Spotlight as windows come and go", () => {
     refresh();
     await windowOf("dog");
     const column = [12, 265, 518].map((y) => ({ x: 728, y, w: 460, h: 270 }));
-    await places({ dog: big, ant: column[0]!, bee: column[2]!, cat: column[1]! });
+    await places({ bee: big, ant: column[0]!, cat: column[1]!, dog: column[2]! });
 
-    press(await windowOf("dog"), "Minimize dog"); // bee, used last of the rest, is in front again
+    press(await windowOf("dog"), "Minimize dog");
     await places({ bee: big, ant: upper, cat: lower });
     fireEvent.click(task("dog"));
-    await places({ dog: big });
+    await places({ dog: big, ant: column[0]!, cat: column[1]!, bee: column[2]! });
     end("j1");
     await places({ bee: big, ant: upper, cat: lower });
   });
@@ -201,6 +214,254 @@ describe("Spotlight as windows come and go", () => {
     refresh();
     await waitFor(() => expect(task("ant")).toHaveAccessibleName(/needs you/));
     await places({ bee: big, ant: upper, cat: lower });
+  });
+});
+
+describe("a click on a small window", () => {
+  const inThree = async () => {
+    keep(arranged, spotlit);
+    open([ant, bee, cat]);
+    await places({ bee: big, ant: upper, cat: lower });
+    await waitFor(() => expect(terms.filter((t) => t.helper)).toHaveLength(3));
+  };
+
+  it.each([
+    ["title bar", titleBar],
+    ["terminal", screenOf],
+  ])("in its %s makes it trade places with the big one once let go, with the keyboard, and back", async (_where, part) => {
+    await inThree();
+    const ant = await windowOf("ant");
+    fireEvent.pointerDown(part(ant), { button: 0, pointerId: 1, clientX: 900, clientY: 30 });
+    await settled();
+    await places({ bee: big, ant: upper, cat: lower });
+    fireEvent.pointerUp(part(ant), { button: 0, pointerId: 1, clientX: 900, clientY: 30 });
+    fireEvent.click(part(ant), { clientX: 900, clientY: 30 });
+    await places({ ant: big, bee: upper, cat: lower });
+    await keyboardIn(ant);
+    expect(task("ant")).toHaveAttribute("aria-current", "true");
+
+    click(part(await windowOf("bee")), [1000, 30]);
+    await places({ bee: big, ant: upper, cat: lower });
+    await keyboardIn(await windowOf("bee"));
+    expect(sockets).toHaveLength(3);
+    expect(sockets.some((s) => s.socket.closed)).toBe(false);
+  });
+
+  it("works with a finger too, once its tap's click has come", async () => {
+    await inThree();
+    const part = screenOf(await windowOf("cat"));
+    const finger = { button: 0, pointerId: 5, pointerType: "touch", clientX: 900, clientY: 600 };
+    fireEvent.pointerDown(part, finger);
+    fireEvent.pointerUp(part, finger);
+    await settled(); // a swipe has no click
+    await places({ bee: big, cat: lower });
+    fireEvent.pointerDown(part, finger);
+    await act(() => new Promise((r) => setTimeout(r, 550))); // a long press
+    fireEvent.pointerUp(part, finger);
+    fireEvent.click(part, finger);
+    await settled();
+    await places({ bee: big, cat: lower });
+    click(part, [900, 600], finger);
+    await places({ cat: big, ant: upper, bee: lower });
+  });
+
+  it("is one swap when it's a double click on the title, which maximizes it", async () => {
+    await inThree();
+    click(titleBar(await windowOf("ant")), [900, 30]);
+    await places({ ant: big, bee: upper });
+    const bar = titleBar(await windowOf("bee"));
+    click(bar, [901, 30]);
+    fireEvent.doubleClick(bar, { clientX: 901, clientY: 30 });
+    await places({ ant: { x: 0, y: 0, w: 1200, h: 800 }, bee: upper, cat: lower }); // as on any title
+    await keyboardIn(await windowOf("ant"));
+  });
+
+  it("is one swap when it's a double click in the terminal", async () => {
+    await inThree();
+    click(screenOf(await windowOf("ant")), [900, 100]);
+    await places({ ant: big, bee: upper });
+    const other = screenOf(await windowOf("bee"));
+    click(other, [901, 100]);
+    fireEvent.doubleClick(other, { clientX: 901, clientY: 100 });
+    await settled();
+    await places({ ant: big, bee: upper, cat: lower });
+    await keyboardIn(await windowOf("ant"));
+  });
+
+  it("isn't a press on a control, a drag, a selection, a scroll or anything but a plain click", async () => {
+    await inThree();
+    const small = await windowOf("ant");
+    const text = screenOf(small);
+    const stop = within(small).getByRole("button", { name: "Stop ant" });
+    fireEvent.pointerDown(stop, { button: 0, pointerId: 1, clientX: 1000, clientY: 30 });
+    fireEvent.pointerUp(stop, { button: 0, pointerId: 1, clientX: 1000, clientY: 30 });
+    click(small.querySelector<HTMLElement>('.win-rz[data-edge="w"]')!, [728, 200]);
+    click(text, [900, 100], { button: 2 });
+    click(text, [900, 100], { button: 1 });
+    click(text, [900, 100], { shiftKey: true });
+    drag(text, [900, 100], [960, 100]); // text selected
+    fireEvent.click(text, { clientX: 960, clientY: 100 });
+    fireEvent.pointerDown(text, { button: 0, pointerId: 1, clientX: 900, clientY: 100 });
+    fireEvent.contextMenu(text); // a long press
+    fireEvent.pointerUp(text, { button: 0, pointerId: 1, clientX: 900, clientY: 100 });
+    fireEvent.wheel(text, { deltaY: 100 });
+    fireEvent.pointerDown(text, { button: 0, pointerId: 1, clientX: 900, clientY: 100 });
+    fireEvent.pointerCancel(text, { pointerId: 1 });
+    act(() => terms.find((t) => small.contains(t.helper!))!.helper!.focus());
+    await settled();
+    await places({ bee: big, ant: upper, cat: lower });
+    expect(task("bee")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("isn't the end of a drag of its title bar", async () => {
+    await inThree();
+    const bar = titleBar(await windowOf("ant"));
+    drag(bar, [900, 20], [700, 120]);
+    fireEvent.click(bar, { clientX: 700, clientY: 120 });
+    await settled();
+    await places({ bee: big, ant: { ...upper, x: 528, y: 112 }, cat: lower });
+  });
+
+  it("minimizes it by its own button, with no swap", async () => {
+    await inThree();
+    const small = await windowOf("ant");
+    click(within(small).getByRole("button", { name: "Minimize ant" }), [1100, 30]);
+    await waitFor(() => expect(small).not.toBeInTheDocument());
+    await places({ bee: big, cat: beside });
+  });
+
+  it("isn't needed to maximize it or take it full window: it is then the big one", async () => {
+    await inThree();
+    press(await windowOf("ant"), "Maximize ant");
+    await places({ ant: { x: 0, y: 0, w: 1200, h: 800 }, bee: upper, cat: lower });
+    press(await windowOf("ant"), "Restore ant");
+    await places({ ant: big, bee: upper, cat: lower });
+    drag(titleBar(await windowOf("cat")), [900, 420], [600, 2]);
+    await places({ cat: { x: 0, y: 0, w: 1200, h: 800 }, bee: upper, ant: lower });
+    expect(task("cat")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("comes to the front as it's pressed with Spotlight off", async () => {
+    keep(scattered);
+    open([ant, bee, cat]);
+    fireEvent.pointerDown(screenOf(await windowOf("ant")), { button: 0, pointerId: 1, clientX: 100, clientY: 200 });
+    await waitFor(() => expect(task("ant")).toHaveAttribute("aria-current", "true"));
+  });
+});
+
+describe("which window is big", () => {
+  it("is one shown from the taskbar, the one before it taking a place in the column; its own button minimizes it", async () => {
+    keep({ ...arranged, j4: { ...arranged.j4, min: true } }, { spotlight: true, column: ["j2"] });
+    open([ant, bee, cat]);
+    await places({ bee: big });
+    fireEvent.click(task("ant"));
+    await places({ ant: big, cat: upper, bee: lower });
+    fireEvent.click(task("ant"));
+    await waitFor(() => expect(task("ant")).toHaveAccessibleName(/minimized/));
+    await places({ bee: big, cat: beside });
+  });
+
+  it("is one shown from Needs you", async () => {
+    keep(arranged, spotlit);
+    const { api } = open([ant, bee, cat]);
+    await places({ bee: big });
+    api.state = {
+      ...api.state,
+      jobs: [{ ...ant, status: "needs-you", waitsOnYou: true }, bee, cat],
+      needsYou: [{ job: "j4", name: "ant", repo: "acme/widgets", why: "asks a question" }],
+    };
+    refresh();
+    fireEvent.click(within(await needsYouList()).getByRole("button", { name: /^Show window/ }));
+    await places({ ant: big, bee: upper, cat: lower });
+    await keyboardIn(await windowOf("ant"));
+  });
+
+  it("is one a notification opened, back on the desktop", async () => {
+    keep(arranged, spotlit);
+    open([ant, bee, cat]);
+    await places({ bee: big });
+    act(() => {
+      window.location.hash = "#/job/j2";
+    });
+    await waitFor(async () => expect(await windowOf("cat")).toHaveAttribute("data-full", "true"));
+    act(() => {
+      window.location.hash = "#/"; // Back
+    });
+    await places({ cat: big, ant: upper, bee: lower });
+  });
+
+  it("is the one used last of those showing when it goes, one that joined since included", async () => {
+    keep(arranged, spotlit);
+    const { api } = open([ant, bee, cat]);
+    await places({ bee: big });
+    api.state = { ...api.state, jobs: [ant, bee, cat, dog] };
+    refresh();
+    await windowOf("dog");
+    press(await windowOf("bee"), "Minimize bee");
+    await places({ dog: big, ant: upper, cat: lower });
+    fireEvent.click(task("cat"));
+    await places({ cat: big, ant: upper, dog: lower });
+    end("j2"); // dog was in use until cat took over
+    await places({ dog: big, ant: beside });
+  });
+
+  it("stays as a window opened elsewhere joins the column, without the keyboard", async () => {
+    keep(arranged, spotlit);
+    const { api } = open([ant, bee, cat]);
+    await places({ bee: big });
+    act(() => screenOf(screen.getByRole("article", { name: "bee" })).querySelector("textarea")!.focus());
+    api.state = { ...api.state, terminals: [terminal({ id: "t1", name: "elk" })] };
+    refresh();
+    const column = [12, 265, 518].map((y) => ({ x: 728, y, w: 460, h: 270 }));
+    await windowOf("elk");
+    await places({ bee: big, ant: column[0]!, cat: column[1]!, elk: column[2]! });
+    expect(await windowOf("bee")).toContainElement(document.activeElement as HTMLElement);
+    expect(task("bee")).toHaveAttribute("aria-current", "true");
+  });
+
+  it("is a terminal opened by hand here, with the keyboard", async () => {
+    keep({ j4: beside, j3: { ...big, z: 2 } }, { spotlight: true, column: ["j4"] });
+    open([ant, bee], [repo("acme/widgets")]);
+    await places({ bee: big, ant: beside });
+    fireEvent.click(await screen.findByRole("button", { name: "Open a shell in acme/widgets" }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(3));
+    const opened = screen.getAllByRole("article").find((a) => !["ant", "bee"].includes(a.getAttribute("aria-label")!))!;
+    await waitFor(() => expect(rectOf(opened)).toEqual(big));
+    await places({ ant: upper, bee: lower });
+    await keyboardIn(opened);
+  });
+
+  it("is a tmux window opened from the taskbar", async () => {
+    keep(arranged, spotlit);
+    const { api } = open([ant, bee]);
+    await places({ bee: big });
+    api.state = { ...api.state, unknownWindows: [{ id: "@1", name: "notes", dead: false }] };
+    refresh();
+    fireEvent.click(await screen.findByRole("button", { name: /^notes, not open/ }));
+    await windowOf("notes");
+    await places({ notes: big, ant: upper, bee: lower });
+    await keyboardIn(await windowOf("notes"));
+  });
+
+  it("is a job started by hand here", async () => {
+    keep({ j4: beside, j3: { ...big, z: 2 } }, { spotlight: true, column: ["j4"] });
+    open([ant, bee], [repo("acme/widgets", { queue: [{ kind: "spec", number: 7, title: "Seven" }] })]);
+    await places({ bee: big, ant: beside });
+    fireEvent.click(await screen.findByRole("button", { name: /^Start .*7$/ }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(3));
+    const started = screen.getAllByRole("article").find((a) => !["ant", "bee"].includes(a.getAttribute("aria-label")!))!;
+    await waitFor(() => expect(rectOf(started)).toEqual(big));
+    await places({ ant: upper, bee: lower });
+  });
+
+  it("sorts the column A to Z again when Spotlight is turned off and on", async () => {
+    keep({ ...arranged, j3: { ...lower, z: 2 }, j2: { ...big, z: 3 }, j4: { ...upper, z: 1 } }, { spotlight: true, column: ["j3", "j4"] });
+    open([ant, bee, cat]);
+    await windowOf("cat");
+    fireEvent.click(spotlight());
+    await waitFor(() => expect(spotlight()).not.toBeChecked());
+    fireEvent.click(spotlight());
+    await places({ cat: big, ant: upper, bee: lower });
   });
 });
 

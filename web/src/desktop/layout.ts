@@ -134,6 +134,24 @@ export function raised(l: Layout, key: string): Layout {
   return { ...l, wins: { ...l.wins, [key]: { ...w, z: top + 1, min: false, used: Date.now() } } };
 }
 
+/**
+ * Spotlight's big window changing from `was`, `showing` being the windows on show till then, of keys (the windows open).
+ * `was` still showing was in use until now. Gone (closed or minimized), it leaves the front to whichever of the others
+ * was used last, not the next highest: unless one just shown or opened by hand has come to the front itself.
+ */
+export function handedOver(l: Layout, keys: string[], was: string | null, showing: string[]): Layout {
+  const front = frontWindow(l, keys, null);
+  if (was === null || front === null || front === was) return l;
+  const old = l.wins[was];
+  if (old && !old.min && keys.includes(was)) {
+    return { ...l, wins: { ...l.wins, [was]: { ...old, used: Math.max(old.used, l.wins[front]!.used) } } };
+  }
+  if (!showing.includes(front)) return l;
+  const later = (a: string, b: string) => l.wins[a]!.used - l.wins[b]!.used || l.wins[a]!.z - l.wins[b]!.z;
+  const left = keys.filter((k) => showing.includes(k) && l.wins[k] && !l.wins[k].min);
+  return raised(l, left.reduce((a, b) => (later(b, a) > 0 ? b : a), front));
+}
+
 /** Full-window mode moving from window `from` to `to`: `from` minimized, `to` raised. */
 export function switchedFull(l: Layout, from: string, to: string): Layout {
   const f = l.wins[from];

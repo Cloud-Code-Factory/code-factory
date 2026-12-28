@@ -1,10 +1,10 @@
-import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type Dispatch, type MouseEvent as ReactMouseEvent, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cascade, inView, maximized, place, reachable, type Rect, type Size, snapRect, spotlight, tile } from "./geometry";
-import { frontWindow, type Layout, switchedFull, type Win } from "./layout";
+import { frontWindow, handedOver, type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
 import { byKey, byName, nameOf } from "./order";
-import { WindowFrame } from "./WindowFrame";
+import { type Clicked, WindowFrame } from "./WindowFrame";
 import { WindowList, type Waiting } from "./WindowList";
 
 // The desktop: a window per item, each moved by its title bar, resized by its edges, snapped to a half or the whole
@@ -26,7 +26,9 @@ import { WindowList, type Waiting } from "./WindowList";
 // Spotlight (kept with the arrangement; never on with Auto tile): while it's on, the window in front is big and the
 // others on show are in a column on its right, arranged again each time that set changes or another comes to the front.
 // Which is big is only ever which is in front (layout.ts's frontWindow). The column's order is kept, since a window
-// that comes to the front from it trades places with the big one.
+// that comes to the front from it trades places with the big one. A small window comes to the front by a plain click, not
+// a press (WindowFrame.tsx). A new window that wasn't opened by hand here goes behind the big one, so it joins the column.
+// When the big one goes, the one used last of the rest takes over (layout.ts's handedOver).
 //
 // A minimized window is in the taskbar only: its content (a terminal) isn't rendered, so its connection closes, and
 // showing it again connects anew.
@@ -49,6 +51,11 @@ function arranged(l: Layout, keys: string[], desk: Size, how: typeof tile, keepM
   });
   return { ...l, wins };
 }
+
+// A press this soon after a click made a small window big, and this near it, is that click's double: what is under the
+// pointer by then is the window that took its place.
+const DOUBLE_MS = 500;
+const DOUBLE_PX = 8;
 
 // A desk that changes size this soon after the browser window did changed because of it.
 const RESIZE_MS = 500;
@@ -132,6 +139,7 @@ export function Desktop({
   setLayout,
   full,
   front,
+  byHand,
   onRaise,
   onFull,
   onExitFull,
@@ -161,6 +169,7 @@ export function Desktop({
   setLayout: Dispatch<SetStateAction<Layout>>;
   full: string | null; // the window the address puts full window
   front: string | null; // the window in front (layout.ts's frontWindow)
+  byHand: (key: string) => boolean; // whether a window was opened or shown by hand in this console, since the page opened
   onRaise: (key: string, withKeyboard: boolean) => void;
   onFull: (key: string) => void;
   onExitFull: () => void;
@@ -201,8 +210,12 @@ export function Desktop({
       const now = Date.now();
       const known = ordered.filter((i) => wins[i.key]);
       if (l.autoTile || l.spotlight) {
-        // Arranged in with the rest.
-        for (const i of ordered) if (!wins[i.key]) wins[i.key] = { x: 0, y: 0, w: 0, h: 0, z: ++z, used: now };
+        // Arranged in with the rest: in Spotlight behind the big one, but for a window opened by hand here.
+        let under = Math.min(0, ...Object.values(wins).map((w) => w.z)) - ordered.length;
+        for (const i of ordered) {
+          if (wins[i.key]) continue;
+          wins[i.key] = { x: 0, y: 0, w: 0, h: 0, z: l.spotlight && !byHand(i.key) ? under++ : ++z, used: now };
+        }
         const next = { ...l, wins };
         return l.spotlight ? inSpotlight(next) : arranged(next, orderedKeys, desk, tile);
       }
@@ -300,10 +313,56 @@ export function Desktop({
       const panelResized = Math.abs(wasSize.w - desk.w) > SCROLLBAR;
       if (!browserResized && !panelResized && placedByHand(layout, onShow)) return;
     }
-    setLayout((l) => (l.spotlight ? inSpotlight(l) : arranged(l, orderedKeys, desk, tile, resized)));
+    setLayout((l) =>
+      l.spotlight
+        ? inSpotlight(handedOver(l, orderedKeys, wasFront, wasKeys.split("\n")))
+        : arranged(l, orderedKeys, desk, tile, resized),
+    );
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [narrow, desk.w, desk.h, onShowKeys, inFront]);
+
+  // withKeyboard raises a window with the keyboard, on a wide screen only.
+  const withKeyboard = (key: string) => {
+    if (!narrow) onRaise(key, true);
+  };
+
+  // Maximize and Restore, by their button or a double click on the title.
+  const toggleMax = (key: string) => {
+    const wasMax = layout.wins[key]?.max;
+    update(key, (x) => ({ ...x, max: !x.max, used: Date.now() }));
+    // Restored under Auto tile, it goes back in among the others, which may have been tiled without it.
+    if (wasMax && layout.autoTile && !placedByHand(layout, onShow, true)) {
+      setLayout((l) => arranged(l, orderedKeys, desk, tile, true));
+    }
+    // In Spotlight it takes its place there, whatever was put by hand; the others stay where they are.
+    if (wasMax && layout.spotlight) {
+      setLayout((l) => {
+        const place = inSpotlight(l).wins[key];
+        return place ? { ...l, wins: { ...l.wins, [key]: place } } : l;
+      });
+    }
+    withKeyboard(key);
+  };
+
+  // A plain click on a small window in Spotlight makes it big, with the keyboard. The rest of a double click
+  // (DOUBLE_MS) lands on the window that took its place, and mustn't swap them back or maximize that one: on the title
+  // it maximizes the window clicked, as on any.
+  const swapped = useRef<Clicked & { key: string; when: number }>(null);
+  const swapTo = (key: string, at: Clicked) => {
+    swapped.current = { ...at, key, when: performance.now() };
+    onRaise(key, true);
+  };
+  const dropDouble = (e: ReactMouseEvent) => {
+    if (!swapped.current) return;
+    const { key, when, x, y, title } = swapped.current;
+    if (performance.now() - when > DOUBLE_MS || Math.abs(e.clientX - x) > DOUBLE_PX || Math.abs(e.clientY - y) > DOUBLE_PX) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type !== "dblclick") return;
+    swapped.current = null;
+    if (title) toggleMax(key);
+  };
 
   // A taskbar button: in full window, another's takes the full window to it (the one left is minimized), and its own
   // leaves full window, minimized; on the desktop, the window in front minimizes and any other comes forward, shown,
@@ -360,10 +419,6 @@ export function Desktop({
     onFull(key);
   };
   const none: Rect = { x: 0, y: 0, w: 0, h: 0 };
-  // withKeyboard raises a window with the keyboard, on a wide screen only.
-  const withKeyboard = (key: string) => {
-    if (!narrow) onRaise(key, true);
-  };
 
   return (
     // Hidden on a narrow screen while another tab shows and no window is full screen: it has nothing to show then, and
@@ -389,7 +444,15 @@ export function Desktop({
       )}
       {listed && list && <WindowList items={items} closed={closed} waiting={waiting} finished={finished} onPick={pick} onRepos={onRepos} />}
       {/* The same element on any screen, so the window full window in it stays mounted across the breakpoint. */}
-      <div ref={deskRef} className="desk" hidden={listed}>
+      <div
+        ref={deskRef}
+        className="desk"
+        hidden={listed}
+        onPointerDownCapture={dropDouble}
+        onMouseDownCapture={dropDouble}
+        onClickCapture={dropDouble}
+        onDoubleClickCapture={dropDouble}
+      >
         <div
           className="snap-ghost"
           aria-hidden
@@ -422,33 +485,22 @@ export function Desktop({
               onBack={narrow ? (onBack ?? onExitFull) : undefined}
               backName={backName}
               onRaise={(withKeyboard) => onRaise(it.key, withKeyboard)}
-              onGeometry={(g, s) =>
+              onPlainClick={!narrow && !full && layout.spotlight && it.key !== front ? (at) => swapTo(it.key, at) : undefined}
+              onGeometry={(g, s) => {
                 update(it.key, (x) => {
                   const base = { ...x, used: Date.now(), min: false, moved: true };
                   // Maximized isn't a place of its own: restored under Auto tile, it's tiled in with the others.
                   if (s === "max") return { ...base, ...g, moved: x.moved, max: true, restore: undefined, side: undefined };
                   if (s) return { ...base, ...snapRect(s, desk), max: false, restore: { x: g.x, y: g.y, w: g.w, h: g.h }, side: s };
                   return { ...base, ...g, max: false, restore: undefined, side: undefined };
-                })
-              }
+                });
+                // Maximized by a drag to the top, a small window in Spotlight comes to the front, as by its button.
+                if (s === "max") onRaise(it.key, false);
+              }}
               onSnapPreview={(s) => setSnap((was) => (s ? { rect: snapRect(s, desk), on: true } : was && { ...was, on: false }))}
               // Maximize, Restore, Full window and Exit full window end with the window's terminal holding the
               // keyboard, not the button pressed; a narrow screen's never takes it, so no on-screen keyboard pops up.
-              onToggleMax={() => {
-                update(it.key, (x) => ({ ...x, max: !x.max, used: Date.now() }));
-                // Restored under Auto tile, it goes back in among the others, which may have been tiled without it.
-                if (w?.max && layout.autoTile && !placedByHand(layout, onShow, true)) {
-                  setLayout((l) => arranged(l, orderedKeys, desk, tile, true));
-                }
-                // In Spotlight it takes its place there, whatever was put by hand; the others stay where they are.
-                if (w?.max && layout.spotlight) {
-                  setLayout((l) => {
-                    const place = inSpotlight(l).wins[it.key];
-                    return place ? { ...l, wins: { ...l.wins, [it.key]: place } } : l;
-                  });
-                }
-                withKeyboard(it.key);
-              }}
+              onToggleMax={() => toggleMax(it.key)}
               onMinimize={() => update(it.key, (x) => ({ ...x, min: true }))}
               onClose={it.closable && onClose ? () => onClose(it.key) : undefined}
               onFull={() => {
