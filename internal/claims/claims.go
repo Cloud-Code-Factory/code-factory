@@ -101,6 +101,34 @@ func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why str
 	return errors.Join(errs...)
 }
 
+// Issue is what Look saw of an issue.
+type Issue struct {
+	Closed  bool
+	Claimed bool // it has the repo's in-progress label, whoever put it there
+}
+
+// Look reads issue number from GitHub now.
+func Look(ctx context.Context, r config.Repo, number int) (Issue, error) {
+	out, err := ghOut(ctx, "issue", "view", strconv.Itoa(number), "--repo", r.Name, "--json", "state,labels")
+	if err != nil {
+		return Issue{}, err
+	}
+	var is struct {
+		State  string `json:"state"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(out), &is); err != nil {
+		return Issue{}, fmt.Errorf("gh issue view: %w", err)
+	}
+	got := Issue{Closed: is.State == "CLOSED"}
+	for _, l := range is.Labels {
+		got.Claimed = got.Claimed || strings.EqualFold(l.Name, r.Labels.InProgress)
+	}
+	return got, nil
+}
+
 // noMentions is a session's words with no @name GitHub would notify: a zero-width space follows each @.
 func noMentions(s string) string { return strings.ReplaceAll(s, "@", "@\u200b") }
 

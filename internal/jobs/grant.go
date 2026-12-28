@@ -52,6 +52,43 @@ func (m *Manager) endGrant(ctx context.Context, alias, job string) {
 	m.dropGrant(ctx, alias, job)
 }
 
+// endGrantSoon is endGrant on its own, for a job that has just ended.
+func (m *Manager) endGrantSoon(ctx context.Context, alias, job string) {
+	done := make(chan struct{})
+	m.grantMu.Lock()
+	if m.grantEnds == nil {
+		m.grantEnds = map[string]chan struct{}{}
+	}
+	m.grantEnds[job] = done
+	m.grantMu.Unlock()
+	go func() {
+		defer func() {
+			m.grantMu.Lock()
+			if m.grantEnds[job] == done {
+				delete(m.grantEnds, job)
+			}
+			m.grantMu.Unlock()
+			close(done)
+		}()
+		m.endGrant(ctx, alias, job)
+	}()
+}
+
+// awaitGrantEnd waits until an end of job's grant that is under way is over, or ctx ends: a resumed job gets a new grant
+// under the same id, which that would revoke too.
+func (m *Manager) awaitGrantEnd(ctx context.Context, job string) {
+	m.grantMu.Lock()
+	done := m.grantEnds[job]
+	m.grantMu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 // revokeGrant revokes job's grant on the cloud worker alias at Code Factory Cloud; one it can't revoke lapses at its
 // longest life.
 func (m *Manager) revokeGrant(ctx context.Context, alias, job string) {

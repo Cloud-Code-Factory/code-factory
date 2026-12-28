@@ -7,7 +7,9 @@ package jobs
 //     waits for you to close the issues already built or end the job (nothing-to-build, in Needs you; nothing.go);
 //   - no pull request after its work: /code-factory:pull-request is typed into its session (working);
 //   - no pull request after that step: a failed job (window killed, claims released, worktree kept, and a
-//     notification); the pull request is looked for from the job's branch and from the one its worktree has out;
+//     notification); the pull request is looked for from the job's branch and from the one its worktree has out. A
+//     job that was resumed is stalled instead, its window and claims kept, and the same goes for one whose pull request
+//     was closed;
 //   - a pull request open: Merge Ask waits for your Merge click (awaiting-merge, in Needs you); Merge Auto types
 //     /code-factory:merge (merging), or waits on you when a prompt on the screen won't let it (pr-open). Merge is
 //     read live (mergeOf), and switching a repo to Auto merges its jobs waiting for the click (MergeSettingChanged);
@@ -99,13 +101,13 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 	case pr == nil && j.Step == "":
 		m.typeStep(ctx, j, PullRequestLine, state.StepPullRequest, state.Working, 0, "")
 	case pr == nil && j.Step == state.StepPullRequest:
-		_, _ = m.endAs(ctx, j, failedFor(NoPullRequest+" from "+strings.Join(branches, " or ")))
+		m.noPullRequest(ctx, j, NoPullRequest+" from "+strings.Join(branches, " or "))
 	case pr == nil:
 		m.wait(ctx, j, state.MergeStuck, "its pull request is gone: no pull request for "+j.Branch)
 	case pr.State == "MERGED":
 		_, _ = m.endAs(ctx, j, mergedWith(pr))
 	case pr.State != "OPEN":
-		_, _ = m.endAs(ctx, j, failedFor(fmt.Sprintf("its pull request #%d was closed", pr.Number)))
+		m.noPullRequest(ctx, j, fmt.Sprintf("its pull request #%d was closed", pr.Number))
 	case j.Step == state.StepMerge:
 		m.wait(ctx, j, state.MergeStuck, m.stuckReason(ctx, j, pr))
 	case m.mergeOf(j, repo) == config.MergeAuto:
@@ -113,6 +115,16 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 	default:
 		m.setPR(ctx, j.ID, pr, state.AwaitingMerge, WaitMergeClick)
 	}
+}
+
+// noPullRequest is a turn that ended with no pull request to go on with: the job fails or, once it was resumed by hand,
+// waits on you with its window and claims kept (stalled), as you may be working in it.
+func (m *Manager) noPullRequest(ctx context.Context, j state.Job, why string) {
+	if j.Resumed() {
+		m.wait(ctx, j, state.Stalled, why)
+		return
+	}
+	_, _ = m.endAs(ctx, j, failedFor(why))
 }
 
 // mergeOf is the job's repo's Merge as the config has it now: unlike the job's other settings, a change to it

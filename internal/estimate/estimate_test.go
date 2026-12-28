@@ -306,6 +306,20 @@ func TestTheTypicalLengthTakesTheLastTenMergedJobs(t *testing.T) {
 	}
 }
 
+// A resumed job ran from its start until it failed and from its resume on: the time between is neither busy nor its length.
+func TestTheTimeBeforeAResumeDoesNotCount(t *testing.T) {
+	j := span(tracker.Spec, state.Merged, now.Add(-30*time.Minute), now, 1)
+	j.EarlierRuns = []state.Run{{From: now.Add(-3 * time.Hour), To: now.Add(-150 * time.Minute)}}
+	if d, ok := estimate.JobLength(repo, []state.Job{j}); !ok || d != time.Hour {
+		t.Errorf("job length %v %v, want 1h", d, ok)
+	}
+	a := autoOn()
+	a.Since = now.Add(-4 * time.Hour)
+	if e, ok := estimate.ForRepo(a, false, []state.Job{j}, tracker.Queue{}, now); !ok || !e.HasRate || e.Rate != 1 {
+		t.Errorf("rate %+v %v, want 1 an hour", e, ok)
+	}
+}
+
 // With Auto off, no merged job ever means no estimate; a length with no live jobs means nothing to finish.
 func TestAutoOffWithoutAMergeOrAJob(t *testing.T) {
 	failed := span(tracker.Spec, state.Failed, now.Add(-2*time.Hour), now.Add(-time.Hour), 1)

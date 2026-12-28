@@ -139,7 +139,7 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 			statusLine += " " + quote(own)
 		}
 		spec := sessions.Spec{
-			Name: o.Name, ClaudeName: sessions.WorkerClaudeName(o.Name, w.alias), Dir: o.Dir, SessionID: o.SessionID,
+			Name: o.Name, ClaudeName: sessions.WorkerClaudeName(o.Name, w.alias), Dir: o.Dir, SessionID: o.SessionID, Resume: o.Resume,
 			Claude: "claude", PluginDirs: there.plugins(true), Prompt: o.Prompt, Model: s.what.Model,
 			Settings: sessions.SpoolSettings(quote(bin)+" spool "+quote(got.Spool), statusLine),
 		}

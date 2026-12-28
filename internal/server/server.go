@@ -189,6 +189,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/skip", anyDevice, s.configured(s.skip))
 	s.handle("POST /api/unskip", anyDevice, s.configured(s.unskip))
 	s.handle("POST /api/stop", anyDevice, s.stop)
+	s.handle("POST /api/resume", anyDevice, s.configured(s.resume))
 	s.handle("POST /api/dismiss", anyDevice, s.dismiss)
 	s.handle("POST /api/clear-finished", anyDevice, s.clearFinished)
 	s.handle("POST /api/auto", anyDevice, s.configured(s.auto))
@@ -301,7 +302,7 @@ func jobView(j state.Job) Job {
 	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Title: jobTitle(j), Account: j.Account, Worker: j.Worker,
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
 		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
-		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
+		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge(), CanResume: j.CanResume()}
 	if j.Status == state.NothingToBuild {
 		v.NothingToBuild, v.Built = true, j.Built
 	}

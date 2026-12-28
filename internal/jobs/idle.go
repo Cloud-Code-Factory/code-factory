@@ -66,7 +66,7 @@ func (m *Manager) session(j state.Job) machine.Session {
 	if !ok {
 		return machine.Session{}
 	}
-	return machine.Session{ConfigDir: workers.AccountFor(acct, m.home()).Dir, Worktree: j.Worktree, ID: j.SessionID}
+	return machine.Session{ConfigDir: workers.AccountFor(acct, m.home()).Dir, Worktree: j.Worktree, ID: j.SessionID, From: j.TranscriptFrom}
 }
 
 // home is the home folder of the environment jobs start from: the default account's config folder is in it.

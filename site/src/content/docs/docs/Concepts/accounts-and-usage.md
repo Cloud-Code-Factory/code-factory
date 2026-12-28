@@ -175,7 +175,8 @@ usually take and when its running jobs started ([With Auto off](#with-auto-off))
 
 - **Auto rate** is the issues the repo merged per hour of busy time, shown as issues/h.
   - Busy time is the time since Auto was last turned on that at least one of the repo's jobs was running. Two jobs
-    running at once count once. Time with nothing running doesn't count, so a quiet stretch doesn't slow the rate down.
+    running at once count once. Time with nothing running doesn't count, so a quiet stretch doesn't slow the rate down;
+    nor does the time between a job's end and its [resume](/docs/concepts/jobs/#resuming-a-job).
   - Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed and stopped jobs add
     none, but their running time still counts.
 - **Work left** is the issues in the repo's [queue](/docs/concepts/queue/) that aren't skipped (a spec counts as 1), plus

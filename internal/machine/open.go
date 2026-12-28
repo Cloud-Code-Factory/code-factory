@@ -150,6 +150,9 @@ type Opening struct {
 	Prompt string
 	// A job's session: the job's id, its session's id and its hook token.
 	JobID, SessionID, HookToken string
+	// Resume has the job's session go on, instead of beginning one: SessionID is that of an earlier start, whose worktree
+	// and transcript are still there (Machine.Kept).
+	Resume bool
 	// A blank terminal: its id, which marks its window as its own (tmux.TerminalOption).
 	Terminal string
 	// Plugin has a blank terminal's claude load code-factory's plugin, as a job's session does: a review terminal's, as

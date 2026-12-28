@@ -303,14 +303,24 @@ func findIssue(w World, repo, number string) int {
 	return i
 }
 
-// issueView answers gh issue view N --repo R --json state.
+// issueView answers gh issue view N --repo R --json state, or state,labels.
 func issueView(w World, number string, args []string) {
 	f := flags(args, "--repo", "--json")
 	repo := one(f, "--repo")
-	if fields := one(f, "--json"); fields != "state" {
+	is := w.Issues[repo][findIssue(w, repo, number)]
+	out := map[string]any{"state": state(is)}
+	switch fields := one(f, "--json"); fields {
+	case "state":
+	case "state,labels":
+		labels := []map[string]string{}
+		for _, l := range is.Labels {
+			labels = append(labels, map[string]string{"name": l})
+		}
+		out["labels"] = labels
+	default:
 		fail("fake gh doesn't serve the issue fields " + fields)
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"state": state(w.Issues[repo][findIssue(w, repo, number)])})
+	_ = json.NewEncoder(os.Stdout).Encode(out)
 }
 
 // issueClose answers gh issue close N --repo R --reason completed: the issue is closed from then on.
