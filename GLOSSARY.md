@@ -32,6 +32,9 @@ _Avoid_: agent
 A job's session or a blank terminal as the console shows it: a window on the desktop, or a row in a phone's Windows list, opened full screen from there or from Overview. On the server it has one record, held by the job or the blank terminal: the machine it is on, its tmux window and pane, and what is still to end there. That last is set when the job ends, or the terminal is closed, while the worker can't be reached: the window is ended once the worker is back, and forgotten when the worker is removed. It doesn't count as using the worker.
 _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 
+**Spotlight**:
+A way the desktop arranges its windows, on until turned off: the window in front is big, and the others are small in a column beside it. A click on a small one makes them trade places. When there are more than the column holds, those used longest ago are minimized, and they come back when there is room or when Spotlight is turned off; one minimized by hand stays minimized. Only one of Spotlight and Auto tile is on at a time. A phone has none.
+
 **Overview**:
 The first tab of the console on a phone, and where it opens: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap opens a window or a repo's card, and Merge and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. The Windows tab beside it lists every window instead. The desktop has none.
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)

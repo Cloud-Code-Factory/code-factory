@@ -109,6 +109,23 @@ export function tile(n: number, desk: Size): Rect[] {
   return out;
 }
 
+/**
+ * One big window at the desk's full height and about two thirds of its width, the other n - 1 in a column on its right
+ * that is never narrower than MIN_W. More than the column holds at MIN_H overlap in it, as tile's do. column is empty
+ * when there's one window, or when the big one couldn't be at least as wide as the column: it then has the whole desk.
+ * null for no windows or a desk not measured.
+ */
+export function spotlight(n: number, desk: Size): { big: Rect; column: Rect[] } | null {
+  const whole = tile(1, desk)[0];
+  if (n <= 0 || !whole) return null;
+  const room = desk.w - 3 * GAP;
+  const w = Math.max(MIN_W, Math.floor(room / 3));
+  if (n === 1 || room - w < w) return { big: whole, column: [] };
+  const big = { ...whole, w: room - w };
+  const down = spread(n - 1, desk.h, MIN_H);
+  return { big, column: down.starts.map((y) => ({ x: big.x + big.w + GAP, y, w, h: down.size })) };
+}
+
 /** Windows stacked down and to the right, each title bar showing under the next. */
 export function cascade(n: number, desk: Size, step = 32): Rect[] {
   if (n <= 0 || !measured(desk)) return [];

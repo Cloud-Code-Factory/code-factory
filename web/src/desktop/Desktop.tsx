@@ -1,6 +1,6 @@
 import { type Dispatch, type ReactNode, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cascade, inView, maximized, place, reachable, type Rect, type Size, snapRect, tile } from "./geometry";
-import { type Layout, switchedFull, type Win } from "./layout";
+import { cascade, inView, maximized, place, reachable, type Rect, type Size, snapRect, spotlight, tile } from "./geometry";
+import { frontWindow, type Layout, switchedFull, type Win } from "./layout";
 import { type TaskItem, Taskbar } from "./Taskbar";
 import { useNarrow } from "./narrow";
 import { byKey, byName, nameOf } from "./order";
@@ -22,6 +22,11 @@ import { WindowList, type Waiting } from "./WindowList";
 // Auto tile (kept with the arrangement): while it's on, the windows on show are tiled again, as Tile does, each time
 // that set changes: a window opens or closes, is minimized or comes back. A new window is tiled in, not placed.
 // Moving, sizing, snapping or arranging by hand is left until the next change.
+//
+// Spotlight (kept with the arrangement; never on with Auto tile): while it's on, the window in front is big and the
+// others on show are in a column on its right, arranged again each time that set changes or another comes to the front.
+// Which is big is only ever which is in front (layout.ts's frontWindow). The column's order is kept, since a window
+// that comes to the front from it trades places with the big one.
 //
 // A minimized window is in the taskbar only: its content (a terminal) isn't rendered, so its connection closes, and
 // showing it again connects anew.
@@ -63,6 +68,34 @@ function cascaded(l: Layout, keys: string[], desk: Size): Layout {
   let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
   for (const k of keys) if (wins[k] && !wins[k].min) wins[k] = { ...wins[k], z: ++z, moved: true };
   return { ...next, wins };
+}
+
+// The layout with the windows of keys that are on show arranged by Spotlight: `big` (the one in front) big, the others in
+// the column. The column keeps its order: when big comes from it, the window that was big (of those not in the column,
+// the highest) takes its place there; any other window new to it goes at its end, in keys' order. With no room for a
+// column they all have the big one's place, behind it. A maximized window stays maximized, over the place it has when
+// restored. `used` is left alone, as being arranged isn't being used.
+function spotlit(l: Layout, keys: string[], big: string | null, desk: Size): Layout {
+  if (big === null) return l;
+  const others = keys.filter((k) => k !== big && l.wins[k] && !l.wins[k].min);
+  const places = spotlight(others.length + 1, desk);
+  if (!places) return l;
+  const column = (l.column ?? []).filter((k) => k === big || others.includes(k));
+  let fresh = others.filter((k) => !column.includes(k));
+  const at = column.indexOf(big);
+  if (at >= 0) {
+    const was = fresh.reduce<string | null>((top, k) => (top === null || l.wins[k]!.z > l.wins[top]!.z ? k : top), null);
+    column.splice(at, 1, ...(was === null ? [] : [was]));
+    fresh = fresh.filter((k) => k !== was);
+  }
+  column.push(...fresh);
+  const wins = { ...l.wins };
+  const put = (k: string, r: Rect) => {
+    wins[k] = { ...wins[k]!, ...r, restore: undefined, side: undefined, moved: undefined };
+  };
+  put(big, places.big);
+  column.forEach((k, n) => put(k, places.column[n] ?? places.big));
+  return { ...l, wins, column };
 }
 
 export interface DeskItem {
@@ -157,6 +190,9 @@ export function Desktop({
   const ordered = byName(items, nameOf);
   const orderedKeys = ordered.map((i) => i.key);
   const keys = byKey(items).map((i) => i.key).join("\n");
+  // The window in front on the desktop, whichever is full window over it.
+  const deskFront = (l: Layout) => frontWindow(l, items.map((i) => i.key), null);
+  const inSpotlight = (l: Layout) => spotlit(l, orderedKeys, deskFront(l), desk);
   useLayoutEffect(() => {
     if (narrow || desk.w === 0 || items.every((i) => layout.wins[i.key])) return;
     setLayout((l) => {
@@ -164,10 +200,11 @@ export function Desktop({
       let z = Math.max(0, ...Object.values(wins).map((w) => w.z));
       const now = Date.now();
       const known = ordered.filter((i) => wins[i.key]);
-      if (l.autoTile) {
-        // Tiled in with the rest, below.
+      if (l.autoTile || l.spotlight) {
+        // Arranged in with the rest.
         for (const i of ordered) if (!wins[i.key]) wins[i.key] = { x: 0, y: 0, w: 0, h: 0, z: ++z, used: now };
-        return arranged({ ...l, wins }, orderedKeys, desk, tile);
+        const next = { ...l, wins };
+        return l.spotlight ? inSpotlight(next) : arranged(next, orderedKeys, desk, tile);
       }
       if (known.length === 0) {
         tile(ordered.length, desk).forEach((r, k) => {
@@ -204,20 +241,34 @@ export function Desktop({
   const rendered = byKey(items.filter((i) => i.key === full || (placed.includes(i) && !layout.wins[i.key]!.min)));
   const stacking = [...placed].sort((a, b) => layout.wins[a.key]!.z - layout.wins[b.key]!.z);
 
-  // Tile and Cascade arrange the windows on show.
-  const tileAll = () => setLayout((l) => arranged(l, orderedKeys, desk, tile));
-  const cascadeAll = () => setLayout((l) => cascaded(l, orderedKeys, desk));
+  // Tile and Cascade arrange the windows on show, and turn Spotlight off. Auto tile and Spotlight turn each other off;
+  // turning Spotlight off tiles once.
+  const tileAll = () => setLayout((l) => arranged({ ...l, spotlight: false }, orderedKeys, desk, tile));
+  const cascadeAll = () => setLayout((l) => cascaded({ ...l, spotlight: false }, orderedKeys, desk));
   const setAutoTile = (on: boolean) =>
-    setLayout((l) => (on ? arranged({ ...l, autoTile: true }, orderedKeys, desk, tile) : { ...l, autoTile: false }));
+    setLayout((l) =>
+      on ? arranged({ ...l, autoTile: true, spotlight: false }, orderedKeys, desk, tile) : { ...l, autoTile: false },
+    );
+  const setSpotlight = (on: boolean) => {
+    if (!on) return tileAll();
+    setLayout((l) => {
+      // Asked for, as Tile is, it takes a maximized window too. The column starts afresh, A to Z.
+      const wins = Object.fromEntries(Object.entries(l.wins).map(([k, w]) => [k, w.max && !w.min ? { ...w, max: false } : w]));
+      return inSpotlight({ ...l, wins, column: [], spotlight: true, autoTile: false });
+    });
+  };
 
-  // Auto tile: the windows on show tiled again when that set changes, or the desk's size does (a banner or
+  // Auto tile and Spotlight: the windows on show arranged again when that set changes, for Spotlight when another comes
+  // to the front, or when the desk's size changes (a banner or
   // problem line coming or going, while none was placed by hand). Not when the desktop first shows them (a visit or
   // the screen wide again finds them where they were left), only on a change seen since.
   // When the desk's size changed, a maximized window stays maximized, even if the set changed in the same render (a
-  // window opening as a problem line goes): a banner coming or going shouldn't undo it.
+  // window opening as a problem line goes): a banner coming or going shouldn't undo it. In Spotlight it always does.
   const onShowKeys = byKey(onShow).map((i) => i.key).join("\n"); // the set, whatever its order
   const lastSize = useRef<Size | null>(null);
   const lastKeys = useRef<string | null>(null);
+  const inFront = deskFront(layout);
+  const lastFront = useRef<string | null>(null);
   const browserResizedAt = useRef(-Infinity);
   useEffect(() => {
     const resized = () => {
@@ -235,11 +286,13 @@ export function Desktop({
     }
     const wasSize = lastSize.current;
     const wasKeys = lastKeys.current;
+    const wasFront = lastFront.current;
     lastSize.current = desk;
     lastKeys.current = onShowKeys;
-    if (wasSize === null || wasKeys === null || !layout.autoTile) return;
+    lastFront.current = inFront;
+    if (wasSize === null || wasKeys === null || !(layout.autoTile || layout.spotlight)) return;
     const resized = wasSize.w !== desk.w || wasSize.h !== desk.h;
-    if (wasKeys === onShowKeys) {
+    if (wasKeys === onShowKeys && !(layout.spotlight && wasFront !== inFront)) {
       if (!resized) return;
       // A banner or problem line coming or going changes the desk's height, which mustn't undo an arrangement made by
       // hand. The browser window resized, or the side panel, does.
@@ -247,10 +300,10 @@ export function Desktop({
       const panelResized = Math.abs(wasSize.w - desk.w) > SCROLLBAR;
       if (!browserResized && !panelResized && placedByHand(layout, onShow)) return;
     }
-    setLayout((l) => arranged(l, orderedKeys, desk, tile, resized));
+    setLayout((l) => (l.spotlight ? inSpotlight(l) : arranged(l, orderedKeys, desk, tile, resized)));
     // desk.w, desk.h and onShowKeys stand for the desk's size and the windows on show.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [narrow, desk.w, desk.h, onShowKeys]);
+  }, [narrow, desk.w, desk.h, onShowKeys, inFront]);
 
   // A taskbar button: in full window, another's takes the full window to it (the one left is minimized), and its own
   // leaves full window, minimized; on the desktop, the window in front minimizes and any other comes forward, shown,
@@ -328,6 +381,10 @@ export function Desktop({
             <input type="checkbox" checked={!!layout.autoTile} onChange={(e) => setAutoTile(e.target.checked)} />
             Auto tile
           </label>
+          <label className="auto-tile" title="Spotlight: the window in front big, the others in a column beside it">
+            <input type="checkbox" checked={!!layout.spotlight} onChange={(e) => setSpotlight(e.target.checked)} />
+            Spotlight
+          </label>
         </div>
       )}
       {listed && list && <WindowList items={items} closed={closed} waiting={waiting} finished={finished} onPick={pick} onRepos={onRepos} />}
@@ -382,6 +439,13 @@ export function Desktop({
                 // Restored under Auto tile, it goes back in among the others, which may have been tiled without it.
                 if (w?.max && layout.autoTile && !placedByHand(layout, onShow, true)) {
                   setLayout((l) => arranged(l, orderedKeys, desk, tile, true));
+                }
+                // In Spotlight it takes its place there, whatever was put by hand; the others stay where they are.
+                if (w?.max && layout.spotlight) {
+                  setLayout((l) => {
+                    const place = inSpotlight(l).wins[it.key];
+                    return place ? { ...l, wins: { ...l.wins, [it.key]: place } } : l;
+                  });
                 }
                 withKeyboard(it.key);
               }}
