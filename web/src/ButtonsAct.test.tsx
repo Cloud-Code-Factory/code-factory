@@ -43,6 +43,7 @@ interface Button {
   name: string;
   busy: string; // what it says while busy, in its text or its tooltip
   path: string;
+  confirm?: string; // the button of the dialog it asks in first
 }
 const merge: Button = { name: `Merge ${merging.name}`, busy: "Merging…", path: "/api/merge" };
 const mergeReview: Button = { name: `Merge ${review.name}`, busy: "Merging…", path: "/api/merge" };
@@ -51,7 +52,7 @@ const end: Button = { name: `End job ${nothing.name}`, busy: "Ending…", path: 
 const stop: Button = { name: `Stop ${working.name}`, busy: "Stopping…", path: "/api/stop" };
 const dismiss: Button = { name: `Dismiss ${failed.name}`, busy: "Dismissing…", path: "/api/dismiss" };
 const clear: Button = { name: "Clear finished", busy: "Clearing…", path: "/api/clear-finished" };
-const closeTerminal: Button = { name: `Close ${review.name}`, busy: "Closing…", path: "/api/terminal/close" };
+const closeTerminal: Button = { name: `Close ${review.name}`, busy: "Closing…", path: "/api/terminal/close", confirm: "Close terminal" };
 const refresh: Button = { name: "Refresh from GitHub", busy: "Reading from GitHub…", path: "/api/refresh" };
 
 const desktop: [string, Button, Place][] = [
@@ -96,7 +97,7 @@ function open(path: string) {
   return { api, refuse: () => act(async () => refuse()) };
 }
 
-async function refusedClick({ name, busy, path }: Button, place: Place, says: () => HTMLElement) {
+async function refusedClick({ name, busy, path, confirm }: Button, place: Place, says: () => HTMLElement) {
   const { api, refuse } = open(path);
   const button = within(await place()).getByRole("button", { name });
   const isBusy = () => {
@@ -104,6 +105,7 @@ async function refusedClick({ name, busy, path }: Button, place: Place, says: ()
     expect(`${button.textContent} ${button.title}`).toContain(busy);
   };
   fireEvent.click(button);
+  if (confirm) fireEvent.click(screen.getByRole("button", { name: confirm }));
   isBusy();
   const read = api.holdNextRead();
   await refuse();

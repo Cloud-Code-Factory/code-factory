@@ -268,6 +268,10 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
         api.state = { ...api.state, defaultModel: (body as { model: State["defaultModel"] }).model };
         return json(200, body);
       }
+      if (method === "POST" && url.pathname === "/api/skip-close-terminal-confirm") {
+        api.state = { ...api.state, skipCloseTerminalConfirm: (body as { skip: boolean }).skip };
+        return json(200, body);
+      }
       if (method === "POST" && url.pathname === "/api/repos") return addRepo(api, body as RepoAdd);
       if (method === "POST" && url.pathname === "/api/choose-folder") return chooseFolder(api);
       if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string });

@@ -276,7 +276,7 @@ When a job's work ends with no pull request, Auto doesn't start the same queue i
 
 ## Stopping and clearing jobs
 
-- **Stop**, a square icon in the **Terminals** view, ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
+- **Stop**, a hand icon in the job window's title bar and in the **Terminals** view, ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
   stopped job is not a failed job.
 - **Dismiss**, an X there, takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, a button in the **Finished**
   section of **Windows**, and **Failed** in **Overview**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the

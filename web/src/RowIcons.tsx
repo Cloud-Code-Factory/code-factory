@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-// The icons of the buttons in the Terminals view's rows and on a repo's card: line drawings about 1em square, in the
+// The icons of the buttons in the Terminals view's rows, in windows' title bars and on a repo's card: line drawings about 1em square, in the
 // button's text color. They are decorative: the button carries the accessible name and the tooltip.
 function RowIcon({ children }: { children: ReactNode }) {
   return (
@@ -10,11 +10,11 @@ function RowIcon({ children }: { children: ReactNode }) {
   );
 }
 
-// StopIcon is a filled square: Stop.
+// StopIcon is a hand, its palm raised: Stop.
 export function StopIcon() {
   return (
     <RowIcon>
-      <rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor" />
+      <path d="M7 14V6.2a1.75 1.75 0 0 1 3.5 0V11M10.5 11V4a1.75 1.75 0 0 1 3.5 0v7M14 11V5.2a1.75 1.75 0 0 1 3.5 0V12M17.5 12V8.7a1.75 1.75 0 0 1 3.5 0V15a7 7 0 0 1-7 7h-1.2a7 7 0 0 1-5.3-2.4l-4.3-5a1.75 1.75 0 0 1 2.6-2.3L7 14" />
     </RowIcon>
   );
 }
@@ -27,6 +27,10 @@ export function CloseIcon() {
     </RowIcon>
   );
 }
+
+// WINDOW_CLOSE is the look of the X at the far right of a window's title bar, whether it ends a terminal
+// (CloseTerminalButton) or only closes the view of a tmux window (WindowFrame).
+export const WINDOW_CLOSE = "win-btn win-close";
 
 // WindowButton brings a window to the front, as an icon: a window with its title bar. does is its tooltip, such as
 // "Show window", and of what its accessible name adds to that: the row's name, or "#n".

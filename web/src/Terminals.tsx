@@ -1,17 +1,20 @@
-import { type ReactNode, useContext } from "react";
-import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, type Window } from "./api";
+import { createContext, type ReactNode, useContext, useState } from "react";
+import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, setSkipCloseTerminalConfirm, type Window } from "./api";
 import { useConsole } from "./consoleState";
 import type { DeskItem } from "./desktop/Desktop";
+import { useNarrow } from "./desktop/narrow";
 import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine, TerminalMachine } from "./JobMachine";
 import { MergeButton, MergeTerminalButton, PullRequestAnchor, PullRequestLink } from "./Merge";
+import { Modal } from "./Modal";
 import { statusWord } from "./statusWords";
 import { NothingToBuildButtons } from "./NothingToBuild";
 import { OpenInClaude } from "./OpenInClaude";
-import { iconLook, PendingButton } from "./Pending";
+import { errorMessage, iconLook, PendingButton, usePending } from "./Pending";
+import { swallowSecondClick } from "./popover";
 import { UseFigures } from "./Resources";
-import { CloseIcon, WindowButton } from "./RowIcons";
+import { CloseIcon, WINDOW_CLOSE, WindowButton } from "./RowIcons";
 import { ClearFinishedButton, DismissButton, StopButton, UnknownWindows } from "./Stop";
 import { JobTerminal, TerminalAllowed } from "./Terminal";
 
@@ -58,14 +61,91 @@ export function OpenTerminal({
   );
 }
 
-// CloseTerminalButton kills a blank terminal's window. icon draws it as an icon, for the Terminals view's rows; elsewhere
-// it says Close.
-export function CloseTerminalButton({ terminal, icon = false }: { terminal: BlankTerminal; icon?: boolean }) {
+// SkipCloseConfirm is whether closing a terminal goes without its dialog: Don't show this again, kept in the config.
+export const SkipCloseConfirm = createContext(false);
+
+// CloseTerminalButton is an X that kills a blank terminal's window, once its dialog is confirmed. titleBar is for the
+// far right of the window's title bar: it looks like the window controls beside it, and why the close failed goes before
+// it, as a full window covers the page's problem line.
+export function CloseTerminalButton({ terminal, titleBar = false }: { terminal: BlankTerminal; titleBar?: boolean }) {
   const { act } = useConsole();
+  const skip = useContext(SkipCloseConfirm);
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [closing, run] = usePending();
+  // dontAsk saves the choice first. The terminal closes even when that is refused; the problem line says why, since the
+  // window goes.
+  const close = (dontAsk: boolean) =>
+    run(() =>
+      act(async () => {
+        setFailed(null);
+        const problems: string[] = [];
+        if (dontAsk) await setSkipCloseTerminalConfirm(true).catch((err: unknown) => problems.push(`Couldn't save "Don't show this again": ${errorMessage(err)}`));
+        await closeTerminal(terminal.id).catch((err: unknown) => {
+          if (titleBar) setFailed(errorMessage(err));
+          else problems.push(errorMessage(err));
+        });
+        if (problems.length > 0) throw new Error(problems.join(". "));
+      }),
+    );
   return (
-    <PendingButton aria-label={`Close ${terminal.name}`} busyLabel="Closing…" onClick={() => act(() => closeTerminal(terminal.id))} {...(icon && iconLook("Close"))}>
-      {icon ? <CloseIcon /> : "Close"}
-    </PendingButton>
+    <>
+      {failed && (
+        <span role="alert" title={failed}>
+          {failed}
+        </span>
+      )}
+      <PendingButton
+        aria-label={`Close ${terminal.name}`}
+        busyLabel="Closing…"
+        pending={closing}
+        // Without the dialog, a double-click's second click would close the terminal whose X takes this one's place.
+        onClickCapture={skip ? swallowSecondClick : undefined}
+        onClick={() => (skip ? close(false) : setAsking(true))}
+        {...iconLook("Close")}
+        {...(titleBar && { className: WINDOW_CLOSE })}
+      >
+        <CloseIcon />
+      </PendingButton>
+      <Modal open={asking} onClose={() => setAsking(false)} title={`Close ${terminal.name}?`}>
+        <ConfirmClose
+          terminal={terminal}
+          onCancel={() => setAsking(false)}
+          onConfirm={(dontAsk) => {
+            setAsking(false);
+            void close(dontAsk);
+          }}
+        />
+      </Modal>
+    </>
+  );
+}
+
+// ConfirmClose is what the dialog says before a terminal closes. A shell has no worktree to lose (it works in the
+// repo's checkout), and a phone no Minimize.
+function ConfirmClose({ terminal, onCancel, onConfirm }: { terminal: BlankTerminal; onCancel: () => void; onConfirm: (dontAsk: boolean) => void }) {
+  const [dontAsk, setDontAsk] = useState(false);
+  const narrow = useNarrow();
+  return (
+    <>
+      <p>
+        Closing this terminal ends it and whatever is running in it.
+        {terminal.kind === "claude" && " Its worktree and local branch are removed, unless they hold changes or commits that aren't pushed."}
+        {terminal.pullRequest && " A local branch you had before stays."}
+      </p>
+      {!narrow && <p>To put the window away without ending it, use Minimize.</p>}
+      <label>
+        <input type="checkbox" checked={dontAsk} onChange={(e) => setDontAsk(e.target.checked)} /> Don't show this again
+      </label>
+      <div className="actions modal-actions">
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="danger" onClick={() => onConfirm(dontAsk)}>
+          Close terminal
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -137,7 +217,7 @@ function RepoGroup({
                 <>
                   {j.live && <WindowButton does="Show window" of={j.name} onClick={() => onShowJob(j)} />}
                   <MergeButton job={j} />
-                  {j.nothingToBuild ? <NothingToBuildButtons job={j} /> : j.live ? <StopButton job={j} icon /> : <DismissButton job={j} icon />}
+                  {j.nothingToBuild ? <NothingToBuildButtons job={j} /> : j.live ? <StopButton job={j} /> : <DismissButton job={j} icon />}
                 </>
               }
             >
@@ -163,7 +243,7 @@ function RepoGroup({
               buttons={
                 <>
                   <WindowButton does="Show window" of={t.name} onClick={() => onShowTerminal(t)} />
-                  <CloseTerminalButton terminal={t} icon />
+                  <CloseTerminalButton terminal={t} />
                 </>
               }
             >
@@ -221,7 +301,7 @@ export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
 }
 
 // blankWindow is a blank terminal's window on the desktop: its name, its kind, merged once a review terminal's pull request is, needs you while
-// it waits, Merge while a review terminal's can be clicked, Open in Claude for a Claude, and Close in the title bar.
+// it waits, Merge while a review terminal's can be clicked, Open in Claude for a Claude, and Close, the X that ends it, last in the title bar.
 export function blankWindow(
   t: BlankTerminal,
   p: { focusTick: number; fullScreen: boolean; onFocused: () => void; onEnded: () => void },
@@ -247,9 +327,9 @@ export function blankWindow(
         <NeedsYouMark terminal={t} />
         <MergeTerminalButton terminal={t} />
         {t.kind === "claude" && <OpenInClaude name={t.name} of={{ terminal: t.id }} />}
-        <CloseTerminalButton terminal={t} />
       </>
     ),
+    closeButton: <CloseTerminalButton terminal={t} titleBar />,
     content: <JobTerminal target={{ kind: "blank", id: t.id }} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }

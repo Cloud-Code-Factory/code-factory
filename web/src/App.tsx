@@ -65,7 +65,7 @@ import { Overview } from "./overview/Overview";
 import { HeaderCovered } from "./popover";
 import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
-import { blankKey, blankWindow, FinishedJobs, TerminalDetails, TerminalsView } from "./Terminals";
+import { blankKey, blankWindow, FinishedJobs, SkipCloseConfirm, TerminalDetails, TerminalsView } from "./Terminals";
 import { takeToken } from "./token";
 import { RemoteChip } from "./Remote";
 import { TerminalAllowed } from "./Terminal";
@@ -427,6 +427,7 @@ export function App() {
     <ConsoleProvider value={actions}>
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
+    <SkipCloseConfirm.Provider value={load.kind === "ok" && load.state.skipCloseTerminalConfirm === true}>
       {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
           and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
       <HeaderCovered.Provider value={fullOn !== null}>
@@ -743,6 +744,7 @@ export function App() {
           </>
         )}
       </main>
+    </SkipCloseConfirm.Provider>
     </TerminalAllowed.Provider>
     </NamesFolders.Provider>
     </ConsoleProvider>

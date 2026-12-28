@@ -110,7 +110,7 @@ only says so.
 `~/.config/code-factory/config.json` holds your repos, accounts, workers and remote access. The setup wizard writes it, and
 so does each change in **Settings**. You can edit it by hand:
 
-- **Repos, accounts, `claude` and the defaults**: quit Code Factory first, and open it again after. It reads them
+- **Repos, accounts, `claude`, the defaults and `skipCloseTerminalConfirm`**: quit Code Factory first, and open it again after. It reads them
   only as it starts, and a change in the console meanwhile would write over yours.
 - **`workers`, `remote` and this Mac's own numbers**: a running Code Factory takes these in within seconds.
 
@@ -136,6 +136,7 @@ In the tables, **Off** is `false` in the file and on is `true`. A dot is a field
 | --- | --- | --- | --- |
 | `claude` | Not there | `claude` | The Claude Code program jobs run: a path, or a name on your `PATH`. |
 | `defaultModel` | **Repos › Default model** | `opus` | The [model](/docs/concepts/jobs/#which-model-a-session-runs-on) sessions start on in every repo without its own: `opus` or `sonnet`. |
+| `skipCloseTerminalConfirm` | Not there: **Don't show this again** in the dialog | Off: it asks | [Close a terminal](/docs/concepts/terminals/#closing-a-terminal) without asking first, on every device. |
 | `defaultAccountUsageCap` | **Accounts › Usage cap**, on the default account | `70` | The default account's [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), 1 to 100 percent. |
 | `machineSessionsAtOnce` | **Workers › The Mac › Sessions at once** | `0`, no cap | How many jobs hold a [slot on this Mac](/docs/where-jobs-run/#slots-on-each-machine) at once, across every repo. The setup wizard suggests a number. |
 | `machineImplementersAtOnce` | **Workers › The Mac › Implementers at once** | `5` | How many implementer subagents a job on this Mac runs together, 1 to 10. The setup wizard suggests a number. |

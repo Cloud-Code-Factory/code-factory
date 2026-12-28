@@ -88,6 +88,7 @@ describe("the buttons of a row in the Terminals view", () => {
     });
     const button = within(await showView("Terminals")).getByRole("button", { name: `${action} ${name}` });
     fireEvent.click(button);
+    if (action === "Close") fireEvent.click(screen.getByRole("button", { name: "Close terminal" })); // it asks first
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
     expect(button).toHaveAttribute("title", busy);
@@ -97,17 +98,8 @@ describe("the buttons of a row in the Terminals view", () => {
   });
 });
 
-describe("the same buttons elsewhere", () => {
-  it("keep their words in a window's title bar", async () => {
-    show();
-    const stop = within(await screen.findByRole("article", { name: working.name })).getByRole("button", { name: `Stop ${working.name}` });
-    const close = within(await screen.findByRole("article", { name: shell.name })).getByRole("button", { name: `Close ${shell.name}` });
-    expect(stop).toHaveTextContent("Stop");
-    expect(close).toHaveTextContent("Close");
-    for (const b of [stop, close]) expect(b).not.toHaveClass("icon-button");
-  });
-
-  it("keep their words in a phone's Finished list", async () => {
+describe("Dismiss elsewhere", () => {
+  it("keeps its word in a phone's Finished list", async () => {
     screenWidth(390);
     show();
     fireEvent.click(await screen.findByRole("tab", { name: /Windows/ }));

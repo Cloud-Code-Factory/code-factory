@@ -411,6 +411,11 @@ export async function setDefaultModel(model: Model): Promise<void> {
   await call("/api/default-model", { method: "POST", body: JSON.stringify({ model }) });
 }
 
+// setSkipCloseTerminalConfirm sets whether closing a terminal goes without its dialog, on every device.
+export async function setSkipCloseTerminalConfirm(skip: boolean): Promise<void> {
+  await call("/api/skip-close-terminal-confirm", { method: "POST", body: JSON.stringify({ skip }) });
+}
+
 export async function editRepo(name: string, edit: RepoEdit): Promise<void> {
   await call("/api/repo", {
     method: "POST",
