@@ -132,6 +132,21 @@ describe("closing a terminal", () => {
     expect(await dialog()).toBeInTheDocument();
   });
 
+  it("a click in the dialog of a small window in Spotlight doesn't make that window big", async () => {
+    show();
+    const wins = [await windowOf(claude.name), await windowOf(shell.name)];
+    fireEvent.click(screen.getByRole("checkbox", { name: "Spotlight" }));
+    const small = wins.find((w) => w.dataset.front !== "true")!;
+    fireEvent.click(within(small).getByRole("button", { name: /^Close / }));
+    const text = within(await dialog()).getByText(/whatever is running/);
+    const at = { button: 0, pointerId: 1, clientX: 100, clientY: 100 };
+    fireEvent.pointerDown(text, at);
+    fireEvent.pointerUp(text, at);
+    fireEvent.click(text, at);
+    await act(() => new Promise((r) => setTimeout(r, 30))); // a swap comes just after the click
+    expect(small).toHaveAttribute("data-front", "false");
+  });
+
   it("a press or double click in the dialog does nothing to the window it was opened from", async () => {
     show();
     const win = await windowOf(claude.name);

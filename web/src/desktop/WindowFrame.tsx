@@ -1,6 +1,7 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { useKeyboardFit } from "../keyboardFit";
 import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
+import { TAP_SLOP } from "../terminalGestures";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
 // A window's frame on the desktop: its title bar and controls, moved by the title bar, resized by its edges, snapped
@@ -10,6 +11,9 @@ import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TI
 //
 // On a phone (onBack given) a window is only ever full screen: its bar starts with a back chevron to the Windows
 // list, then its heading (name, status, actions), and while the on-screen keyboard is up it fits the space above it.
+//
+// Pressed, a window comes to the front at once. One small in Spotlight's column (onPlainClick given) comes only as a plain
+// click in it ends (plainClick), so that it can be used where it is, and doesn't move under the pointer.
 //
 // Moving and resizing don't go through React: the pointer's moves change the element's style straight away, and the
 // window's new place goes to the desktop (onGeometry) when the pointer lets go. A move is a transform only.
@@ -45,6 +49,47 @@ function follow(move: (e: PointerEvent) => void, end: () => void) {
   window.addEventListener("pointercancel", up);
 }
 
+// What a press uses rather than the window it's in: its controls, its edges and a terminal's scrollbar.
+const USED = `${CONTROLS}, .win-rz, .xterm .scrollbar`;
+const LONG_PRESS_MS = 500; // a finger down longer isn't a tap
+const SLOP = 4; // the pointer moving less than this (px) is still a click
+
+// Clicked is where a plain click was, and whether in the title bar.
+export type Clicked = { x: number; y: number; title: boolean };
+
+// plainClick calls done once the press e ends as a plain click in node: the main button (or a finger) let go with no key
+// held, not moved (a drag, a swipe, a selection) and not on a control. It's called after the browser has sent the rest
+// of the click's events (mouseup and click; a tap's come later, a swipe has none), since what done moves
+// would have them, and the keyboard, go to whatever came under the pointer.
+function plainClick(e: ReactPointerEvent<HTMLElement>, node: HTMLElement, done: (at: Clicked) => void) {
+  if (e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || (e.target as Element).closest(USED)) return;
+  const at = { x: e.clientX, y: e.clientY, title: !!(e.target as Element).closest(".win-title") };
+  const mouse = e.pointerType !== "touch" && e.pointerType !== "pen";
+  // A finger wobbles more: as far as its tap in a terminal may. The title bar is dragged from SLOP on, by a finger too.
+  const slop = mouse || at.title ? SLOP : TAP_SLOP;
+  const listening = new AbortController();
+  const on = <K extends keyof WindowEventMap>(name: K, f: (ev: WindowEventMap[K]) => void) =>
+    window.addEventListener(name, f, { capture: true, signal: listening.signal });
+  const stop = () => listening.abort();
+  on("pointermove", (ev) => {
+    if (Math.abs(ev.clientX - at.x) >= slop || Math.abs(ev.clientY - at.y) >= slop) stop();
+  });
+  on("pointerdown", stop); // a second finger or button, or the next press
+  on("pointercancel", stop);
+  on("contextmenu", stop);
+  const pressed = performance.now();
+  on("pointerup", () => {
+    if (mouse) window.setTimeout(() => done(at));
+    if (mouse || performance.now() - pressed > LONG_PRESS_MS) stop();
+  });
+  if (!mouse) {
+    on("click", (ev) => {
+      stop();
+      if (node.contains(ev.target as Node)) window.setTimeout(() => done(at));
+    });
+  }
+}
+
 export function WindowFrame(p: {
   label: string;
   heading: ReactNode; // the title bar's own content: name, badge, buttons
@@ -62,6 +107,7 @@ export function WindowFrame(p: {
   others: Rect[]; // the other windows showing, whose edges a moved window lines up with
   children: ReactNode;
   onRaise: (withKeyboard: boolean) => void;
+  onPlainClick?: (at: Clicked) => void; // small in Spotlight: a plain click, not a press, brings it to the front
   onGeometry: (r: Rect, snap: Snap) => void;
   onSnapPreview: (s: Snap) => void;
   onToggleMax: () => void;
@@ -114,7 +160,7 @@ export function WindowFrame(p: {
         const dx = ev.clientX - sx;
         const dy = ev.clientY - sy;
         if (!started) {
-          if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+          if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
           started = true;
           node.dataset.drag = "move";
           // Off a side or out of maximized, it takes its own size back, under the pointer where it was grabbed.
@@ -196,15 +242,19 @@ export function WindowFrame(p: {
       data-front={onDesk ? p.front : undefined}
       data-attention={p.attention || undefined}
       data-flash={p.flash || undefined}
-      onPointerDownCapture={() => p.onRaise(false)}
+      onPointerDownCapture={(e) => {
+        if (!e.currentTarget.contains(e.target as Node)) return; // in a dialog its content opened (isBarEvent)
+        if (p.onPlainClick) plainClick(e, e.currentTarget, p.onPlainClick);
+        else p.onRaise(false);
+      }}
     >
       <header
         className="win-title"
         onPointerDown={startMove}
         // A click on the title gives its terminal the keyboard. The press itself can't: it holds off text selection
-        // for the drag, which keeps focus where it was.
+        // for the drag, which keeps focus where it was. A small window's plain click does it instead.
         onClick={(e) => {
-          if (isBarEvent(e)) p.onRaise(true);
+          if (!p.onPlainClick && isBarEvent(e)) p.onRaise(true);
         }}
         onDoubleClick={(e) => {
           if (onDesk && isBarEvent(e)) p.onToggleMax();
