@@ -110,7 +110,7 @@ only says so.
 `~/.config/code-factory/config.json` holds your repos, accounts, workers and remote access. The setup wizard writes it, and
 so does each change in **Settings**. You can edit it by hand:
 
-- **Repos, accounts, `claude` and the defaults**: quit Code Factory first, and open it again after. It reads them
+- **Repos, accounts, `claude`, the defaults and `skipCloseTerminalConfirm`**: quit Code Factory first, and open it again after. It reads them
   only as it starts, and a change in the console meanwhile would write over yours.
 - **`workers`, `remote` and this Mac's own numbers**: a running Code Factory takes these in within seconds.
 

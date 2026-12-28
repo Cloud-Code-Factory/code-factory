@@ -1463,18 +1463,12 @@ body:has(.win-full) main {
 }
 /* The icon buttons: a job's Stop, a hand as tall as the buttons beside it, and the X at the far right (RowIcons.tsx
    WINDOW_CLOSE). Neither gives way to a long name. */
-.win-title .icon-button {
-  flex: none;
-  width: 28px;
-  height: 24px;
-  padding: 0;
-  font-size: 16px;
-}
-.win-title .win-close {
+.win-title :is(.icon-button, .win-close) {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
+  width: 28px;
   height: 24px;
   padding: 0;
   font-size: 16px;

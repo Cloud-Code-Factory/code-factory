@@ -17,9 +17,9 @@ import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TI
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const CONTROLS = "button, a, input, select, textarea";
-// onBar is whether an event is the title bar's own: not a control's, and not one from a dialog its content opened, whose
+// isBarEvent is whether an event is the title bar's own: not a control's, and not one from a dialog its content opened, whose
 // events React passes up through the dialog's portal.
-const onBar = (e: { target: EventTarget; currentTarget: HTMLElement }) =>
+const isBarEvent = (e: { target: EventTarget; currentTarget: HTMLElement }) =>
   e.currentTarget.contains(e.target as Node) && !(e.target as HTMLElement).closest(CONTROLS);
 
 // The pointer's moves come to the element pressed, not to a terminal they cross. A pointer the browser doesn't count
@@ -67,7 +67,7 @@ export function WindowFrame(p: {
   onToggleMax: () => void;
   onMinimize: () => void;
   onClose?: () => void; // closes the view only: an unowned tmux window comes off the desktop by its X
-  close?: ReactNode; // the X of a window it ends, a terminal's, with its own tooltip and busy state: in the same place
+  closeButton?: ReactNode; // the X of a window it ends, a terminal's, with its own tooltip and busy state: in the same place
   onFull: () => void;
   onExitFull: () => void;
   onBack?: () => void; // a phone's back chevron, in place of Exit full window
@@ -96,7 +96,7 @@ export function WindowFrame(p: {
   });
 
   const startMove = (e: ReactPointerEvent<HTMLElement>) => {
-    if (!onDesk || e.button !== 0 || !onBar(e)) return;
+    if (!onDesk || e.button !== 0 || !isBarEvent(e)) return;
     const node = ref.current;
     const deskEl = node?.parentElement;
     if (!node || !deskEl) return;
@@ -204,10 +204,10 @@ export function WindowFrame(p: {
         // A click on the title gives its terminal the keyboard. The press itself can't: it holds off text selection
         // for the drag, which keeps focus where it was.
         onClick={(e) => {
-          if (onBar(e)) p.onRaise(true);
+          if (isBarEvent(e)) p.onRaise(true);
         }}
         onDoubleClick={(e) => {
-          if (onDesk && onBar(e)) p.onToggleMax();
+          if (onDesk && isBarEvent(e)) p.onToggleMax();
         }}
       >
         {phone && (
@@ -266,7 +266,7 @@ export function WindowFrame(p: {
             <CloseIcon />
           </button>
         )}
-        {p.close}
+        {p.closeButton}
       </header>
       <div className="win-body">{p.children}</div>
       {onDesk &&

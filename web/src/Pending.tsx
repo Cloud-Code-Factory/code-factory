@@ -53,7 +53,6 @@ type PendingButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onClick
   pending?: boolean; // pending from outside: a submit button whose form runs the call through usePending
   ref?: Ref<HTMLButtonElement>;
   busyInTitle?: boolean; // an icon button keeps its icon and says busyLabel in its title (hover) instead
-  reasonFirst?: boolean; // why its call failed shows before the button, not after, so the button keeps its place at an end
 };
 
 // iconLook is the props that make a PendingButton an icon button: the square look, does as its tooltip, and its busy
@@ -62,14 +61,13 @@ export const iconLook = (does: string) => ({ className: "icon-button", title: do
 
 // PendingButton is a console button whose click awaits a server call. While the call is in flight it is disabled,
 // aria-busy, and says busyLabel; when the call settles it is itself again. The console's calls show their own
-// refusals and resolve; one that rejects all the same has its reason shown beside the button (after it, or before it with reasonFirst), until the next click.
+// refusals and resolve; one that rejects all the same has its reason shown beside the button, until the next click.
 // An icon button (busyInTitle) keeps its icon while busy, and busyLabel goes in its title.
 export function PendingButton({
   busyLabel,
   onClick,
   pending = false,
   busyInTitle = false,
-  reasonFirst = false,
   disabled,
   children,
   type = "button",
@@ -90,15 +88,8 @@ export function PendingButton({
           }
         })
     : undefined;
-  const reason = failed && (
-    <span role="alert" title={failed}>
-      {" "}
-      {failed}
-    </span>
-  );
   return (
     <>
-      {reasonFirst && reason}
       <button
         {...rest}
         type={type}
@@ -109,7 +100,7 @@ export function PendingButton({
       >
         {busy && !busyInTitle ? busyLabel : children}
       </button>
-      {!reasonFirst && reason}
+      {failed && <span role="alert"> {failed}</span>}
     </>
   );
 }

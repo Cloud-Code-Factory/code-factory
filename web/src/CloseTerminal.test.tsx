@@ -43,7 +43,7 @@ describe("closing a terminal", () => {
     const asked = await dialog();
     expect(asked).toHaveAccessibleName(`Close ${claude.name}?`);
     expect(asked).toHaveTextContent("ends it and whatever is running in it");
-    expect(asked).toHaveTextContent("worktree and local branch are removed, unless they hold changes");
+    expect(asked).toHaveTextContent("worktree and local branch are removed, unless they hold changes or commits that aren't pushed");
     expect(asked).toHaveTextContent("Minimize");
     expect(within(asked).getByRole("checkbox", { name: "Don't show this again" })).not.toBeChecked();
     expect(posts(api)).toEqual([]);
@@ -106,6 +106,16 @@ describe("closing a terminal", () => {
       ["/api/terminal/close", { id: "t1" }],
       ["/api/terminal/close", { id: "t2" }],
     ]);
+  });
+
+  it("without the dialog, a double-click's second click closes no other terminal", async () => {
+    const api = show({ skipCloseTerminalConfirm: true });
+    const x = (win: HTMLElement, name: string) => within(win).getByRole("button", { name: `Close ${name}` });
+    const [first, second] = [x(await windowOf(claude.name), claude.name), x(await windowOf(shell.name), shell.name)];
+    fireEvent.click(first, { detail: 1, clientX: 50, clientY: 50 });
+    fireEvent.click(second, { detail: 2, clientX: 50, clientY: 50 });
+    await gone(claude.name);
+    expect(posts(api)).toEqual([["/api/terminal/close", { id: "t1" }]]);
   });
 
   it("closes even when the choice can't be saved, says why, and asks the next time", async () => {

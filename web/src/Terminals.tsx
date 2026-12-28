@@ -12,6 +12,7 @@ import { statusWord } from "./statusWords";
 import { NothingToBuildButtons } from "./NothingToBuild";
 import { OpenInClaude } from "./OpenInClaude";
 import { errorMessage, iconLook, PendingButton, usePending } from "./Pending";
+import { swallowSecondClick } from "./popover";
 import { UseFigures } from "./Resources";
 import { CloseIcon, WINDOW_CLOSE, WindowButton } from "./RowIcons";
 import { ClearFinishedButton, DismissButton, StopButton, UnknownWindows } from "./Stop";
@@ -64,31 +65,45 @@ export function OpenTerminal({
 export const SkipCloseConfirm = createContext(false);
 
 // CloseTerminalButton is an X that kills a blank terminal's window, once its dialog is confirmed. titleBar is for the
-// far right of the window's title bar: it looks like the window controls beside it, and why a call failed goes before it.
+// far right of the window's title bar: it looks like the window controls beside it, and why the close failed goes before
+// it, as a full window covers the page's problem line.
 export function CloseTerminalButton({ terminal, titleBar = false }: { terminal: BlankTerminal; titleBar?: boolean }) {
   const { act } = useConsole();
   const skip = useContext(SkipCloseConfirm);
   const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [closing, run] = usePending();
-  // dontAsk saves the choice first. The terminal closes even when that is refused, and the page says why.
+  // dontAsk saves the choice first. The terminal closes even when that is refused; the problem line says why, since the
+  // window goes.
   const close = (dontAsk: boolean) =>
     run(() =>
       act(async () => {
+        setFailed(null);
         const problems: string[] = [];
         if (dontAsk) await setSkipCloseTerminalConfirm(true).catch((err: unknown) => problems.push(`Couldn't save "Don't show this again": ${errorMessage(err)}`));
-        await closeTerminal(terminal.id).catch((err: unknown) => problems.push(errorMessage(err)));
+        await closeTerminal(terminal.id).catch((err: unknown) => {
+          if (titleBar) setFailed(errorMessage(err));
+          else problems.push(errorMessage(err));
+        });
         if (problems.length > 0) throw new Error(problems.join(". "));
       }),
     );
   return (
     <>
+      {failed && (
+        <span role="alert" title={failed}>
+          {failed}
+        </span>
+      )}
       <PendingButton
         aria-label={`Close ${terminal.name}`}
         busyLabel="Closing…"
         pending={closing}
+        // Without the dialog, a double-click's second click would close the terminal whose X takes this one's place.
+        onClickCapture={skip ? swallowSecondClick : undefined}
         onClick={() => (skip ? close(false) : setAsking(true))}
         {...iconLook("Close")}
-        {...(titleBar && { className: WINDOW_CLOSE, reasonFirst: true })}
+        {...(titleBar && { className: WINDOW_CLOSE })}
       >
         <CloseIcon />
       </PendingButton>
@@ -115,7 +130,8 @@ function ConfirmClose({ terminal, onCancel, onConfirm }: { terminal: BlankTermin
     <>
       <p>
         Closing this terminal ends it and whatever is running in it.
-        {terminal.kind === "claude" && " Its worktree and local branch are removed, unless they hold changes."}
+        {terminal.kind === "claude" && " Its worktree and local branch are removed, unless they hold changes or commits that aren't pushed."}
+        {terminal.pullRequest && " A local branch you had before stays."}
       </p>
       {!narrow && <p>To put the window away without ending it, use Minimize.</p>}
       <label>
@@ -313,7 +329,7 @@ export function blankWindow(
         {t.kind === "claude" && <OpenInClaude name={t.name} of={{ terminal: t.id }} />}
       </>
     ),
-    close: <CloseTerminalButton terminal={t} titleBar />,
+    closeButton: <CloseTerminalButton terminal={t} titleBar />,
     content: <JobTerminal target={{ kind: "blank", id: t.id }} copyNotice={t.kind === "shell"} claude={t.kind === "claude"} name={t.name} focusTick={p.focusTick} fullScreen={p.fullScreen} onFocused={p.onFocused} onEnded={p.onEnded} />,
   };
 }

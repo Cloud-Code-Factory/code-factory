@@ -81,7 +81,7 @@ describe("the console's layout", () => {
 
   // Stop, a hand, and the X at the far right: a finger's size on a phone, and a long name gives way before them.
   it("never shrinks a title bar's icon buttons, and makes them 44px on a phone", () => {
-    for (const s of [".win-title .icon-button", ".win-title .win-close"]) expect(rule(s)).toMatchObject({ flex: "none" });
+    expect(rule(".win-title :is(.icon-button, .win-close)")).toMatchObject({ flex: "none" });
     expect(rulesIn("(max-width: 900px)").get(".win-full[data-phone] .win-title :is(.icon-button, .win-close)")).toMatchObject({ width: "44px", height: "44px" });
     expect(rule('.win-title > [role="alert"]')).toMatchObject({ "max-width": "50%", overflow: "hidden", "text-overflow": "ellipsis" });
   });

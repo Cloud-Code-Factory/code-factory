@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it } from "vitest";
 import type { State } from "./api";
 import { App } from "./App";
-import { PendingButton } from "./Pending";
 import { job, repo, terminal } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
@@ -90,20 +89,24 @@ describe("a terminal's Close", () => {
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal/close", token: FAKE_TOKEN, body: { id: "t1" } });
   });
 
-  it("shows why its call failed before the button, which stays last", async () => {
-    render(
-      <div data-testid="bar">
-        <PendingButton aria-label="Close it" busyLabel="Closing…" reasonFirst onClick={() => Promise.reject(new Error("no answer"))}>
-          x
-        </PendingButton>
-      </div>,
-    );
-    const button = screen.getByRole("button", { name: "Close it" });
-    fireEvent.click(button);
-    const reason = await screen.findByRole("alert");
+  it.each(["the desktop", "full window", "a phone"])("shows why its call failed before the X, which stays last, on %s", async (where) => {
+    if (where === "a phone") screenWidth(390);
+    const api = show();
+    if (where === "a phone") {
+      fireEvent.click(await screen.findByRole("tab", { name: /Windows/ }));
+      fireEvent.click(within(screen.getByRole("main")).getByRole("button", { name: new RegExp(shell.name) }));
+    }
+    const win = await windowOf(shell.name);
+    if (where === "full window") fireEvent.click(inBar(win, `${shell.name} full window`));
+    let refuse = () => {};
+    api.hold["/api/terminal/close"] = new Promise<void>((_, reject) => (refuse = () => reject(new Error("no answer"))));
+    fireEvent.click(inBar(win, `Close ${shell.name}`));
+    fireEvent.click(screen.getByRole("button", { name: "Close terminal" }));
+    await act(async () => refuse());
+    const reason = await within(bar(win)).findByRole("alert");
     expect(reason).toHaveTextContent("no answer");
     expect(reason).toHaveAttribute("title", "no answer"); // in full, where the bar cuts it short
-    expect(screen.getByTestId("bar").lastElementChild).toBe(button);
+    expect(bar(win).lastElementChild).toBe(inBar(win, `Close ${shell.name}`));
   });
 });
 
