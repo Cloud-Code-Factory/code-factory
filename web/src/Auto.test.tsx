@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GlobalEstimate, RepoState } from "./api";
 import { App } from "./App";
-import { GlobalPause } from "./Auto";
+import { AutoStatus } from "./Auto";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf } from "./test/builders";
 import { screenWidth } from "./test/screen";
@@ -207,6 +207,13 @@ describe("the global Pause", () => {
     const tag = within(header).getByText("Paused");
     expect(tag).toHaveAttribute("role", "status");
     expect(tag).toHaveClass("paused-tag");
+    // At the header's end, the tag before the icons, so none of them moves when it comes.
+    const icons = resume.closest(".header-icons") as HTMLElement;
+    expect(
+      [...icons.querySelectorAll(".paused-tag, .icon-button")].map(
+        (e) => e.getAttribute("aria-label") ?? e.textContent,
+      ),
+    ).toEqual(["Paused", "Resume starting", "Guide", "Settings"]);
 
     fireEvent.click(resume);
     expect(
@@ -594,21 +601,16 @@ describe("the finish estimate over all repos", () => {
 
   it("goes with its popover when the finish does, and comes back closed", () => {
     const finish = at(17, 16, 30);
-    const pause = (estimate: GlobalEstimate) => (
-      <GlobalPause
-        paused={false}
-        memoryPaused={false}
-        estimate={estimate}
-        onPause={async () => {}}
-      />
+    const status = (estimate: GlobalEstimate) => (
+      <AutoStatus memoryPaused={false} estimate={estimate} />
     );
-    const { rerender } = render(pause({ ...none, rate: 6, finish }));
+    const { rerender } = render(status({ ...none, rate: 6, finish }));
     fireEvent.click(screen.getByRole("button", { name: chipName }));
     expect(screen.getByText("6.0 issues/h")).toBeInTheDocument();
-    rerender(pause({ ...none, rate: 6, why: "queue-empty" }));
+    rerender(status({ ...none, rate: 6, why: "queue-empty" }));
     expect(screen.queryByRole("button", { name: chipName })).toBeNull();
     expect(screen.queryByText("6.0 issues/h")).toBeNull();
-    rerender(pause({ ...none, rate: 6, finish }));
+    rerender(status({ ...none, rate: 6, finish }));
     expect(screen.getByRole("button", { name: chipName })).toHaveAttribute(
       "aria-expanded",
       "false",

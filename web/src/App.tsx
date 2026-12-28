@@ -31,7 +31,7 @@ import {
   unskipItem,
   type Window,
 } from "./api";
-import { GlobalPause } from "./Auto";
+import { AutoStatus, GlobalPause } from "./Auto";
 import { ConsoleProvider, useConsoleState } from "./consoleState";
 import { RepoPanel } from "./RepoPanel";
 import { RefreshButton } from "./Refresh";
@@ -436,22 +436,23 @@ export function App() {
             />
           )}
           {load.kind === "ok" && configured && (
-            <GlobalPause
-              paused={load.state.paused}
+            <AutoStatus
               memoryPaused={load.state.memoryPaused}
               memoryPausedOn={load.state.memoryPausedOn ?? []}
               macTesting={load.state.macTesting}
               estimate={load.state.estimate}
-              onPause={pause}
             />
           )}
           {/* Remote access, while it is on: on every screen, so it is always plain that the console is reachable. */}
           {load.kind === "ok" && load.state.remote.level && (
             <RemoteChip remote={load.state.remote} />
           )}
-          {/* The guide's ? and the Settings gear, side by side at the header's end. */}
+          {/* The global Pause, the guide's ? and the Settings gear, side by side at the header's end. */}
           {(load.kind !== "ok" || configured) && (
             <div className="header-icons">
+              {load.kind === "ok" && configured && (
+                <GlobalPause paused={load.state.paused} onPause={pause} />
+              )}
               {configured && (
                 <a
                   href="#/guide"

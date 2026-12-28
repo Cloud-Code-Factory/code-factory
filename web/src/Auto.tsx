@@ -88,28 +88,23 @@ function PausedIcon({ reasons }: { reasons: string[] }) {
   );
 }
 
-// GlobalPause stops all starting, in every repo; running jobs carry on.
-// Beside it, a chip with the finish estimate over every repo with Auto on or with a typical job length while Auto is
-// off, when there is one. Then the one line a memory pause shows while it is on (it covers every repo, so no repo
-// repeats it): Auto paused when every machine is memory-paused, else the machines Auto places nothing new on.
-export function GlobalPause({
-  paused,
+// AutoStatus is what the header says about Auto as a whole: a chip with the finish estimate over every repo with Auto on
+// or with a typical job length while Auto is off, when there is one. Then the one line a memory pause shows while it is
+// on (it covers every repo, so no repo repeats it): Auto paused when every machine is memory-paused, else the machines
+// Auto places nothing new on.
+export function AutoStatus({
   memoryPaused,
   memoryPausedOn = [],
   macTesting = false,
   estimate,
-  onPause,
 }: {
-  paused: boolean;
   memoryPaused: boolean;
   memoryPausedOn?: string[];
   macTesting?: boolean; // the Mac is running a capacity test
   estimate?: GlobalEstimate;
-  onPause: (on: boolean) => Promise<void>;
 }) {
   return (
     <>
-      <PauseButton paused={paused} onPause={onPause} />
       {estimate?.finish && !estimate.why && (
         <EstimateChip estimate={estimate} finish={new Date(estimate.finish)} />
       )}
@@ -202,42 +197,36 @@ function andList(names: string[]): string {
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-// PauseButton is the global Pause as an icon: a Pause icon while starting goes on, else a Play icon that lifts
-// the pause, with an amber Paused tag beside it so the state shows at a glance. Each icon's hover says what it does.
-function PauseButton({
+// GlobalPause stops all starting, in every repo; running jobs carry on. It is an icon: a Pause icon while starting goes
+// on, else a Play icon that lifts the pause, with an amber Paused tag before it so the state shows at a glance and the
+// icon stays put as the tag comes and goes. Each icon's hover says what it does.
+export function GlobalPause({
   paused,
   onPause,
 }: {
   paused: boolean;
   onPause: (on: boolean) => Promise<void>;
 }) {
-  return paused ? (
+  return (
     <span className="global-pause">
+      {paused && (
+        <span role="status" className="paused-tag">
+          Paused
+        </span>
+      )}
       <PendingButton
         className="icon-button"
-        aria-label="Resume starting"
-        title="Paused: nothing starts by itself. Running jobs carry on. Resume starting."
-        busyLabel="Resuming…"
+        aria-label={paused ? "Resume starting" : "Pause all starting"}
+        title={
+          paused
+            ? "Paused: nothing starts by itself. Running jobs carry on. Resume starting."
+            : "Pause all starting: nothing new starts by itself, in any repo. Running jobs carry on."
+        }
+        busyLabel={paused ? "Resuming…" : "Pausing…"}
         busyInTitle
-        onClick={() => onPause(false)}
+        onClick={() => onPause(!paused)}
       >
-        <PlayIcon />
-      </PendingButton>
-      <span role="status" className="paused-tag">
-        Paused
-      </span>
-    </span>
-  ) : (
-    <span className="global-pause">
-      <PendingButton
-        className="icon-button"
-        aria-label="Pause all starting"
-        title="Pause all starting: nothing new starts by itself, in any repo. Running jobs carry on."
-        busyLabel="Pausing…"
-        busyInTitle
-        onClick={() => onPause(true)}
-      >
-        <PauseIcon />
+        {paused ? <PlayIcon /> : <PauseIcon />}
       </PendingButton>
     </span>
   );
