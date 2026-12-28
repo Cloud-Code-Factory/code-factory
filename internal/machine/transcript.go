@@ -18,6 +18,9 @@ import (
 type Session struct {
 	ConfigDir, Worktree, ID string
 	Path                    string
+	// From is how many bytes the transcript had when the session was last resumed; 0 when it never was. What is before it
+	// says nothing of the session since.
+	From int64
 }
 
 // path is where Claude Code keeps the session's transcript on its machine: the account's config folder, projects/,
@@ -51,7 +54,8 @@ func (s Session) path() string {
 // Transcript is what a read of a session's transcript found.
 type Transcript struct {
 	// Started is false when the transcript isn't there yet: the session hasn't submitted its first prompt. It
-	// is true when where the transcript is isn't known, as nothing then says the session hasn't started.
+	// is true when where the transcript is isn't known, as nothing then says the session hasn't started. A resumed
+	// session (Session.From) hasn't started until its transcript has a new turn.
 	Started bool
 	// Mark stands for how far the transcript and its subagents' (beside it, in <session>/subagents/) have got: it
 	// changes when any of them grows. Background agents write only to their own transcripts.
@@ -62,6 +66,10 @@ type Transcript struct {
 
 // TranscriptTail is how much of the end of a transcript a read takes for its last assistant text.
 const TranscriptTail = 1 << 20
+
+// resumedPart is how much past Session.From a read looks at for a resumed session's first new turn. More than that with
+// none in it is taken for one.
+const resumedPart = 256 << 10
 
 // readLimit bounds a read on a worker, where a connection that dropped without a word answers nothing
 // (ErrUnreachable).
@@ -81,8 +89,11 @@ func (m Machine) Transcript(ctx context.Context, s Session, last bool) (Transcri
 		defer cancel()
 	}
 	own := part{path: p, off: -TranscriptTail}
-	if last {
+	switch {
+	case last:
 		own.max = TranscriptTail
+	case s.From > 0:
+		own.off, own.max = s.From, resumedPart
 	}
 	gots, err := m.a.read(ctx, []part{own, {path: strings.TrimSuffix(p, ".jsonl") + "/subagents/*.jsonl"}})
 	if err != nil {
@@ -96,11 +107,32 @@ func (m Machine) Transcript(ctx context.Context, s Session, last bool) (Transcri
 	for _, g := range gots[1:] {
 		fmt.Fprintf(&mark, "\x00%s:%d", path.Base(g.path), g.size)
 	}
-	t := Transcript{Started: gots[0].size >= 0, Mark: mark.String()}
+	size, data := gots[0].size, gots[0].data
+	t := Transcript{Started: size >= 0, Mark: mark.String()}
+	if s.From > 0 {
+		if at := max(size-TranscriptTail, 0); last && at < s.From { // some of the tail is from before
+			data = data[min(s.From-at, int64(len(data))):]
+		}
+		t.Started = size-s.From > int64(len(data)) || hasTurn(data)
+	}
 	if last {
-		t.Last = lastAssistantIn(bytes.NewReader(gots[0].data))
+		t.Last = lastAssistantIn(bytes.NewReader(data))
 	}
 	return t, nil
+}
+
+// hasTurn is whether data, lines of a transcript, has an entry of a turn: a prompt or an answer. Claude Code writes
+// others as it opens a session.
+func hasTurn(data []byte) bool {
+	for line := range bytes.Lines(data) {
+		var e struct {
+			Type string `json:"type"`
+		}
+		if json.Unmarshal(line, &e) == nil && (e.Type == "user" || e.Type == "assistant") {
+			return true
+		}
+	}
+	return false
 }
 
 // lastAssistantIn is the text of the last assistant entry in a Claude Code transcript (JSON lines) read from r, or

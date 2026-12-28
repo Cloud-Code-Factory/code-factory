@@ -248,6 +248,32 @@ func (s *Server) Refuse(repo string, number int, closing, edits bool) {
 	})
 }
 
+// SetWorkerLogin changes the login gh on the fake worker is signed in as, which is the Mac's until then.
+func (s *Server) SetWorkerLogin(login string) {
+	s.t.Helper()
+	s.editWorld("workerLogin", func(json.RawMessage) any { return login })
+}
+
+// Assignees are the logins one of repo's issues is assigned to in the fake gh now.
+func (s *Server) Assignees(repo string, number int) []string {
+	s.t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.ghDir, "issues.json"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var w struct {
+		Issues map[string][]Issue `json:"issues"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		s.t.Fatal(err)
+	}
+	i := slices.IndexFunc(w.Issues[repo], func(is Issue) bool { return is.Number == number })
+	if i < 0 {
+		s.t.Fatalf("the fake gh has no issue #%d in %s", number, repo)
+	}
+	return w.Issues[repo][i].Assignees
+}
+
 // IssueState is the state the fake gh has for one of repo's issues now: OPEN or CLOSED.
 func (s *Server) IssueState(repo string, number int) string {
 	s.t.Helper()

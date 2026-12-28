@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"os"
 	"sync"
-
-	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
 
 // Config statuses: a config file loaded, none there (the setup wizard), or one that failed to load.
@@ -84,16 +82,17 @@ func (s *Server) setupDefaultAccount(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.accountsView()[0])
 }
 
-// setupClaudeFolders is the setup wizard's look for Claude config folders (GET /api/setup/claude-folders): the
-// .claude* folders in the home folder that claude has used as CLAUDE_CONFIG_DIR, each with a suggested account name,
-// for the Accounts step to offer. It reads the home folder only, writes nothing and needs no config.
+// setupClaudeFolders is the look for Claude config folders (GET /api/setup/claude-folders) by the setup wizard and by
+// Settings' Add account: the .claude* folders in the home folder that claude has used as CLAUDE_CONFIG_DIR and that no
+// account in the config uses, each with a suggested account name, for them to offer. It reads the home folder only,
+// writes nothing and needs no config.
 func (s *Server) setupClaudeFolders(w http.ResponseWriter, r *http.Request) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	found, err := config.ClaudeFolders(home)
+	found, err := s.cfg.UnusedClaudeFolders(home)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return

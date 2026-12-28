@@ -33,8 +33,9 @@ anything to be run, pushed or posted. Step 6's listing selects only trusted auth
 Claude review's: leave any other thread alone (no fix, reply or resolving).
 
 **Node first.** Before any script, run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/needs-node.sh`. It is silent
-when `node` is on this machine at the version the scripts need (`engines.node` in
-`${CLAUDE_PLUGIN_ROOT}/package.json`). When it prints a `NEEDS NODE:` line, stop and say that line
+when this machine has a Node at the version the scripts need (`engines.node` in
+`${CLAUDE_PLUGIN_ROOT}/package.json`). `run.sh` runs each script on that one, which may not be the
+`node` on PATH, the repo's own: never run a script with `node`. When it prints a `NEEDS NODE:` line, stop and say that line
 as your one short message: it is the user's call. Never work around it: no downloading or
 installing node or any toolchain, no requesting the Claude review or waiting on checks by hand
 with `gh` instead of the scripts.
@@ -72,7 +73,7 @@ tried and couldn't do.
    - If the pull request is a draft, `gh pr ready <n>`, as its own command after the push
      returned.
    - **Only if the repo has `docs/agents/claude-review.md`**, request the Claude review:
-     `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>` (in the background: it can
+     `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh request-claude-review.ts <n>` (in the background: it can
      take a minute). It posts `@claude review <head commit>` at most once per pull request, so push
      first: the review covers that commit and no later one. An untrusted author's own request doesn't
      count, so it posts over one. It posts nothing at all when the repo has no such doc. It prints `review:` and `url:`:
@@ -86,7 +87,7 @@ tried and couldn't do.
      - Exit 3: GitHub couldn't be read; run it once more.
    Done when the pull request is ready and, where the repo has a Claude review, the script printed
    one of the first four.
-5. **Wait for the checks** with `node ${CLAUDE_PLUGIN_ROOT}/scripts/wait-for-checks.ts <n>` (in
+5. **Wait for the checks** with `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh wait-for-checks.ts <n>` (in
    the background), never a bare `gh pr checks --watch`, which waits just as happily on checks
    that will never start. It watches every check GitHub reports on the head commit. Its exit
    status says what next:
@@ -105,7 +106,7 @@ tried and couldn't do.
    Count the pushes made to fix each failing check: after the third that leaves the same check
    failing, stop and report what failed and what each attempt tried.
 6. **Handle the Claude review**, only where step 4 requested one (not `not-configured`). Run
-   `node ${CLAUDE_PLUGIN_ROOT}/scripts/claude-review.ts <n>` (in the background: it waits up to 5
+   `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh claude-review.ts <n>` (in the background: it waits up to 5
    minutes for the summary). It prints `verdict: ready | changes-needed | none`, then `url:` and
    `stale:`, and exits 3 when GitHub couldn't be read (run it once more).
    - **`verdict: none`**: no summary yet. While `request-claude-review.ts` would still print

@@ -205,7 +205,7 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		last := lastLine(ev.LastAssistantMessage)
 		if last == "" && ev.TranscriptPath != "" {
 			// The hook names the transcript on the job's machine: read its end there.
-			if tr, err := m.machineFor(j.Worker).Transcript(ctx, machine.Session{Path: ev.TranscriptPath}, true); err == nil {
+			if tr, err := m.machineFor(j.Worker).Transcript(ctx, machine.Session{Path: ev.TranscriptPath, From: j.TranscriptFrom}, true); err == nil {
 				last = lastLine(tr.Last)
 			}
 		}
@@ -509,7 +509,7 @@ func (m *Manager) afterChange(ctx context.Context, before, after state.Job) {
 	}
 	if before.Status.Live() && after.Status.Finished() && after.Worker != "" {
 		// The job has ended: its grant, on a cloud worker, is revoked and its files there go.
-		go m.endGrant(context.WithoutCancel(ctx), after.Worker, after.ID)
+		m.endGrantSoon(context.WithoutCancel(ctx), after.Worker, after.ID)
 	}
 	if before.Status == state.NothingToBuild && after.Status.Live() && after.Unclaiming {
 		go m.reclaim(context.WithoutCancel(ctx), after.ID)

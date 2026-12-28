@@ -1,6 +1,6 @@
 // Says where each issue sits among sub-issues, so implement-issues leaves out the ones a spec builds.
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/issue-place.ts <issue number>...
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh issue-place.ts <issue number>...
 //
 // One line per issue, `#<n> <place>`:
 //

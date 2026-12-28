@@ -77,7 +77,7 @@ func ForRepo(a state.Auto, globalPaused bool, jobs []state.Job, q tracker.Queue,
 }
 
 // busyTime is how long, between since and now, at least one of repo's jobs was running: each from its start until it
-// ended (merged, failed or stopped), or until now while it is live. Jobs running at once count once.
+// ended (merged, failed or stopped), or until now while it is live; not between an end and a resume. Jobs running at once count once.
 func busyTime(repo string, jobs []state.Job, since, now time.Time) time.Duration {
 	type span struct{ from, to time.Time }
 	var spans []span
@@ -85,19 +85,17 @@ func busyTime(repo string, jobs []state.Job, since, now time.Time) time.Duration
 		if j.Repo != repo || j.Started.IsZero() {
 			continue
 		}
-		to := now
-		if !j.Status.Live() {
-			to = j.EndedAt()
-		}
-		from := j.Started
-		if from.Before(since) {
-			from = since
-		}
-		if to.After(now) {
-			to = now
-		}
-		if to.After(from) {
-			spans = append(spans, span{from, to})
+		for _, r := range j.Runs(now) {
+			from, to := r.From, r.To
+			if from.Before(since) {
+				from = since
+			}
+			if to.After(now) {
+				to = now
+			}
+			if to.After(from) {
+				spans = append(spans, span{from, to})
+			}
 		}
 	}
 	slices.SortFunc(spans, func(a, b span) int { return a.from.Compare(b.from) })
@@ -116,8 +114,8 @@ func busyTime(repo string, jobs []state.Job, since, now time.Time) time.Duration
 }
 
 // ForRepoAutoOff is repo's estimate as of now while its Auto is off, from its jobs (all jobs will do: only its own
-// count). Each live job should end at its start plus the repo's typical job length, or now if it's already past
-// that; the finish is the latest of those ends. The work left is only its live jobs' issues: with Auto off nothing
+// count). Each live job should end once it has run the repo's typical job length (what it ran before a resume counts), or
+// now if it's already past that; the finish is the latest of those ends. The work left is only its live jobs' issues: with Auto off nothing
 // starts from the queue.
 func ForRepoAutoOff(repo string, jobs []state.Job, now time.Time) Repo {
 	e := Repo{AutoOff: true}
@@ -139,7 +137,7 @@ func ForRepoAutoOff(repo string, jobs []state.Job, now time.Time) Repo {
 	default:
 		e.Finish = now
 		for _, j := range live {
-			if end := j.Started.Add(e.JobLength); end.After(e.Finish) {
+			if end := j.Started.Add(e.JobLength - ran(j.EarlierRuns)); end.After(e.Finish) {
 				e.Finish = end
 			}
 		}
@@ -147,8 +145,8 @@ func ForRepoAutoOff(repo string, jobs []state.Job, now time.Time) Repo {
 	return e
 }
 
-// JobLength is repo's typical job length: the median time from start to merge of its LengthJobs most recently merged
-// jobs, of any age, however they were started, dismissed or not; false when it has never merged a job.
+// JobLength is repo's typical job length: the median time from start to merge, less any between an end and a resume, of
+// its LengthJobs most recently merged jobs, of any age, however they were started, dismissed or not; false when it has never merged a job.
 func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
 	var merged []state.Job
 	for _, j := range jobs {
@@ -163,7 +161,7 @@ func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
 	merged = merged[:min(len(merged), LengthJobs)]
 	lengths := make([]time.Duration, len(merged))
 	for i, j := range merged {
-		lengths[i] = max(j.EndedAt().Sub(j.Started), 0)
+		lengths[i] = ran(j.Runs(j.EndedAt()))
 	}
 	slices.Sort(lengths)
 	n := len(lengths)
@@ -171,6 +169,15 @@ func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
 		return lengths[n/2], true
 	}
 	return (lengths[n/2-1] + lengths[n/2]) / 2, true
+}
+
+// ran is how long runs took together.
+func ran(runs []state.Run) time.Duration {
+	var d time.Duration
+	for _, r := range runs {
+		d += max(r.To.Sub(r.From), 0)
+	}
+	return d
 }
 
 // MaxFinish caps how far off a finish can be, so a tiny rate can't overflow time.Duration.

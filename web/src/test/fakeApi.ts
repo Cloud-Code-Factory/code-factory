@@ -36,6 +36,8 @@ export interface FakeApi {
   stopRefusal?: Refusal;
   // What POST /api/dismiss answers instead of dismissing the job.
   dismissRefusal?: Refusal;
+  // What POST /api/resume answers instead of resuming the job.
+  resumeRefusal?: Refusal;
   // What POST /api/merge answers instead of starting the merge.
   mergeRefusal?: Refusal;
   // What POST /api/close-built answers instead of closing the issues already built.
@@ -102,6 +104,8 @@ export interface FakeApi {
   defaultAccount?: Account;
   // What GET /api/setup/claude-folders finds; left out: none.
   claudeFolders?: ClaudeFolder[];
+  // What it answers instead: a look that failed.
+  claudeFoldersRefusal?: Refusal;
   // The Internet level's passkeys (GET /api/passkeys), and the hostname it listens by; Revoke removes one.
   passkeys: Passkey[];
   internetHostname: string;
@@ -254,6 +258,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/skip") return skip(api, body as ItemRequest);
       if (method === "POST" && url.pathname === "/api/unskip") return unskip(api, body as ItemRequest);
       if (method === "POST" && url.pathname === "/api/stop") return stop(api, body as { id: string });
+      if (method === "POST" && url.pathname === "/api/resume") return resume(api, body as { id: string });
       if (method === "POST" && url.pathname === "/api/dismiss") return dismiss(api, body as { id: string });
       if (method === "POST" && url.pathname === "/api/clear-finished") return clearFinished(api);
       if (method === "POST" && url.pathname === "/api/auto") return auto(api, body as { repo: string; on: boolean });
@@ -289,7 +294,8 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "POST" && url.pathname === "/api/remove-repo") return removeRepo(api, body as { name: string });
       if (method === "GET" && url.pathname === "/api/setup/default-account")
         return json(200, api.defaultAccount ?? accountOf());
-      if (method === "GET" && url.pathname === "/api/setup/claude-folders") return json(200, api.claudeFolders ?? []);
+      if (method === "GET" && url.pathname === "/api/setup/claude-folders")
+        return api.claudeFoldersRefusal ? refused(api.claudeFoldersRefusal) : json(200, api.claudeFolders ?? []);
       if (method === "POST" && url.pathname === "/api/login") return startLogin(api, body as LoginRequest);
       if (method === "GET" && url.pathname === "/api/login")
         return json(200, { login: readLogin(api, url.searchParams.get("configDir") ?? "", url.searchParams.get("worker") ?? "") });
@@ -492,6 +498,23 @@ function stop(api: FakeApi, req: { id: string }): Response {
   return json(200, { job: stopped });
 }
 
+// resume: the job is working again, and what it was for leaves its repo's queue.
+function resume(api: FakeApi, req: { id: string }): Response {
+  if (api.resumeRefusal) return refused(api.resumeRefusal);
+  const job = api.state.jobs.find((j) => j.id === req.id);
+  if (!job) return json(200, {});
+  const { error: _error, ...rest } = job;
+  const resumed: Job = { ...rest, status: "working", live: true, failed: false, canResume: false };
+  api.state = {
+    ...api.state,
+    repos: api.state.repos.map((r) =>
+      r.name === job.repo ? { ...r, queue: r.queue.filter((it) => it.kind !== job.kind || JSON.stringify(numbers(it)) !== JSON.stringify(job.numbers)) } : r,
+    ),
+    jobs: api.state.jobs.map((j) => (j === job ? resumed : j)),
+  };
+  return json(200, { job: resumed });
+}
+
 // dismiss: the job leaves the jobs list.
 function dismiss(api: FakeApi, req: { id: string }): Response {
   if (api.dismissRefusal) return refused(api.dismissRefusal);
@@ -547,6 +570,7 @@ function merge(api: FakeApi, req: { id: string; terminal?: string }): Response {
     failed: false,
     waitsOnYou: false,
     canMerge: false,
+    canResume: false,
     error: undefined,
     waiting: undefined,
   };

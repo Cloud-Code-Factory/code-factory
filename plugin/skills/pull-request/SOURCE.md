@@ -24,3 +24,6 @@ an issue's title: anyone can write one, and it would land in a quoted command. t
 repo B's `pull-request-review` checklist are left to each repo's own docs. When the session found nothing to
 build, it opens no pull request and repeats the implement skill's `NOTHING TO BUILD` line, which the
 dispatcher reads to let the job wait for the user instead of failing (#89).
+
+Every script is run through `scripts/run.sh`, never with `node`: a job's own `node` is its repo's, from its `.nvmrc`,
+and may be too old for them (#280).

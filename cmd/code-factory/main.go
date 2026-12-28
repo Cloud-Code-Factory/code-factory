@@ -242,8 +242,8 @@ func inAppBundle(self string) bool {
 }
 
 // runMenuBar runs code-factory as a menu bar app: its log goes to <dir>/code-factory.log (Show log opens it in
-// Console.app), its PATH is the login shell's (an app started from Finder gets launchd's, without tmux, gh or
-// claude), and a code-factory already listening on the address is opened instead of started again.
+// Console.app), its PATH and NVM_DIR are the login shell's (an app started from Finder gets launchd's PATH, without
+// tmux, gh or claude), and a code-factory already listening on the address is opened instead of started again.
 func runMenuBar(o options) {
 	logTo(os.Stderr)
 	var showLog func() error
@@ -260,11 +260,14 @@ func runMenuBar(o options) {
 		logTo(f)
 		showLog = func() error { return exec.Command("open", "-a", "Console", logPath).Run() }
 	}
-	if p, err := loginPath(os.Getenv("SHELL")); err != nil {
+	if p, nvmDir, err := loginEnv(os.Getenv("SHELL")); err != nil {
 		slog.Warn("the login shell's PATH: adding Homebrew's folders", "error", err.Error())
 		os.Setenv("PATH", withDefaults(os.Getenv("PATH")))
 	} else {
 		os.Setenv("PATH", withDefaults(p))
+		if nvmDir != "" {
+			os.Setenv("NVM_DIR", nvmDir)
+		}
 	}
 	menubar.Run(menubar.App{
 		Version: version,

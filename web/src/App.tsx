@@ -39,6 +39,7 @@ import { SidePanel } from "./SidePanel";
 import { CanChooseFolder, NamesFolders } from "./FolderField";
 import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
+import { NoAnswer } from "./NoAnswer";
 import { NeedsYouChip, waitKey } from "./NeedsYou";
 import { statusWord } from "./statusWords";
 import { type DeskItem, Desktop } from "./desktop/Desktop";
@@ -108,12 +109,14 @@ export function App() {
   const settingsTab = useSettingsTab();
   const settings = settingsTab !== null;
   const guideRoute = useGuide();
-  // At the Internet level the service worker is installed as the page loads: it shows push notifications and opens
-  // the console at a tap (ADR 0008). Nowhere else: the LAN level has no secure context, and loopback gets no push.
-  const pushHere = load.kind === "ok" && load.state.remote.push === true;
+  // On the Mac's own console and at the Internet level the service worker is installed as the page loads (ADR 0008): it
+  // says when the console can't be loaded as Code Factory isn't running, and at the Internet level it shows push
+  // notifications and opens the console at a tap. Installing it asks for no permission. Never at the LAN level, which
+  // has no secure context.
+  const workerHere = load.kind === "ok" && consoleLevel(load.state.remote) !== "lan";
   useEffect(() => {
-    if (pushHere && browserPush.canPush()) browserPush.register().catch(() => {});
-  }, [pushHere]);
+    if (workerHere && browserPush.canRegister()) browserPush.register().catch(() => {});
+  }, [workerHere]);
   const [ended, setEnded] = useState<ReadonlySet<string>>(new Set());
   const [focusReq, setFocusReq] = useState<{
     key: string;
@@ -207,6 +210,13 @@ export function App() {
       const { [key]: _gone, ...wins } = l.wins;
       return { ...l, wins, opened: l.opened.filter((k) => k !== key) };
     });
+  // A job that ended has no window to keep closed: resumed, here or on another device, its window shows again.
+  const endedNow = load.kind === "ok" ? load.state.jobs.filter((j) => !j.live && ended.has(j.id)).map((j) => j.id).join("\n") : "";
+  useEffect(() => {
+    if (endedNow === "") return;
+    const over = endedNow.split("\n");
+    setEnded((e) => new Set([...e].filter((id) => !over.includes(id))));
+  }, [endedNow]);
   // The window full window: the one the address names, while it's on the desktop. An address left naming a window
   // that's gone (its job ended, or a reload after) puts nothing full window.
   const terminals = load.kind === "ok" ? load.state.terminals : [];
@@ -364,6 +374,9 @@ export function App() {
     act(() => startJob(repo, it, { worker, anyway }), (j) => {
       if (layoutRef.current.spotlight && !narrow) raise(j.id, false);
     });
+  // resumed shows the window of a job just resumed from the Terminals view as a start's is shown: in front, the keyboard
+  // staying where it was. It may have been minimized as it ended.
+  const resumed = (j: Job) => raise(j.id, false);
   const auto = (repo: string, on: boolean) => act(() => setAuto(repo, on));
   const pause = (on: boolean) => act(() => setPaused(on));
   const label = (repo: string, name: string) =>
@@ -555,6 +568,7 @@ export function App() {
             <a href={signInHref(load.signIn)}>Sign in with your passkey</a>
           </p>
         )}
+        {load.kind === "noAnswer" && <NoAnswer />}
         {load.kind === "error" && <p role="alert">{load.message}</p>}
         {problem && <p role="alert">{problem}</p>}
         {load.kind === "ok" &&
@@ -660,6 +674,7 @@ export function App() {
                       terminals={terminals}
                       windows={unowned ?? []}
                       onShowJob={show}
+                      onResumed={resumed}
                       onShowTerminal={(t) => showKey(blankKey(t))}
                     />
                   }

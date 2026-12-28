@@ -119,8 +119,10 @@ func (m *Manager) endAs(ctx context.Context, seen state.Job, o outcome) (state.J
 		why += err.Error()
 	}
 	now, err := m.recordEnd(ctx, j, func(x *state.Job) {
+		// At a dialog claude opens with, before any prompt: nothing to resume, unless it is a resumed session's.
+		x.NeverStarted = (x.WaitKind == WaitTrust || x.WaitKind == WaitSetup) && !x.Hooked && !x.Resumed()
 		x.Status, x.Waiting, x.WaitKind, x.WindowRecord = o.status, "", "", left
-		x.Claimed, x.ServerLost = after.Claimed, o.serverLost
+		x.Claimed, x.Released, x.ServerLost = after.Claimed, after.Released, o.serverLost
 		// Ended while it waited with nothing to build: the report still stands, and its Error, why an earlier click didn't
 		// finish, goes.
 		x.NothingToBuild = j.Status == state.NothingToBuild || o.report != ""
@@ -193,6 +195,8 @@ func (m *Manager) release(ctx context.Context, j *state.Job, why string) error {
 	err := claims.Release(context.WithoutCancel(ctx), repo, left, j.Name, why)
 	m.refreshAfterChange(ctx, repo)
 	if err != nil {
+		on := claims.StillOn(err) // the others aren't the job's any more (toClaim)
+		j.Released = slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(on, n) })
 		return fmt.Errorf("releasing its claims: %w", err)
 	}
 	j.Claimed = false

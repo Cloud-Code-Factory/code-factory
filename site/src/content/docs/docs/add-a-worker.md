@@ -257,7 +257,8 @@ optional, and the same test with the same result, except that:
 - It runs on the Mac you are using, so the Mac is slow for a few minutes.
 - It stops when less than 25% of the memory would be left available, not 15%.
 - It measures the Mac with the apps you have open at the time. Closing some may change the result.
-- It needs `node` and `git` on the Mac, and says which is missing or too old.
+- It needs `node` and `git` on the Mac, and says which is missing or too old. It finds Node as
+  [a job's scripts do](/docs/concepts/jobs/#which-node-a-job-uses), so an older default is fine.
 - It is refused while the Mac has jobs or open terminals, and names them. While it runs, no job or terminal starts on the
   Mac, by Auto or by hand, and the top of the console says so. Jobs on workers carry on, and Auto still starts jobs there.
 

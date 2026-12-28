@@ -468,6 +468,25 @@ main > p {
   color: var(--warn-text);
 }
 
+/* Code Factory isn't running, or can't be reached: an ordinary notice in place of the console, not an error */
+.no-answer {
+  align-self: center;
+  max-width: 34em;
+  margin-top: 10vh;
+  padding: var(--s5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 16px;
+}
+.no-answer > h2 {
+  margin-bottom: var(--s2);
+}
+.no-answer > p {
+  margin: 0;
+}
+
 /* a repo's jobs waiting for a worker */
 .worker-wait {
   padding: var(--s1) var(--s2);
@@ -1611,8 +1630,8 @@ body:has(.win-full) main {
 .win-row-error {
   color: var(--bad-text);
 }
-/* The Finished section: jobs that aren't live, after the window rows, each with Merge where it applies and
-   Dismiss; Clear finished by its heading. */
+/* The Finished section: jobs that aren't live, after the window rows, each with Merge and Resume where they
+   apply, and Dismiss; Clear finished by its heading. */
 .win-finished {
   margin-top: var(--s4);
 }

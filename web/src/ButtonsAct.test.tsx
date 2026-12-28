@@ -14,7 +14,7 @@ import { needsYouList, showView } from "./test/views";
 const merging = job({ id: "j1", status: "waiting-for-merge", waiting: "ready to merge", canMerge: true, pr: 30 });
 const nothing = job({ id: "j2", status: "nothing-to-build", waiting: "built already", nothingToBuild: true, built: [2] });
 const working = job({ id: "j3" });
-const failed = job({ id: "j4", status: "failed", error: "tests failed" });
+const failed = job({ id: "j4", status: "failed", error: "tests failed", canResume: true });
 const review = terminal({ id: "t7", name: "widgets-review-52", kind: "claude", pullRequest: 52, canMerge: true });
 
 const state: Partial<State> = {
@@ -51,6 +51,7 @@ const close: Button = { name: `Close #2 and end ${nothing.name}`, busy: "Closing
 const end: Button = { name: `End job ${nothing.name}`, busy: "Ending…", path: "/api/end-job" };
 const stop: Button = { name: `Stop ${working.name}`, busy: "Stopping…", path: "/api/stop" };
 const dismiss: Button = { name: `Dismiss ${failed.name}`, busy: "Dismissing…", path: "/api/dismiss" };
+const resume: Button = { name: `Resume ${failed.name}`, busy: "Resuming…", path: "/api/resume" };
 const clear: Button = { name: "Clear finished", busy: "Clearing…", path: "/api/clear-finished" };
 const closeTerminal: Button = { name: `Close ${review.name}`, busy: "Closing…", path: "/api/terminal/close", confirm: "Close terminal" };
 const refresh: Button = { name: "Refresh from GitHub", busy: "Reading from GitHub…", path: "/api/refresh" };
@@ -66,6 +67,7 @@ const desktop: [string, Button, Place][] = [
   ["Terminals", close, inTerminals],
   ["Terminals", end, inTerminals],
   ["Terminals", stop, inTerminals],
+  ["Terminals", resume, inTerminals],
   ["Terminals", dismiss, inTerminals],
   ["Terminals", clear, inTerminals],
   ["Terminals", closeTerminal, inTerminals],
@@ -75,23 +77,25 @@ const phone: [string, Button, Place][] = [
   ["Overview", merge, onTab(/Overview/)],
   ["Overview", close, onTab(/Overview/)],
   ["Overview", end, onTab(/Overview/)],
+  ["Overview", resume, onTab(/Overview/)],
   ["Overview", dismiss, onTab(/Overview/)],
   ["a job's window", stop, inPhoneWindow(working.name)],
   ["a review terminal's window", mergeReview, inPhoneWindow(review.name)],
   ["a review terminal's window", closeTerminal, inPhoneWindow(review.name)],
+  ["Windows", resume, onTab(/Windows/)],
   ["Windows", dismiss, onTab(/Windows/)],
   ["Windows", clear, onTab(/Windows/)],
   ["Repos", refresh, onTab(/Repos/)],
 ];
 
-const LOST = "the connection was lost";
+const LOST = "Code Factory didn't answer. Try again in a moment.";
 
 // open shows the console, with the call to path on its way until refuse, and the read after it until its answer.
 function open(path: string) {
   const api = installFakeApi(state);
   let refuse = () => {};
   api.hold[path] = new Promise<void>((_, reject) => {
-    refuse = () => reject(new Error(LOST));
+    refuse = () => reject(new TypeError("Failed to fetch"));
   });
   render(<App />);
   return { api, refuse: () => act(async () => refuse()) };

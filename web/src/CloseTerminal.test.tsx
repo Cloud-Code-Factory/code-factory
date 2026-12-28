@@ -121,13 +121,13 @@ describe("closing a terminal", () => {
   it("closes even when the choice can't be saved, says why, and asks the next time", async () => {
     const api = show();
     let refuse = () => {};
-    api.hold[SKIP] = new Promise<void>((_, reject) => (refuse = () => reject(new Error("the disk is full"))));
+    api.hold[SKIP] = new Promise<void>((_, reject) => (refuse = () => reject(new TypeError("Failed to fetch"))));
     closeIn(await windowOf(claude.name), claude.name);
     await tick();
     await press("Close terminal");
     await act(async () => refuse());
     await gone(claude.name);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't save.*the disk is full/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't save.*Code Factory didn't answer/);
     closeIn(await windowOf(shell.name), shell.name);
     expect(await dialog()).toBeInTheDocument();
   });

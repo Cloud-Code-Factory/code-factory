@@ -1,11 +1,11 @@
 ---
 title: Using the console
-description: The console's side panel, windows, images, copying text and Open in Claude, installing it like an app, and using it on a phone, with push notifications.
+description: The console's side panel, windows, images, copying text and Open in Claude, installing it like an app, what it shows when Code Factory isn't running, and using it on a phone, with push notifications.
 ---
 
 The **console** is the page where you watch your jobs and answer them. This page covers its [side panel](#the-side-panel)
-and windows, [installing it](#installing-the-console) like an app, using it [on a phone](#on-a-phone), and
-[push notifications](#push-notifications).
+and windows, [installing it](#installing-the-console) like an app, what it shows
+[when Code Factory isn't running](#when-code-factory-isnt-running), using it [on a phone](#on-a-phone), and [push notifications](#push-notifications).
 
 ## The side panel
 
@@ -167,6 +167,17 @@ Browsers allow installing the console, and push notifications, only on a secure 
 HTTP on an address, so it offers neither: use the Internet level for them. This Mac's own console can be installed because
 browsers count `127.0.0.1` as secure.
 
+## When Code Factory isn't running
+
+With Code Factory stopped, the console on this Mac says **Code Factory isn't running. Open it from Applications to
+continue.** On another device it says **Can't reach Code Factory**, as it can't tell why: this Mac may be asleep or
+offline, Code Factory may not be running, or the device itself may be offline. Either way there's nothing to reload: the
+console comes back by itself, where you were, a few seconds after Code Factory answers again.
+
+You see the same message when you open the console meanwhile, installed or in a browser tab, if that browser has opened it
+before while Code Factory was running. At the [LAN level](/docs/remote-access/#the-levels) only a console that's already
+open shows it, and opening one gives the browser's own error page: browsers allow what it takes only on a secure page.
+
 ## On a phone
 
 To set up a phone or tablet:
@@ -190,7 +201,7 @@ window's link (a reload, a notification's tap), it opens on that window, with **
 
 ### The Overview tab
 
-![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
+![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
 
 **Overview** is one page to scroll, with every row shown. It names work by the title of its spec, issue or pull request,
 and leaves out a section with nothing in it. From top to bottom:
@@ -200,7 +211,8 @@ and leaves out a section with nothing in it. From top to bottom:
   are on the row.
 - **Running now**: every other running job, with its repo, the machine it's on, for how long it has run and its status,
   or **worker unreachable**. Tap one to open its window.
-- **Failed**: failed jobs, the last started first, each with its error and **Dismiss**. They have no window to open.
+- **Failed**: failed jobs, the last started first, each with its error, **Dismiss** and, where it
+  applies, [**Resume**](/docs/concepts/jobs/#resuming-a-job). They have no window to open.
 - **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
   above them when Auto is paused in every repo. Tap one to go to the repo's card in **Repos**, where **Start** is. The tap itself starts
   nothing.
@@ -230,7 +242,7 @@ and each [terminal](/docs/concepts/terminals/).
 - A running job whose window closed keeps its row, and so does a Claude terminal that needs you after its window closed
   (its terminal ended while the session runs on). A tap opens the window again.
 - After the windows, a **Finished** section lists the jobs that aren't running any more (merged, failed, stopped),
-  each with its status, issue links, pull request and error, **Merge** where it applies and **Dismiss**, and
+  each with its status, issue links, pull request and error, **Merge** and **Resume** where they apply, **Dismiss**, and
   **Clear finished** above them. A finished job that still waits on you is listed there only, and says why.
 - With nothing open and nothing finished, the list points you to **Repos**.
 

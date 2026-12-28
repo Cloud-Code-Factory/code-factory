@@ -43,14 +43,17 @@ describe("On a remote device", () => {
     expect(screen.getByText(/Add a repo on the Mac, the computer that runs Code Factory/)).toBeInTheDocument();
   });
 
-  it("doesn't offer Add repo or Add account in Settings", async () => {
-    installFakeApi({ repos: [repo], accounts, remote: tablet });
+  it("doesn't offer Add repo or Add account in Settings, nor any folder found on the Mac", async () => {
+    const api = installFakeApi({ repos: [repo], accounts, remote: tablet });
+    api.claudeFolders = [{ configDir: "~/.claude-play", suggestedName: "play" }];
     open("&/settings");
     render(<App />);
     const settings = await screen.findByRole("dialog", { name: "Settings" });
     await within(settings).findByRole("listitem", { name: "work" });
     expect(within(settings).queryByRole("button", { name: "Add account" })).not.toBeInTheDocument();
     expect(within(settings).getByText(/Add an account on the Mac, the computer that runs Code Factory/)).toBeInTheDocument();
+    expect(within(settings).queryByRole("group", { name: /^Found/ })).not.toBeInTheDocument();
+    expect(api.calls.some((c) => c.path === "/api/setup/claude-folders")).toBe(false);
     fireEvent.click(within(settings).getByRole("tab", { name: "Repos" }));
     expect(await within(settings).findByText(/Add a repo on the Mac/)).toBeInTheDocument();
     expect(within(settings).queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();

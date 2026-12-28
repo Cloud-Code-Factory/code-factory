@@ -16,6 +16,9 @@
 //     hasCompletedOnboarding in .claude.json), prints a line naming its session id,
 //     then reads what is typed into it, line by line, appending each to typed-<session id>.txt and echoing it.
 //
+//   - `--resume <session id>` goes on with a session: it is recorded as one, and ends at once, as the real one does, when
+//     that session has no transcript (looked for only on a named account, whose transcripts the fake writes).
+//
 //   - Typed cues act like a session (hooks.go): `!ask` shows a permission dialog and fires the Notification hook,
 //     `!ask-quiet` shows it without the hook, `!stop` ends the turn and fires the Stop hook, `!stop-bg` fires it with a
 //     background task still running (its screen saying so), `!stop-shells` fires it with background shells running
@@ -96,6 +99,14 @@ func main() {
 	session := "none"
 	if i := slices.Index(args, "--session-id"); i >= 0 && i+1 < len(args) {
 		session = args[i+1]
+	}
+	if i := slices.Index(args, "--resume"); i >= 0 && i+1 < len(args) {
+		session = args[i+1]
+		if p := (&hooks{session: session}).transcriptPath(); os.Getenv("CLAUDE_CONFIG_DIR") != "" {
+			if _, err := os.Stat(p); err != nil {
+				fail("No conversation found with session ID: " + session)
+			}
+		}
 	}
 	fmt.Printf("fake claude: session %s\n", session)
 	fmt.Print(workingScreen)

@@ -80,7 +80,7 @@ for (const name of skills) {
 
   test(`${name}: reads issues through issue-context.ts, so untrusted authors' text is data`, () => {
     const text = skillText(name);
-    assert.match(text, /scripts\/issue-context\.ts/);
+    assert.match(text, /scripts\/run\.sh issue-context\.ts/);
     // gh issue view's comments carry every author's text, a stranger's included.
     assert.doesNotMatch(text, /gh issue view[^`]*comments/);
     assert.doesNotMatch(text, /gh issue view[^`]*\bbody\b/);
@@ -147,7 +147,7 @@ test("implement-issues: a group of one is built in the session, with no issue br
 
 test("implement-issues: leaves out a spec's sub-issues by the sub-issue tree, not a spec label", () => {
   const text = skillText("implement-issues");
-  assert.match(text, /scripts\/issue-place\.ts/);
+  assert.match(text, /scripts\/run\.sh issue-place\.ts/);
   assert.match(text, /below-spec/);
   assert.doesNotMatch(text, /spec label|carries the spec|labels \| map/);
   assert.ok(existsSync(join(pluginDir, "scripts", "issue-place.ts")), "the script is in the plugin");

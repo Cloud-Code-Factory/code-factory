@@ -212,6 +212,16 @@ func TestOutsideTheAPINeedsNoToken(t *testing.T) {
 	}
 }
 
+// The Mac's own console has the service worker, for the message it shows when Code Factory isn't running (ADR 0008).
+func TestTheMacsConsoleHasTheServiceWorker(t *testing.T) {
+	s := guarded(t, fstest.MapFS{"sw.js": {Data: []byte("// the worker")}})
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, call{path: "/sw.js"}.request())
+	if w.Code != 200 || w.Body.String() != "// the worker" || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" {
+		t.Errorf("GET /sw.js = %d %q %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
+	}
+}
+
 func TestThePageItself(t *testing.T) {
 	s := guarded(t, nil)
 	w := httptest.NewRecorder()

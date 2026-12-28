@@ -54,6 +54,9 @@ since the merge gate now decides whether a missing review is still coming or can
 and other repos keep the Claude GitHub App. When there are several, the newest one that covers the head counts
 (`currentSummary`), since a request can name an older commit and its review mustn't hide the head's.
 
+The usage lines of both name `run.sh` (written fresh here), which runs every script here on the node `needs-node.sh`
+picks: a job's own `node` is its repo's, from its `.nvmrc`, and may be too old for them (#280).
+
 Written fresh here: `wait-for-checks.ts` (repo A's and trip-eagle's `wait-for-checks.sh`
 were untested and named their own CI workflow and jobs; this one watches whatever checks the head
 commit has), with `wait-for-checks.test.ts` and the fake `gh` in `testdata/`.

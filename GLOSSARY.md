@@ -21,11 +21,11 @@ Up to the repo's issues per group (5 by default) of its oldest available issues 
 _Avoid_: batch, set
 
 **Job**:
-One queue item taken from Start until it is merged or stopped.
+One queue item taken from Start until it is merged or stopped. A failed or stopped job goes on as the same job when it is resumed.
 _Avoid_: run, task
 
 **Session**:
-The one Claude Code session that runs a job, from its first prompt through its merge. A job has exactly one, on the Mac or on a worker.
+The one Claude Code session that runs a job, from its first prompt through its merge. A job has exactly one, on the Mac or on a worker, and goes on in it when it is resumed.
 _Avoid_: agent
 
 **Window**:
@@ -36,7 +36,7 @@ _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 A way the desktop arranges its windows, on until turned off: the window in front is big, and the others are small in a column beside it. A click on a small one makes them trade places. When there are more than the column holds, those used longest ago are minimized, and they come back when there is room or when Spotlight is turned off; one minimized by hand stays minimized. Only one of Spotlight and Auto tile is on at a time. A phone has none.
 
 **Overview**:
-The first tab of the console on a phone, and where it opens: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap opens a window or a repo's card, and Merge and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. The Windows tab beside it lists every window instead. The desktop has none.
+The first tab of the console on a phone, and where it opens: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. The Windows tab beside it lists every window instead. The desktop has none.
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
 **Needs you**:
@@ -56,7 +56,7 @@ One part of a window's life on a machine (making its worktree, opening it, readi
 _Avoid_: action, operation
 
 **Gate**:
-The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. Not the merge gate.
+The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. A resume passes it too; refused on either, the job stays as it was. Not the merge gate.
 _Avoid_: preflight
 
 **The Mac**:
@@ -123,7 +123,7 @@ A repo's open issues that carry its triage label (`needs-triage` by default), wh
 _Avoid_: inbox, backlog
 
 **Triage terminal**:
-A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
+A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. In a repo set to "only assigned to me", opening one assigns the issue to you when it has no assignee, you being the GitHub login gh is signed in as on the Mac. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
 _Avoid_: triage session, triage job
 
 **Open pull requests**:
@@ -174,7 +174,11 @@ Auto starting nothing new on a machine (this one or a worker), in every repo, wh
 _Avoid_: memory hold, throttle
 
 **Failed job**:
-A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and neither is a stopped job or one with nothing to build.
+A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and neither is a stopped job or one with nothing to build. A resumed job whose work turn ends with no pull request is stalled instead, its window and claims kept.
+
+**Resume**:
+A click on a failed or stopped job that has it go on where it left off: the same job, session, worktree, branch, account and machine, its issues claimed again. Offered when its session had started, and refused, leaving the job as it was, when that can't be done (an issue closed or claimed since, the worktree or transcript gone, its account or worker not ready). Its earlier failure no longer counts towards the failed-jobs pause. Never done by code-factory itself. Not **Resume Auto**, which lifts a repo's pause for failed jobs, nor **Resume starting**, which lifts the global Pause.
+_Avoid_: restart, retry, reopen
 
 **Nothing to build**:
 What a job's session reports when its issues are already built, or none of them can be built now. Taken only when the job's branch and worktree hold no work of their own. The job then waits for you, with no slot, until you click **Close**, which closes the issues reported as already built, or **End job**, which closes none. It is not a failed job.
@@ -203,7 +207,7 @@ Signing an account in from the console: Claude Code's own sign-in (`claude auth 
 _Avoid_: login flow, auth
 
 **Auto rate**:
-A repo's issues merged since Auto was last turned on, per hour of busy time: the part of that time when at least one of the repo's jobs was running, from a job's start until it ended (merged, failed, stopped or dismissed) or until now while it runs. Jobs running at once count once. Time with no job running doesn't count, whatever the reason: an empty queue, nothing ready, or a pause. Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed and stopped jobs add none, but their running time still counts.
+A repo's issues merged since Auto was last turned on, per hour of busy time: the part of that time when at least one of the repo's jobs was running, from a job's start until it ended (merged, failed, stopped or dismissed) or until now while it runs; between a job's end and its resume it wasn't running. Jobs running at once count once. Time with no job running doesn't count, whatever the reason: an empty queue, nothing ready, or a pause. Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed and stopped jobs add none, but their running time still counts.
 _Avoid_: throughput, velocity
 
 **Work left**:
@@ -211,7 +215,7 @@ The issues in a repo's queue that aren't skipped (a spec counts as 1), plus the 
 _Avoid_: backlog, remaining
 
 **Typical job length**:
-The median time from start to merge of a repo's most recently merged jobs: up to the last 10, of any age, however they were started, dismissed or not. It stands in for the Auto rate while the repo's Auto is off; a job's number of issues doesn't change it. A repo that has never merged a job has none.
+The median time from start to merge, less any time between an end and a resume, of a repo's most recently merged jobs: up to the last 10, of any age, however they were started, dismissed or not. It stands in for the Auto rate while the repo's Auto is off; a job's number of issues doesn't change it. A repo that has never merged a job has none.
 _Avoid_: merge rate, average job time
 
 **Finish estimate**:

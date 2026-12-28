@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
@@ -74,7 +76,8 @@ type TerminalOpening struct {
 //
 // With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>. An issue has at most
 // one open, on any machine: while one runs, it is returned and nothing new opens. Its name (window.TerminalName) may be
-// another's too: a terminal is told apart by its id, never by its name.
+// another's too: a terminal is told apart by its id, never by its name. In a repo set to "only assigned to me", an issue
+// that is nobody's is assigned to you once its terminal is open (assignTriaged).
 //
 // With a pull request (above 0) it is a review terminal, one at a time in the same way: the pull request is read again
 // (readForReview, which refuses what can't be reviewed), and its worktree has the pull request's own branch checked out
@@ -122,12 +125,48 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 			return open, nil
 		}
 	}
+	t, err := m.openNew(ctx, repo, t)
+	if err != nil || issue == 0 || !repo.OnlyAssignedToMe {
+		return t, err
+	}
+	return m.assignTriaged(ctx, repo, t), nil
+}
+
+// assignTimeout is the longest Start triage waits for GitHub to assign its issue, its terminal open already.
+const assignTimeout = 15 * time.Second
+
+// assignTriaged assigns the issue of triage terminal t, just opened in a repo set to "only assigned to me", to the
+// Mac's gh login when it is nobody's, wherever t runs: until it is assigned, the queue holds it out. A failure is
+// logged and said in t's notice, and t stays open.
+func (m *Manager) assignTriaged(ctx context.Context, repo config.Repo, t state.Terminal) state.Terminal {
+	ctx, cancel := context.WithTimeout(ctx, assignTimeout)
+	defer cancel()
+	err := claims.AssignIfNobodys(ctx, repo, t.Issue)
+	if err == nil {
+		return t
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		err = fmt.Errorf("GitHub didn't answer within %v", assignTimeout)
+	}
+	slog.Warn("a triaged issue wasn't assigned to you", "repo", repo.Name, "issue", t.Issue, "terminal", t.ID, "error", err)
+	says := fmt.Sprintf("#%d wasn't assigned to you: %v", t.Issue, err)
+	add := func(x *state.Terminal) { x.Notice = strings.TrimSpace(x.Notice + " " + says) }
+	add(&t)
+	if _, err := m.Store.UpdateTerminal(t.ID, add); err != nil {
+		slog.Warn("saving a triage terminal's notice", "terminal", t.ID, "error", err)
+	}
+	return t
+}
+
+// openNew opens t, a blank terminal OpenTerminal has checked and found no open one for.
+func (m *Manager) openNew(ctx context.Context, repo config.Repo, t state.Terminal) (state.Terminal, error) {
+	worker := t.Worker
 	if err := m.refusedBy(ctx, repo, worker, placement.Terminal); err != nil {
 		return state.Terminal{}, err
 	}
-	if o.PullRequest > 0 {
-		m.awaitReviewEnds(ctx, repo.Name, o.PullRequest, worker)
-		pr, err := m.readForReview(ctx, repo.Name, o.PullRequest, o.Fix)
+	if t.PullRequest > 0 {
+		m.awaitReviewEnds(ctx, repo.Name, t.PullRequest, worker)
+		pr, err := m.readForReview(ctx, repo.Name, t.PullRequest, t.Fix)
 		if err != nil {
 			return state.Terminal{}, err
 		}

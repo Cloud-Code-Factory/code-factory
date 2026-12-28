@@ -1,7 +1,7 @@
 // The merge gate, read once, right before /code-factory:merge merges: is this pull request ready,
 // what is left to fix, and what is still on its way.
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate.ts <pr number>
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-gate.ts <pr number>
 //
 //   gate: pass | fix | wait | merged | closed
 //   head: <the head commit it checked>     (pass it to merge-pr.ts)
@@ -450,7 +450,7 @@ export function read(pr: string): GateInput | "moved" {
 if (import.meta.main) {
   const pr = process.argv[2];
   if (!pr || !/^\d+$/.test(pr)) {
-    process.stderr.write("usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate.ts <pr number>\n");
+    process.stderr.write("usage: sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-gate.ts <pr number>\n");
     process.exit(64);
   }
   try {

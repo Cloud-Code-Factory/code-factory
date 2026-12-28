@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { AddedSignIn, addedAccount, emptyNewAccount, type NewAccount, NewAccountFields } from "./Accounts";
 import { Actions } from "./Field";
-import { type Account, type ClaudeFolder, type ConfigStatus, getSetupClaudeFolders, getSetupDefaultAccount, getSetupMachine, type MacSuggestion, type RepoAdd, type Setup } from "./api";
+import { AboutAddingAccounts, type FolderLook, FoundFolders, useFolderLook } from "./FoundFolders";
+import { type Account, type ConfigStatus, getSetupDefaultAccount, getSetupMachine, type MacSuggestion, type RepoAdd, type Setup } from "./api";
 import { DEFAULT_IMPLEMENTERS, NumberFields } from "./MachineNumbers";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 import { RepoFields } from "./Repos";
@@ -58,7 +59,7 @@ export function SetupWizard({
   const [accounts, setAccounts] = useState<NamedAccount[]>([]);
   const [repo, setRepo] = useState<RepoAdd>({ folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false });
   const [found, setFound] = useState<Found>({ kind: "checking" });
-  const [folders, setFolders] = useState<ClaudeFolder[]>([]);
+  const look = useFolderLook();
   const [suggestion, setSuggestion] = useState<MacSuggestion>(); // undefined: not answered yet
   const [typed, setTyped] = useState<Partial<MacNumbers>>({}); // what was changed of the Mac's numbers
   const suggested = suggestion?.suggested;
@@ -82,11 +83,6 @@ export function SetupWizard({
       (account) => live && setFound({ kind: "ok", account }),
       (err: unknown) => live && setFound({ kind: "failed", error: err instanceof Error ? err.message : String(err) }),
     );
-    // Folders it couldn't look for are left out: the step is then as it is with none found.
-    getSetupClaudeFolders().then(
-      (f) => live && setFolders(f),
-      () => {},
-    );
     getSetupMachine().then(
       (s) => live && setSuggestion(s),
       () => live && setSuggestion({}), // the defaults
@@ -108,7 +104,7 @@ export function SetupWizard({
           <AccountsStep
             found={found}
             onDefaultSignedIn={recheck}
-            folders={folders}
+            look={look}
             accounts={accounts}
             onChange={setAccounts}
             onNext={() => {
@@ -195,94 +191,54 @@ function sameFolder(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-// FoundFolders offers the Claude config folders the wizard found (those not added yet), each as an account to add
-// with one click, under the name made from its folder's name or one the user types. A suggested name already taken
-// starts empty. Each runs through accountProblem as a typed account does.
-function FoundFolders({ folders, accounts, onChange }: { folders: ClaudeFolder[]; accounts: NamedAccount[]; onChange: (a: NamedAccount[]) => void }) {
-  const [names, setNames] = useState<Record<string, string>>({});
-  const [problems, setProblems] = useState<Record<string, string>>({});
-  const offered = folders.filter((f) => !accounts.some((a) => sameFolder(a.configDir, f.configDir)));
-  if (offered.length === 0) return null;
-  const nameOf = (f: ClaudeFolder) => names[f.configDir] ?? (accounts.some((a) => a.name === f.suggestedName) ? "" : f.suggestedName);
-  const add = (e: FormEvent, f: ClaudeFolder) => {
-    e.preventDefault();
-    const a = { name: nameOf(f).trim(), configDir: f.configDir };
-    const refused = accountProblem(a, accounts);
-    setProblems({ ...problems, [f.configDir]: refused ?? "" });
-    if (!refused) onChange([...accounts, a]);
-  };
-  return (
-    <div>
-      <p>Found on the Mac: Claude config folders signed in through CLAUDE_CONFIG_DIR. Add the ones jobs should run on.</p>
-      <div className="fields">
-        {offered.map((f) => (
-          <form key={f.configDir} onSubmit={(e) => add(e, f)}>
-            {/* a Field row: the folder in the label column, its account name and Add in the control column */}
-            <fieldset className="field found-folder" aria-label={`Found ${f.configDir}`}>
-              <code>{f.configDir}</code>
-              <div className="control">
-                <input
-                  type="text"
-                  aria-label={`Name for ${f.configDir}`}
-                  placeholder="account name"
-                  value={nameOf(f)}
-                  onChange={(e) => setNames({ ...names, [f.configDir]: e.target.value })}
-                />
-                <button type="submit" aria-label={`Add ${f.configDir}`}>
-                  Add
-                </button>
-              </div>
-              {problems[f.configDir] && <p role="alert">{problems[f.configDir]}</p>}
-            </fieldset>
-          </form>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function AccountsStep({
   found,
   onDefaultSignedIn,
-  folders,
+  look,
   accounts,
   onChange,
   onNext,
 }: {
   found: Found;
   onDefaultSignedIn: () => Promise<void>;
-  folders: ClaudeFolder[];
+  look: FolderLook;
   accounts: NamedAccount[];
   onChange: (a: NamedAccount[]) => void;
   onNext: () => void;
 }) {
   const [form, setForm] = useState<NewAccount | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // added are the accounts Add account added, by name: each checks its folder and signs in, at once for a new
-  // folder (true). Those added from a found folder have plain Sign in.
-  const [added, setAdded] = useState<Record<string, boolean>>({});
+  // fresh are the accounts added by name alone, whose folder is new: their sign-in starts at once. One added with a
+  // folder that was there, found or given, is offered Sign in if it needs it.
+  const [fresh, setFresh] = useState<Record<string, boolean>>({});
+  // offered is the look without the folders of the accounts added here, which no config has yet.
+  const offered: FolderLook =
+    look.kind === "found" ? { ...look, folders: look.folders.filter((f) => !accounts.some((a) => sameFolder(a.configDir, f.configDir))) } : look;
+  // addAccount adds a, or throws why the config's checks would refuse it.
+  const addAccount = (a: NamedAccount, isFresh: boolean) => {
+    const refused = accountProblem(a, accounts);
+    if (refused) throw new Error(refused);
+    onChange([...accounts, a]);
+    setFresh({ ...fresh, [a.name]: isFresh });
+  };
   const add = (e: FormEvent) => {
     e.preventDefault();
     if (form === null) return;
-    const a = addedAccount(form);
-    const refused = accountProblem(a, accounts);
-    if (refused) {
-      setProblem(refused);
+    try {
+      addAccount(addedAccount(form), !form.existing);
+    } catch (err: unknown) {
+      setProblem(errorMessage(err));
       return;
     }
     setProblem(null);
-    onChange([...accounts, a]);
-    setAdded({ ...added, [a.name]: !form.existing });
     setForm(null);
   };
   return (
     <div>
       <h3>Claude account</h3>
       <DefaultLogin found={found} onSignedIn={onDefaultSignedIn} />
-      <p>
-        Only if some repos should run on a different Claude login (signed in with its own config folder, through
-        CLAUDE_CONFIG_DIR), add it as a named account. Most setups add none.
-      </p>
+      <p>Most setups need no other account. Add one only if some repos should run on a different Claude login.</p>
+      <AboutAddingAccounts />
       {accounts.length > 0 && (
         <ul className="setup-accounts">
           {accounts.map((a) => (
@@ -291,20 +247,16 @@ function AccountsStep({
               <button
                 type="button"
                 aria-label={`Remove ${a.name}`}
-                onClick={() => {
-                  onChange(accounts.filter((b) => b !== a));
-                  const { [a.name]: _, ...rest } = added;
-                  setAdded(rest);
-                }}
+                onClick={() => onChange(accounts.filter((b) => b !== a))}
               >
                 Remove
               </button>
-              {a.name in added ? <AddedSignIn configDir={a.configDir} autoStart={added[a.name]} /> : <SignIn configDir={a.configDir} />}
+              <AddedSignIn name={a.name} configDir={a.configDir} autoStart={fresh[a.name]} />
             </li>
           ))}
         </ul>
       )}
-      <FoundFolders folders={folders} accounts={accounts} onChange={onChange} />
+      <FoundFolders look={offered} names={accounts.map((a) => a.name)} onAdd={(name, configDir) => addAccount({ name, configDir }, false)} />
       {form === null ? (
         <p>
           <button type="button" onClick={() => setForm(emptyNewAccount)}>

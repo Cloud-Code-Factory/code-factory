@@ -1,6 +1,6 @@
 // Squash-merges a pull request at the head the merge gate checked, then deletes its branch:
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-pr.ts <pr number> <head sha from merge-gate.ts>
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-pr.ts <pr number> <head sha from merge-gate.ts>
 //
 //   merged: <url> | no
 //   branch: deleted | already-gone | kept
@@ -43,7 +43,7 @@ function view(pr: string): View | null {
 
 function main(pr: string | undefined, head: string | undefined): number {
   if (!pr || !/^\d+$/.test(pr) || !head || !/^[0-9a-f]{7,40}$/.test(head)) {
-    process.stderr.write("usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-pr.ts <pr number> <head sha>\n");
+    process.stderr.write("usage: sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-pr.ts <pr number> <head sha>\n");
     return 64;
   }
   let pull = view(pr);

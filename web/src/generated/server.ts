@@ -248,8 +248,8 @@ export interface Job {
    */
   note?: string;
   /**
-   * Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
-   * Information only: not in Needs you.
+   * Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out),
+   * and about its Node (its repo's .nvmrc asks for one that isn't installed). Information only: not in Needs you.
    */
   notice?: string;
   /**
@@ -260,6 +260,10 @@ export interface Job {
   live: boolean;
   waitsOnYou: boolean;
   canMerge: boolean;
+  /**
+   * CanResume: Resume applies: it failed or was stopped, and had a session (state.Job.CanResume).
+   */
+  canResume: boolean;
   /**
    * NothingToBuild: it waits for you because its session says there is nothing to build: End job applies in place of
    * Stop and, when Built has issues, Close, which closes them.
@@ -552,7 +556,8 @@ export interface BlankTerminal {
   unreachable?: string;
   /**
    * Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
-   * left out). Information only: not in Needs you.
+   * left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
+   * Information only: not in Needs you.
    */
   notice?: string;
   /**

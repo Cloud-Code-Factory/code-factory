@@ -104,6 +104,33 @@ func (j Job) EndedAt() time.Time {
 	return j.Since
 }
 
+// Run is a time a job's session ran, from its start until the job ended.
+type Run struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// Resumed is whether the job was ever resumed. Such a job that ends its turns with no pull request keeps its session
+// open and waits on you (Stalled), where one never resumed fails.
+func (j Job) Resumed() bool { return len(j.EarlierRuns) > 0 }
+
+// Runs is every time its session ran, oldest first; the last goes on until now while it is live.
+func (j Job) Runs(now time.Time) []Run {
+	to := now
+	if !j.Status.Live() {
+		to = j.EndedAt()
+	}
+	return append(slices.Clone(j.EarlierRuns), Run{From: j.Started, To: to})
+}
+
+// CanResume is whether Resume applies: the job failed or was stopped, wasn't dismissed, and had a session that started in
+// a worktree. Whether those are still there is looked at only on the click. A job recorded before jobs kept
+// SessionOpened had one when it was stopped, or a hook came from it.
+func (j Job) CanResume() bool {
+	started := (j.SessionOpened || j.Hooked || j.Status == Stopped) && !j.NeverStarted
+	return (j.Status == Failed || j.Status == Stopped) && !j.Dismissed && started && j.SessionID != "" && j.Worktree != ""
+}
+
 // Steps a job's session runs after its work turn (Job.Step).
 const (
 	StepPullRequest = "pull-request" // /code-factory:pull-request was typed
@@ -128,30 +155,41 @@ type Job struct {
 	Implementers int `json:"implementers,omitempty"`
 	// Spool is the file on its worker its hooks append to, and SpoolRead how many bytes of it this machine has
 	// handled (ADR 0007).
-	Spool     string    `json:"spool,omitempty"`
-	SpoolRead int64     `json:"spoolRead,omitempty"`
-	Status    Status    `json:"status"`
-	Error     string    `json:"error,omitempty"` // why it failed
-	Worktree  string    `json:"worktree,omitempty"`
-	Branch    string    `json:"branch,omitempty"`
-	SessionID string    `json:"sessionId,omitempty"`
-	PluginDir string    `json:"pluginDir,omitempty"` // the plugin folder its session runs with: kept while it is live
-	Claimed   bool      `json:"claimed"`             // its claims are on in GitHub
-	HookToken string    `json:"hookToken,omitempty"`
-	Started   time.Time `json:"started"`
-	Waiting   string    `json:"waiting,omitempty"`  // in needs you: what waits on you
-	WaitKind  string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, or flow
-	Since     time.Time `json:"since,omitzero"`     // when its status last changed
-	Step      string    `json:"step,omitempty"`     // the step its session runs: "" (its work), pull-request, merge
-	PR        int       `json:"pr,omitempty"`       // its pull request's number, once there is one
-	PRURL     string    `json:"prUrl,omitempty"`
-	LastLine  string    `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook)
+	Spool     string `json:"spool,omitempty"`
+	SpoolRead int64  `json:"spoolRead,omitempty"`
+	Status    Status `json:"status"`
+	Error     string `json:"error,omitempty"` // why it failed
+	Worktree  string `json:"worktree,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	PluginDir string `json:"pluginDir,omitempty"` // the plugin folder its session runs with: kept while it is live
+	Claimed   bool   `json:"claimed"`             // its claims are on in GitHub
+	HookToken string `json:"hookToken,omitempty"`
+	// Started is when its session started or, once it was resumed, when it was last resumed.
+	Started  time.Time `json:"started"`
+	Waiting  string    `json:"waiting,omitempty"`  // in needs you: what waits on you
+	WaitKind string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, or flow
+	Since    time.Time `json:"since,omitzero"`     // when its status last changed
+	Step     string    `json:"step,omitempty"`     // the step its session runs: "" (its work), pull-request, merge
+	PR       int       `json:"pr,omitempty"`       // its pull request's number, once there is one
+	PRURL    string    `json:"prUrl,omitempty"`
+	LastLine string    `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook)
 	// Background: its last Stop hook came while background tasks (agents, shells) still ran, so its turn isn't over
 	// though its screen may read idle. Cleared when its turn ends.
 	Background bool `json:"background,omitempty"`
 	// Hooked: a hook has come from its session, so the session has started (lostStop).
-	Hooked bool   `json:"hooked,omitempty"`
-	Note   string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept; ended with nothing to build: why
+	Hooked bool `json:"hooked,omitempty"`
+	// SessionOpened: its session's window opened, so there may be a session to resume. Not in a job recorded before jobs
+	// kept it (CanResume). NeverStarted: it ended with Claude Code still at the folder-trust check or its first-run setup,
+	// before its first prompt, so there is none.
+	SessionOpened bool `json:"sessionOpened,omitempty"`
+	NeverStarted  bool `json:"neverStarted,omitempty"`
+	// EarlierRuns is when its session ran before each time the job was resumed, oldest first: none in a job that never was.
+	EarlierRuns []Run `json:"earlierRuns,omitempty"`
+	// TranscriptFrom is how many bytes its session's transcript had when it was last resumed: what is before that says
+	// nothing of the session since.
+	TranscriptFrom int64  `json:"transcriptFrom,omitempty"`
+	Note           string `json:"note,omitempty"` // after the merge: whether its worktree was removed or kept; ended with nothing to build: why
 	// Built are the issues a job in nothing to build says are already built, those of its own only: what Close closes.
 	// Commented are those the closing comment is already on, so a Close tried again posts no second one.
 	Built     []int `json:"built,omitempty"`
@@ -165,9 +203,10 @@ type Job struct {
 	// NothingToBuild: it ended (Stopped, or Failed as its session went) while in nothing to build, so Auto leaves its
 	// item alone until it changes, as after a job that failed with no pull request.
 	NothingToBuild bool `json:"nothingToBuild,omitempty"`
-	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice): information only, it
-	// waits on nothing.
-	Notice string `json:"notice,omitempty"`
+	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice), and NodeNotice about the
+	// Node its session runs on now (machine.Opened's): information only, they wait on nothing.
+	Notice     string `json:"notice,omitempty"`
+	NodeNotice string `json:"nodeNotice,omitempty"`
 	// ServerLost: it failed because the tmux server its window was on went, taking every job there with it. Nothing
 	// the job did, so it doesn't count towards the failed-jobs pause.
 	ServerLost bool `json:"serverLost,omitempty"`

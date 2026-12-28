@@ -1,7 +1,7 @@
 // /merge's read of the CI Claude review: waits up to five minutes for the summary the Claude review
 // workflow posts (.github/workflows/claude-review.yml, the pr-review-ci skill), then prints:
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/claude-review.ts <pr number>
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh claude-review.ts <pr number>
 //
 //   verdict: ready | changes-needed | none
 //   url: <the summary comment>             (unless none)
@@ -219,7 +219,7 @@ function liveDeps(pr: string): ReviewDeps {
 if (import.meta.main) {
   const pr = process.argv[2];
   if (!pr || !/^\d+$/.test(pr)) {
-    process.stderr.write("usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/claude-review.ts <pr number>\n");
+    process.stderr.write("usage: sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh claude-review.ts <pr number>\n");
     process.exitCode = 2;
   } else {
     process.exitCode = readReview(liveDeps(pr));

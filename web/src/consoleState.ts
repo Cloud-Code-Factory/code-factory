@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { getState, NoToken, type State } from "./api";
+import { getState, NoAnswer, NoToken, type State } from "./api";
 import { errorMessage } from "./Pending";
 import { reloadPage } from "./reload";
 
@@ -8,7 +8,8 @@ export type Load =
   | { kind: "loading" }
   | { kind: "ok"; state: State }
   | { kind: "noToken"; signIn?: string }
-  | { kind: "error"; message: string };
+  | { kind: "noAnswer" } // Code Factory isn't running, or can't be reached
+  | { kind: "error"; message: string }; // Code Factory answered with an error
 
 const TICK_MS = 5000; // how often the page asks for the state again
 const RESTART_GRACE_MS = 2 * 60_000; // how long the page waits for code-factory to come back from an upgrade's restart
@@ -83,9 +84,11 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
   // state lasts well under one poll, so a running upgrade counts too. While it's away the console stays as it was;
   // once it's back (a fresh server: no upgrade, idle), the page loads again, for the new version's page. A failed
   // upgrade (running, then failed) doesn't reload. Away for longer than RESTART_GRACE_MS, the restart didn't come
-  // back, and the page says it can't reach code-factory as usual (still reloading if it does come back).
+  // back, and the page says code-factory doesn't answer as usual (still reloading if it does come back).
   const restarting = useRef(false);
   const awaySince = useRef<number | null>(null);
+  // unanswered: the last read taken got no answer, so the page says that in place of everything else.
+  const unanswered = useRef(false);
 
   const read = useCallback(async (signal?: AbortSignal) => {
     const n = ++asked.current;
@@ -105,6 +108,8 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
       }
       restarting.current = upgrade === "running" || upgrade === "restarting";
       awaySince.current = null;
+      if (unanswered.current) setProblem(null); // from before or during the outage, which is over
+      unanswered.current = false;
       setLoad({ kind: "ok", state });
     } catch (err: unknown) {
       if (!take()) return;
@@ -113,10 +118,13 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
         awaySince.current ??= now;
         if (now - awaySince.current < RESTART_GRACE_MS) return;
       }
+      unanswered.current = err instanceof NoAnswer;
       setLoad(
         err instanceof NoToken
           ? { kind: "noToken", signIn: err.signIn }
-          : { kind: "error", message: String(err) },
+          : err instanceof NoAnswer
+            ? { kind: "noAnswer" }
+            : { kind: "error", message: String(err) },
       );
     }
   }, []);
@@ -133,5 +141,6 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
 
   const actions = useMemo(() => actionsOn(() => read(), setProblem), [read]);
 
-  return { load, problem, actions };
+  // Beside the message that Code Factory doesn't answer, a button's own word that it didn't would say it twice.
+  return { load, problem: load.kind === "noAnswer" ? null : problem, actions };
 }

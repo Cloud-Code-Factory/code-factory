@@ -51,10 +51,28 @@ the **Terminals** view (on a phone, in **Windows**), tells you when:
 
 Neither needs an answer from you.
 
+### Which Node a job uses
+
+On this Mac, a job's own commands (installs, builds, tests) run on your default Node, the first on your login shell's
+`PATH`. If the repo has an `.nvmrc` at its root and [nvm](https://github.com/nvm-sh/nvm) has a version that matches it,
+`node`, `npm` and `npx` in the job are that version's instead. The `.nvmrc` can name a version in full or in part, with or
+without `v`: `26.15.1`, `v26` or `26.15`, which take the newest installed match. Aliases such as `lts/*` aren't looked up.
+
+When no installed version matches, the job starts on your default Node, and a notice with the job says which version the
+repo asks for. Code Factory never installs one: run `nvm install` in the repo, then start the job again.
+
+Code Factory's own scripts, which the skills run, need Node 26.15.1 or later whatever the repo uses. They run on the first
+one that is new enough: any on your `PATH`, then Homebrew's, then those installed in nvm, newest first. The repo's commands
+keep their own. With none new enough, the job stops with a
+[**NEEDS NODE** line](/docs/faq/#a-job-stops-on-its-node-version).
+
+Only nvm's versions and `.nvmrc` are read, not those of other version managers. Terminals you open by hand aren't changed by an
+`.nvmrc`, and a job on a worker runs everything on the worker's own Node.
+
 ## Sessions
 
 Each job has exactly one **session**: a Claude Code session in a tmux window of its own, which runs the job from its
-first prompt through its merge. It starts with `/code-factory:implement-spec` for a spec, or
+first prompt through its merge. A job you [resume](#resuming-a-job) goes on in the same one. It starts with `/code-factory:implement-spec` for a spec, or
 `/code-factory:implement-issues` for an issue group. The spec's command names the repo's ready label, since the session
 builds only the tickets that have it; the spec itself [doesn't need it](/docs/concepts/queue/#specs). When its work is
 done and it has no pull request yet, Code Factory types `/code-factory:pull-request` into it; when the pull request is
@@ -143,7 +161,7 @@ status and its slot, and catches up once the worker is back (see
 | **awaiting merge** | Its pull request waits for your **Merge** click (the repo's Merge is set to Ask). | No |
 | **merging** | Its session is taking the pull request through the merge. | Yes |
 | **merge stuck** | The merge couldn't finish. It waits for you, and counts as a failed job. | No |
-| **stalled** | Code Factory couldn't move it on (it couldn't read the pull request, say). It shows why; typing a line into its session sets it working again. | No |
+| **stalled** | Code Factory couldn't move it on (it couldn't read the pull request, say, or a [resumed](#resuming-a-job) job ended its turn with none). It shows why; typing a line into its session sets it working again. | No |
 | **nothing to build** | Its session says there is nothing to build: its issues are already built, or none of them can be built now. It shows why, and waits for you to end it (see [Nothing to build](#nothing-to-build)). | No |
 | **merged** | Its pull request merged. The job is done. | No |
 | **failed** | It ended without a result (see [Failed jobs](#failed-jobs)). | No |
@@ -252,7 +270,7 @@ uncommitted changes, the report is ignored and the job carries on to its pull re
 A **failed job** is one that ended without a result:
 
 - its work turn ended with no pull request, even after Code Factory asked for one, and with no word that there was
-  [nothing to build](#nothing-to-build);
+  [nothing to build](#nothing-to-build) (a job you [resumed](#resuming-a-job) waits for you instead);
 - it couldn't start: its worktree, its claim or its session's window couldn't be made;
 - its session exited or crashed, or its window was gone when Code Factory restarted;
 - the tmux server it ran on stopped, which ends every session on it at once (on this Mac, or on the job's
@@ -264,20 +282,45 @@ A prompt you haven't answered yet is not a failure, and neither is a job you sto
 [nothing to build](#nothing-to-build).
 
 When a job fails, Code Factory closes its window, takes off its claim (so its issues go back in the queue), and tells
-you with a notification. The job's worktree and branch stay, so nothing it did is lost. A stuck merge is the exception:
-it keeps its session and its claim, so you can fix it and click **Merge** again.
+you with a notification. The job's worktree and branch stay, so nothing it did is lost, and you can
+[resume it](#resuming-a-job) if its session had started. A stuck merge is the exception: it keeps its session and its
+claim, so you can fix it and click **Merge** again.
 
 Two failed jobs in a row in one repo pause that repo's Auto, so a problem doesn't burn through the queue. A merged
 job breaks the run; a stopped one doesn't count either way, and nor does one that failed only because its tmux server
-stopped.
+stopped, or a failure whose job you have resumed since.
 
 When a job's work ends with no pull request, Auto doesn't start the same queue item again until one of its issues changes
-(see [Waiting for a change](/docs/concepts/queue/#waiting-for-a-change)). **Start** by hand starts it at once.
+(see [Waiting for a change](/docs/concepts/queue/#waiting-for-a-change)). **Start** by hand starts it at once, as a new job in a new worktree; **Resume** goes on with the one that failed.
+
+## Resuming a job
+
+**Resume**, beside **Dismiss** on a failed or stopped job, has the job go on where it left off: the same job, in the
+same Claude session, worktree and branch, on the same account and machine. Its issues are claimed again, its window opens
+as after **Start**, and its session is told to check the state of its branch and worktree and carry on. It holds a slot
+again, and from there it is a job like any other, through its pull request and its merge.
+
+A job has the button when its session had started. A merged job doesn't, nor one that ended before its session started:
+**Start** its item again instead. Code Factory never resumes a job by itself.
+
+When a job can't be resumed, the console says why and the job stays as it was:
+
+- one of its issues is closed, or claimed by another job or anything else;
+- its worktree is gone, or Claude Code's record of its session is;
+- its account is signed out or no longer in Code Factory;
+- its [worker](/docs/workers/) is away, not ready or removed, or its old window there is still to be closed.
+
+A resumed job whose turn ends with no pull request, even after Code Factory asked for one, doesn't fail as a first run
+does. Neither does one whose pull request was closed. It shows as **stalled** in **Needs you**, with the reason, and keeps
+its window and its claim but no slot. Type into its session to have it work on, or **Stop** it. If its session exits or
+crashes, the job fails as usual, and you can resume it again.
+
+Resuming a job doesn't lift its repo's Auto pause: click **Resume Auto** for that.
 
 ## Stopping and clearing jobs
 
 - **Stop**, a hand icon in the job window's title bar and in the **Terminals** view, ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
-  stopped job is not a failed job.
+  stopped job is not a failed job, and you can [resume it](#resuming-a-job).
 - **Dismiss**, an X there, takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, a button in the **Finished**
   section of **Windows**, and **Failed** in **Overview**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
   pause.

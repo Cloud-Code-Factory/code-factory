@@ -15,8 +15,9 @@ import (
 )
 
 // The installable console and push notifications (ADR 0008). The page's web app manifest and icons let a device add
-// the console to its Home Screen; its service worker shows the push notifications code-factory sends (internal/push)
-// and opens the console at a tap. Push is the Internet level's only: a device signed in with a passkey turns it on
+// the console to its Home Screen; its service worker shows the push notifications code-factory sends (internal/push),
+// opens the console at a tap, and says so when the console can't be loaded as code-factory doesn't answer: that last
+// on the Mac's own console too. Push is the Internet level's only: a device signed in with a passkey turns it on
 // for itself, and its subscription is kept with that passkey: one per device, as a synced passkey signs in on
 // several.
 
@@ -46,8 +47,8 @@ func (s *Server) icon(w http.ResponseWriter, r *http.Request) {
 	s.serveFile(w, r, path.Join("icons", name), "image/png")
 }
 
-// serviceWorker is GET /sw.js: the service worker, behind the passkey session at the Internet level, and never at
-// the LAN level, where a browser can't run one (no secure context).
+// serviceWorker is GET /sw.js: the service worker, on the Mac's own console, behind the passkey session at the Internet
+// level, and never at the LAN level, where a browser can't run one (no secure context).
 func (s *Server) serviceWorker(w http.ResponseWriter, r *http.Request) {
 	s.serveFile(w, r, "sw.js", "text/javascript; charset=utf-8")
 }

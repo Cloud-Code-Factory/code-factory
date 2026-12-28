@@ -182,8 +182,8 @@ type Job struct {
 	PRDraft   bool   `json:"prDraft,omitempty"` // it was a draft when the open pull requests were last read
 	// Note is, after the merge, whether its worktree was removed or kept, and on a job ended with nothing to build, why.
 	Note string `json:"note,omitempty"`
-	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
-	// Information only: not in Needs you.
+	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out),
+	// and about its Node (its repo's .nvmrc asks for one that isn't installed). Information only: not in Needs you.
 	Notice string `json:"notice,omitempty"`
 	// What its status means (state.Status), so the page needn't know the statuses: a failed job (failed, or a stuck
 	// merge); a running session (its terminal and Stop); in Needs you; the Merge click applies.
@@ -191,6 +191,8 @@ type Job struct {
 	Live       bool `json:"live"`
 	WaitsOnYou bool `json:"waitsOnYou"`
 	CanMerge   bool `json:"canMerge"`
+	// CanResume: Resume applies: it failed or was stopped, and had a session (state.Job.CanResume).
+	CanResume bool `json:"canResume"`
 	// NothingToBuild: it waits for you because its session says there is nothing to build: End job applies in place of
 	// Stop and, when Built has issues, Close, which closes them.
 	NothingToBuild bool  `json:"nothingToBuild,omitempty"`
@@ -417,7 +419,8 @@ type BlankTerminal struct {
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
 	// Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
-	// left out). Information only: not in Needs you.
+	// left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
+	// Information only: not in Needs you.
 	Notice string `json:"notice,omitempty"`
 	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait and WaitSince since when; none
 	// while it doesn't wait.

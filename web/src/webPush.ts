@@ -1,7 +1,7 @@
 import type { PushSubscriptionInfo } from "./api";
 
-// The browser's side of push notifications (ADR 0008): the service worker (web/public/sw.js) and the Push API. A seam
-// the tests stub: jsdom has neither.
+// The browser's side of the service worker (web/public/sw.js) and of push notifications (ADR 0008). A seam the tests
+// stub: jsdom has neither.
 export const browserPush = {
   userAgent: (): string => navigator.userAgent,
   // standalone is whether the console runs as the installed app (from the Home Screen), not in a browser tab.
@@ -11,7 +11,10 @@ export const browserPush = {
   // touchMac is an iPad that says it is a Mac, as iPadOS Safari does.
   touchMac: (): boolean => navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1,
   canPush: (): boolean => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window,
-  // register installs the service worker, which shows the notifications and opens the console at a tap.
+  // canRegister is false where the browser runs no service worker, as over plain HTTP on an address (the LAN level).
+  canRegister: (): boolean => "serviceWorker" in navigator,
+  // register installs the service worker, which shows the notifications, opens the console at a tap, and says so when the
+  // console can't be loaded. It asks for no permission.
   register: async (): Promise<void> => {
     await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   },

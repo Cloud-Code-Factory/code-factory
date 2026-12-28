@@ -179,8 +179,7 @@ func TestRemoteRefusesTerminalAndHostActions(t *testing.T) {
 	}
 }
 
-// The setup wizard's look at the home folder for Claude config folders is the Mac's own: refused from another
-// device.
+// The look at the home folder for Claude config folders is the Mac's own: refused from another device.
 func TestRemoteRefusesClaudeFolders(t *testing.T) {
 	testharness.Parallel(t)
 	rm := startRemote(t, true)

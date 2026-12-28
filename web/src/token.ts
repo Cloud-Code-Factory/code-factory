@@ -8,9 +8,12 @@ const KEY = "code-factory.token";
 const LINK = /^#token=([0-9a-f]{32,128})(?:&(\/.*))?$/;
 
 // page is the seam for what jsdom can't do: tests spy on its methods.
-export const page: { protocol(): string; go(url: string): void } = {
+export const page: { protocol(): string; hostname(): string; go(url: string): void } = {
   protocol() {
     return window.location.protocol;
+  },
+  hostname() {
+    return window.location.hostname;
   },
   go(url: string) {
     window.location.assign(url);

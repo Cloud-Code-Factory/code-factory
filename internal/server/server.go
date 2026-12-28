@@ -189,6 +189,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/skip", anyDevice, s.configured(s.skip))
 	s.handle("POST /api/unskip", anyDevice, s.configured(s.unskip))
 	s.handle("POST /api/stop", anyDevice, s.stop)
+	s.handle("POST /api/resume", anyDevice, s.configured(s.resume))
 	s.handle("POST /api/dismiss", anyDevice, s.dismiss)
 	s.handle("POST /api/clear-finished", anyDevice, s.clearFinished)
 	s.handle("POST /api/auto", anyDevice, s.configured(s.auto))
@@ -300,8 +301,8 @@ func (s *Server) queueView(repo string, items []tracker.Item) []QueueItem {
 func jobView(j state.Job) Job {
 	v := Job{ID: j.ID, Repo: j.Repo, Kind: j.Kind, Numbers: j.Numbers, Name: j.Name, Title: jobTitle(j), Account: j.Account, Worker: j.Worker,
 		Status: string(j.Status), Error: j.Error, Worktree: j.Worktree, Branch: j.Branch, SessionID: j.SessionID,
-		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: j.Notice,
-		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge()}
+		Started: j.Started.Format("2006-01-02T15:04:05Z"), Waiting: j.Waiting, WaitKind: j.WaitKind, PR: j.PR, PRURL: j.PRURL, Note: j.Note, Notice: strings.TrimSpace(j.Notice + " " + j.NodeNotice),
+		Failed: j.Status.CountsAsFailed(), Live: j.Status.Live(), WaitsOnYou: j.Status.WaitsOnYou(), CanMerge: j.Status.CanMerge(), CanResume: j.CanResume()}
 	if j.Status == state.NothingToBuild {
 		v.NothingToBuild, v.Built = true, j.Built
 	}
@@ -788,8 +789,8 @@ func (s *Server) asset(w http.ResponseWriter, r *http.Request) {
 }
 
 // contentSecurityPolicy lets only the page's own files load and run, and no other site frame it: issue titles and
-// session screens are text other people wrote. Favicons are data: URIs; the manifest and service worker make the
-// console installable.
+// session screens are text other people wrote. Favicons are data: URIs; the manifest makes the console installable.
+// The service worker's message in place of a console it can't load carries a policy of its own (web/public/sw.js).
 const contentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; " +
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

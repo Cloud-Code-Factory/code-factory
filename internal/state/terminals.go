@@ -52,7 +52,8 @@ type Terminal struct {
 	Base     string `json:"base,omitempty"`
 	// HadBranch: Branch was there in the checkout before a review terminal's worktree, so it stays when the worktree goes.
 	HadBranch bool `json:"hadBranch,omitempty"`
-	// Notice is what to know about Base (machine.Worktree's Notice): information only, it waits on nothing.
+	// Notice is what to know about Base (machine.Worktree's Notice), then why a triage terminal's issue wasn't assigned
+	// to you when it should have been: information only, it waits on nothing.
 	Notice string `json:"notice,omitempty"`
 	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait (screen, trust or setup, as a
 	// job's), and WaitSince since when, as the screen check last read its screen; empty while it doesn't wait.

@@ -54,6 +54,8 @@ func TestActivity(t *testing.T) {
 	})
 	step("another starting", true, put("b", Working))
 	step("it failing", true, move("b", Failed))
+	step("it being resumed", true, move("b", Working))
+	step("it failing again", true, move("b", Failed))
 	step("one that fails to start", true, put("c", Failed))
 	step("a third", true, put("d", AwaitingMerge))
 	step("its merge getting stuck", true, move("d", MergeStuck))

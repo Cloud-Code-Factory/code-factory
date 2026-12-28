@@ -30,6 +30,8 @@ import remoteCertWithoutKey from "./refusals/remoteCertWithoutKey.json";
 import remoteNotAHostname from "./refusals/remoteNotAHostname.json";
 import remoteRelayNoRelay from "./refusals/remoteRelayNoRelay.json";
 import remoteRelaySignedOut from "./refusals/remoteRelaySignedOut.json";
+import resumeIssueClosed from "./refusals/resumeIssueClosed.json";
+import resumeNotFinished from "./refusals/resumeNotFinished.json";
 import reviewClosed from "./refusals/reviewClosed.json";
 import setupAccountTwice from "./refusals/setupAccountTwice.json";
 import setupNotACheckout from "./refusals/setupNotACheckout.json";
@@ -71,6 +73,8 @@ export const refusals = {
   remoteNotAHostname,
   remoteRelayNoRelay,
   remoteRelaySignedOut,
+  resumeIssueClosed,
+  resumeNotFinished,
   reviewClosed,
   setupAccountTwice,
   setupNotACheckout,

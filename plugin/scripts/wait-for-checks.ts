@@ -1,7 +1,7 @@
 // Waits for a pull request's checks on its head commit, and refuses to wait on checks that will
 // never come (a pull request that conflicts with its base gets no CI run at all):
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/wait-for-checks.ts <pr number>
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh wait-for-checks.ts <pr number>
 //
 //   checks: green | failed | conflicting | not-started | pending
 //   failed: <check name> <link>   (one per failed or cancelled check, after `checks: failed`)
@@ -124,7 +124,7 @@ function wait(pr: string): number {
 if (import.meta.main) {
   const pr = process.argv[2];
   if (!pr || !/^\d+$/.test(pr)) {
-    process.stderr.write("usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/wait-for-checks.ts <pr number>\n");
+    process.stderr.write("usage: sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh wait-for-checks.ts <pr number>\n");
     process.exit(64);
   }
   try {

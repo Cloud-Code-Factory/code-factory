@@ -1,15 +1,17 @@
 // Package claims adds and removes a job's claim on its queue items: the in-progress label and a comment naming the
-// job, so that no other job, repo or hand session takes the same work.
+// job, so that no other job, repo or hand session takes the same work. It also assigns an issue being triaged to you.
 package claims
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,12 +25,11 @@ const Marker = "<!-- code-factory:claim -->"
 
 // Claim puts in-progress on each issue, then a comment naming the job (and no folder: the repo may be public). When a label or a comment
 // can't be added, the claim is taken back: the labels already added come off, the comments already posted are
-// deleted, and the error says why.
+// deleted, and the error says why. It is Left too when a label couldn't be taken back.
 func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error {
 	for i, n := range numbers {
 		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--add-label", r.Labels.InProgress); err != nil {
-			_ = unlabel(context.WithoutCancel(ctx), r, numbers[:i])
-			return err
+			return errors.Join(err, takeBack(context.WithoutCancel(ctx), r, numbers[:i]))
 		}
 	}
 	body := fmt.Sprintf("%s\nCode Factory claimed this for job `%s`.", Marker, job)
@@ -37,9 +38,33 @@ func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error 
 		url, err := ghOut(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body)
 		if err != nil {
 			ctx := context.WithoutCancel(ctx)
-			return errors.Join(err, unlabel(ctx, r, numbers), deleteComments(ctx, r, posted))
+			return errors.Join(err, takeBack(ctx, r, numbers), deleteComments(ctx, r, posted))
 		}
 		posted = append(posted, url)
+	}
+	return nil
+}
+
+// Left is a claim that couldn't be taken off whole: in-progress may still be on the issues Numbers, and on no other.
+type Left struct {
+	Numbers []int
+	Err     error
+}
+
+func (e Left) Error() string { return e.Err.Error() }
+func (e Left) Unwrap() error { return e.Err }
+
+// StillOn is the issues that err, from Claim or Release, says in-progress may still be on.
+func StillOn(err error) []int {
+	var left Left
+	errors.As(err, &left)
+	return left.Numbers
+}
+
+// takeBack takes in-progress off the issues a claim that failed had put it on; Left when it can't.
+func takeBack(ctx context.Context, r config.Repo, numbers []int) error {
+	if left, err := unlabel(ctx, r, numbers); err != nil {
+		return Left{left, fmt.Errorf("its claim may still be on: %w", err)}
 	}
 	return nil
 }
@@ -61,11 +86,14 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 }
 
 // Release takes in-progress off each issue, with a comment saying why (stopped, failed, merged), and goes on past a
-// failure; the error names each issue GitHub refused, with the first thing it said of it.
+// failure; the error names each issue GitHub refused, with the first thing it said of it. It is Left when a label stayed.
 func Release(ctx context.Context, r config.Repo, numbers []int, job, why string) error {
 	refused := make([]error, len(numbers))
+	var on []int
 	for i, n := range numbers {
-		refused[i] = unlabel(ctx, r, []int{n})
+		var left []int
+		left, refused[i] = unlabel(ctx, r, []int{n})
+		on = append(on, left...)
 	}
 	body := releaseBody(job, why)
 	for i, n := range numbers {
@@ -76,7 +104,11 @@ func Release(ctx context.Context, r config.Repo, numbers []int, job, why string)
 			refused[i] = fmt.Errorf("#%d: %w", n, refused[i])
 		}
 	}
-	return errors.Join(refused...)
+	err := errors.Join(refused...)
+	if len(on) > 0 {
+		return Left{on, err}
+	}
+	return err
 }
 
 func releaseBody(job, why string) string {
@@ -88,7 +120,7 @@ func releaseBody(job, why string) string {
 func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why string, done func(number int)) error {
 	var errs []error
 	for _, n := range numbers {
-		err := unlabel(ctx, r, []int{n})
+		_, err := unlabel(ctx, r, []int{n})
 		if err == nil {
 			err = gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", releaseBody(job, why))
 		}
@@ -99,6 +131,34 @@ func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why str
 		done(n)
 	}
 	return errors.Join(errs...)
+}
+
+// Issue is what Look saw of an issue.
+type Issue struct {
+	Closed  bool
+	Claimed bool // it has the repo's in-progress label, whoever put it there
+}
+
+// Look reads issue number from GitHub now.
+func Look(ctx context.Context, r config.Repo, number int) (Issue, error) {
+	out, err := ghOut(ctx, "issue", "view", strconv.Itoa(number), "--repo", r.Name, "--json", "state,labels")
+	if err != nil {
+		return Issue{}, err
+	}
+	var is struct {
+		State  string `json:"state"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(out), &is); err != nil {
+		return Issue{}, fmt.Errorf("gh issue view: %w", err)
+	}
+	got := Issue{Closed: is.State == "CLOSED"}
+	for _, l := range is.Labels {
+		got.Claimed = got.Claimed || strings.EqualFold(l.Name, r.Labels.InProgress)
+	}
+	return got, nil
 }
 
 // noMentions is a session's words with no @name GitHub would notify: a zero-width space follows each @.
@@ -131,14 +191,59 @@ func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string,
 	return gh(ctx, "issue", "close", n, "--repo", r.Name, "--reason", "completed")
 }
 
-func unlabel(ctx context.Context, r config.Repo, numbers []int) error {
-	var first error
+// AssignIfNobodys assigns issue number to the login gh is signed in as here, the one the queue compares assignees with
+// (tracker), when it has no assignee; one it has is left as it is, with nothing written. GitHub ignores a login that
+// can't be assigned in the repo and answers as if all went well, so only its answer naming the login counts.
+func AssignIfNobodys(ctx context.Context, r config.Repo, number int) error {
+	type user struct {
+		Login string `json:"login"`
+	}
+	type issue struct {
+		Assignees []user `json:"assignees"`
+	}
+	read := func(v any, args ...string) error {
+		out, err := ghOut(ctx, args...)
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal([]byte(out), v); err != nil {
+			return fmt.Errorf("gh %s %s: %w", args[0], args[1], err)
+		}
+		return nil
+	}
+	var now issue
+	if err := read(&now, "issue", "view", strconv.Itoa(number), "--repo", r.Name, "--json", "assignees"); err != nil {
+		return err
+	}
+	if len(now.Assignees) > 0 {
+		return nil
+	}
+	var me user
+	if err := read(&me, "api", "user"); err != nil {
+		return err
+	}
+	// Not gh issue edit, which doesn't say who the issue is assigned to afterwards.
+	var after issue
+	if err := read(&after, "api", fmt.Sprintf("repos/%s/issues/%d/assignees", r.Name, number), "--method", "POST",
+		"-f", "assignees[]="+me.Login); err != nil {
+		return err
+	}
+	if !slices.Contains(after.Assignees, me) {
+		return fmt.Errorf("GitHub didn't take %s as an assignee", me.Login)
+	}
+	return nil
+}
+
+// unlabel takes in-progress off numbers, going on past a failure: left are those GitHub refused, first what it said of
+// the first.
+func unlabel(ctx context.Context, r config.Repo, numbers []int) (left []int, first error) {
 	for _, n := range numbers {
-		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--remove-label", r.Labels.InProgress); err != nil && first == nil {
-			first = err
+		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--remove-label", r.Labels.InProgress); err != nil {
+			left = append(left, n)
+			first = cmp.Or(first, err)
 		}
 	}
-	return first
+	return left, first
 }
 
 func gh(ctx context.Context, args ...string) error {

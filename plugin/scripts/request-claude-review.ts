@@ -1,7 +1,7 @@
 // Asks for the CI Claude review by commenting `@claude review <commit>` on a ready pull request, and checks
 // GitHub actually started a run for it:
 //
-//   node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <pr number>
+//   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh request-claude-review.ts <pr number>
 //
 //   review: requested | exists | already-requested | running | failed | draft | not-started | not-configured
 //   url: <the summary comment, the run, or the earlier request>  (all but draft, not-started, not-configured)
@@ -410,7 +410,7 @@ if (import.meta.main) {
   const pr = process.argv[2];
   if (!pr || !/^\d+$/.test(pr)) {
     process.stderr.write(
-      "usage: node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <pr number>\n",
+      "usage: sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh request-claude-review.ts <pr number>\n",
     );
     process.exitCode = 2;
   } else {
