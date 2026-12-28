@@ -166,10 +166,17 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 		}()
 	}
 
-	// stillClaimed records that the claims just put on may still be there, so that they show, and are known for this job's.
-	stillClaimed := func() error {
+	// stillClaimed records the claims just put on that why says may still be there, so that they show, and are known for
+	// this job's. Its other issues aren't: one claimed by something else later is refused (toClaim).
+	stillClaimed := func(why error) error {
+		on := claims.StillOn(why)
+		if len(on) == 0 {
+			return nil
+		}
 		_, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
-			x.Released = slices.DeleteFunc(slices.Clone(x.Released), func(n int) bool { return slices.Contains(claim, n) })
+			x.Released = slices.DeleteFunc(slices.Clone(x.Numbers), func(n int) bool {
+				return slices.Contains(on, n) || x.Claimed && !slices.Contains(x.Released, n)
+			})
 			x.Claimed = true
 			return true
 		})
@@ -179,9 +186,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 		err = claims.Claim(ctx, repo, claim, j.Name)
 		m.refreshAfterChange(ctx, repo)
 		if err != nil {
-			if errors.Is(err, claims.ErrLeft) {
-				err = errors.Join(err, stillClaimed())
-			}
+			err = errors.Join(err, stillClaimed(err))
 			now, _ := m.Store.Job(j.ID)
 			return now, fmt.Errorf("claiming: %w", err)
 		}
@@ -190,10 +195,11 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 		rerr := claims.Release(context.WithoutCancel(ctx), repo, claim, j.Name, "couldn't be resumed")
 		m.refreshAfterChange(ctx, repo)
 		if rerr != nil {
-			rerr = errors.Join(rerr, stillClaimed())
+			// Not Refused, whatever err is: the page would show only that, and not that a claim may be left.
+			err = fmt.Errorf("%v; releasing its claims: %w", err, errors.Join(rerr, stillClaimed(rerr)))
 		}
 		now, _ := m.Store.Job(j.ID)
-		return now, errors.Join(err, rerr)
+		return now, err
 	}
 	if st.gone() {
 		return giveUp(noWorker(j.Worker))

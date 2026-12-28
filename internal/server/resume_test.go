@@ -374,6 +374,30 @@ func TestResumeKeepsAClaimThatNeverCameOff(t *testing.T) {
 	}
 }
 
+// Only the claims GitHub kept on as a group's job ended are the job's own still: another of its issues, claimed by
+// something else since, refuses the resume.
+func TestResumeKnowsWhichOfAGroupsClaimsCameOff(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedGroupOnAnAccount(t)
+	if code, _, b := resume(t, s, j.ID); code != http.StatusOK {
+		t.Fatalf("resume: %d %s", code, b)
+	}
+	s.Refuse("acme/widgets", 12, false, true)
+	if code, b := s.Post("/api/stop", `{"id":"`+j.ID+`"}`); code != http.StatusBadGateway {
+		t.Fatalf("stop: %d %s", code, b)
+	}
+	s.Refuse("acme/widgets", 12, false, false)
+	s.SetIssueLabels("acme/widgets", 11, "ready-for-agent", "in-progress")
+	refusedResume(t, s, j, "", "#11 is claimed by something else")
+	s.SetIssueLabels("acme/widgets", 11, "ready-for-agent")
+	if code, _, b := resume(t, s, j.ID); code != http.StatusOK {
+		t.Fatalf("resume: %d %s", code, b)
+	}
+	if n := claimed(s, "12"); n != 2 {
+		t.Errorf("#12 claimed %d times, want 2: its last claim never came off", n)
+	}
+}
+
 // A window that doesn't open leaves the job as it was, its claim off again.
 func TestAResumeWhoseWindowFailsLetsTheClaimGo(t *testing.T) {
 	testharness.Parallel(t)

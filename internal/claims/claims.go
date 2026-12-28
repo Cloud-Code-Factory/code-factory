@@ -4,6 +4,7 @@ package claims
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,7 @@ const Marker = "<!-- code-factory:claim -->"
 
 // Claim puts in-progress on each issue, then a comment naming the job (and no folder: the repo may be public). When a label or a comment
 // can't be added, the claim is taken back: the labels already added come off, the comments already posted are
-// deleted, and the error says why. It is ErrLeft too when a label couldn't be taken back.
+// deleted, and the error says why. It is Left too when a label couldn't be taken back.
 func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error {
 	for i, n := range numbers {
 		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--add-label", r.Labels.InProgress); err != nil {
@@ -44,13 +45,26 @@ func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error 
 	return nil
 }
 
-// ErrLeft is a claim that failed and couldn't be taken back whole: in-progress may still be on some of its issues.
-var ErrLeft = errors.New("its claim may still be on")
+// Left is a claim that couldn't be taken off whole: in-progress may still be on the issues Numbers, and on no other.
+type Left struct {
+	Numbers []int
+	Err     error
+}
 
-// takeBack takes in-progress off the issues a claim that failed had put it on; ErrLeft when it can't.
+func (e Left) Error() string { return e.Err.Error() }
+func (e Left) Unwrap() error { return e.Err }
+
+// StillOn is the issues that err, from Claim or Release, says in-progress may still be on.
+func StillOn(err error) []int {
+	var left Left
+	errors.As(err, &left)
+	return left.Numbers
+}
+
+// takeBack takes in-progress off the issues a claim that failed had put it on; Left when it can't.
 func takeBack(ctx context.Context, r config.Repo, numbers []int) error {
-	if err := unlabel(ctx, r, numbers); err != nil {
-		return fmt.Errorf("%w: %w", ErrLeft, err)
+	if left, err := unlabel(ctx, r, numbers); err != nil {
+		return Left{left, fmt.Errorf("its claim may still be on: %w", err)}
 	}
 	return nil
 }
@@ -72,11 +86,14 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 }
 
 // Release takes in-progress off each issue, with a comment saying why (stopped, failed, merged), and goes on past a
-// failure; the error names each issue GitHub refused, with the first thing it said of it.
+// failure; the error names each issue GitHub refused, with the first thing it said of it. It is Left when a label stayed.
 func Release(ctx context.Context, r config.Repo, numbers []int, job, why string) error {
 	refused := make([]error, len(numbers))
+	var on []int
 	for i, n := range numbers {
-		refused[i] = unlabel(ctx, r, []int{n})
+		var left []int
+		left, refused[i] = unlabel(ctx, r, []int{n})
+		on = append(on, left...)
 	}
 	body := releaseBody(job, why)
 	for i, n := range numbers {
@@ -87,7 +104,11 @@ func Release(ctx context.Context, r config.Repo, numbers []int, job, why string)
 			refused[i] = fmt.Errorf("#%d: %w", n, refused[i])
 		}
 	}
-	return errors.Join(refused...)
+	err := errors.Join(refused...)
+	if len(on) > 0 {
+		return Left{on, err}
+	}
+	return err
 }
 
 func releaseBody(job, why string) string {
@@ -99,7 +120,7 @@ func releaseBody(job, why string) string {
 func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why string, done func(number int)) error {
 	var errs []error
 	for _, n := range numbers {
-		err := unlabel(ctx, r, []int{n})
+		_, err := unlabel(ctx, r, []int{n})
 		if err == nil {
 			err = gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", releaseBody(job, why))
 		}
@@ -213,14 +234,16 @@ func AssignIfNobodys(ctx context.Context, r config.Repo, number int) error {
 	return nil
 }
 
-func unlabel(ctx context.Context, r config.Repo, numbers []int) error {
-	var first error
+// unlabel takes in-progress off numbers, going on past a failure: left are those GitHub refused, first what it said of
+// the first.
+func unlabel(ctx context.Context, r config.Repo, numbers []int) (left []int, first error) {
 	for _, n := range numbers {
-		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--remove-label", r.Labels.InProgress); err != nil && first == nil {
-			first = err
+		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--remove-label", r.Labels.InProgress); err != nil {
+			left = append(left, n)
+			first = cmp.Or(first, err)
 		}
 	}
-	return first
+	return left, first
 }
 
 func gh(ctx context.Context, args ...string) error {
