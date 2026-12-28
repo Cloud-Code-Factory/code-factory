@@ -32,10 +32,18 @@ stays there when only a banner above the desktop, such as an update's, comes or 
 [needs you](/docs/concepts/jobs/#statuses) never moves or resizes a window.
 
 **Spotlight** makes the window in front big, at the desktop's full height, and puts the others in a column on its right,
-in alphabetical order to start with. Bring another window to the front and it becomes the big one, trading places with
-the one before it. Spotlight arranges the windows again whenever Auto tile would, and leaves one you moved or resized by
-hand in the same cases. A maximized window stays maximized until you restore it. When there are more windows than the
-column has room for, they overlap in it, and on a desktop too narrow for a column, the big window covers the others.
+in alphabetical order to start with. To change the big window, click a small one, in its title bar or its terminal: the
+two trade places when you let go, no other window moves, and you can type in it at once. You can also use a small window
+where it is: its buttons, selecting text, scrolling, dragging and resizing don't make it big.
+
+A window you open here, or show from the taskbar, **Needs you** or a notification, becomes the big one. One you didn't
+open here, such as a job Auto started or a terminal opened from another device, joins the column and leaves the keyboard
+where it was. When the big window closes or is minimized, the one you used last takes its place.
+
+Spotlight arranges the windows again when the big window changes and whenever Auto tile would, and leaves one you moved
+or resized by hand in the same cases. A maximized window stays maximized until you restore it. When there are more
+windows than the column has room for, they overlap in it, and on a desktop too narrow for a column, the big window
+covers the others.
 
 Only one of **Auto tile** and **Spotlight** is on at a time, and the browser remembers which. **Tile** and **Cascade** turn
 Spotlight off, and turning it off by its own checkbox tiles the windows once.

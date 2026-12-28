@@ -102,6 +102,8 @@ export function App() {
   // keyboard, which that terminal takes once and drops (a remount doesn't take the keyboard again).
   const [layout, setLayout] = useState(loadLayout);
   useEffect(() => saveLayout(layout), [layout]);
+  const layoutRef = useRef(layout); // as it is now, for what runs once a call has answered
+  layoutRef.current = layout;
   const full = useFull();
   const settingsTab = useSettingsTab();
   const settings = settingsTab !== null;
@@ -126,7 +128,11 @@ export function App() {
     fullScreen: full === key,
   });
   // raise brings a window in front of the others and, asked to, gives its terminal the keyboard.
+  // In Spotlight a window turning up goes behind the big one, unless it was opened by hand here: raised before the
+  // desktop has given it a place, it is remembered as such (shownByHand).
+  const shownByHand = useRef(new Set<string>());
   const raise = (id: string, withKeyboard: boolean) => {
+    shownByHand.current.add(id);
     setLayout((l) => raised(l, id));
     if (withKeyboard) askFocus(id);
   };
@@ -189,6 +195,7 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unownedKeys]);
   const openWindow = (key: string) => {
+    shownByHand.current.add(key);
     setLayout((l) => withWindow(l, key, false));
     askFocus(key);
   };
@@ -214,6 +221,12 @@ export function App() {
       : null;
   const fullOn = full && onDesk?.has(full) ? full : null;
   const front = frontWindow(layout, onDesk ?? [], fullOn);
+  // A window the address puts full window (a notification's) is the big one in Spotlight, however full window is left.
+  const { spotlight } = layout;
+  useEffect(() => {
+    if (fullOn !== null && spotlight && !narrow) raise(fullOn, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fullOn]);
   // A phone's window full screen covers the console's header, and the tab bar goes.
   const phoneFull = narrow && fullOn !== null;
   // The tab behind that window is the one Back lands on, however the window came to be there: its history entry says.
@@ -341,9 +354,12 @@ export function App() {
   const skip = (repo: string, it: QueueItem) => act(() => skipItem(repo, it));
   const unskip = (repo: string, it: QueueItem) => act(() => unskipItem(repo, it));
   // start is Start by hand, on the machine picked (worker "" is this machine; left out, this machine); anyway, of a
-  // spec with no tickets yet.
+  // spec with no tickets yet. In Spotlight its window is then the big one, as any opened by hand; the keyboard stays where
+  // it was.
   const start = (repo: string, it: QueueItem, worker?: string, anyway?: boolean) =>
-    act(() => startJob(repo, it, { worker, anyway }));
+    act(() => startJob(repo, it, { worker, anyway }), (j) => {
+      if (layoutRef.current.spotlight && !narrow) raise(j.id, false);
+    });
   const auto = (repo: string, on: boolean) => act(() => setAuto(repo, on));
   const pause = (on: boolean) => act(() => setPaused(on));
   const label = (repo: string, name: string) =>
@@ -689,6 +705,7 @@ export function App() {
                 setLayout={setLayout}
                 full={fullOn}
                 front={front}
+                byHand={(key) => shownByHand.current.has(key)}
                 onRaise={raise}
                 onFull={(key) => openFull(key)}
                 onExitFull={() => goDesktop()}
