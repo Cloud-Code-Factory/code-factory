@@ -32,6 +32,7 @@ import {
   type Window,
 } from "./api";
 import { AutoStatus, GlobalFinish, GlobalPause } from "./Auto";
+import { CloningRepos, cloningIn } from "./cloning";
 import { ConsoleProvider, useConsoleState } from "./consoleState";
 import { RepoPanel } from "./RepoPanel";
 import { RefreshButton } from "./Refresh";
@@ -440,6 +441,7 @@ export function App() {
     <ConsoleProvider value={actions}>
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
+    <CloningRepos.Provider value={load.kind === "ok" ? cloningIn(load.state.repos) : []}>
     <SkipCloseConfirm.Provider value={load.kind === "ok" && load.state.skipCloseTerminalConfirm === true}>
       {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
           and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
@@ -760,6 +762,7 @@ export function App() {
         )}
       </main>
     </SkipCloseConfirm.Provider>
+    </CloningRepos.Provider>
     </TerminalAllowed.Provider>
     </NamesFolders.Provider>
     </ConsoleProvider>

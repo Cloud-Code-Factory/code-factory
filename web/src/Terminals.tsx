@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { type BlankTerminal, closeTerminal, type Job, type NeedsYou, pullUrl, setSkipCloseTerminalConfirm, type Window } from "./api";
+import { useStartWords } from "./cloning";
 import { useConsole } from "./consoleState";
 import type { DeskItem } from "./desktop/Desktop";
 import { useNarrow } from "./desktop/narrow";
@@ -45,15 +46,16 @@ export function OpenTerminal({
   onOpen: (repo: string, kind: BlankTerminal["kind"]) => Promise<void>;
   children?: ReactNode;
 }) {
+  const opening = useStartWords(repo, "Opening…");
   if (!useContext(TerminalAllowed)) return children ? <p>{children}</p> : null;
   return (
     <p>
       {children || <span>Open terminal:</span>}{" "}
       <span className="terminal-buttons">
-        <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
+        <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel={opening} disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
           Shell
         </PendingButton>
-        <PendingButton aria-label={`Open Claude in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "claude")}>
+        <PendingButton aria-label={`Open Claude in ${repo}`} busyLabel={opening} disabled={!!why} title={why} onClick={() => onOpen(repo, "claude")}>
           Claude
         </PendingButton>
       </span>

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
@@ -28,29 +29,107 @@ func (e CloneBlocked) Error() string {
 	return fmt.Sprintf("Code Factory's clone of %s goes in %s, which %s: move that away, or set the repo's folder in the config file", e.Repo, e.Path, e.Why)
 }
 
-// cloning has a lock (a channel holding one) for each clone's place, so that starts at once in one repo make one clone,
-// and none clears up what another is making.
-var cloning sync.Map
+// errCloneStopped is a start that was stopped while its repo's own clone was made on the Mac.
+var errCloneStopped = errors.New("stopped while its repo was being cloned")
 
-// ownClone has repo's own clone be at folder: a checkout of the repo already there is used as it is, and otherwise it is
-// cloned beside folder and moved there once complete, so a clone that failed or was cut off never looks finished.
-// Refused: a clone that fails (CloneFailed), and anything else at folder (CloneBlocked).
+// defaultCloneLimit is how long a clone on the Mac may take, so that a stuck one ends: a big repo over a slow line takes
+// many times the fetch's limit.
+const defaultCloneLimit = time.Hour
+
+// clone is a repo's own clone being looked for and made, for every start that waits for it.
+type clone struct {
+	starts int                // how many wait for it; none: it is being stopped, or is over
+	making bool               // it wasn't there: gh is cloning it
+	stop   context.CancelFunc // ends it
+	over   chan struct{}      // closed once it has ended, err then set
+	err    error
+}
+
+// clones are those under way, by their place, so that starts at once in one repo make one clone and none clears up what
+// another is making. The lock guards every clone's starts and making too.
+var clones = struct {
+	sync.Mutex
+	under map[string]*clone
+}{under: map[string]*clone{}}
+
+// Cloning says whether a start is making the clone at folder now.
+func Cloning(folder string) bool {
+	clones.Lock()
+	defer clones.Unlock()
+	c := clones.under[folder]
+	return c != nil && c.making
+}
+
+// ownClone has repo's own clone be at folder (makeClone), with the other starts that ask for it meanwhile: they share its
+// failure too. The clone is no one start's: ctx's end stops the wait (errCloneStopped), and the clone once no start waits
+// for it, when what it made is gone before ownClone returns.
 func (m mac) ownClone(ctx context.Context, repo, folder string) error {
 	if !filepath.IsAbs(folder) {
 		return fmt.Errorf("no home folder for Code Factory's clone of %s", repo)
 	}
-	l, _ := cloning.LoadOrStore(folder, make(chan struct{}, 1))
-	lock := l.(chan struct{})
-	select {
-	case lock <- struct{}{}:
-		defer func() { <-lock }()
-	case <-ctx.Done():
-		return fmt.Errorf("waiting for another start's clone of %s: %w", repo, ctx.Err())
-	}
+	stopped := fmt.Errorf("%w (%s)", errCloneStopped, repo)
+	for {
+		if ctx.Err() != nil {
+			return stopped
+		}
+		clones.Lock()
+		c := clones.under[folder]
+		if c != nil && c.starts == 0 { // being stopped: this start makes its own after it
+			clones.Unlock()
+			select {
+			case <-c.over:
+			case <-ctx.Done():
+			}
+			continue
+		}
+		if c == nil {
+			c = &clone{over: make(chan struct{})}
+			var on context.Context
+			on, c.stop = context.WithCancel(context.WithoutCancel(ctx))
+			clones.under[folder] = c
+			go func() {
+				err := m.makeClone(on, repo, folder, func() {
+					clones.Lock()
+					defer clones.Unlock()
+					c.making = true
+				})
+				c.stop()
+				clones.Lock()
+				defer clones.Unlock()
+				delete(clones.under, folder)
+				c.err = err
+				close(c.over)
+			}()
+		}
+		c.starts++
+		clones.Unlock()
 
+		select {
+		case <-c.over:
+			return c.err
+		case <-ctx.Done():
+		}
+		clones.Lock()
+		c.starts--
+		last := c.starts == 0
+		clones.Unlock()
+		if last {
+			c.stop()
+			<-c.over
+		}
+		return stopped
+	}
+}
+
+// makeClone has repo's own clone be at folder: a checkout of the repo already there is used as it is, and otherwise
+// making is called, and it is cloned beside folder and moved there once complete, so a clone that failed or was cut off
+// never looks finished.
+// Refused: a clone that fails or reaches its time limit (CloneFailed), and anything else at folder (CloneBlocked).
+func (m mac) makeClone(ctx context.Context, repo, folder string, making func()) error {
 	if there, err := cloneThere(repo, folder); there || err != nil {
 		return err
 	}
+	making()
 	owner, name := filepath.Split(folder)
 	clearCutOff(owner, name)
 	if err := os.MkdirAll(owner, 0o755); err != nil {
@@ -67,11 +146,21 @@ func (m mac) ownClone(ctx context.Context, repo, folder string) error {
 	}()
 	made := filepath.Join(tmp, name)
 	slog.Info("cloning a repo on the Mac", "repo", repo, "folder", folder)
-	if err := cloneOverHTTPS(ctx, repo, made); err != nil {
-		slog.Warn("a clone on the Mac failed", "repo", repo, "error", err)
+	limit := m.cloneLimit
+	if limit == 0 {
+		limit = defaultCloneLimit
+	}
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	if err := cloneOverHTTPS(limited, repo, made); err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("the clone of %s was stopped: %w", repo, ctx.Err())
+			slog.Info("a clone on the Mac was stopped", "repo", repo)
+			return errCloneStopped
 		}
+		if limited.Err() != nil {
+			err = fmt.Errorf("it reached its time limit of %v minutes and was stopped", limit.Minutes())
+		}
+		slog.Warn("a clone on the Mac failed", "repo", repo, "error", err)
 		return CloneFailed{Machine: m.name(), Said: err.Error()}
 	}
 	if there, err := cloneThere(repo, folder); there || err != nil { // put there meanwhile

@@ -92,6 +92,8 @@ type RepoState struct {
 	// QueueReading: its queue was never read yet, and is being read from GitHub (a repo just added); Queue, Held
 	// and MissingLabels are empty until it lands.
 	QueueReading bool `json:"queueReading"`
+	// Cloning: a start on the Mac is making its own clone there, which can take minutes; every start there waits for it.
+	Cloning bool `json:"cloning,omitempty"`
 	// MissingLabels are its configured labels GitHub hasn't got, each with a Create button (labels.go).
 	MissingLabels []tracker.MissingLabel `json:"missingLabels"`
 	// Triage is its triage queue: the open issues with its triage label, oldest first, each with its open triage

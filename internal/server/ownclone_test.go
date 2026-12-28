@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
@@ -185,5 +186,156 @@ func TestStartsOnAWorkerMakeNoCloneOnTheMac(t *testing.T) {
 	openBlank(t, s, "acme/widgets", "shell")
 	if _, err := os.Stat(filepath.Join(macClone(s), ".git")); err != nil {
 		t.Errorf("no clone once one was needed: %v", err)
+	}
+}
+
+// cloning is whether the console is told that a start is making acme/widgets' clone.
+func cloning(s *testharness.Server) bool {
+	var st struct {
+		Repos []struct {
+			Name    string `json:"name"`
+			Cloning bool   `json:"cloning"`
+		} `json:"repos"`
+	}
+	s.GetJSON("/api/state", &st)
+	for _, r := range st.Repos {
+		if r.Name == "acme/widgets" {
+			return r.Cloning
+		}
+	}
+	return false
+}
+
+// besideMacClone is what is in the folder of acme/widgets' clone.
+func besideMacClone(t *testing.T, s *testharness.Server) []string {
+	t.Helper()
+	es, err := os.ReadDir(filepath.Dir(macClone(s)))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// A job and a terminal started at once make one clone, which the repo says is under way meanwhile, and both go on.
+func TestStartsAtOnceShareTheClone(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := ownClone(t, testharness.Options{})
+	release := s.HoldClones()
+	if cloning(s) {
+		t.Error("cloning before any start")
+	}
+	var both sync.WaitGroup
+	for path, body := range map[string]string{
+		"/api/start":    `{"repo":"acme/widgets","number":3}`,
+		"/api/terminal": `{"repo":"acme/widgets","kind":"shell"}`,
+	} {
+		both.Go(func() {
+			if code, b := s.Post(path, body); code != http.StatusOK {
+				t.Errorf("%s: %d %s", path, code, b)
+			}
+		})
+	}
+	s.WaitFor("the repo to say it is cloning", func() bool { return cloning(s) })
+	release()
+	both.Wait()
+	if n := ghClones(s); n != 1 || cloning(s) {
+		t.Errorf("%d clones, still cloning: %v", n, cloning(s))
+	}
+}
+
+// Quitting stops the clone and the starts that wait for it, and leaves nothing of either: no process, no folder and no
+// failed job. One cut off by a crash is cleared up by the next start.
+func TestAQuitStopsTheClone(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := ownClone(t, testharness.Options{})
+	release := s.HoldClones()
+	begin := func() (ended chan struct{}) {
+		ended = make(chan struct{})
+		req := s.Request("POST", "/api/start", strings.NewReader(`{"repo":"acme/widgets","number":3}`))
+		req.Header.Set("Origin", s.URL)
+		go func() {
+			defer close(ended)
+			if res, err := http.DefaultClient.Do(req); err == nil { // the connection goes with the server
+				res.Body.Close()
+			}
+		}()
+		s.WaitFor("the clone to be half made", func() bool { return cloning(s) && s.HeldRunning() == 1 })
+		return ended
+	}
+	ended := begin()
+	s.Stop()
+	<-ended
+	if got := besideMacClone(t, s); len(got) != 0 || s.HeldRunning() != 0 {
+		t.Errorf("left by a quit: %q, %d gh processes", got, s.HeldRunning())
+	}
+	s.Restart()
+	if js := autoNow(t, s).Jobs; len(js) != 0 {
+		t.Errorf("jobs after a quit: %+v", js)
+	}
+
+	ended = begin()
+	s.Kill()
+	<-ended
+	if got := besideMacClone(t, s); len(got) != 1 || got[0] == "widgets" {
+		t.Errorf("left by a crash: %q", got)
+	}
+	release()
+	s.Restart()
+	if code, _, msg := start(t, s, `{"repo":"acme/widgets","number":3}`); code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, msg)
+	}
+	if got := besideMacClone(t, s); len(got) != 1 || got[0] != "widgets" {
+		t.Errorf("beside the clone: %q", got)
+	}
+}
+
+// While Auto's start in one repo clones it, Auto starts jobs in the others and the refresh answers. Once the clone is
+// there Auto goes on in the first, unless it was turned off meanwhile.
+func TestAutoDoesntWaitForAClone(t *testing.T) {
+	testharness.Parallel(t)
+	for _, off := range []bool{false, true} {
+		s := testharness.Start(t, testharness.Options{
+			Repos:  []testharness.Repo{{Name: "acme/widgets", SessionsAtOnce: 2}, {Name: "acme/gears", Folder: testharness.GitRepo(t), SessionsAtOnce: 1}},
+			Issues: map[string][]testharness.Issue{"acme/widgets": specs(3, 5), "acme/gears": specs(7)},
+			Clones: map[string]string{"acme/widgets": testharness.GitRepo(t)},
+		})
+		release := s.HoldClones()
+		working := func(repo string) int {
+			n := 0
+			for _, j := range autoNow(t, s).Jobs {
+				if j.Repo == repo && j.Status == "working" {
+					n++
+				}
+			}
+			return n
+		}
+		setAuto(t, s, true)
+		s.WaitFor("Auto's clone", func() bool { return cloning(s) })
+		mustPost(t, s, "/api/auto", map[string]any{"repo": "acme/gears", "on": true})
+		s.WaitFor("the other repo's job", func() bool { return working("acme/gears") == 1 })
+		mustPost(t, s, "/api/refresh", map[string]any{})
+		if !cloning(s) || working("acme/widgets") != 0 {
+			t.Error("the clone is over already")
+		}
+		if off {
+			setAuto(t, s, false)
+		}
+		release()
+		if off {
+			s.WaitFor("the clone", func() bool { return !cloning(s) })
+			mustPost(t, s, "/api/refresh", map[string]any{})
+			if n := len(autoNow(t, s).Jobs); n != 1 {
+				t.Errorf("%d jobs with Auto off", n)
+			}
+			continue
+		}
+		s.WaitFor("both of its jobs", func() bool { return working("acme/widgets") == 2 })
+		if n := ghClones(s); n != 1 {
+			t.Errorf("%d clones", n)
+		}
 	}
 }

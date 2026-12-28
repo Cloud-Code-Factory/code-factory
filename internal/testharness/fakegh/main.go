@@ -123,7 +123,7 @@ func main() {
 	}
 	args := os.Args[1:]
 	record(dir, args)
-	waitWhileHeld(dir)
+	waitWhileHeld(dir, "hold")
 	var w World
 	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
 		if err := json.Unmarshal(b, &w); err != nil {
@@ -162,6 +162,7 @@ func main() {
 	case len(args) >= 3 && args[0] == "pr" && args[1] == "view":
 		prView(w, args[2], args[3:])
 	case len(args) >= 4 && args[0] == "repo" && args[1] == "clone":
+		holdHalfway(dir, args[3])
 		repoClone(w, args[2], args[3], args[4:])
 	case len(args) >= 2 && args[0] == "api" && args[1] == "graphql":
 		graphql(w, me, args[2:])
@@ -176,11 +177,11 @@ func main() {
 	}
 }
 
-// waitWhileHeld waits for as long as the test holds every gh call ($FAKE_GH_DIR/hold is there, testharness.HoldGh), and
-// leaves its process ID in $FAKE_GH_DIR/held, so that the test can see it end.
-func waitWhileHeld(dir string) {
+// waitWhileHeld waits for as long as the test holds every gh call ($FAKE_GH_DIR/hold is there, testharness.HoldGh) or
+// every clone (hold-clones, testharness.HoldClones), and leaves its process ID in $FAKE_GH_DIR/held, so that the test can see it end.
+func waitWhileHeld(dir, file string) {
 	held := func() bool {
-		_, err := os.Stat(filepath.Join(dir, "hold"))
+		_, err := os.Stat(filepath.Join(dir, file))
 		return err == nil
 	}
 	if !held() {
@@ -191,6 +192,24 @@ func waitWhileHeld(dir string) {
 	}
 	for held() {
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// holdHalfway holds a clone into the folder to, half made, for as long as the test does (testharness.HoldClones).
+func holdHalfway(dir, to string) {
+	if _, err := os.Stat(filepath.Join(dir, "hold-clones")); err != nil {
+		return
+	}
+	half := filepath.Join(to, ".git", "objects")
+	if err := os.MkdirAll(half, 0o700); err != nil {
+		fail(err.Error())
+	}
+	if err := os.WriteFile(filepath.Join(half, "half"), []byte("half"), 0o600); err != nil {
+		fail(err.Error())
+	}
+	waitWhileHeld(dir, "hold-clones")
+	if err := os.RemoveAll(to); err != nil {
+		fail(err.Error())
 	}
 }
 

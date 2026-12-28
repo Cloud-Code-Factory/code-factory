@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,9 +85,11 @@ type Manager struct {
 	wholeMu    sync.Mutex
 	wholeParts map[string]bool
 
-	// startsMu guards starts: the starts of jobs and blank terminals under way (starts.go).
+	// startsMu guards starts: the starts of jobs and blank terminals under way (starts.go), and quitting, once they are
+	// stopped (StopStarts).
 	startsMu sync.Mutex
 	starts   map[*starting]bool
+	quitting bool
 
 	openMu  sync.Mutex
 	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
@@ -203,13 +207,14 @@ func (m *Manager) StartItemAs(ctx context.Context, repoName, kind string, number
 // (worker.go): the worker's readiness check (its tools and the account's sign-in there) stands in for the sign-in
 // check, and the worktree is made in the repo's clone on the worker.
 func (m *Manager) StartItemOn(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string) (state.Job, error) {
-	return m.startItem(ctx, repoName, kind, numbers, account, worker, queued)
+	return m.startItem(ctx, repoName, kind, numbers, account, worker, nil, queued)
 }
 
 // StartForAuto is StartItemOn on the repo's account for Auto, which leaves a spec alone while its tickets settle: the
-// queue is read again as it starts, and may show a ticket created since Auto's pass read it.
-func (m *Manager) StartForAuto(ctx context.Context, repoName, kind string, numbers []int, worker string) (state.Job, error) {
-	return m.startItem(ctx, repoName, kind, numbers, nil, worker, func(q tracker.Queue, repo, kind string, numbers []int) error {
+// queue is read again as it starts, and may show a ticket created since Auto's pass read it. still, unless nil, is asked
+// once the machine's gate let it through, which can take minutes (CloneDue): false gives the start up.
+func (m *Manager) StartForAuto(ctx context.Context, repoName, kind string, numbers []int, worker string, still func() bool) (state.Job, error) {
+	return m.startItem(ctx, repoName, kind, numbers, nil, worker, still, func(q tracker.Queue, repo, kind string, numbers []int) error {
 		it, err := inQueue(q, repo, kind, numbers)
 		if err == nil && it.Settling(time.Now()) {
 			return Refused{fmt.Sprintf("%s waits for its tickets to settle", refs(numbers))}
@@ -221,7 +226,7 @@ func (m *Manager) StartForAuto(ctx context.Context, repoName, kind string, numbe
 // StartAnyway is StartItemOn for a spec with no tickets yet, which is held out of the queue (tracker.Held.StartAnyway):
 // it starts whole, as an issue job of its own. Only ever by hand.
 func (m *Manager) StartAnyway(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string) (state.Job, error) {
-	return m.startItem(ctx, repoName, kind, numbers, account, worker, func(q tracker.Queue, repo, kind string, numbers []int) error {
+	return m.startItem(ctx, repoName, kind, numbers, account, worker, nil, func(q tracker.Queue, repo, kind string, numbers []int) error {
 		if kind != tracker.Issues || !slices.ContainsFunc(q.Held, func(h tracker.Held) bool {
 			return h.StartAnyway && slices.Equal([]int{h.Number}, numbers)
 		}) {
@@ -281,8 +286,8 @@ func (m *Manager) knownWorker(worker string) error {
 	return nil
 }
 
-// startItem is StartItemOn for whatever may lets start, given the queue as read just before.
-func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string, may startable) (state.Job, error) {
+// startItem is StartItemOn for whatever may lets start, given the queue as read just before, with StartForAuto's still.
+func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers []int, account *string, worker string, still func() bool, may startable) (state.Job, error) {
 	if err := m.knownWorker(worker); err != nil {
 		return state.Job{}, err
 	}
@@ -366,6 +371,8 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	// The gate (machine.Begin): the rule for a refusal is about its kind, not about the machine.
 	begun, err := m.machineFor(worker).Begin(st.ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
 	switch {
+	case err != nil && st.stopped():
+		return state.Job{}, errStopped
 	case errors.Is(err, machine.ErrSignInRefused):
 		return fail(err)
 	case errors.Is(err, machine.ErrNotReady):
@@ -377,6 +384,9 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return m.failBeforeClaim(st, err, fail)
 	}
 	defer begun.Done()
+	if still != nil && !still() {
+		return state.Job{}, Refused{"Auto no longer starts it: that changed while its repo was being cloned"}
+	}
 	// A cloud worker's job reaches GitHub through a grant of its own, placed before its clone needs it; a
 	// start that doesn't end with the job running revokes it.
 	granted, err := m.useGrant(st.ctx, begun, worker, repo.Name, j.ID, "job")
@@ -438,13 +448,31 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 }
 
 // failBeforeClaim is a start that went wrong before anything was claimed: refused when its machine can't be reached
-// (WorkerNotReady), so the queue item stays queued, and a failed job otherwise.
+// (WorkerNotReady) or it was stopped, so the queue item stays queued, and a failed job otherwise.
 func (m *Manager) failBeforeClaim(st *starting, err error, fail func(error) (state.Job, error)) (state.Job, error) {
+	if st.stopped() {
+		return state.Job{}, errStopped
+	}
 	worker := st.on.Alias
 	if errors.Is(err, machine.ErrUnreachable) {
 		return state.Job{}, st.refused(RefusedBy(worker, "worker "+worker, workers.It(fmt.Sprintf("is unreachable: %v", err))))
 	}
 	return fail(err)
+}
+
+// CloneDue says whether a start of repo on the Mac would first make its own clone, or wait for the one under way, which
+// can take minutes.
+func (m *Manager) CloneDue(repo config.Repo) bool {
+	if !repo.OwnClone() {
+		return false
+	}
+	_, err := os.Lstat(repo.MacFolder(m.home()))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
+// Cloning says whether a start on the Mac is making repo's own clone now.
+func (m *Manager) Cloning(repo config.Repo) bool {
+	return repo.OwnClone() && machine.Cloning(repo.MacFolder(m.home()))
 }
 
 // machineFor is the machine a job or a blank terminal names by its worker: none is this Mac (ADR 0010).

@@ -185,6 +185,9 @@ func (m *Manager) openNew(ctx context.Context, repo config.Repo, t state.Termina
 	}
 	defer st.end()
 	begun, dir, err := m.terminalDir(st.ctx, repo, acct, &t)
+	if err != nil && st.stopped() {
+		return state.Terminal{}, errStopped
+	}
 	if err != nil {
 		return state.Terminal{}, st.refused(err)
 	}

@@ -400,6 +400,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}, PullRequests: []OpenPullRequest{}}
 			s.autoView(&rs, repo, all)
 			s.appView(&rs, repo)
+			rs.Cloning = s.Jobs != nil && s.Jobs.Cloning(repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
 			switch {
 			case !read:

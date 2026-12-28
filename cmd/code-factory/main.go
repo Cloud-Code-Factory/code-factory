@@ -693,6 +693,7 @@ func start(o options) (*started, error) {
 		defer h.Displays.Close()     // nor a wall display's
 		defer h.Capacity.Close()     // nor a capacity test's
 		defer h.FirstRuns.Close()    // nor a first-run terminal's claude on a worker
+		defer h.Jobs.StopStarts()    // nor a start's clone
 		defer remote.Close()
 		defer stop()
 		bg.serving(ctx)
