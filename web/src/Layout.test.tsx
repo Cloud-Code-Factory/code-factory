@@ -73,12 +73,13 @@ describe("form layout", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     const rows = [
-      within(dialog).getByLabelText("Folder"),
+      within(dialog).getByLabelText("GitHub name"),
+      within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }),
       within(dialog).getByLabelText("Sessions at once"),
       within(dialog).getByRole("combobox", { name: "Account" }),
       within(dialog).getByRole("checkbox", { name: "Only assigned to me" }),
     ].map(row);
-    expect(new Set(rows).size).toBe(4);
+    expect(new Set(rows).size).toBe(5);
     const add = within(dialog).getByRole("button", { name: "Add" });
     expect(add.parentElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }).parentElement);
   });

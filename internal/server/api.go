@@ -276,10 +276,14 @@ type RepoEdit struct {
 	Model       *string   `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model
 }
 
-// RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo
+// RepoAdd is the Add repo dialog: POST /api/repos. It has the repo's Name or its Folder, one of the two. A new repo
 // starts with Auto off and Merge set to Ask, and the default label names.
 type RepoAdd struct {
-	Folder           string `json:"folder"`
+	// Name is the repo on GitHub: owner/name, a link to it, or its HTTPS or SSH clone address. It is saved under the name
+	// GitHub gives it, with no folder, so it uses its own clone.
+	Name string `json:"name,omitempty"`
+	// Folder is a checkout of the repo on the Mac, whose owner/name is its GitHub remote's.
+	Folder           string `json:"folder,omitempty"`
 	SessionsAtOnce   int    `json:"sessionsAtOnce"` // 0 is 1
 	IssuesPerGroup   int    `json:"issuesPerGroup"` // 0 is config.DefaultIssuesPerGroup
 	Account          string `json:"account"`        // "" is the default account
