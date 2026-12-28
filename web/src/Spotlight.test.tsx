@@ -15,7 +15,7 @@ import { needsYouList } from "./test/views";
 const LAYOUT_KEY = "code-factory.desktop.v1";
 
 type Rect = { x: number; y: number; w: number; h: number };
-type Kept = Rect & { z?: number; max?: boolean; min?: boolean };
+type Kept = Rect & { bySpotlight?: boolean; z?: number; used?: number; max?: boolean; min?: boolean };
 
 // Four jobs, whose keys' order isn't their names'.
 const ant = job({ id: "j4", name: "ant" });
@@ -68,6 +68,12 @@ const places = (want: Record<string, Rect>) =>
   waitFor(() => {
     const now = Object.fromEntries(Object.keys(want).map((n) => [n, rectOf(screen.getByRole("article", { name: n }))]));
     expect(now).toEqual(want);
+  });
+// showing waits until the windows on show are those of want, each at its place.
+const showing = (want: Record<string, Rect>) =>
+  waitFor(() => {
+    const now = screen.queryAllByRole("article").map((a) => [a.getAttribute("aria-label"), rectOf(a)]);
+    expect(Object.fromEntries(now)).toEqual(want);
   });
 const spotlight = () => within(screen.getByRole("toolbar", { name: "Arrange" })).getByRole("checkbox", { name: "Spotlight" });
 const autoTile = () => screen.getByRole("checkbox", { name: "Auto tile" });
@@ -173,17 +179,16 @@ describe("Spotlight as windows come and go", () => {
     keep(arranged, spotlit);
     const { api } = open([ant, bee, cat]);
     await places({ bee: big, ant: upper, cat: lower });
-    // Four: three in the column is more than it holds at the least height, 270, so they overlap.
+    // Four: one more than fits. Of ant and cat, both last used at once, ant is further back.
     api.state = { ...api.state, jobs: [ant, bee, cat, dog] };
     refresh();
     await windowOf("dog");
-    const column = [12, 265, 518].map((y) => ({ x: 728, y, w: 460, h: 270 }));
-    await places({ bee: big, ant: column[0]!, cat: column[1]!, dog: column[2]! });
+    await showing({ bee: big, dog: upper, cat: lower });
 
     press(await windowOf("dog"), "Minimize dog");
-    await places({ bee: big, ant: upper, cat: lower });
+    await showing({ bee: big, ant: upper, cat: lower });
     fireEvent.click(task("dog"));
-    await places({ dog: big, ant: column[0]!, cat: column[1]!, bee: column[2]! });
+    await showing({ dog: big, bee: upper, cat: lower });
     end("j1");
     await places({ bee: big, ant: upper, cat: lower });
   });
@@ -398,11 +403,11 @@ describe("which window is big", () => {
     refresh();
     await windowOf("dog");
     press(await windowOf("bee"), "Minimize bee");
-    await places({ dog: big, ant: upper, cat: lower });
+    await showing({ dog: big, ant: upper, cat: lower });
     fireEvent.click(task("cat"));
-    await places({ cat: big, ant: upper, dog: lower });
+    await showing({ cat: big, ant: upper, dog: lower });
     end("j2"); // dog was in use until cat took over
-    await places({ dog: big, ant: beside });
+    await showing({ dog: big, ant: beside });
   });
 
   it("stays as a window opened elsewhere joins the column, without the keyboard", async () => {
@@ -412,9 +417,8 @@ describe("which window is big", () => {
     act(() => screenOf(screen.getByRole("article", { name: "bee" })).querySelector("textarea")!.focus());
     api.state = { ...api.state, terminals: [terminal({ id: "t1", name: "elk" })] };
     refresh();
-    const column = [12, 265, 518].map((y) => ({ x: 728, y, w: 460, h: 270 }));
     await windowOf("elk");
-    await places({ bee: big, ant: column[0]!, cat: column[1]!, elk: column[2]! });
+    await showing({ bee: big, elk: upper, cat: lower });
     expect(await windowOf("bee")).toContainElement(document.activeElement as HTMLElement);
     expect(task("bee")).toHaveAttribute("aria-current", "true");
   });
@@ -559,21 +563,271 @@ describe("Spotlight as the desktop changes size", () => {
     await places({ bee: { x: 12, y: 12, w: 936, h: 676 } });
   });
 
-  it("has no column on a narrow one: the big window takes it, in front of the others", async () => {
+  it("shows only the big window on a narrow one, and the others again once it's wide", async () => {
     const deskResized = fakeResizeObserver();
     keep(arranged, spotlit);
     open([ant, bee, cat]);
     await places({ bee: big });
     deskResized(950, 800);
     const all = { x: 12, y: 12, w: 926, h: 776 };
-    await places({ bee: all });
-    const z = async (name: string) => Number((await windowOf(name)).style.zIndex);
-    expect(await z("bee")).toBeGreaterThan(Math.max(await z("ant"), await z("cat")));
+    await showing({ bee: all });
     fireEvent.click(task("cat"));
-    await places({ cat: all });
-    expect(await z("cat")).toBeGreaterThan(Math.max(await z("ant"), await z("bee")));
+    await showing({ cat: all });
+    end("j2"); // the one used last comes back
+    await showing({ bee: all });
     deskResized(1200, 800);
-    await places({ cat: big, ant: upper, bee: lower });
+    await showing({ bee: big, ant: beside });
+  });
+});
+
+describe("more windows than fit", () => {
+  // Six on a desk with room for three: bee big, cat and dog used last of the others.
+  const elk = job({ id: "j5", name: "elk" });
+  const fox = job({ id: "j6", name: "fox" });
+  const six = [ant, bee, cat, dog, elk, fox];
+  const crowd = {
+    j4: { ...scattered.j4, z: 1, used: 1 },
+    j5: { ...scattered.j4, z: 2, used: 3 },
+    j6: { ...scattered.j4, z: 3, used: 2 },
+    j2: { ...scattered.j4, z: 4, used: 5 },
+    j1: { ...scattered.j4, z: 5, used: 4 },
+    j3: { ...scattered.j4, z: 6, used: 6 },
+  };
+  const crowded = async () => {
+    keep(crowd);
+    const opened = open(six);
+    await windowOf("fox");
+    fireEvent.click(spotlight());
+    await showing({ bee: big, cat: upper, dog: lower });
+    return opened;
+  };
+  const minimized = () =>
+    within(screen.getByRole("toolbar", { name: "Windows" }))
+      .getAllByRole("button", { name: /minimized/ })
+      .map((b) => b.textContent);
+
+  it("minimizes those used longest ago to the taskbar", async () => {
+    await crowded();
+    expect(minimized()).toEqual(["ant", "elk", "fox"]);
+  });
+
+  it("goes by when each was used, not by when they were last tiled", async () => {
+    keep({ ...crowd, j3: { ...crowd.j3, z: 1 }, j4: { ...crowd.j4, z: 9, used: 9 }, j2: { ...crowd.j2, z: 0 } });
+    open(six);
+    await windowOf("fox");
+    fireEvent.click(screen.getByRole("button", { name: "Tile the windows" }));
+    fireEvent.click(spotlight());
+    await showing({ ant: big, bee: upper, cat: lower });
+  });
+
+  it("brings back the one used last as a place frees up, where the other left", async () => {
+    await crowded();
+    end("j2");
+    await showing({ bee: big, elk: upper, dog: lower });
+    press(await windowOf("dog"), "Minimize dog");
+    await showing({ bee: big, elk: upper, fox: lower });
+    press(await windowOf("bee"), "Minimize bee");
+    await showing({ elk: big, ant: upper, fox: lower });
+    expect(minimized()).toEqual(["bee", "dog"]);
+    end("j5");
+    await showing({ fox: big, ant: beside }); // by hand, they stay minimized
+  });
+
+  it("keeps the column's order while a narrow desktop has no room for it", async () => {
+    const deskResized = fakeResizeObserver();
+    keep({ ...arranged, j4: { ...lower, z: 1 }, j2: { ...upper, z: 2 } }, { spotlight: true, column: ["j2", "j4"] });
+    open([ant, bee, cat]);
+    await showing({ bee: big, cat: upper, ant: lower });
+    deskResized(950, 800);
+    await showing({ bee: { x: 12, y: 12, w: 926, h: 776 } });
+    deskResized(1200, 800);
+    await showing({ bee: big, cat: upper, ant: lower });
+  });
+
+  it("brings back as many as a larger desktop holds, and minimizes them again on a smaller", async () => {
+    const deskResized = fakeResizeObserver();
+    await crowded();
+    deskResized(1200, 1100);
+    const three = [12, 375, 737].map((y) => ({ x: 728, y, w: 460, h: 350 }));
+    const tall = { ...big, h: 1076 };
+    await showing({ bee: tall, cat: three[0]!, dog: three[1]!, elk: three[2]! });
+    deskResized(1200, 800);
+    await showing({ bee: big, cat: upper, dog: lower });
+  });
+
+  it("makes one shown from the taskbar big, and minimizes the one used longest ago of the column", async () => {
+    await crowded();
+    fireEvent.click(task("ant"));
+    await showing({ ant: big, cat: upper, bee: lower });
+    await keyboardIn(await windowOf("ant"));
+    expect(minimized()).toEqual(["dog", "elk", "fox"]);
+    fireEvent.click(task("ant")); // shown and minimized by hand, so not Spotlight's any more
+    await showing({ bee: big, cat: upper, dog: lower });
+    end("j2");
+    end("j1");
+    await showing({ bee: big, elk: upper, fox: lower });
+    end("j5");
+    await showing({ bee: big, fox: beside });
+  });
+
+  it("keeps the big one on show as a window opened by hand takes over, however long ago it came to the front", async () => {
+    keep({ ...arranged, j4: { ...arranged.j4, used: 8 }, j2: { ...arranged.j2, used: 9 } }, spotlit);
+    open([ant, bee, cat], [repo("acme/widgets")]);
+    await places({ bee: big });
+    fireEvent.click(await screen.findByRole("button", { name: "Open a shell in acme/widgets" }));
+    await waitFor(() => expect(minimized()).toEqual(["ant"]));
+    await places({ bee: upper, cat: lower });
+  });
+
+  it("brings them all back tiled when turned off, but not one minimized by hand", async () => {
+    await crowded();
+    press(await windowOf("cat"), "Minimize cat");
+    await showing({ bee: big, elk: upper, dog: lower });
+    fireEvent.click(spotlight());
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(5));
+    expect(minimized()).toEqual(["cat"]);
+    const rects = screen.getAllByRole("article").map(rectOf);
+    expect(new Set(rects.map((r) => `${r.x},${r.y}`)).size).toBe(5);
+    end("j1");
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(4));
+    expect(screen.queryByRole("article", { name: "cat" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Tile", () => screen.getByRole("button", { name: "Tile the windows" })],
+    ["Cascade", () => screen.getByRole("button", { name: "Cascade the windows" })],
+    ["Auto tile", autoTile],
+  ])("brings them all back when %s arranges them instead", async (_name, control) => {
+    await crowded();
+    fireEvent.click(control());
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(6));
+    expect(spotlight()).not.toBeChecked();
+  });
+
+  it("remembers across a reload which ones it minimized", async () => {
+    const { unmount } = await crowded();
+    press(await windowOf("cat"), "Minimize cat");
+    await showing({ bee: big, elk: upper, dog: lower });
+    const left = kept();
+    unmount();
+    open(six);
+    await showing({ bee: big, elk: upper, dog: lower });
+    expect(kept().wins).toEqual(left.wins);
+    end("j5");
+    await showing({ bee: big, fox: upper, dog: lower });
+    end("j1");
+    await showing({ bee: big, fox: upper, ant: lower });
+    end("j6");
+    await showing({ bee: big, ant: beside });
+  });
+
+  it("shows a minimized one's badge when it needs you, and leaves it there", async () => {
+    const { api } = await crowded();
+    api.state = {
+      ...api.state,
+      jobs: six.map((j) => (j === ant ? { ...ant, status: "needs-you" as const, waitsOnYou: true } : j)),
+      needsYou: [{ job: "j4", name: "ant", repo: "acme/widgets", why: "asks a question" }],
+    };
+    refresh();
+    await waitFor(() => expect(task("ant")).toHaveAccessibleName("ant, needs you, minimized"));
+    expect(task("ant").querySelector("[data-badge]")).toBeInTheDocument();
+    await settled();
+    await showing({ bee: big, cat: upper, dog: lower });
+  });
+
+  it("arranges nothing again when one it minimized goes: a window put by hand stays", async () => {
+    const { api } = await crowded();
+    drag(titleBar(await windowOf("dog")), [900, 420], [700, 420]);
+    const dragged = { ...lower, x: 528 };
+    await showing({ bee: big, cat: upper, dog: dragged });
+    api.state = { ...api.state, jobs: six.filter((j) => j !== ant) };
+    refresh();
+    await waitFor(() => expect(minimized()).toEqual(["elk", "fox"]));
+    await settled();
+    await showing({ bee: big, cat: upper, dog: dragged });
+  });
+
+  it("keeps the toolbar with every window minimized by hand, and can be turned off there", async () => {
+    keep({ j4: beside, j3: { ...big, z: 2 } }, { spotlight: true, column: ["j4"] });
+    open([ant, bee]);
+    press(await windowOf("bee"), "Minimize bee");
+    await showing({ ant: whole });
+    press(await windowOf("ant"), "Minimize ant");
+    await showing({});
+    fireEvent.click(spotlight());
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Arrange" })).not.toBeInTheDocument());
+    await showing({});
+    fireEvent.click(task("ant"));
+    await windowOf("ant");
+  });
+
+  it("minimizes one being dragged without the drag's end bringing it back", async () => {
+    const { api } = await crowded();
+    const bar = titleBar(await windowOf("dog"));
+    fireEvent.pointerDown(bar, { button: 0, pointerId: 1, clientX: 900, clientY: 420 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 800, clientY: 420 });
+    api.state = { ...api.state, terminals: [terminal({ id: "t1", name: "gnu" })] };
+    refresh();
+    await showing({ bee: big, cat: upper, gnu: lower });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 800, clientY: 420 });
+    await settled();
+    await showing({ bee: big, cat: upper, gnu: lower });
+  });
+
+  it("leaves them as they were across a phone-width screen", async () => {
+    const resize = screenWidth(1400);
+    await crowded();
+    resize(390);
+    fireEvent.click(await screen.findByRole("tab", { name: /^Windows/ }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Windows" })).getAllByRole("button")).toHaveLength(6));
+    fireEvent.click(within(screen.getByRole("list", { name: "Windows" })).getByRole("button", { name: /elk/ }));
+    fireEvent.pointerDown(screenOf(await windowOf("elk")), { button: 0, pointerId: 1, clientX: 100, clientY: 200 });
+    fireEvent.click(screen.getByRole("button", { name: "Back to the windows" }));
+    await waitFor(() => expect(screen.queryByRole("article")).not.toBeInTheDocument());
+    resize(1400);
+    await showing({ bee: big, cat: upper, dog: lower });
+    end("j2");
+    await showing({ bee: big, elk: upper, dog: lower });
+  });
+
+  it("shows one after a reload when the only one that fitted has ended", async () => {
+    sizeTheDesk(950, 800);
+    const all = { x: 12, y: 12, w: 926, h: 776 };
+    keep({ j4: { ...all, z: 1, used: 1 }, j2: { ...all, z: 2, used: 2 }, j3: { ...all, z: 3, used: 3 } }, spotlit);
+    const { unmount } = open([ant, bee, cat]);
+    await windowOf("ant");
+    fireEvent.click(task("ant"));
+    await showing({ ant: all });
+    unmount();
+    open([bee, cat]);
+    await showing({ bee: all });
+  });
+
+  it("makes a tmux window it had minimized, gone and opened again, the big one", async () => {
+    keep({ ...arranged, "tmux:@1": { ...upper, z: 0, min: true, bySpotlight: true } }, spotlit);
+    const { api } = open([ant, bee, cat]);
+    await places({ bee: big });
+    api.state = { ...api.state, unknownWindows: [{ id: "@1", name: "notes", dead: false }] };
+    refresh();
+    fireEvent.click(await screen.findByRole("button", { name: /^notes, not open/ }));
+    await waitFor(() => expect(rectOf(screen.getByRole("article", { name: "notes" }))).toEqual(big));
+    expect(screen.getAllByRole("article")).toHaveLength(3);
+  });
+
+  it("stays minimized by hand once left in full window for another", async () => {
+    await crowded();
+    press(await windowOf("bee"), "bee full window");
+    await waitFor(async () => expect(await windowOf("bee")).toHaveAttribute("data-full", "true"));
+    fireEvent.click(task("elk"));
+    await waitFor(async () => expect(await windowOf("elk")).toHaveAttribute("data-full", "true"));
+    press(await windowOf("elk"), "Exit full window, back to the desktop");
+    await showing({ elk: big, cat: upper, dog: lower });
+    end("j2");
+    await showing({ elk: big, fox: upper, dog: lower });
+    end("j6");
+    await showing({ elk: big, ant: upper, dog: lower });
+    end("j4");
+    await showing({ elk: big, dog: beside });
   });
 });
 
