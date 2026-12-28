@@ -15,8 +15,9 @@ const manifestID = "/"
 // browsers are the bundle identifiers of the browsers whose installed apps are looked for: Chrome and Edge.
 var browsers = []string{"com.google.Chrome", "com.microsoft.edgemac"}
 
-// bundleIDs are the bundle identifiers the console at the link console has when installed, one per browser:
-// <browser>.app.<id> (GetBundleIdentifierForShim in Chromium's web_app_shortcut_mac.mm).
+// bundleIDs are the bundle identifiers the console at the link console has when installed, one per browser and address:
+// <browser>.app.<id> (GetBundleIdentifierForShim in Chromium's web_app_shortcut_mac.mm). A console at 127.0.0.1 also
+// answers at localhost (server.Guard), and one installed from there is an app of its own.
 func bundleIDs(console string) ([]string, error) {
 	u, err := url.Parse(console)
 	if err != nil {
@@ -29,10 +30,17 @@ func bundleIDs(console string) ([]string, error) {
 	if p := u.Port(); u.Scheme == "http" && p == "80" || u.Scheme == "https" && p == "443" {
 		u.Host = u.Host[:len(u.Host)-len(p)-1]
 	}
-	id := hashID(u.ResolveReference(&url.URL{Path: manifestID}).String())
-	out := make([]string, len(browsers))
-	for i, b := range browsers {
-		out[i] = b + ".app." + id
+	hosts := []string{u.Host}
+	if u.Hostname() == "127.0.0.1" {
+		hosts = append(hosts, "localhost"+u.Host[len("127.0.0.1"):])
+	}
+	var out []string
+	for _, h := range hosts {
+		u.Host = h
+		id := hashID(u.ResolveReference(&url.URL{Path: manifestID}).String())
+		for _, b := range browsers {
+			out = append(out, b+".app."+id)
+		}
 	}
 	return out, nil
 }

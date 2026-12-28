@@ -3,6 +3,7 @@ package webapp
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 )
 
@@ -22,18 +23,22 @@ func TestIDIsChromiums(t *testing.T) {
 }
 
 // The console's link gives its app's bundle identifiers: by its address, port included, whatever token or route the
-// link carries.
+// link carries, and by localhost too, where the same console answers.
 func TestBundleIDs(t *testing.T) {
 	const def, other = "naiafgbdleppaamcddkinlndncnkogbl", "oejlmafhapiaghilnaekkgfdlkjpbjgf"
-	for console, id := range map[string]string{
-		"http://127.0.0.1:7390/#token=abc":           def,
-		"http://127.0.0.1:7390/#token=abc&/settings": def,
-		"http://127.0.0.1:7400/#token=abc":           other,
-		"http://127.0.0.1:80/#token=abc":             hashID("http://127.0.0.1/"), // a browser drops http's own port
+	for console, ids := range map[string][]string{
+		"http://127.0.0.1:7390/#token=abc":           {def, hashID("http://localhost:7390/")},
+		"http://127.0.0.1:7390/#token=abc&/settings": {def, hashID("http://localhost:7390/")},
+		"http://127.0.0.1:7400/#token=abc":           {other, hashID("http://localhost:7400/")},
+		"http://127.0.0.1:80/#token=abc":             {hashID("http://127.0.0.1/"), hashID("http://localhost/")}, // a browser drops http's own port
+		"https://console.example/#token=abc":         {hashID("https://console.example/")},
 	} {
-		got, err := bundleIDs(console)
-		if err != nil || len(got) != 2 || got[0] != "com.google.Chrome.app."+id || got[1] != "com.microsoft.edgemac.app."+id {
-			t.Errorf("bundleIDs(%q) = %q, %v; want Chrome's and Edge's for %s", console, got, err, id)
+		var want []string
+		for _, id := range ids {
+			want = append(want, "com.google.Chrome.app."+id, "com.microsoft.edgemac.app."+id)
+		}
+		if got, err := bundleIDs(console); err != nil || !slices.Equal(got, want) {
+			t.Errorf("bundleIDs(%q) = %q, %v; want %q", console, got, err, want)
 		}
 	}
 	for _, bad := range []string{"", "127.0.0.1", "://"} {
