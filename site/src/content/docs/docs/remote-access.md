@@ -339,7 +339,7 @@ These work only on this Mac, whatever you allow, the live terminal included:
   account's **Config folder**, which it shows read-only, with a line saying they change on the Mac. Code Factory runs
   `git` in a repo's folder and starts jobs with an account's config folder, and either can hold settings that run
   commands.
-- **Add repo** and **Add account**, which name a folder. A remote device doesn't offer them, and says to add them on
+- **Add repo**, by a GitHub name too, and **Add account**. A remote device doesn't offer them, and says to add them on
   the Mac.
 - Adding, changing, testing and removing [workers](/docs/workers/), [installing tools on
   one](/docs/add-a-worker/#install-the-tools), [signing one in to GitHub](/docs/worker-sign-ins/#github-on-a-worker), finishing an

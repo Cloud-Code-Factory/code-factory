@@ -39,7 +39,7 @@ describe("the repos' order", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
-    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/Middle" } });
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/Middle" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
     const added = await screen.findByRole("region", { name: "acme/Middle" });

@@ -1,19 +1,20 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useState } from "react";
 import { offersWorkers, WhereJobsRunOptions } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
 import { Modal } from "./Modal";
 import { FolderField, NamesFolders } from "./FolderField";
+import { RepoPlace } from "./RepoPlace";
 import { type Account, type Labels, type Model, type RepoAdd, type RepoEdit, type RepoState } from "./api";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 
 const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
 // MODEL_NAMES are the models sessions can start on, as the console names them.
 export const MODEL_NAMES: Record<Model, string> = { opus: "Opus", sonnet: "Sonnet" };
-const EMPTY_ADD: RepoAdd = { folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
+const EMPTY_ADD: RepoAdd = { name: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
 
-// AddRepo is the Add repo button and the modal it opens: the repo's folder (its owner/name comes from the folder's GitHub remote),
+// AddRepo is the Add repo button and the modal it opens: the repo's GitHub name or its folder (RepoPlace),
 // sessions at once, issues per group, account and only assigned to me. A new repo starts with Auto off and Merge set to Ask.
 // onAdd resolves when the repo was added, or throws the server's reason, which the modal shows. A remote device isn't
 // offered it (ADR 0009): a line says to add the repo on the Mac instead.
@@ -57,26 +58,25 @@ export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add:
   );
 }
 
-// RepoFields are a new repo's fields, as Add repo and the setup wizard ask for them: its folder, sessions at once,
-// issues per group, account (only when there is more than the default one) and only assigned to me. A folder
-// picker's failure goes to onProblem.
+// RepoFields are a new repo's fields, as Add repo and the setup wizard ask for them: its GitHub name or its folder
+// (RepoPlace; with folderOnly, only the folder), sessions at once, issues per group, account (only when there is more
+// than the default one) and only assigned to me. A folder picker's failure goes to onProblem.
 export function RepoFields({
   accounts,
   value,
   onChange,
   onProblem,
+  folderOnly,
 }: {
   accounts: Account[];
   value: RepoAdd;
   onChange: (add: RepoAdd) => void;
   onProblem: (problem: string | null) => void;
+  folderOnly?: boolean;
 }) {
-  // The picker answers later: its folder goes into the fields as they are then, not as they were when it opened.
-  const latest = useRef(value);
-  latest.current = value;
   return (
     <div className="fields">
-      <FolderField label="Folder" kind="repo" value={value.folder} onChange={(folder) => onChange({ ...latest.current, folder })} onProblem={onProblem} />
+      <RepoPlace value={value} onChange={onChange} onProblem={onProblem} folderOnly={folderOnly} />
       <SessionsAtOnce value={value.sessionsAtOnce} onChange={(n) => onChange({ ...value, sessionsAtOnce: n })} />
       <IssuesPerGroup value={value.issuesPerGroup} onChange={(n) => onChange({ ...value, issuesPerGroup: n })} />
       {accounts.length > 1 && (

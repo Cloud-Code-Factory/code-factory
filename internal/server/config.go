@@ -196,14 +196,15 @@ func (s *Server) setSkipCloseTerminalConfirm(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, req)
 }
 
-// addRepo adds a repo: 400 for a folder that isn't a GitHub checkout or a field the checks refuse, 409 for a repo
-// the config already has. Only from the Mac (ADR 0009): a remote device never names a folder on it.
+// addRepo adds a repo by its GitHub name or from a folder (repoToAdd), and never clones it: 400 for a repo or a field the
+// checks refuse, 409 for a repo the config already has, 502 when GitHub couldn't be asked about a name. Only from the
+// Mac (ADR 0009).
 func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	var req RepoAdd
 	if !decode(w, r, &req) {
 		return
 	}
-	name, err := s.addRepoToConfig(req, nil, macNumbers{}, fileLoaded)
+	name, err := s.addRepoToConfig(r.Context(), req, nil, macNumbers{}, fileLoaded)
 	logAction("add repo", err, "repo", name, "folder", req.Folder)
 	if err != nil {
 		configError(w, err)
@@ -223,17 +224,17 @@ const (
 // macNumbers are the Mac's own sessions and implementers at once, as Finish setup sends them; nil: the default.
 type macNumbers struct{ sessions, implementers *int }
 
-// addRepoToConfig reads req's checkout and adds its repo, after the named accounts and the Mac's numbers given (the setup wizard's), through
+// addRepoToConfig finds the repo req names (repoToAdd) and adds it, after the named accounts and the Mac's numbers given (the setup wizard's), through
 // one checked config update, returning its name. Finish setup never replaces a config file fixed or made by hand since
 // code-factory last read it: with fileNone, a config file there now is refused with Conflict; with fileInvalid, one
-// that loads now is. Both are checked under the config's lock just before it writes, after the checkout is read.
-func (s *Server) addRepoToConfig(req RepoAdd, accounts []config.Account, mac macNumbers, file int) (string, error) {
-	top, name, err := config.Checkout(req.Folder)
-	if err != nil {
-		return "", err
-	}
+// that loads now is. Both are checked under the config's lock just before it writes, after the repo is found.
+func (s *Server) addRepoToConfig(ctx context.Context, req RepoAdd, accounts []config.Account, mac macNumbers, file int) (string, error) {
 	if req.SessionsAtOnce < 0 {
 		return "", config.Invalid{Msg: "sessions at once is at least 1"}
+	}
+	name, folder, err := repoToAdd(ctx, req)
+	if err != nil {
+		return name, err
 	}
 	path := s.cfg.Path() // not inside Update: it holds the config's lock
 	err = s.cfg.Update(func(c *config.Config) error {
@@ -261,7 +262,7 @@ func (s *Server) addRepoToConfig(req RepoAdd, accounts []config.Account, mac mac
 				return config.Conflict{Msg: name + " is already in the config"}
 			}
 		}
-		c.Repos = append(c.Repos, config.Repo{Name: name, Folder: top, Account: req.Account, SessionsAtOnce: req.SessionsAtOnce,
+		c.Repos = append(c.Repos, config.Repo{Name: name, Folder: folder, Account: req.Account, SessionsAtOnce: req.SessionsAtOnce,
 			IssuesPerGroup: req.IssuesPerGroup, OnlyAssignedToMe: req.OnlyAssignedToMe, SkipLabels: []string{}, Merge: config.MergeAsk,
 			WhereJobsRun: config.MacOnly, NeverUseWorkers: true})
 		return nil
@@ -331,11 +332,12 @@ func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
 }
 
 // configError answers a refused config edit: 404 for a repo the config doesn't have, 409 for a clash, 400 for an
-// edit its checks refuse.
+// edit its checks refuse, 502 when GitHub couldn't be asked.
 func configError(w http.ResponseWriter, err error) {
 	var notFound config.NotFound
 	var invalid config.Invalid
 	var conflict config.Conflict
+	var github githubError
 	switch {
 	case errors.As(err, &notFound):
 		httpError(w, http.StatusNotFound, notFound.Msg)
@@ -343,6 +345,8 @@ func configError(w http.ResponseWriter, err error) {
 		httpError(w, http.StatusBadRequest, invalid.Msg)
 	case errors.As(err, &conflict):
 		httpError(w, http.StatusConflict, conflict.Msg)
+	case errors.As(err, &github):
+		httpError(w, http.StatusBadGateway, github.msg)
 	default:
 		httpError(w, http.StatusInternalServerError, err.Error())
 	}

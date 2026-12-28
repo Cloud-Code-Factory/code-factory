@@ -1,6 +1,6 @@
 ---
 title: Prepare your work
-description: "From an idea to an issue Code Factory can build: the mattpocock-skills plugin, setting up a repo and its labels, specs and tickets, triage, and what an issue needs without the plugin."
+description: "From an idea to an issue Code Factory can build: the mattpocock-skills plugin, adding and setting up a repo and its labels, specs and tickets, triage, and what an issue needs without the plugin."
 ---
 
 Code Factory builds issues that are already written and labelled ready on GitHub. Writing them is your part, and the
@@ -35,6 +35,19 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 
 You don't install it on a [worker](/docs/workers/): Code Factory
 [brings this Mac's copy along](/docs/where-jobs-run/#jobs-on-a-worker).
+
+## Add a repo
+
+Click **Add repo** in the console on the Mac, under the repo cards or in **Settings › Repos**, and give the repo's
+**GitHub name**: `owner/name`, a link to the repo, or its HTTPS or SSH clone address. You don't need a checkout of it.
+Code Factory makes [a clone of its own](/docs/reference/#a-repo-with-no-folder) when a job or terminal on the Mac first
+needs one.
+
+The repo is checked on GitHub with `gh`'s sign-in on the Mac. It isn't added if the sign-in can't see it or push to it, if
+it is archived, or if GitHub can't be reached; the console says which.
+
+To have jobs work from a checkout you already have, tick **Use a folder I already have** and give its folder instead. The
+repo is then the one its GitHub remote names.
 
 ## Set up a repo
 

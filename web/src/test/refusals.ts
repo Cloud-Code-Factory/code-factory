@@ -13,6 +13,7 @@ import accountRemoveInUse from "./refusals/accountRemoveInUse.json";
 import accountRenameInUse from "./refusals/accountRenameInUse.json";
 import accountUsageCap from "./refusals/accountUsageCap.json";
 import addRepoNotACheckout from "./refusals/addRepoNotACheckout.json";
+import addRepoNotOnGitHub from "./refusals/addRepoNotOnGitHub.json";
 import capacityTestInUse from "./refusals/capacityTestInUse.json";
 import closeBuiltChanged from "./refusals/closeBuiltChanged.json";
 import cloudWorkerLimit from "./refusals/cloudWorkerLimit.json";
@@ -56,6 +57,7 @@ export const refusals = {
   accountRenameInUse,
   accountUsageCap,
   addRepoNotACheckout,
+  addRepoNotOnGitHub,
   capacityTestInUse,
   closeBuiltChanged,
   cloudWorkerLimit,
