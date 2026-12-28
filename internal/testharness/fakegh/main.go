@@ -194,9 +194,15 @@ func waitWhileHeld(dir string) {
 	}
 }
 
-// repoClone answers gh repo clone REPO DIR [-- git flags]: a git clone of the repo's folder in Clones.
+// repoClone answers gh repo clone REPO DIR [-- git flags]: a git clone of the repo's folder in Clones. Given REPO as its
+// address on GitHub, as the Mac gives it, it clones that address, which the harness's global git config leads to that
+// folder, so the clone's origin is the address, as with the real gh.
 func repoClone(w World, repo, dir string, rest []string) {
+	repo, byAddress := strings.CutPrefix(repo, "https://github.com/")
 	src, ok := w.Clones[repo]
+	if byAddress {
+		src = "https://github.com/" + repo + ".git"
+	}
 	if !ok {
 		fail("GraphQL: Could not resolve to a Repository with the name '" + repo + "'.")
 	}

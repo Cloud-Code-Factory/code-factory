@@ -119,8 +119,8 @@ terminal share it.
 | `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. |
 | `tunnel-ca.pem`, `tunnel-ca-key.pem`, `tunnel-cert.pem`, `tunnel-key.pem` | The local CA and the certificate Code Factory makes for the Internet level [behind a tunnel](/docs/cloudflare-tunnel/#why-it-works), with their keys. Your tunnel's config names `tunnel-ca.pem`. |
 
-Your repos' checkouts, your Claude Code sign-ins and your GitHub sign-in live outside this folder: uninstalling,
-even with `--zap`, leaves them alone.
+Your repos' checkouts, [the clones Code Factory makes](/docs/reference/#a-repo-with-no-folder) in `~/code-factory`, your
+Claude Code sign-ins and your GitHub sign-in live outside this folder: uninstalling, even with `--zap`, leaves them alone.
 
 ## Starting fresh
 

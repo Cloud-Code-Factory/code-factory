@@ -583,6 +583,7 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	s.env = append(s.env, "HOME="+s.Home)
 	onboard(t, s.Home)
+	leadToClones(t, s.Home, o.Clones)
 	for _, a := range o.Accounts {
 		if fi, err := os.Stat(a.ConfigDir); err == nil && fi.IsDir() {
 			onboard(t, a.ConfigDir)
@@ -593,6 +594,23 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	t.Cleanup(s.Kill)
 	return s, s.launch()
+}
+
+// leadToClones has git on the Mac, whose home folder is home, find each repo in clones at its folder when it is asked for
+// its address on GitHub, by the global git config; one that is there already is left alone. The .git makes the match
+// longer than the one in the clone's own config, which would win otherwise (machine's cloneOverHTTPS).
+func leadToClones(t *testing.T, home string, clones map[string]string) {
+	file := filepath.Join(home, ".gitconfig")
+	if _, err := os.Lstat(file); err == nil || len(clones) == 0 {
+		return
+	}
+	var b strings.Builder
+	for repo, folder := range clones {
+		fmt.Fprintf(&b, "[url %q]\n\tinsteadOf = https://github.com/%s.git\n", folder, repo)
+	}
+	if err := os.WriteFile(file, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Onboarded is a .claude.json whose first-run setup is finished (hasCompletedOnboarding), as claude leaves it once

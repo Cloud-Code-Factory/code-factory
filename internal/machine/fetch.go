@@ -99,11 +99,25 @@ func (m mac) fetch(ctx context.Context, repo repoPrep, branch string) error {
 func fetchRefs(ctx context.Context, folder string, refspecs []string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", folder, "fetch", "-q", "--no-tags", "--no-prune-tags", "--no-write-fetch-head",
 		"--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin"}, refspecs...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	err := unasked(ctx, cmd)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Errorf("git fetch hit its time limit: %w", ctx.Err())
+	}
+	return fmt.Errorf("git fetch: %w %s", err, urlUser.ReplaceAllString(strings.TrimSpace(stderr.String()), "://"))
+}
+
+// unasked runs cmd, made with ctx, a git or a gh that reaches GitHub, so that it can never ask for anything: in a session
+// of its own, with no terminal and no askpass program.
+func unasked(ctx context.Context, cmd *exec.Cmd) error {
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "GCM_INTERACTIVE=never",
+		"GH_PROMPT_DISABLED=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// At the limit git is asked to stop, so it takes its lock files with it, and what is left of its process group
+	// When ctx ends (a time limit, say) git is asked to stop, so it takes its lock files with it, and what is left of its process group
 	// (ssh, a credential helper) is killed after.
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
 	cmd.WaitDelay = 2 * time.Second
@@ -111,13 +125,10 @@ func fetchRefs(ctx context.Context, folder string, refspecs []string) error {
 	if ctx.Err() != nil && cmd.Process != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
-	switch {
-	case err == nil, errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success():
-		return nil // or only a background child (ssh's shared connection) kept its output open
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("git fetch hit its time limit: %w", ctx.Err())
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return nil // only a background child (ssh's shared connection) kept its output open
 	}
-	return fmt.Errorf("git fetch: %w %s", err, urlUser.ReplaceAllString(strings.TrimSpace(stderr.String()), "://"))
+	return err
 }
 
 // urlUser is the user and password in a URL, which git's messages may repeat and the log must not.

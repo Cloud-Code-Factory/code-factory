@@ -478,14 +478,14 @@ func AccountFor(acc config.Account, home string) Account {
 }
 
 // ToolsOf are the tools a worker needs of cfg's repos that may run on workers and list some, in the repos'
-// order, with the version of Go each asks for in the go.mod of its checkout here.
+// order, with the version of Go each asks for in the go.mod of its folder on this Mac.
 func ToolsOf(cfg *config.Config) []RepoTools {
 	var out []RepoTools
 	for _, r := range cfg.RepoList() {
 		if r.MayRunOnWorkers() && len(r.WorkerTools) > 0 {
 			t := RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools)}
 			if slices.Contains(t.Tools, "go") {
-				t.Go = goModVersion(r.Folder)
+				t.Go = goModVersion(r.MacFolder(""))
 			}
 			out = append(out, t)
 		}

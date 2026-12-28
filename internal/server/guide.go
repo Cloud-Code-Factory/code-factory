@@ -44,9 +44,10 @@ func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) guideRepo(r *http.Request, repo config.Repo) GuideRepo {
-	gr := GuideRepo{Name: repo.Name, Folder: repo.Folder, SetUp: true, MissingLabels: []tracker.MissingLabel{}}
+	folder := repo.MacFolder("")
+	gr := GuideRepo{Name: repo.Name, Folder: folder, SetUp: true, MissingLabels: []tracker.MissingLabel{}}
 	for _, f := range guideFiles {
-		if st, err := os.Stat(filepath.Join(repo.Folder, f)); err != nil || !st.Mode().IsRegular() {
+		if st, err := os.Stat(filepath.Join(folder, f)); err != nil || !st.Mode().IsRegular() {
 			gr.SetUp = false
 		}
 	}
