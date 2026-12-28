@@ -178,6 +178,24 @@ func (s *Server) setDefaultModel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, req)
 }
 
+// setSkipCloseTerminalConfirm sets whether the console closes a terminal without asking first: POST
+// /api/skip-close-terminal-confirm {skip}. It holds for every device, and any may set it.
+func (s *Server) setSkipCloseTerminalConfirm(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Skip bool `json:"skip"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	err := s.cfg.SetSkipCloseTerminalConfirm(req.Skip)
+	logAction("set skipping the close terminal dialog", err, "skip", req.Skip)
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, req)
+}
+
 // addRepo adds a repo: 400 for a folder that isn't a GitHub checkout or a field the checks refuse, 409 for a repo
 // the config already has. Only from the Mac (ADR 0009): a remote device never names a folder on it.
 func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {

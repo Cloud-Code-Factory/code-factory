@@ -26,6 +26,9 @@ type Config struct {
 	// DefaultModel is the default model: the one the sessions of every repo without a Model of its own start with,
 	// ModelOpus or ModelSonnet; empty (not set) is ModelOpus. Read it through GlobalModel and ModelFor.
 	DefaultModel string `json:"defaultModel,omitempty"`
+	// SkipCloseTerminalConfirm closes a terminal from the console without its dialog first: the dialog's Don't show this
+	// again. Read it through SkipsCloseTerminalConfirm.
+	SkipCloseTerminalConfirm bool `json:"skipCloseTerminalConfirm,omitempty"`
 	// Claude is the claude binary jobs run, such as ~/.local/bin/claude; empty is `claude` on PATH. Never the
 	// user's shell wrapper: the dispatcher sets the account itself.
 	Claude string `json:"claude"`
@@ -282,6 +285,21 @@ func (c *Config) SetDefaultModel(model string) error {
 	})
 }
 
+// SkipsCloseTerminalConfirm is whether the console closes a terminal without asking first.
+func (c *Config) SkipsCloseTerminalConfirm() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.SkipCloseTerminalConfirm
+}
+
+// SetSkipCloseTerminalConfirm sets whether the console closes a terminal without asking first (see Update).
+func (c *Config) SetSkipCloseTerminalConfirm(skip bool) error {
+	return c.Update(func(next *Config) error {
+		next.SkipCloseTerminalConfirm = skip
+		return nil
+	})
+}
+
 // AccountList is every named account (the default account, with no name, isn't in it).
 func (c *Config) AccountList() []Account {
 	c.mu.RLock()
@@ -350,6 +368,7 @@ func (c *Config) Update(change func(*Config) error) error {
 	}
 	c.Repos, c.Accounts, c.Claude, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.DefaultAccountUsageCap
 	c.DefaultModel, c.NightHours = next.DefaultModel, next.NightHours
+	c.SkipCloseTerminalConfirm = next.SkipCloseTerminalConfirm
 	if machine {
 		c.MachineSessions, c.MachineImplementers = next.MachineSessions, next.MachineImplementers
 	}
@@ -493,6 +512,7 @@ func (c *Config) Reload() error {
 	defer c.mu.Unlock()
 	c.Repos, c.Accounts, c.Claude, c.Remote, c.DefaultAccountUsageCap = next.Repos, next.Accounts, next.Claude, next.Remote, next.DefaultAccountUsageCap
 	c.DefaultModel, c.NightHours = next.DefaultModel, next.NightHours
+	c.SkipCloseTerminalConfirm = next.SkipCloseTerminalConfirm
 	c.Workers, c.MachineSessions, c.MachineImplementers = next.Workers, next.MachineSessions, next.MachineImplementers
 	return nil
 }

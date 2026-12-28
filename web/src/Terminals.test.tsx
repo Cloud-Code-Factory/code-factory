@@ -65,6 +65,7 @@ describe("blank terminals", () => {
     const list = await within(view).findByRole("list", { name: "Terminals" });
     expect(await screen.findByRole("article", { name: shell.name })).toBeInTheDocument();
     fireEvent.click(within(list).getByRole("button", { name: `Close ${shell.name}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Close terminal" }));
     await waitFor(() => expect(within(view).queryByRole("list", { name: "Terminals" })).not.toBeInTheDocument());
     expect(view).toHaveTextContent("Nothing is running.");
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal/close", token: FAKE_TOKEN, body: { id: "t1" } });

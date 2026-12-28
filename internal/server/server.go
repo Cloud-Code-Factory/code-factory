@@ -199,6 +199,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/send", terminalOnly, s.send)
 	s.handle("POST /api/repo", macForFolder, s.configured(s.editRepo))
 	s.handle("POST /api/default-model", anyDevice, s.configured(s.setDefaultModel))
+	s.handle("POST /api/skip-close-terminal-confirm", anyDevice, s.configured(s.setSkipCloseTerminalConfirm))
 	s.handle("POST /api/repos", macOnly, s.configured(s.addRepo))
 	s.handle("POST /api/remove-repo", anyDevice, s.configured(s.removeRepo))
 	s.handle("POST /api/labels", anyDevice, s.configured(s.createLabel))
@@ -384,6 +385,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Health: s.workerHealth(wk)})
 	}
 	st.DefaultModel = s.cfg.GlobalModel()
+	st.SkipCloseTerminalConfirm = s.cfg.SkipsCloseTerminalConfirm()
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()

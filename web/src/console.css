@@ -1461,6 +1461,32 @@ body:has(.win-full) main {
   border-color: transparent;
   background: transparent;
 }
+/* The icon buttons: a job's Stop, a hand as tall as the buttons beside it, and the X at the far right (RowIcons.tsx
+   WINDOW_CLOSE). Neither gives way to a long name. */
+.win-title .icon-button {
+  flex: none;
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  font-size: 16px;
+}
+.win-title .win-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0;
+  font-size: 16px;
+}
+/* why closing it failed: one line before the X, cut short, in full in its tooltip */
+.win-title > [role="alert"] {
+  max-width: 50%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Why a full window waits on you: what the heading leaves of one line, the rest in its tooltip. Never less than a few
    words: past that the window's name is cut short instead. */
 .win-why {
@@ -2091,6 +2117,17 @@ button.terminal-live {
   }
   .win-full[data-phone] .win-heading {
     overflow-x: auto;
+  }
+  /* a finger's size, as tall as the bar */
+  .win-full[data-phone] .win-title :is(.icon-button, .win-close) {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  /* Stop stays in sight when the heading, its name already cut to nothing, scrolls */
+  .win-full[data-phone] .win-heading > .icon-button {
+    position: sticky;
+    right: 0;
   }
   /* the Repos tab: the side panel's Repos view, full width, with no rail */
   .workspace {

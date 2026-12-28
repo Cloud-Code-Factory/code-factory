@@ -72,7 +72,8 @@ export interface DeskItem {
   content: ReactNode; // what the window holds: a job's terminal
   attention?: boolean; // waiting on you: a badge on the window and its taskbar button
   flash?: boolean; // just started waiting on you
-  closable?: boolean; // a window that isn't a job's (an unowned tmux window) comes off the desktop by its X
+  closable?: boolean; // an unowned tmux window comes off the desktop by its X, which closes only the view
+  close?: ReactNode; // the title bar's last control, for a window it ends: a terminal's X
   // A phone's Windows list row: the window's own name (label, the window's accessible name, may add its worker), its
   // repo, its status in words (statusKey, a job's status, colours it) and the worker it runs on.
   name?: string;
@@ -387,6 +388,7 @@ export function Desktop({
               }}
               onMinimize={() => update(it.key, (x) => ({ ...x, min: true }))}
               onClose={it.closable && onClose ? () => onClose(it.key) : undefined}
+              close={it.close}
               onFull={() => {
                 onFull(it.key);
                 withKeyboard(it.key);

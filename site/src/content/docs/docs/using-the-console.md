@@ -209,7 +209,8 @@ and each [terminal](/docs/concepts/terminals/).
 - With nothing open and nothing finished, the list points you to **Repos**.
 
 Tap a row to open its window full screen; opening a terminal does the same. The console's header makes way for the
-window's own bar: a back chevron, the window's name, its status and its buttons (**Merge**, **Stop**). While the on-screen
+window's own bar: a back chevron, the window's name, its status and its buttons (such as **Merge**, the hand that
+stops a job, and the X that [closes a terminal](/docs/concepts/terminals/#closing-a-terminal)). While the on-screen
 keyboard is up, the window fits the space above it, so the line you type on stays in view. The back chevron, the browser's
 Back or your phone's back gesture take you back to the tab you opened it from, **Overview** or **Windows**, scrolled where
 you left it. Back from a terminal you opened in **Repos**, or from a window the console was loaded at, goes to **Windows**.

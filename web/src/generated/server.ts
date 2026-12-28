@@ -79,6 +79,10 @@ export interface State {
    */
   defaultModel: 'opus' | 'sonnet';
   /**
+   * SkipCloseTerminalConfirm: closing a terminal doesn't ask first (config.SkipCloseTerminalConfirm).
+   */
+  skipCloseTerminalConfirm?: boolean;
+  /**
    * CanChooseFolder: this server can show the folder picker (POST /api/choose-folder), as on macOS.
    */
   canChooseFolder: boolean;

@@ -193,6 +193,9 @@ func TestRemoteStillEditsTheOtherFields(t *testing.T) {
 		if code, msg := rig.post(where, "/api/default-model", `{"model": "sonnet"}`); code != http.StatusOK || rig.config(t).GlobalModel() != config.ModelSonnet {
 			t.Errorf("%s: the default model: %d %s, saved as %s", where, code, msg, rig.config(t).GlobalModel())
 		}
+		if code, msg := rig.post(where, "/api/skip-close-terminal-confirm", `{"skip": true}`); code != http.StatusOK || !rig.config(t).SkipsCloseTerminalConfirm() {
+			t.Errorf("%s: skipping the close terminal dialog: %d %s", where, code, msg)
+		}
 		if code, msg := rig.post(where, "/api/account", `{"name": "spare", "newName": "extra", "usageCap": 55,
 			"loadHomeClaudeMd": true, "loadHomeClaudeMdOnWorkers": true}`); code != http.StatusOK {
 			t.Fatalf("%s: editing the account: %d %s", where, code, msg)

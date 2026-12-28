@@ -56,6 +56,8 @@ type State struct {
 	Accounts []Account `json:"accounts"`
 	// DefaultModel is the default model, which a repo with no model of its own follows (config.GlobalModel).
 	DefaultModel string `json:"defaultModel" tstype:"'opus' | 'sonnet'"`
+	// SkipCloseTerminalConfirm: closing a terminal doesn't ask first (config.SkipCloseTerminalConfirm).
+	SkipCloseTerminalConfirm bool `json:"skipCloseTerminalConfirm,omitempty"`
 	// CanChooseFolder: this server can show the folder picker (POST /api/choose-folder), as on macOS.
 	CanChooseFolder bool   `json:"canChooseFolder"`
 	Version         string `json:"version"` // code-factory's version

@@ -17,7 +17,7 @@ None of them is a job: a terminal has no claim, holds no slot, never counts as f
 on. The one thing it watches for is a Claude terminal that [needs your answer](#when-a-claude-terminal-needs-you).
 
 Each opens in a tmux window of its own, on the console's desktop and listed in the **Terminals** view under the repo,
-after its jobs. The window icon there, **Show window**, brings it to the front, and the X, **Close**, ends it. On a remote device, you can open one only when the live
+after its jobs. The window icon there, **Show window**, brings it to the front, and the X, **Close**, [ends it](#closing-a-terminal). On a remote device, you can open one only when the live
 terminal is [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do); the **Terminals** view lists them
 either way.
 
@@ -25,6 +25,18 @@ A Claude session in any of them runs on the repo's account and [model](/docs/con
 and starts with Remote Control on, as a job's does, so you can reach it from your phone. It shows up there under its
 window's name: such as `code-factory-claude-7079` for a blank one, `code-factory-triage-9` for issue 9's triage terminal,
 and `code-factory-review-20` for pull request 20's review terminal.
+
+## Closing a terminal
+
+The X at the far right of a terminal's window, **Close**, ends the terminal and whatever is running in it, as the X on
+its row in the **Terminals** view does. A dialog asks first: **Cancel** leaves the terminal running, and **Close
+terminal** ends it. To put the window away without ending the terminal, use **Minimize** (on a phone, go back).
+
+Tick **Don't show this again** before **Close terminal** to close terminals without the dialog from then on, on every
+device. To bring it back, quit Code Factory and set `skipCloseTerminalConfirm` to `false` in
+[the config file](/docs/reference/#the-config-file).
+
+The X of a tmux window Code Factory didn't open only closes the view, without asking: the tmux window stays.
 
 ## Blank terminals
 

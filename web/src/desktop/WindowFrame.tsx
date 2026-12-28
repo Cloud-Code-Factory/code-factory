@@ -1,5 +1,6 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { useKeyboardFit } from "../keyboardFit";
+import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
 // A window's frame on the desktop: its title bar and controls, moved by the title bar, resized by its edges, snapped
@@ -16,6 +17,10 @@ import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TI
 type Edge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const EDGES: Edge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const CONTROLS = "button, a, input, select, textarea";
+// onBar is whether an event is the title bar's own: not a control's, and not one from a dialog its content opened, whose
+// events React passes up through the dialog's portal.
+const onBar = (e: { target: EventTarget; currentTarget: HTMLElement }) =>
+  e.currentTarget.contains(e.target as Node) && !(e.target as HTMLElement).closest(CONTROLS);
 
 // The pointer's moves come to the element pressed, not to a terminal they cross. A pointer the browser doesn't count
 // as down can't be captured: the drag goes on without.
@@ -61,7 +66,8 @@ export function WindowFrame(p: {
   onSnapPreview: (s: Snap) => void;
   onToggleMax: () => void;
   onMinimize: () => void;
-  onClose?: () => void; // a window that isn't a job's comes off the desktop
+  onClose?: () => void; // closes the view only: an unowned tmux window comes off the desktop by its X
+  close?: ReactNode; // the X of a window it ends, a terminal's, with its own tooltip and busy state: in the same place
   onFull: () => void;
   onExitFull: () => void;
   onBack?: () => void; // a phone's back chevron, in place of Exit full window
@@ -90,7 +96,7 @@ export function WindowFrame(p: {
   });
 
   const startMove = (e: ReactPointerEvent<HTMLElement>) => {
-    if (!onDesk || e.button !== 0 || (e.target as HTMLElement).closest(CONTROLS)) return;
+    if (!onDesk || e.button !== 0 || !onBar(e)) return;
     const node = ref.current;
     const deskEl = node?.parentElement;
     if (!node || !deskEl) return;
@@ -198,10 +204,10 @@ export function WindowFrame(p: {
         // A click on the title gives its terminal the keyboard. The press itself can't: it holds off text selection
         // for the drag, which keeps focus where it was.
         onClick={(e) => {
-          if (!(e.target as HTMLElement).closest(CONTROLS)) p.onRaise(true);
+          if (onBar(e)) p.onRaise(true);
         }}
         onDoubleClick={(e) => {
-          if (onDesk && !(e.target as HTMLElement).closest(CONTROLS)) p.onToggleMax();
+          if (onDesk && onBar(e)) p.onToggleMax();
         }}
       >
         {phone && (
@@ -256,10 +262,11 @@ export function WindowFrame(p: {
           </button>
         )}
         {p.onClose && (
-          <button type="button" className="win-btn" onClick={p.onClose} aria-label={`Close ${p.label}`} title="Close (the tmux window stays)">
-            ×
+          <button type="button" className={WINDOW_CLOSE} onClick={p.onClose} aria-label={`Close ${p.label}`} title="Close (the tmux window stays)">
+            <CloseIcon />
           </button>
         )}
+        {p.close}
       </header>
       <div className="win-body">{p.children}</div>
       {onDesk &&
