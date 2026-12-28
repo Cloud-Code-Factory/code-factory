@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
@@ -210,6 +211,9 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 			x.Status, x.Claimed, x.SessionOpened, x.RepoConfig = state.Working, true, true, j.RepoConfig
 			x.Window, x.Pane, x.PluginDir, x.HookToken = opened.Window.ID, opened.Window.Pane, opened.PluginDir, token
 			x.Spool, x.SpoolRead, x.TranscriptFrom = opened.Spool, kept.Spool, kept.Transcript
+			if !strings.Contains(x.Notice, opened.Notice) { // its repo's Node; it may say so from before
+				x.Notice = strings.TrimSpace(x.Notice + " " + opened.Notice)
+			}
 			// What its last ending, and the turns before it, left.
 			x.Error, x.Note, x.Waiting, x.WaitKind, x.Step, x.LastLine = "", "", "", "", "", ""
 			x.Background, x.Hooked, x.ServerLost, x.NothingToBuild, x.Unclaiming = false, false, false, false, false

@@ -310,7 +310,7 @@ func RunLaunch(file string) error {
 	if l.OwnEnv {
 		env = ownEnv(os.Environ(), l.Env)
 	}
-	bin, err := lookPath(l.Argv[0], env)
+	bin, err := LookPath(l.Argv[0], env)
 	if err != nil {
 		return err
 	}
@@ -476,8 +476,8 @@ func terminalEnv(env []string) []string {
 	return out
 }
 
-// lookPath finds name on the PATH in env (the job's, not the tmux server's).
-func lookPath(name string, env []string) (string, error) {
+// LookPath finds name on the PATH in env (the job's, not the tmux server's).
+func LookPath(name string, env []string) (string, error) {
 	if strings.Contains(name, "/") {
 		return name, nil
 	}

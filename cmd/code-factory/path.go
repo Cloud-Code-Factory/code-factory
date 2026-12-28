@@ -13,31 +13,41 @@ import (
 // pathMark brackets the PATH a login shell prints, so what its startup files print besides is left out.
 const pathMark = "__code_factory_path__"
 
-// loginPath is the PATH an interactive login shell sets up: the one tmux, gh and claude are found on in a terminal.
-func loginPath(shell string) (string, error) {
+// nvmMark brackets its NVM_DIR the same way.
+const nvmMark = "__code_factory_nvm_dir__"
+
+// loginEnv is the PATH an interactive login shell sets up, the one tmux, gh and claude are found on in a terminal, and
+// its NVM_DIR, the folder nvm's Nodes are in ("" when it sets none, or one that isn't a folder's full path).
+func loginEnv(shell string) (path, nvmDir string, err error) {
 	if shell == "" {
 		shell = "/bin/zsh"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, "-ilc", `printf '`+pathMark+`%s`+pathMark+`' "$PATH"`)
+	cmd := exec.CommandContext(ctx, shell, "-ilc", `printf '`+pathMark+`%s`+pathMark+nvmMark+`%s`+nvmMark+`' "$PATH" "$NVM_DIR"`)
 	// Something the startup files leave running in the background can hold the output open after the shell is
 	// gone: stop waiting for it soon after, rather than never.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) { // the shell itself finished: its PATH is in out
-		return "", err
+		return "", "", err
 	}
-	return markedPath(string(out))
+	if path, err = marked(string(out), pathMark); err != nil {
+		return "", "", err
+	}
+	if nvmDir, _ = marked(string(out), nvmMark); !filepath.IsAbs(nvmDir) {
+		nvmDir = ""
+	}
+	return path, nvmDir, nil
 }
 
-// markedPath is the PATH between the marks in a shell's output.
-func markedPath(out string) (string, error) {
-	_, rest, ok := strings.Cut(out, pathMark)
+// marked is what stands between two of mark in a shell's output.
+func marked(out, mark string) (string, error) {
+	_, rest, ok := strings.Cut(out, mark)
 	if !ok {
 		return "", errors.New("the shell printed no PATH")
 	}
-	p, _, ok := strings.Cut(rest, pathMark)
+	p, _, ok := strings.Cut(rest, mark)
 	if !ok || p == "" {
 		return "", errors.New("the shell printed no PATH")
 	}

@@ -248,8 +248,8 @@ export interface Job {
    */
   note?: string;
   /**
-   * Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
-   * Information only: not in Needs you.
+   * Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out),
+   * and about its Node (its repo's .nvmrc asks for one that isn't installed). Information only: not in Needs you.
    */
   notice?: string;
   /**

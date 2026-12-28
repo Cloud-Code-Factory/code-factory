@@ -51,6 +51,24 @@ the **Terminals** view (on a phone, in **Windows**), tells you when:
 
 Neither needs an answer from you.
 
+### Which Node a job uses
+
+On this Mac, a job's own commands (installs, builds, tests) run on your default Node, the first on your login shell's
+`PATH`. If the repo has an `.nvmrc` at its root and [nvm](https://github.com/nvm-sh/nvm) has a version that matches it,
+`node`, `npm` and `npx` in the job are that version's instead. The `.nvmrc` can name a version in full or in part, with or
+without `v`: `26.15.1`, `v26` or `26.15`, which take the newest installed match. Aliases such as `lts/*` aren't looked up.
+
+When no installed version matches, the job starts on your default Node, and a notice with the job says which version the
+repo asks for. Code Factory never installs one: run `nvm install` in the repo, then start the job again.
+
+Code Factory's own scripts, which the skills run, need Node 26.15.1 or later whatever the repo uses. They run on the first
+one that is new enough: any on your `PATH`, then Homebrew's, then those installed in nvm, newest first. The repo's commands
+keep their own. With none new enough, the job stops with a
+[**NEEDS NODE** line](/docs/faq/#a-job-stops-on-its-node-version).
+
+Only nvm's versions and `.nvmrc` are read, not those of other version managers. Terminals you open by hand aren't changed by an
+`.nvmrc`, and a job on a worker runs everything on the worker's own Node.
+
 ## Sessions
 
 Each job has exactly one **session**: a Claude Code session in a tmux window of its own, which runs the job from its

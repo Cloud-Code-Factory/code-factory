@@ -631,3 +631,25 @@ func TestResumeOnACloudWorkerGetsANewGrant(t *testing.T) {
 		t.Errorf("grants %+v", g)
 	}
 }
+
+// A resumed session gets the Node its worktree's .nvmrc asks for, as a start's does, and one that isn't installed is
+// said once, however often the job is resumed.
+func TestAResumedJobSaysOnceThatItsNodeIsntInstalled(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := stoppedJob(t)
+	if err := os.WriteFile(filepath.Join(j.Worktree, ".nvmrc"), []byte("24.3.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const says = "The repo's .nvmrc asks for Node 24.3.0, which isn't installed in nvm, so this started on the default Node."
+	for range 2 {
+		if code, _, b := resume(t, s, j.ID); code != http.StatusOK {
+			t.Fatalf("resume: %d %s", code, b)
+		}
+		var st noticesState
+		s.GetJSON("/api/state", &st)
+		if len(st.Jobs) != 1 || strings.Count(st.Jobs[0].Notice, says) != 1 {
+			t.Errorf("jobs: %+v", st.Jobs)
+		}
+		stopJob(t, s, j.ID)
+	}
+}

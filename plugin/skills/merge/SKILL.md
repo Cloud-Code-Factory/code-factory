@@ -44,8 +44,9 @@ review's, and only counts the rest: leave those alone (no fix, reply or resolvin
 count.
 
 **Node first.** Before any script, run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/needs-node.sh`. It is silent
-when `node` is on this machine at the version the scripts need (`engines.node` in
-`${CLAUDE_PLUGIN_ROOT}/package.json`). When it prints a `NEEDS NODE:` line, the merge is stuck
+when this machine has a Node at the version the scripts need (`engines.node` in
+`${CLAUDE_PLUGIN_ROOT}/package.json`). `run.sh` runs each script on that one, which may not be the
+`node` on PATH, the repo's own: never run a script with `node`. When it prints a `NEEDS NODE:` line, the merge is stuck
 right there: end with `MERGE STUCK: <that line>`. Never work around it: no downloading or
 installing node or any toolchain, no posting, waiting or merging by hand with `gh` instead of the
 scripts.
@@ -70,18 +71,18 @@ scripts.
      (`/code-review --fix`, then `gh pr ready <n>`, then the Claude review request). Never open a
      second pull request.
 2. **Make sure the Claude review was asked for**, only where the repo has
-   `docs/agents/claude-review.md`: `node ${CLAUDE_PLUGIN_ROOT}/scripts/request-claude-review.ts <n>`.
+   `docs/agents/claude-review.md`: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh request-claude-review.ts <n>`.
    It posts `@claude review <head commit>` at most once per pull request, so running it again is safe (an
    untrusted author's own request doesn't count, so it posts over one). Note what
    it prints; `failed` and `not-started` mean no review is coming: the gate then goes ahead
    without it (a `missing:` line) and the report says so. **Never post `@claude review` yourself.**
 3. **Wait for everything to settle on the head**, each in the background:
-   - `node ${CLAUDE_PLUGIN_ROOT}/scripts/wait-for-checks.ts <n>` (exit 0 green, 1 failed, 2 conflict,
+   - `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh wait-for-checks.ts <n>` (exit 0 green, 1 failed, 2 conflict,
      3 no check started: green where the repo has no CI on pull requests, otherwise push an empty
      commit once; 4 or 5 run it once more).
-   - Where the repo has a Claude review: `node ${CLAUDE_PLUGIN_ROOT}/scripts/claude-review.ts <n>`
+   - Where the repo has a Claude review: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh claude-review.ts <n>`
      (it waits up to 5 minutes for the summary).
-4. **Read the gate**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate.ts <n>`. Its first line is
+4. **Read the gate**: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-gate.ts <n>`. Its first line is
    `gate: pass | fix | wait | merged | closed`, then `head: <sha>`, a `fix:` line for each thing
    to fix or answer, a `wait:` line for each thing still on its way, a `stale:` line when the
    Claude review is stale, and a `missing: claude-review <url> (failed | not-started)` line when
@@ -134,7 +135,7 @@ scripts.
    merge is stuck, with what is still failing and what each round tried. Commit each round with a
    message naming the issue (`(#<n>)`; in a review terminal, the pull request) and the session's attribution lines, and push with
    `git push` (never force).
-5. **Merge**: `node ${CLAUDE_PLUGIN_ROOT}/scripts/merge-pr.ts <n> <head>`, with the `head:` from
+5. **Merge**: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-pr.ts <n> <head>`, with the `head:` from
    the gate that passed. It squash-merges only that head (`--match-head-commit`) and then deletes
    the branch on GitHub. It never passes gh's `--delete-branch`, which fails in a worktree.
    - Exit 0: `merged: <url>` and `branch: deleted | already-gone`. Done.

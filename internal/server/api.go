@@ -182,8 +182,8 @@ type Job struct {
 	PRDraft   bool   `json:"prDraft,omitempty"` // it was a draft when the open pull requests were last read
 	// Note is, after the merge, whether its worktree was removed or kept, and on a job ended with nothing to build, why.
 	Note string `json:"note,omitempty"`
-	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out).
-	// Information only: not in Needs you.
+	// Notice is what to know about the commit its branch started at (a fetch that failed, local commits left out),
+	// and about its Node (its repo's .nvmrc asks for one that isn't installed). Information only: not in Needs you.
 	Notice string `json:"notice,omitempty"`
 	// What its status means (state.Status), so the page needn't know the statuses: a failed job (failed, or a stuck
 	// merge); a running session (its terminal and Stop); in Needs you; the Merge click applies.
