@@ -36,9 +36,12 @@ type Issue struct {
 	// RefuseComments makes every gh issue comment on it fail.
 	RefuseComments bool `json:"refuseComments,omitempty"`
 	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit.
-	RefuseClose bool      `json:"refuseClose,omitempty"`
-	RefuseEdits bool      `json:"refuseEdits,omitempty"`
-	Comments    []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
+	RefuseClose bool `json:"refuseClose,omitempty"`
+	RefuseEdits bool `json:"refuseEdits,omitempty"`
+	// IgnoreAssignees leaves its assignees as they are when one is added, with no error, as GitHub does for a login that
+	// can't be assigned in the repo.
+	IgnoreAssignees bool      `json:"ignoreAssignees,omitempty"`
+	Comments        []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
 
 	pr bool // an open pull request, listed among the issues by the REST issues list
 }
@@ -164,8 +167,10 @@ func main() {
 		graphql(w, me, args[2:])
 	case len(args) >= 2 && args[0] == "api" && slices.Contains(args, "DELETE"):
 		deleteComment(dir, w, args[1:])
+	case len(args) >= 2 && args[0] == "api" && slices.Contains(args, "POST"):
+		addAssignee(dir, w, args[1], args[2:])
 	case len(args) >= 2 && args[0] == "api":
-		api(w, args[1:])
+		api(w, me, args[1:])
 	default:
 		fail("fake gh doesn't know: gh " + strings.Join(args, " "))
 	}
@@ -303,7 +308,41 @@ func findIssue(w World, repo, number string) int {
 	return i
 }
 
-// issueView answers gh issue view N --repo R --json state, or state,labels.
+var assigneesPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/(\d+)/assignees$`)
+
+// addAssignee answers gh api repos/R/issues/N/assignees --method POST -f assignees[]=LOGIN with the issue as it is
+// then, as GitHub does, and keeps the change.
+func addAssignee(dir string, w World, path string, args []string) {
+	m := assigneesPath.FindStringSubmatch(path)
+	if m == nil {
+		fail("fake gh doesn't know: gh api --method POST " + path)
+	}
+	f := flags(args, "--method", "-f")
+	login, ok := strings.CutPrefix(one(f, "-f"), "assignees[]=")
+	if !ok || login == "" {
+		fail("fake gh adds an assignee only with -f assignees[]=LOGIN")
+	}
+	is := &w.Issues[m[1]][findIssue(w, m[1], m[2])]
+	if is.RefuseEdits {
+		fail("gh: Must have push access to repository (HTTP 403)")
+	}
+	if !is.IgnoreAssignees && !slices.Contains(is.Assignees, login) {
+		is.Assignees = append(is.Assignees, login)
+		save(dir, w)
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"number": is.Number, "assignees": logins(is.Assignees)})
+}
+
+// logins are users as GitHub lists them.
+func logins(of []string) []map[string]string {
+	out := []map[string]string{}
+	for _, l := range of {
+		out = append(out, map[string]string{"login": l})
+	}
+	return out
+}
+
+// issueView answers gh issue view N --repo R --json state, state,labels or assignees.
 func issueView(w World, number string, args []string) {
 	f := flags(args, "--repo", "--json")
 	repo := one(f, "--repo")
@@ -311,6 +350,8 @@ func issueView(w World, number string, args []string) {
 	out := map[string]any{"state": state(is)}
 	switch fields := one(f, "--json"); fields {
 	case "state":
+	case "assignees":
+		out = map[string]any{"assignees": logins(is.Assignees)}
 	case "state,labels":
 		labels := []map[string]string{}
 		for _, l := range is.Labels {
@@ -434,7 +475,7 @@ var apiIssuePath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/issues/(\d+)/(depend
 // sub-issues, each listed as the REST API does (number, title, state in lower case). Lists come a page at a time
 // (30, or ?per_page= up to 100): without --paginate only the first page, with it every page, each as its own JSON
 // array one after the other, as gh prints them.
-func api(w World, args []string) {
+func api(w World, me string, args []string) {
 	var path string
 	paginate := false
 	for _, a := range args {
@@ -448,10 +489,10 @@ func api(w World, args []string) {
 		}
 	}
 	if path == "user" {
-		if w.Me == "" {
+		if me == "" {
 			fail("gh: not signed in")
 		}
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"login": w.Me})
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"login": me})
 		return
 	}
 	if m := labelPath.FindStringSubmatch(path); m != nil {

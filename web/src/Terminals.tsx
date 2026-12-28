@@ -293,7 +293,7 @@ function MergedMark({ terminal }: { terminal: BlankTerminal }) {
 }
 
 // TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: a
-// triage terminal's issue link, a review terminal's pull request link, its use figures, and its base's notice.
+// triage terminal's issue link, a review terminal's pull request link, its use figures, and its notice.
 export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
   return (
     <>

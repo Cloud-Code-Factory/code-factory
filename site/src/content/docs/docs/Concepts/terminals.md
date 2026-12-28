@@ -56,6 +56,12 @@ commits of its own. Otherwise both are kept, as a failed job's are, until you re
 time, and it works in a worktree and branch of its own, under the same rules as a blank **Claude** terminal's.
 [The triage queue](/docs/concepts/queue/#the-triage-queue) says which issues are listed there, and what `/triage` needs.
 
+In a repo set to **Only assigned to me**, opening one also assigns the issue to you when nobody is assigned to it, so
+jobs can pick it once it's ready. You are the account `gh` is signed in as on this Mac, also when the terminal opens on a
+worker. An issue that has an assignee is left as it is. The assignment stays whatever the triage decides, and when you
+close the terminal. If GitHub can't be read or doesn't take the assignment, the terminal opens all the same, and its row
+in the **Terminals** view says that the issue wasn't assigned to you, and why: assign it by hand.
+
 ## Review terminals
 
 **Review** on an open pull request's row (see [Open pull requests](/docs/concepts/queue/#open-pull-requests)) opens a
