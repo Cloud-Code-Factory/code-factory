@@ -29,7 +29,8 @@ const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "C
 // triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
 // terminal from an open pull request's Review).
 // Both are disabled with why, when no terminal opens on the machine picked. Not on a device that may not open the live terminal.
-// children is the menu that picks the machine, which leads the row, and shows on such a device too.
+// children is the menu that picks the machine, which leads the row, and shows on such a device too. The two buttons are one
+// group, which wraps whole.
 export function OpenTerminal({
   repo,
   why,
@@ -45,12 +46,14 @@ export function OpenTerminal({
   return (
     <p>
       {children || <span>Open terminal:</span>}{" "}
-      <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
-        Shell
-      </PendingButton>{" "}
-      <PendingButton aria-label={`Open Claude in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "claude")}>
-        Claude
-      </PendingButton>
+      <span className="terminal-buttons">
+        <PendingButton aria-label={`Open a shell in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "shell")}>
+          Shell
+        </PendingButton>
+        <PendingButton aria-label={`Open Claude in ${repo}`} busyLabel="Opening…" disabled={!!why} title={why} onClick={() => onOpen(repo, "claude")}>
+          Claude
+        </PendingButton>
+      </span>
     </p>
   );
 }
