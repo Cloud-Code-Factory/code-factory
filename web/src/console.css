@@ -226,7 +226,8 @@ header.top .version {
   color: var(--muted);
   font-size: 0.85em;
 }
-/* the Guide link and the Settings gear: one item of the header, which spreads its items out, so they stay a pair */
+/* the global Pause, the Guide link and the Settings gear: one item of the header, which spreads its items out, so they
+   stay together */
 header.top .header-icons {
   display: inline-flex;
   gap: var(--s2);
@@ -386,11 +387,13 @@ header.top .needs-popover {
   gap: var(--s2);
   max-width: 50%;
 }
-/* The global Pause: its icon, and while paused the Play icon with an amber Paused tag beside it. */
+/* The global Pause: its icon, and while paused an amber Paused tag before the Play icon. Set a little apart from the
+   Guide link and the gear, which only open something. */
 header.top .global-pause {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
+  margin-right: var(--s2);
 }
 header.top .paused-tag {
   padding: var(--s1) var(--s2);
@@ -2083,7 +2086,7 @@ button.terminal-live {
    above it (--vv-height and --vv-top, Modal.tsx), so the focused field and Close stay in view. Fields take 16px text,
    so iOS doesn't zoom in on one, and a row of buttons stacks full width, a destructive one apart. */
 @media (max-width: 600px) {
-  /* the header wraps: the Guide link and the gear stay at its right end, on a line of their own too */
+  /* the header wraps: Pause, the Guide link and the gear stay at its right end, on a line of their own too */
   header.top .header-icons {
     margin-left: auto;
   }
