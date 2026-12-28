@@ -309,7 +309,7 @@ describe("The setup wizard", () => {
 
   it("doesn't say none was found when the look for folders failed, and still adds by name", async () => {
     const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
-    api.claudeFoldersRefusal = { status: 500, error: "open /Users/me: permission denied" };
+    api.claudeFoldersRefusal = { status: 500, error: "reading the home folder: permission denied" };
     openLink();
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });

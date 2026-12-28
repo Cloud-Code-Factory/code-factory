@@ -588,7 +588,7 @@ describe("Adding an account from a folder found on the Mac", () => {
 
   it("doesn't say none was found when the look failed, and still adds by name", async () => {
     const api = installFakeApi({ repos: [repo], accounts: [personal] });
-    api.claudeFoldersRefusal = { status: 500, error: "open /Users/me: permission denied" };
+    api.claudeFoldersRefusal = { status: 500, error: "reading the home folder: permission denied" };
     const list = await openAddAccount();
     await waitFor(() => expect(api.calls.some((c) => c.path === "/api/setup/claude-folders")).toBe(true));
     const form = within(list).getByRole("form", { name: "Add account" });
