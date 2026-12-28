@@ -87,6 +87,8 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
   // back, and the page says code-factory doesn't answer as usual (still reloading if it does come back).
   const restarting = useRef(false);
   const awaySince = useRef<number | null>(null);
+  // unanswered: the last read taken got no answer, so the page says that in place of everything else.
+  const unanswered = useRef(false);
 
   const read = useCallback(async (signal?: AbortSignal) => {
     const n = ++asked.current;
@@ -106,6 +108,8 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
       }
       restarting.current = upgrade === "running" || upgrade === "restarting";
       awaySince.current = null;
+      if (unanswered.current) setProblem(null); // from before or during the outage, which is over
+      unanswered.current = false;
       setLoad({ kind: "ok", state });
     } catch (err: unknown) {
       if (!take()) return;
@@ -114,6 +118,7 @@ export function useConsoleState(): { load: Load; problem: string | null; actions
         awaySince.current ??= now;
         if (now - awaySince.current < RESTART_GRACE_MS) return;
       }
+      unanswered.current = err instanceof NoAnswer;
       setLoad(
         err instanceof NoToken
           ? { kind: "noToken", signIn: err.signIn }

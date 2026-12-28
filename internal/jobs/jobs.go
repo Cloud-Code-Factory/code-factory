@@ -416,8 +416,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	j.Started = time.Now().UTC()
 	opened, err := begun.Open(ctx, machine.Opening{Name: j.Name, Dir: j.Worktree, JobID: j.ID, SessionID: j.SessionID,
 		Prompt: prompt, HookToken: j.HookToken})
-	j.PluginDir, j.Spool = opened.PluginDir, opened.Spool
-	j.Notice = strings.TrimSpace(j.Notice + " " + opened.Notice)
+	j.PluginDir, j.Spool, j.NodeNotice = opened.PluginDir, opened.Spool, opened.Notice
 	if err != nil {
 		return unclaim(err, "failed to start its session")
 	}

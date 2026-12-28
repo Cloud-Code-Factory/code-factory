@@ -270,7 +270,7 @@ uncommitted changes, the report is ignored and the job carries on to its pull re
 A **failed job** is one that ended without a result:
 
 - its work turn ended with no pull request, even after Code Factory asked for one, and with no word that there was
-  [nothing to build](#nothing-to-build);
+  [nothing to build](#nothing-to-build) (a job you [resumed](#resuming-a-job) waits for you instead);
 - it couldn't start: its worktree, its claim or its session's window couldn't be made;
 - its session exited or crashed, or its window was gone when Code Factory restarted;
 - the tmux server it ran on stopped, which ends every session on it at once (on this Mac, or on the job's
@@ -300,7 +300,7 @@ same Claude session, worktree and branch, on the same account and machine. Its i
 as after **Start**, and its session is told to check the state of its branch and worktree and carry on. It holds a slot
 again, and from there it is a job like any other, through its pull request and its merge.
 
-A job has the button when its session had started. A merged job doesn't, nor one that failed before its session opened:
+A job has the button when its session had started. A merged job doesn't, nor one that ended before its session started:
 **Start** its item again instead. Code Factory never resumes a job by itself.
 
 When a job can't be resumed, the console says why and the job stays as it was:

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Resume applies to a failed or stopped job whose session opened in a worktree, until it is dismissed.
+// Resume applies to a failed or stopped job whose session started in a worktree, until it is dismissed.
 func TestCanResume(t *testing.T) {
 	ran := Job{ID: "a", Status: Failed, SessionID: "s1", Worktree: "/w", SessionOpened: true}
 	with := func(change func(*Job)) Job { j := ran; change(&j); return j }
@@ -22,10 +22,11 @@ func TestCanResume(t *testing.T) {
 		{"live, as a stuck merge is", with(func(j *Job) { j.Status = MergeStuck }), false},
 		{"working", with(func(j *Job) { j.Status = Working }), false},
 		{"dismissed", with(func(j *Job) { j.Dismissed = true }), false},
-		{"its session never opened", with(func(j *Job) { j.SessionOpened = false }), false},
+		{"its session never started", with(func(j *Job) { j.SessionOpened = false }), false},
 		{"no worktree", with(func(j *Job) { j.Worktree = "" }), false},
 		{"an older record, with a hook seen", with(func(j *Job) { j.SessionOpened, j.Hooked = false, true }), true},
 		{"an older record, stopped", with(func(j *Job) { j.SessionOpened, j.Status = false, Stopped }), true},
+		{"stopped at a dialog before its first prompt", with(func(j *Job) { j.NeverStarted, j.Status = true, Stopped }), false},
 	} {
 		if got := c.job.CanResume(); got != c.want {
 			t.Errorf("%s: %t, want %t", c.what, got, c.want)

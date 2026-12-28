@@ -137,6 +137,20 @@ describe("an open console when Code Factory stops", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent(/Failed to fetch/);
   });
 
+  it("doesn't say a click got no answer once Code Factory is back from being stopped", async () => {
+    installFakeApi({ repos: [widgets] });
+    render(<App />);
+    const panel = await console_();
+    const real = globalThis.fetch;
+    stopped();
+    fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
+    expect(await screen.findByText(MAC)).toBeInTheDocument();
+    vi.stubGlobal("fetch", real);
+    await tick(6_000);
+    await console_();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("takes the installed app's splash screen down", async () => {
     document.body.insertAdjacentHTML("afterbegin", '<div id="splash" aria-hidden="true"></div>');
     vi.spyOn(browserPush, "standalone").mockReturnValue(true);

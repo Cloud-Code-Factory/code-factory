@@ -37,3 +37,6 @@ but no claim, no clean-up by the dispatcher, and a user who may be watching. Wha
 - It doesn't start fixing the rest of what its review found: the click is for the pull request as it
   stands, often someone else's. Only what the gate lists is fixed, and the report names what was left.
 - A fix round's commit message names the pull request: there may be no issue.
+
+Every script is run through `scripts/run.sh`, never with `node`: a job's own `node` is its repo's, from its `.nvmrc`,
+and may be too old for them (#280).

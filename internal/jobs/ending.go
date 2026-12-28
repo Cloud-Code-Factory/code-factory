@@ -119,6 +119,8 @@ func (m *Manager) endAs(ctx context.Context, seen state.Job, o outcome) (state.J
 		why += err.Error()
 	}
 	now, err := m.recordEnd(ctx, j, func(x *state.Job) {
+		// At a dialog claude opens with, before any prompt: nothing to resume, unless it is a resumed session's.
+		x.NeverStarted = (x.WaitKind == WaitTrust || x.WaitKind == WaitSetup) && !x.Hooked && !x.Resumed()
 		x.Status, x.Waiting, x.WaitKind, x.WindowRecord = o.status, "", "", left
 		x.Claimed, x.Released, x.ServerLost = after.Claimed, after.Released, o.serverLost
 		// Ended while it waited with nothing to build: the report still stands, and its Error, why an earlier click didn't

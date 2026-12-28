@@ -320,6 +320,16 @@ func TestTheTimeBeforeAResumeDoesNotCount(t *testing.T) {
 	}
 }
 
+// What a resumed job ran before counts towards its length: 50 minutes, then 5 more of a typical hour, leave 5.
+func TestAutoOffCountsWhatAResumedJobRanBefore(t *testing.T) {
+	live := span(tracker.Spec, state.Working, now.Add(-5*time.Minute), time.Time{}, 2)
+	live.EarlierRuns = []state.Run{{From: now.Add(-3 * time.Hour), To: now.Add(-130 * time.Minute)}}
+	jobs := []state.Job{span(tracker.Spec, state.Merged, now.Add(-30*time.Hour), now.Add(-29*time.Hour), 1), live}
+	if e := estimate.ForRepoAutoOff(repo, jobs, now); !e.Finish.Equal(now.Add(5 * time.Minute)) {
+		t.Errorf("finish %v, want 5 minutes from now, %v", e.Finish, now.Add(5*time.Minute))
+	}
+}
+
 // With Auto off, no merged job ever means no estimate; a length with no live jobs means nothing to finish.
 func TestAutoOffWithoutAMergeOrAJob(t *testing.T) {
 	failed := span(tracker.Spec, state.Failed, now.Add(-2*time.Hour), now.Add(-time.Hour), 1)

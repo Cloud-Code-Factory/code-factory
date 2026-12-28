@@ -123,12 +123,12 @@ func (j Job) Runs(now time.Time) []Run {
 	return append(slices.Clone(j.EarlierRuns), Run{From: j.Started, To: to})
 }
 
-// CanResume is whether Resume applies: the job failed or was stopped, wasn't dismissed, and had a session that opened in
+// CanResume is whether Resume applies: the job failed or was stopped, wasn't dismissed, and had a session that started in
 // a worktree. Whether those are still there is looked at only on the click. A job recorded before jobs kept
 // SessionOpened had one when it was stopped, or a hook came from it.
 func (j Job) CanResume() bool {
-	opened := j.SessionOpened || j.Hooked || j.Status == Stopped
-	return (j.Status == Failed || j.Status == Stopped) && !j.Dismissed && opened && j.SessionID != "" && j.Worktree != ""
+	started := (j.SessionOpened || j.Hooked || j.Status == Stopped) && !j.NeverStarted
+	return (j.Status == Failed || j.Status == Stopped) && !j.Dismissed && started && j.SessionID != "" && j.Worktree != ""
 }
 
 // Steps a job's session runs after its work turn (Job.Step).
@@ -180,8 +180,10 @@ type Job struct {
 	// Hooked: a hook has come from its session, so the session has started (lostStop).
 	Hooked bool `json:"hooked,omitempty"`
 	// SessionOpened: its session's window opened, so there may be a session to resume. Not in a job recorded before jobs
-	// kept it (CanResume).
+	// kept it (CanResume). NeverStarted: it ended with Claude Code still at the folder-trust check or its first-run setup,
+	// before its first prompt, so there is none.
 	SessionOpened bool `json:"sessionOpened,omitempty"`
+	NeverStarted  bool `json:"neverStarted,omitempty"`
 	// EarlierRuns is when its session ran before each time the job was resumed, oldest first: none in a job that never was.
 	EarlierRuns []Run `json:"earlierRuns,omitempty"`
 	// TranscriptFrom is how many bytes its session's transcript had when it was last resumed: what is before that says
@@ -201,9 +203,10 @@ type Job struct {
 	// NothingToBuild: it ended (Stopped, or Failed as its session went) while in nothing to build, so Auto leaves its
 	// item alone until it changes, as after a job that failed with no pull request.
 	NothingToBuild bool `json:"nothingToBuild,omitempty"`
-	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice), and about its Node
-	// (machine.Opened's): information only, it waits on nothing.
-	Notice string `json:"notice,omitempty"`
+	// Notice is what to know about the commit its branch started at (machine.Worktree's Notice), and NodeNotice about the
+	// Node its session runs on now (machine.Opened's): information only, they wait on nothing.
+	Notice     string `json:"notice,omitempty"`
+	NodeNotice string `json:"nodeNotice,omitempty"`
 	// ServerLost: it failed because the tmux server its window was on went, taking every job there with it. Nothing
 	// the job did, so it doesn't count towards the failed-jobs pause.
 	ServerLost bool `json:"serverLost,omitempty"`

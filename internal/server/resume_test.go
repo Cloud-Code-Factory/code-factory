@@ -457,7 +457,24 @@ func TestAJobWhoseSessionNeverOpenedCantBeResumed(t *testing.T) {
 	if resumableNow(t, s, j.ID).CanResume {
 		t.Error("it can be resumed")
 	}
-	refusedResume(t, s, j, "", "before its session opened")
+	refusedResume(t, s, j, "", "before its session started")
+}
+
+// A job stopped while claude still asked whether to trust the folder has no session yet, so nothing to resume.
+func TestAJobStoppedAtTheTrustCheckCantBeResumed(t *testing.T) {
+	testharness.Parallel(t)
+	s, j := startedJobOnAnAccount(t)
+	s.TypeInto(j.Name, "!trust")
+	s.WaitFor("the trust check in Needs you", func() bool {
+		var st needsYouState
+		s.GetJSON("/api/state", &st)
+		return len(st.NeedsYou) == 1 && st.NeedsYou[0].Kind == "trust"
+	})
+	stopJob(t, s, j.ID)
+	if resumableNow(t, s, j.ID).CanResume {
+		t.Error("it can be resumed")
+	}
+	refusedResume(t, s, j, "", "before its session started")
 }
 
 // The transcript a resumed session goes on with is there from before: until its first line is taken, a still startup
@@ -675,5 +692,16 @@ func TestAResumedJobSaysOnceThatItsNodeIsntInstalled(t *testing.T) {
 			t.Errorf("jobs: %+v", st.Jobs)
 		}
 		stopJob(t, s, j.ID)
+	}
+	if err := os.Remove(filepath.Join(j.Worktree, ".nvmrc")); err != nil { // as good as installed: nothing is missing now
+		t.Fatal(err)
+	}
+	if code, _, b := resume(t, s, j.ID); code != http.StatusOK {
+		t.Fatalf("resume: %d %s", code, b)
+	}
+	var st noticesState
+	s.GetJSON("/api/state", &st)
+	if len(st.Jobs) != 1 || strings.Contains(st.Jobs[0].Notice, says) {
+		t.Errorf("still said once it no longer holds: %+v", st.Jobs)
 	}
 }

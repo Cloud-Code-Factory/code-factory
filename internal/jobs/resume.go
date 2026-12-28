@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
@@ -68,7 +67,7 @@ func cantResume(j state.Job) error {
 	case j.Dismissed:
 		return Refused{fmt.Sprintf("job %s can't be resumed: it was dismissed", j.Name)}
 	case !j.CanResume():
-		return Refused{fmt.Sprintf("job %s can't be resumed: it ended before its session opened", j.Name)}
+		return Refused{fmt.Sprintf("job %s can't be resumed: it ended before its session started", j.Name)}
 	case j.KillOnReach != "":
 		return Refused{fmt.Sprintf("job %s can't be resumed yet: its old window on %s is still to be ended", j.Name, j.Worker)}
 	}
@@ -224,9 +223,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 			x.Status, x.Claimed, x.SessionOpened, x.RepoConfig = state.Working, true, true, j.RepoConfig
 			x.Window, x.Pane, x.PluginDir, x.HookToken = opened.Window.ID, opened.Window.Pane, opened.PluginDir, token
 			x.Spool, x.SpoolRead, x.TranscriptFrom = opened.Spool, kept.Spool, kept.Transcript
-			if !strings.Contains(x.Notice, opened.Notice) { // its repo's Node; it may say so from before
-				x.Notice = strings.TrimSpace(x.Notice + " " + opened.Notice)
-			}
+			x.NodeNotice = opened.Notice
 			// What its last ending, and the turns before it, left.
 			x.Error, x.Note, x.Waiting, x.WaitKind, x.Step, x.LastLine = "", "", "", "", "", ""
 			x.Background, x.Hooked, x.ServerLost, x.NothingToBuild, x.Unclaiming = false, false, false, false, false
@@ -263,7 +260,8 @@ func (m *Manager) resumeRefused(st *starting, j state.Job, err error) error {
 }
 
 // toClaim is the issues of j that a resume is to claim, as GitHub has them now: all of them but those whose claim never
-// came off as j ended. Refused when one is closed, or claimed by something else.
+// came off as j ended. A job recorded before jobs kept which those were (nor SessionOpened, kept since then too) counts as
+// having none. Refused when one is closed, or claimed by something else.
 func (m *Manager) toClaim(ctx context.Context, repo config.Repo, j state.Job) ([]int, error) {
 	var claim []int
 	for _, n := range j.Numbers {
@@ -271,7 +269,7 @@ func (m *Manager) toClaim(ctx context.Context, repo config.Repo, j state.Job) ([
 		if err != nil {
 			return nil, Refused{fmt.Sprintf("job %s can't be resumed: couldn't read #%d: %v", j.Name, n, err)}
 		}
-		ours := j.Claimed && !slices.Contains(j.Released, n)
+		ours := j.Claimed && j.SessionOpened && !slices.Contains(j.Released, n)
 		switch {
 		case is.Closed:
 			return nil, Refused{fmt.Sprintf("job %s can't be resumed: #%d is closed", j.Name, n)}
