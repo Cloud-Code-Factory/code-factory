@@ -100,8 +100,6 @@ type Scheduler struct {
 	refusedStarts map[string]map[string]placement.Reason
 	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartForAuto. Tests fake it.
 	startItem func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error)
-	// cloneDue says whether a start of repo on the Mac would first clone it; nil: Jobs.CloneDue. Tests fake it.
-	cloneDue func(repo config.Repo) bool
 	// cloning is the repos with a start of Auto's under way that makes, or waits for, their own clone on the Mac
 	// (startCloning), under cloningMu.
 	cloningMu sync.Mutex
@@ -348,9 +346,6 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 
 // needsClone says whether a start of repo on the Mac would first clone it.
 func (s *Scheduler) needsClone(repo config.Repo) bool {
-	if s.cloneDue != nil {
-		return s.cloneDue(repo)
-	}
 	return s.Jobs != nil && s.Jobs.CloneDue(repo)
 }
 
