@@ -477,38 +477,109 @@ describe("Commands its jobs need on a worker", () => {
     );
   });
 
-  it("takes an install command for each it can have one for, and sends those of the names still listed", async () => {
-    const api = installFakeApi({ repos: [{ ...repo, workerTools: ["just", "jq"], workerToolInstalls: { just: "get just", jq: "get jq" } }] });
+  // settings opens the settings of a repo with these fields, and its Install commands with them unless folded.
+  async function settings(fields: Partial<RepoState>, folded = false) {
+    const api = installFakeApi({ repos: [{ ...repo, ...fields }] });
     openLink();
     render(<App />);
     fireEvent.click(within(await panel()).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
-    const command = (tool: string) => within(form).queryByRole("textbox", { name: `Install command for ${tool}` });
-    expect(command("just")).toHaveValue("get just");
-    expect(form).toHaveTextContent(/kept as plain text in Code Factory's config and shown on devices with remote access, so put no secret in it/);
-    fireEvent.change(within(form).getByRole("textbox", { name: "Commands its jobs need on a worker" }), { target: { value: "just cargo docker git make" } });
-    for (const tool of ["jq", "docker", "git"]) expect(command(tool)).not.toBeInTheDocument();
-    fireEvent.change(command("cargo")!, { target: { value: "get rust |\n  sh" } });
-    fireEvent.change(command("make")!, { target: { value: "  " } });
-    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    await screen.findByRole("region", { name: "acme/widgets" });
-    expect(api.calls.find((c) => c.path === "/api/repo")?.body).toMatchObject({
-      workerTools: ["just", "cargo", "docker", "git", "make"],
-      workerToolInstalls: { just: "get just", cargo: "get rust |\n  sh" },
+    const section = () => within(form).queryByRole("button", { name: /^Install commands/ });
+    if (!folded) fireEvent.click(section()!);
+    const line = (tool: string) => within(form).queryByRole("button", { name: `Command for ${tool}` });
+    const box = (tool: string) => within(form).queryByRole("textbox", { name: `Install command for ${tool}` });
+    const list = (value: string) => fireEvent.change(within(form).getByRole("textbox", { name: "Commands its jobs need on a worker" }), { target: { value } });
+    const save = async () => {
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(form).not.toBeVisible());
+      return api.calls.find((c) => c.path === "/api/repo")?.body;
+    };
+    return { form, section, line, box, list, save };
+  }
+  const lacks = (...on: string[]) => ({ needsCommand: on });
+
+  it("folds the install commands into one section, which counts and lists the tools that need one", async () => {
+    const { form, section, line, box } = await settings(
+      { workerTools: ["go", "make", "cf-test"], toolChecks: { have: ["make"], tools: { go: {}, make: {}, "cf-test": lacks("mini") } } },
+      true,
+    );
+    expect(section()).toHaveAccessibleName("Install commands (1 needed)");
+    expect(section()).toHaveAttribute("aria-expanded", "false");
+    expect(line("cf-test")).not.toBeInTheDocument();
+    fireEvent.click(section()!);
+    expect(section()).toHaveAttribute("aria-expanded", "true");
+    expect(within(form).getAllByRole("button", { name: /^Command for/ })).toHaveLength(1);
+    expect(line("cf-test")!.closest("li")).toHaveTextContent("mini lacks it");
+    expect(line("cf-test")).toHaveAttribute("aria-expanded", "false");
+    expect(box("cf-test")).not.toBeInTheDocument();
+    fireEvent.click(line("cf-test")!);
+    expect(line("cf-test")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.change(box("cf-test")!, { target: { value: "get it" } });
+    expect(section()).toHaveAccessibleName("Install commands");
+    expect(line("cf-test")!.closest("li")).toHaveTextContent("has a command");
+  });
+
+  it("opens one line's text box and no other, and names each worker that lacks a tool", async () => {
+    const tools = Array.from({ length: 10 }, (_, i) => `tool-${i}`);
+    const { form, line } = await settings({
+      workerTools: tools,
+      toolChecks: { have: [], tools: Object.fromEntries(tools.map((t) => [t, { needsCommand: ["mini", "box"], notChecked: ["new"] }])) },
+    });
+    const boxes = () => within(form).queryAllByRole("textbox", { name: /^Install command for/ });
+    expect(within(form).getAllByRole("button", { name: /^Command for/ })).toHaveLength(10);
+    expect(boxes()).toHaveLength(0);
+    fireEvent.click(line("tool-3")!);
+    expect(boxes()).toHaveLength(1);
+    expect(line("tool-3")!.closest("li")).toHaveTextContent("mini, box lack it, not checked yet on new");
+    fireEvent.click(line("tool-5")!);
+    expect(boxes()).toHaveLength(2);
+  });
+
+  it("saves what was typed in a closed line and a folded section, for the names still listed", async () => {
+    const { section, line, box, list, save } = await settings({
+      workerTools: ["just", "jq"],
+      workerToolInstalls: { just: "get just", jq: "get jq" },
+      toolChecks: { have: ["just", "jq"], tools: { just: {}, jq: {} } },
+    });
+    fireEvent.click(line("just")!);
+    expect(box("just")).toHaveValue("get just");
+    fireEvent.change(box("just")!, { target: { value: "" } });
+    expect(line("just")).toBeInTheDocument();
+    fireEvent.change(box("just")!, { target: { value: "get just 2" } });
+    fireEvent.click(line("just")!);
+    list("just cargo docker git");
+    for (const tool of ["jq", "docker", "git"]) expect(line(tool)).not.toBeInTheDocument();
+    expect(line("cargo")!.closest("li")).toHaveTextContent("not checked yet");
+    fireEvent.click(line("cargo")!);
+    fireEvent.change(box("cargo")!, { target: { value: "get rust |\n  sh" } });
+    fireEvent.click(section()!);
+    expect(await save()).toMatchObject({
+      workerTools: ["just", "cargo", "docker", "git"],
+      workerToolInstalls: { just: "get just 2", cargo: "get rust |\n  sh" },
     });
   });
 
-  it("says that a worker's checklist installs what it knows on a click, and that an empty list is fine", async () => {
-    installFakeApi({ repos: [repo] });
-    openLink();
-    render(<App />);
-    fireEvent.click(within(await panel()).getByRole("button", { name: "Settings for acme/widgets" }));
-    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+  it("takes your own command for a tool that needs none", async () => {
+    const { form, section, line, box, save } = await settings({ workerTools: ["go", "make", "docker"], toolChecks: { have: ["go"], tools: { go: {}, make: {}, docker: {} } } });
+    expect(section()).toHaveAccessibleName("Install commands");
+    expect(within(form).queryByRole("button", { name: /^Command for/ })).not.toBeInTheDocument();
+    const other = within(form).getByRole("combobox", { name: "Use your own command for another tool" });
+    expect(within(other).getAllByRole("option").map((o) => o.textContent)).toEqual(["go", "make"]);
+    fireEvent.change(other, { target: { value: "make" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add a command for make" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Add a command for go" }));
+    expect(other).not.toBeInTheDocument();
+    expect(line("make")).toBeInTheDocument();
+    expect(box("go")).toHaveFocus();
+    fireEvent.change(box("go")!, { target: { value: "get go" } });
+    expect(await save()).toMatchObject({ workerToolInstalls: { go: "get go" } });
+  });
+
+  it("says what the list does, and which tools the workers already have", async () => {
+    const { form } = await settings({ toolChecks: { have: ["go", "make"], tools: {} } }, true);
     const hint = within(form).getByText(/beyond tmux, git, gh, node and claude/);
-    expect(hint).toHaveTextContent(/only to workers that have all of them/);
-    expect(hint).toHaveTextContent(/installs Go, the common ones and those with an install command here when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers/);
-    expect(hint).not.toHaveTextContent(/installs nothing/);
-    expect(hint).toHaveTextContent(/Leave it empty when its jobs need nothing else/);
+    expect(hint).toHaveTextContent(/they go only to workers that have all of it. docker counts only while its daemon answers. Your workers already have: go, make\.$/);
+    expect(within(form).queryByRole("button", { name: /^Install commands/ })).not.toBeInTheDocument(); // nothing is listed
   });
 
   it("isn't offered while the repo has no workers", async () => {

@@ -15,6 +15,11 @@ import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 // toolNames are the command names typed in Commands its jobs need on a worker.
 const toolNames = (text: string) => text.split(/[\s,]+/).filter((t) => t !== "");
 
+// toolsHint is the hint of Commands its jobs need on a worker; have are the commands all the repo's workers have.
+const toolsHint = (have: string[]) =>
+  "What its jobs run beyond tmux, git, gh, node and claude, such as go and make: they go only to workers that have all of it. docker counts only while its daemon answers." +
+  (have.length > 0 ? ` Your workers already have: ${have.join(", ")}.` : "");
+
 const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
 // MODEL_NAMES are the models sessions can start on, as the console names them.
 export const MODEL_NAMES: Record<Model, string> = { opus: "Opus", sonnet: "Sonnet" };
@@ -266,7 +271,7 @@ function SettingsForm({
           </p>
         )}
         {workers && (
-          <Field label="Commands its jobs need on a worker" hint="Commands its jobs run beyond tmux, git, gh, node and claude, such as go and make. Code Factory sends its jobs only to workers that have all of them. A worker's setup checklist, in Settings › Workers, installs Go, the common ones and those with an install command here when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers. Leave it empty when its jobs need nothing else.">
+          <Field label="Commands its jobs need on a worker" hint={toolsHint(repo.toolChecks?.have ?? [])}>
             {(id) => (
               <input
                 id={id}
@@ -282,6 +287,7 @@ function SettingsForm({
           <ToolInstalls
             tools={toolNames(edit.workerTools)}
             commands={edit.workerToolInstalls}
+            checks={repo.toolChecks}
             onChange={(workerToolInstalls) => setEdit({ ...edit, workerToolInstalls })}
           />
         )}

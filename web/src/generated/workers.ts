@@ -53,6 +53,35 @@ export interface Readiness {
   tools?: { [key: string]: boolean};
 }
 /**
+ * ToolChecks is what the last checks of the workers a repo may use found of the commands its jobs may need there.
+ */
+export interface ToolChecks {
+  /**
+   * Have are the commands every one of them has, of the repo's list and the common ones Code Factory knows.
+   */
+  have: string[];
+  /**
+   * Tools are the commands on the repo's list and those looked for on any of the workers, by name. One that isn't here was
+   * looked for on none.
+   */
+  tools: { [key: string]: ToolCheck};
+}
+/**
+ * ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it or Code Factory has its
+ * own way to install it there.
+ */
+export interface ToolCheck {
+  /**
+   * NeedsCommand are the workers that lack it and where Code Factory has no way of its own to install it: it needs an
+   * install command of the operator's.
+   */
+  needsCommand?: string[];
+  /**
+   * NotChecked are the workers whose last check has no answer for it.
+   */
+  notChecked?: string[];
+}
+/**
  * Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
  * sentence.
  */

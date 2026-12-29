@@ -85,16 +85,19 @@ describe("On a remote device", () => {
 
   it("shows a repo's install commands read-only, and saves its tools without them", async () => {
     const workers = [{ worker: "", sessionsAtOnce: 1, slotsHeld: 0, pick: true }, { worker: "mini", sessionsAtOnce: 1, slotsHeld: 0 }];
-    const tools = { workerTools: ["just", "make"], workerToolInstalls: { just: "get just" } };
+    const tools = { workerTools: ["just", "make", "go"], workerToolInstalls: { just: "get just" }, toolChecks: { have: [], tools: { just: {}, make: { needsCommand: ["mini"] }, go: {} } } };
     const api = installFakeApi({ repos: [{ ...repo, ...tools, machines: workers, whereJobsRun: "workers-first", neverUseWorkers: false }], accounts, remote: tablet });
     open();
     render(<App />);
     fireEvent.click(within(await screen.findByRole("region", { name: "acme/widgets" })).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(within(form).getByRole("button", { name: /^Install commands/ }));
+    fireEvent.click(within(form).getByRole("button", { name: "Command for just" }));
     const command = within(form).getByRole("textbox", { name: "Install command for just" });
     expect(command).toHaveValue("get just");
     expect(command).toHaveAttribute("readonly");
-    expect(within(form).queryByRole("textbox", { name: "Install command for make" })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("button", { name: "Command for make" })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("combobox", { name: /another tool/ })).not.toBeInTheDocument();
     fireEvent.change(within(form).getByRole("textbox", { name: "Commands its jobs need on a worker" }), { target: { value: "just" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(form).not.toBeVisible());

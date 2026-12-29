@@ -37,6 +37,11 @@ type Readiness struct {
 	// Tools are the repos' tools a worker needs (RepoTools) that the check looked for, each with whether the worker has
 	// it.
 	Tools map[string]bool `json:"tools,omitempty"`
+	// Common are Go and the common commands Code Factory knows (commonTools), looked for on every worker, each with whether
+	// it has it. They only inform a repo's settings (ToolChecks): one missing that no repo lists is no problem.
+	Common map[string]bool `json:"-"`
+	// PackageManager is the one there that Code Factory knows: apt, dnf or brew; "" none.
+	PackageManager string `json:"-"`
 	// past are accounts found there earlier that no repo on workers uses now: a job started before the change may still
 	// run on one.
 	past []AccountCheck
@@ -61,6 +66,25 @@ type Readiness struct {
 	// sshConfig: the ssh config file the alias of a cloud worker, or of one added by its address, is in, which its
 	// sign-in and setup commands name with -F; "" for a worker whose alias is in ~/.ssh/config.
 	sshConfig string
+}
+
+// ToolChecks is what the last checks of the workers a repo may use found of the commands its jobs may need there.
+type ToolChecks struct {
+	// Have are the commands every one of them has, of the repo's list and the common ones Code Factory knows.
+	Have []string `json:"have"`
+	// Tools are the commands on the repo's list and those looked for on any of the workers, by name. One that isn't here was
+	// looked for on none.
+	Tools map[string]ToolCheck `json:"tools"`
+}
+
+// ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it or Code Factory has its
+// own way to install it there.
+type ToolCheck struct {
+	// NeedsCommand are the workers that lack it and where Code Factory has no way of its own to install it: it needs an
+	// install command of the operator's.
+	NeedsCommand []string `json:"needsCommand,omitempty"`
+	// NotChecked are the workers whose last check has no answer for it.
+	NotChecked []string `json:"notChecked,omitempty"`
 }
 
 // Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the

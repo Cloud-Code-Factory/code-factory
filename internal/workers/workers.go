@@ -593,7 +593,8 @@ func toolsOf(needs []RepoTools) []string {
 // accounts is signed in to claude.ai and has finished claude's first-run setup: one that hasn't holds back only its own
 // repos' jobs (HoldsBack), with a warning, unless none is usable, which makes the worker Not ready; none asked for is
 // a note that no repo may run there. It also looks for each of needs' tools: one missing keeps only that repo's jobs off
-// the worker (Lacks), with a warning naming the repo and the tool. docker is there only when its daemon answers
+// the worker (Lacks), with a warning naming the repo and the tool. The common tools are looked for too, only to say which are
+// there (Readiness.Common). docker is there only when its daemon answers
 // (docker.go). And it asks GitHub whether the sign-in there can push
 // to each of accounts' repos: one it can't push to holds back only its own jobs, with a warning (push.go).
 // The check itself installs and changes nothing on the worker: an install is a click of its own (internal/install).
@@ -667,8 +668,9 @@ func (s SSH) probe(accounts []Account, repos, tools []string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "PATH=\"%s:$PATH\"; export PATH\n", path)
-	// Each repo tool, looked for as the built-in ones are; a name that can't be a command's is never sent (ValidToolName).
-	for _, t := range tools {
+	// Each repo tool and each common one, looked for as the built-in ones are; a name that can't be a command's is never
+	// sent (ValidToolName).
+	for _, t := range union(tools, commonTools) {
 		if ValidToolName(t) && t != "docker" {
 			fmt.Fprintf(&b, "command -v %s >/dev/null 2>&1 && echo %s\n", shellQuote(t), shellQuote("tool "+t))
 		}
@@ -685,7 +687,7 @@ echo "home $HOME"
 echo "os $(uname -s)"
 echo "arch $(uname -m)"
 echo "cpus $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
-` + memoryProbe + `for t in tmux git gh claude curl bash; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
+` + memoryProbe + `for t in tmux git gh claude curl bash apt-get dnf brew; do command -v "$t" >/dev/null 2>&1 && echo "has $t"; done
 case "$(uname -s) $(uname -m)" in "Linux aarch64"|"Linux arm64")
 	for f in /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib64 /lib64 /usr/lib /lib; do [ -e "$f/libatomic.so.1" ] && echo "has libatomic" && break; done ;;
 esac
@@ -853,6 +855,11 @@ func (r *Readiness) read(out []byte, alias string, accounts []Account, needs []R
 	}
 	r.noCurl, r.noLibatomic = !has["curl"], r.OS == "linux" && r.Arch == "arm64" && !has["libatomic"]
 	r.musl, r.noBash = has["musl"], has["musl"] && !has["bash"]
+	r.PackageManager = managerOf(r.OS, has)
+	r.Common = map[string]bool{}
+	for _, t := range commonTools {
+		r.Common[t] = hasTool[t]
+	}
 	hasTool["docker"] = docker == dockerAnswers
 	r.readTools(alias, needs, hasTool)
 	r.readDocker(alias, docker, needs)
@@ -1013,7 +1020,7 @@ func (r Readiness) ForRemote(alias string) Readiness {
 	out.Accounts = make([]AccountCheck, len(r.Accounts))
 	out.Warnings = slices.Clone(r.Warnings)
 	out.Problems = slices.Clone(r.Problems)
-	out.Tools = maps.Clone(r.Tools)
+	out.Tools, out.Common = maps.Clone(r.Tools), maps.Clone(r.Common)
 	for i, p := range out.Problems {
 		if p.Kind == ProblemOtherLogin {
 			p.Login, p.MacLogin, p.Text = nil, nil, differentLogin(p.Account, alias, "", "")

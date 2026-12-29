@@ -1028,7 +1028,7 @@ scenes.push({
 });
 
 // A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group, Commands its jobs need on a
-// worker and the first install command each over its hint, their labels level with the input.
+// worker over their hints, and its Install commands open: one given, and one needed.
 scenes.push({
   name: "repo-settings",
   viewport: { width: 1100, height: 1500 },
@@ -1037,7 +1037,11 @@ scenes.push({
       repo("storefront", {
         sessionsAtOnce: 4,
         whereJobsRun: "workers-first",
-        workerTools: ["just", "go", "make"],
+        workerTools: ["just", "go", "make", "protoc"],
+        toolChecks: {
+          have: ["curl", "go", "jq", "make", "python3"],
+          tools: { just: { needsCommand: ["mini"] }, go: {}, make: {}, protoc: { needsCommand: ["mini"] } },
+        },
         workerToolInstalls: { just: "curl -fsSL https://just.systems/install.sh | bash -s -- --to ~/.local/bin" },
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
@@ -1048,7 +1052,10 @@ scenes.push({
     ],
     accounts: [account("", 38, 52)],
   }),
-  then: (page) => page.getByRole("button", { name: `Settings for ${ORG}/storefront` }).click(),
+  then: async (page) => {
+    await page.getByRole("button", { name: `Settings for ${ORG}/storefront` }).click();
+    await page.getByRole("button", { name: /^Install commands/ }).click();
+  },
 });
 
 // Settings' tabs: Accounts and Repos alongside the Workers and Remote access scenes above, then each of the four

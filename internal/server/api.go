@@ -119,6 +119,8 @@ type RepoState struct {
 	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
 	// job length over its running jobs.
 	Estimate *RepoEstimate `json:"estimate,omitempty"`
+	// ToolChecks is what its workers have of the commands its jobs need there, for its settings; nil with no workers.
+	ToolChecks *workers.ToolChecks `json:"toolChecks,omitempty"`
 	// AppMissing is the note its worker setting shows when the config has a cloud worker and the Code Factory GitHub
 	// App isn't installed on it: its jobs stay off cloud workers. nil otherwise, and while signed out.
 	AppMissing *AppMissing `json:"appMissing,omitempty"`
