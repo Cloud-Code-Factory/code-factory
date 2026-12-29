@@ -392,8 +392,11 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		if !ok {
 			return state.Job{}, Refused{"no repo " + repoName + " in the config"}
 		}
-		now.Folder, now.Account = repo.Folder, repo.Account // the gate passed for these, and the job works there
-		repo = now                                          // j.RepoConfig too
+		now.Folder, now.Account = repo.Folder, repo.Account                         // the gate passed for these, and the job works there
+		repo = now                                                                  // j.RepoConfig too
+		if err := m.refusedBy(st.ctx, repo, worker, placement.ByHand); err != nil { // the Mac may be full by now
+			return state.Job{}, err
+		}
 		q, err := m.RefreshQueue(st.ctx, repo)
 		switch {
 		case st.stopped():

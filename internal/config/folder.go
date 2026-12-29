@@ -33,14 +33,31 @@ func (r Repo) MacFolder(home string) string {
 	return filepath.Join(home, CloneFolder(r.Name))
 }
 
-// OnMac says whether the repo's files can be read in its MacFolder: always there when the operator gave the folder, and once
-// a start on the Mac made it when it is the repo's own clone.
+// OnMac says whether the repo's files can be read on the Mac: always when the operator gave the folder, and once a start on
+// the Mac made it when it is the repo's own clone (CloneFile). Another repo's checkout in the clone's place isn't it.
 func (r Repo) OnMac(home string) bool {
 	if !r.OwnClone() {
 		return true
 	}
-	_, err := os.Stat(filepath.Join(r.MacFolder(home), ".git"))
-	return err == nil
+	folder := r.MacFolder(home)
+	if _, err := os.Stat(filepath.Join(folder, ".git")); err != nil {
+		return false
+	}
+	_, name, err := Checkout(folder)
+	return err == nil && strings.EqualFold(name, r.Name)
+}
+
+// CloneFile is what the file at path has in the repo's own clone, on origin's default branch as last fetched or pushed:
+// starts only fetch there, so the files checked out stay as they were when the clone was made. With no default branch
+// known, it is the clone's HEAD. An error when there is no such file.
+func (r Repo) CloneFile(home, path string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	folder, ref := r.MacFolder(home), "refs/remotes/origin/HEAD"
+	if exec.CommandContext(ctx, "git", "-C", folder, "rev-parse", "-q", "--verify", ref).Run() != nil {
+		ref = "HEAD"
+	}
+	return exec.CommandContext(ctx, "git", "-C", folder, "cat-file", "blob", ref+":"+path).Output()
 }
 
 // githubRemote is a GitHub remote URL: git@github.com:owner/name(.git), ssh://git@github.com/owner/name(.git) or

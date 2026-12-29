@@ -73,9 +73,10 @@ It asks where the repo's issues live and what its labels are called. Choose the 
 `AGENTS.md`. Commit those files on the repo's default branch and push them: a job reads them too, and
 [its branch starts from there](/docs/concepts/jobs/#where-a-branch-starts).
 
-The guide looks for the files in the repo's folder or clone on this Mac. After you merge them on GitHub, pull there to see
-the repo ticked: for a clone Code Factory made, run `git pull` in a **Shell** terminal on this Mac. While there is no clone
-on this Mac, the guide looks at the default branch on GitHub.
+The guide looks for the files in the repo's folder on this Mac: after you merge them on GitHub, pull there to see the repo
+ticked. In a clone Code Factory made, it looks at the default branch as last pushed or fetched there: files merged on GitHub
+show once the next job or terminal starts in the repo on this Mac. While there is no clone on this Mac, it looks at the
+default branch on GitHub.
 
 ## The labels
 

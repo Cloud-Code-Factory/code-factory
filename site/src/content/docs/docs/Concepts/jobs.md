@@ -14,10 +14,11 @@ you open by hand (a shell, or Claude to try something, triage an issue or review
 ## Jobs
 
 A **job** is one queue item (a spec, or an issue group) from the moment it starts until its pull request is merged,
-or you stop it. Starting one does four things, in order:
+or you stop it. Starting one does four things, in order. The first start on this Mac in a repo
+[with no folder of yours](/docs/reference/#a-repo-with-no-folder) clones it before them, and the job fails if that does.
 
 1. A **sign-in check** on the Claude account the job runs on. If the account can't start Claude Code, the job fails
-   here, before anything reaches GitHub.
+   here, before anything on GitHub is changed.
 2. A **worktree**: a checkout of its own, in `.claude/worktrees/` inside the repo's folder, on a new branch named
    `code-factory/` and the job's name. Jobs never work in your own checkout. The branch starts from the newest code
    ([Where a branch starts](#where-a-branch-starts)).
@@ -228,6 +229,10 @@ With Auto on, a repo starts nothing while:
 - **A machine's capacity is being tested.** Until the test ends, no job or terminal starts on that machine, by Auto or by
   hand: a worker (see [Test capacity](/docs/add-a-worker/#test-capacity)) or this Mac (see
   [Test this Mac](/docs/add-a-worker/#test-this-mac)). The others carry on.
+- **Its last start is cloning the repo on this Mac.** The first job there in a repo
+  [with no folder of yours](/docs/reference/#a-repo-with-no-folder) clones it first; the other repos carry on. If Auto was
+  turned off or paused by the time the clone is done, or the slots are taken, that job doesn't start and its item stays in
+  the queue.
 - **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
   says why for each (see [When jobs wait for a worker](/docs/where-jobs-run/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops

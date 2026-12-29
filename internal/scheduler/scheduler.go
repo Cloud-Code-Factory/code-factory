@@ -65,7 +65,7 @@ type Scheduler struct {
 	// (startOnAMachine); nil: the start's own check is the only one.
 	CheckWorker func(ctx context.Context, alias string)
 
-	fill sync.Mutex // one pass at a time
+	fill sync.Mutex // one pass at a time, or one start whose clone is made (startCloning)
 	// started counts the passes begun, and done is the number of the last one that ran to its end (written under
 	// fill), so Refresh can tell whether a whole pass began after it was asked for; queuesRead is when the last pass
 	// that read every repo's queue finished (a time.Time).
@@ -366,7 +366,17 @@ func (s *Scheduler) startCloning(ctx context.Context, repo string, it tracker.It
 	s.cloning[repo] = true
 	s.cloningMu.Unlock()
 	go func() {
-		_, err := s.start(ctx, repo, it.Kind, it.Numbers(), "", func() bool { return s.stillStarts(repo) })
+		// Once the clone is there the start goes on as one in a pass: with none under way, so that no other start of Auto's
+		// takes the slot it saw free before its job holds it.
+		filling := false
+		_, err := s.start(ctx, repo, it.Kind, it.Numbers(), "", func() bool {
+			s.fill.Lock()
+			filling = true
+			return s.stillStarts(repo)
+		})
+		if filling {
+			s.fill.Unlock()
+		}
 		if err != nil {
 			slog.Warn("Auto start failed", "repo", repo, "numbers", fmt.Sprint(it.Numbers()), "error", err)
 		}

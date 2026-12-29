@@ -341,6 +341,28 @@ func TestAutoDoesntWaitForAClone(t *testing.T) {
 	}
 }
 
+// Two of Auto's starts whose clones end at once, with room for one job on the Mac: only one starts.
+func TestAutoKeepsTheMacsLimitAfterClones(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{
+		Repos:  []testharness.Repo{{Name: "acme/widgets", SessionsAtOnce: 1}, {Name: "acme/gears", SessionsAtOnce: 1}},
+		Issues: map[string][]testharness.Issue{"acme/widgets": specs(3), "acme/gears": specs(7)},
+		Clones: map[string]string{"acme/widgets": testharness.GitRepo(t), "acme/gears": testharness.GitRepo(t)},
+	})
+	mustPost(t, s, "/api/machine", map[string]any{"sessionsAtOnce": 1})
+	release := s.HoldClones()
+	setAuto(t, s, true)
+	mustPost(t, s, "/api/auto", map[string]any{"repo": "acme/gears", "on": true})
+	s.WaitFor("both clones", func() bool { return s.HeldRunning() == 2 })
+	release()
+	s.WaitFor("a job", func() bool { return len(autoNow(t, s).Jobs) > 0 })
+	s.WaitFor("both clones to be over", func() bool { return s.HeldRunning() == 0 })
+	mustPost(t, s, "/api/refresh", map[string]any{})
+	if js := autoNow(t, s).Jobs; len(js) != 1 {
+		t.Errorf("%d jobs on a Mac with room for one", len(js))
+	}
+}
+
 // An issue closed, or a repo removed or given another ready label, while the start of its job clones the repo is left
 // alone: no job, no claim.
 func TestAStartLooksAgainAfterItsClone(t *testing.T) {

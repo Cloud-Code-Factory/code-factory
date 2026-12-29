@@ -478,8 +478,8 @@ func AccountFor(acc config.Account, home string) Account {
 }
 
 // ToolsOf are the tools a worker needs of cfg's repos that may run on workers and list some, in the repos'
-// order, with the version of Go each asks for in its go.mod: the one in its folder or clone on this Mac, or, with
-// neither, what onGitHub has of its default branch's (nil: none that can be read).
+// order, with the version of Go each asks for in its go.mod: the one in its folder on this Mac, or on the default
+// branch its own clone last fetched, or, with neither, what onGitHub has of its default branch's (nil: none that can be read).
 func ToolsOf(cfg *config.Config, onGitHub func(repo string) []byte) []RepoTools {
 	var out []RepoTools
 	var read []func()
@@ -492,7 +492,10 @@ func ToolsOf(cfg *config.Config, onGitHub func(repo string) []byte) []RepoTools 
 		if !slices.Contains(r.WorkerTools, "go") {
 			continue
 		}
-		if r.OnMac("") {
+		if onMac := r.OnMac(""); onMac && r.OwnClone() {
+			mod, _ := r.CloneFile("", "go.mod") // none: no version known
+			out[i].Go = parseGoMod(string(mod))
+		} else if onMac {
 			out[i].Go = goModVersion(r.MacFolder(""))
 		} else if onGitHub != nil {
 			read = append(read, func() { out[i].Go = parseGoMod(string(onGitHub(r.Name))) })

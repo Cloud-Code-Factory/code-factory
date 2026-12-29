@@ -66,7 +66,11 @@ func (s *Server) guideRepo(r *http.Request, repo config.Repo) GuideRepo {
 func setUpForSkills(ctx context.Context, repo config.Repo) bool {
 	onMac := repo.OnMac("")
 	for _, f := range guideFiles {
-		if onMac {
+		if onMac && repo.OwnClone() {
+			if _, err := repo.CloneFile("", f); err != nil {
+				return false
+			}
+		} else if onMac {
 			if st, err := os.Stat(filepath.Join(repo.MacFolder(""), f)); err != nil || !st.Mode().IsRegular() {
 				return false
 			}

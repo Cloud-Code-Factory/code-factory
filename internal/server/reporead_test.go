@@ -99,8 +99,15 @@ func TestTheGuideReadsTheMacsCheckout(t *testing.T) {
 			if setUp(t, s) {
 				t.Error("set up without the files")
 			}
-			writeFile(t, dir, "docs/agents/issue-tracker.md", "GitHub")
-			writeFile(t, dir, "docs/agents/triage-labels.md", "defaults")
+			if name == "folder" {
+				writeFile(t, dir, "docs/agents/issue-tracker.md", "GitHub")
+				writeFile(t, dir, "docs/agents/triage-labels.md", "defaults")
+			} else { // pushed, or fetched by a start: the files checked out there stay as they were
+				commitFile(t, dir, "docs/agents/issue-tracker.md", "GitHub")
+				commitFile(t, dir, "docs/agents/triage-labels.md", "defaults")
+				git(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+				git(t, dir, "reset", "-q", "--hard", "HEAD~2")
+			}
 			if !setUp(t, s) {
 				t.Error("not set up with both files there")
 			}
@@ -161,18 +168,31 @@ func TestAWorkersGoComesFromGitHubWithNoClone(t *testing.T) {
 	}
 }
 
-// With a clone on the Mac, a worker's Go comes from the go.mod there, and GitHub isn't asked.
+// With a clone on the Mac, a worker's Go comes from the go.mod on the default branch it last fetched, and GitHub isn't
+// asked. Another repo's checkout in its place isn't read.
 func TestAWorkersGoComesFromTheMacsClone(t *testing.T) {
 	testharness.Parallel(t)
-	home, src := t.TempDir(), testharness.GitRepo(t)
-	clone := filepath.Join(home, "code-factory", "acme", "widgets")
-	git(t, src, "clone", "-q", src, clone)
-	writeFile(t, clone, "go.mod", "go 1.998\n")
-	s := goWorker(t, home, "go 1.999\n")
-	if !asksFor(t, s, "1.998.0") || asksFor(t, s, "1.999.0") {
-		t.Error("the worker's Go isn't the one the clone asks for")
-	}
-	if n := fileReads(s, "go.mod"); n != 0 {
-		t.Errorf("GitHub was asked %d times", n)
+	for _, of := range []string{"acme/widgets", "acme/gears"} {
+		t.Run(of, func(t *testing.T) {
+			home, src := t.TempDir(), testharness.GitRepo(t)
+			commitFile(t, src, "go.mod", "go 1.998\n")
+			clone := filepath.Join(home, "code-factory", "acme", "widgets")
+			git(t, src, "clone", "-q", src, clone)
+			git(t, clone, "remote", "set-url", "origin", "https://github.com/"+of+".git")
+			writeFile(t, clone, "go.mod", "go 1.997\n")
+			s := goWorker(t, home, "go 1.999\n")
+			want, asked := "1.998.0", 0
+			if of != "acme/widgets" {
+				want, asked = "1.999.0", 1
+			}
+			for _, v := range []string{"1.997.0", "1.998.0", "1.999.0"} {
+				if got := asksFor(t, s, v); got != (v == want) {
+					t.Errorf("asks for Go %s: %v", v, got)
+				}
+			}
+			if n := fileReads(s, "go.mod"); n != asked {
+				t.Errorf("GitHub was asked %d times, want %d", n, asked)
+			}
+		})
 	}
 }
