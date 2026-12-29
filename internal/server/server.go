@@ -491,7 +491,7 @@ func openReviews(repo string, terms []state.Terminal) []OpenPullRequest {
 	for _, t := range terms {
 		if t.Repo == repo && t.PullRequest > 0 && !t.Merged {
 			pr := tracker.PullRequest{Number: t.PullRequest, Branch: t.Branch, Fork: t.Fork}
-			if t.Fork {
+			if t.Fork || t.Apart {
 				pr.Branch = "" // the terminal's own, not the pull request's
 			}
 			out = append(out, OpenPullRequest{PullRequest: pr, Terminal: t.ID, NeedsYou: t.WaitKind != ""})

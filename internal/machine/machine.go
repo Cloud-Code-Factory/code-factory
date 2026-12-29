@@ -78,10 +78,13 @@ type Start struct {
 // Worktree is a window's worktree: its path, its branch, the name it settled on, and the commit its branch started at.
 // Notice is what to know about that commit (StaleBase, LeftOut, or both); "" when there is nothing. HadBranch: the local
 // branch was there before the worktree (BranchWorktree), so it isn't the worktree's to delete (Ending.KeepBranch).
+// InUse is the other worktree that has the branch asked for checked out, when this one is on a branch of its own for that
+// (WorktreeAtBranch).
 type Worktree struct {
 	Path, Branch, Name, Base string
 	Notice                   string
 	HadBranch                bool
+	InUse                    string
 }
 
 // The notices about a worktree's base.
