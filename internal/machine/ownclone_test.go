@@ -533,6 +533,7 @@ func TestStoppingAStartStopsItsClone(t *testing.T) {
 	waiting(t, r, 1)
 	stopTwo, two := startIn(t, r.machine, r.repo)
 	waiting(t, r, 2)
+	eventually(t, "gh cloning", func() bool { return gh.clones(t) == 1 }) // it is said to be under way just before gh runs
 	stopOne()
 	if err := endOf(t, one); !errors.Is(err, errCloneStopped) {
 		t.Errorf("the first: %v", err)
