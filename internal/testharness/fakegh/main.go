@@ -801,5 +801,8 @@ func record(dir string, args []string) {
 
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, msg)
+	if strings.HasPrefix(msg, "To get started with GitHub CLI") {
+		os.Exit(4) // gh's own exit code when nobody is signed in
+	}
 	os.Exit(1)
 }

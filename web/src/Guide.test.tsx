@@ -4,7 +4,7 @@ import type { Account, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account, remote, repo } from "./test/builders";
-import { clickFinish } from "./test/wizard";
+import { clickFinish, typeName } from "./test/wizard";
 
 const accounts: Account[] = [
   account({ checked: false, loggedIn: false }),
@@ -49,7 +49,7 @@ describe("The getting-started guide", () => {
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
 
     await guide();

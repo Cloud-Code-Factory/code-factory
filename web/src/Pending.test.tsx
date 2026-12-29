@@ -6,6 +6,7 @@ import { App } from "./App";
 import { PendingButton, usePendingSubmit } from "./Pending";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
+import { typeName } from "./test/wizard";
 import { jobRows, showView } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
 
@@ -96,7 +97,7 @@ describe("a button with a call in flight", () => {
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     const finish = within(wizard).getByRole("button", { name: "Finish setup" });
     await waitFor(() => expect(finish).toBeEnabled());
     fireEvent.click(finish);

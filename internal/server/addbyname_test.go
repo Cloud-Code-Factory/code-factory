@@ -127,20 +127,118 @@ func TestAddRepoByNameRefusals(t *testing.T) {
 	}
 }
 
-// Finish setup takes the first repo by name too, and writes no config when GitHub refuses it.
+// signedOutGh is what gh says when nobody is signed in to it.
+const signedOutGh = "To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token."
+
+// Finish setup takes the first repo by name, with the wizard's accounts and numbers, and makes no clone. A name that
+// Add repo refuses it refuses for the same reason, with no config written.
 func TestFinishSetupByName(t *testing.T) {
 	testharness.Parallel(t)
 	s := testharness.Start(t, testharness.Options{NoConfig: true, Me: "me",
-		Permissions: map[string]map[string]string{"me": {"acme/typo": ""}}})
-	if code, out := s.Post("/api/setup", `{"repo": {"name": "acme/typo"}}`); code != http.StatusBadRequest || !strings.Contains(string(out), "doesn't exist") {
-		t.Errorf("a repo that isn't there: %d %s", code, out)
+		RepoNames:  map[string]string{"ACME/Gears": "acme/gears"},
+		Archived:   []string{"acme/attic"},
+		GhFailures: map[string]string{"acme/offline": "error connecting to api.github.com"},
+		Permissions: map[string]map[string]string{"me": {
+			"acme/typo": "", "acme/readable": "READ", "acme/attic": "ADMIN",
+		}}})
+	for name, c := range map[string]struct {
+		repo map[string]any
+		code int
+		says string
+	}{
+		"missing":            {map[string]any{"name": "acme/typo"}, http.StatusBadRequest, "doesn't exist"},
+		"only reads":         {map[string]any{"name": "acme/readable"}, http.StatusBadRequest, "can't push to acme/readable"},
+		"archived":           {map[string]any{"name": "acme/attic"}, http.StatusBadRequest, "archived"},
+		"no name in it":      {map[string]any{"name": "gears"}, http.StatusBadRequest, "owner/name"},
+		"GitHub unreachable": {map[string]any{"name": "acme/offline"}, http.StatusBadGateway, "error connecting to api.github.com"},
+		"unknown account":    {map[string]any{"name": "acme/gears", "account": "nope"}, http.StatusBadRequest, "nope"},
+		"neither":            {map[string]any{"name": " "}, http.StatusBadRequest, "GitHub name or its folder"},
+		"both":               {map[string]any{"name": "acme/gears", "folder": checkout(t, "git@github.com:acme/gears.git")}, http.StatusBadRequest, "not both"},
+	} {
+		b, _ := json.Marshal(map[string]any{"repo": c.repo})
+		if code, out := s.Post("/api/setup", string(b)); code != c.code || !strings.Contains(string(out), c.says) {
+			t.Errorf("%s: %d %s, want %d and %q", name, code, out, c.code, c.says)
+		}
+		if _, err := os.Stat(s.ConfigPath); !os.IsNotExist(err) {
+			t.Fatalf("%s: a config file after a refusal: %v", name, err)
+		}
 	}
-	if _, err := os.Stat(s.ConfigPath); !os.IsNotExist(err) {
-		t.Errorf("a config file after a refusal: %v", err)
+	if st := setupStateOf(s); st.Config.Status != "missing" {
+		t.Errorf("status after the refusals: %q", st.Config.Status)
 	}
-	mustPost(t, s, "/api/setup", map[string]any{"repo": map[string]any{"name": "https://github.com/acme/gears"}})
-	if r := repoOf(t, s, "acme/gears"); r.Folder != "" {
+
+	mustPost(t, s, "/api/setup", map[string]any{
+		"accounts":       []map[string]any{{"name": "work", "configDir": t.TempDir()}},
+		"repo":           map[string]any{"name": "https://github.com/ACME/Gears", "account": "work"},
+		"sessionsAtOnce": 2, "implementersAtOnce": 3,
+	})
+	if st := setupStateOf(s); st.Config.Status != "loaded" {
+		t.Errorf("status after Finish: %q", st.Config.Status)
+	}
+	if r := repoOf(t, s, "acme/gears"); r.Folder != "" || r.Account != "work" || r.Auto || r.Merge != "ask" {
 		t.Errorf("the first repo: %+v", r)
 	}
 	noMacClone(t, s, "finishing setup")
+	if n := ghClones(s); n != 0 {
+		t.Errorf("%d clones", n)
+	}
+}
+
+// Start fresh takes a name too: the file that failed to load is replaced only once GitHub has the repo.
+func TestStartFreshByName(t *testing.T) {
+	testharness.Parallel(t)
+	bad := `{"repos": [`
+	s := testharness.Start(t, testharness.Options{ConfigBytes: []byte(bad), Me: "me",
+		Permissions: map[string]map[string]string{"me": {"acme/typo": ""}}})
+	for body, want := range map[string]int{
+		`{"repo": {"name": "acme/gears"}}`:                    http.StatusConflict, // not said to start fresh
+		`{"startFresh": true, "repo": {"name": "acme/typo"}}`: http.StatusBadRequest,
+	} {
+		if code, out := s.Post("/api/setup", body); code != want {
+			t.Errorf("%s: %d %s, want %d", body, code, out, want)
+		}
+		if now := string(readConfig(t, s)); now != bad {
+			t.Fatalf("%s: the config file changed: %s", body, now)
+		}
+	}
+	mustPost(t, s, "/api/setup", map[string]any{"startFresh": true, "repo": map[string]any{"name": "acme/gears"}})
+	if r := repoOf(t, s, "acme/gears"); r.Folder != "" {
+		t.Errorf("the first repo: %+v", r)
+	}
+}
+
+// A config file that appeared since the wizard opened is never replaced by one with a name.
+func TestFinishSetupByNameRefusesWhenAFileAppeared(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{NoConfig: true, Me: "me"})
+	hand := `{"repos":[{"name":"acme/hand","folder":"/tmp"}]}` + "\n"
+	if err := os.WriteFile(s.ConfigPath, []byte(hand), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := s.Post("/api/setup", `{"repo": {"name": "acme/gears"}}`); code != http.StatusConflict || !strings.Contains(string(out), "reload") {
+		t.Errorf("%d %s, want 409 saying reload", code, out)
+	}
+	if now := string(readConfig(t, s)); now != hand {
+		t.Errorf("the hand-made file changed: %s", now)
+	}
+}
+
+// With gh signed out, the list and a name both say so, and setup still finishes with a folder.
+func TestFinishSetupWithGhSignedOut(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{NoConfig: true, MyReposError: signedOutGh,
+		GhFailures: map[string]string{"acme/gears": signedOutGh}})
+	code, out := s.Do(s.Request("GET", "/api/github-repos", nil))
+	if code != http.StatusBadGateway || !strings.Contains(string(out), "gh isn't signed in to GitHub") || !strings.Contains(string(out), "gh auth login") {
+		t.Errorf("the list: %d %s", code, out)
+	}
+	refusals.Check(t, "gitHubReposSignedOut", code, out)
+	if code, out := s.Post("/api/setup", `{"repo": {"name": "acme/gears"}}`); code != http.StatusBadGateway || !strings.Contains(string(out), "gh isn't signed in to GitHub") {
+		t.Errorf("by name: %d %s", code, out)
+	}
+	folder := checkout(t, "git@github.com:acme/gears.git")
+	mustPost(t, s, "/api/setup", map[string]any{"repo": map[string]any{"folder": folder}})
+	if r := repoOf(t, s, "acme/gears"); r.Folder != folder {
+		t.Errorf("by folder: %+v", r)
+	}
 }
