@@ -31,6 +31,9 @@ type Tmux struct {
 	// Over, when set, runs a shell script on another machine (over ssh), with a terminal when tty is true.
 	Over func(ctx context.Context, script string, tty bool) *exec.Cmd
 
+	// Kept, when set, carries this machine's calls instead of a tmux process for each (Connection). Not used with Over.
+	Kept *Connection
+
 	Limit time.Duration // when set, the time limit on one call instead of the usual (tests only)
 	Mac   *slowness.Mac // told how long each call on the Mac takes; nil on a worker
 }
@@ -60,6 +63,14 @@ func checkWindow(w string) error {
 // callLimit is the time limit on one tmux call: a busy Mac can hold any program up for seconds, and a worker's call may
 // first have to wait for ssh to connect.
 const callLimit = 20 * time.Second
+
+// limit is the time limit on one call.
+func (t *Tmux) limit() time.Duration {
+	if t.Limit > 0 {
+		return t.Limit
+	}
+	return callLimit
+}
 
 // Remote says whether this tmux runs on another machine.
 func (t *Tmux) Remote() bool { return t.Over != nil }
@@ -107,16 +118,29 @@ func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
 	return t.runInput(ctx, nil, a...)
 }
 
-// runInput is Run with input on tmux's stdin.
+// runInput is Run with input on tmux's stdin, which only a process of its own has.
 func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (out string, err error) {
-	limit := callLimit
-	if t.Limit > 0 {
-		limit = t.Limit
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithTimeout(ctx, t.limit())
 	defer cancel()
-	ended := t.Mac.Begin()
+	ended := t.Mac.Begin() // once, however the call is made
 	defer func() { ended(!cutOff(err)) }()
+	if t.Kept == nil || t.Over != nil {
+		return t.process(ctx, input, a)
+	}
+	if input == nil {
+		if out, err, ok := t.Kept.call(ctx, t, a); ok {
+			return out, failure(a, said(err), err)
+		}
+	}
+	out, err = t.process(ctx, input, a)
+	if err == nil {
+		t.Kept.answered(t, a)
+	}
+	return out, err
+}
+
+// process makes a call as a tmux process of its own.
+func (t *Tmux) process(ctx context.Context, input []byte, a []string) (string, error) {
 	cmd := t.Command(ctx, a...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -126,22 +150,29 @@ func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (out str
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = time.Second
 	}
-	err = cmd.Run()
+	err := cmd.Run()
 	if err == nil {
 		return stdout.String(), nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+		err = fmt.Errorf("%w (%w)", err, ctxErr)
+	}
+	return "", failure(a, stderr.String(), err)
+}
+
+// failure is the error of the call a that failed with err (nil: it didn't), tmux saying msg.
+func failure(a []string, msg string, err error) error {
+	if err == nil {
+		return nil
 	}
 	sub := ""
 	if len(a) > 0 {
 		sub = a[0]
 	}
-	msg := strings.TrimSpace(stderr.String())
-	if msg != "" {
+	if msg = strings.TrimSpace(msg); msg != "" {
 		msg = ": " + msg
 	}
-	if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
-		return "", fmt.Errorf("tmux %s%s: %w (%w)", sub, msg, err, ctxErr)
-	}
-	return "", fmt.Errorf("tmux %s%s: %w", sub, msg, err)
+	return fmt.Errorf("tmux %s%s: %w", sub, msg, err)
 }
 
 // Unreachable says whether err means the other machine couldn't be reached: ssh failed to connect (exit status 255)
@@ -183,7 +214,8 @@ func saysNoServer(err error) bool { return answered(err) && noServer.MatchString
 // answered is whether err is a tmux that ran and refused, in time.
 func answered(err error) bool {
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 1 && !cutOff(err)
+	refused := errors.As(err, &exit) && exit.ExitCode() == 1 || errors.As(err, new(errRefused))
+	return refused && !cutOff(err)
 }
 
 // cutOff is whether err is a call given up before tmux answered. tmux may have carried it out, or do so yet: one that

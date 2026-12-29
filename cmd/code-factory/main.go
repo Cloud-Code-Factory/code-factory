@@ -485,7 +485,8 @@ func start(o options) (*started, error) {
 	env := sessions.CleanEnv(os.Environ(), "")
 	slow := &slowness.Mac{Late: o.tmuxLate, Recovery: o.slowRecovery}
 	sock := chooseSocket(context.Background(), o.tmuxSocket, store, &tmux.Tmux{Bin: "tmux", Env: env, Mac: slow})
-	tm := &tmux.Tmux{Bin: "tmux", Socket: sock, Env: env, Limit: o.tmuxLimit, Mac: slow}
+	tm := &tmux.Tmux{Bin: "tmux", Socket: sock, Env: env, Limit: o.tmuxLimit, Mac: slow,
+		Kept: &tmux.Connection{Session: sessions.TmuxSession}}
 	console := consoleURL(fmt.Sprintf("127.0.0.1:%d", port), token)
 	// Inside Code Factory.app the notifications are the app's own, and a click opens the console (at the job it's
 	// about), as Open console does; from a terminal they go through osascript.

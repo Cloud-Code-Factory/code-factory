@@ -18,7 +18,7 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
   machine uses now, where that is known. The figures turn amber or red when the console's do.
 - **The dot** by a machine's name says how it is. By a worker, green is OK, red is a problem, and grey is one being checked or
-  set up, with a word for anything but OK. By **The Mac**, green means the display is connected to it.
+  set up, with a word for anything but OK. By **The Mac**, green means it answers the display, and grey that it is slow to.
 - **On a worker's own screen**, that worker has a line of its own: its dot, and two graphs of its CPU and memory over the last
   30 minutes, with a gap for any time without figures. The graphs start empty when Code Factory starts.
 
@@ -27,8 +27,13 @@ Mac tells which worker it is by the address the display asks from, so there is n
 other screen that isn't a worker shows every machine's current figures and no graph, and so does one whose address more
 than one worker has.
 
-When this Mac can't be reached, the jobs give way to a message with the time it last answered, and the page comes back
-by itself. It's made for 800 × 480, fills any larger screen, and goes light or dark with the device, but for [night hours](#dimming-it-at-night).
+When this Mac is slow to answer, the last data stays up, what needs you included. Once it
+is over 15 seconds old, a line at the top says so, and the age counts up: **The Mac is slow to answer. Last updated 40s
+ago.** After 75 seconds without an answer, the whole screen gives way to **Can't reach the Mac**, with the time it last
+answered. The page goes back to normal by itself on the next answer. One that has just been opened says **Connecting to
+the Mac…** for up to 75 seconds.
+
+The page is made for 800 × 480, fills any larger screen, and goes light or dark with the device, but for [night hours](#dimming-it-at-night).
 
 :::caution[Titles are readable on the screen and on the network]
 A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
@@ -61,7 +66,7 @@ To change them, set the two times and choose **Save night hours**. They can go p
 - **It brightens** for 5 minutes, within a few seconds, when something starts to need you, or a job starts, finishes or fails. A job
   that goes on running doesn't brighten it, nor does something that goes on waiting on you: it dims again with
   **Needs you** still on the screen.
-- **While this Mac can't be reached**, it stays as it was, dimmed or bright, even past the end of night hours.
+- **While this Mac is slow to answer or can't be reached**, it stays as it was, dimmed or bright, even past the end of night hours.
 
 Only the page darkens. The backlight of an LCD still glows behind it, so the screen isn't black in a dark room.
 

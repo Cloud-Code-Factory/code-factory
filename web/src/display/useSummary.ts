@@ -4,20 +4,26 @@ import { reloadPage } from "../reload";
 import { dropDisplayToken, takeDisplayToken } from "./displayToken";
 
 export const POLL_MS = 5000; // between an answer, or a failure, and the next question
-export const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 30_000; // a slow Mac's late answer still counts
+const TICK_MS = 1000; // how often what is shown is looked at again
 
-// What the wall display knows: the Mac's last answer while it answers, else why there is none. lastAnswer is when it
-// last did, by the Mac's clock and, for how long ago that is, this device's own running time.
+// How long the Mac may go without answering, whatever its requests came to, before the page says how old its data is,
+// and before it says that the Mac can't be reached.
+const OLD_MS = 15_000;
+const AWAY_MS = 75_000;
+
+// What the wall display knows: the Mac's last answer until it is AWAY_MS old, with its age in seconds once it is over
+// OLD_MS, else why there is none. lastAnswer is when it last did, by the Mac's clock and, for how long ago that is, this
+// device's own running time.
 export type Summary =
   | { kind: "loading" }
   | { kind: "no-link" } // opened without a display link
   | { kind: "refused" } // the display token no longer works: nothing more is asked
-  | { kind: "ok"; data: Display }
+  | { kind: "ok"; data: Display; age?: number }
   | { kind: "away"; why: "unreachable" | "blocked"; lastAnswer?: LastAnswer; now: number };
 
 export interface LastAnswer {
-  answeredAt: string;
-  dimmed: boolean;
+  data: Display;
   at: number;
 }
 
@@ -51,12 +57,28 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
   }
   let timer: number | undefined;
   let stopped = false;
+  const opened = performance.now();
   let lastAnswer: LastAnswer | undefined;
+  let fresh: Summary | undefined; // lastAnswer's while it isn't old: the same object, so a tick renders nothing
+  let blockedAt: number | undefined; // when the Mac last said that this address is blocked, if nothing came after it
   // The build this page is; empty when nothing filled it in, as in development.
   const page = document.querySelector<HTMLMetaElement>('meta[name="display-page"]')?.content;
   let ctl = new AbortController();
 
-  const away = (why: "unreachable" | "blocked") => show({ kind: "away", why, lastAnswer, now: performance.now() });
+  // current is what to show now. It goes by the clock alone: a request that fails changes nothing.
+  const current = (): Summary => {
+    const now = performance.now();
+    if (blockedAt !== undefined && now - blockedAt < AWAY_MS) return { kind: "away", why: "blocked", lastAnswer, now };
+    const age = now - (lastAnswer?.at ?? opened);
+    if (age >= AWAY_MS) return { kind: "away", why: "unreachable", lastAnswer, now };
+    if (!lastAnswer || !fresh) return { kind: "loading" };
+    return age > OLD_MS ? { kind: "ok", data: lastAnswer.data, age: Math.floor(age / 1000) } : fresh;
+  };
+  const tick = window.setInterval(() => show(current()), TICK_MS);
+  const stop = () => {
+    stopped = true;
+    window.clearInterval(tick);
+  };
   const ask = async () => {
     ctl = new AbortController();
     const timeout = window.setTimeout(() => ctl.abort(), TIMEOUT_MS);
@@ -65,25 +87,27 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
       const data = res.ok ? ((await res.json()) as Display) : null;
       if (stopped) return;
       if (res.status === 401) {
-        stopped = true;
+        stop();
         dropDisplayToken(token);
         show({ kind: "refused" });
         return;
       }
       if (data) {
         if (page && data.page && data.page !== page) {
-          stopped = true;
+          stop();
           reloadPage();
           return;
         }
-        lastAnswer = { answeredAt: data.answeredAt, dimmed: data.dimmed, at: performance.now() };
-        show({ kind: "ok", data });
-      } else {
-        away(res.status === 429 ? "blocked" : "unreachable");
+        lastAnswer = { data, at: performance.now() };
+        fresh = { kind: "ok", data };
+        blockedAt = undefined;
+        show(fresh);
+      } else if (res.status === 429) {
+        blockedAt = performance.now();
+        show(current());
       }
     } catch {
       if (stopped) return;
-      away("unreachable");
     } finally {
       window.clearTimeout(timeout);
     }
@@ -92,7 +116,7 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
   show({ kind: "loading" });
   void ask();
   return () => {
-    stopped = true;
+    stop();
     window.clearTimeout(timer);
     ctl.abort();
   };

@@ -3,6 +3,7 @@ package tmux
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -31,7 +32,7 @@ func (t *Tmux) ClientName(ctx context.Context, view, id string) (string, error) 
 type Sizing struct {
 	Cols, Rows int
 	Latest     bool     // it follows the client used last (window-size latest)
-	Clients    []Client // the clients showing it
+	Clients    []Client // the clients showing it; a Connection isn't one: it shows nothing
 }
 
 // Client is a tmux client, by its name, the session it is on, and whether it has the ignore-size flag.
@@ -65,9 +66,14 @@ func (t *Tmux) Sizing(ctx context.Context, window string) (Sizing, error) {
 	s.Rows, _ = strconv.Atoi(f[1])
 	for _, l := range strings.Split(rest, "\n") {
 		c := strings.SplitN(l, " ", 4) // a session's name can have spaces
-		if len(c) == 4 && c[0] == window {
-			s.Clients = append(s.Clients, Client{Name: c[1], Session: c[3], Ignored: strings.Contains(","+c[2]+",", ",ignore-size,")})
+		if len(c) != 4 || c[0] != window {
+			continue
 		}
+		flags := strings.Split(c[2], ",")
+		if slices.Contains(flags, "control-mode") && slices.Contains(flags, "no-output") {
+			continue
+		}
+		s.Clients = append(s.Clients, Client{Name: c[1], Session: c[3], Ignored: slices.Contains(flags, "ignore-size")})
 	}
 	return s, nil
 }
