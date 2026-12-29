@@ -412,9 +412,6 @@ func (s *Server) accountsView() []Account {
 		v.LoginEnded, _ = a.LoginEnded(now)
 		v.SignIn, _ = a.SignInNeeded(now)
 		v.Setup, _ = a.SetupNeeded()
-		if c, ok := s.cfg.Account(a.Name); ok && a.Name != "" {
-			v.LoadHomeClaudeMd, v.LoadHomeClaudeMdOnWorkers = c.LoadHomeClaudeMd, c.LoadHomeClaudeMdOnWorkers
-		}
 		out = append(out, v)
 	}
 	return out

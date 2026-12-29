@@ -768,14 +768,13 @@ function addAccount(api: FakeApi, req: { name: string; configDir: string }): Res
   return json(200, { account: { name: req.name, configDir: req.configDir } });
 }
 
-// editAccount renames a named account, changes its config folder, sets its usage cap or its CLAUDE.md switches.
+// editAccount renames a named account, changes its config folder, or sets its usage cap.
 function editAccount(api: FakeApi, req: AccountEdit & { name: string }): Response {
   if (api.accountRefusal) return refused(api.accountRefusal);
   const account = api.state.accounts.find((a) => a.name === req.name);
   if (!account) return json(200, {});
   const newName = req.newName || req.name;
-  const changed: Account = { ...account, name: newName, configDir: req.configDir || account.configDir, usageCap: req.usageCap ?? account.usageCap,
-    loadHomeClaudeMd: req.loadHomeClaudeMd ?? account.loadHomeClaudeMd, loadHomeClaudeMdOnWorkers: req.loadHomeClaudeMdOnWorkers ?? account.loadHomeClaudeMdOnWorkers };
+  const changed: Account = { ...account, name: newName, configDir: req.configDir || account.configDir, usageCap: req.usageCap ?? account.usageCap };
   if (req.newName || req.configDir) changed.checked = false;
   api.state = { ...api.state, accounts: api.state.accounts.map((a) => (a === account ? changed : a)) };
   return json(200, { account: { name: changed.name, configDir: changed.configDir } });

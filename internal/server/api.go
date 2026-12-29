@@ -253,9 +253,6 @@ type Account struct {
 	// Setup is why it can't start jobs for want of claude's first-run setup, with the command that finishes it
 	// (SetupNeeded): Auto pauses.
 	Setup string `json:"setup,omitempty"`
-	// LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers are the named account's switches (config.Account).
-	LoadHomeClaudeMd          bool `json:"loadHomeClaudeMd"`
-	LoadHomeClaudeMdOnWorkers bool `json:"loadHomeClaudeMdOnWorkers"`
 }
 
 // UsageWindow is one usage window: five_hour or seven_day.
@@ -743,16 +740,13 @@ type RepoAdded struct {
 	OpenAtLoginError string     `json:"openAtLoginError,omitempty"`
 }
 
-// AccountEdit is POST /api/account: the account named Name, with a new name, a new config folder, a new usage cap,
-// or either switch that loads ~/.claude/CLAUDE.md. A field left out stays as it is.
+// AccountEdit is POST /api/account: the account named Name, with a new name, a new config folder or a new
+// usage cap. A field left out stays as it is.
 type AccountEdit struct {
 	Name      string  `json:"name"`
 	NewName   string  `json:"newName,omitempty"`
 	ConfigDir *string `json:"configDir,omitempty"`
 	UsageCap  *int    `json:"usageCap,omitempty"`
-	// LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers are config.Account's switches; nil leaves one as it is.
-	LoadHomeClaudeMd          *bool `json:"loadHomeClaudeMd,omitempty"`
-	LoadHomeClaudeMdOnWorkers *bool `json:"loadHomeClaudeMdOnWorkers,omitempty"`
 }
 
 // Passkeys is GET /api/passkeys: the Internet hostname set now, and every passkey, pending ones too.

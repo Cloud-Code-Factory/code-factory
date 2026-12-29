@@ -317,7 +317,7 @@ function RepoStep({
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, onSubmit] = usePendingSubmit(onFinish, setProblem);
   // The account choice: the default account, then the ones just added (not checked yet: nothing runs before Finish).
-  const unchecked = (name: string, configDir?: string): Account => ({ name, configDir, checked: false, loggedIn: false, usage: [], noCap: true, usageCap: 70, loadHomeClaudeMd: false, loadHomeClaudeMdOnWorkers: false });
+  const unchecked = (name: string, configDir?: string): Account => ({ name, configDir, checked: false, loggedIn: false, usage: [], noCap: true, usageCap: 70 });
   const choices: Account[] = [unchecked(""), ...accounts.map((a) => unchecked(a.name, a.configDir))];
   return (
     <form aria-labelledby="setup-repo" onSubmit={onSubmit}>
