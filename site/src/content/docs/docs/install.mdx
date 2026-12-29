@@ -16,8 +16,8 @@ With two Macs, such as a Mac mini that is always on and a laptop, install it onl
 - **[Homebrew](https://brew.sh)**, to install and update Code Factory.
 - **Claude Code**, signed in with your claude.ai account. Every job runs in a Claude Code session.
 - **tmux**, which keeps each job's session running in a window of its own.
-- **gh**, the GitHub CLI, signed in with `gh auth login`. Code Factory lists and clones your repos, and reads their issues
-  and pull requests, through it.
+- **gh**, the GitHub CLI, signed in with `gh auth login`. Code Factory reads your repos' issues and pull requests with
+  its sign-in, which it keeps only in memory, and has `gh` itself clone repos and make every change on GitHub.
 - **node** 26.15.1 or later, which the skills run their scripts with. It needn't be your default: see
   [Which Node a job uses](/docs/concepts/jobs/#which-node-a-job-uses).
 

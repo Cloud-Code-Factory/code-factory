@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // refresh is the Repos view's refresh icon: POST /api/refresh makes a pass now (the refresh's: merged pull requests,
@@ -15,7 +15,7 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request) {
 	if !s.needSched(w) {
 		return
 	}
-	tracker.RefreshLogin() // gh may be signed in as someone else since
+	github.Refresh() // gh may be signed in as someone else since
 	// The pass runs to its end even if the page stops waiting: a half pass would leave some repos unread.
 	if err := s.Sched.Refresh(context.WithoutCancel(r.Context())); err != nil {
 		httpError(w, http.StatusServiceUnavailable, err.Error())

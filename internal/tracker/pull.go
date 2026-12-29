@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // PullNow is one pull request as GitHub has it now, open or not. Its branch is untrusted text.
@@ -25,7 +27,7 @@ func ReadPull(ctx context.Context, repo string, n int) (PullNow, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	owner, name, _ := strings.Cut(repo, "/")
-	out, err := ghOut(ctx, "api", "graphql", "-f", "query="+pullQuery, "-F", "owner="+owner, "-F", "name="+name, "-F", fmt.Sprintf("number=%d", n))
+	out, err := github.Gh(ctx, "api", "graphql", "-f", "query="+pullQuery, "-F", "owner="+owner, "-F", "name="+name, "-F", fmt.Sprintf("number=%d", n))
 	if err != nil {
 		return PullNow{}, err
 	}

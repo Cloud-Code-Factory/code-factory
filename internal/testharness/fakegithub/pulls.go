@@ -1,9 +1,8 @@
-package main
+package fakegithub
 
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -44,7 +43,7 @@ func prList(w World, args []string) {
 		}
 		out = append(out, pickPR(repo, pr, one(f, "--json")))
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(out)
+	_ = json.NewEncoder(w.out).Encode(out)
 }
 
 // prView answers `gh pr view <number|branch> --repo R --json F`.
@@ -61,7 +60,7 @@ func prView(w World, which string, args []string) {
 	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
 	for _, pr := range prs {
 		if strconv.Itoa(pr.Number) == which || pr.Head == which {
-			_ = json.NewEncoder(os.Stdout).Encode(pickPR(repo, pr, one(f, "--json")))
+			_ = json.NewEncoder(w.out).Encode(pickPR(repo, pr, one(f, "--json")))
 			return
 		}
 	}
@@ -163,7 +162,7 @@ func openPulls(w World, repo, query, after string, paginate bool) {
 		if len(errs) > 0 {
 			answer["errors"] = errs
 		}
-		_ = json.NewEncoder(os.Stdout).Encode(answer)
+		_ = json.NewEncoder(w.out).Encode(answer)
 		if len(errs) > 0 {
 			fail("gh: " + w.TeamsError)
 		}
@@ -193,7 +192,7 @@ func onePull(w World, repo, number string) {
 		for _, id := range pr.Commits[max(0, len(pr.Commits)-100):] {
 			commits = append(commits, map[string]any{"commit": map[string]string{"oid": id}})
 		}
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+		_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
 			"pullRequest": map[string]any{"state": prState(pr), "headRefName": pr.Head, "isCrossRepository": pr.CrossRepository, "headRef": ref,
 				"commits": map[string]any{"nodes": commits}}}}})
 		return
@@ -220,6 +219,6 @@ func reviewSearch(w World, search string) {
 			nodes = append(nodes, map[string]any{"number": pr.Number})
 		}
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"search": map[string]any{
+	_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"search": map[string]any{
 		"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}}}})
 }
