@@ -3,6 +3,7 @@ package workers
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -327,7 +328,7 @@ func (m *Monitor) Stale(alias string) bool {
 		}
 	}
 	return !slices.EqualFunc(with, now, Account.sameCheck) || !slices.EqualFunc(tools, toolsNow, func(a, b RepoTools) bool {
-		return a.Repo == b.Repo && a.Go == b.Go && slices.Equal(a.Tools, b.Tools)
+		return a.Repo == b.Repo && a.Go == b.Go && slices.Equal(a.Tools, b.Tools) && maps.Equal(a.Installs, b.Installs)
 	})
 }
 
@@ -478,7 +479,7 @@ func AccountFor(acc config.Account, home string) Account {
 }
 
 // ToolsOf are the tools a worker needs of cfg's repos that may run on workers and list some, in the repos'
-// order, with the version of Go each asks for in its go.mod: the one in its folder on this Mac, or on the default
+// order, with the operator's own install commands for them, and the version of Go each asks for in its go.mod: the one in its folder on this Mac, or on the default
 // branch its own clone last fetched, or, with neither, what onGitHub has of its default branch's (nil: none that can be read).
 func ToolsOf(cfg *config.Config, onGitHub func(repo string) []byte) []RepoTools {
 	var out []RepoTools
@@ -488,7 +489,7 @@ func ToolsOf(cfg *config.Config, onGitHub func(repo string) []byte) []RepoTools 
 			continue
 		}
 		i := len(out)
-		out = append(out, RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools)})
+		out = append(out, RepoTools{Repo: r.Name, Tools: slices.Clone(r.WorkerTools), Installs: maps.Clone(r.WorkerToolInstalls)})
 		if !slices.Contains(r.WorkerTools, "go") {
 			continue
 		}

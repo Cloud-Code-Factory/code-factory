@@ -95,3 +95,12 @@ func (s *Server) InstallPlan(ctx context.Context, alias string, choice workers.I
 	}
 	return setup.Plan(), nil
 }
+
+// ToolsMissing are the tools the worker's last check found missing.
+func (s *Server) ToolsMissing(alias string) []string {
+	if s.Workers == nil {
+		return nil
+	}
+	rd, _ := s.Workers.Last(alias)
+	return rd.ToolsMissing()
+}

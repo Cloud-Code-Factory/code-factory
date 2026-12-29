@@ -1027,17 +1027,18 @@ scenes.push({
   }),
 });
 
-// A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group and Commands its jobs need on a
-// worker each under its hint, their labels level with the input.
+// A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group, Commands its jobs need on a
+// worker and the first install command each over its hint, their labels level with the input.
 scenes.push({
   name: "repo-settings",
-  viewport: { width: 1100, height: 1250 },
+  viewport: { width: 1100, height: 1500 },
   state: state({
     repos: [
       repo("storefront", {
         sessionsAtOnce: 4,
         whereJobsRun: "workers-first",
-        workerTools: ["go", "make"],
+        workerTools: ["just", "go", "make"],
+        workerToolInstalls: { just: "curl -fsSL https://just.systems/install.sh | bash -s -- --to ~/.local/bin" },
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
           { worker: "mini", sessionsAtOnce: 5, slotsHeld: 0, pick: true },

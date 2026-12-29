@@ -336,7 +336,7 @@ its Home Screen, and [push notifications](/docs/using-the-console/#push-notifica
 ## What a remote device can and can't do
 
 A remote device gets the rest of the console: the queue, Start, Merge, Auto and the accounts' usage. Everything in
-a repo's and an account's settings but the folder saves from a remote device (the account, sessions at once, issues per group, the labels, Merge, its model, **Where jobs run**, **Never use workers**, an account's
+a repo's and an account's settings but the folder and [install commands](/docs/where-jobs-run/#your-own-install-commands) saves from a remote device (the account, sessions at once, issues per group, the labels, Merge, its model, **Where jobs run**, **Never use workers**, an account's
 name, usage cap and `CLAUDE.md` switches), and so does the **Default model**. **Remove** still works too.
 
 **The live terminal** is off for remote devices unless you allow it. With it off, a remote device can't open a job's
@@ -366,6 +366,8 @@ These work only on this Mac, whatever you allow, the live terminal included:
   account's **Config folder**. It shows them read-only, with a line saying they change on the Mac. Code Factory runs
   `git` in a repo's folder and starts jobs with an account's config folder, and either can hold settings that run
   commands.
+- **A repo's install commands** for workers. A remote device shows them read-only, and can still change the list of commands
+  the repo's jobs need there.
 - **Add account**. A remote device doesn't offer it, and says to add the account on the Mac.
 - Adding, changing, testing and removing [workers](/docs/workers/), [installing tools on
   one](/docs/add-a-worker/#install-the-tools), [signing one in to GitHub](/docs/worker-sign-ins/#github-on-a-worker), finishing an

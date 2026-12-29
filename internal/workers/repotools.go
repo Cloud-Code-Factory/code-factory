@@ -241,6 +241,22 @@ func (r *Readiness) repoTools() []repoTool {
 	return out
 }
 
+// ToolsMissing are the tools r found missing, or for Node and Go too old: what an install may have been for.
+func (r *Readiness) ToolsMissing() []string {
+	var out []string
+	for _, p := range r.Problems {
+		switch p.Kind {
+		case ProblemTool, ProblemRepoTools:
+			out = union(out, p.Tools)
+		case ProblemNode:
+			out = union(out, []string{"node"})
+		case ProblemRepoGo:
+			out = union(out, []string{"go"})
+		}
+	}
+	return out
+}
+
 // installRepoTools are the commands for tools, none of which another part of the plan installs: the packages of those in
 // commonPackages, as one, and one with no command, the operator's, for each other. refreshed says the plan has read
 // anew already which packages there are.

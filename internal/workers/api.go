@@ -52,6 +52,8 @@ type Readiness struct {
 	system system
 	// goNeed is the Go its repos need; nil when none lists go.
 	goNeed *InstallGo
+	// installs are the operator's own install commands for its repos' tools, by tool.
+	installs map[string]ownInstall
 	// docker is what was found of Docker; only when a repo needs it.
 	docker dockerFound
 	// noGhSignIn: a cloud worker's check, which asks for no gh sign-in.
@@ -137,7 +139,8 @@ type InstallPlan struct {
 	Root bool `json:"root,omitempty"`
 	// Go is the version of Go it installs, and why that one; nil when it installs none.
 	Go *InstallGo `json:"go,omitempty"`
-	// NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
+	// NeedsCurl says that what is downloaded (Node, Claude Code, Go, and gh or Docker from their own repositories) is left
+	// out until the operator has installed curl.
 	NeedsCurl bool `json:"needsCurl,omitempty"`
 }
 
@@ -152,8 +155,13 @@ type InstallGo struct {
 type InstallCommand struct {
 	Tools []string `json:"tools"`           // what it is for
 	Repos []string `json:"repos,omitempty"` // those that need it, for repos' tools
-	// Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know, and for packages on a
-	// machine whose package manager it doesn't: they are left to the operator.
+	// Own are the repos whose settings give the command, which is then the operator's own; none for one of Code Factory's.
+	Own []string `json:"own,omitempty"`
+	// Differ are the repos whose settings give different commands for the tool: none is run, and there is no Command.
+	Differ []string `json:"differ,omitempty"`
+	// Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know and nobody gave a command
+	// for, or that repos give different ones for, and for packages on a machine whose package manager it doesn't know: they
+	// are left to the operator.
 	Command string `json:"command,omitempty"`
 	Sudo    bool   `json:"sudo,omitempty"` // it, or part of it, runs as root through sudo
 	// ByOperator says Code Factory doesn't run it: the operator does, on the worker.
@@ -195,6 +203,8 @@ type Install struct {
 	Phase  InstallPhase  `json:"phase" tstype:"'' | 'starting' | 'running' | 'checking' | 'done' | 'failed'"`
 	Runs   []InstallRun  `json:"runs"` // the commands it runs, in order
 	Error  string        `json:"error,omitempty"`
+	// Missing are the tools the check after it still found missing, or too old.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // InstallRunState is how far one command of an install is.

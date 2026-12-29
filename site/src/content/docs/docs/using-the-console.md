@@ -171,8 +171,9 @@ browsers count `127.0.0.1` as secure.
 
 With Code Factory stopped, the console on this Mac says **Code Factory isn't running. Open it from Applications to
 continue.** On another device it says **Can't reach Code Factory**, as it can't tell why: this Mac may be asleep or
-offline, Code Factory may not be running, or the device itself may be offline. Either way there's nothing to reload: the
-console comes back by itself, where you were, a few seconds after Code Factory answers again.
+offline, Code Factory may not be running, or the device itself may be offline. Either way the page checks again every few
+seconds, and the console comes back by itself, where you were, once Code Factory answers. **Refresh** checks at once, and
+says **Still no answer.** if there is none.
 
 You see the same message when you open the console meanwhile, installed or in a browser tab, if that browser has opened it
 before while Code Factory was running. At the [LAN level](/docs/remote-access/#the-levels) only a console that's already

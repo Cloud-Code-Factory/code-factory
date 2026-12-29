@@ -334,6 +334,65 @@ describe("Installing a worker's tools", () => {
     expect(shown).toHaveTextContent("Go is version 1.27.5: no version could be read in a go.mod of acme/web.");
   });
 
+  it("says which commands are the operator's own, and whose settings give different ones for a tool", async () => {
+    const plan = {
+      id: "p1",
+      commands: [
+        { tools: ["cargo", "rustc"], repos: ["acme/api"], own: ["acme/api", "acme/web"], command: "get rust\nget more" },
+        { tools: ["just"], repos: ["acme/api"], own: ["acme/api"], command: "sudo get just", sudo: true, byOperator: true },
+        { tools: ["jq"], repos: ["acme/api", "acme/web"], differ: ["acme/api", "acme/web"], byOperator: true },
+        { tools: ["terraform"], repos: ["acme/api"], byOperator: true },
+      ],
+    };
+    fake(box({ setup: steps({ tools: { ...noTmux, plan } }) }));
+    const row = await openBox();
+    fireEvent.click(tools(row).getByRole("button", { name: "Install" }));
+    expect(tools(row).getByRole("list", { name: "Commands to run" })).toHaveTextContent("Your own command for cargo and rustc, from the settings of acme/api and acme/web");
+    const hand = within(tools(row).getByRole("list", { name: "Install by hand" })).getAllByRole("listitem");
+    expect(hand[0]).toHaveTextContent("sudo get just");
+    expect(hand[0]).toHaveTextContent("Your own command for just, from the settings of acme/api");
+    expect(hand[1]).toHaveTextContent("The settings of acme/api and acme/web give different install commands for it, so none is run.");
+    expect(hand[2]).toHaveTextContent("Or give an install command in the repo's settings, and Install runs it.");
+  });
+
+  it("says when a command ran and its tool still isn't found, until it is or has another command", async () => {
+    const lacksJust = (command: string): Partial<SetupStep> => ({
+      state: "needs-you",
+      problems: [problem("repo-tools", { blocks: false, repos: ["acme/api"], tools: ["just", "jq"] })],
+      plan: { id: command, commands: [{ tools: ["just"], repos: ["acme/api"], own: ["acme/api"], command }, { tools: ["jq"], repos: ["acme/api"], command: "get jq" }] },
+    });
+    const api = fake(box({ setup: steps({ tools: lacksJust("get just") }) }));
+    api.installs.box = { phase: "running", runs: [{ tools: ["just"], command: "get just", state: "running" }] };
+    let row = await openBox();
+    expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
+    api.installs.box = { phase: "failed", missing: ["just", "jq"], error: "get jq failed (exit 1)", runs: [{ tools: ["just"], command: "get just", state: "done" }, { tools: ["jq"], command: "get jq", state: "failed" }] };
+    const said = "The commands for just ran without failing, but just isn't on the PATH that Code Factory uses on box.";
+    expect(await tools(row).findByText(said, { exact: false })).toBeInTheDocument();
+    expect(step(row, "Tools")).not.toHaveTextContent("The commands for jq");
+    api.installs.box = { phase: "done", missing: ["just"], runs: [{ tools: ["just"], command: "get just", state: "done" }] };
+    cleanup();
+    row = await openBox(); // still said when Settings opens again
+    expect(await tools(row).findByText(said, { exact: false })).toBeInTheDocument();
+    expect(tools(row).getByRole("button", { name: "Install again" })).toBeVisible();
+    put(api, lacksJust("get just 2"));
+    fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(step(row, "Tools")).not.toHaveTextContent("ran without failing"));
+  });
+
+  it.each([
+    ["the check right after it found the tool, which went missing since", [], { own: ["acme/api"], command: "get just" }],
+    ["the operator took their command away", ["just"], { byOperator: true }],
+  ])("doesn't blame an old install when %s", async (_, missing, now) => {
+    const problems = [problem("repo-tools", { blocks: false, repos: ["acme/api"], tools: ["just"] })];
+    const api = fake(box({ setup: steps({ tools: { state: "needs-you", problems, plan: { id: "p1", commands: [{ tools: ["just"], repos: ["acme/api"], ...now }] } } }) }));
+    api.installs.box = { phase: "done", missing, runs: [{ tools: ["just"], command: "get just", state: "done", output: "" }] };
+    const row = await openBox();
+    await act(async () => {}); // the old install is read
+    await waitFor(() => expect(api.calls.some((c) => c.path.startsWith("/api/worker/install"))).toBe(true));
+    expect(step(row, "Tools")).not.toHaveTextContent("ran without failing");
+    expect(step(row, "Tools")).not.toHaveTextContent("Install again");
+  });
+
   it("says which command failed, with its output, and then plans only what is still missing", async () => {
     const api = fake(box({ setup: steps({ tools: lacking("p1") }) }));
     api.installs.box = { phase: "running", runs: [{ tools: ["node"], command: download, state: "done" }, { tools: ["node"], command: claude, state: "running" }] };

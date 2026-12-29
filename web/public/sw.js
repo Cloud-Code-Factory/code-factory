@@ -88,25 +88,43 @@ async function fromGateway(r) {
 }
 
 // watch is the message's script: it asks for the console's page every few seconds, and loads it once Code Factory
-// answers, at the same address. A redirect, to the sign-in page, is an answer.
+// answers, at the same address. A redirect, to the sign-in page, is an answer. Refresh asks at once, and says when there
+// is still no answer; the checks the page makes by itself leave the button and that line alone.
 function watch(fromGateway) {
   let back = false;
+  // look is one check: whether Code Factory has answered.
   const look = async () => {
     try {
       const r = await fetch("/", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
-      if (back || (await fromGateway(r))) return;
-      back = true;
-      location.reload();
+      if (!back && !(await fromGateway(r))) {
+        back = true;
+        location.reload();
+      }
     } catch {
       // Still no answer.
     }
+    return back;
   };
   setInterval(look, 3000);
   document.addEventListener("visibilitychange", look);
+
+  const button = document.getElementById("refresh");
+  const still = document.getElementById("still");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    button.textContent = "Checking…";
+    still.textContent = "";
+    // At least half a second: a refused connection ends at once, and the click would seem to do nothing.
+    const [answered] = await Promise.all([look(), new Promise((done) => setTimeout(done, 500))]);
+    if (answered) return; // the console is loading
+    button.disabled = false;
+    button.textContent = "Refresh";
+    still.textContent = "Still no answer.";
+  });
 }
 
 // noAnswer is the message, a page of its own: the same words as the open console's (web/src/NoAnswer.tsx), in the
-// colours of web/src/palette.css.
+// colours of web/src/palette.css, with the button of web/src/console.css.
 function noAnswer() {
   const mac = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(self.location.hostname);
   const words = mac
@@ -122,16 +140,26 @@ function noAnswer() {
 <meta name="theme-color" content="#141c2b">
 <title>Code Factory</title>
 <style>
-:root { color-scheme: light dark; --bg: #f4f5f7; --panel: #ffffff; --text: #1d2129; --border: #d9dce1; }
-@media (prefers-color-scheme: dark) { :root { --bg: #15171b; --panel: #1e2126; --text: #e5e7eb; --border: #343941; } }
+:root { color-scheme: light dark; --bg: #f4f5f7; --panel: #ffffff; --text: #1d2129; --border: #d9dce1; --accent: #2f6fde; --control: #ffffff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #15171b; --panel: #1e2126; --text: #e5e7eb; --border: #343941; --accent: #5b8ff0; --control: #262a30; } }
 body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
 main { max-width: 34em; margin: 15vh auto 0; padding: 24px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 h1 { margin: 0 0 8px; font-size: 18px; }
 p { margin: 0; }
+[role="status"] + p { margin-top: 8px; }
+.refresh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+button { padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+button:not(:disabled):hover { border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: progress; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 </style>
 </head>
 <body>
-<main role="status">${words}</main>
+<main>
+<div role="status">${words}</div>
+<p>This page checks again every few seconds.</p>
+<div class="refresh"><button type="button" id="refresh">Refresh</button> <span id="still" aria-live="polite"></span></div>
+</main>
 <script nonce="${nonce}">(${watch})(${fromGateway});</script>
 </body>
 </html>`;

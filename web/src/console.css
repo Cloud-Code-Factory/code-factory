@@ -480,11 +480,24 @@ main > p {
   color: var(--text);
   font-size: 16px;
 }
-.no-answer > h2 {
+.no-answer [role="status"] {
+  color: inherit;
+}
+.no-answer h2 {
   margin-bottom: var(--s2);
 }
-.no-answer > p {
+.no-answer p {
   margin: 0;
+}
+.no-answer > p {
+  margin-top: var(--s2);
+}
+.no-answer-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s4);
 }
 
 /* a repo's jobs waiting for a worker */
@@ -1018,6 +1031,21 @@ form[aria-label^="Usage cap"] {
 .field > .control > select {
   flex: 1;
   min-width: 0;
+}
+/* a repo's install command for a tool (ToolInstalls.tsx): a few lines of shell, growing with what is typed */
+.field > .control > textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 14em;
+  field-sizing: content;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.9em;
 }
 .field > .control > label {
   white-space: normal;

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import * as reloading from "./reload";
 import { remote as remoteOf, repo } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { page } from "./token";
@@ -159,6 +160,81 @@ describe("an open console when Code Factory stops", () => {
     render(<App />);
     expect(await screen.findByText(MAC)).toBeInTheDocument();
     expect(document.getElementById("splash")).toBeNull();
+  });
+});
+
+describe("Refresh, in an open console's message", () => {
+  const button = () => within(document.querySelector<HTMLElement>(".no-answer")!).getByRole("button");
+  const STILL = "Still no answer.";
+
+  it.each([
+    ["the Mac", "127.0.0.1", MAC],
+    ["another device", "cf.example.net", REMOTE],
+  ])("is there on %s, with the word that the page checks by itself", async (_, hostname, words) => {
+    vi.spyOn(page, "hostname").mockReturnValue(hostname);
+    installFakeApi({ repos: [widgets] });
+    stopped();
+    render(<App />);
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.getByText("This page checks again every few seconds.")).toBeInTheDocument();
+    expect(button()).toHaveTextContent(/^Refresh$/);
+    expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+  });
+
+  it("reads the state at once and brings the console back at the same route, without reloading", async () => {
+    installFakeApi({ repos: [widgets] });
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/repos`);
+    const reload = vi.spyOn(reloading, "reloadPage").mockImplementation(() => {});
+    render(<App />);
+    await console_();
+    const { back } = stopped();
+    await tick();
+    back();
+    fireEvent.click(button());
+    await tick(100); // sooner than the next automatic check, and than the half second
+    expect(screen.queryByText(MAC)).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/settings/repos");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("says Checking… for half a second though refused at once, then that there is still no answer, until the next click", async () => {
+    installFakeApi({ repos: [widgets] });
+    stopped();
+    render(<App />);
+    await screen.findByText(MAC);
+    fireEvent.click(button());
+    await tick(400);
+    expect(button()).toBeDisabled();
+    expect(button()).toHaveTextContent(/^Checking…$/);
+    expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+    await tick(200);
+    expect(button()).toBeEnabled();
+    expect(button()).toHaveTextContent(/^Refresh$/);
+    expect(screen.getByText(STILL)).toBeInTheDocument();
+    fireEvent.click(button());
+    expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+    await tick(600);
+    expect(screen.getByText(STILL)).toBeInTheDocument();
+  });
+
+  it("stays as it is through the automatic checks", async () => {
+    installFakeApi({ repos: [widgets] });
+    let reads = 0;
+    answering(() => {
+      reads++;
+      return Promise.reject(new TypeError("Failed to fetch"));
+    });
+    render(<App />);
+    await screen.findByText(MAC);
+    const before = reads;
+    for (let i = 0; i < 60; i++) {
+      await tick(200);
+      expect(button()).toBeEnabled();
+      expect(button()).toHaveTextContent(/^Refresh$/);
+      expect(screen.queryByText(STILL)).not.toBeInTheDocument();
+    }
+    expect(reads).toBeGreaterThan(before);
   });
 });
 

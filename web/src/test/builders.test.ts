@@ -38,7 +38,7 @@ describe("the test builders", () => {
 
   it("fill in every field the server always sends, as it sends them when there is nothing to say", () => {
     expect(repo("acme/widgets")).toMatchObject({
-      sessionsAtOnce: 1, issuesPerGroup: 5, onlyAssignedToMe: false, skipLabels: [], merge: "ask", whereJobsRun: "mac", neverUseWorkers: true, workerTools: [],
+      sessionsAtOnce: 1, issuesPerGroup: 5, onlyAssignedToMe: false, skipLabels: [], merge: "ask", whereJobsRun: "mac", neverUseWorkers: true, workerTools: [], workerToolInstalls: {},
       labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
       held: [], skipped: [], queueReading: false, missingLabels: [], triage: [], machines: [],
     });

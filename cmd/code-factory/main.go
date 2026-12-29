@@ -626,7 +626,8 @@ func start(o options) (*started, error) {
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
 	h.FirstRuns = &firstrun.Manager{Worker: h.Uses.Now, Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
-	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") }}
+	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") },
+		Missing: h.ToolsMissing}
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)

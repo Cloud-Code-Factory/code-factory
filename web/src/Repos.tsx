@@ -8,8 +8,12 @@ import { NamesFolders } from "./FolderField";
 import { RepoFolder } from "./RepoFolder";
 import { RepoPlace } from "./RepoPlace";
 import { TerminalAllowed } from "./Terminal";
+import { ownInstalls, ToolInstalls } from "./ToolInstalls";
 import { type Account, type Labels, type Model, type RepoAdd, type RepoEdit, type RepoState } from "./api";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
+
+// toolNames are the command names typed in Commands its jobs need on a worker.
+const toolNames = (text: string) => text.split(/[\s,]+/).filter((t) => t !== "");
 
 const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
 // MODEL_NAMES are the models sessions can start on, as the console names them.
@@ -169,6 +173,7 @@ function SettingsForm({
     whereJobsRun: repo.whereJobsRun,
     neverUseWorkers: repo.neverUseWorkers,
     workerTools: repo.workerTools.join(" "),
+    workerToolInstalls: repo.workerToolInstalls,
     model: repo.model,
   }));
   const saved = repo.folder === "" ? "clone" : "folder";
@@ -181,11 +186,12 @@ function SettingsForm({
       .split(",")
       .map((l) => l.trim())
       .filter((l) => l !== "");
-    const { workerTools: toolsText, folder, ...rest } = edit;
+    const { workerTools: toolsText, workerToolInstalls: installs, folder, ...rest } = edit;
     // Commands its jobs need on a worker, shown only with workers, is sent only then: hidden, it stays as saved.
-    const workerTools = workers ? { workerTools: toolsText.split(/[\s,]+/).filter((t) => t !== "") } : {};
-    // The own clone is sent only to switch to it. A remote device never sends either (ADR 0009): the server refuses an edit
-    // that carries one.
+    // Their install commands go with it, but never from a remote device, nor does a folder or the own clone, which is sent
+    // only to switch to it: the server refuses an edit that carries one (ADR 0009).
+    const tools = toolNames(toolsText);
+    const workerTools = workers ? { workerTools: tools, ...(names ? { workerToolInstalls: ownInstalls(tools, installs) } : {}) } : {};
     const place = !names ? {} : uses === "folder" ? { folder } : uses === saved ? {} : { ownClone: true };
     await onSave(repo.name, { ...place, ...rest, skipLabels, ...workerTools });
     onDone();
@@ -260,7 +266,7 @@ function SettingsForm({
           </p>
         )}
         {workers && (
-          <Field label="Commands its jobs need on a worker" hint="Commands its jobs run beyond tmux, git, gh, node and claude, such as go and make. Code Factory sends its jobs only to workers that have all of them. A worker's setup checklist, in Settings › Workers, installs Go and the common ones when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers. Leave it empty when its jobs need nothing else.">
+          <Field label="Commands its jobs need on a worker" hint="Commands its jobs run beyond tmux, git, gh, node and claude, such as go and make. Code Factory sends its jobs only to workers that have all of them. A worker's setup checklist, in Settings › Workers, installs Go, the common ones and those with an install command here when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers. Leave it empty when its jobs need nothing else.">
             {(id) => (
               <input
                 id={id}
@@ -271,6 +277,13 @@ function SettingsForm({
               />
             )}
           </Field>
+        )}
+        {workers && (
+          <ToolInstalls
+            tools={toolNames(edit.workerTools)}
+            commands={edit.workerToolInstalls}
+            onChange={(workerToolInstalls) => setEdit({ ...edit, workerToolInstalls })}
+          />
         )}
         {label("ready", "Ready label")}
         {label("inProgress", "In-progress label")}

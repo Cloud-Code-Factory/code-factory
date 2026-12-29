@@ -2,15 +2,17 @@
 
 > Amended by [ADR 0020](0020-a-wall-display-runs-as-the-workers-user.md): a wall display is set up on a worker by the same rules, and puts files of Code Factory's own there that stay.
 
+> Amended by #295: a repo's settings may give the operator's own install commands. See [the amendment](#amendment-the-operators-own-install-commands). The rules below are as amended.
+
 > Amended by #291: a repo may have no checkout on the Mac, so its `go.mod` may be read from GitHub.
 
 [ADR 0007](0007-workers-over-plain-ssh.md) had Code Factory install nothing on a worker: it copied its own files there, and the operator installed the tools a job needs. That was the longest part of adding a machine. Now the setup checklist's **Tools** step has an **Install** button. It shows the exact commands, and a second click runs them on the worker over its SSH connection. Still nothing of Code Factory's is installed there and no daemon runs: only the tools a job needs.
 
 The rules, each of which holds for whatever is added to the plan later:
 
-- **The server makes the commands, and the page only names them.** An install plan is made from the last readiness check: ordered commands, each of which may be marked as using sudo or as left to the operator. The page sends a plan's ID and never a command. Nothing the worker said goes into a command either: they are built from the OS, CPU and package manager Code Factory knows, the versions it needs and the repos' own list of tools.
+- **The server makes the commands, and the page only names them.** An install plan is made from the last readiness check: ordered commands, each of which may be marked as using sudo or as left to the operator. The page sends a plan's ID and never a command. Nothing the worker said goes into a command either: they are built from the OS, CPU and package manager Code Factory knows, the versions it needs and the repos' own list of tools, or are the operator's own, given on the Mac.
 - **A plan is run only on the machine it was made for.** The ID is a hash of the plan. Before anything runs, the worker is checked again and its plan made afresh: when the ID differs, the machine changed since the operator read the commands, so nothing runs and the page shows the new ones. Plans are therefore stored nowhere, and a restart loses none.
-- **A repo's words never become a command.** Its `go.mod` and its **Commands its jobs need on a worker** are input. A Go version is used only when it matches a strict pattern (`1.25`, `1.25.3`, `1.26rc1`). A command's name is only looked up in a short built-in list, which has the package for each package manager, and the package's name comes from the list. A name that isn't on it, or has no package there, is left to the operator, named with the repos that need it. Only repos that may run on workers count.
+- **A repo's words never become a command; the operator's, given on the Mac, do.** A repo's `go.mod` and its **Commands its jobs need on a worker** are input. A Go version is used only when it matches a strict pattern (`1.25`, `1.25.3`, `1.26rc1`). A command's name is only looked up in a short built-in list, which has the package for each package manager, and the package's name comes from the list. A name that isn't on it, or has no package there, and that the operator gave no command for, is left to them, named with the repos that need it. Only repos that may run on workers count.
 - **Go is the highest version those repos ask for.** That is the `go` line of the `go.mod` in the Mac's checkout, or its `toolchain` line when newer. For a repo's own clone (`~/code-factory/<owner>/<repo>`) it is the one on the default branch as last fetched there, since nobody pulls in that clone, and for a repo with no clone on the Mac the one on GitHub's default branch. When none can be read the plan still installs one, a version built into Code Factory, and it always says which it chose and why. A Go that is new enough is left alone. An older one is a warning with a plan, and holds back no job: since 1.21 Go usually fetches the version it needs itself, and jobs ran with it before.
 - **The repos' packages come last.** A distro may lack one of them, and a failed command ends an install: what every worker needs is in place by then.
 - **Without root where it can be.** Node, Claude Code and Go go under `~/.local`. tmux, git, gh, curl and the library Node's arm64 Linux build needs come from the machine's own package manager: apt or dnf on Linux, as root, and Homebrew on macOS, never as root. Only the commands that need root use sudo, each marked before anything runs; a user who is root already gets the same commands without it.
@@ -24,6 +26,24 @@ The rules, each of which holds for whatever is added to the plan later:
 - **docker is there only when its daemon answers** the user sessions run as, in their environment. The worker itself gives up on `docker version` after 10 seconds. Why it can't be used is part of the problem: missing, stopped, refused or silent.
 - **A Docker that is there is the operator's.** It is offered only on a machine with nothing of one: no `docker`, `dockerd`, `containerd`, `runc`, socket, data folder or, on macOS, Colima, Docker Desktop or OrbStack. apt is told to remove nothing, as Docker's packages conflict with a distro's own. One whose daemon can't be used gets a step for the operator, with the command where one is known to fit.
 - **Only the Mac's console** plans, runs, sees or cancels an install, as with everything else that changes a worker.
+
+## Amendment: the operator's own install commands
+
+A tool Code Factory doesn't know was the operator's to install by hand, on each worker and again on each new one. Now the repo's settings can give an install command for each command its jobs need on a worker. It is shell that `/bin/sh` runs, the same for every worker. The rules above hold for it, and these:
+
+- **It comes from the Mac alone.** It is saved in the Mac's config, never read from the repo: whoever can push there must not be able to choose what runs on a worker. A remote device sees it, and its edit is refused whole when it carries one ([ADR 0009](0009-remote-devices-name-no-folders.md)).
+- **It wins over the built-in one**, for the common packages and for Go. `docker` and what every worker needs or has with Node keep their own rules, and are refused one.
+- **Different commands for one tool run nothing**, the built-in one included. Nobody can say which of the repos is right, so the tool is left to the operator with the repos named. Where only one repo gives a command, or all give the same, it runs once for all of them, and so does one command for several tools.
+- **Own commands come after everything known to work**, and before Docker, which has a choice of its own: one that fails holds back as little as possible. Go's comes first among them, as another's may use it. One for curl is the exception where Code Factory's own downloads need curl: it comes before everything then, in place of the package. Where it is left to the operator, what is downloaded waits until curl is there.
+- **It runs as it was written.** One with `sudo` as a word is marked, and left to the operator where sudo would ask for a password. Nothing is rewritten to `sudo -n`: with no terminal and no input, a sudo that wants a password fails anyway. One hidden in a script it downloads isn't looked for.
+- **Success is what the check finds.** When a command succeeded and the check afterwards doesn't find its tool, the step says that, as the tool may be somewhere not on the `PATH` Code Factory uses.
+
+Turned down:
+
+- **A file in the repo with the install steps:** they would be kept with the code that needs them, but anyone who can push, or get a pull request merged, could then run commands on the workers.
+- **Installing before a job**, or when a worker is added: no click, but commands would run with nobody having read them for that machine, and a slow or failing install would look like a slow or failing job.
+- **One script per repo**, for all its tools: the plan couldn't tell which tool a script is for, so it couldn't run only what is missing, or see that two repos disagree about one tool.
+- **Asking for a version:** each tool says its version in its own way, and two repos on one worker may want different ones, which one `PATH` can't give. A command can pin a version, or install a version manager.
 
 ## Considered options
 

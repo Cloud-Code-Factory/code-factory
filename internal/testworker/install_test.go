@@ -411,6 +411,50 @@ PATH=$(tr '\0' '\n' <"/proc/$p/environ" | sed -n 's/^PATH=//p'); export PATH; go
 	}
 }
 
+// The operator's own install command for a tool Code Factory doesn't know runs on a click, over real SSH, and the repo's jobs
+// then start on the worker. The plan of the command before it is refused, and one that leaves no tool behind changes nothing.
+func TestInstallingWithTheOperatorsOwnCommand(t *testing.T) {
+	w := StartWithoutGo(t)
+	s := installing{serveOnWith(t, w, testharness.Options{SSHConfig: w.Config}), t, w}
+	const tool = "own-tool-295"
+	job := `{"repo":"acme/widgets","number":3,"worker":"` + w.Alias + `"}`
+	save := func(command string) *workers.InstallPlan {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"name": "acme/widgets", "workerTools": []string{tool}, "workerToolInstalls": map[string]string{tool: command}})
+		if code, out := s.Post("/api/repo", string(b)); code != http.StatusOK {
+			t.Fatalf("saving the command: %d %s", code, out)
+		}
+		var plan *workers.InstallPlan
+		s.WaitFor("the plan with "+command, func() bool {
+			plan = s.tools().Plan
+			return plan != nil && len(plan.Commands) == 1 && plan.Commands[0].Command == command
+		})
+		if c := plan.Commands[0]; c.ByOperator || c.Sudo || !slices.Equal(c.Own, []string{"acme/widgets"}) || !slices.Equal(c.Tools, []string{tool}) {
+			t.Fatalf("the plan: %+v", c)
+		}
+		return plan
+	}
+	was := save("echo nothing installed")
+	s.run()
+	if st := s.waitFor("the command that installs nothing", ended); st.Phase != workers.InstallDone || st.Runs[0].Output != "nothing installed\n" || !slices.Contains(st.Missing, tool) || !s.lacks(workers.ProblemRepoTools, tool) {
+		t.Errorf("a command that leaves no tool: %+v, then %+v", st, s.tools().Problems)
+	}
+	if code, b := s.Post("/api/start", job); code == http.StatusOK || !strings.Contains(string(b), "it lacks "+tool) {
+		t.Fatalf("a job on a worker without the tool: %d %s", code, b)
+	}
+	save("mkdir -p ~/.local/bin\nprintf '#!/bin/sh\\n' >~/.local/bin/" + tool + " && chmod +x ~/.local/bin/" + tool)
+	if code, b := s.Post("/api/worker/install", `{"alias":"`+w.Alias+`","plan":"`+was.ID+`"}`); code != http.StatusConflict || !strings.Contains(string(b), "nothing was run") {
+		t.Errorf("the plan of the command before: %d %s", code, b)
+	}
+	s.run()
+	if st := s.waitFor("the install", ended); st.Phase != workers.InstallDone || len(s.tools().Problems) != 0 || s.tools().Plan != nil {
+		t.Fatalf("the install: %+v, then %+v", st, s.tools())
+	}
+	if code, b := s.Post("/api/start", job); code != http.StatusOK {
+		t.Fatalf("a job once the tool is there: %d %s", code, b)
+	}
+}
+
 // Docker is installed only by a call that carries the operator's choice, with the plan that was shown for it: the engine from
 // Docker's own signed repository, and a daemon of the user's own that any session finds with nothing set. The user is in no
 // new group. Once it is there it is left alone, whatever becomes of its daemon. What the commands ask of systemd is noted

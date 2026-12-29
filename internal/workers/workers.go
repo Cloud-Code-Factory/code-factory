@@ -544,6 +544,8 @@ type RepoTools struct {
 	Tools []string
 	// Go is the version of Go its go.mod asks for (ToolsOf); "" when it doesn't list go, or none could be read.
 	Go string
+	// Installs are the operator's own install commands for some of Tools, by name (config.Repo.WorkerToolInstalls).
+	Installs map[string]string
 }
 
 // Lacks are the tools of tools the check found missing on the worker, in their order. A tool it didn't look for isn't
@@ -630,7 +632,11 @@ func (s SSH) Check(ctx context.Context, alias string, accounts []Account, needs 
 	if r.docker.state != "" {
 		more = dockerProbe
 	}
-	if r.lacksPackages() {
+	sudo := r.lacksOwnSudo()
+	if sudo && r.OS == "darwin" {
+		more += sudoProbe
+	}
+	if r.lacksPackages() || sudo && r.OS != "darwin" {
 		more += systemProbe
 	}
 	if more != "" {
@@ -1061,6 +1067,7 @@ func (r *Readiness) readTools(alias string, needs []RepoTools, hasTool map[strin
 	if len(tools) == 0 {
 		return
 	}
+	r.installs = installsOf(needs)
 	r.Tools = map[string]bool{}
 	for _, t := range tools {
 		r.Tools[t] = hasTool[t] && ValidToolName(t)

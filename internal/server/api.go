@@ -226,6 +226,9 @@ type RepoConfig struct {
 	NeverUseWorkers bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs for its jobs; none is [].
 	WorkerTools []string `json:"workerTools"`
+	// WorkerToolInstalls are the operator's own install commands for some of them, by the command's name; none is {}. A
+	// remote device sees them and can't change them.
+	WorkerToolInstalls map[string]string `json:"workerToolInstalls"`
 	// Model is the model its sessions start with; "" follows State.DefaultModel.
 	Model string `json:"model" tstype:"'' | 'opus' | 'sonnet'"`
 }
@@ -281,7 +284,11 @@ type RepoEdit struct {
 	NeverUseWorkers *bool `json:"neverUseWorkers,omitempty"`
 	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
 	WorkerTools *[]string `json:"workerTools,omitempty"`
-	Model       *string   `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model
+	// WorkerToolInstalls are all the repo's install commands, by the name of the command each installs, which is on the
+	// list: they replace those saved, and a blank one is none. A command taken off the list loses its own without this. Only
+	// the Mac's console sends it: a remote device's edit that has it at all is refused whole (ADR 0009).
+	WorkerToolInstalls *map[string]string `json:"workerToolInstalls,omitempty"`
+	Model              *string            `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model
 }
 
 // RepoAdd is the Add repo dialog: POST /api/repos. It has the repo's Name or its Folder, one of the two. A new repo

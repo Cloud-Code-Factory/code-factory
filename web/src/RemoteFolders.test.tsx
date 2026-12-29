@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Account, RemoteStatus, RepoState } from "./api";
 import { App } from "./App";
@@ -81,6 +81,26 @@ describe("On a remote device", () => {
     fireEvent.click(within(settings).getByRole("tab", { name: "Repos" }));
     expect(await within(settings).findByText(ADD_ELSEWHERE)).toBeInTheDocument();
     expect(within(settings).queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();
+  });
+
+  it("shows a repo's install commands read-only, and saves its tools without them", async () => {
+    const workers = [{ worker: "", sessionsAtOnce: 1, slotsHeld: 0, pick: true }, { worker: "mini", sessionsAtOnce: 1, slotsHeld: 0 }];
+    const tools = { workerTools: ["just", "make"], workerToolInstalls: { just: "get just" } };
+    const api = installFakeApi({ repos: [{ ...repo, ...tools, machines: workers, whereJobsRun: "workers-first", neverUseWorkers: false }], accounts, remote: tablet });
+    open();
+    render(<App />);
+    fireEvent.click(within(await screen.findByRole("region", { name: "acme/widgets" })).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    const command = within(form).getByRole("textbox", { name: "Install command for just" });
+    expect(command).toHaveValue("get just");
+    expect(command).toHaveAttribute("readonly");
+    expect(within(form).queryByRole("textbox", { name: "Install command for make" })).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Commands its jobs need on a worker" }), { target: { value: "just" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(form).not.toBeVisible());
+    const edit = api.calls.find((c) => c.path === "/api/repo")?.body;
+    expect(edit).toMatchObject({ workerTools: ["just"] });
+    expect(edit).not.toHaveProperty("workerToolInstalls");
   });
 
   it("shows a repo's folder read-only and saves the rest without it", async () => {
