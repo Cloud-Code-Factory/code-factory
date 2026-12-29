@@ -77,6 +77,8 @@ type World struct {
 	GraphQLErrors map[string]string `json:"graphqlErrors"`
 	// Clones are the folders gh repo clone clones each repo from, by repo name (a worker's checkout, ADR 0007).
 	Clones map[string]string `json:"clones"`
+	// SignInRefused makes GitHub refuse gh's sign-in on the Mac, as one revoked since.
+	SignInRefused bool `json:"signInRefused,omitempty"`
 	// WorkerSignedOut leaves gh on the fake worker signed out: it works there only with a token (signIn).
 	WorkerSignedOut bool `json:"workerSignedOut,omitempty"`
 	// WorkerExpired leaves gh on the fake worker with a sign-in GitHub no longer takes.

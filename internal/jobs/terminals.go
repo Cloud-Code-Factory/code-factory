@@ -18,6 +18,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -141,7 +142,7 @@ const assignTimeout = 15 * time.Second
 func (m *Manager) assignTriaged(ctx context.Context, repo config.Repo, t state.Terminal) state.Terminal {
 	ctx, cancel := context.WithTimeout(ctx, assignTimeout)
 	defer cancel()
-	err := claims.AssignIfNobodys(ctx, repo, t.Issue)
+	err := claims.AssignIfNobodys(ctx, repo, t.Issue, tracker.Login)
 	if err == nil {
 		return t
 	}

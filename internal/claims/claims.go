@@ -191,10 +191,11 @@ func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string,
 	return gh(ctx, "issue", "close", n, "--repo", r.Name, "--reason", "completed")
 }
 
-// AssignIfNobodys assigns issue number to the login gh is signed in as here, the one the queue compares assignees with
-// (tracker), when it has no assignee; one it has is left as it is, with nothing written. GitHub ignores a login that
-// can't be assigned in the repo and answers as if all went well, so only its answer naming the login counts.
-func AssignIfNobodys(ctx context.Context, r config.Repo, number int) error {
+// AssignIfNobodys assigns issue number, when it has no assignee, to the login gh is signed in as here, as login gives it:
+// the one the queue compares assignees with (tracker.Login). An assignee it has is left as it is, with nothing written.
+// GitHub ignores a login that can't be assigned in the repo and answers as if all went well, so only its answer naming the
+// login counts.
+func AssignIfNobodys(ctx context.Context, r config.Repo, number int, login func(context.Context) (string, error)) error {
 	type user struct {
 		Login string `json:"login"`
 	}
@@ -218,18 +219,18 @@ func AssignIfNobodys(ctx context.Context, r config.Repo, number int) error {
 	if len(now.Assignees) > 0 {
 		return nil
 	}
-	var me user
-	if err := read(&me, "api", "user"); err != nil {
+	me, err := login(ctx)
+	if err != nil {
 		return err
 	}
 	// Not gh issue edit, which doesn't say who the issue is assigned to afterwards.
 	var after issue
 	if err := read(&after, "api", fmt.Sprintf("repos/%s/issues/%d/assignees", r.Name, number), "--method", "POST",
-		"-f", "assignees[]="+me.Login); err != nil {
+		"-f", "assignees[]="+me); err != nil {
 		return err
 	}
-	if !slices.Contains(after.Assignees, me) {
-		return fmt.Errorf("GitHub didn't take %s as an assignee", me.Login)
+	if !slices.Contains(after.Assignees, user{me}) {
+		return fmt.Errorf("GitHub didn't take %s as an assignee", me)
 	}
 	return nil
 }

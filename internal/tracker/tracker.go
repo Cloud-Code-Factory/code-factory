@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os/exec"
 	"slices"
 	"strings"
@@ -77,7 +76,7 @@ type Queue struct {
 }
 
 // TriageIssue is one issue of the triage queue. Mine: the login gh is signed in as on the Mac opened it or is assigned
-// to it; false for every issue when that login couldn't be read.
+// to it; false for every issue when that login isn't known.
 type TriageIssue struct {
 	Issue
 	Mine bool
@@ -138,9 +137,9 @@ func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 // issues alike): they stay out.
 //
 // Its gh calls run side by side where they don't depend on each other (the per-issue ones in readSlots): the signed-in
-// user, the issue list, the sub-issue tree and the label checks first, then one blocked_by call per issue that could
-// go in a group and per ready ticket of a spec that could be picked. The queue is the same as one read call by call
-// would make. The tree (places.go) says which issues are specs: without it the read fails.
+// user (when it isn't remembered: Login), the issue list, the sub-issue tree and the label checks first, then one
+// blocked_by call per issue that could go in a group and per ready ticket of a spec that could be picked. The queue is
+// the same as one read call by call would make. The tree (places.go) says which issues are specs: without it the read fails.
 func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 	started := time.Now()
 	var (
@@ -159,9 +158,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		}
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		var u ghUser
-		userErr = gh(ctx, &u, "api", "user")
-		me = u.Login
+		me, userErr = Login(ctx)
 	})
 	wg.Go(func() {
 		list, listErr = openIssues(ctx, r.Name)
@@ -170,12 +167,9 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	wg.Go(func() { tree, treeErr = subIssueTree(ctx, r.Name) })
 	wg.Go(func() { missing, labelErr = MissingLabels(ctx, r) })
 	wg.Wait()
-	if userErr != nil {
-		if r.OnlyAssignedToMe {
-			return Queue{}, userErr
-		}
-		// It only says which triage issues are Mine: none is, until a later read.
-		slog.Warn("reading gh's login, which says which triage issues are yours", "repo", r.Name, "error", userErr)
+	// Without "only assigned to me" the login only says which triage issues are Mine: none is, until a later read.
+	if userErr != nil && r.OnlyAssignedToMe {
+		return Queue{}, userErr
 	}
 	if listErr != nil {
 		return Queue{}, listErr
@@ -306,9 +300,6 @@ var readSlots = make(chan struct{}, readsAtOnce)
 // callTimeout is the longest one of fanOut's calls may hold its slot: a gh call stuck on a stalled network fails
 // rather than hold up every other read.
 const callTimeout = 2 * time.Minute
-
-// mineTimeout is the longest a read waits for gh's login when only Mine needs it.
-const mineTimeout = 15 * time.Second
 
 // fanOut runs f for 0..n-1, each in one of the readSlots. The first to fail cancels the rest, and its error is the
 // answer. f never calls fanOut, so a slot is never held while waiting for another.
@@ -585,20 +576,21 @@ func callName(args []string) []string {
 	return name
 }
 
-// gh runs gh with args and decodes its JSON output into v.
-func gh(ctx context.Context, v any, args ...string) error {
-	out, err := ghOut(ctx, args...)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(out, v)
-}
-
 // ghSignedOut is gh's exit code when the call needs a sign-in and there is none.
 const ghSignedOut = 4
 
-// ghOut runs gh with args and returns what it prints, on a failure too; a failure says what gh said on stderr.
+// ghOut runs gh with args and returns what it prints, on a failure too; a failure says what gh said on stderr. After one
+// for want of a sign-in, the login gh is signed in as is looked up again.
 func ghOut(ctx context.Context, args ...string) ([]byte, error) {
+	out, err := runGh(ctx, args...)
+	if _, refused := errors.AsType[*signInRefused](err); refused {
+		macLogin.expire()
+	}
+	return out, err
+}
+
+// runGh is ghOut, but leaves the remembered login alone.
+func runGh(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -613,9 +605,13 @@ func ghOut(ctx context.Context, args ...string) ([]byte, error) {
 			return nil, fmt.Errorf("gh: %w", err)
 		}
 		if exitErr.ExitCode() == ghSignedOut {
-			return out, fmt.Errorf("gh isn't signed in to GitHub on the Mac.\n%s", msg)
+			return out, &signInRefused{"gh isn't signed in to GitHub on the Mac.\n" + msg}
 		}
-		return out, fmt.Errorf("gh %s: %s", strings.Join(callName(args), " "), msg)
+		says := "gh " + strings.Join(callName(args), " ") + ": " + msg
+		if strings.Contains(msg, "HTTP 401") {
+			return out, &signInRefused{says}
+		}
+		return out, errors.New(says)
 	}
 	return out, nil
 }
