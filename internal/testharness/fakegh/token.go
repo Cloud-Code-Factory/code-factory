@@ -13,12 +13,15 @@ import (
 
 // signIn is how this gh is signed in. With GH_TOKEN set, the token must be one the fake Code Factory Cloud
 // minted ($FAKE_GH_DIR/tokens.json, testharness.Cloud.ServeGitHub), not expired by its clock, and the call must be
-// about the repo it was minted for: otherwise gh fails as GitHub's answer makes it. Without one, on the fake worker
-// with WorkerSignedOut, gh isn't signed in at all, and with WorkerExpired GitHub refuses its sign-in. It returns the login to report.
+// about the repo it was minted for: otherwise gh fails as GitHub's answer makes it. Without one, on the Mac with
+// SignInRefused, GitHub refuses the sign-in; on the fake worker with WorkerSignedOut, gh isn't signed in at all, and with WorkerExpired GitHub refuses its sign-in. It returns the login to report.
 func signIn(dir string, w World, args []string) string {
 	tok := os.Getenv("GH_TOKEN")
 	if tok == "" {
 		if os.Getenv("FAKE_ON_WORKER") == "" {
+			if w.SignInRefused {
+				fail("gh: Bad credentials (HTTP 401)\nTry authenticating with:  gh auth login")
+			}
 			return w.Me
 		}
 		if w.WorkerSignedOut {

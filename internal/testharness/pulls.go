@@ -82,6 +82,12 @@ func (s *Server) SetMe(login string) {
 	s.editWorld("me", func(json.RawMessage) any { return login })
 }
 
+// RefuseSignIn makes GitHub refuse gh's sign-in on the Mac from now on, whatever the call, or take it again.
+func (s *Server) RefuseSignIn(refused bool) {
+	s.t.Helper()
+	s.editWorld("signInRefused", func(json.RawMessage) any { return refused })
+}
+
 // SetGhDelay makes every gh call from now on take this long before it answers, as Options.GhDelay does from the start.
 func (s *Server) SetGhDelay(d time.Duration) {
 	s.t.Helper()

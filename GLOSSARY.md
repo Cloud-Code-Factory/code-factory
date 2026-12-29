@@ -135,7 +135,7 @@ A repo's pull requests that are open on GitHub, whoever opened them: drafts, for
 _Avoid_: pending PRs, PR queue
 
 **Mine** (of a triage issue or an open pull request):
-One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
+One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac, which Code Factory remembers for an hour or until Refresh; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
 _Avoid_: assigned to me
 
 **Review terminal**:
