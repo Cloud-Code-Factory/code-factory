@@ -152,7 +152,7 @@ func TestRemoteCantAddARepoOrAnAccount(t *testing.T) {
 	}
 }
 
-// A repo edit carrying a folder, or an account edit carrying a config folder, is refused whole from a remote device,
+// A repo edit carrying a folder or the switch to or from its own clone, or an account edit carrying a config folder, is refused whole from a remote device,
 // even when the folder is the one saved: none of its other fields are applied either.
 func TestRemoteCantChangeAFolder(t *testing.T) {
 	testharness.Parallel(t)
@@ -160,13 +160,15 @@ func TestRemoteCantChangeAFolder(t *testing.T) {
 		for _, where := range remoteLevels {
 			rig := startFolders(t, allow)
 			was := rig.file(t)
-			for path, body := range map[string]string{
-				"/api/repo":    `{"name": "acme/widgets", "folder": "/tmp", "sessionsAtOnce": 3}`,
-				"/api/account": `{"name": "work", "configDir": "/tmp/claude-work", "usageCap": 50}`,
+			for _, c := range [][2]string{
+				{"/api/repo", `{"name": "acme/widgets", "folder": "/tmp", "sessionsAtOnce": 3}`},
+				{"/api/repo", `{"name": "acme/widgets", "ownClone": true, "sessionsAtOnce": 3}`},
+				{"/api/repo", `{"name": "acme/widgets", "ownClone": false, "sessionsAtOnce": 3}`},
+				{"/api/account", `{"name": "work", "configDir": "/tmp/claude-work", "usageCap": 50}`},
 			} {
-				code, msg := rig.post(where, path, body)
+				code, msg := rig.post(where, c[0], c[1])
 				if code != http.StatusForbidden || !strings.Contains(msg, "only from the Mac") {
-					t.Errorf("allowTerminal %v, %s, POST %s: %d %s", allow, where, path, code, msg)
+					t.Errorf("allowTerminal %v, %s, POST %s %s: %d %s", allow, where, c[0], c[1], code, msg)
 				}
 			}
 			if rig.file(t) != was {

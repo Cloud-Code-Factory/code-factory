@@ -41,6 +41,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     name,
     account: "",
     folder: `/code/${name.split("/")[1]}`,
+    cloneFolder: `/Users/me/code-factory/${name}`,
     sessionsAtOnce: 1,
     issuesPerGroup: 5,
     onlyAssignedToMe: false,
