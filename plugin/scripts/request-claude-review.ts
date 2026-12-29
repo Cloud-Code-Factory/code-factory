@@ -54,9 +54,9 @@ export interface ReviewRun {
   event?: string;
 }
 
-/** One change of a pull request between draft and ready, from its timeline. */
+/** One change of a pull request between draft and ready, named as REST's timeline does (a webhook's is `converted_to_draft`). */
 export interface DraftChange {
-  event: "ready_for_review" | "converted_to_draft";
+  event: "ready_for_review" | "convert_to_draft";
   createdAt: string;
 }
 
@@ -107,7 +107,8 @@ const CLOCK_SLACK_MS = 30_000;
 
 /** A comment that asks for the review, as the workflow's Review job reads one: only a trusted author's counts. */
 export const isRequest = (comment: Comment): boolean => {
-  const text = comment.body.trim();
+  // Not trimmed: the workflow compares the body as it is, so one with a line break after it starts no review.
+  const text = comment.body;
   return isTrusted(comment.association) && (text === REQUEST || text.startsWith(`${REQUEST} `));
 };
 
@@ -116,6 +117,12 @@ export const isRequest = (comment: Comment): boolean => {
  * seconds; kept short, so another comment's run is seldom taken for it.
  */
 export const COMMENT_RUN_WITHIN_MS = 60_000;
+
+/**
+ * How long an `@claude review` with no run is taken as one GitHub is still starting.
+ * `watch` looks a minute for the run; this leaves room past it.
+ */
+export const NOT_STARTED_AFTER_MS = 5 * 60_000;
 
 /**
  * The comment each run looks to have been started by. Every comment starts one run, which doesn't name
@@ -171,8 +178,19 @@ export function latestRequest(comments: Comment[]): Comment | undefined {
 }
 
 /**
+ * Whether a Review job was cancelled in the minute after the request. Only a request's run gets that far, so
+ * it is the request's, whichever comment `starters()` paired it with.
+ */
+export function wasCancelled(asked: Comment, runs: ReviewRun[]): boolean {
+  return runs.some((run) => {
+    const age = Date.parse(run.createdAt) - Date.parse(asked.createdAt);
+    return run.review === "cancelled" && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+  });
+}
+
+/**
  * The request's own run, when it skipped the Review job. Any other comment's run skips that job too, and
- * must not be taken for the request's: for the minute in which the request's run may still start, a run
+ * must not be taken for the request's: while GitHub may still be starting the request's run, a run
  * that an earlier comment with no run of its own could have started isn't settled as the request's.
  */
 export function skippedOwnRun(
@@ -181,10 +199,12 @@ export function skippedOwnRun(
   runs: ReviewRun[],
   now: number,
 ): ReviewRun | undefined {
+  // The run paired with the request is then another comment's.
+  if (wasCancelled(asked, runs)) return undefined;
   const paired = starters(runs, comments);
   const own = runs.find((run) => paired.get(run) === asked);
   if (own?.review !== "skipped") return undefined;
-  if (Date.parse(asked.createdAt) >= now - COMMENT_RUN_WITHIN_MS) {
+  if (Date.parse(asked.createdAt) >= now - NOT_STARTED_AFTER_MS) {
     const withRun = new Set(paired.values());
     const unsettled = comments.some((comment) => {
       const age = Date.parse(own.createdAt) - Date.parse(comment.createdAt);
@@ -204,7 +224,7 @@ export function wasDraftAt(changes: DraftChange[], isDraft: boolean, at: string)
   const byTime = [...changes].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   if (byTime.some((change) => Date.parse(change.createdAt) === when)) return true;
   const before = byTime.filter((change) => Date.parse(change.createdAt) < when).at(-1);
-  if (before !== undefined) return before.event === "converted_to_draft";
+  if (before !== undefined) return before.event === "convert_to_draft";
   const after = byTime[0];
   return after === undefined ? isDraft : after.event === "ready_for_review";
 }
@@ -477,7 +497,7 @@ export function draftChanges(pr: string): DraftChange[] | null {
     `repos/{owner}/{repo}/issues/${pr}/timeline`,
     "--paginate",
     "--jq",
-    '.[] | select(.event == "ready_for_review" or .event == "converted_to_draft") | {event, createdAt: .created_at}',
+    '.[] | select(.event == "ready_for_review" or .event == "convert_to_draft") | {event, createdAt: .created_at}',
   ]);
   if (out === null) return null;
   try {

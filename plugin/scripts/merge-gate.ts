@@ -59,14 +59,14 @@ import { COMMENT_JQ, commitsAfter, currentSummary, latestSummary, REVIEWERS, typ
 import { isTrusted } from "./issue-context.ts";
 import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
 import {
-  COMMENT_RUN_WITHIN_MS,
   draftChanges,
   latestRequest,
   LOOKBACK_MS,
+  NOT_STARTED_AFTER_MS,
   reviewRuns,
   skippedOwnRun,
-  startedByUntrusted,
   underway,
+  wasCancelled,
   wasDraftAt,
   type ReviewRun,
 } from "./request-claude-review.ts";
@@ -114,12 +114,6 @@ export interface RepoGateLine {
   text: string;
 }
 
-/**
- * How long an `@claude review` with no run is taken as one GitHub is still starting.
- * request-claude-review.ts watches a minute for the run; this leaves room past it.
- */
-export const NOT_STARTED_AFTER_MS = 5 * 60_000;
-
 /** Where a Claude review with no summary stands: on its way, or one that can't come. */
 export type MissingReview = { state: "waiting" } | { state: "failed" | "skipped" | "not-started"; url: string };
 
@@ -150,16 +144,9 @@ export function missingReview(
     return wasDraft(asked.createdAt) ? { state: "waiting" } : { state: "skipped", url: skipped.url };
   }
   // A request whose own run was cancelled did start one, so it isn't `not-started`, and a review could
-  // still come. Its own is the first at or after it, within a minute of it.
-  const askedAt = Date.parse(asked.createdAt);
-  const strangers = startedByUntrusted(runs, comments);
-  const own = runs
-    .filter((run) => Date.parse(run.createdAt) >= askedAt && !strangers.has(run))
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
-  if (own?.review === "cancelled" && Date.parse(own.createdAt) - askedAt <= COMMENT_RUN_WITHIN_MS) {
-    return { state: "waiting" };
-  }
-  if (askedAt < now - NOT_STARTED_AFTER_MS) return { state: "not-started", url: asked.url };
+  // still come.
+  if (wasCancelled(asked, runs)) return { state: "waiting" };
+  if (Date.parse(asked.createdAt) < now - NOT_STARTED_AFTER_MS) return { state: "not-started", url: asked.url };
   // Requested a moment ago.
   return { state: "waiting" };
 }

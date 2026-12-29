@@ -150,6 +150,13 @@ describe("requestReview", () => {
     expect(calls.lines[2]).toContain("The merge goes ahead without a review.");
   });
 
+  it("asks for the review when an earlier ask has a line break after it, which the workflow doesn't answer", () => {
+    const { deps, calls } = fakes({ comments: [ours(`${REQUEST}\n`, "2026-12-17T11:50:00Z")], after: [[run("active")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines[0]).toBe("review: requested");
+  });
+
   it("reports `skipped` again when run again, posting nothing more", () => {
     const { deps, calls } = fakes({ comments: [ours()], before: [run("skipped", "mine")] });
     expect(requestReview(deps)).toBe(0);
@@ -468,6 +475,9 @@ describe("the command", () => {
       { args: ["7"], cwd: checkout(true) },
     );
     expect(ran.stdout).toMatch(/^review: skipped\nurl: https:\/\/run\/1\n/);
+    // The names REST's timeline gives them, not a webhook's `converted_to_draft`.
+    const filter = ran.calls.find((call) => call[1]?.endsWith("/timeline"))?.join(" ");
+    expect(filter).toContain('.event == "ready_for_review" or .event == "convert_to_draft"');
     expect(ran.status).toBe(0);
   });
 

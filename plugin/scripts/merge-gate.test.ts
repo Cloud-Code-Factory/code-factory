@@ -449,7 +449,7 @@ it("still waits on a request whose own run was cancelled, rather than call it fa
 });
 
 const TIMELINE = "api repos/{owner}/{repo}/issues/12/timeline";
-const draftChange = (event: "ready_for_review" | "converted_to_draft", createdAt: string) => ({ event, createdAt });
+const draftChange = (event: "ready_for_review" | "convert_to_draft", createdAt: string) => ({ event, createdAt });
 /** A time `seconds` after another. */
 const after = (at: string, seconds: number) => new Date(Date.parse(at) + seconds * 1000).toISOString();
 const asked = minutesAgo(20);
@@ -467,7 +467,7 @@ const SKIPPED = `gate: pass\nhead: ${HEAD}\nmissing: claude-review https://githu
 it.each([
   ["was never a draft", []],
   ["was marked ready before the request", [draftChange("ready_for_review", after(asked, -5))]],
-  ["became a draft only after the request", [draftChange("converted_to_draft", after(asked, 60)), draftChange("ready_for_review", after(asked, 90))]],
+  ["became a draft only after the request", [draftChange("convert_to_draft", after(asked, 60)), draftChange("ready_for_review", after(asked, 90))]],
 ])("merges without a Claude review the workflow skipped on a pull request that %s", (_what, changes) => {
   const ran = gate(skippedRequest(lines(changes)), reviewedRepo());
   expect(ran.stderr).toBe("");
@@ -479,7 +479,7 @@ it.each([
   ["was marked ready since", [draftChange("ready_for_review", after(asked, 60))]],
   ["had been made one again", [
     draftChange("ready_for_review", after(asked, -90)),
-    draftChange("converted_to_draft", after(asked, -60)),
+    draftChange("convert_to_draft", after(asked, -60)),
     draftChange("ready_for_review", after(asked, 60)),
   ]],
   ["was marked ready in the same second", [draftChange("ready_for_review", asked)]],
@@ -521,6 +521,36 @@ it.each([
   expect(ran.status).toBe(status);
   expect(ran.stdout).toContain(line);
   expect(ran.stdout).not.toContain("(skipped)");
+});
+
+it.each(["MEMBER", "NONE"])("still waits on a request whose run was cancelled, though a %s's comment seconds later has a skipped one", (association) => {
+  const ran = gate(
+    skippedRequest(lines([]), {
+      [COMMENTS]: [lines([request(asked), request(after(asked, 2), association, "Looks good")])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(7, after(asked, 3)), reviewRun(8, after(asked, 5))]) }],
+      [RUN_VIEW]: [jobs("completed", "cancelled"), jobs("completed", "skipped")],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(4);
+  expect(ran.stdout).toContain("wait: claude-review");
+  expect(ran.stdout).not.toContain("missing:");
+});
+
+it.each([
+  [2, 4, "wait: claude-review"],
+  [6, 0, "actions/runs/7 (skipped)"],
+])("%s minutes after a request, with a skipped run an earlier comment could have started, exits %s", (minutes, status, line) => {
+  const at = minutesAgo(minutes);
+  const ran = gate(
+    skippedRequest(lines([]), {
+      [COMMENTS]: [lines([request(after(at, -5), "MEMBER", "One moment"), request(at)])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(7, after(at, 1))]) }],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(status);
+  expect(ran.stdout).toContain(line);
 });
 
 it("never takes another trusted comment's skipped run, seconds after the request, for the request's", () => {
