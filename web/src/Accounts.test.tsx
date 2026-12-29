@@ -296,28 +296,13 @@ describe("Accounts", () => {
     await waitFor(() => expect(api.state.accounts?.[1]?.usageCap).toBe(50));
   });
 
-  it("switches loading ~/.claude/CLAUDE.md on, here and on workers, for named accounts only", async () => {
-    const api = installFakeApi({ repos: [repo], accounts: [personal, work] });
+  it("shows no checkbox on a named account", async () => {
+    installFakeApi({ repos: [repo], accounts: [personal, work] });
     openSettingsLink();
     render(<App />);
-    const dialog = await settingsDialog();
-    const def = within(dialog).getByRole("listitem", { name: "default account" });
-    expect(within(def).queryByRole("checkbox")).not.toBeInTheDocument();
-
-    const w = within(dialog).getByRole("listitem", { name: "work" });
-    const here = within(w).getByRole("checkbox", { name: /Also load ~\/\.claude\/CLAUDE\.md on the Mac/ });
-    const onWorkers = within(w).getByRole("checkbox", { name: /on workers/ });
-    expect(here).not.toBeChecked();
-    expect(onWorkers).not.toBeChecked();
-    fireEvent.click(here);
-    await waitFor(() => expect(api.state.accounts?.[1]?.loadHomeClaudeMd).toBe(true));
-    await waitFor(() => expect(here).toBeChecked());
-    expect(api.state.accounts?.[1]?.loadHomeClaudeMdOnWorkers).toBeFalsy();
-    fireEvent.click(onWorkers);
-    await waitFor(() => expect(api.state.accounts?.[1]?.loadHomeClaudeMdOnWorkers).toBe(true));
-    fireEvent.click(here);
-    await waitFor(() => expect(api.state.accounts?.[1]?.loadHomeClaudeMd).toBe(false));
-    expect(api.state.accounts?.[1]?.loadHomeClaudeMdOnWorkers).toBe(true);
+    const w = within(await settingsDialog()).getByRole("listitem", { name: "work" });
+    expect(within(w).getByRole("spinbutton", { name: "Usage cap" })).toBeInTheDocument();
+    expect(within(w).queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("shows why a usage cap was refused, in place", async () => {

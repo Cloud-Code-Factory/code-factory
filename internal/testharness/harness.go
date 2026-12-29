@@ -114,9 +114,6 @@ type Repo struct {
 type Account struct {
 	Name      string `json:"name"`
 	ConfigDir string `json:"configDir"`
-	// The switches that give jobs ~/.claude/CLAUDE.md, on this machine and on workers.
-	LoadHomeClaudeMd          bool `json:"loadHomeClaudeMd,omitempty"`
-	LoadHomeClaudeMdOnWorkers bool `json:"loadHomeClaudeMdOnWorkers,omitempty"`
 }
 
 // Options is the world a test starts the server in.

@@ -153,8 +153,6 @@ these are in **Settings › Accounts**.
 | `accounts[].name` | **Name** | None: needed | Up to 40 letters, digits, `-` and `_`, but not `default`. |
 | `accounts[].configDir` | **Config folder** | None: needed | The account's Claude config folder, such as `~/.claude-work`. It can't be `~/.claude`, or another account's. |
 | `accounts[].usageCap` | **Usage cap** | `70` | As `defaultAccountUsageCap`, for this account. |
-| `accounts[].loadHomeClaudeMd` | **Also load ~/.claude/CLAUDE.md on the Mac** | Off | Give the account's jobs on this Mac [your own CLAUDE.md](/docs/concepts/accounts-and-usage/#your-claudemd-on-a-named-account). |
-| `accounts[].loadHomeClaudeMdOnWorkers` | **… on workers** | Off | The same for its jobs on workers, each with the worker's own files. |
 
 ### Workers
 

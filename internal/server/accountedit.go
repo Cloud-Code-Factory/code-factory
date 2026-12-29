@@ -25,9 +25,8 @@ func (s *Server) addAccount(w http.ResponseWriter, r *http.Request) {
 	s.accountChanged(w, r, a.Name, err)
 }
 
-// editAccount is POST /api/account {name, newName?, configDir?, usageCap?, loadHomeClaudeMd?,
-// loadHomeClaudeMdOnWorkers?}: a new name, a new config folder, a new usage cap (1 to 100, for the default account
-// too, named ""), or either switch that gives jobs ~/.claude/CLAUDE.md (named accounts only). 404 for an unknown account, 400 for renaming or
+// editAccount is POST /api/account {name, newName?, configDir?, usageCap?}: a new name, a new config folder,
+// or a new usage cap (1 to 100, for the default account too, named ""). 404 for an unknown account, 400 for renaming or
 // moving the default account or a refused field, 409 for renaming an account repos use (naming them) or onto
 // another account's name. A refused cap changes nothing; the cap applies on the scheduler's next pass. An edit that
 // carries a config folder is the Mac's alone (ADR 0009): from a remote device it is refused whole, even with the
@@ -44,18 +43,11 @@ func (s *Server) editAccount(w http.ResponseWriter, r *http.Request) {
 	if req.ConfigDir != nil {
 		configDir = strings.TrimSpace(*req.ConfigDir)
 	}
-	e := config.AccountEdit{NewName: strings.TrimSpace(req.NewName), ConfigDir: configDir, UsageCap: req.UsageCap,
-		LoadHomeClaudeMd: req.LoadHomeClaudeMd, LoadHomeClaudeMdOnWorkers: req.LoadHomeClaudeMdOnWorkers}
+	e := config.AccountEdit{NewName: strings.TrimSpace(req.NewName), ConfigDir: configDir, UsageCap: req.UsageCap}
 	err := s.cfg.EditAccount(req.Name, e)
 	args := []any{"account", req.Name, "newName", e.NewName, "configDir", e.ConfigDir}
 	if req.UsageCap != nil {
 		args = append(args, "usageCap", *req.UsageCap)
-	}
-	if req.LoadHomeClaudeMd != nil {
-		args = append(args, "loadHomeClaudeMd", *req.LoadHomeClaudeMd)
-	}
-	if req.LoadHomeClaudeMdOnWorkers != nil {
-		args = append(args, "loadHomeClaudeMdOnWorkers", *req.LoadHomeClaudeMdOnWorkers)
 	}
 	logAction("edit account", err, args...)
 	newName := req.Name

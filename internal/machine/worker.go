@@ -143,8 +143,7 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 			Claude: "claude", PluginDirs: there.plugins(true), Prompt: o.Prompt, Model: s.what.Model,
 			Settings: sessions.SpoolSettings(quote(bin)+" spool "+quote(got.Spool), statusLine),
 		}
-		// HomeInstructions: the worker's own ~/.claude/CLAUDE.md and rules, read there as the job launches.
-		l.Argv, l.HomeInstructions = spec.Argv(), acct.LoadHomeClaudeMdOnWorkers
+		l.Argv = spec.Argv()
 		id, keepDead, terminal = o.SessionID, true, ""
 	} else {
 		if o.Plugin {

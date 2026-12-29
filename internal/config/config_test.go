@@ -320,49 +320,27 @@ func TestIssuesPerGroup(t *testing.T) {
 	}
 }
 
-func boolPtr(b bool) *bool { return &b }
-
-// The switches that load ~/.claude/CLAUDE.md are off unless set: a config without them saves back without
-// them. Each saves on its own, for named accounts only.
-func TestLoadHomeClaudeMdSwitches(t *testing.T) {
-	path := write(t, map[string]any{"accounts": []map[string]any{{"name": "work", "configDir": "/w"}}})
+// A config from before the switches that loaded ~/.claude/CLAUDE.md were removed loads with both on: they are ignored,
+// and go at the next save.
+func TestTheOldHomeClaudeMdSwitchesGoAtTheNextSave(t *testing.T) {
+	path := write(t, map[string]any{"accounts": []map[string]any{
+		{"name": "work", "configDir": "/w", "loadHomeClaudeMd": true, "loadHomeClaudeMdOnWorkers": true}}})
 	c, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if a, _ := c.Account("work"); a.LoadHomeClaudeMd || a.LoadHomeClaudeMdOnWorkers {
-		t.Errorf("work starts with %+v", a)
 	}
 	if err := c.EditAccount("work", config.AccountEdit{UsageCap: capPtr(80)}); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), "loadHomeClaudeMd") {
-		t.Errorf("saved with the switches off: %s", b)
-	}
-
-	if err := c.EditAccount("work", config.AccountEdit{LoadHomeClaudeMd: boolPtr(true)}); err != nil {
-		t.Fatal(err)
+		t.Errorf("saved with the old switches: %s", b)
 	}
 	again, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := again.Account("work"); !a.LoadHomeClaudeMd || a.LoadHomeClaudeMdOnWorkers || a.UsageCap != 80 {
-		t.Errorf("after the Mac's switch: %+v", a)
-	}
-	if err := c.EditAccount("work", config.AccountEdit{LoadHomeClaudeMd: boolPtr(false), LoadHomeClaudeMdOnWorkers: boolPtr(true)}); err != nil {
-		t.Fatal(err)
-	}
-	if again, err = config.Load(path); err != nil {
-		t.Fatal(err)
-	}
-	if a, _ := again.Account("work"); a.LoadHomeClaudeMd || !a.LoadHomeClaudeMdOnWorkers {
-		t.Errorf("after the workers' switch: %+v", a)
-	}
-
-	var invalid config.Invalid
-	if err := c.EditAccount("", config.AccountEdit{LoadHomeClaudeMd: boolPtr(true)}); !errors.As(err, &invalid) {
-		t.Errorf("the default account took the switch: %v", err)
+	if a, _ := again.Account("work"); a.ConfigDir != "/w" || a.UsageCap != 80 {
+		t.Errorf("after the save: %+v", a)
 	}
 }
 
