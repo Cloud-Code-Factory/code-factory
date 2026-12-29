@@ -313,6 +313,7 @@ func TestResumeIsRefusedWhileAnotherJobHasTheIssue(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("start: %d %s", code, msg)
 	}
+	s.WaitFor("the started session", func() bool { return strings.Contains(s.Screen(other.Name), "fake claude: session") })
 	refusedResume(t, s, j, "", "job "+other.Name+" has #3 now")
 }
 
