@@ -72,7 +72,14 @@ func TestTheFirstJobMakesTheReposOwnClone(t *testing.T) {
 	if want := filepath.Join(macClone(s), ".claude", "worktrees", j.Name); j.Worktree != want {
 		t.Errorf("worktree %s, want %s", j.Worktree, want)
 	}
-	if checks := s.AuthChecks(); !slices.ContainsFunc(checks, func(c testharness.ClaudeCall) bool { return c.Dir == macClone(s) }) {
+	clone, err := filepath.EvalSymlinks(macClone(s)) // a Mac's temporary folders are behind a symlink
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checks := s.AuthChecks(); !slices.ContainsFunc(checks, func(c testharness.ClaudeCall) bool {
+		d, _ := filepath.EvalSymlinks(c.Dir)
+		return d == clone
+	}) {
 		t.Errorf("no sign-in check in the clone: %+v", checks)
 	}
 	git(t, origin, "commit", "-q", "--allow-empty", "-m", "merged")
