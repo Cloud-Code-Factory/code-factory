@@ -1041,6 +1041,9 @@ form[aria-label^="Usage cap"] {
   margin: 0;
   font-size: 1em;
 }
+.tool-installs > h3 + div {
+  margin-top: var(--s2);
+}
 .tool-installs > h3.quiet {
   color: var(--muted);
   font-weight: normal;
@@ -1068,6 +1071,9 @@ form[aria-label^="Usage cap"] {
   color: var(--muted);
   font-size: 0.9em;
   overflow-wrap: anywhere;
+}
+.tool-other > label {
+  flex-basis: 100%;
 }
 .tool-other > select {
   max-width: 100%;
