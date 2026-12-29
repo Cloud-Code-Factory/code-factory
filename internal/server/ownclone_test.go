@@ -284,6 +284,7 @@ func TestAQuitStopsTheClone(t *testing.T) {
 		t.Errorf("left by a crash: %q", got)
 	}
 	release()
+	s.WaitFor("the gh the crash left to end", func() bool { return s.HeldRunning() == 0 })
 	s.Restart()
 	if code, _, msg := start(t, s, `{"repo":"acme/widgets","number":3}`); code != http.StatusOK {
 		t.Fatalf("start: %d %s", code, msg)

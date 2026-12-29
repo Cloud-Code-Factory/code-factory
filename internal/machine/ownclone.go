@@ -170,6 +170,8 @@ func (m mac) makeClone(ctx context.Context, repo, folder string, making func()) 
 	if err := os.Rename(made, folder); err != nil {
 		return fmt.Errorf("moving Code Factory's clone of %s to its place: %w", repo, err)
 	}
+	// Again, as a gh that outlived a crash may have been writing the first time, and no later start clones here.
+	clearCutOff(owner, name)
 	return nil
 }
 
