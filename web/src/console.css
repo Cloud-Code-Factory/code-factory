@@ -1600,6 +1600,13 @@ body:has(.win-full) main {
   color: var(--off-text);
   box-shadow: inset 0 0 0 1px var(--border);
 }
+/* its screen can't be read: in a narrow title bar the mark is cut short before the buttons are, in full in its tooltip */
+.win-heading .not-responding {
+  flex: 0 1 auto;
+  min-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .win-title button {
   padding: 2px var(--s2);
   font-size: 12px;

@@ -4,6 +4,7 @@ import type { DeskItem } from "./desktop/Desktop";
 import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine } from "./JobMachine";
+import { NotResponding } from "./NotResponding";
 import { MergeButton, PullRequestLink } from "./Merge";
 import { OpenInClaude } from "./OpenInClaude";
 import { statusWord } from "./statusWords";
@@ -38,6 +39,7 @@ export function jobWindow(
         </span>
         <JobMachine job={job} />
         <span data-status={job.status}>{statusWord(job.status)}</span>
+        <NotResponding of={job} />
         <MergeButton job={job} />
         {job.live && <OpenInClaude name={job.name} of={{ job: job.id }} />}
         {job.nothingToBuild ? (
@@ -74,10 +76,12 @@ export function unownedWindow(w: Window, p: { focusTick: number; fullScreen: boo
 }
 
 // JobDetails is what a phone's Windows row shows of a job beyond its name, repo, status and worker, as the
-// Terminals view's row does: its issue links, its use figures while live, its pull request, its error and its base's notice.
+// Terminals view's row does: that it isn't responding, its issue links, its use figures while live, its pull request,
+// its error and its base's notice.
 export function JobDetails({ job }: { job: Job }): ReactNode {
   return (
     <>
+      <NotResponding of={job} />
       <IssueLinks repo={job.repo} numbers={job.numbers} />
       {job.live && <UseFigures use={job.resources} />}
       <PullRequestLink job={job} />

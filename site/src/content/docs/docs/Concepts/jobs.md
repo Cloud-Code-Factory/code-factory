@@ -205,6 +205,11 @@ On a busy machine, a session's screen can take too long to read. That says nothi
 status it had: it doesn't fail, its turn isn't ended, and you aren't notified. Code Factory goes on trying, and a turn or a
 session that did end meanwhile is noticed once the screen can be read.
 
+Meanwhile the job is marked **Not responding**, with when its screen was last read, such as "last read 3:40:05 PM": the
+status beside the mark is from then, and may be old. A Claude terminal is marked the same way. The mark is in the window's
+title bar and in the **Terminals** view; on a phone, in **Overview** and **Windows**. It goes by itself the next time the
+screen is read. A job or terminal whose worker can't be reached says **worker unreachable** instead.
+
 Nothing is typed into the session until then. Your **Merge** click is refused with `the session isn't responding: try again
 in a moment`; a step Code Factory was to type itself, such as the merge, is typed once the session responds. If it stops
 responding while something is being typed, Code Factory can't tell whether that went in, and doesn't type it again: look at

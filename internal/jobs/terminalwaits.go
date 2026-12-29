@@ -68,7 +68,7 @@ func (m *Manager) checkTerminals(ctx context.Context, reads *sync.WaitGroup) {
 			ws, ok := m.terminalWindows(ctx, alias)
 			if !ok {
 				for _, t := range ts {
-					m.noteUnread(t.ID, true)
+					m.noteRead(window.OfTerminal(t), false)
 				}
 				return
 			}
@@ -91,7 +91,7 @@ func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
 		defer cancel()
 	}
 	turn := m.TmuxOf(t.Worker).PaneTurn(rctx, t.Pane)
-	m.noteUnread(t.ID, turn.State == tmux.StateNotResponding)
+	m.noteRead(window.OfTerminal(t), turn.State != tmux.StateNotResponding)
 	m.noteTerminal(ctx, t.ID, turn.State, turn.Asks)
 	m.noteReviewIdle(ctx, t.ID, turn)
 }
@@ -99,16 +99,6 @@ func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
 // read is whether a screen that read seen says anything of the session on it.
 func read(seen string) bool {
 	return seen != tmux.StateGone && seen != tmux.StateDead && seen != tmux.StateNotResponding
-}
-
-// noteUnread notes whether the last check of terminal id couldn't read its screen: its record stays as it was, and Merge
-// isn't offered meanwhile (CanMergeTerminal). It is kept in memory only.
-func (m *Manager) noteUnread(id string, unread bool) {
-	if !unread {
-		m.unreadTerms.Delete(id)
-	} else if _, ok := m.Store.Terminal(id); ok {
-		m.unreadTerms.Store(id, true)
-	}
 }
 
 // askedWaiting is what the page says of a Claude terminal whose turn ended on a plain-text question. Its wait kind is a

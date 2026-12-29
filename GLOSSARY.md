@@ -44,7 +44,7 @@ Every job and Claude terminal waiting on you, the longest waiting first, each wi
 _Avoid_: banner, alerts
 
 **Not responding**:
-A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no answer, or couldn't be asked. It says nothing of the session, so a job keeps its status, its turn isn't ended, nobody is notified, and nothing is typed into it until its screen can be read again. It isn't a job status and isn't saved. Not **gone**, which is only what tmux itself answers when the window or its server isn't there: that fails a job.
+A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no answer, or couldn't be asked. It says nothing of the session, so a job keeps its status, its turn isn't ended, nobody is notified, and nothing is typed into it until its screen can be read again. The console marks the job or terminal, with when its screen was last read, until then. It isn't a job status and isn't saved. Not **gone**, which is only what tmux itself answers when the window or its server isn't there: that fails a job.
 _Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
 
 **Slow Mac**:

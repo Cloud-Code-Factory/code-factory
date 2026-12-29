@@ -207,6 +207,14 @@ type Job struct {
 	// Unreachable is since when its worker can't be reached: the job is kept, and caught up with once the
 	// worker is back. Not in Needs you.
 	Unreachable string `json:"unreachable,omitempty"`
+	// NotResponding: its screen can't be read, so its status may be old; none while it can, and while Unreachable.
+	NotResponding *NotResponding `json:"notResponding,omitempty"`
+}
+
+// NotResponding marks a job or terminal whose screen can't be read now. It isn't a status, and isn't saved.
+type NotResponding struct {
+	// LastRead is when its screen was last read; none when it wasn't since code-factory started.
+	LastRead string `json:"lastRead,omitempty"`
 }
 
 // RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
@@ -459,6 +467,9 @@ type BlankTerminal struct {
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
+	// NotResponding: a Claude terminal's screen can't be read, so what it waits on may be old; none while it can, and
+	// while Unreachable.
+	NotResponding *NotResponding `json:"notResponding,omitempty"`
 	// Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
 	// left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
 	// Information only: not in Needs you.

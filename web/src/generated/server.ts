@@ -290,6 +290,19 @@ export interface Job {
    * worker is back. Not in Needs you.
    */
   unreachable?: string;
+  /**
+   * NotResponding: its screen can't be read, so its status may be old; none while it can, and while Unreachable.
+   */
+  notResponding?: NotResponding;
+}
+/**
+ * NotResponding marks a job or terminal whose screen can't be read now. It isn't a status, and isn't saved.
+ */
+export interface NotResponding {
+  /**
+   * LastRead is when its screen was last read; none when it wasn't since code-factory started.
+   */
+  lastRead?: string;
 }
 /**
  * RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
@@ -610,6 +623,11 @@ export interface BlankTerminal {
    */
   worker?: string;
   unreachable?: string;
+  /**
+   * NotResponding: a Claude terminal's screen can't be read, so what it waits on may be old; none while it can, and
+   * while Unreachable.
+   */
+  notResponding?: NotResponding;
   /**
    * Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
    * left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.

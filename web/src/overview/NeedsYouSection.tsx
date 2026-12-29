@@ -3,6 +3,7 @@ import { IssueLinks } from "../IssueLink";
 import { MergeButton, PullRequestAnchor, PullRequestLink } from "../Merge";
 import { waitKey } from "../NeedsYou";
 import { NothingToBuildButtons } from "../NothingToBuild";
+import { NotResponding } from "../NotResponding";
 import { duration } from "../sharedWords";
 import type { OverviewActions } from "./Overview";
 import { OverviewRow } from "./OverviewRow";
@@ -36,13 +37,16 @@ export function NeedsYouSection({ state, now, onOpen }: { state: State; now: num
               links={
                 j ? (
                   <>
+                    <NotResponding of={j} />
                     <IssueLinks repo={j.repo} numbers={j.numbers} />
                     <PullRequestLink job={j} />
                   </>
-                ) : t?.issue ? (
-                  <IssueLinks repo={t.repo} numbers={[t.issue]} />
-                ) : t?.pullRequest ? (
-                  <PullRequestAnchor href={pullUrl(t.repo, t.pullRequest)} number={t.pullRequest} />
+                ) : t && (t.notResponding || t.issue || t.pullRequest) ? (
+                  <>
+                    <NotResponding of={t} />
+                    {t.issue && <IssueLinks repo={t.repo} numbers={[t.issue]} />}
+                    {t.pullRequest && <PullRequestAnchor href={pullUrl(t.repo, t.pullRequest)} number={t.pullRequest} />}
+                  </>
                 ) : undefined
               }
               actions={

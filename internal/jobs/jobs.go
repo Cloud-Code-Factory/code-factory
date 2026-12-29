@@ -110,8 +110,8 @@ type Manager struct {
 	ending map[string]chan struct{}
 	// termChecks are the machines (a worker's alias, "" for the Mac) whose terminals' screens are being read.
 	termChecks sync.Map
-	// unreadTerms are the terminals, by id, whose screen the last check couldn't read (noteUnread).
-	unreadTerms sync.Map
+	// screens is when each session's screen was last read, and which can't be read now (unread.go).
+	screens screenReads
 
 	// settleMu guards settling, by startSettle's key: the hooks whose busy screen is being read again (settleStop),
 	// and the jobs the flow is typing a step into (typing).

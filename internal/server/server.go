@@ -367,6 +367,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				if since, down := s.Jobs.Away(window.OfJob(j)); down {
 					v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 				}
+				v.NotResponding = s.notResponding(window.OfJob(j))
 				st.Jobs = append(st.Jobs, v)
 			}
 		}
@@ -377,6 +378,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			if since, down := s.Jobs.Away(window.OfTerminal(t)); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 			}
+			v.NotResponding = s.notResponding(window.OfTerminal(t))
 			st.Terminals = append(st.Terminals, v)
 		}
 		st.UnknownWindows = s.unknownWindows()
@@ -446,6 +448,19 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
 	}
 	writeJSONGzip(w, r, st)
+}
+
+// notResponding is the mark of a job or terminal whose window is w and whose screen can't be read now; nil: none.
+func (s *Server) notResponding(w window.Window) *NotResponding {
+	last, is := s.Jobs.NotResponding(w)
+	if !is {
+		return nil
+	}
+	mark := &NotResponding{}
+	if !last.IsZero() {
+		mark.LastRead = last.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return mark
 }
 
 // triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.

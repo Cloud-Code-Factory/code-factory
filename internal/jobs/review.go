@@ -284,7 +284,7 @@ func (m *Manager) CanMergeTerminal(t state.Terminal) bool {
 	if _, down := m.Away(window.OfTerminal(t)); down {
 		return false
 	}
-	if _, unread := m.unreadTerms.Load(t.ID); unread {
+	if m.screens.unread(window.OfTerminal(t)) {
 		return false
 	}
 	m.pullMu.Lock()
