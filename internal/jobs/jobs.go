@@ -368,6 +368,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return j, Failed{Job: j, Err: err}
 	}
 
+	cloned := worker == "" && m.CloneDue(repo)
 	// The gate (machine.Begin): the rule for a refusal is about its kind, not about the machine.
 	begun, err := m.machineFor(worker).Begin(st.ctx, machine.What{Kind: machine.Job, Repo: repo, Account: acct, Model: m.Cfg.ModelFor(repo)})
 	switch {
@@ -386,6 +387,21 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	defer begun.Done()
 	if still != nil && !still() {
 		return state.Job{}, Refused{"Auto no longer starts it: that changed while its repo was being cloned"}
+	}
+	if cloned { // for minutes maybe: the queue read before it says little of now
+		if _, ok := m.Cfg.Repo(repoName); !ok {
+			return state.Job{}, Refused{"no repo " + repoName + " in the config"}
+		}
+		q, err := m.RefreshQueue(st.ctx, repo)
+		switch {
+		case st.stopped():
+			return state.Job{}, errStopped
+		case err != nil:
+			return state.Job{}, Refused{"couldn't read the queue: " + err.Error()}
+		}
+		if err := may(q, repoName, kind, numbers); err != nil {
+			return state.Job{}, err
+		}
 	}
 	// A cloud worker's job reaches GitHub through a grant of its own, placed before its clone needs it; a
 	// start that doesn't end with the job running revokes it.

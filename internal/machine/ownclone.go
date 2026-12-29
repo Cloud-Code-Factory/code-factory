@@ -222,14 +222,16 @@ func clearCutOff(owner, name string) {
 // The clone's own git config (git clone's -c) has it reach GitHub over HTTPS with gh's sign-in, whatever the operator's
 // global one says, which stays as it is: gh is its only credential helper there, and its address is written as itself,
 // since the longest url.<base>.insteadOf that matches wins and a global one may send all of GitHub over SSH. gh gets the
-// address rather than the name, as it clones a name by its git_protocol, which may be ssh.
+// address rather than the name, as it clones a name by its git_protocol, which may be ssh. A fork's parent it fetches by
+// that protocol all the same, so GitHub's SSH addresses are written as HTTPS ones there.
 func cloneOverHTTPS(ctx context.Context, repo, to string) error {
 	url := "https://github.com/" + repo
 	cmd := exec.CommandContext(ctx, "gh", "repo", "clone", url, to, "--", "-q",
 		"-c", "credential.https://github.com.helper=",
 		"-c", "credential.https://github.com.helper=!gh auth git-credential",
 		"-c", "url."+url+".insteadOf="+url,
-		"-c", "url."+url+".pushInsteadOf="+url)
+		"-c", "url."+url+".pushInsteadOf="+url,
+		"-c", "url.https://github.com/.insteadOf=git@github.com:")
 	var said bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &said, &said
 	if err := unasked(ctx, cmd); err != nil {
@@ -243,5 +245,30 @@ func cloneOverHTTPS(ctx context.Context, repo, to string) error {
 	if out, err := exec.CommandContext(ctx, "git", "-C", to, "remote", "set-url", "origin", url+".git").CombinedOutput(); err != nil {
 		return fmt.Errorf("git remote set-url: %w %s", err, strings.TrimSpace(string(out)))
 	}
-	return nil
+	return onlyOrigin(ctx, to)
+}
+
+// onlyOrigin has gh, run in the new clone at folder, work on origin's repo. Of a fork, gh repo clone adds the parent as a
+// remote and makes it the one gh reads issues from and opens pull requests in. (gh's --no-upstream is too new to count on.)
+func onlyOrigin(ctx context.Context, folder string) error {
+	run := func(args ...string) (string, error) {
+		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", folder}, args...)...).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w %s", args[0], err, strings.TrimSpace(string(out)))
+		}
+		return string(out), nil
+	}
+	remotes, err := run("remote")
+	if err != nil {
+		return err
+	}
+	for _, r := range strings.Fields(remotes) {
+		if r != "origin" {
+			if _, err := run("remote", "remove", r); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = run("config", "remote.origin.gh-resolved", "base")
+	return err
 }

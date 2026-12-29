@@ -339,3 +339,30 @@ func TestAutoDoesntWaitForAClone(t *testing.T) {
 		}
 	}
 }
+
+// An issue closed, or a repo removed, while the start of its job clones the repo is left alone: no job, no claim.
+func TestAStartLooksAgainAfterItsClone(t *testing.T) {
+	testharness.Parallel(t)
+	for name, change := range map[string]func(s *testharness.Server){
+		"closed": func(s *testharness.Server) { s.CloseIssue("acme/widgets", 3) },
+		"removed": func(s *testharness.Server) {
+			mustPost(t, s, "/api/remove-repo", map[string]any{"name": "acme/widgets"})
+		},
+	} {
+		s, _ := ownClone(t, testharness.Options{})
+		release := s.HoldClones()
+		var starting sync.WaitGroup
+		starting.Go(func() {
+			if code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3}`); code == http.StatusOK {
+				t.Errorf("%s: started: %s", name, b)
+			}
+		})
+		s.WaitFor("the clone", func() bool { return cloning(s) })
+		change(s)
+		release()
+		starting.Wait()
+		if js := autoNow(t, s).Jobs; len(js) != 0 {
+			t.Errorf("%s: jobs %+v", name, js)
+		}
+	}
+}

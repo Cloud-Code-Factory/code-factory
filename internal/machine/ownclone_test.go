@@ -28,6 +28,7 @@ type gitHub struct {
 	broken    string // while this file is there, gh repo clone fails halfway
 	held      string // while this file is there, gh repo clone waits halfway
 	calls     string // each gh repo clone, a line
+	fork      string // while this file is there, acme/widgets is a fork, and gh's git_protocol is ssh
 }
 
 // ownCloneMac is the Mac's rig with a repo that has no folder in the config, and the gitHub it is on. The global git
@@ -42,7 +43,8 @@ func ownCloneMac(t *testing.T) (rig, gitHub) {
 	}
 	root, tools := t.TempDir(), t.TempDir()
 	gh := gitHub{repo: filepath.Join(root, "acme", "widgets.git"), gitconfig: filepath.Join(r.home, ".gitconfig"),
-		broken: filepath.Join(tools, "broken"), held: filepath.Join(tools, "held"), calls: filepath.Join(tools, "calls")}
+		broken: filepath.Join(tools, "broken"), held: filepath.Join(tools, "held"), calls: filepath.Join(tools, "calls"),
+		fork: filepath.Join(tools, "fork")}
 	git(t, root, "clone", "-q", "--bare", testharness.GitRepo(t), gh.repo)
 
 	serve := &cgi.Handler{Path: backend, Root: "/", Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=octocat"}}
@@ -105,7 +107,11 @@ if [ -e '` + gh.held + `' ]; then
 	[ ! -e '` + gh.broken + `' ] || { echo "fatal: early EOF" >&2; exit 128; }
 fi
 [ "$url" = https://github.com/acme/widgets ] || { echo "GraphQL: Could not resolve to a Repository" >&2; exit 1; }
-exec git clone "$@" "$url.git" "$dir"
+git clone "$@" "$url.git" "$dir" || exit
+[ -e '` + gh.fork + `' ] || exit 0
+git -C "$dir" remote add upstream git@github.com:upstream/widgets.git
+git -C "$dir" config remote.upstream.gh-resolved base
+exec git -C "$dir" fetch -q upstream
 `
 	if err := os.WriteFile(filepath.Join(tools, "gh"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -225,6 +231,25 @@ func TestTheOwnCloneFetchesAndPushesWithGhsSignIn(t *testing.T) {
 	}
 	if after, err := os.ReadFile(gh.gitconfig); err != nil || string(after) != string(before) {
 		t.Errorf("the global git config changed: %v\n%s", err, after)
+	}
+}
+
+// gh in a fork's own clone works on the fork, not on its parent, which gh repo clone makes the default and fetches by its
+// git_protocol, ssh here.
+func TestAForksOwnCloneIsTheForks(t *testing.T) {
+	r, gh := ownCloneMac(t)
+	git(t, t.TempDir(), "clone", "-q", "--bare", gh.repo, filepath.Join(filepath.Dir(filepath.Dir(gh.repo)), "upstream", "widgets.git"))
+	if err := os.WriteFile(gh.fork, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := begin(t, r, Shell); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(git(t, place(r), "remote")); got != "origin" {
+		t.Errorf("remotes %q, want origin alone", got)
+	}
+	if got := strings.TrimSpace(git(t, place(r), "config", "remote.origin.gh-resolved")); got != "base" {
+		t.Errorf("origin's gh-resolved is %q, want base", got)
 	}
 }
 
