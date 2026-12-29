@@ -625,15 +625,15 @@ function endNothing(api: FakeApi, req: { id: string }, closed: number[]): Respon
   return json(200, { job: ended });
 }
 
-// editRepo changes a repo's config.
+// editRepo changes a repo's config; ownClone takes its folder away.
 function editRepo(api: FakeApi, req: RepoEdit & { name: string }): Response {
   if (api.repoRefusal) return refused(api.repoRefusal);
   const where = req.whereJobsRun;
   if (where) api.workers = { ...api.workers, repos: api.workers.repos.map((r) => (r.name === req.name ? { ...r, whereJobsRun: where } : r)) };
   const repo = api.state.repos.find((r) => r.name === req.name);
   if (!repo) return json(200, {});
-  const { name: _name, ...edit } = req;
-  const changed: RepoState = { ...repo, ...edit };
+  const { name: _name, ownClone, ...edit } = req;
+  const changed: RepoState = { ...repo, ...edit, ...(ownClone ? { folder: "" } : {}) };
   api.state = { ...api.state, repos: api.state.repos.map((r) => (r === repo ? changed : r)) };
   return json(200, { repo: changed });
 }
@@ -710,7 +710,7 @@ function guide(api: FakeApi): Guide {
     ),
     repos: api.state.repos.map((r) => ({
       name: r.name,
-      folder: r.folder || `/Users/me/code-factory/${r.name}`,
+      folder: r.folder || r.cloneFolder,
       ownClone: r.folder ? undefined : true,
       setUp: api.guide.setUp[r.name] ?? false,
       missingLabels: r.missingLabels,

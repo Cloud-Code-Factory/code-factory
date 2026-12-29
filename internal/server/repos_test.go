@@ -16,6 +16,7 @@ import (
 type repoView struct {
 	Name             string      `json:"name"`
 	Folder           string      `json:"folder"`
+	CloneFolder      string      `json:"cloneFolder"`
 	Account          string      `json:"account"`
 	SessionsAtOnce   int         `json:"sessionsAtOnce"`
 	OnlyAssignedToMe bool        `json:"onlyAssignedToMe"`

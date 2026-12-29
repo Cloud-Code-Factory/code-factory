@@ -40,7 +40,7 @@ export function issues(...list: [number, string][]): QueueItem {
 
 // repo is a repo of the acme org, checked out under alex's home, with the given changes.
 export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
-  return base.repo(`${ORG}/${name}`, { folder: `${HOME}/code/${name}`, ...more });
+  return base.repo(`${ORG}/${name}`, { folder: `${HOME}/code/${name}`, cloneFolder: `${HOME}/code-factory/${ORG}/${name}`, ...more });
 }
 
 // account is an account signed in on the Max plan, with usage in both windows.

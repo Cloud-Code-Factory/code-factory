@@ -210,7 +210,7 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | Field | In the repo's settings | Default | What it is |
 | --- | --- | --- | --- |
 | `repos[].name` | Not there: given in **Add repo**, or read from the folder | None: needed | The repo on GitHub, as `owner/name`. |
-| `repos[].folder` | **Folder** | Left out: Code Factory's own clone | Its checkout on this Mac, or nothing for [a clone Code Factory makes](#a-repo-with-no-folder). |
+| `repos[].folder` | **Folder**, or **Clone** without one | Left out: Code Factory's own clone | Its checkout on this Mac, or nothing for [a clone Code Factory makes](#a-repo-with-no-folder). |
 | `repos[].sessionsAtOnce` | **Sessions at once** | `1` | How many of its jobs hold a [slot](/docs/concepts/jobs/#slots-how-many-run-at-once) at once, on every machine together. |
 | `repos[].issuesPerGroup` | **Issues per group** | `5` | How many of the oldest ready issues an [issue group](/docs/concepts/queue/#issue-groups) starts from, 1 to 10. |
 | `repos[].account` | **Account**, once you have more than one | Empty: the default account | The [account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on) its jobs run on. |
@@ -244,3 +244,14 @@ here.
 - Quitting Code Factory stops a clone under way, and the starts that wait for it. The next start makes it again.
 - You can delete the clone when nothing in it is unsaved or unpushed: the next start makes it again. Removing the repo from
   Code Factory leaves the clone on disk.
+
+### Switch between a folder and a clone
+
+On this Mac, open the repo's settings and change **Use a folder I already have**:
+
+- **Untick it** to go from your folder to Code Factory's own clone. **Clone** shows where that is.
+- **Tick it** to go back, and give the **Folder**: a checkout of the same repo.
+
+Then click **Save**. The next job or terminal that starts on this Mac uses the new place, and makes the clone if there is
+none. Running jobs and open terminals stay where they started, and are cleaned up there. The switch deletes nothing: your
+folder, or the clone, stays on disk.

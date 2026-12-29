@@ -289,7 +289,14 @@ export interface Job {
  */
 export interface RepoConfig {
   name: string;
+  /**
+   * Folder is the folder the operator gave; "" when the repo uses its own clone.
+   */
   folder: string;
+  /**
+   * CloneFolder is where its own clone is on the Mac, or would be: there may be none yet.
+   */
+  cloneFolder: string;
   account: string;
   sessionsAtOnce: number /* int */;
   issuesPerGroup: number /* int */;
@@ -358,6 +365,11 @@ export interface UsageWindow {
 export interface RepoEdit {
   name: string;
   folder?: string; // a checkout of the same repo
+  /**
+   * OwnClone true has the repo use its own clone in place of a folder: it goes with no Folder. A Folder alone is the way
+   * back. Neither makes a clone or deletes anything, and what runs stays where it started.
+   */
+  ownClone?: boolean;
   account?: string; // "" is the default account
   sessionsAtOnce?: number /* int */;
   issuesPerGroup?: number /* int */;

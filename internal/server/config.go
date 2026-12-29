@@ -18,7 +18,13 @@ import (
 )
 
 func (e RepoEdit) apply(r *config.Repo) error {
-	if e.Folder != nil {
+	switch {
+	case e.OwnClone != nil && *e.OwnClone:
+		if e.Folder != nil {
+			return config.Invalid{Msg: "a repo uses a folder or its own clone, not both"}
+		}
+		r.Folder = "" // nothing is cloned or deleted: the next start on the Mac sees to the clone
+	case e.Folder != nil:
 		top, name, err := config.Checkout(*e.Folder)
 		if err != nil {
 			return err
@@ -27,6 +33,8 @@ func (e RepoEdit) apply(r *config.Repo) error {
 			return config.Invalid{Msg: top + " is a checkout of " + name + ", not " + r.Name}
 		}
 		r.Folder = top
+	case e.OwnClone != nil && r.OwnClone():
+		return config.Invalid{Msg: "name the repo's folder"}
 	}
 	if e.Account != nil {
 		r.Account = *e.Account
@@ -107,14 +115,14 @@ func cleanLabels(in []string) []string {
 
 // editRepo changes a repo's config: its Merge applies to running jobs too (switched to Auto, its jobs waiting for
 // the Merge click merge), the rest to jobs started after the edit. 404 for a repo the config doesn't have, 400 for an edit its checks refuse (an
-// unknown account, say). An edit that carries a folder is the Mac's alone (ADR 0009): from a remote device it is
-// refused whole, even with the folder saved now.
+// unknown account, say). An edit that carries a folder, or the switch to or from the repo's own clone, is the Mac's
+// alone (ADR 0009): from a remote device it is refused whole, even with what is saved now.
 func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 	var req RepoEdit
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Folder != nil && !thisMachine(w, r) {
+	if (req.Folder != nil || req.OwnClone != nil) && !thisMachine(w, r) {
 		return
 	}
 	var was string // read under UpdateRepo's lock, so two edits at once see each one's switch to Auto once
@@ -361,7 +369,7 @@ func repoConfigView(r config.Repo) RepoConfig {
 	if tools == nil {
 		tools = []string{}
 	}
-	return RepoConfig{Name: r.Name, Folder: r.Folder, Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
+	return RepoConfig{Name: r.Name, Folder: r.Folder, CloneFolder: config.Repo{Name: r.Name}.MacFolder(""), Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
 		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun,
 		NeverUseWorkers: r.NeverUseWorkers,
 		WorkerTools:     tools, Model: r.Model}
