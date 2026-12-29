@@ -77,7 +77,8 @@ var (
 		roundRect(20.5, 16+drop, 25.5, 23+drop, 2.25),
 		roundRect(13, 26.5+drop, 23, 29+drop, 1.25),
 	)
-	// The favicon's dot (web/src/favicon.ts): amber, about a third of the icon wide, ringed in dark then white.
+	// The needs-you dot, in the amber of the tab icon's badge (web/src/favicon.ts): about a third of the
+	// icon wide, ringed in dark then white.
 	dotCenter = [2]float64{29, 29}
 	dot       = circle(dotCenter[0], dotCenter[1], 5)
 	dotDark   = circle(dotCenter[0], dotCenter[1], 6)
