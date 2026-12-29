@@ -480,11 +480,24 @@ main > p {
   color: var(--text);
   font-size: 16px;
 }
-.no-answer > h2 {
+.no-answer [role="status"] {
+  color: inherit;
+}
+.no-answer h2 {
   margin-bottom: var(--s2);
 }
-.no-answer > p {
+.no-answer p {
   margin: 0;
+}
+.no-answer > p {
+  margin-top: var(--s2);
+}
+.no-answer-refresh {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s4);
 }
 
 /* a repo's jobs waiting for a worker */
