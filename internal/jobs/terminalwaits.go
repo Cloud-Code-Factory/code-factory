@@ -67,6 +67,9 @@ func (m *Manager) checkTerminals(ctx context.Context, reads *sync.WaitGroup) {
 			// Its windows first: once a tmux server is gone, a later one's pane can have a terminal's pane id.
 			ws, ok := m.terminalWindows(ctx, alias)
 			if !ok {
+				for _, t := range ts {
+					m.noteUnread(t.ID, true)
+				}
 				return
 			}
 			for _, t := range m.stillRunning(ctx, ts, ws) {
@@ -76,16 +79,36 @@ func (m *Manager) checkTerminals(ctx context.Context, reads *sync.WaitGroup) {
 	}
 }
 
-// checkTerminal reads t's screen, for at most termReadTimeout.
+// checkTerminal reads t's screen, on a worker for at most termReadTimeout.
 func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
 	if now, ok := m.Store.Terminal(t.ID); !ok || !window.OfTerminal(now).Open() || !m.WorkerReachable(t.Worker) {
 		return // closed, or its worker dropped off, while those before it were read
 	}
-	rctx, cancel := context.WithTimeout(ctx, termReadTimeout)
-	defer cancel()
+	rctx := ctx
+	if t.Worker != "" {
+		var cancel context.CancelFunc
+		rctx, cancel = context.WithTimeout(ctx, termReadTimeout)
+		defer cancel()
+	}
 	turn := m.TmuxOf(t.Worker).PaneTurn(rctx, t.Pane)
+	m.noteUnread(t.ID, turn.State == tmux.StateNotResponding)
 	m.noteTerminal(ctx, t.ID, turn.State, turn.Asks)
 	m.noteReviewIdle(ctx, t.ID, turn)
+}
+
+// read is whether a screen that read seen says anything of the session on it.
+func read(seen string) bool {
+	return seen != tmux.StateGone && seen != tmux.StateDead && seen != tmux.StateNotResponding
+}
+
+// noteUnread notes whether the last check of terminal id couldn't read its screen: its record stays as it was, and Merge
+// isn't offered meanwhile (CanMergeTerminal). It is kept in memory only.
+func (m *Manager) noteUnread(id string, unread bool) {
+	if !unread {
+		m.unreadTerms.Delete(id)
+	} else if _, ok := m.Store.Terminal(id); ok {
+		m.unreadTerms.Store(id, true)
+	}
 }
 
 // askedWaiting is what the page says of a Claude terminal whose turn ended on a plain-text question. Its wait kind is a
@@ -99,7 +122,7 @@ const askedWaiting = "a question in its last message"
 // one that doesn't show how the last message ends, for a wait on such a question.
 func (m *Manager) noteTerminal(ctx context.Context, id, seen string, asks tmux.Asks) {
 	t, ok := m.Store.Terminal(id)
-	if !ok || seen == tmux.StateGone || seen == tmux.StateDead {
+	if !ok || !read(seen) {
 		return
 	}
 	kind, why := screenWait(seen, t.Worktree, t.Worker)

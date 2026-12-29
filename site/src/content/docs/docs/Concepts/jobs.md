@@ -199,6 +199,17 @@ counts too.
 The merge step is the exception. A session that stops there without finishing the merge is a
 [stuck merge](/docs/concepts/merging/#stuck-merges), whatever it asks: it waits for you, but holds no slot.
 
+### When a session isn't responding
+
+On a busy machine, a session's screen can take too long to read. That says nothing about the session, so the job keeps the
+status it had: it doesn't fail, its turn isn't ended, and you aren't notified. Code Factory goes on trying, and a turn or a
+session that did end meanwhile is noticed once the screen can be read.
+
+Nothing is typed into the session until then. Your **Merge** click is refused with `the session isn't responding: try again
+in a moment`; a step Code Factory was to type itself, such as the merge, is typed once the session responds. If it stops
+responding while something is being typed, Code Factory can't tell whether that went in, and doesn't type it again: look at
+the session's window first. A job whose next step was being typed then shows as **stalled**.
+
 ## Slots: how many run at once
 
 Each repo has a number of **sessions at once**, set in its settings (the gear by its name); 1 unless you change it. Each

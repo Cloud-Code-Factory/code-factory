@@ -130,7 +130,8 @@ Code's own there (such as `/clear` or `/cost`), or the terminal ends.
 A plain-text question is read from the screen, so one can be missed. A session that finished its turn any other way isn't
 marked, including one that asked earlier in its message, or without a question mark ("Let me know which you prefer."), nor
 is one whose background agents or shells still run. A **Shell** is never checked. On a worker that can't be reached, a
-terminal stays as it was last seen until the worker is back.
+terminal stays as it was last seen until the worker is back, and so does one whose session [isn't
+responding](/docs/concepts/jobs/#when-a-session-isnt-responding); a review terminal has no **Merge** meanwhile.
 
 ## Terminals on a worker
 

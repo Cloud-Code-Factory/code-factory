@@ -43,6 +43,10 @@ _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen t
 Every job and Claude terminal waiting on you, the longest waiting first, each with why. The desktop shows it as a chip in the header that opens the list; a phone, at the top of Overview; a wall display, over all of its screen but the foot (the accounts, the workers and any graph).
 _Avoid_: banner, alerts
 
+**Not responding**:
+A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no answer, or couldn't be asked. It says nothing of the session, so a job keeps its status, its turn isn't ended, nobody is notified, and nothing is typed into it until its screen can be read again. It isn't a job status and isn't saved. Not **gone**, which is only what tmux itself answers when the window or its server isn't there: that fails a job.
+_Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
+
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target

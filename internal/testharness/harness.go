@@ -156,6 +156,8 @@ type Options struct {
 	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose calls FailTmux, HangTmux and
 	// DelayTmux break until MendTmux (tmuxbreak.go), as when tmux can't be read or the machine is slow.
 	BreakableTmux bool
+	// TmuxLimit is how long the server gives one call to the Mac's tmux (-tmux-limit); 0: the usual.
+	TmuxLimit time.Duration
 	// ChooseFolder tells the server it can show the folder picker (the fake osascript's; SetFolderPicker says what
 	// it answers), as on macOS.
 	ChooseFolder bool
@@ -526,6 +528,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		"-remote-bind", "127.0.0.1", // remote access, when a test's config turns it on, on loopback only
 		"-tmux-socket", sock, "-screen-check", ScreenCheck.String(), "-refresh", refresh.String(),
 		fmt.Sprintf("-choose-folder=%t", o.ChooseFolder)}
+	if o.TmuxLimit > 0 {
+		s.argv = append(s.argv, "-tmux-limit", o.TmuxLimit.String())
+	}
 	if o.RemoteIdle != 0 {
 		s.argv = append(s.argv, "-remote-idle", o.RemoteIdle.String())
 	}

@@ -803,7 +803,7 @@ func TestASessionThatEndedAfterItsJobMovedFailsOnTheSameCheck(t *testing.T) {
 	}
 	// The first screen read, whichever job's it is, waits; both sessions are dead.
 	script := "#!/bin/sh\nd='" + b.dir + "'\n" + `case "$*" in
-*display-message*"-t %"*) if [ ! -e "$d/asked" ]; then echo "$*" > "$d/asked"; while [ ! -e "$d/go" ]; do sleep 0.02; done; fi; exit 1 ;;
+*display-message*"-t %"*) if [ ! -e "$d/asked" ]; then echo "$*" > "$d/asked"; while [ ! -e "$d/go" ]; do sleep 0.02; done; fi; echo "can't find pane" >&2; exit 1 ;;
 *list-windows*) echo '@9  other' ;;
 esac
 `
