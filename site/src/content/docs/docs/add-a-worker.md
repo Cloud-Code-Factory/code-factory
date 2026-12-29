@@ -112,7 +112,8 @@ there. **Open the setup checklist** opens it at any other time.
 
 The **Tools** step's **Install** button installs what the machine lacks: what Code Factory itself needs (tmux, git, gh,
 Node, also when it is too old, and Claude Code), and [your repos' own tools](/docs/where-jobs-run/#tools-a-repo-needs)
-that it knows, such as Go and `make`.
+that it knows, such as Go and `make`, or that you gave [an install command](/docs/where-jobs-run/#your-own-install-commands)
+for.
 
 1. Click **Install**. It shows the exact commands, and nothing has run yet. Those that use sudo, and so run as root, are
    marked.
@@ -156,8 +157,8 @@ as root.
 Docker is never among them unless you tick **Install Docker too**, which is [a choice of its
 own](/docs/where-jobs-run/#docker-on-a-worker).
 
-A repo's tool that Code Factory doesn't know is listed under **Install by hand** too, with the repo that needs it. Only
-the console on this Mac can install on a worker.
+A repo's tool that Code Factory doesn't know, and that has no install command of yours, is listed under **Install by hand**
+too, with the repo that needs it. Only the console on this Mac can install on a worker.
 
 ## Sign it in
 

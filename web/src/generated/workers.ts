@@ -190,8 +190,17 @@ export interface InstallCommand {
   tools: string[]; // what it is for
   repos?: string[]; // those that need it, for repos' tools
   /**
-   * Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know, and for packages on a
-   * machine whose package manager it doesn't: they are left to the operator.
+   * Own are the repos whose settings give the command, which is then the operator's own; none for one of Code Factory's.
+   */
+  own?: string[];
+  /**
+   * Differ are the repos whose settings give different commands for the tool: none is run, and there is no Command.
+   */
+  differ?: string[];
+  /**
+   * Command is what to run on the worker; "" for a repo's tool that Code Factory doesn't know and nobody gave a command
+   * for, or that repos give different ones for, and for packages on a machine whose package manager it doesn't know: they
+   * are left to the operator.
    */
   command?: string;
   sudo?: boolean; // it, or part of it, runs as root through sudo

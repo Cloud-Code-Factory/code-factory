@@ -1,9 +1,13 @@
 package server_test
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -34,4 +38,44 @@ func TestARepoToolTheWorkerLacksKeepsItsJobsOff(t *testing.T) {
 	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","workerTools":[]}`); code != http.StatusOK || !strings.Contains(string(b), `"workerTools":[]`) {
 		t.Fatalf("clearing the tools: %d %s", code, b)
 	}
+}
+
+// An install command is saved from the Mac for a command on the list and no other, and the workers are looked at again when
+// one changes, so the plan shown has it.
+func TestARepoToolsInstallCommand(t *testing.T) {
+	rig := startWorkers(t, `{"repos": [{"name": "acme/web", "whereJobsRun": "workers-first", "workerTools": ["just"]}], "workers": [{"alias": "box", "sessionsAtOnce": 1}]}`)
+	post := func(body string) (int, string) {
+		t.Helper()
+		resp := rig.do("POST", "/api/repo", body)
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	for body, want := range map[string]string{
+		`{"name": "acme/web", "workerToolInstalls": {"cargo": "get cargo"}}`:                              `"cargo" has an install command and isn't among`,
+		`{"name": "acme/web", "workerTools": ["docker"], "workerToolInstalls": {"docker": "get docker"}}`: "docker can't have an install command",
+	} {
+		if code, b := post(body); code != http.StatusBadRequest || !strings.Contains(jsonText(t, b), want) {
+			t.Errorf("%s: %d %s", body, code, b)
+		}
+	}
+	for i, command := range []string{"get just", "get just 2"} {
+		if code, b := post(`{"name": "acme/web", "workerToolInstalls": {"just": "` + command + `"}}`); code != http.StatusOK || !strings.Contains(b, `"workerToolInstalls":{"just":"`+command+`"}`) {
+			t.Fatalf("saving %s: %d %s", command, code, b)
+		}
+		for deadline := time.Now().Add(20 * time.Second); len(slices.DeleteFunc(rig.checker.checked(), func(a string) bool { return a != "box" })) != i+1; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("after %s, the worker was checked: %q", command, rig.checker.checked())
+			}
+		}
+	}
+}
+
+// jsonText is the error a refusal's body has.
+func jsonText(t *testing.T, body string) string {
+	t.Helper()
+	var v struct{ Error string }
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	return v.Error
 }

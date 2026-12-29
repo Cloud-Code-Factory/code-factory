@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -83,6 +84,14 @@ func (e RepoEdit) apply(r *config.Repo) error {
 			r.WorkerTools = nil
 		}
 	}
+	if e.WorkerToolInstalls != nil {
+		for _, t := range slices.Sorted(maps.Keys(*e.WorkerToolInstalls)) {
+			if !slices.Contains(r.WorkerTools, t) {
+				return config.Invalid{Msg: fmt.Sprintf("%q has an install command and isn't among the commands the repo's jobs need on a worker: list it there too", t)}
+			}
+		}
+		r.WorkerToolInstalls = *e.WorkerToolInstalls // the config's checks see to the rest
+	}
 	if e.Labels != nil {
 		r.Labels = config.Labels{Ready: strings.TrimSpace(e.Labels.Ready),
 			InProgress: strings.TrimSpace(e.Labels.InProgress), Triage: strings.TrimSpace(e.Labels.Triage)}
@@ -115,22 +124,23 @@ func cleanLabels(in []string) []string {
 
 // editRepo changes a repo's config: its Merge applies to running jobs too (switched to Auto, its jobs waiting for
 // the Merge click merge), the rest to jobs started after the edit. 404 for a repo the config doesn't have, 400 for an edit its checks refuse (an
-// unknown account, say). An edit that carries a folder, or the switch to or from the repo's own clone, is the Mac's
+// unknown account, say). An edit that carries a folder, the switch to or from the repo's own clone or install commands is the Mac's
 // alone (ADR 0009): from a remote device it is refused whole, even with what is saved now.
 func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 	var req RepoEdit
 	if !decode(w, r, &req) {
 		return
 	}
-	if (req.Folder != nil || req.OwnClone != nil) && !thisMachine(w, r) {
+	if (req.Folder != nil || req.OwnClone != nil || req.WorkerToolInstalls != nil) && !thisMachine(w, r) {
 		return
 	}
 	var was string // read under UpdateRepo's lock, so two edits at once see each one's switch to Auto once
 	var wasTools []string
+	var wasInstalls map[string]string
 	var wasOnWorkers bool
 	repo, err := s.cfg.UpdateRepo(req.Name, func(r *config.Repo) error {
 		was = r.Merge
-		wasTools, wasOnWorkers = r.WorkerTools, r.MayRunOnWorkers()
+		wasTools, wasInstalls, wasOnWorkers = r.WorkerTools, r.WorkerToolInstalls, r.MayRunOnWorkers()
 		return req.apply(r)
 	})
 	logAction("edit repo", err, "repo", req.Name)
@@ -143,9 +153,9 @@ func (s *Server) editRepo(w http.ResponseWriter, r *http.Request) {
 		// mid-way would cancel the typing and stall the jobs.
 		s.Jobs.MergeSettingChanged(context.WithoutCancel(r.Context()), repo.Name)
 	}
-	if s.Workers != nil && (!slices.Equal(wasTools, repo.WorkerTools) ||
+	if s.Workers != nil && (!slices.Equal(wasTools, repo.WorkerTools) || !maps.Equal(wasInstalls, repo.WorkerToolInstalls) ||
 		wasOnWorkers != repo.MayRunOnWorkers() && len(repo.WorkerTools) > 0) {
-		// The workers are looked at for the new tools now, rather than at their next check: the tools changed,
+		// The workers are looked at for the new tools now, rather than at their next check: the tools changed, or an install command, which is in the plan shown,
 		// or the repo took to workers (or left them) with some, which changes what the checks look for. An asleep Fly
 		// Sprite is left to sleep, as the Monitor's periodic check leaves it (Rest), one never checked included (Last
 		// says it is Asleep too): a job's start checks it for its repo's tools.
@@ -373,10 +383,14 @@ func repoConfigView(r config.Repo) RepoConfig {
 	if tools == nil {
 		tools = []string{}
 	}
+	installs := r.WorkerToolInstalls
+	if installs == nil {
+		installs = map[string]string{}
+	}
 	return RepoConfig{Name: r.Name, Folder: r.Folder, CloneFolder: config.Repo{Name: r.Name}.MacFolder(""), Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
 		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun,
 		NeverUseWorkers: r.NeverUseWorkers,
-		WorkerTools:     tools, Model: r.Model}
+		WorkerTools:     tools, WorkerToolInstalls: installs, Model: r.Model}
 }
 
 func (s *Server) accountsView() []Account {

@@ -1037,7 +1037,8 @@ scenes.push({
       repo("storefront", {
         sessionsAtOnce: 4,
         whereJobsRun: "workers-first",
-        workerTools: ["go", "make"],
+        workerTools: ["just", "go", "make"],
+        workerToolInstalls: { just: "curl -fsSL https://just.systems/install.sh | bash -s -- --to ~/.local/bin" },
         machines: [
           { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
           { worker: "mini", sessionsAtOnce: 5, slotsHeld: 0, pick: true },

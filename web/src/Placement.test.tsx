@@ -477,6 +477,27 @@ describe("Commands its jobs need on a worker", () => {
     );
   });
 
+  it("takes an install command for each it can have one for, and sends those of the names still listed", async () => {
+    const api = installFakeApi({ repos: [{ ...repo, workerTools: ["just", "jq"], workerToolInstalls: { just: "get just", jq: "get jq" } }] });
+    openLink();
+    render(<App />);
+    fireEvent.click(within(await panel()).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    const command = (tool: string) => within(form).queryByRole("textbox", { name: `Install command for ${tool}` });
+    expect(command("just")).toHaveValue("get just");
+    expect(form).toHaveTextContent(/kept as plain text in Code Factory's config and shown on devices with remote access, so put no secret in it/);
+    fireEvent.change(within(form).getByRole("textbox", { name: "Commands its jobs need on a worker" }), { target: { value: "just cargo docker git make" } });
+    for (const tool of ["jq", "docker", "git"]) expect(command(tool)).not.toBeInTheDocument();
+    fireEvent.change(command("cargo")!, { target: { value: "get rust |\n  sh" } });
+    fireEvent.change(command("make")!, { target: { value: "  " } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await screen.findByRole("region", { name: "acme/widgets" });
+    expect(api.calls.find((c) => c.path === "/api/repo")?.body).toMatchObject({
+      workerTools: ["just", "cargo", "docker", "git", "make"],
+      workerToolInstalls: { just: "get just", cargo: "get rust |\n  sh" },
+    });
+  });
+
   it("says that a worker's checklist installs what it knows on a click, and that an empty list is fine", async () => {
     installFakeApi({ repos: [repo] });
     openLink();
@@ -485,7 +506,7 @@ describe("Commands its jobs need on a worker", () => {
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     const hint = within(form).getByText(/beyond tmux, git, gh, node and claude/);
     expect(hint).toHaveTextContent(/only to workers that have all of them/);
-    expect(hint).toHaveTextContent(/installs Go and the common ones when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers/);
+    expect(hint).toHaveTextContent(/installs Go, the common ones and those with an install command here when you click Install, Docker only if you choose it, and lists the others for you to install. docker counts only while its daemon answers/);
     expect(hint).not.toHaveTextContent(/installs nothing/);
     expect(hint).toHaveTextContent(/Leave it empty when its jobs need nothing else/);
   });

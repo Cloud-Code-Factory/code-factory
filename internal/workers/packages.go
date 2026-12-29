@@ -17,6 +17,7 @@ type system struct {
 	// the user's own.
 	runs bool
 	root bool // the user is root itself: no sudo
+	sudo bool // sudo asks for no password; on macOS read only when an own install command uses it (sudoProbe)
 }
 
 // systemProbe prints how packages can be installed on the worker, one fact a line, for readSystem. It is its own script,
@@ -30,13 +31,20 @@ fi
 exit 0
 `
 
-// readSystem is what systemProbe printed on a worker of this OS, whose user is root or not.
+// sudoProbe prints whether sudo asks for no password, on macOS, where systemProbe doesn't try it. It goes before systemProbe,
+// which exits.
+const sudoProbe = "sudo -n true </dev/null >/dev/null 2>&1 && echo sudo\n"
+
+// readSystem is what systemProbe and sudoProbe printed on a worker of this OS, whose user is root or not.
 func readSystem(goos string, root bool, out []byte) system {
 	s := system{root: root}
 	for line := range strings.Lines(string(out)) {
 		switch strings.TrimSpace(line) {
 		case "runs":
 			s.runs = true
+			s.sudo = s.sudo || goos != "darwin"
+		case "sudo":
+			s.sudo = true
 		case "manager apt", "manager dnf", "manager brew":
 			s.manager = strings.TrimPrefix(strings.TrimSpace(line), "manager ")
 		}

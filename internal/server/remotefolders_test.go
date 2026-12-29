@@ -19,7 +19,7 @@ import (
 // a repo by its GitHub name goes with the live terminal (remoteaddrepo_test.go).
 
 const foldersConfig = `{
-  "repos": [{"name": "acme/widgets", "folder": "/tmp", "account": "", "sessionsAtOnce": 1, "merge": "ask"}],
+  "repos": [{"name": "acme/widgets", "folder": "/tmp", "account": "", "sessionsAtOnce": 1, "merge": "ask", "workerTools": ["just"], "workerToolInstalls": {"just": "get just"}}],
   "accounts": [{"name": "work", "configDir": "/tmp/claude-work"}, {"name": "spare", "configDir": "/tmp/claude-spare"}]
 }`
 
@@ -128,7 +128,7 @@ func (rig *foldersRig) config(t *testing.T) *config.Config {
 
 var remoteLevels = []string{"lan", "internet"}
 
-// A repo edit carrying a folder or the switch to or from its own clone, or an account edit carrying a config folder, is refused whole from a remote device,
+// A repo edit carrying a folder, the switch to or from its own clone or install commands, or an account edit carrying a config folder, is refused whole from a remote device,
 // even when the folder is the one saved: none of its other fields are applied either.
 func TestRemoteCantChangeAFolder(t *testing.T) {
 	testharness.Parallel(t)
@@ -140,6 +140,8 @@ func TestRemoteCantChangeAFolder(t *testing.T) {
 				{"/api/repo", `{"name": "acme/widgets", "folder": "/tmp", "sessionsAtOnce": 3}`},
 				{"/api/repo", `{"name": "acme/widgets", "ownClone": true, "sessionsAtOnce": 3}`},
 				{"/api/repo", `{"name": "acme/widgets", "ownClone": false, "sessionsAtOnce": 3}`},
+				{"/api/repo", `{"name": "acme/widgets", "workerToolInstalls": {"just": "get just"}, "sessionsAtOnce": 3}`},
+				{"/api/repo", `{"name": "acme/widgets", "workerToolInstalls": {}, "sessionsAtOnce": 3}`},
 				{"/api/account", `{"name": "work", "configDir": "/tmp/claude-work", "usageCap": 50}`},
 			} {
 				code, msg := rig.post(where, c[0], c[1])
@@ -195,6 +197,21 @@ func TestRemoteStillEditsTheOtherFields(t *testing.T) {
 		}
 		if _, ok := cfg.Account("extra"); ok {
 			t.Errorf("%s: the account is still there", where)
+		}
+	}
+}
+
+// A remote device sees a repo's install commands and edits the list of names, which drops the command of one it takes off.
+func TestRemoteEditsTheToolsAndSeesTheirInstallCommands(t *testing.T) {
+	testharness.Parallel(t)
+	for _, where := range remoteLevels {
+		rig := startFolders(t, false)
+		code, b := rig.post(where, "/api/repo", `{"name": "acme/widgets", "workerTools": ["just", "make"]}`)
+		if code != http.StatusOK || !strings.Contains(b, `"workerToolInstalls":{"just":"get just"}`) {
+			t.Errorf("%s: a name added: %d %s", where, code, b)
+		}
+		if code, b = rig.post(where, "/api/repo", `{"name": "acme/widgets", "workerTools": ["make"]}`); code != http.StatusOK || !strings.Contains(b, `"workerToolInstalls":{}`) {
+			t.Errorf("%s: a name taken off: %d %s", where, code, b)
 		}
 	}
 }

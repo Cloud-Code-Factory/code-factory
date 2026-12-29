@@ -317,6 +317,11 @@ export interface RepoConfig {
    */
   workerTools: string[];
   /**
+   * WorkerToolInstalls are the operator's own install commands for some of them, by the command's name; none is {}. A
+   * remote device sees them and can't change them.
+   */
+  workerToolInstalls: { [key: string]: string};
+  /**
    * Model is the model its sessions start with; "" follows State.DefaultModel.
    */
   model: '' | 'opus' | 'sonnet';
@@ -386,6 +391,12 @@ export interface RepoEdit {
    * WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
    */
   workerTools?: string[];
+  /**
+   * WorkerToolInstalls are all the repo's install commands, by the name of the command each installs, which is on the
+   * list: they replace those saved, and a blank one is none. A command taken off the list loses its own without this. Only
+   * the Mac's console sends it: a remote device's edit that has it at all is refused whole (ADR 0009).
+   */
+  workerToolInstalls?: { [key: string]: string};
   model?: '' | 'opus' | 'sonnet'; // "" follows the default model
 }
 /**

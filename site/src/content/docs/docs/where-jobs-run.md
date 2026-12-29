@@ -62,10 +62,39 @@ workers](#which-jobs-run-on-a-worker):
   `sqlite3`, `unzip` and `zip` aren't installed for you either.
 - **`docker`** is there only while its daemon answers, and is installed only if you choose it: see
   [Docker on a worker](#docker-on-a-worker).
-- **Any other command** is listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where
-  it comes from. Install it on the worker, then click **Check again**.
+- **Any other command** is installed with the [install command](#your-own-install-commands) you give for it. Without one, it is
+  listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where it comes from. Install it on
+  the worker, then click **Check again**.
 
-![A repo's settings with workers: Where jobs run on Workers first, then the Mac, Never use workers off, and Commands its jobs need on a worker set to go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows](../../../assets/shots/repo-settings.png)
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, Never use workers off, and Commands its jobs need on a worker set to just, go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows; below it an install command for each, with one given for just](../../../assets/shots/repo-settings.png)
+
+### Your own install commands
+
+Under the list, the repo's settings have an **Install command for** each command on it, which you can leave empty. It is shell,
+of one line or more, that `/bin/sh` runs on a worker that lacks the tool. One command serves every worker, whatever its OS: it
+can check `uname` itself.
+
+- **It runs only when you click.** The **Tools** step's **Install** shows it with the other commands, marked as your own and
+  with its repo, and it runs once you click **Run these commands**: never by itself, and never before a job.
+- **It is used in place of Code Factory's own**, for `go` and the common commands too. `docker` can't have one, nor can what
+  every worker needs: `tmux`, `git`, `gh`, `node`, `npm`, `npx` and `claude`.
+- **It runs only for a missing tool**, or a Go that is too old. Code Factory doesn't look at the version of any other, so
+  if you need a certain one, have the command install that.
+- **Several repos can list the same tool.** One command serves them all when only one repo gives it, or all give the same. When
+  they give different ones, none runs, not even Code Factory's own: the tool is under **Install by hand**, with the
+  repos to settle it in.
+- **sudo** works as in Code Factory's own commands: the command is marked, and where sudo would ask for a password it
+  is yours to run, under **Install by hand**. A sudo inside a script it downloads isn't noticed: the command then fails,
+  and its output says why.
+- **The tool has to end up where Code Factory [looks for it](/docs/add-a-worker/#what-a-worker-needs)**, such as
+  `~/.local/bin`. When the command ran and the tool still isn't found, the step says so. Only the last line decides whether
+  a command of several lines worked, so join them with `&&`, or start with `set -e`.
+
+Only the console on this Mac sets install commands. Taking a tool off the list drops its command. They are never read from a file in
+the repo, as anyone who can push to it could then choose what runs on your workers.
+
+**Put no secret in an install command.** It is stored as plain text in the
+[config file](/docs/reference/#a-repos-settings), and devices with [remote access](/docs/remote-access/) show it.
 
 ### Docker on a worker
 

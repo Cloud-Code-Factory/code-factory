@@ -51,6 +51,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     whereJobsRun: "mac",
     neverUseWorkers: (more.whereJobsRun ?? "mac") === "mac", // as a config without it loads
     workerTools: [],
+    workerToolInstalls: {},
     model: "",
     queue: [],
     held: [],
