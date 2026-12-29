@@ -3,7 +3,7 @@
 //
 //   sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh request-claude-review.ts <pr number>
 //
-//   review: requested | exists | already-requested | running | failed | draft | not-started | not-configured
+//   review: requested | exists | already-requested | running | failed | skipped | draft | not-started | not-configured
 //   url: <the summary comment, the run, or the earlier request>  (all but draft, not-started, not-configured)
 //
 // The commit is the pull request's head as GitHub has it, so the review runs on that one whatever is pushed later. Right
@@ -19,9 +19,11 @@
 // `exists`: a summary is already posted (stale or not, whether to re-run is claude-review.ts's
 // report and the user's call), so nothing is posted. `running`: a review run is already under way.
 // `failed`: an earlier review run for this pull request (in the last week) finished without a
-// summary; a re-run spends the token owner's plan, so nothing is posted: tell the user. Neither
-// `failed` nor `not-started` stops a merge: the merge gate goes ahead without a review that can't
-// come and reports it missing (merge-gate.ts).
+// summary; a re-run spends the token owner's plan, so nothing is posted: tell the user.
+// `skipped`: the request's own run skipped its Review job though the pull request was no draft when it
+// was posted, so the repo's workflow doesn't review this pull request (Dependabot's, say). Run again, this
+// says so again. None of `failed`, `skipped` and `not-started` stops a merge: the merge gate goes ahead
+// without a review that can't come and reports it missing (merge-gate.ts).
 // `draft`: the review skips drafts; mark it ready first. `not-started`: the comment started no run;
 // tell the user. Exits 0 on any of these, 2 on a bad argument, 3 when GitHub couldn't be read or
 // written. The review used to start on `ready_for_review`, which GitHub sometimes never delivered
@@ -52,6 +54,12 @@ export interface ReviewRun {
   event?: string;
 }
 
+/** One change of a pull request between draft and ready, from its timeline. */
+export interface DraftChange {
+  event: "ready_for_review" | "converted_to_draft";
+  createdAt: string;
+}
+
 /** What requesting the review reaches outside itself, so a test can stand in for each. */
 export interface RequestDeps {
   /** Whether the repo describes a Claude review (its docs/agents/claude-review.md). */
@@ -64,6 +72,8 @@ export interface RequestDeps {
   comments: () => Comment[] | null;
   /** Its Claude review runs created at or after `sinceMs`, or null when they couldn't be read. */
   runs: (sinceMs: number) => ReviewRun[] | null;
+  /** When it was marked ready or made a draft again, or null when that couldn't be read. */
+  draftChanges: () => DraftChange[] | null;
   /** Posts a comment on the pull request; false when it couldn't. */
   post: (body: string) => boolean;
   now: () => number;
@@ -108,13 +118,12 @@ export const isRequest = (comment: Comment): boolean => {
 export const COMMENT_RUN_WITHIN_MS = 60_000;
 
 /**
- * The runs untrusted authors' comments look to have started. Every comment starts one run, but the
- * Review job skips theirs, so no review comes of it. A run doesn't name its comment, so each run, in
- * order, is paired with the last comment just before it that no earlier run took: with a stranger's
- * comment right after a trusted author's request, one of the two runs stays the request's.
+ * The comment each run looks to have been started by. Every comment starts one run, which doesn't name
+ * it, so each run, in order, is paired with the last comment just before it that no earlier run took:
+ * with another comment right after a request, one of the two runs stays the request's.
  */
-export function startedByUntrusted(runs: ReviewRun[], comments: Comment[]): Set<ReviewRun> {
-  const theirs = new Set<ReviewRun>();
+function starters(runs: ReviewRun[], comments: Comment[]): Map<ReviewRun, Comment> {
+  const paired = new Map<ReviewRun, Comment>();
   const taken = new Set<Comment>();
   const byTime = (a: { createdAt: string }, b: { createdAt: string }) => Date.parse(a.createdAt) - Date.parse(b.createdAt);
   // The pull request's own events start runs too, with no comment.
@@ -129,9 +138,86 @@ export function startedByUntrusted(runs: ReviewRun[], comments: Comment[]): Set<
       .at(-1);
     if (starter === undefined) continue;
     taken.add(starter);
-    if (!isTrusted(starter.association)) theirs.add(run);
+    paired.set(run, starter);
   }
-  return theirs;
+  return paired;
+}
+
+/**
+ * The runs untrusted authors' comments look to have started: the Review job skips theirs, so no review
+ * comes of them.
+ */
+export function startedByUntrusted(runs: ReviewRun[], comments: Comment[]): Set<ReviewRun> {
+  const theirs = [...starters(runs, comments)].filter(([, comment]) => !isTrusted(comment.association));
+  return new Set(theirs.map(([run]) => run));
+}
+
+/**
+ * A review run queued or running. One whose jobs aren't listed yet counts while it's recent, unless an
+ * untrusted author's comment started it: its Review job will skip.
+ */
+export function underway(runs: ReviewRun[], comments: Comment[], now: number): ReviewRun | undefined {
+  const strangers = startedByUntrusted(runs, comments);
+  return runs.find(
+    (run) =>
+      run.review === "active" ||
+      (run.review === "unknown" && Date.parse(run.createdAt) >= now - RUNNING_WINDOW_MS && !strangers.has(run)),
+  );
+}
+
+/** The latest request by a trusted author: a person may ask again, and that ask is what counts. */
+export function latestRequest(comments: Comment[]): Comment | undefined {
+  return comments.filter(isRequest).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+}
+
+/**
+ * The request's own run, when it skipped the Review job. Any other comment's run skips that job too, and
+ * must not be taken for the request's: for the minute in which the request's run may still start, a run
+ * that an earlier comment with no run of its own could have started isn't settled as the request's.
+ */
+export function skippedOwnRun(
+  asked: Comment,
+  comments: Comment[],
+  runs: ReviewRun[],
+  now: number,
+): ReviewRun | undefined {
+  const paired = starters(runs, comments);
+  const own = runs.find((run) => paired.get(run) === asked);
+  if (own?.review !== "skipped") return undefined;
+  if (Date.parse(asked.createdAt) >= now - COMMENT_RUN_WITHIN_MS) {
+    const withRun = new Set(paired.values());
+    const unsettled = comments.some((comment) => {
+      const age = Date.parse(own.createdAt) - Date.parse(comment.createdAt);
+      return !withRun.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+    });
+    if (unsettled) return undefined;
+  }
+  return own;
+}
+
+/**
+ * Whether the pull request was a draft at a time, from its changes and whether it is one now. A change
+ * in the very same second leaves open which came first: taken as a draft, whose review can still come.
+ */
+export function wasDraftAt(changes: DraftChange[], isDraft: boolean, at: string): boolean {
+  const when = Date.parse(at);
+  const byTime = [...changes].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  if (byTime.some((change) => Date.parse(change.createdAt) === when)) return true;
+  const before = byTime.filter((change) => Date.parse(change.createdAt) < when).at(-1);
+  if (before !== undefined) return before.event === "converted_to_draft";
+  const after = byTime[0];
+  return after === undefined ? isDraft : after.event === "ready_for_review";
+}
+
+/** Reports a request the workflow skipped on a pull request that was no draft. */
+function reportSkipped(deps: RequestDeps, run: ReviewRun): number {
+  deps.log("review: skipped");
+  deps.log(`url: ${run.url}`);
+  deps.log(
+    "the repo's Claude review workflow skipped this pull request, so no review is coming; tell the user. " +
+      "The merge goes ahead without a review.",
+  );
+  return 0;
 }
 
 export function requestReview(deps: RequestDeps): number {
@@ -165,6 +251,24 @@ export function requestReview(deps: RequestDeps): number {
   // code-factory asks once per pull request, whichever trusted author asked first: a second ask is a second, paid run.
   const asked = comments.find((comment) => isRequest(comment));
   if (asked !== undefined) {
+    const runs = deps.runs(deps.now() - LOOKBACK_MS);
+    if (runs === null) {
+      deps.warn("request-claude-review: couldn't read the Claude review runs.");
+      return 3;
+    }
+    const latest = latestRequest(comments) ?? asked;
+    const skipped =
+      underway(runs, comments, deps.now()) === undefined
+        ? skippedOwnRun(latest, comments, runs, deps.now())
+        : undefined;
+    if (skipped !== undefined) {
+      const changes = deps.draftChanges();
+      if (changes === null) {
+        deps.warn("request-claude-review: couldn't read when the pull request was a draft.");
+        return 3;
+      }
+      if (!wasDraftAt(changes, pr.isDraft, latest.createdAt)) return reportSkipped(deps, skipped);
+    }
     deps.log("review: already-requested");
     deps.log(`url: ${asked.url}`);
     return 0;
@@ -177,15 +281,7 @@ export function requestReview(deps: RequestDeps): number {
   }
   // A run whose jobs aren't listed yet counts as going while it's recent: it is likely an earlier
   // request's (a run that stopped half way, say), and posting over it would queue a second review.
-  // Not one an untrusted author's comment started: its Review job will skip.
-  const strangers = startedByUntrusted(earlier, comments);
-  const running = earlier.find(
-    (run) =>
-      run.review === "active" ||
-      (run.review === "unknown" &&
-        Date.parse(run.createdAt) >= deps.now() - RUNNING_WINDOW_MS &&
-        !strangers.has(run)),
-  );
+  const running = underway(earlier, comments, deps.now());
   if (running !== undefined) {
     deps.log("review: running");
     deps.log(`url: ${running.url}`);
@@ -247,6 +343,17 @@ export function requestReview(deps: RequestDeps): number {
         return 0;
       }
       pending = runs.find((run) => run.review === "unknown");
+      if (pending !== undefined || !runs.some((run) => run.review === "skipped")) continue;
+      // Read again for the request just posted: its time on GitHub's clock tells its run from another comment's.
+      const since = deps.comments();
+      if (since === null) {
+        deps.warn("request-claude-review: couldn't read the pull request's comments.");
+        return 3;
+      }
+      const mine = latestRequest(since);
+      const skipped = mine && skippedOwnRun(mine, since, runs, deps.now());
+      // It was no draft when read just before the post, so its draft history isn't needed.
+      if (skipped !== undefined) return reportSkipped(deps, skipped);
     }
     // A run whose jobs GitHub hasn't listed yet is likely this comment's: posting again would
     // queue a second, paid review behind it.
@@ -363,6 +470,26 @@ export function reviewRuns(pr: string, branch: string | undefined, sinceMs: numb
   return runs;
 }
 
+/** When the pull request was marked ready or made a draft again, or null when GitHub couldn't be read. */
+export function draftChanges(pr: string): DraftChange[] | null {
+  const out = gh([
+    "api",
+    `repos/{owner}/{repo}/issues/${pr}/timeline`,
+    "--paginate",
+    "--jq",
+    '.[] | select(.event == "ready_for_review" or .event == "converted_to_draft") | {event, createdAt: .created_at}',
+  ]);
+  if (out === null) return null;
+  try {
+    return out
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as DraftChange);
+  } catch {
+    return null;
+  }
+}
+
 function liveDeps(pr: string): RequestDeps {
   // The pull request's branch, for runs its own events started (pull_request runs name no PR).
   let branch: string | undefined;
@@ -398,6 +525,7 @@ function liveDeps(pr: string): RequestDeps {
       }
     },
     runs: (sinceMs) => reviewRuns(pr, branch, sinceMs),
+    draftChanges: () => draftChanges(pr),
     post: (body) => gh(["pr", "comment", pr, "--body", body]) !== null,
     now: () => Date.now(),
     sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),

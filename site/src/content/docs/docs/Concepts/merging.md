@@ -163,6 +163,8 @@ comment, when:
 
 - the review's run finished without posting one: a missing secret, an expired token, plan limits, or a commit that isn't
   the pull request's;
+- the repo's review workflow skipped this pull request, as one may for Dependabot's. A review skipped because the pull
+  request was still a draft when it was asked for doesn't count: the merge step waits for that one;
 - the comment started no run at all, as when the workflow is off.
 
 **When you ask for one yourself,** name one of the pull request's commits. The review covers that commit, even when a

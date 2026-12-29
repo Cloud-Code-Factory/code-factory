@@ -46,6 +46,10 @@ Changed for code-factory after that, test first (`request-claude-review.ts` only
   untrusted author's comment started isn't taken for a review on its way.
 - A `pull_request` run counts only when its head is in the repo itself: anyone can open a pull request
   from a fork's branch of the same name, and its failed run would read as this one's.
+- `skipped`: a request whose own run skipped its Review job on a pull request that was no draft then means the repo's
+  workflow doesn't review it, so nothing waits for a summary (#303). Every comment's run skips that job, so runs are
+  paired with comments (`skippedOwnRun()`), and whether it was a draft is read from its timeline (`wasDraftAt()`).
+  `merge-gate.ts` uses both.
 - It reads up to 256 MiB from `gh`, not Node's 1 MiB, so a stranger's long comments can't stop it.
 
 `claude-review.ts` changed too: it reads up to 256 MiB from `gh` for the same reason, each comment carries its author's association, and its `verdict: none` note no longer says a merge stops there,

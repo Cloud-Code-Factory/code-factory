@@ -8,7 +8,7 @@
 //   fix: <what> …                          (one per thing to fix or answer, after `gate: fix`)
 //   wait: <what> …                         (one per thing still on its way)
 //   stale: yes, <k> commits after it <url> (a stale Claude review: report it, it doesn't block)
-//   missing: claude-review <url> (failed | not-started)
+//   missing: claude-review <url> (failed | skipped | not-started)
 //                                          (a Claude review that can't come: report it, it doesn't block)
 //   untrusted: <k> unresolved review threads left
 //                                          (untrusted authors' threads, never their text: report it, it doesn't block)
@@ -23,7 +23,9 @@
 // is fixed (it reads as stale) or answered (a trusted author's comment after it). With no summary, it waits while the
 // review is on its way (never requested yet, just requested, or its run queued or running) and goes
 // ahead without it when it can't come: a review run finished with no summary (a missing secret, an
-// expired token, plan limits, a request whose commit isn't the pull request's), or the `@claude review` comment started no run. Only a trusted
+// expired token, plan limits, a request whose commit isn't the pull request's), the repo's workflow
+// skipped the pull request (the request's own run skipped its Review job, though the pull request was no
+// draft when it was posted; when it was one, the gate waits), or the `@claude review` comment started no run. Only a trusted
 // author's `@claude review`, with or without a commit, counts as a request. It never waits and
 // never posts: wait-for-checks.ts and claude-review.ts do the waiting.
 //
@@ -58,11 +60,14 @@ import { isTrusted } from "./issue-context.ts";
 import { NOT_OWN_EXIT, notOwn, OWN_FIELDS, type PullRequestHead } from "./own-pull-request.ts";
 import {
   COMMENT_RUN_WITHIN_MS,
-  isRequest,
+  draftChanges,
+  latestRequest,
   LOOKBACK_MS,
   reviewRuns,
-  RUNNING_WINDOW_MS,
+  skippedOwnRun,
   startedByUntrusted,
+  underway,
+  wasDraftAt,
   type ReviewRun,
 } from "./request-claude-review.ts";
 
@@ -97,12 +102,10 @@ export interface GateInput {
   comments: Comment[];
   /** Whether the repo describes a Claude review, so the gate waits for one that is on its way. */
   claudeReview: boolean;
-  /** The pull request's Claude review runs of the last week, read before the comments. */
-  reviewRuns: ReviewRun[];
+  /** Where the Claude review stands while no summary has posted; undefined once one has, or in a repo without the review. */
+  missing: MissingReview | undefined;
   /** What the repo gate check asks for; empty without one. */
   repoGateCheck: RepoGateLine[];
-  /** When it was read, in ms. */
-  now: number;
 }
 
 /** One `fix: <text>` or `wait: <text>` line a repo gate check printed. */
@@ -118,24 +121,17 @@ export interface RepoGateLine {
 export const NOT_STARTED_AFTER_MS = 5 * 60_000;
 
 /** Where a Claude review with no summary stands: on its way, or one that can't come. */
+export type MissingReview = { state: "waiting" } | { state: "failed" | "skipped" | "not-started"; url: string };
+
+/** Works that out. `wasDraft` says whether the pull request was a draft at a time, and is asked only when it matters. */
 export function missingReview(
   comments: Comment[],
   runs: ReviewRun[],
   now: number,
-): { state: "waiting" } | { state: "failed" | "not-started"; url: string } {
-  const strangers = startedByUntrusted(runs, comments);
-  const going = runs.some(
-    (run) =>
-      run.review === "active" ||
-      (run.review === "unknown" &&
-        Date.parse(run.createdAt) >= now - RUNNING_WINDOW_MS &&
-        !strangers.has(run)),
-  );
-  if (going) return { state: "waiting" };
-  // The latest request by a trusted author (anyone else's starts no review): a person may ask again after a run failed, and that ask is what counts.
-  const asked = comments
-    .filter((comment) => isRequest(comment))
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  wasDraft: (at: string) => boolean,
+): MissingReview {
+  if (underway(runs, comments, now) !== undefined) return { state: "waiting" };
+  const asked = latestRequest(comments);
   // Only a run that started at or after the latest request answers it: an older failed run (one
   // before a re-request, or an earlier pull request's on the same branch) says nothing about it.
   const failed = runs.find(
@@ -144,28 +140,27 @@ export function missingReview(
       (asked === undefined || Date.parse(run.createdAt) >= Date.parse(asked.createdAt)),
   );
   if (failed !== undefined) return { state: "failed", url: failed.url };
-  // A request whose own run skipped the Review job (posted on a draft) or was cancelled did start a
-  // run, so it isn't `not-started`, and a review could still come: it stays a wait (the merge
-  // skill calls a wait that never moves stuck). Every comment starts a run whose Review job skips,
-  // so the request's own run is the first at or after it, within a minute of it; a later comment's
-  // run says nothing about the request.
-  if (asked !== undefined) {
-    const askedAt = Date.parse(asked.createdAt);
-    const own = runs
-      .filter((run) => Date.parse(run.createdAt) >= askedAt && !strangers.has(run))
-      .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
-    if (
-      own !== undefined &&
-      (own.review === "skipped" || own.review === "cancelled") &&
-      Date.parse(own.createdAt) - askedAt <= COMMENT_RUN_WITHIN_MS
-    ) {
-      return { state: "waiting" };
-    }
+  // Never requested: the skill requests it first.
+  if (asked === undefined) return { state: "waiting" };
+  // A request posted on a draft is skipped for that, and a review could still come, so it stays a wait
+  // (the merge skill calls a wait that never moves stuck). Skipped on a ready pull request, the workflow
+  // doesn't review this one, and none is coming.
+  const skipped = skippedOwnRun(asked, comments, runs, now);
+  if (skipped !== undefined) {
+    return wasDraft(asked.createdAt) ? { state: "waiting" } : { state: "skipped", url: skipped.url };
   }
-  if (asked !== undefined && Date.parse(asked.createdAt) < now - NOT_STARTED_AFTER_MS) {
-    return { state: "not-started", url: asked.url };
+  // A request whose own run was cancelled did start one, so it isn't `not-started`, and a review could
+  // still come. Its own is the first at or after it, within a minute of it.
+  const askedAt = Date.parse(asked.createdAt);
+  const strangers = startedByUntrusted(runs, comments);
+  const own = runs
+    .filter((run) => Date.parse(run.createdAt) >= askedAt && !strangers.has(run))
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+  if (own?.review === "cancelled" && Date.parse(own.createdAt) - askedAt <= COMMENT_RUN_WITHIN_MS) {
+    return { state: "waiting" };
   }
-  // Never requested (the skill requests it first), or requested a moment ago.
+  if (askedAt < now - NOT_STARTED_AFTER_MS) return { state: "not-started", url: asked.url };
+  // Requested a moment ago.
   return { state: "waiting" };
 }
 
@@ -222,8 +217,8 @@ export function decide(input: GateInput): GateResult {
   if (input.claudeReview) {
     const found = currentSummary(input.comments, pr.commits);
     if (found === undefined) {
-      const missing = missingReview(input.comments, input.reviewRuns, input.now);
-      if (missing.state === "waiting") {
+      const { missing } = input;
+      if (missing === undefined || missing.state === "waiting") {
         wait.push("claude-review no summary has posted: see request-claude-review.ts and claude-review.ts");
       } else {
         // It can't come: merge without it, and say so. A re-run is a person's call, never ours.
@@ -438,13 +433,18 @@ export function read(pr: string): GateInput | "moved" {
     "comments",
   );
   // The runs matter only while no summary has posted: one that has stands without them.
-  if (readRuns === null && latestSummary(comments) === undefined) {
-    throw new ReadError("claude review runs: couldn't be read");
+  let missing: MissingReview | undefined;
+  if (claudeReview && latestSummary(comments) === undefined) {
+    if (readRuns === null) throw new ReadError("claude review runs: couldn't be read");
+    missing = missingReview(comments, readRuns, now, (at) => {
+      const changes = draftChanges(pr);
+      if (changes === null) throw new ReadError("the pull request's draft history: couldn't be read");
+      return wasDraftAt(changes, first.isDraft, at);
+    });
   }
-  const runs: ReviewRun[] = readRuns ?? [];
   const last = view(pr);
   if (last.headRefOid !== head) return "moved";
-  return { pr: last, checks, threads, comments, claudeReview, reviewRuns: runs, repoGateCheck, now };
+  return { pr: last, checks, threads, comments, claudeReview, missing, repoGateCheck };
 }
 
 if (import.meta.main) {

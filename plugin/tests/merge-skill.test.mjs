@@ -116,3 +116,11 @@ test("merge: it reports the untrusted threads the gate counted, and leaves them 
   const report = skill.match(/\n6\. \*\*Report\*\*[\s\S]*?(?=\n## )/)?.[0] ?? "";
   assert.match(report, /`untrusted:`[\s\S]*how many/);
 });
+
+test("merge: a review the repo's workflow skipped is not waited for, and the report says so", () => {
+  const step = (n) => (skill.match(new RegExp(`\\n${n}\\. \\*\\*[\\s\\S]*?(?=\\n${n + 1}\\. \\*\\*|\\n## )`))?.[0] ?? "").replace(/\s+/g, " ");
+  assert.match(step(2), /`skipped`[^.]*no review is coming/);
+  assert.match(step(3), /Don't run it when step 2 printed `skipped`/);
+  assert.match(step(4), /`missing: claude-review <url> \(failed \| skipped \| not-started\)`/);
+  assert.match(step(6), /`\(skipped\)` because the repo's workflow skipped this pull request/);
+});

@@ -142,9 +142,11 @@ trusted author's earlier `@claude review`, with or without a commit, counts as t
 (`plugin/scripts/claude-review.ts`): a `⚠️` is fixed, or answered in a trusted author's
 later comment, before merging, and a stale one (commits after
 the one it names) is reported but doesn't block. A review still on its way (just requested, its run
-queued or running) is waited for; one that can't come (its run finished with no summary, or the
-request started no run) doesn't block either: the gate prints a `missing: claude-review` line and the
-merge report says it merged without one. See the **Merge gate** and
+queued or running) is waited for; one that can't come (its run finished with no summary, the
+workflow skipped the pull request, as it does Dependabot's, or the request started no run) doesn't block
+either: the gate prints a `missing: claude-review` line and the merge report says it merged without one.
+A skip counts only when the pull request was no draft when the request was posted: a review skipped on a
+draft can still be asked for, so the gate waits, also once it is ready. See the **Merge gate** and
 **Claude review** entries in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## The token

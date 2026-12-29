@@ -95,3 +95,9 @@ test("pull-request: the title is the session's own words, never an issue's title
   assert.match(text, /--title "<your own short summary> \(#<issue>\)"/);
   assert.match(text, /never an issue's title/);
 });
+
+test("pull-request: a review the repo's workflow skipped is not waited for", () => {
+  const text = skill.replace(/\s+/g, " ");
+  assert.match(text, /- `skipped`: the repo's workflow skipped this pull request, so no review is coming/);
+  assert.match(text, /After `skipped` there is no summary to wait for/);
+});
