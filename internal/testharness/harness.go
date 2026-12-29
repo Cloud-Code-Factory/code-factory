@@ -158,6 +158,9 @@ type Options struct {
 	BreakableTmux bool
 	// TmuxLimit is how long the server gives one call to the Mac's tmux (-tmux-limit); 0: the usual.
 	TmuxLimit time.Duration
+	// TmuxLate is how long a call to the Mac's tmux takes before it is late (-tmux-late), and SlowRecovery how long every
+	// call must be in time before a slow Mac no longer is (-slow-recovery); 0: the usual.
+	TmuxLate, SlowRecovery time.Duration
 	// ChooseFolder tells the server it can show the folder picker (the fake osascript's; SetFolderPicker says what
 	// it answers), as on macOS.
 	ChooseFolder bool
@@ -530,6 +533,12 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		fmt.Sprintf("-choose-folder=%t", o.ChooseFolder)}
 	if o.TmuxLimit > 0 {
 		s.argv = append(s.argv, "-tmux-limit", o.TmuxLimit.String())
+	}
+	if o.TmuxLate > 0 {
+		s.argv = append(s.argv, "-tmux-late", o.TmuxLate.String())
+	}
+	if o.SlowRecovery > 0 {
+		s.argv = append(s.argv, "-slow-recovery", o.SlowRecovery.String())
 	}
 	if o.RemoteIdle != 0 {
 		s.argv = append(s.argv, "-remote-idle", o.RemoteIdle.String())

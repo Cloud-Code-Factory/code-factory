@@ -151,7 +151,9 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 			return
 		}
 		// No proof that it is gone: refused, so the page tries again.
-		slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
+		if !tm.FromSlowMac(err) {
+			slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
+		}
 		jsonError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
 		return
 	}
@@ -180,7 +182,9 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 			_ = c.Close(CloseUnreachable, "the worker can't be reached")
 			return
 		}
-		slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
+		if !tm.FromSlowMac(err) {
+			slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
+		}
 		if errors.Is(err, context.DeadlineExceeded) { // tmux gave no answer: the page tries again
 			_ = c.Close(websocket.StatusTryAgainLater, "tmux isn't responding")
 			return
@@ -493,11 +497,11 @@ func (s *session) typing(ctx context.Context, frames <-chan typedFrame) {
 			}
 		case s.tm == nil: // no history to scroll
 		case f.message.Type == "scroll":
-			if err = s.tm.Scroll(ctx, s.pane, f.message.Lines); err != nil {
+			if err = s.tm.Scroll(ctx, s.pane, f.message.Lines); err != nil && !s.tm.FromSlowMac(err) {
 				slog.Warn("terminal: scroll", "pane", s.pane, "err", err)
 			}
 		case f.message.Type == "leave":
-			if err = s.tm.LeaveCopyMode(ctx, s.pane); err != nil {
+			if err = s.tm.LeaveCopyMode(ctx, s.pane); err != nil && !s.tm.FromSlowMac(err) {
 				slog.Warn("terminal: leave copy mode", "pane", s.pane, "err", err)
 			}
 		}
@@ -545,7 +549,9 @@ func (s *session) keys(ctx context.Context, data []byte) (bool, error) {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		// tmux may have typed them, so they aren't sent again, and it says nothing of the pane.
-		slog.Warn("terminal: tmux gave no answer to keys", "pane", s.pane, "bytes", len(data))
+		if !s.tm.FromSlowMac(err) {
+			slog.Warn("terminal: tmux gave no answer to keys", "pane", s.pane, "bytes", len(data))
+		}
 		return true, err
 	}
 	if _, _, lerr := s.tm.Locate(ctx, s.pane); errors.Is(lerr, tmux.ErrGone) {

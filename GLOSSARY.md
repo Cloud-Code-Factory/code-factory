@@ -47,6 +47,10 @@ _Avoid_: banner, alerts
 A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no answer, or couldn't be asked. It says nothing of the session, so a job keeps its status, its turn isn't ended, nobody is notified, and nothing is typed into it until its screen can be read again. It isn't a job status and isn't saved. Not **gone**, which is only what tmux itself answers when the window or its server isn't there: that fails a job.
 _Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
 
+**Slow Mac**:
+The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
+_Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
+
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target

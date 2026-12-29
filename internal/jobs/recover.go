@@ -111,7 +111,7 @@ func (m *Manager) recoverJob(ctx context.Context, j state.Job, ws []tmux.Window)
 		_, _ = m.endAs(ctx, j, failedFor("its session had ended when Code Factory restarted"))
 		return nil
 	}
-	if err := m.TmuxOf(j.Worker).SizeToLatest(ctx, j.Window); err != nil {
+	if err := m.TmuxOf(j.Worker).SizeToLatest(ctx, j.Window); err != nil && !m.TmuxOf(j.Worker).FromSlowMac(err) {
 		slog.Warn("recover: window-size latest", "job", j.ID, "error", err)
 	}
 	if j.RepoConfig == nil { // recorded before jobs kept their repo's settings: it keeps them from now on
