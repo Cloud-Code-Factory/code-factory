@@ -438,26 +438,27 @@ export function read(pr: string): GateInput | "moved" {
   return { pr: last, checks, threads, comments, claudeReview, missing, repoGateCheck };
 }
 
-if (import.meta.main) {
-  const pr = process.argv[2];
+/** Runs the gate as the command does, printing its lines, and returns what to exit with. */
+export function main(args: string[]): number {
+  const pr = args[0];
   if (!pr || !/^\d+$/.test(pr)) {
     process.stderr.write("usage: sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-gate.ts <pr number>\n");
-    process.exit(64);
+    return 64;
   }
   try {
     const input = read(pr);
     if (input === "moved") {
-      console.log("gate: wait");
-      console.log("wait: push the head moved while the gate read it; run this again");
-      process.exit(EXIT.wait);
+      process.stdout.write("gate: wait\nwait: push the head moved while the gate read it; run this again\n");
+      return EXIT.wait;
     }
     const result = decide(input);
-    console.log(`gate: ${result.gate}`);
-    for (const line of result.lines) console.log(line);
-    process.exit(EXIT[result.gate]);
+    process.stdout.write([`gate: ${result.gate}`, ...result.lines].join("\n") + "\n");
+    return EXIT[result.gate];
   } catch (error) {
     if (!(error instanceof ReadError || error instanceof NotOwnError)) throw error;
     process.stderr.write(`merge-gate: ${error.message}\n`);
-    process.exit(error instanceof NotOwnError ? NOT_OWN_EXIT : 3);
+    return error instanceof NotOwnError ? NOT_OWN_EXIT : 3;
   }
 }
+
+if (import.meta.main) process.exit(main(process.argv.slice(2)));

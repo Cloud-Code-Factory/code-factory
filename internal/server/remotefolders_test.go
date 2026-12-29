@@ -177,12 +177,11 @@ func TestRemoteStillEditsTheOtherFields(t *testing.T) {
 		if code, msg := rig.post(where, "/api/skip-close-terminal-confirm", `{"skip": true}`); code != http.StatusOK || !rig.config(t).SkipsCloseTerminalConfirm() {
 			t.Errorf("%s: skipping the close terminal dialog: %d %s", where, code, msg)
 		}
-		if code, msg := rig.post(where, "/api/account", `{"name": "spare", "newName": "extra", "usageCap": 55,
-			"loadHomeClaudeMd": true, "loadHomeClaudeMdOnWorkers": true}`); code != http.StatusOK {
+		if code, msg := rig.post(where, "/api/account", `{"name": "spare", "newName": "extra", "usageCap": 55}`); code != http.StatusOK {
 			t.Fatalf("%s: editing the account: %d %s", where, code, msg)
 		}
 		a, ok := rig.config(t).Account("extra")
-		if !ok || a.ConfigDir != "/tmp/claude-spare" || a.UsageCap != 55 || !a.LoadHomeClaudeMd || !a.LoadHomeClaudeMdOnWorkers {
+		if !ok || a.ConfigDir != "/tmp/claude-spare" || a.UsageCap != 55 {
 			t.Errorf("%s: the account as saved: %+v %v", where, a, ok)
 		}
 		if code, msg := rig.post(where, "/api/account/remove", `{"name": "extra"}`); code != http.StatusOK {

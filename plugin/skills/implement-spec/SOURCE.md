@@ -9,3 +9,6 @@ it and lets the job wait in Needs you, where it would be moved on or failed (#27
 
 Every script is run through `scripts/run.sh`, never with `node`: a job's own `node` is its repo's, from its `.nvmrc`,
 and may be too old for them (#280).
+
+While building, implementers and mergers run the tests a change affects, where the repo's docs say how to choose them,
+in place of its full commands; the full suite then runs once, in the pull-request skill (#328).

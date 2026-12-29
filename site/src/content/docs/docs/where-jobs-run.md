@@ -313,12 +313,10 @@ account. Then, over the worker's SSH connection:
   worker and the command runs the copy; files it sources and tools it needs (`jq`, `node`) aren't copied. With neither,
   or when the command fails or prints nothing, the session shows Code Factory's own line: model, context used, and
   the account's usage. The command is chosen when the job starts.
-- **Your CLAUDE.md.** A job on a named account gets the worker's own `~/.claude/CLAUDE.md` and `~/.claude/rules`
-  only when the account's **… on workers** switch is on (see
-  [Your CLAUDE.md on a named account](/docs/concepts/accounts-and-usage/#your-claudemd-on-a-named-account)). Those files
-  are the worker's, read there as the job starts: this Mac's aren't copied. On a host that comes from an image, such
-  as a Fly Sprite, `~/.claude/CLAUDE.md` is the image's (on a Sprite, Fly's guidance on its own tools), so leave the
-  switch off unless you want that in every job.
+- **Your CLAUDE.md.** This Mac's isn't copied; to load the worker's own on a named account, see
+  [Your CLAUDE.md on a named account](/docs/concepts/accounts-and-usage/#your-claudemd-on-a-named-account). On a host
+  that comes from an image, such as a Fly Sprite, `~/.claude/CLAUDE.md` may be the image's own (on a Sprite, it's Fly's
+  guidance on its own tools), so import it only if you want that in every session there.
 - **Usage.** A job on a worker counts toward its account's [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as a job on
   this Mac does, read every few seconds while it runs. Usage is the account's, not the machine's: the newest reading,
   from this Mac or any worker, is what the cap goes by. A reading from a worker whose clock is more than a minute ahead

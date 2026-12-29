@@ -33,6 +33,14 @@ branch and commit conventions, and whether it has a Claude review. Read them fir
 this skill differ on how a pull request goes up, this skill wins (ADR 0001); on what to check and
 how to build, the repo wins.
 
+**Affected checks.** Step 2 runs the full test suite, once. Every later change on the branch gets the
+**affected checks**: the repo's format, lint and typecheck commands and the tests the change affects,
+chosen as the repo's docs say. Check the selection: a run that selected no tests is not a pass, so
+choose again; when the docs' way finds that no test covers the change, say so in the report. **Where the
+repo's docs don't say how to choose affected tests**, the affected checks are its check and test
+commands in full, every time: never guess at a test runner's options. When step 1 finds a pull request
+already open and the full suite never ran on the branch, the first later change gets it.
+
 The scripts are in `${CLAUDE_PLUGIN_ROOT}/scripts`. Run them from the repo's checkout, so `gh` and
 `git` see this repo. Each prints its result as `key: value` lines and says what each exit status
 means in its first lines; read a script's header if a status isn't covered here.
@@ -68,7 +76,10 @@ tried and couldn't do.
 2. **Bring the base in, check, push.** `git fetch origin && git merge origin/<base>` (the base is
    the repo's default branch, `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`),
    resolving any conflict keeping both sides' intent. Run the checks the repo's `CLAUDE.md` names
-   for a pull request (format, lint, typecheck, tests), and fix and commit what they refuse.
+   for a pull request (format, lint, typecheck, the full test suite included), and fix and commit what
+   they refuse. A slower suite an implement skill just ran on this branch isn't run again.
+   After a fix, run what failed again and the affected checks; run the full suite again only when the
+   failure stopped it before its end.
    Commit messages name the issue (`(#<n>)`) and end with the attribution lines the session gives.
    Check `git status` first: no `.env`, no stray files. Then `git push -u origin HEAD`.
 3. **Open it as a draft.** `gh pr create --draft --base <base> --title "<your own short summary> (#<issue>)"
@@ -78,10 +89,10 @@ tried and couldn't do.
    repo's own docs ask of a pull request body or labels (trip-eagle's `changelog:*` labels, for
    example). Done when the command prints the pull request's URL.
 4. **Review, fix, mark ready, request the Claude review.**
-   - Run `/code-review --fix` on the branch. Commit what it applied as its own commit, run step
-     2's checks, and push. When that pass changed the branch, run `/code-review --fix` once more,
-     telling it to look hardest at the fix commit, and commit that too. No third round: what it
-     still reports goes in the report, unfixed.
+   - Run `/code-review --fix` on the branch. Commit what it applied as its own commit, run
+     the affected checks, and push. When that pass changed the branch, run `/code-review --fix` once more,
+     telling it to look hardest at the fix commit, and commit, check and push that too. A pass that changed
+     nothing needs no commit, checks or push. No third round: what it still reports goes in the report, unfixed.
    - If the pull request is a draft, `gh pr ready <n>`, as its own command after the push
      returned.
    - **Only if the repo has `docs/agents/claude-review.md`**, request the Claude review:
@@ -107,10 +118,10 @@ tried and couldn't do.
    status says what next:
    - **0**: green (a skipped check doesn't count against it).
    - **1**: a check failed; its `failed:` lines name each with its link. Read the run
-     (`gh run view <run> --log-failed`), fix on the branch, run step 2's checks, push, wait again.
+     (`gh run view <run> --log-failed`), fix on the branch, run the affected checks, push, wait again.
      A flaky or unrelated failure gets one rerun (`gh run rerun <run> --failed`).
    - **2**: it conflicts with the base, so no checks will run. Merge the base in as step 2 says,
-     push, wait again.
+     run the affected checks, push, wait again.
    - **3**: no check started for the head commit. If the repo has no CI that runs on pull
      requests (no workflow under `.github/workflows` with a `pull_request` trigger), that is
      green. Otherwise push an empty commit (`git commit --allow-empty -m "Run the checks"`) and
@@ -132,8 +143,9 @@ tried and couldn't do.
      Standards break and Spec gap is fixed on the branch, or, when it's wrong or out of scope,
      answered in **one** pull request comment (`gh pr comment <n>`) giving the reason for each. An
      item only the user can decide goes to the user. Smells and scope creep don't make the
-     verdict and needn't be handled. A fix is a push: go back to step 5. Handle each item once:
-     after a fix push the same summary reads as stale and isn't handled again.
+     verdict and needn't be handled. A fix gets the affected checks and
+     a push: go back to step 5. Handle each item once: after a fix push the same
+     summary reads as stale and isn't handled again.
    - **`stale: yes`**: commits came after the head it reviewed. It doesn't block. Say so in the
      report; a fresh review is the user's call, so never post `@claude review`.
    - **Its inline comments** are review threads: fix or reply in each, then resolve it. List the

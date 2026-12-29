@@ -204,3 +204,58 @@ test("implement-spec: nothing left to build ends on the report line", () => {
   const text = skillText("implement-spec").replace(/\s+/g, " ");
   assert.match(text, /say so and stop, with no pull request, ending as "Nothing to build" below says/);
 });
+
+/** A skill's paragraph on what is run while building, its lines joined. */
+const affectedChecks = (name) =>
+  (skillText(name).match(/\*\*Affected checks\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
+/** The part of a skill under a heading, its lines joined. */
+const section = (name, heading) =>
+  (skillText(name).split(`\n## ${heading}\n`)[1] ?? "").split("\n## ")[0].replace(/\s+/g, " ");
+
+for (const name of skills) {
+  test(`${name}: while building it runs affected tests where the repo's docs define them, and everything where they don't`, () => {
+    const text = affectedChecks(name);
+    assert.match(text, /format, lint and typecheck commands and the tests the change affects, chosen as the repo's docs say/);
+    assert.match(text, /selected no tests is not a pass/);
+    assert.match(text, /docs don't say how to choose affected tests\*\*, the affected checks are its check and test commands in full/);
+    assert.match(text, /never guess at a test runner's options/);
+  });
+
+  test(`${name}: implementers and mergers get the affected checks, and are told what they are`, () => {
+    const implement = section(name, "3. Implement the frontier");
+    assert.match(implement, /the text of "Affected checks" above and these steps:/);
+    assert.match(implement, /\*\*Check\*\* with the affected checks, fixing until they pass/);
+    assert.match(implement, /run step 4 again if the merge brought anything in/);
+    const merge = section(name, "4. Merge each result as it lands");
+    assert.match(merge, /and the text of "Affected checks"/);
+    assert.match(merge, /runs the affected checks for the whole batch so far/);
+    assert.doesNotMatch(skillText(name).replace(/\s+/g, " "), /with the repo's check and test commands|runs the repo's checks/);
+  });
+
+  test(`${name}: the full suite is left to the pull-request skill, and slower suites run once`, () => {
+    assert.match(affectedChecks(name), /full suite runs once, on the finished integration branch, in step 2 of the pull-request skill/);
+    const open = section(name, "6. Open the pull request");
+    assert.match(open, /slower suites the repo's docs name apart from the full suite/);
+    assert.match(open, /Leave the full suite to the pull-request skill/);
+  });
+}
+
+test("implement-issues: a group of one runs the affected checks, and leaves the full suite to the pull request", () => {
+  const one = section("implement-issues", "A group of one");
+  assert.match(one, /\*\*Check\*\* with the affected checks, fixing until they pass/);
+  assert.match(one, /as step 6 says: the repo's slower suites first/);
+});
+
+test("the implement skills say the same about what to run", () => {
+  assert.ok(affectedChecks("implement-issues"));
+  assert.equal(affectedChecks("implement-spec"), affectedChecks("implement-issues"));
+});
+
+for (const name of [...skills, "pull-request"]) {
+  test(`${name}: names no repo's test or check command`, () => {
+    assert.doesNotMatch(
+      skillText(name),
+      /\b(make|npm|pnpm|yarn|bun|npx|go|cargo|composer|bundle exec|uv run) (run |exec )?(test|check|lint|typecheck|vet|build)|\b(vitest|jest|pytest|phpunit|rspec)\b/i,
+    );
+  });
+}
