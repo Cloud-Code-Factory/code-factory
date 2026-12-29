@@ -111,9 +111,15 @@ describe("requestReview", () => {
     expect(requestReview(deps)).toBe(0);
     expect(calls.posted).toEqual([`@claude review ${HEAD}`]);
     expect(calls.lines).toEqual(["review: requested", "url: https://run/1"]);
-    // Runs are matched from just before the comment, not from earlier ones.
-    expect(calls.since.at(-1)).toBeLessThanOrEqual(NOW);
-    expect(calls.since.at(-1)).toBeGreaterThan(NOW - 60_000);
+    // Read from a little before the comment, for the runs of comments just before it.
+    expect(calls.since.at(-1)).toBeLessThanOrEqual(NOW - 60_000);
+    expect(calls.since.at(-1)).toBeGreaterThan(NOW - 120_000);
+  });
+
+  it.each(["active", "done", "cancelled", "unknown"] as const)("never takes a run (%s) from before its post for the request's", (review) => {
+    const { deps, calls } = fakes({ after: [[{ ...run(review), createdAt: "2026-12-17T11:59:20Z" }]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines[0]).toBe("review: not-started");
   });
 
   it("waits for GitHub to have the head that was just pushed, and names that one", () => {
@@ -172,6 +178,31 @@ describe("requestReview", () => {
     });
     expect(requestReview(deps)).toBe(0);
     expect(calls.lines).toEqual(["review: requested", "url: mine"]);
+  });
+
+  it("reports `skipped` though another comment, whose run came before the post, is under a minute older", () => {
+    const theirs = { ...run("skipped", "theirs"), createdAt: "2026-12-17T11:59:22Z" };
+    const { deps, calls } = fakes({ comments: [ours("One moment", "2026-12-17T11:59:20Z")] });
+    // As GitHub answers: only the runs created since the time asked for.
+    deps.runs = (since) =>
+      [theirs, ...(calls.posts > 0 ? [run("skipped", "mine")] : [])].filter((one) => Date.parse(one.createdAt) >= since);
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+  });
+
+  it.each(["2026-12-17T11:59:55Z", "2026-12-17T12:00:01Z"])("reports `skipped` though a workflow's own comment, which starts no run, is at %s", (createdAt) => {
+    const bot: Comment = { ...ours("Coverage: 90%", createdAt), author: "github-actions[bot]", association: "NONE" };
+    const { deps, calls } = fakes({ comments: [bot], after: [[run("skipped", "mine")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+  });
+
+  it("never takes the skipped run of a comment posted while it reads for an earlier request's", () => {
+    const { deps, calls } = fakes({ before: [{ ...run("skipped", "theirs"), createdAt: "2026-12-17T12:00:12Z" }] });
+    const reads = [[ours()], [ours(), ours("Looks good", "2026-12-17T12:00:10Z")]];
+    deps.comments = () => (reads.length > 1 ? reads.shift()! : reads[0]!);
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines).toEqual(["review: already-requested", "url: https://ours"]);
   });
 
   it("keeps `already-requested` for a request skipped because it was posted on a draft", () => {

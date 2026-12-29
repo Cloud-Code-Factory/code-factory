@@ -124,8 +124,11 @@ export const COMMENT_RUN_WITHIN_MS = 60_000;
  */
 export const NOT_STARTED_AFTER_MS = 5 * 60_000;
 
+/** Whether a comment starts a run: GitHub starts none for one a workflow posted with its own token. */
+const startsRun = (comment: Comment): boolean => comment.author !== "github-actions[bot]";
+
 /**
- * The comment each run looks to have been started by. Every comment starts one run, which doesn't name
+ * The comment each run looks to have been started by. Every other comment starts one run, which doesn't name
  * it, so each run, in order, is paired with the last comment just before it that no earlier run took:
  * with another comment right after a request, one of the two runs stays the request's.
  */
@@ -138,7 +141,7 @@ function starters(runs: ReviewRun[], comments: Comment[]): Map<ReviewRun, Commen
     const starter = comments
       .filter((comment) => {
         const age = Date.parse(run.createdAt) - Date.parse(comment.createdAt);
-        return !taken.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+        return startsRun(comment) && !taken.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
       })
       // Of two in the same second, a trusted author's.
       .sort((a, b) => byTime(a, b) || Number(isTrusted(a.association)) - Number(isTrusted(b.association)))
@@ -208,7 +211,7 @@ export function skippedOwnRun(
     const withRun = new Set(paired.values());
     const unsettled = comments.some((comment) => {
       const age = Date.parse(own.createdAt) - Date.parse(comment.createdAt);
-      return !withRun.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+      return startsRun(comment) && !withRun.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
     });
     if (unsettled) return undefined;
   }
@@ -276,10 +279,16 @@ export function requestReview(deps: RequestDeps): number {
       deps.warn("request-claude-review: couldn't read the Claude review runs.");
       return 3;
     }
-    const latest = latestRequest(comments) ?? asked;
+    // Read again after the runs, so a comment posted meanwhile is seen with its run, not that run taken for the request's.
+    const since = deps.comments();
+    if (since === null) {
+      deps.warn("request-claude-review: couldn't read the pull request's comments.");
+      return 3;
+    }
+    const latest = latestRequest(since) ?? asked;
     const skipped =
-      underway(runs, comments, deps.now()) === undefined
-        ? skippedOwnRun(latest, comments, runs, deps.now())
+      underway(runs, since, deps.now()) === undefined
+        ? skippedOwnRun(latest, since, runs, deps.now())
         : undefined;
     if (skipped !== undefined) {
       const changes = deps.draftChanges();
@@ -347,14 +356,16 @@ export function requestReview(deps: RequestDeps): number {
     }
     for (let look = 0; look < watch.attempts; look++) {
       deps.sleep(watch.intervalMs);
-      const runs = deps.runs(postedAt);
+      // From a minute further back, so a comment just before the request is seen with the run it started.
+      const runs = deps.runs(postedAt - COMMENT_RUN_WITHIN_MS);
       if (runs === null) {
         deps.warn("request-claude-review: couldn't read the Claude review runs.");
         return 3;
       }
+      const sincePost = runs.filter((run) => Date.parse(run.createdAt) >= postedAt);
       // Any review run of this pull request created after the post is a review on its way, whoever's
       // comment started it.
-      const started = runs.find(
+      const started = sincePost.find(
         (run) => run.review === "active" || run.review === "done" || run.review === "cancelled",
       );
       if (started !== undefined) {
@@ -362,8 +373,8 @@ export function requestReview(deps: RequestDeps): number {
         deps.log(`url: ${started.url}`);
         return 0;
       }
-      pending = runs.find((run) => run.review === "unknown");
-      if (pending !== undefined || !runs.some((run) => run.review === "skipped")) continue;
+      pending = sincePost.find((run) => run.review === "unknown");
+      if (pending !== undefined || !sincePost.some((run) => run.review === "skipped")) continue;
       // Read again for the request just posted: its time on GitHub's clock tells its run from another comment's.
       const since = deps.comments();
       if (since === null) {
