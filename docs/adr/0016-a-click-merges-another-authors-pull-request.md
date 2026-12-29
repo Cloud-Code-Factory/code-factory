@@ -20,4 +20,5 @@ Until now a session judged and merged only its own work: the pull request of the
 - The merge deletes the pull request's branch on GitHub, as a job's does, even a long-lived one such as `develop`. The Merge button's tooltip says so.
 - The merge script puts the branch's name in the path it deletes it by, so a pull request whose branch name has a `#`, `%`, `?` or `{` has no Merge: you merge it on GitHub.
 - A review terminal needs code-factory's plugin, for `/code-factory:merge`; other blank terminals run without it.
+- A review terminal opened while another worktree has the pull request's branch checked out has no Merge: it is on a branch of its own at the same commit, which the gate would refuse.
 - `docs/agents/trust.md` says a session merges only its own work. It changes in the pull request that builds this.
