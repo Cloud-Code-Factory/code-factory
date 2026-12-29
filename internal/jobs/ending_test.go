@@ -4,22 +4,45 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
+
+// githubWith is a GitHub whose only pull request is number 7, in the state pr (none when empty), which calls asked before it
+// answers for a branch's. It returns the cases of a fake gh's script that sign in to it.
+func githubWith(t *testing.T, pr string, asked func()) (cases string) {
+	t.Helper()
+	nodes := ""
+	if pr != "" {
+		nodes = `{"number":7,"state":"` + pr + `","url":"https://x/7","isCrossRepository":false}`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked()
+		fmt.Fprint(w, `{"data":{"repository":{"pullRequests":{"nodes":[`+nodes+`],"pageInfo":{"hasNextPage":false}}}}}`)
+	}))
+	t.Cleanup(srv.Close)
+	github.Refresh() // another test's sign-in is remembered
+	return `"api /") echo '{"current_user_url":"` + srv.URL + `/user"}' ;;
+"auth token") echo t ;;`
+}
 
 // slowEnding is a folder with a fake tmux whose window @1, a dead pane of job acme-1, takes its time to be killed: the
 // kill waits until during has run, and the window is gone after it. The fake gh beside it answers with pr, the state
@@ -27,11 +50,7 @@ import (
 func slowEnding(t *testing.T, pr string, during func()) (tmuxBin string) {
 	t.Helper()
 	dir := t.TempDir()
-	list, view := "[]", ""
-	if pr != "" {
-		list = `[{"number":7,"isCrossRepository":false}]`
-		view = `{"number":7,"state":"` + pr + `","url":"https://x/7"}`
-	}
+	asks := githubWith(t, pr, func() {})
 	for name, script := range map[string]string{
 		"tmux": `case "$*" in
 *kill-window*) touch "$d/killing"; while [ ! -e "$d/go" ]; do sleep 0.02; done; touch "$d/gone" ;;
@@ -40,8 +59,7 @@ func slowEnding(t *testing.T, pr string, during func()) (tmuxBin string) {
 *display-message*"-t %1"*) exit 1 ;;
 esac`,
 		"gh": `case "$*" in
-"pr list"*) echo '` + list + `' ;;
-"pr view"*) echo '` + view + `' ;;
+` + asks + `
 "issue edit"*|"issue comment"*) ;;
 *) exit 1 ;;
 esac`,
@@ -606,13 +624,10 @@ func TestASessionBackAtWorkIsNotCutOff(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newEndingBed(t, "")
-			list, view := "[]", `{"number":7,"state":"`+c.pr+`","url":"https://x/7"}`
-			if c.pr != "" {
-				list = `[{"number":7,"isCrossRepository":false}]`
-			}
+			asked, answer := make(chan struct{}), make(chan struct{})
+			asks := githubWith(t, c.pr, sync.OnceFunc(func() { close(asked); <-answer }))
 			gh := "#!/bin/sh\nd='" + b.dir + "'\n" + `case "$*" in
-"pr list"*) touch "$d/asked"; while [ ! -e "$d/go" ]; do sleep 0.02; done; echo '` + list + `' ;;
-"pr view"*) echo '` + view + `' ;;
+` + asks + `
 *) echo "$*" >> "$d/gh.log"; exit 1 ;;
 esac
 `
@@ -625,13 +640,15 @@ esac
 			}
 			done := make(chan struct{})
 			go func() { defer close(done); c.end(b.m) }()
-			for end := time.Now().Add(10 * time.Second); !b.has(filepath.Join(b.dir, "asked")) && time.Now().Before(end); {
-				time.Sleep(5 * time.Millisecond)
+			select {
+			case <-asked:
+			case <-time.After(10 * time.Second):
+				t.Error("GitHub was never asked for the pull request")
 			}
 			if err := b.m.move(ctx, "j1", func(j *state.Job) bool { j.Status = state.Working; return true }); err != nil {
 				t.Error(err)
 			}
-			b.touch(t, "go")
+			close(answer)
 			<-done
 			got, _ := b.m.Store.Job("j1")
 			if got.Status != state.Working || got.Window != "@1" || !got.Claimed || b.windowGone() || b.ghLog() != "" {

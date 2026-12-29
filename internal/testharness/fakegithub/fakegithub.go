@@ -65,7 +65,7 @@ type World struct {
 	Issues   map[string][]Issue `json:"issues"`
 	Failures map[string]string  `json:"failures"`
 	Pulls    map[string][]PR    `json:"pulls"`
-	// PRFailures makes every gh pr call about a repo, and the query for its open pull requests, fail with this message.
+	// PRFailures makes every gh pr call about a repo, and every query for its pull requests, fail with this message.
 	PRFailures map[string]string `json:"prFailures"`
 	Me         string            `json:"me"`
 	// MyTeams are the teams Me is in. TeamsError makes teams unreadable to the sign-in: a team's review request answers
@@ -189,8 +189,6 @@ func Main() {
 		labelCreate(dir, w, args[2], args[3:])
 	case len(args) >= 2 && args[0] == "pr" && args[1] == "list":
 		prList(w, args[2:])
-	case len(args) >= 3 && args[0] == "pr" && args[1] == "view":
-		prView(w, args[2], args[3:])
 	case len(args) >= 4 && args[0] == "repo" && args[1] == "clone":
 		holdHalfway(dir, args[3])
 		repoClone(w, args[2], args[3], args[4:])
@@ -763,8 +761,7 @@ func issuesREST(w World, m []string, paginate bool) {
 }
 
 // graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), those whose review is
-// requested from Me (reviewSearch), one
-// pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N, or with -f.
+// requested from Me (reviewSearch), those from a branch (branchPulls), one pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N, or with -f.
 func graphql(w World, me string, args []string) {
 	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F", "--hostname")
 	vars := map[string]string{}

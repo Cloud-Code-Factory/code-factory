@@ -46,27 +46,6 @@ func prList(w World, args []string) {
 	_ = json.NewEncoder(w.out).Encode(out)
 }
 
-// prView answers `gh pr view <number|branch> --repo R --json F`.
-func prView(w World, which string, args []string) {
-	f := flags(args, "--repo", "--json")
-	repo := one(f, "--repo")
-	if msg, ok := w.Failures[repo]; ok {
-		fail(msg)
-	}
-	if msg, ok := w.PRFailures[repo]; ok {
-		fail(msg)
-	}
-	prs := slices.Clone(w.Pulls[repo])
-	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
-	for _, pr := range prs {
-		if strconv.Itoa(pr.Number) == which || pr.Head == which {
-			_ = json.NewEncoder(w.out).Encode(pickPR(repo, pr, one(f, "--json")))
-			return
-		}
-	}
-	fail(fmt.Sprintf("no pull requests found for branch %q", which))
-}
-
 func prState(pr PR) string {
 	if pr.State == "" {
 		return "OPEN"

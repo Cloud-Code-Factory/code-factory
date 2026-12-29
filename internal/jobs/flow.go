@@ -1,6 +1,6 @@
 package jobs
 
-// The PR and merge flow. When a job's turn ends, `gh` says where its pull request stands and the flow moves
+// The PR and merge flow. When a job's turn ends, GitHub says where its pull request stands and the flow moves
 // the job on:
 //
 //   - no pull request, and the session's last line reports NOTHING TO BUILD on a branch with no work of its own: it
@@ -16,29 +16,26 @@ package jobs
 //   - a pull request open: Merge Ask waits for your Merge click (awaiting-merge, in Needs you); Merge Auto types
 //     /code-factory:merge (merging), or waits on you when a prompt on the screen won't let it (pr-open). Merge is
 //     read live (mergeOf), and switching a repo to Auto merges its jobs waiting for the click (MergeSettingChanged);
-//   - after the merge step, gh pr view decides: merged releases the claims, kills the window and removes the
+//   - after the merge step, what GitHub says of it decides: merged releases the claims, kills the window and removes the
 //     worktree when nothing in it is unsaved (merged); anything else is a stuck merge (merge-stuck, in Needs you,
 //     with the MERGE STUCK reason the merge skill ends on), a failed job that keeps its session for you;
 //   - a session that isn't responding, with nothing typed: the step is taken again once it responds (stepWaits);
-//   - anything that stops the flow and is no prompt (gh can't read the pull request, tmux won't type): stalled, in
+//   - anything that stops the flow and is no prompt (the pull request can't be read, tmux won't type): stalled, in
 //     Needs you with why, without its slot.
 //
-// Merged is never taken from the session's word: only from `gh pr view`.
+// Merged is never taken from the session's word: only from GitHub's.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
@@ -401,68 +398,55 @@ func (m *Manager) jobPR(ctx context.Context, repo string, j *state.Job) (*prInfo
 	return pr, branches, nil
 }
 
-// prInfo is a job's pull request as gh reports it.
+// prInfo is a job's pull request as GitHub has it.
 type prInfo struct {
 	Number int    `json:"number"`
 	State  string `json:"state"` // OPEN, MERGED or CLOSED
 	URL    string `json:"url"`
 }
 
-// everyPR is a --limit that leaves no pull request out: gh reads pages until it has them all.
-const everyPR = "1000000"
-
-// findPR is the newest pull request from branch in repo itself, nil when there is none: `gh pr list` finds it,
-// `gh pr view` says where it stands. --head matches a branch's name in any repository, so anyone can open one under
-// that name from a fork: those are passed over, and all are read so that they can't push repo's own past a limit.
+// findPR is the newest pull request from branch in repo itself, nil when there is none. GitHub matches a branch's name in
+// any repository, so anyone can open one under that name from a fork: those are passed over, however many there are.
 func findPR(ctx context.Context, repo, branch string) (*prInfo, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	out, err := ghOut(ctx, "pr", "list", "--repo", repo, "--head", branch, "--state", "all", "--json", "number,isCrossRepository", "--limit", everyPR)
-	if err != nil {
-		return nil, err
+	type data struct {
+		Repository struct {
+			PullRequests struct {
+				Nodes []struct {
+					prInfo
+					CrossRepository bool `json:"isCrossRepository"`
+				} `json:"nodes"`
+				PageInfo github.PageInfo `json:"pageInfo"`
+			} `json:"pullRequests"`
+		} `json:"repository"`
 	}
-	var list []struct {
-		Number          int
-		CrossRepository bool `json:"isCrossRepository"`
-	}
-	if err := json.Unmarshal(out, &list); err != nil {
-		return nil, fmt.Errorf("gh pr list: %w", err)
-	}
-	number := 0
-	for _, pr := range list { // newest first
-		if !pr.CrossRepository {
-			number = pr.Number
-			break
+	owner, name, _ := strings.Cut(repo, "/")
+	q := github.Question{Query: branchPullsQuery, Vars: map[string]any{"owner": owner, "name": name, "branch": branch}}
+	var found *prInfo
+	err := github.Query(ctx, q, func(d data) github.PageInfo {
+		for _, pr := range d.Repository.PullRequests.Nodes { // newest first
+			if !pr.CrossRepository {
+				found = &pr.prInfo
+				return github.PageInfo{}
+			}
 		}
-	}
-	if number == 0 {
-		return nil, nil
-	}
-	out, err = ghOut(ctx, "pr", "view", strconv.Itoa(number), "--repo", repo, "--json", "number,state,url")
+		return d.Repository.PullRequests.PageInfo
+	})
 	if err != nil {
 		return nil, err
 	}
-	var pr prInfo
-	if err := json.Unmarshal(out, &pr); err != nil {
-		return nil, fmt.Errorf("gh pr view: %w", err)
-	}
-	return &pr, nil
+	return found, nil
 }
 
-func ghOut(ctx context.Context, args ...string) ([]byte, error) {
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return nil, fmt.Errorf("gh %s %s: %s", args[0], args[1], msg)
-	}
-	return out, nil
-}
+const branchPullsQuery = `query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 100, headRefName: $branch, orderBy: {field: CREATED_AT, direction: DESC}, after: $endCursor) {
+      nodes { number state url isCrossRepository }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}`
 
 // lastLine is the last non-empty line of a turn's last message.
 func lastLine(message string) string {
