@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Display, DisplayWait } from "../generated/server";
 import * as reload from "../reload";
 import { token as consoleToken } from "../token";
-import { POLL_MS, TIMEOUT_MS } from "./useSummary";
+import { POLL_MS } from "./useSummary";
 import { WallDisplay } from "./WallDisplay";
 
 const TOKEN = "d".repeat(64);
@@ -307,31 +307,100 @@ describe("CPU and memory on the wall display", () => {
 });
 
 describe("the wall display when the Mac doesn't answer", () => {
-  it.each([
+  const broken: [string, () => Response | Promise<Response>][] = [
     ["can't be reached", () => Promise.reject(new TypeError("network"))],
     ["never answers", () => new Promise<Response>(() => {})],
     ["fails", () => new Response("", { status: 502 })],
-  ])("drops the jobs when it %s, says when it last answered, and recovers by itself", async (_, broken) => {
+  ];
+  const slow = () => screen.queryByText(/slow to answer/)?.textContent;
+  const late = (ms: number, d: Partial<Display>) => () => new Promise<Response>((resolve) => setTimeout(() => resolve(Response.json(summary(d))), ms));
+
+  it.each(broken)("keeps the last data up when it %s, says how old it is, and gives way to a message after 75 seconds", async (_, answers) => {
     await open(running);
-    answer = broken;
-    await pass(POLL_MS + TIMEOUT_MS);
-    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
-    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 14:30, less than a minute ago.");
-    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
-    await pass(4 * 60_000);
-    expect(screen.getByRole("main")).toHaveTextContent(/14:30, 4 min ago/);
-    answer = ok(summary(running));
-    await pass(POLL_MS + TIMEOUT_MS);
+    answer = answers;
+    await pass(15_000);
     expect(screen.getByText("Gift cards")).toBeInTheDocument();
+    expect(slow()).toBeUndefined();
+    await pass(1000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 16s ago.");
+    await pass(24_000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 40s ago.");
+    await pass(1000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 41s ago.");
+    await pass(33_000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 74s ago.");
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+
+    await pass(1000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 14:30, 1 min ago. Trying again.");
+    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
+    expect(slow()).toBeUndefined();
+    await pass(3 * 60_000);
+    expect(screen.getByRole("main")).toHaveTextContent(/14:30, 4 min ago/);
+
+    answer = ok(summary(running));
+    await pass(35_000);
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+    expect(slow()).toBeUndefined();
   });
 
-  it("says it is blocked, and keeps trying", async () => {
-    answer = () => Response.json({ error: "too many" }, { status: 429 });
+  it("keeps what needs you up", async () => {
+    await open({ needsYou: [wait()], needsYouCount: 1 });
+    answer = broken[0]![1];
+    await pass(74_000);
+    expect(within(screen.getByRole("region", { name: "Waiting longest" })).getByText("Saved carts")).toBeInTheDocument();
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 74s ago.");
+  });
+
+  it("takes an answer that comes after 29 seconds, and is back to normal with it", async () => {
+    await open(running);
+    answer = late(29_000, { running: [{ ...running.running![0]!, title: "Coupons" }], runningCount: 1 });
+    await pass(33_000);
+    expect(slow()).toMatch(/33s ago/);
+    await pass(1000);
+    expect(screen.getByText("Coupons")).toBeInTheDocument();
+    expect(slow()).toBeUndefined();
+  });
+
+  it("gives a request up after 30 seconds, and asks again", async () => {
+    await open(running);
+    answer = broken[1]![1];
+    await pass(POLL_MS + 29_000);
+    expect(asked).toHaveLength(2);
+    await pass(1000 + POLL_MS);
+    expect(asked).toHaveLength(3);
+  });
+
+  it.each(broken)("is connecting for 75 seconds when it %s from the start", async (_, answers) => {
+    answer = answers;
     await open();
+    await pass(74_000);
+    expect(screen.getByRole("heading", { name: "Connecting to the Mac…" })).toBeInTheDocument();
+    await pass(1000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("It hasn't answered since this page opened.");
+  });
+
+  it("says at once that it is blocked, and keeps trying", async () => {
+    await open(running);
+    answer = () => Response.json({ error: "too many" }, { status: 429 });
+    await pass(POLL_MS);
     expect(screen.getByRole("heading", { name: /blocked this screen/ })).toBeInTheDocument();
+    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
     answer = ok(summary(running));
     await pass(POLL_MS);
     expect(screen.getByText("Gift cards")).toBeInTheDocument();
+  });
+
+  it("still says it is blocked when the next request fails, until the Mac hasn't answered for 75 seconds", async () => {
+    answer = () => Response.json({ error: "too many" }, { status: 429 });
+    await open();
+    answer = broken[0]![1];
+    await pass(74_000);
+    expect(screen.getByRole("heading", { name: /blocked this screen/ })).toBeInTheDocument();
+    await pass(1000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
   });
 });
 
@@ -352,10 +421,13 @@ describe("the wall display dimmed", () => {
     expect(dimmed()).toBe(false);
   });
 
-  it.each([true, false])("stays as it was while the Mac can't be reached (dimmed: %s), until it answers", async (was) => {
+  it.each([true, false])("stays as it was while the Mac is slow or can't be reached (dimmed: %s), until it answers", async (was) => {
     await open({ dimmed: was });
     answer = unreachable;
-    await pass(POLL_MS);
+    await pass(40_000);
+    expect(screen.getByText(/slow to answer/)).toBeInTheDocument();
+    expect(dimmed()).toBe(was);
+    await pass(35_000);
     expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
     expect(dimmed()).toBe(was);
     await pass(60 * 60_000);
