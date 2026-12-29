@@ -100,21 +100,23 @@ window shows a warning such as:
 
 > ⚠ ~/.claude/CLAUDE.md and ~/.claude/rules no longer load here because CLAUDE_CONFIG_DIR is set
 
-Code Factory doesn't change that on its own: a separate account is often there to keep your personal instructions out
-of it. To give a named account's jobs those instructions anyway, tick its switch in **Settings › Accounts**:
+Code Factory leaves that as it is: a separate account is often there to keep your personal instructions out of it. To
+load them on a named account anyway, import the file from the account's own `CLAUDE.md`, the one in its config folder,
+such as `~/.claude-work/CLAUDE.md`. Create that file if it isn't there, and add this line:
 
-- **Also load ~/.claude/CLAUDE.md on the Mac**: jobs on this Mac.
-- **… on workers**: jobs on a [worker](/docs/workers/), each reading the worker's own files, not this Mac's.
+```md
+@~/.claude/CLAUDE.md
+```
 
-Both are off until you tick them, and the default account has neither: it loads those files already. With the switch
-on, the job's Claude Code gets the text of `~/.claude/CLAUDE.md`, then each `~/.claude/rules/*.md` in name order, added to
-its system prompt.
-
-- They are read as the job starts, so a change applies to jobs started after it.
-- `@` imports inside those files aren't followed: only the files' own text is added.
-- A file that is missing or can't be read is skipped, and the job still starts.
-- Only jobs get them, not terminals or your own `claude` sessions on the account. To load your instructions in every
-  session on the account, add `@~/.claude/CLAUDE.md` to the account's own `CLAUDE.md` yourself.
+- It applies to every Claude session on the account that starts after it: jobs, terminals and your own `claude`
+  sessions.
+- Claude Code loads it without asking: it asks for approval only when a project's own `CLAUDE.md` imports a file from
+  outside the project (see
+  [its documentation](https://code.claude.com/docs/en/memory#import-additional-files)).
+- The line doesn't cover the files in `~/.claude/rules`. Import each one you want on a line of its own, such as
+  `@~/.claude/rules/style.md`.
+- On a [worker](/docs/workers/), add the line to the `CLAUDE.md` in the account's config folder there. It imports the
+  worker's own `~/.claude/CLAUDE.md`, not this Mac's.
 
 ## Which account a job runs on
 

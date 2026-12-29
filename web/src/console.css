@@ -992,14 +992,6 @@ form[aria-label^="Usage cap"] {
   background: none;
 }
 
-/* a named account's CLAUDE.md switches: one row each, under its usage cap */
-.home-claude-md {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  margin: var(--s2) 0;
-}
-
 /* Forms (Field.tsx): a row per field, its label in the left column and its control in the right. Text inputs and
    selects fill the control column; number inputs stay narrow; a checkbox's text sits beside it. */
 .fields {
