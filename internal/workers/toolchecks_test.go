@@ -71,12 +71,13 @@ func TestAnotherReposCommandServes(t *testing.T) {
 		needs []workers.RepoTools
 		want  []string
 	}{
-		"nobody's":         {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "")}, []string{"box"}},
-		"its own":          {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "")}, []string{"box"}},
-		"another's":        {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b")}, nil},
-		"both, different":  {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "b")}, nil},
-		"two others' same": {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "b")}, nil},
-		"others differ":    {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "c")}, []string{"box"}},
+		"nobody's":                              {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "")}, []string{"box"}},
+		"its own":                               {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "")}, []string{"box"}},
+		"another's":                             {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b")}, nil},
+		"both, different":                       {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "b")}, nil},
+		"two others' same":                      {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "b")}, nil},
+		"its own differs from two others' same": {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "b"), needs("acme/app", "b")}, nil},
+		"others differ":                         {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "c")}, []string{"box"}},
 	} {
 		r := f.ssh().Check(t.Context(), "box", accounts, c.needs...)
 		if got := checks(map[string]workers.Readiness{"box": r}, "just").Tools["just"].NeedsCommand; !slices.Equal(got, c.want) {

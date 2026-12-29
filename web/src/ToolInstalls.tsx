@@ -12,9 +12,12 @@ export const takesOwnInstall = (tool: string) => !NO_OWN_INSTALL.includes(tool);
 const HINT =
   "Shell that installs a tool on a worker that lacks it. It runs with /bin/sh, only once you click Install in the worker's setup checklist (Settings › Workers) and have seen it there. It is kept as plain text in Code Factory's config and shown on devices with remote access, so put no secret in it.";
 
+// of is what map has for tool: a name typed there may be one every object has, such as constructor.
+const of = <T,>(map: Record<string, T> | undefined, tool: string): T | undefined => (map && Object.hasOwn(map, tool) ? map[tool] : undefined);
+
 // ownInstalls are, of commands, those for tools, as an edit sends them: a tool taken off the list loses its own.
 export function ownInstalls(tools: string[], commands: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(tools.filter((t) => takesOwnInstall(t) && commands[t]?.trim()).map((t) => [t, commands[t]!]));
+  return Object.fromEntries(tools.filter((t) => takesOwnInstall(t) && of(commands, t)?.trim()).map((t) => [t, commands[t]!]));
 }
 
 type Checks = NonNullable<RepoState["toolChecks"]>;
@@ -55,12 +58,12 @@ export function ToolInstalls({
   const own = [...new Set(tools)].filter(takesOwnInstall);
   if (own.length === 0) return null;
   const hasLine = (t: string) => {
-    const check = checks?.tools[t];
-    return !check || !!check.needsCommand || !!check.notChecked || !!commands[t]?.trim() || kept.includes(t) || opened.includes(t);
+    const check = of(checks?.tools, t);
+    return !check || !!check.needsCommand || !!check.notChecked || !!of(commands, t)?.trim() || kept.includes(t) || opened.includes(t);
   };
   const lines = own.filter(hasLine);
   const others = own.filter((t) => !hasLine(t));
-  const needed = own.filter((t) => checks?.tools[t]?.needsCommand && !commands[t]?.trim()).length;
+  const needed = own.filter((t) => of(checks?.tools, t)?.needsCommand && !of(commands, t)?.trim()).length;
   if (!editable && lines.length === 0) return null;
   const pick = others.includes(picked) ? picked : others[0]; // the one the list shows
   const add = (tool: string) => {
@@ -88,8 +91,8 @@ export function ToolInstalls({
                   return (
                     <li key={tool}>
                       <code>{tool}</code>
-                      <span className="tool-status">{statusOf(checks?.tools[tool], commands[tool])}</span>
-                      {(editable || commands[tool]?.trim()) && (
+                      <span className="tool-status">{statusOf(of(checks?.tools, tool), of(commands, tool))}</span>
+                      {(editable || of(commands, tool)?.trim()) && (
                         <button
                           type="button"
                           aria-label={`Command for ${tool}`}
@@ -110,7 +113,7 @@ export function ToolInstalls({
                           autoCorrect="off"
                           autoFocus={tool === added}
                           readOnly={!editable}
-                          value={commands[tool] ?? ""}
+                          value={of(commands, tool) ?? ""}
                           onChange={(e) => onChange({ ...commands, [tool]: e.target.value })}
                         />
                       )}

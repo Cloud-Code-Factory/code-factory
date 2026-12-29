@@ -559,6 +559,13 @@ describe("Commands its jobs need on a worker", () => {
     });
   });
 
+  it("takes a tool named as something every object has", async () => {
+    const { line, list, save } = await settings({ workerTools: ["just"], toolChecks: { have: [], tools: { just: lacks("mini") } } });
+    list("just constructor");
+    expect(line("constructor")!.closest("li")).toHaveTextContent("not checked yet");
+    expect(await save()).toMatchObject({ workerTools: ["just", "constructor"], workerToolInstalls: {} });
+  });
+
   it("takes your own command for a tool that needs none", async () => {
     const { form, section, line, box, save } = await settings({ workerTools: ["go", "make", "docker"], toolChecks: { have: ["go"], tools: { go: {}, make: {}, docker: {} } } });
     expect(section()).toHaveAccessibleName("Install commands");

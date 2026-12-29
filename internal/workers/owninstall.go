@@ -13,6 +13,7 @@ import (
 type ownInstall struct {
 	command string   // "" when repos give different ones
 	repos   []string // those that give one
+	given   []string // what each of repos gives
 }
 
 // installsOf are the install commands needs give, by tool.
@@ -28,7 +29,7 @@ func installsOf(needs []RepoTools) map[string]ownInstall {
 			if given && own.command != command {
 				command = ""
 			}
-			out[t] = ownInstall{command, append(own.repos, n.Repo)}
+			out[t] = ownInstall{command, append(own.repos, n.Repo), append(own.given, n.Installs[t])}
 		}
 	}
 	return out
@@ -37,8 +38,17 @@ func installsOf(needs []RepoTools) map[string]ownInstall {
 // servesWithout says whether the plan would have a command for the tool if repo gave none: the other repos that give one
 // give the same.
 func (o ownInstall) servesWithout(repo string) bool {
-	others := slices.DeleteFunc(slices.Clone(o.repos), func(r string) bool { return r == repo })
-	return len(others) == 1 || len(others) > 1 && o.command != ""
+	command := ""
+	for i, r := range o.repos {
+		if r == repo {
+			continue
+		}
+		if command != "" && o.given[i] != command {
+			return false
+		}
+		command = o.given[i]
+	}
+	return command != ""
 }
 
 // ownInstalled says whether the operator gave a command for the tool, or different ones.
