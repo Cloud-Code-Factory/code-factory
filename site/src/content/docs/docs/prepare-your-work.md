@@ -38,10 +38,16 @@ You don't install it on a [worker](/docs/workers/): Code Factory
 
 ## Add a repo
 
-Click **Add repo** in the console on the Mac, under the repo cards or in **Settings › Repos**, and give the repo's
-**GitHub name**: `owner/name`, a link to the repo, or its HTTPS or SSH clone address. You don't need a checkout of it.
-Code Factory makes [a clone of its own](/docs/reference/#a-repo-with-no-folder) when a job or terminal on the Mac first
-needs one.
+Click **Add repo** in the console on the Mac, under the repo cards or in **Settings › Repos**, and pick the repo under
+**GitHub name**. The list has the repos `gh`'s sign-in on the Mac can push to: your own, your organizations' and those you
+collaborate on, the last pushed to first. Type to search it. Archived repos are left out, and those you've added are
+marked.
+
+You can also type any repo's `owner/name`, or paste a link to it or its HTTPS or SSH clone address. That works while the
+list loads too, or when it can't be read; the console then shows what `gh` said.
+
+You don't need a checkout of the repo. Code Factory makes [a clone of its own](/docs/reference/#a-repo-with-no-folder)
+when a job or terminal on the Mac first needs one.
 
 The repo is checked on GitHub with `gh`'s sign-in on the Mac. It isn't added if the sign-in can't see it or push to it, if
 it is archived, or if GitHub can't be reached; the console says which.

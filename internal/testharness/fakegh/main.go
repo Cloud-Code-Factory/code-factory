@@ -90,6 +90,9 @@ type World struct {
 	// RepoNames is the name GitHub gives a repo asked for by another one, and Archived are the repos archived there.
 	RepoNames map[string]string `json:"repoNames,omitempty"`
 	Archived  []string          `json:"archived,omitempty"`
+	// MyRepos are the repos the sign-in has access to, and MyReposError what listing them fails with.
+	MyRepos      []MyRepo `json:"myRepos,omitempty"`
+	MyReposError string   `json:"myReposError,omitempty"`
 	// DelayMs makes every call wait this many milliseconds before it answers, as a slow GitHub does.
 	DelayMs int `json:"delayMs"`
 }
@@ -547,6 +550,10 @@ func api(w World, me string, args []string) {
 			fail("gh: not signed in")
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"login": me})
+		return
+	}
+	if q, ok := strings.CutPrefix(path, "user/repos?"); ok {
+		myRepos(w, me, q, paginate)
 		return
 	}
 	if m := labelPath.FindStringSubmatch(path); m != nil {

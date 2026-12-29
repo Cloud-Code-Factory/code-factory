@@ -396,6 +396,14 @@ export interface RepoAdd {
   onlyAssignedToMe: boolean;
 }
 /**
+ * GitHubRepo is a repo gh's sign-in on the Mac can push to, as GET /api/github-repos lists them for Add repo: its
+ * owner/name on GitHub, and whether the config already has it.
+ */
+export interface GitHubRepo {
+  name: string;
+  added: boolean;
+}
+/**
  * ConfigStatus is whether code-factory has a config: Status is loaded, missing or invalid; an invalid one has the
  * file's Path and the Error loading it gave.
  */
