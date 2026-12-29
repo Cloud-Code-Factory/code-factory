@@ -46,6 +46,8 @@ type State struct {
 	MemoryPausedOn []string `json:"memoryPausedOn,omitempty"`
 	// MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
 	MacTesting bool `json:"macTesting,omitempty"`
+	// MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on.
+	MacSlow bool `json:"macSlow,omitempty"`
 	// QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
 	// none before the first.
 	QueuesReadAt string `json:"queuesReadAt,omitempty"`

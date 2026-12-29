@@ -158,6 +158,9 @@ func (m *Manager) ReadMacTmux(ctx context.Context) {
 	m.mac.pids = pids
 }
 
+// MacSlow is whether the Mac is slow now, as its tmux calls show.
+func (m *Manager) MacSlow() bool { return m.Tmux != nil && m.Tmux.Mac.Slow() }
+
 // MacPanePIDs is every live pane on the Mac's tmux server with its root process's pid, as last read (ReadMacTmux).
 func (m *Manager) MacPanePIDs() map[string]int {
 	m.mac.mu.Lock()

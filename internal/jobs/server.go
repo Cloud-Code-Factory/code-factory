@@ -47,11 +47,13 @@ func (w serverWatch) lostWith(j state.Job) (int, bool) {
 }
 
 // noteServer reads the Mac's tmux server's pid and logs a change: the first server seen, one that went, one that
-// took its place.
+// took its place. The screen check calls it with no jobs too, so that a slow Mac is always seen to recover.
 func (m *Manager) noteServer(ctx context.Context) {
 	pid, err := m.Tmux.ServerPID(ctx)
 	if err != nil {
-		slog.Warn("reading the tmux server's pid", "error", err.Error())
+		if !m.Tmux.FromSlowMac(err) {
+			slog.Warn("reading the tmux server's pid", "error", err.Error())
+		}
 		return
 	}
 	was, changed := m.server.note(pid, time.Now())

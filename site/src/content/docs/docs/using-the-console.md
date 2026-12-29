@@ -130,6 +130,13 @@ itself on that machine (a [memory pause](/docs/concepts/jobs/#why-isnt-anything-
 open terminal shows its own share on its row, a job on a worker of that worker's machine. The figures are current
 values, read each time the console refreshes; CPU shows `–` until it has two readings.
 
+## When this Mac is slow
+
+While the Mac is slow to answer, as when several jobs build at once, one banner at the top of the console says **This Mac
+is slow. Running jobs carry on.** On another device it says **The Mac is slow**. It goes by itself once the Mac has kept up
+for a minute. A memory pause has a line of its own. See
+[what it means and what to do](/docs/faq/#this-mac-is-slow).
+
 ## Installing the console
 
 The console can be installed like an app, in the Dock on a computer or on the Home Screen of a phone or tablet. It

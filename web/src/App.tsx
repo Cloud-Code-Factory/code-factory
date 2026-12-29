@@ -73,6 +73,7 @@ import { RemoteChip } from "./Remote";
 import { TerminalAllowed } from "./Terminal";
 import { useFavicon } from "./favicon";
 import { MachineFigures } from "./Resources";
+import { SlowMac } from "./SlowMac";
 import { UpdateBanner, updateShown } from "./Update";
 import { browserPush } from "./webPush";
 import { InstallBanner } from "./Install";
@@ -448,7 +449,7 @@ export function App() {
       <HeaderCovered.Provider value={fullOn !== null}>
         <header className="top" inert={phoneFull}>
           {/* Three zones: the machine at the left, what waits on you in the middle, Auto's state and the buttons at the
-              right. What Auto can't do goes on lines of its own under them. */}
+              right. A slow Mac and what Auto can't do go on lines of their own under them. */}
           <div className="header-left">
             <div className="title">
               <h1>Code Factory</h1>
@@ -512,6 +513,9 @@ export function App() {
               </div>
             )}
           </div>
+          {load.kind === "ok" && configured && load.state.macSlow && (
+            <SlowMac remote={load.state.remote.remote} />
+          )}
           {load.kind === "ok" && configured && (
             <AutoStatus
               memoryPaused={load.state.memoryPaused}

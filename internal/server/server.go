@@ -358,6 +358,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
 		}
 		st.MacTesting = s.Uses.Testing(capacity.Mac)
+		st.MacSlow = s.Jobs.MacSlow()
 		st.QueuesReadAt = s.queuesReadAt()
 		for _, j := range all {
 			if !j.Dismissed {

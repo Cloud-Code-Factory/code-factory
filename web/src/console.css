@@ -426,6 +426,16 @@ header.top .memory-pause {
   background: var(--bad-bg);
   color: var(--bad-text);
 }
+/* A slow Mac: the same line, amber. */
+header.top .slow-mac {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  font-size: 0.85em;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
 .use {
   color: var(--muted);
   font-size: 0.85em;

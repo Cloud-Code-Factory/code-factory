@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
 )
 
 // Tmux is one tmux server: this machine's, or a worker's when Over is set.
@@ -30,6 +32,7 @@ type Tmux struct {
 	Over func(ctx context.Context, script string, tty bool) *exec.Cmd
 
 	Limit time.Duration // when set, the time limit on one call instead of the usual (tests only)
+	Mac   *slowness.Mac // told how long each call on the Mac takes; nil on a worker
 }
 
 var (
@@ -105,13 +108,15 @@ func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
 }
 
 // runInput is Run with input on tmux's stdin.
-func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (string, error) {
+func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (out string, err error) {
 	limit := callLimit
 	if t.Limit > 0 {
 		limit = t.Limit
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	ended := t.Mac.Begin()
+	defer func() { ended(!cutOff(err)) }()
 	cmd := t.Command(ctx, a...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -121,7 +126,7 @@ func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (string,
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = time.Second
 	}
-	err := cmd.Run()
+	err = cmd.Run()
 	if err == nil {
 		return stdout.String(), nil
 	}
@@ -185,6 +190,12 @@ func answered(err error) bool {
 // changes something is never sent again.
 func cutOff(err error) bool {
 	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+}
+
+// FromSlowMac is whether err is a call that got no answer in time from a Mac that is slow, which the log says once
+// already (slowness.Mac): it needs no line of its own.
+func (t *Tmux) FromSlowMac(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && t.Mac.Slow()
 }
 
 // unread is the state of a pane whose read failed with err.

@@ -61,6 +61,10 @@ export interface State {
    */
   macTesting?: boolean;
   /**
+   * MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on.
+   */
+  macSlow?: boolean;
+  /**
    * QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
    * none before the first.
    */
