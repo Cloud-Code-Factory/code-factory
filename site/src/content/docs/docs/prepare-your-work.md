@@ -78,6 +78,10 @@ ticked. In a clone Code Factory made, it looks at the default branch as last pus
 show once the next job or terminal starts in the repo on this Mac. While there is no clone on this Mac, it looks at the
 default branch on GitHub.
 
+If the repo's full test suite is slow, say in its `CLAUDE.md` how to run only the tests a change affects. A job then runs
+those while it builds, and the full suite once before it opens the pull request. Without that, it runs the repo's check
+and test commands in full each time.
+
 ## The labels
 
 Code Factory reads three labels in each repo:

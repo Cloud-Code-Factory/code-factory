@@ -101,3 +101,32 @@ test("pull-request: a review the repo's workflow skipped is not waited for", () 
   assert.match(text, /- `skipped`: the repo's workflow skipped this pull request, so no review is coming/);
   assert.match(text, /After `skipped` there is no summary to wait for/);
 });
+
+/** One numbered step of the skill, its lines joined. */
+const step = (n) =>
+  (skill.match(new RegExp(`\\n${n}\\. \\*\\*[\\s\\S]*?(?=\\n${n + 1}\\. \\*\\*|\\n## )`))?.[0] ?? "").replace(/\s+/g, " ");
+
+test("pull-request: the full suite runs before the first push, after the base is in", () => {
+  const text = step(2);
+  const at = (words) => {
+    assert.ok(text.includes(words), words);
+    return text.indexOf(words);
+  };
+  assert.ok(at("git merge origin/<base>") < at("the full test suite included"));
+  assert.ok(at("the full test suite included") < at("git push -u origin HEAD"));
+  assert.match(text, /run the full suite again only when the failure stopped it before its end/);
+});
+
+test("pull-request: fixes after the full run get the affected checks, or everything where the docs don't define them", () => {
+  const text = (skill.match(/\*\*Affected checks\.\*\*[\s\S]*?(?=\n\n)/)?.[0] ?? "").replace(/\s+/g, " ");
+  assert.match(text, /Step 2 runs the full test suite, once\./);
+  assert.match(text, /\*\*affected checks\*\*: the repo's format, lint and typecheck commands and the tests the change affects, chosen as the repo's docs say/);
+  assert.match(text, /selected no tests is not a pass/);
+  assert.match(text, /docs don't say how to choose affected tests\*\*, the affected checks are its check and test commands in full/);
+  assert.match(text, /never guess at a test runner's options/);
+  for (const n of [4, 5, 6]) {
+    assert.match(step(n), /affected checks/, `step ${n}`);
+    assert.doesNotMatch(step(n), /step 2's checks/, `step ${n}`);
+  }
+  assert.match(step(4), /A pass that changed nothing needs no commit, checks or push/);
+});
