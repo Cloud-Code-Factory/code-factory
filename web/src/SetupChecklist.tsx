@@ -2,10 +2,11 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { InstallCommand, Numbers, SetupAccount, SetupStep, Worker, WorkerRepo } from "./api";
 import { numbersText, Suggested } from "./CapacityTest";
 import { CopyButton } from "./CopyButton";
-import { InstallTools } from "./InstallTools";
+import { InstallTools, ownText } from "./InstallTools";
 import { MachinePanel, platformText, stepName } from "./MachineRow";
 import { PendingButton, usePending } from "./Pending";
 import { formatBytes } from "./Resources";
+import { takesOwnInstall } from "./ToolInstalls";
 import { type WhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
 import { statusText } from "./WorkerReadiness";
 import { accountName, and, Fix, problemText, toolName, WorkerProblems } from "./WorkerProblems";
@@ -253,6 +254,7 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
         <InstallTools
           worker={worker.alias}
           plan={plan}
+          problems={step.problems}
           docker={docker}
           choice={step.dockerPlan && <DockerChoice worker={worker} chosen={docker} choose={setChosen} />}
           onStarted={() => setChosen(false)}
@@ -276,13 +278,22 @@ function Tools({ worker, step, readOnly, reload }: { worker: Worker; step: Setup
                 {h.command ? (
                   <>
                     <code className="worker-command">{h.command}</code> <CopyButton text={h.command} />
+                    {h.own && <span className="machine-text">{ownText(h)}</span>}
                   </>
                 ) : isDocker(h) ? (
                   <span className="machine-text">
                     Get <code>docker version</code> to work over SSH there, for the user Code Factory connects as.
                   </span>
+                ) : h.differ ? (
+                  <span className="machine-text">
+                    The settings of {and(h.differ)} give different install commands for it, so none is run. Give the same one in each, or
+                    install it where a command run over SSH finds it.
+                  </span>
                 ) : (
-                  <span className="machine-text">Install {h.tools.length > 1 ? "them" : "it"} where a command run over SSH finds {h.tools.length > 1 ? "them" : "it"}.</span>
+                  <span className="machine-text">
+                    Install {h.tools.length > 1 ? "them" : "it"} where a command run over SSH finds {h.tools.length > 1 ? "them" : "it"}.
+                    {h.repos && h.tools.some(takesOwnInstall) && " Or give an install command in the repo's settings, and Install runs it."}
+                  </span>
                 )}
                 {h.guide && (
                   <a href={h.guide} target="_blank" rel="noopener noreferrer">

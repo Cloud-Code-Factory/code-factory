@@ -108,6 +108,8 @@ type Repo struct {
 	NeverUseWorkers  *bool    `json:"neverUseWorkers,omitempty"` // nil: as a config without it, on unless WhereJobsRun uses workers
 	WorkerTools      []string `json:"workerTools,omitempty"`     // the commands its jobs need on a worker
 	Model            string   `json:"model,omitempty"`           // opus or sonnet; empty: the default model
+	// WorkerToolInstalls are install commands for some of WorkerTools, by name.
+	WorkerToolInstalls map[string]string `json:"workerToolInstalls,omitempty"`
 }
 
 // Account is an account the config names.

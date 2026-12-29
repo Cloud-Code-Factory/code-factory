@@ -4,6 +4,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,6 +77,10 @@ type Repo struct {
 	// go and make): a worker lacking one runs none of its jobs. The worker's setup checklist installs Go
 	// and the common ones on a click (ADR 0019); empty asks for nothing more.
 	WorkerTools []string `json:"workerTools,omitempty"`
+	// WorkerToolInstalls are the operator's own install commands for some of WorkerTools, by the tool's name: shell, run by
+	// /bin/sh on a worker that lacks the tool, on a click (ADR 0019). Only the Mac sets them (ADR 0009). One for a
+	// name that isn't in WorkerTools is dropped (normalize), and noOwnInstall says which can't have one.
+	WorkerToolInstalls map[string]string `json:"workerToolInstalls,omitempty"`
 	// Merge is "ask" (the default: a job's pull request waits for your Merge click) or "auto" (the job types
 	// /code-factory:merge itself once its pull request is open).
 	Merge string `json:"merge"`
@@ -318,6 +323,7 @@ func (c *Config) ClaudeBin() string {
 
 func (r Repo) clone() Repo {
 	r.SkipLabels = slices.Clone(r.SkipLabels)
+	r.WorkerToolInstalls = maps.Clone(r.WorkerToolInstalls)
 	return r
 }
 
@@ -397,6 +403,40 @@ func (c *Config) UpdateRepo(name string, change func(*Repo) error) (Repo, error)
 	}
 	r, _ := c.Repo(name)
 	return r, nil
+}
+
+// noOwnInstall is why a tool can't have an install command of the operator's own; "" when it can.
+func noOwnInstall(tool string) string {
+	switch tool {
+	case "docker":
+		return "Code Factory installs Docker itself, only when you choose it in a worker's Tools step"
+	case "tmux", "git", "gh", "node", "npm", "npx", "claude":
+		return "every worker needs it or has it with Node, and Code Factory installs it its own way"
+	}
+	return ""
+}
+
+// ownInstalls are the repo's install commands as they are kept: trimmed, without the blank ones and those for a tool that
+// isn't in WorkerTools. An error, Invalid, is one that can't be.
+func (r Repo) ownInstalls() (map[string]string, error) {
+	var out map[string]string
+	for _, tool := range slices.Sorted(maps.Keys(r.WorkerToolInstalls)) {
+		command := strings.TrimSpace(strings.ReplaceAll(r.WorkerToolInstalls[tool], "\r\n", "\n"))
+		if command == "" || !slices.Contains(r.WorkerTools, tool) {
+			continue
+		}
+		if why := noOwnInstall(tool); why != "" {
+			return nil, Invalid{fmt.Sprintf("repo %s: %s can't have an install command: %s", r.Name, tool, why)}
+		}
+		if strings.ContainsRune(command, 0) {
+			return nil, Invalid{fmt.Sprintf("repo %s: the install command for %s has a NUL character, which no shell command can", r.Name, tool)}
+		}
+		if out == nil {
+			out = map[string]string{}
+		}
+		out[tool] = command
+	}
+	return out, nil
 }
 
 // NotFound is an edit naming a repo the config doesn't have.
@@ -598,6 +638,11 @@ func (c *Config) normalize() error {
 		if err := checkModel(r.Model, "repo "+r.Name+": model"); err != nil {
 			return err
 		}
+		installs, err := r.ownInstalls()
+		if err != nil {
+			return err
+		}
+		r.WorkerToolInstalls = installs
 		r.Folder = expandHome(r.Folder)
 		if _, ok := c.account(r.Account); !ok {
 			return Invalid{fmt.Sprintf("repo %s: no account named %q", r.Name, r.Account)}

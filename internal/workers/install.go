@@ -11,8 +11,9 @@ import (
 // asks for it by its ID, which is a hash of the plan itself: the plan is made again from a fresh check before anything
 // runs (internal/install), and one with another ID means the machine changed since the operator read the commands.
 // Nothing the worker said goes into a command: they are made from the OS, CPU and package manager Code Factory knows, the
-// node version its plugin needs, the Go version in a repo's go.mod (goPattern) and Code Factory's own names for a repo's
-// tools (commonPackages) and for the distros Docker has packages for: any other tool is only named, with no command.
+// node version its plugin needs, the Go version in a repo's go.mod (goPattern), Code Factory's own names for a repo's
+// tools (commonPackages) and for the distros Docker has packages for, and the operator's own commands, given on the Mac
+// (owninstall.go): any other tool is only named, with no command.
 
 // InstallDir is the folder on a worker, under its home, that an install's commands run in: empty when it starts, and
 // gone when it ends.
@@ -59,20 +60,24 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		}
 	}
 	repo := s.Last.repoTools()
-	golang := s.Last.goNeed
-	if !oldGo && !slices.ContainsFunc(repo, func(t repoTool) bool { return t.name == "go" }) {
+	own := s.Last.ownTools()
+	golang, ownGo := s.Last.goNeed, slices.ContainsFunc(own, func(t repoTool) bool { return t.name == "go" })
+	if ownGo || !oldGo && !slices.ContainsFunc(repo, func(t repoTool) bool { return t.name == "go" }) {
 		golang = nil
 	}
 	// What another part of the plan installs: the tools every worker needs, which a repo may list too, and what comes with
-	// Node and Go.
+	// Node and Go. installOwn sees to those with a command of the operator's own.
 	repo = slices.DeleteFunc(repo, func(t repoTool) bool {
+		if s.Last.ownInstalled(t.name) {
+			return true
+		}
 		switch t.name {
 		case "tmux", "git", "gh", "claude", "node":
 			return true
 		case "npm", "npx":
 			return node != nil
 		case "go", "gofmt":
-			return golang != nil
+			return golang != nil || ownGo
 		}
 		return false
 	})
@@ -97,7 +102,9 @@ func (s Setup) plan(docker bool) *InstallPlan {
 			// The operator installs it, and the downloads are planned once it is there.
 			plan.NeedsCurl, node, claude, golang = node != nil || claude || golang != nil, nil, false, nil
 		}
-		repo = slices.DeleteFunc(repo, func(t repoTool) bool { return t.name == "curl" })
+		// Nor is it installed twice, by an own command too: it is needed before those run.
+		isCurl := func(t repoTool) bool { return t.name == "curl" }
+		repo, own = slices.DeleteFunc(repo, isCurl), slices.DeleteFunc(own, isCurl)
 	}
 	if len(system) > 0 {
 		plan.Commands = append(plan.Commands, s.Last.system.installPackages(s.Last.OS, system, false)...)
@@ -123,6 +130,8 @@ func (s Setup) plan(docker bool) *InstallPlan {
 	// Last: a distro may lack one of these packages, which holds back nothing else then.
 	tools := s.Last.system.installRepoTools(s.Last.OS, repo, len(system) > 0)
 	plan.Commands = append(plan.Commands, tools...)
+	// After all that is known to work: an own command that fails holds back only what is after it.
+	plan.Commands = append(plan.Commands, s.Last.installOwn(own)...)
 	if len(dockerFor) > 0 {
 		var cmds []InstallCommand
 		noCurl := s.Last.noCurl && !slices.Contains(system, "curl")
@@ -169,7 +178,7 @@ func (r *Readiness) lacksPackages() bool {
 				return true
 			}
 		case ProblemRepoGo:
-			if r.noCurl {
+			if r.noCurl && !r.ownInstalled("go") {
 				return true
 			}
 		case ProblemRepoDocker:
@@ -177,7 +186,10 @@ func (r *Readiness) lacksPackages() bool {
 				return true
 			}
 		case ProblemRepoTools:
-			if slices.ContainsFunc(p.Tools, func(t string) bool { _, ok := commonPackages[t]; return ok || t == "go" && r.noCurl }) {
+			if slices.ContainsFunc(p.Tools, func(t string) bool {
+				_, ok := commonPackages[t]
+				return (ok || t == "go" && r.noCurl) && !r.ownInstalled(t)
+			}) {
 				return true
 			}
 		}
