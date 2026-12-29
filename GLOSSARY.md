@@ -150,7 +150,7 @@ _Avoid_: lock, reservation
 Your hold on a queue item so that it isn't started. It lasts until you take it off, and GitHub never sees it.
 
 **Slot**:
-One of a repo's "sessions at once", which caps its jobs across every machine; a worker, and the Mac if you set it, also has a "sessions at once" of its own across all repos. A job holds a slot only while its session is working or waiting on a prompt you have to answer, not while it waits only for a Merge click or with nothing to build.
+One of a repo's "sessions at once", which caps its jobs across every machine; a worker, and the Mac if you set it, also has a "sessions at once" of its own across all repos. A job holds a slot only while its session is working or waiting for your answer (to a prompt, or to what it stopped to ask), not while it waits only for a Merge click or with nothing to build.
 _Avoid_: concurrency, capacity
 
 **Default model**:
@@ -174,7 +174,7 @@ Auto starting nothing new on a machine (this one or a worker), in every repo, wh
 _Avoid_: memory hold, throttle
 
 **Failed job**:
-A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A prompt you haven't answered is not a failure, and neither is a stopped job or one with nothing to build. A resumed job whose work turn ends with no pull request is stalled instead, its window and claims kept.
+A job whose work turn ended with no pull request, whose session exited or crashed, whose sign-in check refused to start it, or whose merge got stuck. A session waiting for your answer, to a prompt or to what it stopped to ask, is not a failure, and neither is a stopped job or one with nothing to build. A resumed job whose work turn ends with no pull request, and not to wait for you, is stalled instead, its window and claims kept.
 
 **Resume**:
 A click on a failed or stopped job that has it go on where it left off: the same job, session, worktree, branch, account and machine, its issues claimed again. Offered when its session had started, and refused, leaving the job as it was, when that can't be done (an issue closed or claimed since, the worktree or transcript gone, its account or worker not ready). Its earlier failure no longer counts towards the failed-jobs pause. Never done by code-factory itself. Not **Resume Auto**, which lifts a repo's pause for failed jobs, nor **Resume starting**, which lifts the global Pause.

@@ -189,6 +189,16 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		}) bool {
 			return t.Status == "running" || t.Status == "pending"
 		}) {
+			// A session that waited for your answer has had it: this is the end of a turn since.
+			if err := m.move(ctx, id, func(x *state.Job) bool {
+				if !awaitsAnswer(*x) {
+					return false
+				}
+				x.Status, x.Waiting, x.WaitKind = busyStatus(*x), "", ""
+				return true
+			}); err != nil {
+				slog.Error("stop", "job", j.Name, "error", err)
+			}
 			// Noted on the job, so the screen check doesn't end the turn on an idle screen that doesn't say the tasks
 			// run (lostStop): the next Stop, once they finished and the session went on, ends it.
 			if _, _, err := m.Store.Update(id, func(x *state.Job) bool {
@@ -211,7 +221,8 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		}
 		end := func(ctx context.Context, unmoved bool) error {
 			return m.move(ctx, id, func(x *state.Job) bool {
-				if !busy(x.Status) && x.Status != state.NeedsYou {
+				// From needs-you, or pr-open waiting for your answer: you answered, and the turn is over already.
+				if !busy(x.Status) && x.Status != state.NeedsYou && !awaitsAnswer(*x) {
 					return false
 				}
 				if unmoved && (x.Status != j.Status || !x.Since.Equal(j.Since)) {
@@ -371,12 +382,22 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			kind, why := screenWait(seen, j.Worktree, j.Worker)
 			switch {
 			case (kind == WaitTrust || kind == WaitSetup) && j.WaitKind != kind,
-				kind == waitScreen && j.Status != state.NeedsYou:
+				// a prompt that came up once you answered takes the place of what the session had stopped to ask
+				kind == waitScreen && (j.Status != state.NeedsYou || j.WaitKind == WaitAnswer):
+				j.Asked = ""
+				if awaitsAnswer(*j) {
+					j.Asked = j.Waiting
+				}
 				j.Status, j.WaitKind, j.Waiting = state.NeedsYou, kind, why
+			case seen == tmux.StateIdle && !agents && j.Status == state.NeedsYou && j.WaitKind == waitScreen && j.Asked != "":
+				// a menu you opened over what the session had stopped to ask is closed: that waits still. One that was
+				// answered and has ended its turn says so with its Stop hook.
+				j.Status, j.Waiting, j.WaitKind, j.Asked = askedStatus(j.PR != 0), j.Asked, WaitAnswer, ""
 			case seen == tmux.StateBusy && !busy(j.Status),
-				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt) still waits, unless
-				// background agents or shells still run there
-				seen == tmux.StateIdle && j.Status == state.NeedsYou && (j.WaitKind != "idle_prompt" || agents):
+				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt, or waiting for your
+				// answer) still waits, unless background agents or shells still run there
+				seen == tmux.StateIdle && j.Status == state.NeedsYou && j.WaitKind != "idle_prompt" && j.WaitKind != WaitAnswer,
+				seen == tmux.StateIdle && agents && (j.Status == state.NeedsYou || awaitsAnswer(*j)):
 				j.Status, j.Waiting, j.WaitKind = busyStatus(*j), "", ""
 			default:
 				return false

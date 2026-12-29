@@ -23,11 +23,11 @@ const (
 	Working   Status = "working"
 	Failed    Status = "failed"
 	Stopped   Status = "stopped"    // Stop ended it: its window is gone, its claims released, its worktree and branch kept
-	NeedsYou  Status = "needs-you"  // a prompt or question waits on you (Notification hook, or the screen check)
+	NeedsYou  Status = "needs-you"  // a prompt or question waits on you (Notification hook, or the screen check), or its session stopped for your answer
 	TurnEnded Status = "turn-ended" // the session's turn ended (Stop hook) and nothing waits on you
 
 	// The PR and merge flow (internal/jobs/flow.go).
-	PROpen        Status = "pr-open"        // its pull request is open; Merge Auto couldn't type the merge step past a prompt
+	PROpen        Status = "pr-open"        // its pull request is open; its session stopped for your answer, or Merge Auto couldn't type the merge step past a prompt
 	AwaitingMerge Status = "awaiting-merge" // Merge Ask: its pull request waits for your Merge click
 	Merging       Status = "merging"        // its session runs /code-factory:merge
 	Merged        Status = "merged"         // gh pr view says merged: claims released, window gone, clean worktree removed
@@ -51,9 +51,9 @@ type props struct {
 }
 
 // statuses is the one table of status properties. The slot rule: a job holds a slot while its session works
-// (working, merging, and turn-ended while it moves on) or while a prompt on its screen waits on you (needs-you,
-// pr-open); not while its pull request waits for your Merge click, on a stuck merge, on a stalled flow, with nothing to
-// build, nor once it has ended.
+// (working, merging, and turn-ended while it moves on) or while a prompt on its screen, or its session, waits for your
+// answer (needs-you, pr-open); not while its pull request waits for your Merge click, on a stuck merge, on a stalled
+// flow, with nothing to build, nor once it has ended.
 var statuses = map[Status]props{
 	Working:        {live: true, holdsSlot: true},
 	NeedsYou:       {live: true, waitsOnYou: true, holdsSlot: true},
@@ -168,10 +168,13 @@ type Job struct {
 	// Started is when its session started or, once it was resumed, when it was last resumed.
 	Started  time.Time `json:"started"`
 	Waiting  string    `json:"waiting,omitempty"`  // in needs you: what waits on you
-	WaitKind string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, or flow
-	Since    time.Time `json:"since,omitzero"`     // when its status last changed
-	Step     string    `json:"step,omitempty"`     // the step its session runs: "" (its work), pull-request, merge
-	PR       int       `json:"pr,omitempty"`       // its pull request's number, once there is one
+	WaitKind string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, answer, or flow
+	// Asked is what its session had stopped to ask you, while a prompt on its screen has that wait's place: a menu you
+	// opened there, say. The wait is back once the prompt closes with the session idle.
+	Asked    string    `json:"asked,omitempty"`
+	Since    time.Time `json:"since,omitzero"` // when its status last changed
+	Step     string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
+	PR       int       `json:"pr,omitempty"`   // its pull request's number, once there is one
 	PRURL    string    `json:"prUrl,omitempty"`
 	LastLine string    `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook)
 	// Background: its last Stop hook came while background tasks (agents, shells) still ran, so its turn isn't over
