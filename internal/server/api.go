@@ -208,8 +208,11 @@ type Job struct {
 
 // RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
 type RepoConfig struct {
-	Name             string        `json:"name"`
-	Folder           string        `json:"folder"`
+	Name string `json:"name"`
+	// Folder is the folder the operator gave; "" when the repo uses its own clone.
+	Folder string `json:"folder"`
+	// CloneFolder is where its own clone is on the Mac, or would be: there may be none yet.
+	CloneFolder      string        `json:"cloneFolder"`
 	Account          string        `json:"account"`
 	SessionsAtOnce   int           `json:"sessionsAtOnce"`
 	IssuesPerGroup   int           `json:"issuesPerGroup"`
@@ -261,8 +264,11 @@ type UsageWindow struct {
 // Every edit goes through config.UpdateRepo, which checks it and saves the config file; it applies to jobs started
 // after it. Auto has its own switch (POST /api/auto), kept in the state file.
 type RepoEdit struct {
-	Name             string         `json:"name"`
-	Folder           *string        `json:"folder,omitempty"`  // a checkout of the same repo
+	Name   string  `json:"name"`
+	Folder *string `json:"folder,omitempty"` // a checkout of the same repo
+	// OwnClone true has the repo use its own clone in place of a folder: it goes with no Folder. A Folder alone is the way
+	// back. Neither makes a clone or deletes anything, and what runs stays where it started.
+	OwnClone         *bool          `json:"ownClone,omitempty"`
 	Account          *string        `json:"account,omitempty"` // "" is the default account
 	SessionsAtOnce   *int           `json:"sessionsAtOnce,omitempty"`
 	IssuesPerGroup   *int           `json:"issuesPerGroup,omitempty"`

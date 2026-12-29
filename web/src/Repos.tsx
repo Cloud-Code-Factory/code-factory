@@ -4,7 +4,8 @@ import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
 import { Modal } from "./Modal";
-import { FolderField, NamesFolders } from "./FolderField";
+import { NamesFolders } from "./FolderField";
+import { RepoFolder } from "./RepoFolder";
 import { RepoPlace } from "./RepoPlace";
 import { type Account, type Labels, type Model, type RepoAdd, type RepoEdit, type RepoState } from "./api";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
@@ -92,7 +93,7 @@ export function RepoFields({
   );
 }
 
-// RepoSettings is a repo's Settings button and the modal it opens on the repo's config: folder, sessions at once,
+// RepoSettings is a repo's Settings button and the modal it opens on the repo's config: folder or own clone, sessions at once,
 // issues per group, account, only assigned to me, label names, skip labels, Merge and model (Auto has its own
 // switch). onSave resolves once saved, or throws the reason.
 // label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
@@ -153,7 +154,7 @@ function SettingsForm({
   onSave: (repo: string, edit: RepoEdit) => Promise<void>;
   onDone: () => void;
 }) {
-  const [edit, setEdit] = useState<Required<Omit<RepoEdit, "skipLabels" | "workerTools">> & { skipLabels: string; workerTools: string }>(() => ({
+  const [edit, setEdit] = useState<Required<Omit<RepoEdit, "skipLabels" | "workerTools" | "ownClone">> & { skipLabels: string; workerTools: string }>(() => ({
     folder: repo.folder,
     sessionsAtOnce: repo.sessionsAtOnce,
     issuesPerGroup: repo.issuesPerGroup,
@@ -167,6 +168,8 @@ function SettingsForm({
     workerTools: repo.workerTools.join(" "),
     model: repo.model,
   }));
+  const saved = repo.folder === "" ? "clone" : "folder";
+  const [uses, setUses] = useState<"folder" | "clone">(saved);
   const workers = offersWorkers(repo);
   const [problem, setProblem] = useState<string | null>(null);
   const names = useContext(NamesFolders);
@@ -178,8 +181,10 @@ function SettingsForm({
     const { workerTools: toolsText, folder, ...rest } = edit;
     // Commands its jobs need on a worker, shown only with workers, is sent only then: hidden, it stays as saved.
     const workerTools = workers ? { workerTools: toolsText.split(/[\s,]+/).filter((t) => t !== "") } : {};
-    // A remote device never sends the folder (ADR 0009): the server refuses an edit that carries one.
-    await onSave(repo.name, { ...(names ? { folder } : {}), ...rest, skipLabels, ...workerTools });
+    // The own clone is sent only to switch to it. A remote device never sends either (ADR 0009): the server refuses an edit
+    // that carries one.
+    const place = !names ? {} : uses === "folder" ? { folder } : uses === saved ? {} : { ownClone: true };
+    await onSave(repo.name, { ...place, ...rest, skipLabels, ...workerTools });
     onDone();
   }, setProblem);
   const label = (key: keyof Labels, name: string) => (
@@ -198,7 +203,15 @@ function SettingsForm({
   return (
     <form onSubmit={onSubmit}>
       <div className="fields">
-        <FolderField label="Folder" kind="repo" value={edit.folder} onChange={(folder) => setEdit((e) => ({ ...e, folder }))} onProblem={setProblem} />
+        <RepoFolder
+          uses={uses}
+          saved={saved}
+          folder={edit.folder}
+          cloneFolder={repo.cloneFolder}
+          onUses={setUses}
+          onFolder={(folder) => setEdit((e) => ({ ...e, folder }))}
+          onProblem={setProblem}
+        />
         <SessionsAtOnce value={edit.sessionsAtOnce} onChange={(n) => setEdit({ ...edit, sessionsAtOnce: n })} />
         <IssuesPerGroup value={edit.issuesPerGroup} onChange={(n) => setEdit({ ...edit, issuesPerGroup: n })} />
         {accounts.length > 1 && (

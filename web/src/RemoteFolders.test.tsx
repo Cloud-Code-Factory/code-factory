@@ -70,6 +70,7 @@ describe("On a remote device", () => {
     expect(folder).toHaveValue("/code/widgets");
     expect(folder).toHaveAttribute("readonly");
     expect(within(form).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("checkbox", { name: "Use a folder I already have" })).not.toBeInTheDocument();
     expect(within(form).getByText(ON_THE_MAC)).toBeInTheDocument();
     fireEvent.change(within(form).getByLabelText("Sessions at once"), { target: { value: "3" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -78,6 +79,29 @@ describe("On a remote device", () => {
     const save = api.calls.find((c) => c.path === "/api/repo");
     expect(save?.body).toMatchObject({ name: "acme/widgets", sessionsAtOnce: 3 });
     expect(save?.body).not.toHaveProperty("folder");
+  });
+
+  it("shows a repo's own clone read-only, with no switch, and saves the rest without either", async () => {
+    const api = installFakeApi({ repos: [{ ...repo, folder: "" }], accounts, remote: tablet });
+    open();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    const clone = within(form).getByLabelText("Clone");
+    expect(clone).toHaveValue("/Users/me/code-factory/acme/widgets");
+    expect(clone).toHaveAttribute("readonly");
+    expect(within(form).getByText(/Code Factory makes this clone and looks after it.*on the Mac, the computer that runs Code Factory/)).toBeInTheDocument();
+    expect(within(form).queryByLabelText("Folder")).not.toBeInTheDocument();
+    expect(within(form).queryByRole("checkbox", { name: "Use a folder I already have" })).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Sessions at once"), { target: { value: "3" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    expect(await within(p).findByText("0 of 3 sessions at once in use")).toBeInTheDocument();
+    const save = api.calls.find((c) => c.path === "/api/repo");
+    expect(save?.body).toMatchObject({ name: "acme/widgets", sessionsAtOnce: 3 });
+    expect(save?.body).not.toHaveProperty("folder");
+    expect(save?.body).not.toHaveProperty("ownClone");
   });
 
   it("shows an account's config folder read-only and saves its name without it", async () => {

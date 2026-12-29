@@ -47,7 +47,7 @@ The repo is checked on GitHub with `gh`'s sign-in on the Mac. It isn't added if 
 it is archived, or if GitHub can't be reached; the console says which.
 
 To have jobs work from a checkout you already have, tick **Use a folder I already have** and give its folder instead. The
-repo is then the one its GitHub remote names.
+repo is then the one its GitHub remote names. You can [switch later](/docs/reference/#switch-between-a-folder-and-a-clone).
 
 ## Set up a repo
 

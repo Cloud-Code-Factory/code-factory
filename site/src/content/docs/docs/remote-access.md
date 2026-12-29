@@ -335,8 +335,9 @@ device. It never signs in an account the config doesn't have, so not in the setu
 
 These work only on this Mac, whatever you allow, the live terminal included:
 
-- **The folders.** A remote device never names a folder on this Mac: it can't change a repo's **Folder** or an
-  account's **Config folder**, which it shows read-only, with a line saying they change on the Mac. Code Factory runs
+- **The folders.** A remote device never names a folder on this Mac: it can't change a repo's **Folder**,
+  [switch the repo to or from Code Factory's own clone](/docs/reference/#switch-between-a-folder-and-a-clone), or change an
+  account's **Config folder**. It shows them read-only, with a line saying they change on the Mac. Code Factory runs
   `git` in a repo's folder and starts jobs with an account's config folder, and either can hold settings that run
   commands.
 - **Add repo**, by a GitHub name too, and **Add account**. A remote device doesn't offer them, and says to add them on
