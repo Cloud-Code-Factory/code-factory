@@ -340,13 +340,18 @@ func TestAutoDoesntWaitForAClone(t *testing.T) {
 	}
 }
 
-// An issue closed, or a repo removed, while the start of its job clones the repo is left alone: no job, no claim.
+// An issue closed, or a repo removed or given another ready label, while the start of its job clones the repo is left
+// alone: no job, no claim.
 func TestAStartLooksAgainAfterItsClone(t *testing.T) {
 	testharness.Parallel(t)
 	for name, change := range map[string]func(s *testharness.Server){
 		"closed": func(s *testharness.Server) { s.CloseIssue("acme/widgets", 3) },
 		"removed": func(s *testharness.Server) {
 			mustPost(t, s, "/api/remove-repo", map[string]any{"name": "acme/widgets"})
+		},
+		"relabelled": func(s *testharness.Server) {
+			mustPost(t, s, "/api/repo", map[string]any{"name": "acme/widgets",
+				"labels": map[string]string{"ready": "build-me", "inProgress": "in-progress", "triage": "needs-triage"}})
 		},
 	} {
 		s, _ := ownClone(t, testharness.Options{})

@@ -333,10 +333,9 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	}
 	// The placed machine's implementers at once: how many implementer subagents the session runs together.
 	implementers := m.Cfg.ImplementersOn(worker)
-	label, prompt := fmt.Sprintf("%s-spec-%d", shortName(repo.Name), numbers[0]), specPrompt(numbers[0], repo.Labels.Ready, implementers)
+	label := fmt.Sprintf("%s-spec-%d", shortName(repo.Name), numbers[0])
 	if kind == tracker.Issues {
 		label = fmt.Sprintf("%s-issues-%d", shortName(repo.Name), numbers[0])
-		prompt = issuesPrompt(numbers, implementers)
 	}
 	j := state.Job{
 		ID: newID(), Repo: repo.Name, Kind: kind, Numbers: slices.Clone(numbers), Account: acct.Name,
@@ -388,20 +387,29 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	if still != nil && !still() {
 		return state.Job{}, Refused{"Auto no longer starts it: that changed while its repo was being cloned"}
 	}
-	if cloned { // for minutes maybe: the queue read before it says little of now
-		if _, ok := m.Cfg.Repo(repoName); !ok {
+	if cloned { // for minutes maybe: the settings and the queue read before it say little of now
+		now, ok := m.Cfg.Repo(repoName)
+		if !ok {
 			return state.Job{}, Refused{"no repo " + repoName + " in the config"}
 		}
+		now.Folder, now.Account = repo.Folder, repo.Account // the gate passed for these, and the job works there
+		repo = now                                          // j.RepoConfig too
 		q, err := m.RefreshQueue(st.ctx, repo)
 		switch {
 		case st.stopped():
 			return state.Job{}, errStopped
 		case err != nil:
 			return state.Job{}, Refused{"couldn't read the queue: " + err.Error()}
+		case q.Missing(repo.Labels.InProgress):
+			return state.Job{}, Refused{MissingClaimLabel(repo)}
 		}
 		if err := may(q, repoName, kind, numbers); err != nil {
 			return state.Job{}, err
 		}
+	}
+	prompt := specPrompt(numbers[0], repo.Labels.Ready, implementers)
+	if kind == tracker.Issues {
+		prompt = issuesPrompt(numbers, implementers)
 	}
 	// A cloud worker's job reaches GitHub through a grant of its own, placed before its clone needs it; a
 	// start that doesn't end with the job running revokes it.

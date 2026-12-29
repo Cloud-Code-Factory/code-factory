@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -223,7 +224,8 @@ func clearCutOff(owner, name string) {
 // global one says, which stays as it is: gh is its only credential helper there, and its address is written as itself,
 // since the longest url.<base>.insteadOf that matches wins and a global one may send all of GitHub over SSH. gh gets the
 // address rather than the name, as it clones a name by its git_protocol, which may be ssh. A fork's parent it fetches by
-// that protocol all the same, so GitHub's SSH addresses are written as HTTPS ones there.
+// that protocol all the same, so GitHub's SSH addresses are written as HTTPS ones there. A parent that can't be fetched
+// even so, as a global insteadOf sends it over SSH or the sign-in can't see it, is no failure: nothing here uses it.
 func cloneOverHTTPS(ctx context.Context, repo, to string) error {
 	url := "https://github.com/" + repo
 	cmd := exec.CommandContext(ctx, "gh", "repo", "clone", url, to, "--", "-q",
@@ -234,7 +236,7 @@ func cloneOverHTTPS(ctx context.Context, repo, to string) error {
 		"-c", "url.https://github.com/.insteadOf=git@github.com:")
 	var said bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &said, &said
-	if err := unasked(ctx, cmd); err != nil {
+	if err := unasked(ctx, cmd); err != nil && (ctx.Err() != nil || !parentAdded(ctx, to)) {
 		if strings.TrimSpace(said.String()) == "" {
 			return err
 		}
@@ -251,24 +253,44 @@ func cloneOverHTTPS(ctx context.Context, repo, to string) error {
 // onlyOrigin has gh, run in the new clone at folder, work on origin's repo. Of a fork, gh repo clone adds the parent as a
 // remote and makes it the one gh reads issues from and opens pull requests in. (gh's --no-upstream is too new to count on.)
 func onlyOrigin(ctx context.Context, folder string) error {
-	run := func(args ...string) (string, error) {
+	run := func(args ...string) error {
 		out, err := exec.CommandContext(ctx, "git", append([]string{"-C", folder}, args...)...).CombinedOutput()
 		if err != nil {
-			return "", fmt.Errorf("git %s: %w %s", args[0], err, strings.TrimSpace(string(out)))
+			return fmt.Errorf("git %s: %w %s", args[0], err, strings.TrimSpace(string(out)))
 		}
-		return string(out), nil
+		return nil
 	}
-	remotes, err := run("remote")
+	remotes, err := ownRemotes(ctx, folder)
 	if err != nil {
 		return err
 	}
-	for _, r := range strings.Fields(remotes) {
+	for _, r := range remotes {
 		if r != "origin" {
-			if _, err := run("remote", "remove", r); err != nil {
+			if err := run("remote", "remove", r); err != nil {
 				return err
 			}
 		}
 	}
-	_, err = run("config", "remote.origin.gh-resolved", "base")
-	return err
+	return run("config", "remote.origin.gh-resolved", "base")
+}
+
+// parentAdded says whether gh repo clone, which failed, got as far as adding a fork's parent as a remote of the clone at
+// folder: it does so only once the clone itself is complete.
+func parentAdded(ctx context.Context, folder string) bool {
+	remotes, err := ownRemotes(ctx, folder)
+	return err == nil && slices.Contains(remotes, "origin") && len(remotes) > 1
+}
+
+// ownRemotes are the remotes in the own config of the checkout at folder. git remote lists those the operator's global
+// config has settings for too, which can't be removed from the checkout.
+func ownRemotes(ctx context.Context, folder string) ([]string, error) {
+	out, err := exec.CommandContext(ctx, "git", "--git-dir", filepath.Join(folder, ".git"), "config", "--local", "--name-only", "--get-regexp", `^remote\..*\.url$`).Output()
+	if err != nil {
+		return nil, fmt.Errorf("reading the clone's remotes: %w", err)
+	}
+	var names []string
+	for _, key := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		names = append(names, strings.TrimSuffix(strings.TrimPrefix(key, "remote."), ".url"))
+	}
+	return names, nil
 }
