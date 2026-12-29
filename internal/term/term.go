@@ -181,6 +181,10 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 			return
 		}
 		slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
+		if errors.Is(err, context.DeadlineExceeded) { // tmux gave no answer: the page tries again
+			_ = c.Close(websocket.StatusTryAgainLater, "tmux isn't responding")
+			return
+		}
 		_ = c.Close(CloseSetup, "couldn't open that window")
 		return
 	}
@@ -414,87 +418,143 @@ type message struct {
 
 var pong = []byte(`{"type":"pong"}`)
 
-// input handles the browser's frames one at a time, in order, until reading fails.
+// maxTyped is the most frames read ahead of the one tmux is being given.
+const maxTyped = 256
+
+// input handles the browser's frames, in order, until reading fails. Those that wait on tmux are handled beside the
+// reading (typing), so that a tmux that is slow to answer doesn't keep a ping, or the browser's own pong, from being
+// seen, which would close the terminal.
 func (s *session) input(ctx context.Context) {
+	reading, stop := context.WithCancel(ctx)
+	defer stop()
+	typed := make(chan typedFrame, maxTyped)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer stop() // the terminal should end
+		s.typing(ctx, typed)
+	}()
+	defer func() {
+		close(typed)
+		<-done
+	}()
 	for {
-		typ, data, err := s.c.Read(ctx)
+		typ, data, err := s.c.Read(reading)
 		if err != nil {
 			return
 		}
 		if s.ending.Load() {
 			continue // until the close handshake is over
 		}
-		if typ == websocket.MessageBinary {
-			if !s.keys(ctx, data) {
-				return
+		f := typedFrame{keys: data}
+		if typ != websocket.MessageBinary {
+			f = typedFrame{}
+			if json.Unmarshal(data, &f.message) != nil {
+				continue
 			}
-			continue
 		}
-		var m message
-		if json.Unmarshal(data, &m) != nil {
-			continue
-		}
-		switch m.Type {
+		switch f.message.Type {
 		case "resize":
-			cols, rows := clampSize(m.Cols, m.Rows)
-			if s.scr != nil {
-				s.scr.resize(size{cols, rows}, m.Background)
-				continue
-			}
-			if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
-				slog.Warn("terminal: resize", "err", err)
-			}
-		case "scroll":
-			if s.tm == nil {
-				continue // no history to scroll
-			}
-			if err := s.tm.Scroll(ctx, s.pane, m.Lines); err != nil {
-				slog.Warn("terminal: scroll", "pane", s.pane, "err", err)
-			}
-		case "leave":
-			if s.tm == nil {
-				continue
-			}
-			if err := s.tm.LeaveCopyMode(ctx, s.pane); err != nil {
-				slog.Warn("terminal: leave copy mode", "pane", s.pane, "err", err)
-			}
+			s.resize(f.message)
+			continue
 		case "ping":
 			if err := s.c.Write(ctx, websocket.MessageText, pong); err != nil {
 				return
+			}
+			continue
+		}
+		select {
+		case typed <- f:
+		case <-reading.Done():
+			return
+		}
+	}
+}
+
+// typedFrame is a frame that waits on tmux: keys, or a message to scroll or leave copy mode.
+type typedFrame struct {
+	keys    []byte // nil for a message
+	message message
+}
+
+// typing hands frames to the session one at a time until there are no more, or the terminal should end. What came while
+// tmux gave no answer is dropped with what it was asked: typed late, it would go in without what was before it.
+func (s *session) typing(ctx context.Context, frames <-chan typedFrame) {
+	for f := range frames {
+		if s.ending.Load() {
+			continue
+		}
+		var err error
+		switch {
+		case f.keys != nil:
+			var ok bool
+			if ok, err = s.keys(ctx, f.keys); !ok {
+				return
+			}
+		case s.tm == nil: // no history to scroll
+		case f.message.Type == "scroll":
+			if err = s.tm.Scroll(ctx, s.pane, f.message.Lines); err != nil {
+				slog.Warn("terminal: scroll", "pane", s.pane, "err", err)
+			}
+		case f.message.Type == "leave":
+			if err = s.tm.LeaveCopyMode(ctx, s.pane); err != nil {
+				slog.Warn("terminal: leave copy mode", "pane", s.pane, "err", err)
+			}
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			for n := len(frames); n > 0; n-- {
+				<-frames
 			}
 		}
 	}
 }
 
+// resize gives the terminal the page's size.
+func (s *session) resize(m message) {
+	cols, rows := clampSize(m.Cols, m.Rows)
+	if s.scr != nil {
+		s.scr.resize(size{cols, rows}, m.Background)
+		return
+	}
+	if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
+		slog.Warn("terminal: resize", "err", err)
+	}
+}
+
 // keys handles a binary frame: a terminal's reply goes to the pty, anything else is typed into the pane. It is false
-// when the terminal should end. With no pane, everything goes to the pty.
-func (s *session) keys(ctx context.Context, data []byte) bool {
+// when the terminal should end; an error is keys that were dropped. With no pane, everything goes to the pty.
+func (s *session) keys(ctx context.Context, data []byte) (bool, error) {
 	if s.scr != nil && isFocus(data) {
 		s.scr.focused(data)
-		return true
+		return true, nil
 	}
 	if s.tm == nil || isReply(data) {
 		if s.scr != nil && usesMouse(data) {
 			s.scr.typed()
 		}
 		_, err := s.pty.Write(data)
-		return err == nil
+		return err == nil, err
 	}
 	s.scr.typed()
 	err := s.tm.Type(ctx, s.pane, data)
 	if err == nil {
-		return true
+		return true, nil
 	}
 	if ctx.Err() != nil {
-		return false
+		return false, err
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// tmux may have typed them, so they aren't sent again, and it says nothing of the pane.
+		slog.Warn("terminal: tmux gave no answer to keys", "pane", s.pane, "bytes", len(data))
+		return true, err
 	}
 	if _, _, lerr := s.tm.Locate(ctx, s.pane); errors.Is(lerr, tmux.ErrGone) {
 		_ = s.c.Close(CloseEnded, "the job's pane is gone")
-		return false
+		return false, err
 	}
 	// tmux can refuse or time out for other reasons: drop these keys, keep the terminal.
 	slog.Warn("terminal: keys dropped", "pane", s.pane, "bytes", len(data), "err", err)
-	return true
+	return true, err
 }
 
 // accept completes the WebSocket handshake. The caller has checked the Origin, so the library doesn't.

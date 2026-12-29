@@ -152,6 +152,8 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		if ev.NotificationType == "idle_prompt" && j.Pane != "" && tm != nil {
 			seen, running, _ := tm.PaneStateAgents(ctx, j.Pane)
 			switch {
+			case seen == tmux.StateNotResponding:
+				return nil // can't tell: the screen check takes over, as for one still at work
 			case seen == tmux.StateGone || seen == tmux.StateDead:
 				slog.Warn("notification: can't read the screen", "job", j.Name, "pane", j.Pane, "state", seen)
 			case seen == tmux.StateIdle && running:
@@ -165,7 +167,7 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 				go func() {
 					defer m.endSettle(key)
 					ctx := context.WithoutCancel(ctx)
-					if seen, running := m.settleStop(ctx, j); seen == tmux.StateBusy || seen == tmux.StateIdle && running {
+					if seen, running := m.settleStop(ctx, j); seen == tmux.StateBusy || seen == tmux.StateNotResponding || seen == tmux.StateIdle && running {
 						return
 					}
 					if err := wait(ctx); err != nil {
@@ -237,6 +239,8 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		}
 		seen, running, _ := tm.PaneStateAgents(ctx, j.Pane)
 		switch {
+		case seen == tmux.StateNotResponding:
+			return m.noteStop(ctx, j, last)
 		case seen == tmux.StateIdle && running:
 			return nil
 		case seen == tmux.StateBusy:
@@ -247,10 +251,15 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 			go func() {
 				defer m.endSettle(id)
 				ctx := context.WithoutCancel(ctx)
-				if seen, running := m.settleStop(ctx, j); seen == tmux.StateIdle && running {
+				seen, running := m.settleStop(ctx, j)
+				if seen == tmux.StateIdle && running {
 					return
 				}
-				if err := end(ctx, true); err != nil {
+				next := func() error { return end(ctx, true) }
+				if seen == tmux.StateNotResponding {
+					next = func() error { return m.noteStop(ctx, j, last) }
+				}
+				if err := next(); err != nil {
 					slog.Error("stop", "job", j.Name, "error", err)
 				}
 			}()
@@ -259,6 +268,33 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		return end(ctx, false)
 	}
 	return nil
+}
+
+// noteStop records a Stop hook that listed no background tasks and whose job's screen couldn't be read: the screen may say
+// they run, so the turn isn't ended on it. The screen check ends it (lostStop), after its normal grace, once the screen
+// reads idle, with last, the turn's last line, unless the transcript has a later one. j is the job as the hook found it:
+// one that moved meanwhile is left alone.
+func (m *Manager) noteStop(ctx context.Context, j state.Job, last string) error {
+	unmoved := func(x *state.Job) bool { return x.Status == j.Status && x.Since.Equal(j.Since) }
+	now, moved, err := m.moved(ctx, j.ID, func(x *state.Job) bool {
+		if !unmoved(x) || x.Status != state.NeedsYou && !awaitsAnswer(*x) {
+			return false
+		}
+		// A session that waited for your answer has had it: this is the end of a turn since.
+		x.Status, x.Waiting, x.WaitKind = busyStatus(*x), "", ""
+		return true
+	})
+	if moved {
+		j = now
+	}
+	_, _, uerr := m.Store.Update(j.ID, func(x *state.Job) bool {
+		if !busy(x.Status) || !unmoved(x) {
+			return false
+		}
+		x.Background, x.LastLine = false, last
+		return true
+	})
+	return errors.Join(err, uerr)
 }
 
 // stopSettle is how long a Stop hook's screen still reading busy is given to settle (settleStop), read every
@@ -327,7 +363,8 @@ func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
 // CheckScreens reads each live job's screen: a prompt on it puts the job in needs you, a session working again
 // (the prompt answered, or a line typed after its turn ended) puts it back to working, a working job idle and
 // unchanged for grace has ended its turn (its Stop hook lost, lostStop), and a session that ended
-// (exited or crashed; its window gone or showing a dead pane) makes it a failed job. A job whose status changed
+// (exited or crashed; its window gone or showing a dead pane) makes it a failed job. A job whose screen couldn't be read
+// (not responding) is left as it is, and one whose next step waited for its session to respond takes it. A job whose status changed
 // within grace is left alone, so a hook's word isn't undone by a screen that hasn't caught up yet. It reads the tmux
 // server's pid first (noteServer): a job whose session ended with the server it ran on failed for that.
 func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
@@ -359,6 +396,10 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			m.sessionEnded(ctx, j)
 			continue
 		}
+		if seen == tmux.StateNotResponding {
+			m.idle.skip(j.ID) // not idle time
+			continue
+		}
 		if seen == tmux.StateGone && !m.stillLive(j) {
 			// Stopped (its window killed) since the list above was read: asking its machine for its windows would be
 			// a round trip for nothing, and one that wakes a Sprite whose last job that was.
@@ -373,6 +414,10 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 		}
 		was := j.Status
 		if m.lostStop(ctx, j, seen == tmux.StateIdle && !agents, screen, grace) {
+			continue
+		}
+		if j.StepWaits && seen == tmux.StateIdle {
+			m.stepAgain(ctx, j.ID)
 			continue
 		}
 		err := m.move(ctx, j.ID, func(j *state.Job) bool {
@@ -454,6 +499,9 @@ func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen s
 	if tr, err := mc.Transcript(ctx, session, true); err == nil {
 		last = lastLine(tr.Last)
 	}
+	if last == "" {
+		last = j.LastLine // as its Stop hook had it, when that couldn't end the turn (noteStop); otherwise none
+	}
 	moved := false
 	err = m.move(ctx, j.ID, func(x *state.Job) bool {
 		if x.Status != j.Status || !x.Since.Equal(j.Since) {
@@ -496,6 +544,10 @@ func (m *Manager) moved(ctx context.Context, id string, change func(*state.Job) 
 		if before.Status == state.NothingToBuild && j.Status.Live() {
 			j.Error = "" // a Close or End job GitHub refused: the session works on instead
 		}
+		if busy(j.Status) && !busy(before.Status) {
+			j.LastLine = "" // an earlier turn's: this one has none yet
+		}
+		j.StepWaits = false
 		j.Since = time.Now().UTC()
 		return true
 	})

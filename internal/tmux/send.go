@@ -189,6 +189,21 @@ type Blocked struct{ Msg string }
 
 func (b Blocked) Error() string { return b.Msg }
 
+// NotResponding is a session that couldn't be typed into, or whose screen couldn't be read, because tmux gave no answer.
+type NotResponding struct {
+	Typed bool  // something may have been typed; otherwise nothing was
+	Err   error // what tmux's call failed with, when it is known
+}
+
+func (n NotResponding) Error() string {
+	if n.Typed {
+		return "the session stopped responding while it was typed into: look at its terminal before trying again"
+	}
+	return "the session isn't responding: try again in a moment"
+}
+
+func (n NotResponding) Unwrap() error { return n.Err }
+
 // sendable says whether a pane in state takes typed text: at a prompt, or busy (Claude Code queues it).
 func sendable(state string) bool { return state == StateIdle || state == StateBusy }
 
@@ -206,11 +221,12 @@ func refusal(state string) Blocked {
 	case StateDead:
 		return Blocked{"the session has ended"}
 	}
-	return Blocked{"the session's screen couldn't be read, so nothing was typed"}
+	return Blocked{"the session's window is gone"}
 }
 
 // TypeLine types text (already cleaned) into pane and presses Enter, only at a prompt or while busy. Anything else,
-// before or (but for Enter) while typing, is a Blocked.
+// before or (but for Enter) while typing, is a Blocked; a session that gives no answer is NotResponding, and Enter isn't
+// pressed in one that stopped answering once the text was in.
 func (t *Tmux) TypeLine(ctx context.Context, pane, text string) error {
 	return t.typeLine(ctx, pane, text, false)
 }
@@ -226,21 +242,35 @@ func (t *Tmux) typeLine(ctx context.Context, pane, text string, own bool) error 
 		return err
 	}
 	state := t.PaneState(ctx, pane)
+	if state == StateNotResponding {
+		return NotResponding{}
+	}
 	if own && (state == StateTrust || state == StateFirstRun) {
-		if err := t.SendKeys(ctx, pane, text, true); err != nil {
+		if err := t.typeOnce(ctx, pane, text, true); err != nil {
 			return err
 		}
-		return t.SendKeys(ctx, pane, "Enter", false)
+		return t.typeOnce(ctx, pane, "Enter", false)
 	}
 	if !sendable(state) {
 		return refusal(state)
 	}
-	if err := t.SendKeys(ctx, pane, text, true); err != nil {
+	if err := t.typeOnce(ctx, pane, text, true); err != nil {
 		return err
 	}
 	switch t.PaneState(ctx, pane) {
+	case StateNotResponding:
+		return NotResponding{Typed: true}
 	case StatePermission, StateInput, StateTrust, StateFirstRun:
 		return Blocked{"the text was typed but not sent: a question appeared meanwhile; open the terminal to finish"}
 	}
-	return t.SendKeys(ctx, pane, "Enter", false)
+	return t.typeOnce(ctx, pane, "Enter", false)
+}
+
+// typeOnce is SendKeys, with NotResponding for a call that tmux may have carried out without saying so.
+func (t *Tmux) typeOnce(ctx context.Context, pane, keys string, literal bool) error {
+	err := t.SendKeys(ctx, pane, keys, literal)
+	if cutOff(err) || t.Unreachable(err) {
+		return NotResponding{Typed: true, Err: err}
+	}
+	return err
 }

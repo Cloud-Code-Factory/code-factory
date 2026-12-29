@@ -39,8 +39,8 @@ func awaitsAnswer(j state.Job) bool {
 }
 
 // lastWords is what j's turn ended on: its last message's last line or, when no message came, the rows of the last
-// paragraph on its screen, where a line can be wrapped. An error is a screen that couldn't be read because its worker
-// can't be reached.
+// paragraph on its screen, where a line can be wrapped. An error is a screen that couldn't be read: its worker can't be
+// reached, or the session isn't responding (tmux.NotResponding).
 func (m *Manager) lastWords(ctx context.Context, j state.Job) ([]string, error) {
 	if j.LastLine != "" {
 		return []string{j.LastLine}, nil
@@ -53,7 +53,10 @@ func (m *Manager) lastWords(ctx context.Context, j state.Job) ([]string, error) 
 		if _, away := m.Away(window.OfJob(j)); away {
 			return nil, err
 		}
-		return nil, nil
+		if tmux.Gone(err) {
+			return nil, nil
+		}
+		return nil, tmux.NotResponding{Err: err}
 	}
 	// Only the message the turn ended on counts, not a report further up from an earlier turn.
 	return strings.Split(tmux.LastParagraph(screen), "\n"), nil
@@ -86,6 +89,9 @@ func waitingFor(rows []string, question bool) string {
 // otherwise fail: a pull request step that ended with no pull request.
 func (m *Manager) waitForAnswer(ctx context.Context, j state.Job, pr *prInfo) bool {
 	rows, err := m.lastWords(ctx, j)
+	if m.stepWaits(j, err) {
+		return true
+	}
 	if err != nil {
 		if pr != nil {
 			return false // the pull request says what is next
