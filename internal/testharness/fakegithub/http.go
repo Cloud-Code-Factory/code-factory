@@ -72,7 +72,7 @@ func Handler(dir string) http.Handler {
 			return
 		}
 		if read.first {
-			record(dir, read.args)
+			record(dir, "calls.jsonl", read.args)
 		}
 		for held(dir, "hold") {
 			select {

@@ -3,7 +3,6 @@ package tracker
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/github"
@@ -27,10 +26,6 @@ func ReadPull(ctx context.Context, repo string, n int) (PullNow, error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	owner, name, _ := strings.Cut(repo, "/")
-	out, err := github.Gh(ctx, "api", "graphql", "-f", "query="+pullQuery, "-F", "owner="+owner, "-F", "name="+name, "-F", fmt.Sprintf("number=%d", n))
-	if err != nil {
-		return PullNow{}, err
-	}
 	type data struct {
 		Repository struct {
 			PullRequest *struct {
@@ -49,7 +44,8 @@ func ReadPull(ctx context.Context, repo string, n int) (PullNow, error) {
 		} `json:"repository"`
 	}
 	pr, found := PullNow{Number: n}, false
-	if err := graphqlPages(out, "", func(d data, _ bool) {
+	q := github.Question{Query: pullQuery, Vars: map[string]any{"owner": owner, "name": name, "number": n}}
+	if err := github.Query(ctx, q, func(d data) github.PageInfo {
 		if p := d.Repository.PullRequest; p != nil {
 			found = true
 			pr.State, pr.Branch, pr.Fork, pr.BranchGone = p.State, p.HeadRefName, p.IsCrossRepository, p.HeadRef == nil
@@ -57,6 +53,7 @@ func ReadPull(ctx context.Context, repo string, n int) (PullNow, error) {
 				pr.Commits = append(pr.Commits, c.Commit.Oid)
 			}
 		}
+		return github.PageInfo{}
 	}); err != nil {
 		return PullNow{}, err
 	}
