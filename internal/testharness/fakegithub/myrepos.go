@@ -1,4 +1,4 @@
-package main
+package fakegithub
 
 import (
 	"net/url"
@@ -62,5 +62,5 @@ func myRepos(w World, me, query string, paginate bool) {
 	if err != nil {
 		perPage = 30
 	}
-	pages(out, min(max(perPage, 1), 100), paginate)
+	pages(w, out, min(max(perPage, 1), 100), paginate)
 }

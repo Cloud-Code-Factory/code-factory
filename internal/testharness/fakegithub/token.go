@@ -1,4 +1,4 @@
-package main
+package fakegithub
 
 import (
 	"encoding/json"
@@ -14,12 +14,16 @@ import (
 // signIn is how this gh is signed in. With GH_TOKEN set, the token must be one the fake Code Factory Cloud
 // minted ($FAKE_GH_DIR/tokens.json, testharness.Cloud.ServeGitHub), not expired by its clock, and the call must be
 // about the repo it was minted for: otherwise gh fails as GitHub's answer makes it. Without one, on the Mac with
-// SignInRefused, GitHub refuses the sign-in; on the fake worker with WorkerSignedOut, gh isn't signed in at all, and with WorkerExpired GitHub refuses its sign-in. It returns the login to report.
+// MacSignedOut, gh isn't signed in, and with SignInRefused GitHub refuses the sign-in, though gh still hands its token out; on the fake worker with WorkerSignedOut, gh isn't signed in at all, and with WorkerExpired GitHub refuses its sign-in. It returns the login to report.
 func signIn(dir string, w World, args []string) string {
 	tok := os.Getenv("GH_TOKEN")
 	if tok == "" {
 		if os.Getenv("FAKE_ON_WORKER") == "" {
-			if w.SignInRefused {
+			if w.MacSignedOut {
+				fail("To get started with GitHub CLI, please run:  gh auth login\n" +
+					"Alternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.")
+			}
+			if w.SignInRefused && !slices.Equal(args, []string{"auth", "token"}) {
 				fail("gh: Bad credentials (HTTP 401)\nTry authenticating with:  gh auth login")
 			}
 			return w.Me
@@ -135,7 +139,7 @@ func permissions(w World, me, query string) {
 	if len(errs) > 0 {
 		answer["errors"] = errs
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(answer)
+	_ = json.NewEncoder(w.out).Encode(answer)
 	if len(errs) > 0 {
 		fail(fmt.Sprint("gh: ", errs[0]["message"]))
 	}
@@ -156,10 +160,10 @@ func repoDetails(w World, me, repo string) {
 	}
 	if p == "" {
 		msg := "Could not resolve to a Repository with the name '" + repo + "'."
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": nil},
+		_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": nil},
 			"errors": []map[string]any{{"type": "NOT_FOUND", "path": []string{"repository"}, "message": msg}}})
 		fail("gh: " + msg)
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+	_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
 		"nameWithOwner": repo, "viewerPermission": p, "isArchived": slices.Contains(w.Archived, repo)}}})
 }

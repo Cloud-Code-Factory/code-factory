@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // openPulls is every open pull request of the repo, newest first, from one paged GraphQL query, and a second for Mine
@@ -33,7 +35,7 @@ func openPulls(ctx context.Context, repo string) ([]PullRequest, error) {
 		if cursor != "" {
 			call = append(slices.Clone(args), "-f", "endCursor="+cursor)
 		}
-		out, ghErr := ghOut(ctx, call...)
+		out, ghErr := github.Gh(ctx, call...)
 		// A team the sign-in may not read is an error beside the page's data. gh prints that page, but reads no further
 		// and exits 1: the next call goes on from there.
 		stopped := false
@@ -83,7 +85,7 @@ func teamReviews(ctx context.Context, repo string) map[int]bool {
 		} `json:"search"`
 	}
 	mine := map[int]bool{}
-	out, _ := ghOut(ctx, "api", "graphql", "--paginate", "-f", "query="+teamReviewsQuery,
+	out, _ := github.Gh(ctx, "api", "graphql", "--paginate", "-f", "query="+teamReviewsQuery,
 		"-f", "search=repo:"+repo+" is:pr is:open review-requested:@me")
 	_ = graphqlPages(out, "", func(d data, _ bool) {
 		for _, n := range d.Search.Nodes {

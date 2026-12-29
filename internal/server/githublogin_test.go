@@ -102,19 +102,12 @@ func TestARefusedSignInLooksTheLoginUpAgain(t *testing.T) {
 	s := loginServer(t, testharness.Options{Me: "alex"})
 	goesBy(t, s, 1, 3)
 	s.RefuseSignIn(true)
-	passes(s)
+	s.WaitFor("both repos to say so", func() bool {
+		return !slices.ContainsFunc(queueErrors(s), func(e string) bool { return !strings.Contains(e, "Bad credentials (HTTP 401)") })
+	})
 	s.SetMe("robin")
 	s.RefuseSignIn(false)
-	passes(s)
-	s.WaitFor("the queues to be read again", func() bool {
-		st := struct {
-			Repos []struct {
-				Error string `json:"error"`
-			} `json:"repos"`
-		}{}
-		s.GetJSON("/api/state", &st)
-		return st.Repos[0].Error == "" && st.Repos[1].Error == ""
-	})
+	s.WaitFor("the queues to be read again", func() bool { return slices.Equal(queueErrors(s), []string{"", ""}) })
 	goesBy(t, s, 2, 4)
 }
 

@@ -1,0 +1,125 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
+	"strings"
+)
+
+// signIn is gh's sign-in on the Mac: its token, and the address of the API that takes it. The token is a secret, kept in
+// memory only (ADR 0021): it goes in the Authorization header of a request to that address, and nowhere else.
+type signIn struct {
+	api   string // such as https://api.github.com
+	token string
+}
+
+// String leaves the token out, should a signIn ever be printed or logged.
+func (s signIn) String() string { return "gh's sign-in for " + s.api }
+
+// GoString is String, for %#v.
+func (s signIn) GoString() string { return s.String() }
+
+// rootCall is the gh call that says which GitHub gh uses: the one its config or GH_HOST gives, as for any gh api call.
+const rootCall = "/"
+
+// readSignIn asks gh for its sign-in. gh may renew a token that expires as it is asked, so nothing cuts that short
+// but lookupTimeout.
+func readSignIn(ctx context.Context) (signIn, error) {
+	out, err := runGh(ctx, "api", rootCall)
+	if err != nil {
+		return signIn{}, err
+	}
+	var root struct {
+		User string `json:"current_user_url"`
+	}
+	if err := json.Unmarshal(out, &root); err != nil {
+		return signIn{}, fmt.Errorf("gh api /: %w", err)
+	}
+	api, ok := strings.CutSuffix(root.User, "/user")
+	if !ok || !safeAddress(api) {
+		return signIn{}, fmt.Errorf("gh api /: GitHub's answer gives no address to read it at: %q", root.User)
+	}
+	out, err = runGh(ctx, "auth", "token")
+	if err != nil {
+		// gh auth token has no exit code of its own for this.
+		if e, ok := errors.AsType[*callError](err); ok &&
+			(strings.Contains(e.says, "no oauth token") || strings.Contains(e.says, "has expired")) {
+			e.signedOut, e.refused = true, true
+		}
+		return signIn{}, err
+	}
+	token := strings.TrimSpace(string(out))
+	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return signIn{}, errors.New("gh auth token: gh's answer isn't a token")
+	}
+	return signIn{api: api, token: token}, nil
+}
+
+// safeAddress says whether the token may be sent to api: over HTTPS, or to this machine itself, as the tests' GitHub is.
+func safeAddress(api string) bool {
+	u, err := url.Parse(api)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()
+}
+
+func warnSignIn(err error, lastUsed bool) {
+	if lastUsed { // without one, the reads that need it say so themselves
+		slog.Warn("reading gh's sign-in; the last one known is used", "error", err)
+	}
+}
+
+// login is who a sign-in is.
+type login struct {
+	name string
+	by   signIn
+}
+
+func warnLogin(err error, lastUsed bool) {
+	slog.Warn("reading gh's login, which says which issues are yours", "lastKnownUsed", lastUsed, "error", err)
+}
+
+// Login is the login gh is signed in as on the Mac, as remembered. It is looked up when none is known, an hour after the
+// last lookup, after Refresh, after GitHub refused gh's sign-in, and when gh has another token than it was read with. When
+// that fails for a reason other than the sign-in, it is the last login known for that token, and an error only with none.
+func Login(ctx context.Context) (string, error) { return mac.whoami(ctx) }
+
+func (c *client) whoami(ctx context.Context) (string, error) {
+	s, err := c.signIn.get(ctx)
+	if err != nil {
+		err = named(err, "api user")
+		if ctx.Err() == nil {
+			c.login.lost(err)
+		}
+		return "", err
+	}
+	c.login.keepIf(func(l login) bool { return l.by == s })
+	l, err := c.login.get(ctx)
+	return l.name, err
+}
+
+func (c *client) readLogin(ctx context.Context) (login, error) {
+	u, s, err := get[struct {
+		Login string `json:"login"`
+	}](ctx, c, "user")
+	if err != nil {
+		return login{}, err
+	}
+	if u.Login == "" {
+		return login{}, errors.New("gh api user: GitHub's answer names no login")
+	}
+	return login{u.Login, s}, nil
+}
+
+// Refresh has gh's sign-in and login looked up again by the next read: the console's Refresh, after which a change of
+// sign-in in gh counts.
+func Refresh() {
+	mac.signIn.forgetLookup()
+	mac.login.forgetLookup()
+}

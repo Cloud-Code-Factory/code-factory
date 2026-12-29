@@ -1,75 +1,41 @@
 package tracker
 
 import (
-	"strings"
+	"encoding/json"
 	"testing"
 )
 
-// A GraphQL answer with an errors field is an error, even with data (a 200 answer can carry one), so the queue read
-// fails rather than read a tree that is missing what the error was about.
-func TestParseSubIssueTree(t *testing.T) {
-	page := `{"data":{"repository":{"issues":{"nodes":[{"number":1,"subIssuesSummary":{"total":2,"completed":1},"parent":null},` +
-		`{"number":2,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1}}]}}}}`
-	tree, err := parseSubIssueTree([]byte(page+"\n"+page), "acme/widgets")
-	if err != nil {
+// treeOf is the tree of one page of a GraphQL answer's data.
+func treeOf(t *testing.T, data string) map[int]treeNode {
+	t.Helper()
+	var page subIssuePage
+	if err := json.Unmarshal([]byte(data), &page); err != nil {
 		t.Fatal(err)
 	}
-	if tree[1] != (treeNode{subIssues: 2, openSubIssues: 1}) || tree[2] != (treeNode{parent: 1}) {
-		t.Errorf("tree %+v", tree)
-	}
-	for name, out := range map[string]string{
-		"errors only":      `{"data":{"repository":null},"errors":[{"message":"Field 'subIssuesSummary' doesn't exist"}]}`,
-		"errors with data": `{"data":{"repository":{"issues":{"nodes":[]}}},"errors":[{"message":"rate limited"}]}`,
-		"a later page":     page + "\n" + `{"errors":[{"message":"timeout"}]}`,
-	} {
-		if _, err := parseSubIssueTree([]byte(out), "acme/widgets"); err == nil {
-			t.Errorf("%s: no error", name)
-		}
-	}
+	tree := map[int]treeNode{}
+	page.addTo(tree, "acme/widgets")
+	return tree
 }
 
 // A parent in another repo isn't a parent here: its number names a different issue of this repo.
-func TestParseSubIssueTreeLeavesOutAParentInAnotherRepo(t *testing.T) {
-	out := `{"data":{"repository":{"issues":{"nodes":[` +
+func TestSubIssueTreeLeavesOutAParentInAnotherRepo(t *testing.T) {
+	out := `{"repository":{"issues":{"nodes":[` +
 		`{"number":2,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1,"repository":{"nameWithOwner":"acme/other"}}},` +
-		`{"number":3,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1,"repository":{"nameWithOwner":"Acme/Widgets"}}}]}}}}`
-	tree, err := parseSubIssueTree([]byte(out), "acme/widgets")
-	if err != nil {
-		t.Fatal(err)
-	}
+		`{"number":3,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1,"repository":{"nameWithOwner":"Acme/Widgets"}}}]}}}`
+	tree := treeOf(t, out)
 	if tree[2] != (treeNode{}) || tree[3] != (treeNode{parent: 1}) {
 		t.Errorf("tree %+v", tree)
 	}
 }
 
 // A renamed repo answers under its new name: its node id, not its name, says a parent is in this repo.
-func TestParseSubIssueTreeTellsReposApartByID(t *testing.T) {
-	out := `{"data":{"repository":{"id":"R_1","issues":{"nodes":[` +
+func TestSubIssueTreeTellsReposApartByID(t *testing.T) {
+	out := `{"repository":{"id":"R_1","issues":{"nodes":[` +
 		`{"number":2,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1,"repository":{"id":"R_1","nameWithOwner":"acme/renamed"}}},` +
-		`{"number":3,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1,"repository":{"id":"R_2","nameWithOwner":"acme/widgets"}}}]}}}}`
-	tree, err := parseSubIssueTree([]byte(out), "acme/widgets")
-	if err != nil {
-		t.Fatal(err)
-	}
+		`{"number":3,"subIssuesSummary":{"total":0,"completed":0},"parent":{"number":1,"repository":{"id":"R_2","nameWithOwner":"acme/widgets"}}}]}}}`
+	tree := treeOf(t, out)
 	if tree[2] != (treeNode{parent: 1}) || tree[3] != (treeNode{}) {
 		t.Errorf("tree %+v", tree)
-	}
-}
-
-// A failed gh call is named by its command and path, without flags or query string, so the panel says which repo's
-// read failed.
-func TestCallName(t *testing.T) {
-	for _, c := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"api", "--paginate", "repos/acme/widgets/issues?state=open&per_page=100"}, "api repos/acme/widgets/issues"},
-		{[]string{"api", "graphql", "--paginate", "-f", "query=x"}, "api graphql"},
-		{[]string{"issue", "edit", "3", "--repo", "acme/widgets"}, "issue edit"},
-	} {
-		if got := strings.Join(callName(c.args), " "); got != c.want {
-			t.Errorf("callName(%q) = %q, want %q", c.args, got, c.want)
-		}
 	}
 }
 

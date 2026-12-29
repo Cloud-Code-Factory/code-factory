@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // trusted are the author_associations of a trusted author (docs/agents/trust.md); plugin/scripts/issue-context.ts has
@@ -24,7 +25,7 @@ func TrustedCommentSince(ctx context.Context, repo string, number, had int, sinc
 	path := fmt.Sprintf("repos/%s/issues/%d/comments", repo, number)
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	out, err := ghOut(ctx, "api", "--paginate", path+"?per_page=100") // oldest first
+	out, err := github.Gh(ctx, "api", "--paginate", path+"?per_page=100") // oldest first
 	if err != nil {
 		return false, err
 	}

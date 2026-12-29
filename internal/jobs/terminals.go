@@ -13,12 +13,12 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
-	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -142,7 +142,7 @@ const assignTimeout = 15 * time.Second
 func (m *Manager) assignTriaged(ctx context.Context, repo config.Repo, t state.Terminal) state.Terminal {
 	ctx, cancel := context.WithTimeout(ctx, assignTimeout)
 	defer cancel()
-	err := claims.AssignIfNobodys(ctx, repo, t.Issue, tracker.Login)
+	err := claims.AssignIfNobodys(ctx, repo, t.Issue, github.Login)
 	if err == nil {
 		return t
 	}

@@ -1,4 +1,4 @@
-package tracker
+package github
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// fakeLogin is what GitHub answers a loginMemory's lookups with, after a wait, and how many there were.
+// fakeLogin is what GitHub answers a memory's lookups with, after a wait, and how many there were.
 type fakeLogin struct {
 	login   string
 	err     error
@@ -17,8 +17,8 @@ type fakeLogin struct {
 	lookups int
 }
 
-func (f *fakeLogin) memory() *loginMemory {
-	return &loginMemory{read: func(ctx context.Context) (string, error) {
+func (f *fakeLogin) memory() *memory[string] {
+	return &memory[string]{warn: warnLogin, read: func(ctx context.Context) (string, error) {
 		f.lookups++
 		login, err := f.login, f.err
 		select {
@@ -31,7 +31,7 @@ func (f *fakeLogin) memory() *loginMemory {
 }
 
 // is checks what m answers, and how many lookups there were by then.
-func (f *fakeLogin) is(t *testing.T, m *loginMemory, want string, lookups int) {
+func (f *fakeLogin) is(t *testing.T, m *memory[string], want string, lookups int) {
 	t.Helper()
 	got, err := m.get(context.Background())
 	if got != want || (err != nil) != (want == "") || f.lookups != lookups {
@@ -97,21 +97,21 @@ func TestTheLastLoginOutlivesAFailedLookup(t *testing.T) {
 		m := f.memory()
 		f.is(t, m, "alex", 1)
 
-		time.Sleep(2 * loginKept)
+		time.Sleep(2 * kept)
 		f.err = errors.New("error connecting to api.github.com")
 		f.is(t, m, "alex", 2)
 		f.is(t, m, "alex", 2)
 
-		time.Sleep(2 * loginRetry)
+		time.Sleep(2 * retry)
 		f.err, f.takes = nil, time.Hour // a stalled network
 		began := time.Now()
 		f.is(t, m, "alex", 3)
-		if took := time.Since(began); took != mineTimeout {
-			t.Errorf("a stalled lookup held the read up for %v, want %v", took, mineTimeout)
+		if took := time.Since(began); took != staleTimeout {
+			t.Errorf("a stalled lookup held the read up for %v, want %v", took, staleTimeout)
 		}
 		f.is(t, m, "alex", 3)
 
-		f.err, f.takes = &signInRefused{"gh api user: Bad credentials (HTTP 401)"}, 0
+		f.err, f.takes = &callError{name: "api user", says: "gh: Bad credentials (HTTP 401)", refused: true}, 0
 		m.expire()
 		f.is(t, m, "", 4)
 		f.err = errors.New("error connecting to api.github.com")

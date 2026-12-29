@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // Label roles, as config.Labels names them.
@@ -46,7 +47,7 @@ func MissingLabels(ctx context.Context, r config.Repo) ([]MissingLabel, error) {
 	}
 	gone := make([]bool, len(names))
 	if err := fanOut(ctx, len(names), func(ctx context.Context, i int) error {
-		_, err := ghOut(ctx, "api", fmt.Sprintf("repos/%s/labels/%s", r.Name, url.PathEscape(names[i].name)))
+		_, err := github.Get[ghLabel](ctx, fmt.Sprintf("repos/%s/labels/%s", r.Name, url.PathEscape(names[i].name)))
 		switch {
 		case err == nil:
 		case strings.Contains(err.Error(), "HTTP 404"):
@@ -77,7 +78,7 @@ func (q Queue) Missing(name string) bool {
 func CreateLabel(ctx context.Context, r config.Repo, name string) error {
 	for _, l := range roles(r.Labels) {
 		if l.name == name {
-			_, err := ghOut(ctx, "label", "create", name, "--repo", r.Name, "--color", l.color, "--description", l.description)
+			_, err := github.Gh(ctx, "label", "create", name, "--repo", r.Name, "--color", l.color, "--description", l.description)
 			return err
 		}
 	}

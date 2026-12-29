@@ -192,7 +192,7 @@ func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string,
 }
 
 // AssignIfNobodys assigns issue number, when it has no assignee, to the login gh is signed in as here, as login gives it:
-// the one the queue compares assignees with (tracker.Login). An assignee it has is left as it is, with nothing written.
+// the one the queue compares assignees with (github.Login). An assignee it has is left as it is, with nothing written.
 // GitHub ignores a login that can't be assigned in the repo and answers as if all went well, so only its answer naming the
 // login counts.
 func AssignIfNobodys(ctx context.Context, r config.Repo, number int, login func(context.Context) (string, error)) error {

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // GitHubRepo is a repo as GitHub has it now, for gh's sign-in.
@@ -31,7 +33,7 @@ func ReadRepo(ctx context.Context, name string) (GitHubRepo, error) {
 	defer cancel()
 	owner, repo, _ := strings.Cut(name, "/")
 	// -f, not -F, which would send a repo named 123 as a number.
-	out, err := ghOut(ctx, "api", "graphql", "-f", "query="+repoQuery, "-f", "owner="+owner, "-f", "name="+repo)
+	out, err := github.Gh(ctx, "api", "graphql", "-f", "query="+repoQuery, "-f", "owner="+owner, "-f", "name="+repo)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return GitHubRepo{}, noAnswerWithin(repoTimeout)
 	}
@@ -80,7 +82,7 @@ const myReposTimeout = time.Minute
 func MyRepos(ctx context.Context) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, myReposTimeout)
 	defer cancel()
-	out, err := ghOut(ctx, "api", "--paginate",
+	out, err := github.Gh(ctx, "api", "--paginate",
 		"user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&direction=desc&per_page=100")
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, noAnswerWithin(myReposTimeout)

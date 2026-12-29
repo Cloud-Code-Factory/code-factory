@@ -14,7 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +29,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness/fakegithub"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	cfplugin "github.com/Cloud-Code-Factory/code-factory/plugin"
 )
@@ -361,6 +365,7 @@ func (s *Server) UseFakesHere() {
 	s.t.Helper()
 	s.t.Setenv("PATH", filepath.Dir(Binary(s.t))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	s.t.Setenv("FAKE_GH_DIR", s.ghDir)
+	github.Refresh() // this process may remember another server's gh
 }
 
 func moduleRoot() (string, error) {
@@ -465,6 +470,11 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
+	}
+	api := serveGitHub(ghDir)
+	t.Cleanup(api.Close)
+	if err := fakegithub.ServeAt(ghDir, api.URL); err != nil {
+		t.Fatal(err)
 	}
 	writeJSON(t, filepath.Join(ghDir, "issues.json"), map[string]any{"issues": o.Issues, "failures": o.GhFailures, "me": o.Me, "myTeams": o.MyTeams, "teamsError": o.TeamsError, "labels": o.Labels,
 		"graphqlErrors": o.GraphQLErrors, "pulls": o.Pulls, "delayMs": o.GhDelay.Milliseconds(), "clones": o.Clones,
@@ -612,6 +622,18 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	t.Cleanup(s.Kill)
 	return s, s.launch()
+}
+
+// serveGitHub serves the fake GitHub for the world in ghDir. It is on the IPv6 loopback address where there is one: the
+// ports its connections take are then none that Docker could give a test worker, on 127.0.0.1, as other tests run.
+func serveGitHub(ghDir string) *httptest.Server {
+	api := httptest.NewUnstartedServer(fakegithub.Handler(ghDir))
+	if l, err := net.Listen("tcp", "[::1]:0"); err == nil {
+		_ = api.Listener.Close()
+		api.Listener = l
+	}
+	api.Start()
+	return api
 }
 
 // leadToClones has git on the Mac, whose home folder is home, find each repo in clones at its folder when it is asked for
@@ -949,7 +971,8 @@ func firstReads(state []byte) bool {
 	return false
 }
 
-// Calls is every gh invocation so far, each as its arguments.
+// Calls is every call GitHub got so far, each as gh's arguments: a read made over HTTP is the gh api call that makes the
+// same one, once however many pages it has. gh's own calls that reach no repo (its token, say) are among them.
 func (s *Server) Calls() [][]string {
 	s.t.Helper()
 	b, err := os.ReadFile(filepath.Join(s.ghDir, "calls.jsonl"))
