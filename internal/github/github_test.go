@@ -130,25 +130,22 @@ func TestAQueryIsReadToItsLastPage(t *testing.T) {
 		cursor, _ := q.Variables["endCursor"].(string)
 		fmt.Fprint(w, pages[cursor])
 	}, "t")
-	read := func(forgive string) (ns []int, forgave int, err error) {
+	read := func(forgive string) (ns []int, err error) {
 		err = query(t.Context(), f.client, Question{Query: "query", Vars: vars{"owner": "123"}, Forgive: forgive},
-			func(d numbers, forgiven bool) PageInfo {
+			func(d numbers) PageInfo {
 				ns = append(ns, d.N)
-				if forgiven {
-					forgave++
-				}
 				return d.PageInfo
 			})
-		return ns, forgave, err
+		return ns, err
 	}
-	if ns, forgave, err := read("reviewer"); err != nil || !slices.Equal(ns, []int{1, 2, 3}) || forgave != 1 {
-		t.Errorf("forgiving: %v, %d, %v", ns, forgave, err)
+	if ns, err := read("reviewer"); err != nil || !slices.Equal(ns, []int{1, 2, 3}) {
+		t.Errorf("forgiving: %v, %v", ns, err)
 	}
-	if ns, _, err := read(""); err == nil || err.Error() != "gh api graphql: gh: no teams" || !slices.Equal(ns, []int{1}) {
+	if ns, err := read(""); err == nil || err.Error() != "gh api graphql: gh: no teams" || !slices.Equal(ns, []int{1}) {
 		t.Errorf("not forgiving: %v, %v", ns, err)
 	}
 	pages[""] = `{"data":{"n":null},"errors":[{"message":"one"},{"message":"two"}]}`
-	if _, _, err := read(""); err == nil || err.Error() != "gh api graphql: gh: one\ntwo" {
+	if _, err := read(""); err == nil || err.Error() != "gh api graphql: gh: one\ntwo" {
 		t.Errorf("errors alone: %v", err)
 	}
 }

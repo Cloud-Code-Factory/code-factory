@@ -145,12 +145,12 @@ type PageInfo struct {
 }
 
 // Query asks q and hands each page's data to each, which returns where the next page starts. An error GitHub answers with,
-// beside data or not, fails the read, unless it is one that q forgives: forgiven says the page has such an error.
-func Query[T any](ctx context.Context, q Question, each func(data T, forgiven bool) PageInfo) error {
+// beside data or not, fails the read, unless it is one that q forgives.
+func Query[T any](ctx context.Context, q Question, each func(data T) PageInfo) error {
 	return query(ctx, mac, q, each)
 }
 
-func query[T any](ctx context.Context, c *client, q Question, each func(data T, forgiven bool) PageInfo) error {
+func query[T any](ctx context.Context, c *client, q Question, each func(data T) PageInfo) error {
 	const name = "api graphql"
 	vars := maps.Clone(q.Vars)
 	if vars == nil {
@@ -190,7 +190,7 @@ func query[T any](ctx context.Context, c *client, q Question, each func(data T, 
 		if len(msgs) > 0 {
 			return &callError{name: name, says: "gh: " + strings.Join(msgs, "\n")}
 		}
-		next := each(page.Data, len(page.Errors) > 0)
+		next := each(page.Data)
 		if !next.HasNextPage || next.EndCursor == "" {
 			return nil
 		}

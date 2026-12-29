@@ -60,7 +60,9 @@ func pullNumbers(prs []openPull) []int {
 func pullQueries(s *testharness.Server) int {
 	n := 0
 	for _, c := range s.Calls() {
-		if slices.ContainsFunc(c, func(a string) bool { return strings.Contains(a, "pullRequests(") }) {
+		if slices.ContainsFunc(c, func(a string) bool {
+			return strings.Contains(a, "states: OPEN") && strings.Contains(a, "pullRequests(")
+		}) {
 			n++
 		}
 	}

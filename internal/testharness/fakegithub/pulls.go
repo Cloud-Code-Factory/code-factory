@@ -46,27 +46,6 @@ func prList(w World, args []string) {
 	_ = json.NewEncoder(w.out).Encode(out)
 }
 
-// prView answers `gh pr view <number|branch> --repo R --json F`.
-func prView(w World, which string, args []string) {
-	f := flags(args, "--repo", "--json")
-	repo := one(f, "--repo")
-	if msg, ok := w.Failures[repo]; ok {
-		fail(msg)
-	}
-	if msg, ok := w.PRFailures[repo]; ok {
-		fail(msg)
-	}
-	prs := slices.Clone(w.Pulls[repo])
-	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
-	for _, pr := range prs {
-		if strconv.Itoa(pr.Number) == which || pr.Head == which {
-			_ = json.NewEncoder(w.out).Encode(pickPR(repo, pr, one(f, "--json")))
-			return
-		}
-	}
-	fail(fmt.Sprintf("no pull requests found for branch %q", which))
-}
-
 func prState(pr PR) string {
 	if pr.State == "" {
 		return "OPEN"
@@ -170,6 +149,32 @@ func openPulls(w World, repo, query, after string, paginate bool) {
 			return
 		}
 	}
+}
+
+// branchPulls answers the query for the pull requests from a branch of that name in any repository, whatever their state,
+// newest first: the page of 100 that starts at after ("" the first).
+func branchPulls(w World, repo, query, branch, after string) {
+	for _, part := range []string{"first: 100", "field: CREATED_AT, direction: DESC", "after: $endCursor", "pageInfo { hasNextPage endCursor }"} {
+		if !strings.Contains(query, part) {
+			fail("fake gh wants " + part + " in the query for a branch's pull requests " + query)
+		}
+	}
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	if msg, ok := w.PRFailures[repo]; ok {
+		fail(msg)
+	}
+	prs := slices.DeleteFunc(slices.Clone(w.Pulls[repo]), func(pr PR) bool { return pr.Head != branch })
+	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
+	start, _ := strconv.Atoi(after)
+	end := min(start+100, len(prs))
+	nodes := []map[string]any{}
+	for _, pr := range prs[start:end] {
+		nodes = append(nodes, pickPR(repo, pr, "number,state,url,isCrossRepository"))
+	}
+	_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+		"pullRequests": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": end < len(prs), "endCursor": strconv.Itoa(end)}}}}})
 }
 
 // onePull answers the query for one pull request, open or not: its state, its branch and whether that is still there.

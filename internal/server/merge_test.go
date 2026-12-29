@@ -148,7 +148,7 @@ func merging(t *testing.T) (*testharness.Server, job, string) {
 	return s, j, branch
 }
 
-// A pull request gh pr view reports merged releases the job's claims, ends its session and removes its clean
+// A pull request GitHub says is merged releases the job's claims, ends its session and removes its clean
 // worktree.
 func TestAMergedPullRequestReleasesTheClaimsAndRemovesACleanWorktree(t *testing.T) {
 	testharness.Parallel(t)
