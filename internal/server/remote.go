@@ -204,7 +204,7 @@ func (g *RemoteGuard) signedIn(rl rule) (int, string) {
 		return http.StatusForbidden, "the wall display is for the Mac's local network only"
 	case terminalOnly:
 		if !g.AllowTerminal {
-			return http.StatusForbidden, "the live terminal isn't allowed from another device (remote.allowTerminal)"
+			return http.StatusForbidden, noTerminal
 		}
 	}
 	return 0, ""

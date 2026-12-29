@@ -5,8 +5,9 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account as accountOf, remote as remoteOf, repo as repoOf } from "./test/builders";
 
-// A remote device never names a folder on the Mac (ADR 0009): it isn't offered Add repo or Add account, and sees a
-// repo's folder and an account's config folder read-only, each with a line saying where they change.
+// A remote device never names a folder on the Mac (ADR 0009): it isn't offered Add account, sees a repo's folder and an
+// account's config folder read-only, each with a line saying where they change, and adds a repo by its GitHub name alone,
+// only with the live terminal allowed.
 
 const repo: RepoState = repoOf("acme/widgets", {
   folder: "/code/widgets",
@@ -26,7 +27,8 @@ const accounts: Account[] = [
   accountOf({ name: "work", configDir: "/Users/me/.claude-work" }),
 ];
 
-const tablet: RemoteStatus = remoteOf({ level: "LAN", remote: true });
+const tablet: RemoteStatus = remoteOf({ level: "LAN", remote: true, terminal: false });
+const ADD_ELSEWHERE = /Add a repo on the Mac, the computer that runs Code Factory, or allow the live terminal for other devices there/;
 const ON_THE_MAC = /on the Mac, the computer that runs Code Factory/;
 
 function open(route = "") {
@@ -34,13 +36,35 @@ function open(route = "") {
 }
 
 describe("On a remote device", () => {
-  it("doesn't offer Add repo beside the repos, and says where to add one", async () => {
-    installFakeApi({ repos: [repo], accounts, remote: tablet });
+  it("with the live terminal off, says it has to be allowed on the Mac instead of offering Add repo", async () => {
+    const api = installFakeApi({ repos: [repo], accounts, remote: tablet });
     open();
     render(<App />);
     await screen.findByRole("region", { name: "acme/widgets" });
     expect(screen.queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();
-    expect(screen.getByText(/Add a repo on the Mac, the computer that runs Code Factory/)).toBeInTheDocument();
+    expect(screen.getByText(ADD_ELSEWHERE)).toBeInTheDocument();
+    expect(api.calls.some((c) => c.path === "/api/github-repos")).toBe(false);
+  });
+
+  it("with the live terminal allowed, adds a repo by its GitHub name, and offers no folder", async () => {
+    const api = installFakeApi({ repos: [repo], accounts, remote: { ...tablet, terminal: true }, canChooseFolder: true });
+    api.gitHubRepos = ["acme/gears"];
+    open();
+    render(<App />);
+    await screen.findByRole("region", { name: "acme/widgets" });
+    expect(screen.queryByText(ADD_ELSEWHERE)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    expect(within(dialog).queryByRole("checkbox", { name: "Use a folder I already have" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Folder")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
+    fireEvent.click(await within(dialog).findByRole("option", { name: "acme/gears" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    const add = api.calls.find((c) => c.path === "/api/repos");
+    expect(add?.body).toMatchObject({ name: "acme/gears" });
+    expect(add?.body).not.toHaveProperty("folder");
   });
 
   it("doesn't offer Add repo or Add account in Settings, nor any folder found on the Mac", async () => {
@@ -55,7 +79,7 @@ describe("On a remote device", () => {
     expect(within(settings).queryByRole("group", { name: /^Found/ })).not.toBeInTheDocument();
     expect(api.calls.some((c) => c.path === "/api/setup/claude-folders")).toBe(false);
     fireEvent.click(within(settings).getByRole("tab", { name: "Repos" }));
-    expect(await within(settings).findByText(/Add a repo on the Mac/)).toBeInTheDocument();
+    expect(await within(settings).findByText(ADD_ELSEWHERE)).toBeInTheDocument();
     expect(within(settings).queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();
   });
 

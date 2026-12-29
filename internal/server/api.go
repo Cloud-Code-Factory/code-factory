@@ -291,11 +291,20 @@ type RepoAdd struct {
 	// GitHub gives it, with no folder, so it uses its own clone.
 	Name string `json:"name,omitempty"`
 	// Folder is a checkout of the repo on the Mac, whose owner/name is its GitHub remote's.
-	Folder           string `json:"folder,omitempty"`
-	SessionsAtOnce   int    `json:"sessionsAtOnce"` // 0 is 1
-	IssuesPerGroup   int    `json:"issuesPerGroup"` // 0 is config.DefaultIssuesPerGroup
-	Account          string `json:"account"`        // "" is the default account
-	OnlyAssignedToMe bool   `json:"onlyAssignedToMe"`
+	// Only the Mac's console sends it: a remote device's request that has it at all is refused whole (ADR 0009).
+	Folder           *string `json:"folder,omitempty"`
+	SessionsAtOnce   int     `json:"sessionsAtOnce"` // 0 is 1
+	IssuesPerGroup   int     `json:"issuesPerGroup"` // 0 is config.DefaultIssuesPerGroup
+	Account          string  `json:"account"`        // "" is the default account
+	OnlyAssignedToMe bool    `json:"onlyAssignedToMe"`
+}
+
+// folder is the folder given, "" for none.
+func (a RepoAdd) folder() string {
+	if a.Folder == nil {
+		return ""
+	}
+	return *a.Folder
 }
 
 // GitHubRepo is a repo gh's sign-in on the Mac can push to, as GET /api/github-repos lists them for Add repo: its

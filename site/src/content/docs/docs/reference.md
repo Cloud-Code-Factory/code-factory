@@ -198,7 +198,7 @@ level's port.
 | `remote.internet.certFile` | **Advanced › Certificate file** | None: an automatic certificate | Your own certificate, by its path on this Mac. |
 | `remote.internet.keyFile` | **Advanced › Key file** | None | The certificate's key. |
 | `remote.internet.trustForwardedFor` | **Reaches the Mac through** | Off, **Router** | On is **Tunnel**: a [tunnel on this Mac](/docs/cloudflare-tunnel/) brings the traffic. |
-| `remote.allowTerminal` | **Allow the live terminal from other devices** | Off | Whether other devices can use the live terminal. |
+| `remote.allowTerminal` | **Allow the live terminal from other devices** | Off | Whether other devices can use the live terminal, and [what goes with it](/docs/remote-access/#what-a-remote-device-can-and-cant-do): signing an account in and adding a repo. |
 | `remote.relay.enabled` | **Relay** | Off | The [Relay level](/docs/code-factory-cloud/#the-relay-level), which isn't available yet. |
 | `remote.relay.cloudAddress` | Not there | None | The address of [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. It is for Code Factory's own development: leave it out. |
 

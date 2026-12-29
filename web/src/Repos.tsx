@@ -7,6 +7,7 @@ import { Modal } from "./Modal";
 import { NamesFolders } from "./FolderField";
 import { RepoFolder } from "./RepoFolder";
 import { RepoPlace } from "./RepoPlace";
+import { TerminalAllowed } from "./Terminal";
 import { type Account, type Labels, type Model, type RepoAdd, type RepoEdit, type RepoState } from "./api";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 
@@ -15,12 +16,16 @@ const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progr
 export const MODEL_NAMES: Record<Model, string> = { opus: "Opus", sonnet: "Sonnet" };
 const EMPTY_ADD: RepoAdd = { name: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
 
+// ADD_REPO_ELSEWHERE is what a remote device without the live terminal shows in place of Add repo.
+const ADD_REPO_ELSEWHERE =
+  "Add a repo on the Mac, the computer that runs Code Factory, or allow the live terminal for other devices there to add one from here.";
+
 // AddRepo is the Add repo button and the modal it opens: the repo's GitHub name or its folder (RepoPlace),
 // sessions at once, issues per group, account and only assigned to me. A new repo starts with Auto off and Merge set to Ask.
-// onAdd resolves when the repo was added, or throws the server's reason, which the modal shows. A remote device isn't
-// offered it (ADR 0009): a line says to add the repo on the Mac instead.
+// onAdd resolves when the repo was added, or throws the server's reason, which the modal shows. A remote device adds one
+// by its name alone, and only where TerminalAllowed (ADR 0009): without it, ADD_REPO_ELSEWHERE shows instead.
 export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add: RepoAdd) => Promise<void> }) {
-  const names = useContext(NamesFolders);
+  const terminals = useContext(TerminalAllowed);
   const [open, setOpen] = useState(false);
   const [add, setAdd] = useState<RepoAdd>(EMPTY_ADD);
   const [problem, setProblem] = useState<string | null>(null);
@@ -33,7 +38,7 @@ export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add:
     await onAdd(add);
     close();
   }, setProblem);
-  if (!names) return <p>Add a repo on the Mac, the computer that runs Code Factory.</p>;
+  if (!terminals) return <p>{ADD_REPO_ELSEWHERE}</p>;
   return (
     <>
       <p>
