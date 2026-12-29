@@ -20,6 +20,16 @@ Only the repo's owner, members and collaborators (`author_association` `OWNER`, 
 
 Pull requests get a Claude review in CI on an `@claude review <commit>` comment. See `docs/agents/claude-review.md`.
 
+### Running tests
+
+After an edit, run the tests it affects. Run `make test`, which runs everything, once, before the pull request.
+
+- **Go:** `make test-go PKG="./internal/jobs ./internal/tmux"`: the package you changed and those that import it. Never a bare `go test` in a tmux pane (every job's session is one): it skips the isolation `make test-go` sets up, so a test could end the live sessions. Some tests run the real binary, which imports don't show. For a change to anything built into it, add the packages with such tests: `./cmd/code-factory ./internal/grant ./internal/machine ./internal/server ./internal/statusline ./internal/testharness ./internal/testworker` (`git grep -lE 'testharness\.(Start|Binary)\(' -- '*_test.go'` finds them, all but the harness's own).
+- **Console and plugin:** `make test-web FILE="Queue hash"` and `make test-plugin FILE=merge-gate` run the test files with one of those words in their name; `make test-web` still typechecks everything. Choose them by name, not with Vitest's `related` or `--changed`, which select most of the console's files for almost any change.
+- **Files that tests read from disk or run** (skills, scripts, workflows, docs): the tests that name the file or its folder, found with `git grep`.
+
+A package or word that matches no tests fails.
+
 ### Tests in CI
 
 The `Test` workflow (`.github/workflows/test.yml`) runs `make test` on every pull request (and on pushes to `main` that change `go.sum`, a lockfile or the workflow, to keep the shared caches warm), as three parallel jobs, each its own check: Go (`make test-go`), Node (`make test-web`, `make test-plugin`, `make test-site`) and Packaging (`make test-packaging`). One failing doesn't stop the others. The Go job restores a build cache the `Go cache` workflow (`.github/workflows/go-cache.yml`) saves on each push to `main`. The Go job sets `CODE_FACTORY_REQUIRE_TMUX` and `CODE_FACTORY_REQUIRE_WORKER`, so the tmux and Docker worker tests fail rather than skip without them; locally they still skip.
