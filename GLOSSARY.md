@@ -139,7 +139,7 @@ One you opened or are assigned to, you being the GitHub login gh is signed in as
 _Avoid_: assigned to me
 
 **Review terminal**:
-A blank terminal opened by hand for one open pull request, whose Claude Code session starts by reviewing it. Review reports what it finds in the terminal and changes nothing; Review & fix also pushes fixes to the pull request's branch. It works on the pull request's own branch, except for a fork's, which it reads only as a diff from the default branch, with no Review & fix and no Merge. While the pull request is open and its session is idle, its window has Merge, which takes it through the merge gate as a job's does. A pull request has at most one open, on any machine, and none while a running job has it. It stays open after the merge, until you close it.
+A blank terminal opened by hand for one open pull request, whose Claude Code session starts by reviewing it. Review reports what it finds in the terminal and changes nothing; Review & fix also pushes fixes to the pull request's branch. It works on the pull request's own branch (Review on a branch of its own at the same commit, with no Merge, while another worktree on that machine has that branch checked out), except for a fork's, which it reads only as a diff from the default branch, with no Review & fix and no Merge. While the pull request is open and its session is idle, its window has Merge, which takes it through the merge gate as a job's does. A pull request has at most one open, on any machine, and none while a running job has it. It stays open after the merge, until you close it.
 _Avoid_: review session, review job; Claude review (that is the one in CI)
 
 **Trusted author**:

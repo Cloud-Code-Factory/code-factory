@@ -77,7 +77,11 @@ nothing and says why in the terminal.
 
 Unlike other Claude terminals, it works on a branch that already exists: its worktree, `.claude/worktrees/term-<id>`,
 has the pull request's own branch checked out, as it is on GitHub at that moment. A
-[pull request from a fork](#a-pull-request-from-a-fork) is the exception.
+[pull request from a fork](#a-pull-request-from-a-fork) is one exception. The other is **Review** of a branch that is
+checked out in another worktree on that machine, such as your own checkout or one a stopped or failed job left: git allows
+a branch in one worktree at a time, so the review works on a branch of its own at the pull request's newest commit on
+GitHub, and leaves the other worktree alone. That terminal has no **Merge**, and its row in the **Terminals** view says
+why. To merge from a review terminal, free the branch, then close the terminal and click **Review** again.
 
 A pull request has one review terminal at a time, on any machine, whichever button opened it: while it is open the row
 has a window icon, **Open its terminal**, instead, and says **needs you** while it waits for your answer. **Review & fix** from a page
@@ -89,9 +93,9 @@ Code Factory reads the pull request again when you click either button, and open
 
 - it was merged or closed, or its branch in the repo was deleted;
 - a running job has it;
-- its branch is checked out in another worktree on that machine: your own checkout, or one a stopped or failed job left.
-  Switch that one to another branch or remove it, or pick another machine;
-- that machine has a local branch of the same name with commits that aren't on GitHub.
+- you clicked **Review & fix** and its branch is checked out in another worktree on that machine. Switch that one to
+  another branch or remove it, or pick another machine;
+- that machine has a local branch of the same name, not checked out anywhere, with commits that aren't on GitHub.
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
 hold changes that aren't saved or commits that were never pushed. Then both are kept until you remove them by hand.

@@ -317,14 +317,13 @@ func TestReviewIsRefused(t *testing.T) {
 	testharness.Parallel(t)
 	s, folder, _ := reviewServer(t, testharness.Options{},
 		testharness.PR{Number: 20, Head: "gears"}, testharness.PR{Number: 21, Head: "cogs"},
-		testharness.PR{Number: 23, Head: "gone"}, testharness.PR{Number: 24, Head: "mine"}, testharness.PR{Number: 25, Head: "-x", BranchGone: false, CrossRepository: true})
-	git(t, folder, "checkout", "-q", "mine")
+		testharness.PR{Number: 23, Head: "gone"}, testharness.PR{Number: 25, Head: "-x", BranchGone: false, CrossRepository: true})
 	// All were open when the list was read.
 	s.SetPRs("acme/widgets", testharness.PR{Number: 20, Head: "gears", State: "CLOSED"}, testharness.PR{Number: 21, Head: "cogs", State: "MERGED"},
 		testharness.PR{Number: 23, Head: "gone", BranchGone: true},
-		testharness.PR{Number: 24, Head: "mine"}, testharness.PR{Number: 25, Head: "--upload-pack=touch${IFS}pwned"})
+		testharness.PR{Number: 25, Head: "--upload-pack=touch${IFS}pwned"})
 	for n, why := range map[int]string{20: "#20 is closed", 21: "#21 is merged", 23: "branch gone isn't on GitHub any more",
-		24: "the branch mine is checked out in another worktree there, " + folder, 25: "isn't a branch name", 99: "couldn't read #99"} {
+		25: "isn't a branch name", 99: "couldn't read #99"} {
 		code, b := s.Post("/api/terminal", fmt.Sprintf(`{"repo":"acme/widgets","kind":"claude","pullRequest":%d}`, n))
 		if msg := errorOf(t, b); code != http.StatusConflict || !strings.Contains(msg, why) || !strings.HasPrefix(msg, "no review terminal opened: ") {
 			t.Errorf("#%d: %d %s, want %q", n, code, msg, why)
@@ -364,8 +363,8 @@ func errorOf(t *testing.T, b []byte) string {
 	return out.Error
 }
 
-// A running job's pull request is refused, naming the job. Once the job is over it can be reviewed, unless the job's
-// kept worktree still has the branch out on that machine.
+// A running job's pull request is refused, naming the job. Once the job is over it can be reviewed, on the
+// branch itself once the job's kept worktree hasn't got it out on that machine any more.
 func TestReviewOfAJobsPullRequest(t *testing.T) {
 	testharness.Parallel(t)
 	s, folder, _ := reviewServer(t, testharness.Options{})
@@ -389,11 +388,80 @@ func TestReviewOfAJobsPullRequest(t *testing.T) {
 		t.Fatalf("stop: %d %s", code, b)
 	}
 	wt := filepath.Join(folder, ".claude", "worktrees", j.Name)
-	ask("checked out in another worktree there, " + wt)
+	apart := review(t, s, 50)
+	if br, _ := git(t, filepath.Join(folder, ".claude", "worktrees", "term-"+apart.ID[:4]), "branch", "--show-current"); br != "code-factory/term-"+apart.ID[:4] {
+		t.Errorf("with the job's worktree kept, the review is on %q", br)
+	}
+	if code, b := s.Post("/api/terminal/close", `{"id":"`+apart.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("close: %d %s", code, b)
+	}
 	git(t, folder, "worktree", "remove", "--force", wt)
 	rt := review(t, s, 50)
 	if br, _ := git(t, filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4]), "branch", "--show-current"); br != branch {
 		t.Errorf("the review is on %q, want %s", br, branch)
+	}
+}
+
+// Review of a pull request whose branch another worktree has checked out opens on a branch of its own at the pull
+// request's newest commit, says why, has no Merge and no plugin for it, after a restart too, and closing it removes only what
+// it made, pushed commits too. Review & fix is refused, saying what to do.
+func TestReviewOfABranchCheckedOutElsewhere(t *testing.T) {
+	testharness.Parallel(t)
+	s, folder, origin := reviewServer(t, testharness.Options{}, gears)
+	git(t, folder, "checkout", "-q", "gears")
+	tip, _ := git(t, origin, "rev-parse", "gears")
+
+	code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":20,"fix":true}`)
+	if msg := errorOf(t, b); code != http.StatusConflict || !strings.HasPrefix(msg, "no review terminal opened: the branch gears is checked out in another worktree there, "+folder+". ") ||
+		!strings.Contains(msg, "switch that worktree to another branch") {
+		t.Errorf("review & fix: %d %s", code, msg)
+	}
+
+	rt := review(t, s, 20)
+	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 1 })
+	args := s.ClaudeRuns()[0].Args
+	if got := args[len(args)-1]; !strings.HasPrefix(got, reviewPrompt+"\n\nThis worktree is on a branch of its own") || strings.Contains(got, "gears") {
+		t.Errorf("its first prompt %q", got)
+	}
+	if slices.Contains(args, "--plugin-dir") {
+		t.Errorf("claude's arguments %q: the plugin is only for Merge", args)
+	}
+	wt := filepath.Join(folder, ".claude", "worktrees", "term-"+rt.ID[:4])
+	own := "code-factory/term-" + rt.ID[:4]
+	if br, _ := git(t, wt, "branch", "--show-current"); br != own {
+		t.Errorf("the worktree is on %q, want %s", br, own)
+	}
+	if head, _ := git(t, wt, "rev-parse", "HEAD"); head != tip {
+		t.Errorf("the worktree is at %s, want %s", head, tip)
+	}
+	s.Restart()
+	var st struct {
+		Terminals []struct {
+			Notice   string `json:"notice"`
+			CanMerge bool   `json:"canMerge"`
+		} `json:"terminals"`
+	}
+	s.GetJSON("/api/state", &st)
+	if len(st.Terminals) != 1 || !strings.Contains(st.Terminals[0].Notice, folder) || st.Terminals[0].CanMerge {
+		t.Errorf("terminals %+v, want one that says where the branch is, with no Merge", st.Terminals)
+	}
+	if code, b := s.Post("/api/merge", `{"terminal":"`+rt.ID+`"}`); code != http.StatusConflict || !strings.Contains(errorOf(t, b), "isn't from the branch "+own) {
+		t.Errorf("merge: %d %s", code, b)
+	}
+
+	git(t, wt, "commit", "-q", "--allow-empty", "-m", "a fix you asked for")
+	git(t, wt, "push", "-q", "origin", "HEAD:gears")
+	if code, b := s.Post("/api/terminal/close", `{"id":"`+rt.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("close: %d %s", code, b)
+	}
+	if _, err := os.Stat(wt); !os.IsNotExist(err) {
+		t.Errorf("the worktree is still there: %v", err)
+	}
+	if _, ok := git(t, folder, "rev-parse", "-q", "--verify", "refs/heads/"+own); ok {
+		t.Error("its branch is still there")
+	}
+	if br, _ := git(t, folder, "branch", "--show-current"); br != "gears" {
+		t.Errorf("the checkout is on %q now", br)
 	}
 }
 
@@ -435,7 +503,7 @@ func TestAReviewTerminalOutlivesARestartAndAFailedRead(t *testing.T) {
 }
 
 // Closing it removes its worktree and local branch, never GitHub's, and keeps both while they hold unpushed work, which
-// a Review of it then names.
+// the notice of a new Review then names.
 func TestClosingAReviewTerminal(t *testing.T) {
 	testharness.Parallel(t)
 	s, folder, origin := reviewServer(t, testharness.Options{}, gears)
@@ -463,8 +531,8 @@ func TestClosingAReviewTerminal(t *testing.T) {
 	if br, _ := git(t, wt, "branch", "--show-current"); br != "gears" {
 		t.Errorf("the worktree with unpushed work: on %q", br)
 	}
-	if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":20}`); code != http.StatusConflict || !strings.Contains(errorOf(t, b), wt) {
-		t.Errorf("Review again: %d %s, want it to name %s", code, b, wt)
+	if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"claude","pullRequest":20}`); code != http.StatusOK || !strings.Contains(string(b), wt+", so this review is on a branch of its own") {
+		t.Errorf("Review again: %d %s, want its notice to name %s", code, b, wt)
 	}
 	if w := ghWrites(s); len(w) != 0 {
 		t.Errorf("gh writes: %q", w)

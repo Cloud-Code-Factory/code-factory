@@ -81,6 +81,8 @@ one from `develop` into `main`, that means `develop` goes. Merge that one on Git
   Factory reads the pull request again when you click, and says why when it refuses.
 - **A branch with `#`, `%`, `?` or `{` in its name has no Merge,** as Code Factory can't safely delete a branch by such a
   name. Merge its pull request on GitHub.
+- **A review on a branch of its own has no Merge:** the pull request's branch was
+  [checked out in another worktree](/docs/concepts/terminals/#review-terminals) when it opened.
 - **It merges only the pull request the terminal was opened for.** If the session has switched to another branch, the
   merge is stuck, and says so.
 - **When it can't go through,** the session says why in the terminal, on a last line that starts with `MERGE STUCK:`.

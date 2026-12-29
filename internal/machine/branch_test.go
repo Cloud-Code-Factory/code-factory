@@ -117,6 +117,48 @@ func TestContractABranchCheckedOutElsewhereIsRefused(t *testing.T) {
 	})
 }
 
+// For work that only reads, a branch checked out in another worktree gives a worktree on a branch of its own at origin's
+// newest commit, in one round trip on a worker, and the other worktree is left as it is. A free branch is checked out itself.
+func TestContractAWorktreeAtABranchCheckedOutElsewhere(t *testing.T) {
+	contract(t, func(t *testing.T, r rig) {
+		ctx := context.Background()
+		src := withOrigin(t, r, oddBranch)
+		first, err := begun(t, r).WorktreeAtBranch(ctx, "term-ab12", oddBranch)
+		if err != nil || first.Branch != oddBranch || first.InUse != "" {
+			t.Fatalf("a free branch: %+v %v", first, err)
+		}
+		mine := commit(t, first.Path, "not pushed")
+		want := commitOn(t, src, oddBranch, "pushed since")
+		start, before := begun(t, r), 0
+		if r.trips != nil {
+			before = r.trips()
+		}
+		wt, err := start.WorktreeAtBranch(ctx, "term-cd34", oddBranch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.trips != nil && r.trips()-before != 1 {
+			t.Errorf("it took %d round trips, want 1", r.trips()-before)
+		}
+		if wt.Branch != "code-factory/term-cd34" || wt.InUse != first.Path || wt.Base != want || wt.HadBranch {
+			t.Errorf("%+v, want a branch of its own at %s, in use at %s", wt, want, first.Path)
+		}
+		if on, at := git(t, wt.Path, "branch", "--show-current"), git(t, wt.Path, "rev-parse", "HEAD"); on != wt.Branch || at != want {
+			t.Errorf("it is on %s at %s", on, at)
+		}
+		if up := git(t, wt.Path, "for-each-ref", "--format=%(upstream)", "refs/heads/"+wt.Branch); up != "" {
+			t.Errorf("it tracks %s", up)
+		}
+		if on, at := git(t, first.Path, "branch", "--show-current"), git(t, first.Path, "rev-parse", "HEAD"); on != oddBranch || at != mine {
+			t.Errorf("the other worktree is on %s at %s, want %s", on, at, mine)
+		}
+		got, err := r.machine.End(ctx, Ending{Worktree: wt.Path, Rule: RemoveIfPushed, Branch: wt.Branch, Base: wt.Base})
+		if err != nil || got.Note != "worktree and branch removed" || !hasBranch(t, first, oddBranch) {
+			t.Errorf("End: %+v %v", got, err)
+		}
+	})
+}
+
 // A local branch of the name that origin's has all of moves up to origin's; one with commits of its own is refused and
 // left as it is.
 func TestContractALocalBranchOfTheName(t *testing.T) {
