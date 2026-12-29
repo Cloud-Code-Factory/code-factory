@@ -133,9 +133,9 @@ values, read each time the console refreshes; CPU shows `–` until it has two r
 ## When this Mac is slow
 
 While the Mac is slow to answer, as when several jobs build at once, one banner at the top of the console says **This
-Mac is slow. Running jobs carry on.** When Auto is on in a repo that may use this Mac, it adds **Auto starts nothing
-new here**: jobs still go to [workers](/docs/where-jobs-run/#while-this-mac-is-slow). On another device it says **The
-Mac is slow**. It goes by itself once the Mac has kept up for a minute. A memory pause has a line of its own. See
+Mac is slow. Running jobs carry on; Code Factory checks them less often.** When Auto is on in a repo that may use this
+Mac, it adds **Auto starts nothing new here**: jobs still go to
+[workers](/docs/where-jobs-run/#while-this-mac-is-slow). On another device it says **The Mac is slow**. It goes by itself once the Mac has kept up for a minute. A memory pause has a line of its own. See
 [what it means and what to do](/docs/faq/#this-mac-is-slow).
 
 ## Installing the console

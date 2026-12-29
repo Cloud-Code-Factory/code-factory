@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
@@ -17,7 +18,7 @@ import (
 )
 
 // A live job moves between working, needs you and turn ended. Its session's hooks say so first (Hook); the screen
-// check (CheckScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
+// check (WatchScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
 //
 // Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, recordEnd for
 // a job that ended (ending.go), or add for a new job), which saves it, sends the macOS notification when a job starts
@@ -346,8 +347,15 @@ func (m *Manager) settleStop(ctx context.Context, j state.Job) (seen string, run
 	return seen, running
 }
 
-// WatchScreens runs the screen check every interval until ctx ends.
+// WatchScreens runs the screen check until ctx ends: every interval for the jobs on workers, and apart from them, at the
+// Mac's pace (onMacsPace), for its own, so a Mac that is slow to answer holds up no check of a job on a worker.
 func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
+	grace := 3 * every
+	var loops sync.WaitGroup
+	defer loops.Wait()
+	loops.Go(func() {
+		m.onMacsPace(ctx, every, func() { m.checkMacScreens(ctx, grace, every+every/4) })
+	})
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -355,22 +363,61 @@ func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			m.CheckScreens(ctx, 3*every)
+			m.checkScreens(ctx, onWorker, grace, 0)
 		}
 	}
 }
 
-// CheckScreens reads each live job's screen: a prompt on it puts the job in needs you, a session working again
+// onMacsPace runs check, a repeated read of the Mac's tmux, until ctx ends: every so long after the last one, and less
+// often while the Mac answers late (slowness.Pace).
+func (m *Manager) onMacsPace(ctx context.Context, every time.Duration, check func()) {
+	pace := m.macPace(every)
+	defer pace.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-pace.Next():
+			check()
+		}
+	}
+}
+
+// onMac and onWorker are the machines a check is for, by alias ("": the Mac).
+func onMac(alias string) bool    { return alias == "" }
+func onWorker(alias string) bool { return alias != "" }
+
+// CheckScreens is one screen check of every job, as WatchScreens makes them.
+func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
+	m.checkMacScreens(ctx, grace, 0)
+	m.checkScreens(ctx, onWorker, grace, 0)
+}
+
+// checkMacScreens is the screen check of the Mac's jobs (checkScreens). It reads the tmux server's pid first
+// (noteServer): a job whose session ended with the server it ran on failed for that. When that read times out, the
+// jobs' screens aren't read in this check, as if none of them responded.
+func (m *Manager) checkMacScreens(ctx context.Context, grace, most time.Duration) {
+	if err := m.noteServer(ctx); errors.Is(err, context.DeadlineExceeded) {
+		for _, j := range m.Store.Jobs() {
+			if j.Worker == "" {
+				m.idle.skip(j.ID)
+			}
+		}
+		return
+	}
+	m.checkScreens(ctx, onMac, grace, most)
+}
+
+// checkScreens reads the screen of each live job: a prompt on it puts the job in needs you, a session working again
 // (the prompt answered, or a line typed after its turn ended) puts it back to working, a working job idle and
 // unchanged for grace has ended its turn (its Stop hook lost, lostStop), and a session that ended
 // (exited or crashed; its window gone or showing a dead pane) makes it a failed job. A job whose screen couldn't be read
 // (not responding) is left as it is, and one whose next step waited for its session to respond takes it. A job whose status changed
-// within grace is left alone, so a hook's word isn't undone by a screen that hasn't caught up yet. It reads the tmux
-// server's pid first (noteServer): a job whose session ended with the server it ran on failed for that.
-func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
-	m.noteServer(ctx)
+// within grace is left alone, so a hook's word isn't undone by a screen that hasn't caught up yet. The jobs are those on
+// the machines on says; most is the most idle time one check adds (idleFor).
+func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, grace, most time.Duration) {
 	for _, j := range m.Store.Jobs() {
-		if !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || !m.WorkerReachable(j.Worker) || m.recoveringOnReach(j.Worker) {
+		if !on(j.Worker) || !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || !m.WorkerReachable(j.Worker) || m.recoveringOnReach(j.Worker) {
 			continue // a job whose worker can't be reached is left as it is until the worker is back
 		}
 		now, ok := m.Store.Job(j.ID)
@@ -380,7 +427,7 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 		j = now // as a hook may have moved it meanwhile: what its screen says next is of the job as it is now
 		// A job that ran on a tmux server since gone ended with it, whatever its pane id shows now: a server in its
 		// place numbers its panes afresh, so another job's pane can have the same id. Each machine's server is its
-		// own: the Mac's, read above, and a worker's, read on the round trips made to it (the read of a screen there
+		// own: the Mac's, read before (checkMacScreens), and a worker's, read on the round trips made to it (the read of a screen there
 		// gives its pid too).
 		_, onLost := m.lostWith(j)
 		seen, agents, screen := "", false, ""
@@ -412,8 +459,8 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 		if time.Since(j.Since) < grace {
 			continue // a hook moved it since the list was read, and its session is there: the hook's word stands
 		}
-		was := j.Status
-		if m.lostStop(ctx, j, seen == tmux.StateIdle && !agents, screen, grace) {
+		was, since := j.Status, j.Since
+		if m.lostStop(ctx, j, seen == tmux.StateIdle && !agents, screen, grace, most) {
 			continue
 		}
 		if j.StepWaits && seen == tmux.StateIdle {
@@ -421,7 +468,7 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 			continue
 		}
 		err := m.move(ctx, j.ID, func(j *state.Job) bool {
-			if j.Status != was || m.typing(j.ID) {
+			if j.Status != was || !j.Since.Equal(since) || m.typing(j.ID) {
 				return false // a hook moved it meanwhile, or the flow is typing its next step and moves it itself
 			}
 			kind, why := screenWait(seen, j.Worktree, j.Worker)
@@ -468,7 +515,7 @@ const backgroundGrace = 300
 // transcript yet, and no hook yet, hasn't submitted its first prompt (Claude Code still starting, or on its first-run
 // setup), so it has had no turn to end: its idle screen doesn't end one, short of the cap below. It is true when it ended the turn: not when a hook
 // moved the job meanwhile, nor when the move failed.
-func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen string, grace time.Duration) bool {
+func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen string, grace, most time.Duration) bool {
 	if !busy(j.Status) || !idle {
 		m.idle.forget(j.ID)
 		return false
@@ -491,7 +538,7 @@ func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen s
 	// a transcript still not found is somewhere machine.Transcript doesn't look. Before then, a screen idle and unchanged
 	// backgroundGrace times the grace still ends the turn (not more, for a job with background tasks too): the job
 	// mustn't stay busy for ever.
-	if still := m.idle.idleFor(j, true, mark, time.Now()); still < wait || !started && !j.Hooked && still < grace*backgroundGrace {
+	if still := m.idle.idleFor(j, true, mark, time.Now(), most); still < wait || !started && !j.Hooked && still < grace*backgroundGrace {
 		return false
 	}
 	m.idle.forget(j.ID)
@@ -629,7 +676,7 @@ func (m *Manager) sessionEnded(ctx context.Context, seen state.Job) {
 	// The server's pid again, on the job's own machine: the check read it before this job's screen, and a server that
 	// went in between would otherwise pass for one still running, and its job for one whose session ended by itself.
 	if seen.Worker == "" {
-		m.noteServer(ctx)
+		_ = m.noteServer(ctx)
 	} else if _, lost := m.lostWith(seen); !lost {
 		if pid, err := m.TmuxOf(seen.Worker).ServerPID(ctx); err == nil {
 			m.noteWorkerServer(seen.Worker, pid)

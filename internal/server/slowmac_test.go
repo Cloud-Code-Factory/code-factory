@@ -33,6 +33,10 @@ func TestAMacWhoseTmuxHangsIsSlowUntilItKeepsUp(t *testing.T) {
 	s.HangTmux()
 	s.WaitFor("a slow Mac", func() bool { return macSlow(s) })
 	time.Sleep(2 * limit) // calls time out
+	// The last late call ends as tmux is mended: the checks are some time apart by now.
+	calls := len(s.TmuxCalls())
+	s.WaitFor("another call", func() bool { return len(s.TmuxCalls()) > calls })
+	time.Sleep(macLate + 200*time.Millisecond)
 	mended := time.Now()
 	s.MendTmux()
 	s.WaitFor("the Mac to recover", func() bool { return !macSlow(s) })

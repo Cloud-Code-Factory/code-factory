@@ -3,7 +3,7 @@
 export function SlowMac({ remote, auto }: { remote: boolean; auto: boolean }) {
   return (
     <p role="status" className="slow-mac">
-      {remote ? "The Mac" : "This Mac"} is slow. Running jobs carry on.
+      {remote ? "The Mac" : "This Mac"} is slow. Running jobs carry on; Code Factory checks them less often.
       {auto && ` Auto starts nothing new ${remote ? "there" : "here"}.`}
     </p>
   );
