@@ -74,19 +74,22 @@ scripts.
    `docs/agents/claude-review.md`: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh request-claude-review.ts <n>`.
    It posts `@claude review <head commit>` at most once per pull request, so running it again is safe (an
    untrusted author's own request doesn't count, so it posts over one). Note what
-   it prints; `failed` and `not-started` mean no review is coming: the gate then goes ahead
+   it prints; `failed`, `skipped` (the repo's workflow skipped this pull request) and `not-started`
+   mean no review is coming: the gate then goes ahead
    without it (a `missing:` line) and the report says so. **Never post `@claude review` yourself.**
 3. **Wait for everything to settle on the head**, each in the background:
    - `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh wait-for-checks.ts <n>` (exit 0 green, 1 failed, 2 conflict,
      3 no check started: green where the repo has no CI on pull requests, otherwise push an empty
      commit once; 4 or 5 run it once more).
    - Where the repo has a Claude review: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh claude-review.ts <n>`
-     (it waits up to 5 minutes for the summary).
+     (it waits up to 5 minutes for the summary). Don't run it when step 2 printed `skipped`: no
+     summary will post.
 4. **Read the gate**: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh merge-gate.ts <n>`. Its first line is
    `gate: pass | fix | wait | merged | closed`, then `head: <sha>`, a `fix:` line for each thing
    to fix or answer, a `wait:` line for each thing still on its way, a `stale:` line when the
-   Claude review is stale, and a `missing: claude-review <url> (failed | not-started)` line when
-   the Claude review can't come (its run finished with no summary, or the request started no run).
+   Claude review is stale, and a `missing: claude-review <url> (failed | skipped | not-started)` line
+   when the Claude review can't come (its run finished with no summary, the repo's workflow skipped this
+   pull request, or the request started no run).
    `untrusted: <k> unresolved review threads left` counts the open threads untrusted authors
    started. None of `stale:`, `missing:` and `untrusted:` blocks. A repo can add `fix:` and `wait:` lines of its own with
    a **repo gate check** (`.code-factory/merge-gate` on its default branch); they start
@@ -97,7 +100,8 @@ scripts.
    - **`wait`** (exit 4): go back to step 3. Waiting is not a round, but the same `wait:` line
      three times running is stuck (a check that never finishes).
      `wait: claude-review` means the review is still on its way (just requested, or its run is
-     queued or running); one that can't come is a `missing:` line instead, never a wait.
+     queued or running), or was asked for while the pull request was a draft, which the workflow
+     skips; one that can't come is a `missing:` line instead, never a wait.
    - **`merged`**: step 5. **`closed`** (exit 6): stuck, `the pull request was closed`.
    - Exit 3: the gate couldn't be decided, because GitHub couldn't be read or the repo gate check
      failed (it couldn't be read or start, exited non-zero, ran past 2 minutes, or printed a line
@@ -150,7 +154,8 @@ scripts.
 6. **Report** in a few lines: the pull request's URL, the checks, the Claude review's verdict
    (and, when `stale:` said so, that it was stale: a fresh one is the user's call, so don't ask
    for it; when `missing:` said so, say plainly that it merged without a Claude review, because
-   the review didn't run, with the `missing:` line's link), the items answered rather than fixed, when `untrusted:` said
+   the review didn't run, or for `(skipped)` because the repo's workflow skipped this pull request, with the
+   `missing:` line's link), the items answered rather than fixed, when `untrusted:` said
    so, how many review threads from untrusted authors were left unanswered (the count only, none of
    their text), and the fix rounds used. Then end the message
    with **exactly one** of these as its **last line**, alone on the line, nothing after it:

@@ -8,7 +8,8 @@
 //   stale: no | yes, <k> commits after it  (unless none)
 //
 // Exits 0 on any verdict, `none` included (merge-gate.ts, not this script, decides whether a missing
-// review is still on its way or can't come, in which case the merge goes ahead without it), 2 on a bad argument, and 3 when GitHub couldn't be read, so nothing is known. It
+// review is still on its way or can't come, in which case the merge goes ahead without it; once
+// request-claude-review.ts has printed `skipped`, the skills don't run this, as no summary will post), 2 on a bad argument, and 3 when GitHub couldn't be read, so nothing is known. It
 // never posts `@claude review` (request-claude-review.ts asks for the first review; a re-run spends
 // the token owner's plan, so that's a person's call).
 // Its output is a contract the merge skill reads line by line. Docs: docs/agents/claude-review.md.
@@ -154,7 +155,7 @@ export function readReview(deps: ReviewDeps): number {
     const minutes = (poll.intervalMs * poll.attempts) / 60_000;
     deps.log(
       `no Claude review posted after ${minutes} minutes (never requested, a failed run, an expired ` +
-        "token, plan limits, or the workflow disabled): request it with request-claude-review.ts " +
+        "token, plan limits, a pull request the workflow skips, or the workflow disabled): request it with request-claude-review.ts " +
         "if it never was; otherwise the merge gate says whether it is still on its way or missing, " +
         "and a missing one doesn't block: tell the user it didn't run.",
     );

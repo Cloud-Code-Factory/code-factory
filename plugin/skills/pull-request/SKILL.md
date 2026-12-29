@@ -95,10 +95,12 @@ tried and couldn't do.
        run): say so in the report, with the link. The merge gate goes ahead without it. A re-run
        spends the token owner's plan, so it is the user's call: **never post `@claude review`
        yourself**, and never run the script to ask again.
+     - `skipped`: the repo's workflow skipped this pull request, so no review is coming. Say so in the
+       report, with the link. The merge gate goes ahead without it, and step 6 doesn't wait for it.
      - `draft`: `gh pr ready <n>` didn't take; mark it ready and run the script again.
      - Exit 3: GitHub couldn't be read; run it once more.
    Done when the pull request is ready and, where the repo has a Claude review, the script printed
-   one of the first four.
+   one of the first four, or `failed`, `skipped` or `not-started`.
 5. **Wait for the checks** with `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh wait-for-checks.ts <n>` (in
    the background), never a bare `gh pr checks --watch`, which waits just as happily on checks
    that will never start. It watches every check GitHub reports on the head commit. Its exit
@@ -117,7 +119,8 @@ tried and couldn't do.
      repeats, say so in the report.
    Count the pushes made to fix each failing check: after the third that leaves the same check
    failing, stop and report what failed and what each attempt tried.
-6. **Handle the Claude review**, only where step 4 requested one (not `not-configured`). Run
+6. **Handle the Claude review**, only where step 4 requested one (not `not-configured`). After
+   `skipped` there is no summary to wait for: go straight to the open review threads below. Otherwise run
    `sh ${CLAUDE_PLUGIN_ROOT}/scripts/run.sh claude-review.ts <n>` (in the background: it waits up to 5
    minutes for the summary). It prints `verdict: ready | changes-needed | none`, then `url:` and
    `stale:`, and exits 3 when GitHub couldn't be read (run it once more).

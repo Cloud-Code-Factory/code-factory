@@ -14,6 +14,7 @@ import {
   runName,
   startedByUntrusted,
   watch,
+  type DraftChange,
   type RequestDeps,
   type ReviewRun,
 } from "./request-claude-review.ts";
@@ -27,6 +28,15 @@ const run = (review: ReviewRun["review"], url = "https://run/1"): ReviewRun => (
   createdAt: "2026-12-17T12:00:01Z",
   url,
   review,
+});
+
+/** The session's own request, posted at NOW. */
+const ours = (body: string = REQUEST, createdAt = "2026-12-17T12:00:00Z"): Comment => ({
+  author: "octo",
+  association: "MEMBER",
+  createdAt,
+  body,
+  url: "https://ours",
 });
 
 /**
@@ -44,12 +54,16 @@ function fakes(
     /** The head GitHub gives at each read of the pull request (the last repeats). */
     heads?: string[];
     pushed?: string;
+    /** Its comments once the request is posted: by default `comments` and the request, at NOW. */
+    commentsAfter?: Comment[] | null;
+    draftChanges?: DraftChange[] | null;
   } = {},
 ) {
   const calls = {
     posts: 0,
     posted: [] as string[],
     sleeps: 0,
+    draftReads: 0,
     since: [] as number[],
     lines: [] as string[],
     errors: [] as string[],
@@ -62,7 +76,15 @@ function fakes(
     configured: () => opts.configured ?? true,
     pr: () => ({ isDraft: opts.isDraft ?? false, head: heads[Math.min(reads++, heads.length - 1)]! }),
     pushed: () => opts.pushed,
-    comments: () => (opts.comments === undefined ? [] : opts.comments),
+    comments: () => {
+      if (calls.posts > 0 && opts.commentsAfter !== undefined) return opts.commentsAfter;
+      if (opts.comments === null) return null;
+      return [...(opts.comments ?? []), ...calls.posted.map((body) => ours(body))];
+    },
+    draftChanges: () => {
+      calls.draftReads++;
+      return opts.draftChanges === undefined ? [] : opts.draftChanges;
+    },
     runs: (since) => {
       calls.since.push(since);
       if (calls.posts === 0) return opts.before === undefined ? [] : opts.before;
@@ -89,9 +111,15 @@ describe("requestReview", () => {
     expect(requestReview(deps)).toBe(0);
     expect(calls.posted).toEqual([`@claude review ${HEAD}`]);
     expect(calls.lines).toEqual(["review: requested", "url: https://run/1"]);
-    // Runs are matched from just before the comment, not from earlier ones.
-    expect(calls.since.at(-1)).toBeLessThanOrEqual(NOW);
-    expect(calls.since.at(-1)).toBeGreaterThan(NOW - 60_000);
+    // Read from a little before the comment, for the runs of comments just before it.
+    expect(calls.since.at(-1)).toBeLessThanOrEqual(NOW - 60_000);
+    expect(calls.since.at(-1)).toBeGreaterThan(NOW - 120_000);
+  });
+
+  it.each(["active", "done", "cancelled", "unknown"] as const)("never takes a run (%s) from before its post for the request's", (review) => {
+    const { deps, calls } = fakes({ after: [[{ ...run(review), createdAt: "2026-12-17T11:59:20Z" }]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines[0]).toBe("review: not-started");
   });
 
   it("waits for GitHub to have the head that was just pushed, and names that one", () => {
@@ -111,11 +139,118 @@ describe("requestReview", () => {
 
   it("never posts a second comment when GitHub starts no run for the first (code-factory: once per PR)", () => {
     const { deps, calls } = fakes({
-      after: [...Array<ReviewRun[]>(watch.attempts).fill([run("skipped")]), [run("done")]],
+      // A skipped run from before the request is another comment's.
+      after: [...Array<ReviewRun[]>(watch.attempts).fill([{ ...run("skipped"), createdAt: "2026-12-17T11:59:50Z" }]), [run("done")]],
     });
     expect(requestReview(deps)).toBe(0);
     expect(calls.posts).toBe(1);
     expect(calls.lines[0]).toBe("review: not-started");
+  });
+
+  it("reports `skipped` as soon as the request's own run skips the review, having posted once", () => {
+    const { deps, calls } = fakes({ after: [[], [run("unknown", "mine")], [run("skipped", "mine")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.sleeps).toBe(3);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+    expect(calls.lines[2]).toContain("The merge goes ahead without a review.");
+  });
+
+  it("asks for the review when an earlier ask has a line break after it, which the workflow doesn't answer", () => {
+    const { deps, calls } = fakes({ comments: [ours(`${REQUEST}\n`, "2026-12-17T11:50:00Z")], after: [[run("active")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines[0]).toBe("review: requested");
+  });
+
+  it("reports `skipped` again when run again, posting nothing more", () => {
+    const { deps, calls } = fakes({ comments: [ours()], before: [run("skipped", "mine")] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+  });
+
+  it("doesn't take a comment's run just before the request for the request's while its own may still start", () => {
+    const earlier = ours("One moment", "2026-12-17T11:59:59Z");
+    const { deps, calls } = fakes({
+      comments: [earlier],
+      after: [[run("skipped", "theirs")], [run("skipped", "theirs"), { ...run("active", "mine"), createdAt: "2026-12-17T12:00:02Z" }]],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines).toEqual(["review: requested", "url: mine"]);
+  });
+
+  it("reports `skipped` though another comment, whose run came before the post, is under a minute older", () => {
+    const theirs = { ...run("skipped", "theirs"), createdAt: "2026-12-17T11:59:22Z" };
+    const { deps, calls } = fakes({ comments: [ours("One moment", "2026-12-17T11:59:20Z")] });
+    // As GitHub answers: only the runs created since the time asked for.
+    deps.runs = (since) =>
+      [theirs, ...(calls.posts > 0 ? [run("skipped", "mine")] : [])].filter((one) => Date.parse(one.createdAt) >= since);
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+  });
+
+  it.each(["2026-12-17T11:59:55Z", "2026-12-17T12:00:01Z"])("reports `skipped` though a workflow's own comment, which starts no run, is at %s", (createdAt) => {
+    const bot: Comment = { ...ours("Coverage: 90%", createdAt), author: "github-actions[bot]", association: "NONE" };
+    const { deps, calls } = fakes({ comments: [bot], after: [[run("skipped", "mine")]] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+  });
+
+  it("never takes the skipped run of a comment posted while it reads for an earlier request's", () => {
+    const { deps, calls } = fakes({ before: [{ ...run("skipped", "theirs"), createdAt: "2026-12-17T12:00:12Z" }] });
+    const reads = [[ours()], [ours(), ours("Looks good", "2026-12-17T12:00:10Z")]];
+    deps.comments = () => (reads.length > 1 ? reads.shift()! : reads[0]!);
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines).toEqual(["review: already-requested", "url: https://ours"]);
+  });
+
+  it("doesn't call a review that ran and failed skipped, though another comment's skipped run is beside it", () => {
+    const { deps, calls } = fakes({
+      comments: [ours("One moment", "2026-12-17T11:59:58Z"), ours()],
+      before: [run("skipped", "theirs"), { ...run("done", "mine"), createdAt: "2026-12-17T12:00:02Z" }],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines[0]).toBe("review: already-requested");
+  });
+
+  it("says `skipped` for a request older than a week, reading its runs from then", () => {
+    const at = "2026-12-05T12:00:00Z";
+    const { deps, calls } = fakes({ comments: [ours(REQUEST, at)], before: [{ ...run("skipped", "mine"), createdAt: "2026-12-05T12:00:03Z" }] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+    expect(calls.since[0]).toBeLessThanOrEqual(Date.parse(at));
+  });
+
+  it("doesn't say `skipped` when the pull request was made a draft again just before the post", () => {
+    const { deps, calls } = fakes({
+      after: [[run("skipped", "mine")]],
+      draftChanges: [{ event: "convert_to_draft", createdAt: "2026-12-17T11:59:58Z" }],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines).toEqual(["review: already-requested", "url: https://ours"]);
+  });
+
+  it("keeps `already-requested` for a request skipped because it was posted on a draft", () => {
+    const { deps, calls } = fakes({
+      comments: [ours()],
+      before: [run("skipped", "mine")],
+      draftChanges: [{ event: "ready_for_review", createdAt: "2026-12-17T12:05:00Z" }],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines).toEqual(["review: already-requested", "url: https://ours"]);
+  });
+
+  it("keeps `already-requested` when a later request's run is under way, or none skipped, without the draft history", () => {
+    const again = ours(REQUEST, "2026-12-17T12:03:00Z");
+    const active = { ...run("active", "again"), createdAt: "2026-12-17T12:03:02Z" };
+    for (const before of [[run("skipped"), active], [run("done")], []]) {
+      const { deps, calls } = fakes({ comments: [ours(), again], before });
+      expect(requestReview(deps)).toBe(0);
+      expect(calls.lines[0]).toBe("review: already-requested");
+      expect(calls.draftReads).toBe(0);
+    }
   });
 
   it("posts nothing when the repo doesn't describe a Claude review, and reads nothing", () => {
@@ -298,6 +433,9 @@ describe("requestReview", () => {
     expect(requestReview(fakes({ comments: null }).deps)).toBe(3);
     expect(requestReview(fakes({ before: null }).deps)).toBe(3);
     expect(requestReview(fakes({ after: [null] }).deps)).toBe(3);
+    expect(requestReview(fakes({ comments: [ours()], before: null }).deps)).toBe(3);
+    expect(requestReview(fakes({ comments: [ours()], before: [run("skipped")], draftChanges: null }).deps)).toBe(3);
+    expect(requestReview(fakes({ after: [[run("skipped")]], commentsAfter: null }).deps)).toBe(3);
     const unposted = fakes({ post: false });
     expect(requestReview(unposted.deps)).toBe(3);
     expect(unposted.calls.lines).toEqual([]);
@@ -372,10 +510,32 @@ describe("the command", () => {
       {
         "pr view": [{ stdout: JSON.stringify({ isDraft: false, headRefName: "feat/x" }) }],
         "api --paginate": [{ stdout: [long, asked].map((c) => JSON.stringify(c)).join("\n") }],
+        "run list": [{ stdout: "[]" }],
       },
       { args: ["7"], cwd: checkout(true) },
     );
     expect(ran.stdout).toBe("review: already-requested\nurl: https://ours\n");
+    expect(ran.status).toBe(0);
+  });
+
+  it("reads the pull request's timeline for a request its workflow skipped", () => {
+    const asked = new Date(Date.now() - 10 * 60_000).toISOString();
+    const skipped = { databaseId: 1, displayTitle: runName("7"), event: "issue_comment", headBranch: "main", createdAt: asked, url: "https://run/1" };
+    const ran = runWithFakeGh(
+      script,
+      {
+        "pr view": [{ stdout: JSON.stringify({ isDraft: false, headRefName: "feat/x", headRefOid: HEAD }) }],
+        "api --paginate": [{ stdout: JSON.stringify({ ...ours(), createdAt: asked }) }],
+        "run list": [{ stdout: JSON.stringify([skipped]) }],
+        "run view": [{ stdout: JSON.stringify({ jobs: [{ name: "Review", status: "completed", conclusion: "skipped" }] }) }],
+        "api repos/{owner}/{repo}/issues/7/timeline": [{ stdout: "" }],
+      },
+      { args: ["7"], cwd: checkout(true) },
+    );
+    expect(ran.stdout).toMatch(/^review: skipped\nurl: https:\/\/run\/1\n/);
+    // The names REST's timeline gives them, not a webhook's `converted_to_draft`.
+    const filter = ran.calls.find((call) => call[1]?.endsWith("/timeline"))?.join(" ");
+    expect(filter).toContain('.event == "ready_for_review" or .event == "convert_to_draft"');
     expect(ran.status).toBe(0);
   });
 

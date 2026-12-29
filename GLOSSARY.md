@@ -189,7 +189,7 @@ What a job's session reports when its issues are already built, or none of them 
 _Avoid_: no-op job, empty job
 
 **Merge gate**:
-What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. It judges only the checked-out branch's own pull request in the repo itself, and refuses any other. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, or the request started no run) doesn't block, and the merge report says it is missing. Only review threads a trusted author or the Claude review opened count; anyone else's are only counted in the merge report. Only a trusted author's comment answers a Claude review that asks for changes. A repo can add to it with a repo gate check.
+What a pull request must pass before code-factory merges it, under Ask or Auto alike: every check that ran is green, every review finding is fixed or answered, and the Claude review, where the repo has one, has posted or can't come. It judges only the checked-out branch's own pull request in the repo itself, and refuses any other. A Claude review still on its way is waited for; one that can't come (its run finished with no summary, the repo's workflow skipped the pull request, or the request started no run) doesn't block, and the merge report says it is missing. Only review threads a trusted author or the Claude review opened count; anyone else's are only counted in the merge report. Only a trusted author's comment answers a Claude review that asks for changes. A repo can add to it with a repo gate check.
 _Avoid_: merge criteria, approval
 
 **Repo gate check**:
