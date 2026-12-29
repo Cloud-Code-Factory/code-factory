@@ -193,29 +193,36 @@ export function wasCancelled(asked: Comment, runs: ReviewRun[]): boolean {
 
 /**
  * The request's own run, when it skipped the Review job. Any other comment's run skips that job too, and
- * must not be taken for the request's: while GitHub may still be starting the request's run, a run
- * that an earlier comment with no run of its own could have started isn't settled as the request's.
+ * must not be taken for the request's. So there is none while another run may be the request's: one that
+ * got further than a skip (only a request's does), or one with no jobs listed yet. Nor is there when an
+ * earlier comment has no run of its own, as the skipped one could be that comment's.
  */
-export function skippedOwnRun(
-  asked: Comment,
-  comments: Comment[],
-  runs: ReviewRun[],
-  now: number,
-): ReviewRun | undefined {
-  // The run paired with the request is then another comment's.
-  if (wasCancelled(asked, runs)) return undefined;
+export function skippedOwnRun(asked: Comment, comments: Comment[], runs: ReviewRun[]): ReviewRun | undefined {
+  const askedAt = Date.parse(asked.createdAt);
+  const maybeOwn = runs.some((run) => {
+    const age = Date.parse(run.createdAt) - askedAt;
+    return age >= 0 && (run.review === "done" || (run.review === "unknown" && age <= NOT_STARTED_AFTER_MS));
+  });
+  if (maybeOwn || wasCancelled(asked, runs)) return undefined;
   const paired = starters(runs, comments);
   const own = runs.find((run) => paired.get(run) === asked);
   if (own?.review !== "skipped") return undefined;
-  if (Date.parse(asked.createdAt) >= now - NOT_STARTED_AFTER_MS) {
-    const withRun = new Set(paired.values());
-    const unsettled = comments.some((comment) => {
-      const age = Date.parse(own.createdAt) - Date.parse(comment.createdAt);
-      return startsRun(comment) && !withRun.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
-    });
-    if (unsettled) return undefined;
-  }
-  return own;
+  const withRun = new Set(paired.values());
+  const unsettled = comments.some((comment) => {
+    const age = Date.parse(own.createdAt) - Date.parse(comment.createdAt);
+    return startsRun(comment) && !withRun.has(comment) && age >= 0 && age <= COMMENT_RUN_WITHIN_MS;
+  });
+  return unsettled ? undefined : own;
+}
+
+/**
+ * How far back to read the runs: a week, or from just before the latest request when that is older, so its
+ * own run is still found.
+ */
+export function runsSince(comments: Comment[], now: number): number {
+  const asked = latestRequest(comments);
+  const week = now - LOOKBACK_MS;
+  return asked === undefined ? week : Math.min(week, Date.parse(asked.createdAt) - COMMENT_RUN_WITHIN_MS);
 }
 
 /**
@@ -274,7 +281,7 @@ export function requestReview(deps: RequestDeps): number {
   // code-factory asks once per pull request, whichever trusted author asked first: a second ask is a second, paid run.
   const asked = comments.find((comment) => isRequest(comment));
   if (asked !== undefined) {
-    const runs = deps.runs(deps.now() - LOOKBACK_MS);
+    const runs = deps.runs(runsSince(comments, deps.now()));
     if (runs === null) {
       deps.warn("request-claude-review: couldn't read the Claude review runs.");
       return 3;
@@ -288,7 +295,7 @@ export function requestReview(deps: RequestDeps): number {
     const latest = latestRequest(since) ?? asked;
     const skipped =
       underway(runs, since, deps.now()) === undefined
-        ? skippedOwnRun(latest, since, runs, deps.now())
+        ? skippedOwnRun(latest, since, runs)
         : undefined;
     if (skipped !== undefined) {
       const changes = deps.draftChanges();
@@ -382,9 +389,18 @@ export function requestReview(deps: RequestDeps): number {
         return 3;
       }
       const mine = latestRequest(since);
-      const skipped = mine && skippedOwnRun(mine, since, runs, deps.now());
-      // It was no draft when read just before the post, so its draft history isn't needed.
-      if (skipped !== undefined) return reportSkipped(deps, skipped);
+      const skipped = mine && skippedOwnRun(mine, since, runs);
+      if (mine === undefined || skipped === undefined) continue;
+      const changes = deps.draftChanges();
+      if (changes === null) {
+        deps.warn("request-claude-review: couldn't read when the pull request was a draft.");
+        return 3;
+      }
+      if (!wasDraftAt(changes, pr.isDraft, mine.createdAt)) return reportSkipped(deps, skipped);
+      // Made a draft again just before the post: as when run again, asked for, and the merge gate waits.
+      deps.log("review: already-requested");
+      deps.log(`url: ${mine.url}`);
+      return 0;
     }
     // A run whose jobs GitHub hasn't listed yet is likely this comment's: posting again would
     // queue a second, paid review behind it.

@@ -539,7 +539,7 @@ it.each(["MEMBER", "NONE"])("still waits on a request whose run was cancelled, t
 
 it.each([
   [2, 4, "wait: claude-review"],
-  [6, 0, "actions/runs/7 (skipped)"],
+  [6, 0, "issuecomment-9 (not-started)"],
 ])("%s minutes after a request, with a skipped run an earlier comment could have started, exits %s", (minutes, status, line) => {
   const at = minutesAgo(minutes);
   const ran = gate(
@@ -551,6 +551,32 @@ it.each([
   );
   expect(ran.status).toBe(status);
   expect(ran.stdout).toContain(line);
+});
+
+it("doesn't call a review skipped while a run with no jobs listed yet may be the request's", () => {
+  const at = minutesAgo(1);
+  const ran = gate(
+    skippedRequest(lines([]), {
+      [COMMENTS]: [lines([request(after(at, -2), "NONE", "hi"), request(at)])],
+      [RUN_LIST]: [{ stdout: JSON.stringify([reviewRun(7, after(at, 1)), reviewRun(8, after(at, 2))]) }],
+      [RUN_VIEW]: [jobs("completed", "skipped"), { stdout: JSON.stringify({ jobs: [] }) }],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.status).toBe(4);
+  expect(ran.stdout).toContain("wait: claude-review");
+});
+
+it("still finds the skipped run of a request older than a week", () => {
+  const old = minutesAgo(9 * 24 * 60);
+  const ran = gate(
+    skippedRequest(lines([]), {
+      [COMMENTS]: [lines([request(old)])],
+      [RUN_LIST]: [{ stdout: "[]" }, { stdout: JSON.stringify([reviewRun(7, after(old, 3))]) }],
+    }),
+    reviewedRepo(),
+  );
+  expect(ran.stdout).toBe(SKIPPED);
 });
 
 it("never takes another trusted comment's skipped run, seconds after the request, for the request's", () => {

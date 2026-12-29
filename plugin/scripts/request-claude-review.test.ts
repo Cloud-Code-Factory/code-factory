@@ -205,6 +205,33 @@ describe("requestReview", () => {
     expect(calls.lines).toEqual(["review: already-requested", "url: https://ours"]);
   });
 
+  it("doesn't call a review that ran and failed skipped, though another comment's skipped run is beside it", () => {
+    const { deps, calls } = fakes({
+      comments: [ours("One moment", "2026-12-17T11:59:58Z"), ours()],
+      before: [run("skipped", "theirs"), { ...run("done", "mine"), createdAt: "2026-12-17T12:00:02Z" }],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines[0]).toBe("review: already-requested");
+  });
+
+  it("says `skipped` for a request older than a week, reading its runs from then", () => {
+    const at = "2026-12-05T12:00:00Z";
+    const { deps, calls } = fakes({ comments: [ours(REQUEST, at)], before: [{ ...run("skipped", "mine"), createdAt: "2026-12-05T12:00:03Z" }] });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.lines.slice(0, 2)).toEqual(["review: skipped", "url: mine"]);
+    expect(calls.since[0]).toBeLessThanOrEqual(Date.parse(at));
+  });
+
+  it("doesn't say `skipped` when the pull request was made a draft again just before the post", () => {
+    const { deps, calls } = fakes({
+      after: [[run("skipped", "mine")]],
+      draftChanges: [{ event: "convert_to_draft", createdAt: "2026-12-17T11:59:58Z" }],
+    });
+    expect(requestReview(deps)).toBe(0);
+    expect(calls.posts).toBe(1);
+    expect(calls.lines).toEqual(["review: already-requested", "url: https://ours"]);
+  });
+
   it("keeps `already-requested` for a request skipped because it was posted on a draft", () => {
     const { deps, calls } = fakes({
       comments: [ours()],

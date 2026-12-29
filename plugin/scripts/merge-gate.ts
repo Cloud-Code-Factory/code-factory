@@ -64,6 +64,7 @@ import {
   LOOKBACK_MS,
   NOT_STARTED_AFTER_MS,
   reviewRuns,
+  runsSince,
   skippedOwnRun,
   underway,
   wasCancelled,
@@ -139,7 +140,7 @@ export function missingReview(
   // A request posted on a draft is skipped for that, and a review could still come, so it stays a wait
   // (the merge skill calls a wait that never moves stuck). Skipped on a ready pull request, the workflow
   // doesn't review this one, and none is coming.
-  const skipped = skippedOwnRun(asked, comments, runs, now);
+  const skipped = skippedOwnRun(asked, comments, runs);
   if (skipped !== undefined) {
     return wasDraft(asked.createdAt) ? { state: "waiting" } : { state: "skipped", url: skipped.url };
   }
@@ -422,8 +423,11 @@ export function read(pr: string): GateInput | "moved" {
   // The runs matter only while no summary has posted: one that has stands without them.
   let missing: MissingReview | undefined;
   if (claudeReview && latestSummary(comments) === undefined) {
-    if (readRuns === null) throw new ReadError("claude review runs: couldn't be read");
-    missing = missingReview(comments, readRuns, now, (at) => {
+    // A request older than the week just read: its own run is further back.
+    const since = runsSince(comments, now);
+    const runs = since < now - LOOKBACK_MS ? reviewRuns(pr, first.headRefName, since) : readRuns;
+    if (runs === null) throw new ReadError("claude review runs: couldn't be read");
+    missing = missingReview(comments, runs, now, (at) => {
       const changes = draftChanges(pr);
       if (changes === null) throw new ReadError("the pull request's draft history: couldn't be read");
       return wasDraftAt(changes, first.isDraft, at);
