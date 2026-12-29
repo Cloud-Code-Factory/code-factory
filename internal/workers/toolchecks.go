@@ -70,7 +70,8 @@ func (r Readiness) canInstall(tool string) bool {
 
 // ToolChecksOf is what the workers repo may use have of listed, its tools, and of the others they were looked at for;
 // nil with no worker. A tool that another repo's install command installs needs none here: a second one that differs would
-// have neither run. repo's own doesn't count, as the form that shows these can clear it.
+// have neither run. Where others already give different ones, none runs whatever repo gives. repo's own doesn't count, as
+// the form that shows these can clear it.
 func ToolChecksOf(on []ToolsOn, repo string, listed []string) *ToolChecks {
 	if len(on) == 0 {
 		return nil
@@ -90,8 +91,13 @@ func ToolChecksOf(on []ToolsOn, repo string, listed []string) *ToolChecks {
 				c.NotChecked = append(c.NotChecked, w.worker)
 			case f.has:
 				have++
-			case !f.covered && !f.own.servesWithout(repo):
-				c.NeedsCommand = append(c.NeedsCommand, w.worker)
+			default:
+				command, differ := f.own.without(repo)
+				if differ != nil {
+					c.Differ = union(c.Differ, differ)
+				} else if command == "" && !f.covered {
+					c.NeedsCommand = append(c.NeedsCommand, w.worker)
+				}
 			}
 		}
 		// Another repo's own tool is nothing this one's settings would name.

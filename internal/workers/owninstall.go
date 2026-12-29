@@ -35,20 +35,22 @@ func installsOf(needs []RepoTools) map[string]ownInstall {
 	return out
 }
 
-// servesWithout says whether the plan would have a command for the tool if repo gave none: the other repos that give one
-// give the same.
-func (o ownInstall) servesWithout(repo string) bool {
-	command := ""
+// without says what the plan would have for the tool if repo gave no command: the one the other repos give, or, where they
+// give different ones, none, and those repos.
+func (o ownInstall) without(repo string) (command string, differ []string) {
+	var repos []string
+	same := true
 	for i, r := range o.repos {
 		if r == repo {
 			continue
 		}
-		if command != "" && o.given[i] != command {
-			return false
-		}
-		command = o.given[i]
+		same = same && (command == "" || o.given[i] == command)
+		command, repos = o.given[i], append(repos, r)
 	}
-	return command != ""
+	if !same {
+		return "", repos
+	}
+	return command, nil
 }
 
 // ownInstalled says whether the operator gave a command for the tool, or different ones.

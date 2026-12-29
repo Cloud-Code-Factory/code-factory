@@ -566,6 +566,30 @@ describe("Commands its jobs need on a worker", () => {
     expect(await save()).toMatchObject({ workerTools: ["just", "constructor"], workerToolInstalls: {} });
   });
 
+  it("names the repos whose commands for a tool differ, and doesn't count it", async () => {
+    const { section, line } = await settings({ workerTools: ["jq"], toolChecks: { have: [], tools: { jq: { differ: ["acme/web", "acme/app"] } } } });
+    expect(section()).toHaveAccessibleName("Install commands");
+    expect(line("jq")!.closest("li")).toHaveTextContent("acme/web and acme/app give different commands, so none runs");
+  });
+
+  it("doesn't promise a check of a tool while the repo never uses workers", async () => {
+    const { form, line } = await settings({ workerTools: ["just"], neverUseWorkers: true, toolChecks: { have: [], tools: { just: { notChecked: ["mini"] } } } });
+    expect(line("just")!.closest("li")).toHaveTextContent("not checked while Never use workers is on");
+    fireEvent.click(within(form).getByRole("checkbox", { name: "Never use workers" }));
+    expect(line("just")!.closest("li")).toHaveTextContent("not checked yet");
+  });
+
+  it("focuses an added tool's box once, not when the section is unfolded again", async () => {
+    const { form, section, box } = await settings({ workerTools: ["go"], toolChecks: { have: ["go"], tools: { go: {} } } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add a command for go" }));
+    expect(box("go")).toHaveFocus();
+    fireEvent.click(section()!);
+    section()!.focus();
+    fireEvent.click(section()!);
+    expect(box("go")).toBeInTheDocument();
+    expect(section()).toHaveFocus();
+  });
+
   it("takes your own command for a tool that needs none", async () => {
     const { form, section, line, box, save } = await settings({ workerTools: ["go", "make", "docker"], toolChecks: { have: ["go"], tools: { go: {}, make: {}, docker: {} } } });
     expect(section()).toHaveAccessibleName("Install commands");

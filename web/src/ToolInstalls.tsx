@@ -24,11 +24,13 @@ type Checks = NonNullable<RepoState["toolChecks"]>;
 type Check = Checks["tools"][string];
 
 // statusOf is what a tool's line says of it. One the server says nothing of was looked for on no worker. One that needs no
-// command has a line only for the operator's own.
-function statusOf(check: Check | undefined, command: string | undefined): string {
+// command has a line only for the operator's own. Where other repos' commands differ none runs, whatever this one's is. A
+// worker isn't looked at for the tools of a repo that never uses workers.
+function statusOf(check: Check | undefined, command: string | undefined, never: boolean): string {
+  if (check?.differ) return `${check.differ.join(" and ")} give different commands, so none runs`;
   if (command?.trim()) return "has a command";
   const lack = check?.needsCommand ?? [];
-  if (lack.length === 0) return !check || check.notChecked ? "not checked yet" : "needs none";
+  if (lack.length === 0) return !check || check.notChecked ? (never ? "not checked while Never use workers is on" : "not checked yet") : "needs none";
   return `${lack.join(", ")} ${lack.length === 1 ? "lacks" : "lack"} it${check?.notChecked ? `, not checked yet on ${check.notChecked.join(", ")}` : ""}`;
 }
 
@@ -41,11 +43,13 @@ export function ToolInstalls({
   tools,
   commands,
   checks,
+  never,
   onChange,
 }: {
   tools: string[];
   commands: Record<string, string>;
   checks?: Checks;
+  never: boolean; // Never use workers is on, in the form
   onChange: (commands: Record<string, string>) => void;
 }) {
   const editable = useContext(NamesFolders);
@@ -59,7 +63,7 @@ export function ToolInstalls({
   if (own.length === 0) return null;
   const hasLine = (t: string) => {
     const check = of(checks?.tools, t);
-    return !check || !!check.needsCommand || !!check.notChecked || !!of(commands, t)?.trim() || kept.includes(t) || opened.includes(t);
+    return !check || !!check.needsCommand || !!check.notChecked || !!check.differ || !!of(commands, t)?.trim() || kept.includes(t) || opened.includes(t);
   };
   const lines = own.filter(hasLine);
   const others = own.filter((t) => !hasLine(t));
@@ -91,7 +95,7 @@ export function ToolInstalls({
                   return (
                     <li key={tool}>
                       <code>{tool}</code>
-                      <span className="tool-status">{statusOf(of(checks?.tools, tool), of(commands, tool))}</span>
+                      <span className="tool-status">{statusOf(of(checks?.tools, tool), of(commands, tool), never)}</span>
                       {(editable || of(commands, tool)?.trim()) && (
                         <button
                           type="button"
@@ -112,6 +116,7 @@ export function ToolInstalls({
                           autoCapitalize="off"
                           autoCorrect="off"
                           autoFocus={tool === added}
+                          onFocus={() => setAdded("")} // once: not again when the section is folded and unfolded
                           readOnly={!editable}
                           value={of(commands, tool) ?? ""}
                           onChange={(e) => onChange({ ...commands, [tool]: e.target.value })}

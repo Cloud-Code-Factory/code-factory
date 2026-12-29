@@ -77,11 +77,28 @@ func TestAnotherReposCommandServes(t *testing.T) {
 		"both, different":                       {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "b")}, nil},
 		"two others' same":                      {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "b")}, nil},
 		"its own differs from two others' same": {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "b"), needs("acme/app", "b")}, nil},
-		"others differ":                         {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "c")}, []string{"box"}},
+		"others differ":                         {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "c")}, nil},
 	} {
 		r := f.ssh().Check(t.Context(), "box", accounts, c.needs...)
 		if got := checks(map[string]workers.Readiness{"box": r}, "just").Tools["just"].NeedsCommand; !slices.Equal(got, c.want) {
 			t.Errorf("%s: a command needed on %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Where other repos give different commands for a tool, the plan runs none, not even Code Factory's own: the settings name
+// those repos, and ask for no command, as one more wouldn't run either.
+func TestOtherReposCommandsDiffer(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "x86_64", 4)
+	r := f.ssh().Check(t.Context(), "box", accounts,
+		workers.RepoTools{Repo: "acme/api", Tools: []string{"just", "go"}, Installs: map[string]string{"just": "a"}},
+		workers.RepoTools{Repo: "acme/web", Tools: []string{"just", "go"}, Installs: map[string]string{"just": "b", "go": "b"}},
+		workers.RepoTools{Repo: "acme/app", Tools: []string{"just", "go"}, Installs: map[string]string{"just": "c", "go": "c"}})
+	got := checks(map[string]workers.Readiness{"box": r}, "just", "go")
+	for _, tool := range []string{"just", "go"} {
+		if c := got.Tools[tool]; !slices.Equal(c.Differ, []string{"acme/web", "acme/app"}) || c.NeedsCommand != nil {
+			t.Errorf("%s: %+v, want only acme/web and acme/app to differ", tool, c)
 		}
 	}
 }

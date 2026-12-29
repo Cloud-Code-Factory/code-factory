@@ -288,6 +288,7 @@ function SettingsForm({
             tools={toolNames(edit.workerTools)}
             commands={edit.workerToolInstalls}
             checks={repo.toolChecks}
+            never={edit.neverUseWorkers}
             onChange={(workerToolInstalls) => setEdit({ ...edit, workerToolInstalls })}
           />
         )}

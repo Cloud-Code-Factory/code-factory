@@ -67,7 +67,7 @@ export interface ToolChecks {
   tools: { [key: string]: ToolCheck};
 }
 /**
- * ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it, or Code Factory has its
+ * ToolCheck is a command on the workers a repo may use. With no list, every one of them has it, or Code Factory has its
  * own way to install it there or another repo's install command for it.
  */
 export interface ToolCheck {
@@ -80,6 +80,11 @@ export interface ToolCheck {
    * NotChecked are the workers whose last check has no answer for it.
    */
   notChecked?: string[];
+  /**
+   * Differ are the other repos that give different install commands for it, where a worker lacks it: none runs there, not
+   * even Code Factory's own, until they give the same.
+   */
+  differ?: string[];
 }
 /**
  * Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
