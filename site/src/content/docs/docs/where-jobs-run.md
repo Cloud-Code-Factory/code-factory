@@ -96,6 +96,29 @@ the repo, as anyone who can push to it could then choose what runs on your worke
 **Put no secret in an install command.** It is stored as plain text in the
 [config file](/docs/reference/#a-repos-settings), and devices with [remote access](/docs/remote-access/) show it.
 
+### Example: install pnpm on a worker
+
+pnpm isn't one of the commands Code Factory knows, so a repo whose jobs run it needs an install command:
+
+1. On this Mac, open the repo's settings (the gear by its name) and add `pnpm` to **Commands its jobs need on a worker**, after
+   any already there.
+2. In **Install command for pnpm**, put:
+
+   ```sh
+   npm install -g --prefix ~/.local pnpm
+   ```
+
+   npm is on every worker, as it comes with Node. `--prefix ~/.local` puts pnpm in `~/.local/bin`, where Code Factory looks
+   for it, without sudo.
+3. Save. Nothing is installed yet, and a worker without pnpm takes none of this repo's jobs until it is.
+4. In **Settings › Workers**, open the worker. Click **Check again** if it doesn't say yet that the repo needs pnpm, then
+   **Open the setup checklist**.
+5. In the **Tools** step, click **Install** and read the commands: yours is marked as your own, with the repo's name. Then
+   click **Run these commands**.
+
+When they have ended, Code Factory checks the worker again, and once pnpm is found there it can take the repo's jobs. Do
+steps 4 and 5 on each worker the repo may use: the command is saved once, and installed per worker.
+
 ### Docker on a worker
 
 A repo whose build or tests use Docker lists `docker` among those commands. A worker then counts as having it only when
