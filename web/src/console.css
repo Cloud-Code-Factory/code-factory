@@ -300,10 +300,15 @@ header.top .needs-popover {
 header.top .machines-popover .machine-use {
   margin: 0;
 }
-/* On a phone, the popover of the compact chip or of the finish estimate's spans the screen, under the chip, so it fits however narrow. */
+/* On a phone, the popover of the compact chip or of the finish estimate's spans the screen, under the chip, so it fits
+   however narrow: its wrap gives way to the header as what it is placed in, so left and right are the header's edges,
+   and top: auto keeps it under the chip's own row. Never position: fixed: in the sticky header, WebKit then puts it too
+   low by as far as the page is scrolled. */
+header.top :is(.machines-wrap, .estimate-wrap):has(> .compact) {
+  position: static;
+}
 header.top .machines-popover.compact,
 header.top .estimate-popover.compact {
-  position: fixed;
   top: auto;
   left: var(--s2);
   right: var(--s2);
@@ -2438,9 +2443,12 @@ button.remote-chip {
   .remote-chip-level {
     display: none;
   }
-  /* the popover spans the screen, as the header's others do: the chip may be too far left for it to open leftward */
+  /* the popover spans the screen, as the header's others do and placed as they are (.machines-popover.compact): the chip
+     may be too far left for it to open leftward */
+  .remote-chip-wrap {
+    position: static;
+  }
   .remote-popover {
-    position: fixed;
     top: auto;
     left: var(--s2);
     right: var(--s2);
