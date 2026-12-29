@@ -149,8 +149,8 @@ type Options struct {
 	Refresh time.Duration
 	// Listen is the address it is told to listen on; empty is a free loopback port.
 	Listen string
-	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose list-windows BreakTmuxReads
-	// can make fail, as when tmux can't be read.
+	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose calls FailTmux, HangTmux and
+	// DelayTmux break until MendTmux (tmuxbreak.go), as when tmux can't be read or the machine is slow.
 	BreakableTmux bool
 	// ChooseFolder tells the server it can show the folder picker (the fake osascript's; SetFolderPicker says what
 	// it answers), as on macOS.
@@ -273,7 +273,7 @@ type Server struct {
 	cancel context.CancelFunc
 	stderr *strings.Builder
 
-	tmuxBroken string // the file whose presence makes the breakable tmux's reads fail (Options.BreakableTmux)
+	tmuxBreaks string // the folder that says how the breakable tmux's calls break (Options.BreakableTmux)
 }
 
 // MacName is what the Mac a server or a CLI under test runs on is called (scutil --get ComputerName), with the
@@ -531,19 +531,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	s.env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_GH_DIR="+ghDir,
 		"FAKE_CLAUDE_DIR="+claudeDir, "FAKE_OSASCRIPT_DIR="+claudeDir)
 	if o.BreakableTmux {
-		s.tmuxBroken = filepath.Join(dir, "tmux-broken")
+		s.tmuxBreaks = filepath.Join(dir, "tmux-breaks")
 		wrap := filepath.Join(dir, "tmux-bin")
-		real, err := exec.LookPath("tmux")
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := "#!/bin/sh\nif [ -e '" + s.tmuxBroken + "' ]; then\n\tfor a in \"$@\"; do\n\t\tif [ \"$a\" = list-windows ]; then echo 'tmux broken by the test' >&2; exit 1; fi\n\tdone\nfi\nexec '" + real + "' \"$@\"\n"
-		if err := os.MkdirAll(wrap, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(wrap, "tmux"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		breakableTmux(t, wrap, s.tmuxBreaks)
 		s.env = append(s.env, "PATH="+wrap+string(os.PathListSeparator)+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	if o.LinuxBuild != "" {

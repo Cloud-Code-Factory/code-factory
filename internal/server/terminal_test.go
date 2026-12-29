@@ -89,11 +89,11 @@ func TestAWindowThatCouldntBeLookedUpIsntReportedEnded(t *testing.T) {
 	s, _ := widgets(t, testharness.Options{BreakableTmux: true})
 	startWorking(t, s)
 	q := "window=" + url.QueryEscape("@999")
-	s.BreakTmuxReads(true)
+	s.FailTmux("list-windows")
 	if code, status := closedWith(t, s, q); code != 0 || status != http.StatusServiceUnavailable {
 		t.Errorf("tmux can't be read: closed with %d, refused with %d; want a 503", code, status)
 	}
-	s.BreakTmuxReads(false)
+	s.MendTmux()
 	if code, status := closedWith(t, s, q); code != 4000 {
 		t.Errorf("tmux reads again: closed with %d, refused with %d; want 4000", code, status)
 	}

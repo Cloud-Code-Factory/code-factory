@@ -30,7 +30,7 @@ type State struct {
 	// Terminals are the blank terminals open now (terminals.go): not jobs, listed apart from them.
 	Terminals []BlankTerminal `json:"terminals"`
 	// UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
-	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
+	// null when tmux couldn't be read (not the same as none: the page keeps the windows it had).
 	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
 	NeedsYou       []NeedsYou `json:"needsYou"` // every job and Claude terminal waiting on you (needsyou.go)
 	// UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same

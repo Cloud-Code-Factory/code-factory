@@ -489,7 +489,7 @@ const termReadTimeout = 5 * time.Second
 // terminal on a machine whose windows can't be read is kept as it is.
 func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Window, bool) {
 	if alias == "" {
-		ws, err := m.Tmux.Windows(ctx, sessions.TmuxSession)
+		ws, err := m.macWindows(ctx)
 		return ws, err == nil
 	}
 	if m.Workers == nil {
@@ -568,13 +568,20 @@ func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool
 // worktree goes as on Close (endTerminal; on a worker, or for a review terminal, in the background, so a state read doesn't wait on ssh or GitHub). When a machine's tmux can't be read, its terminals are listed as the state
 // file has them: one on a worker that can't be reached is kept, and shown unreachable (Away). One
 // closed while its worker couldn't be reached isn't listed.
-func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
-	var all []state.Terminal
-	for _, t := range m.Store.Terminals() {
-		if window.OfTerminal(t).Open() {
-			all = append(all, t)
-		}
-	}
+func (m *Manager) Terminals(ctx context.Context) []state.Terminal { return m.terminals(ctx, true) }
+
+// LastTerminals is Terminals without waiting on the Mac's tmux, for the state: one there that ended by itself comes off
+// the list with the next background read (ReadMacTmux).
+func (m *Manager) LastTerminals(ctx context.Context) []state.Terminal { return m.terminals(ctx, false) }
+
+// openTerminals is the state file's terminals that weren't closed.
+func (m *Manager) openTerminals() []state.Terminal {
+	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return !window.OfTerminal(t).Open() })
+}
+
+// terminals is Terminals; without askMac, those on the Mac are listed as the state file has them.
+func (m *Manager) terminals(ctx context.Context, askMac bool) []state.Terminal {
+	all := m.openTerminals()
 	if len(all) == 0 {
 		return all
 	}
@@ -593,6 +600,9 @@ func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
 	got := make([]read, len(aliases))
 	var wg sync.WaitGroup
 	for i, alias := range aliases {
+		if alias == "" && !askMac {
+			continue
+		}
 		wg.Go(func() {
 			ws, ok := m.terminalWindows(ctx, alias)
 			got[i] = read{ws, ok}

@@ -590,7 +590,7 @@ func ParseWindows(out string) []Window {
 // Windows lists session's windows in order; none when tmux answers that there is no such session or no server.
 func (t *Tmux) Windows(ctx context.Context, session string) ([]Window, error) {
 	out, err := t.Run(ctx, "list-windows", "-t", "="+session, "-F", WindowsFormat)
-	if t.Unreachable(err) {
+	if t.Unreachable(err) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return nil, err // has-session would only wait as long again
 	}
 	if err != nil {
@@ -654,9 +654,12 @@ func (t *Tmux) ServerPID(ctx context.Context) (int, error) {
 	return pid, nil
 }
 
-// PanePIDs maps every live pane on the server to its root process's pid.
+// PanePIDs maps every live pane on the server to its root process's pid; none when no server runs.
 func (t *Tmux) PanePIDs(ctx context.Context) (map[string]int, error) {
 	out, err := t.Run(ctx, "list-panes", "-a", "-F", "#{pane_id} #{pane_dead} #{pane_pid}")
+	if saysNotThere(err) {
+		return map[string]int{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
