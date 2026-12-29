@@ -1102,6 +1102,7 @@ func writeJSON(t *testing.T, path string, v any) {
 // AddIssue puts a new issue in the fake gh's repo, as someone labelling work in GitHub would.
 func (s *Server) AddIssue(repo string, is Issue) {
 	s.t.Helper()
+	defer s.lockWorld()()
 	p := filepath.Join(s.ghDir, "issues.json")
 	b, err := os.ReadFile(p)
 	if err != nil {

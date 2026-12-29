@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -130,18 +131,17 @@ func main() {
 	args := os.Args[1:]
 	record(dir, args)
 	waitWhileHeld(dir, "hold")
-	var w World
-	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
-		if err := json.Unmarshal(b, &w); err != nil {
-			fail("issues.json: " + err.Error())
-		}
-	}
+	w := readWorld(dir)
 	time.Sleep(time.Duration(w.DelayMs) * time.Millisecond)
 	if len(args) >= 2 && args[0] == "auth" && args[1] == "login" { // before signIn: it is for a gh that isn't
 		authLogin(dir, w, args[2:])
 		return
 	}
 	me := signIn(dir, w, args)
+	if writes(args) {
+		lockWorld(dir)
+		w = readWorld(dir)
+	}
 	switch {
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
 		authStatus(me)
@@ -180,6 +180,43 @@ func main() {
 		api(w, me, args[1:])
 	default:
 		fail("fake gh doesn't know: gh " + strings.Join(args, " "))
+	}
+}
+
+func readWorld(dir string) (w World) {
+	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
+		if err := json.Unmarshal(b, &w); err != nil {
+			fail("issues.json: " + err.Error())
+		}
+	}
+	return w
+}
+
+// writes says whether the call changes the world.
+func writes(args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	switch args[0] {
+	case "issue":
+		return args[1] != "view"
+	case "label", "pr":
+		return args[1] == "create"
+	case "api":
+		return args[1] != "graphql" && (slices.Contains(args, "DELETE") || slices.Contains(args, "POST"))
+	}
+	return false
+}
+
+// lockWorld keeps every other call that writes the world, and the test's own edits (testharness.lockWorld), out until this
+// one ends: each reads it, changes it and writes it back whole, so one of two at once would be lost.
+func lockWorld(dir string) {
+	fd, err := syscall.Open(filepath.Join(dir, "issues.lock"), syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err == nil {
+		err = syscall.Flock(fd, syscall.LOCK_EX)
+	}
+	if err != nil {
+		fail("locking the world: " + err.Error())
 	}
 }
 
