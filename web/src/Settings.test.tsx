@@ -152,7 +152,7 @@ describe("Settings", () => {
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     fireEvent.click(await within(dialog).findByRole("button", { name: "Add repo" }));
     const adding = screen.getByRole("dialog", { name: "Add repo" });
-    fireEvent.change(within(adding).getByLabelText("Folder"), { target: { value: "/code/sprockets" } });
+    fireEvent.change(within(adding).getByLabelText("GitHub name"), { target: { value: "acme/sprockets" } });
     fireEvent.click(within(adding).getByRole("button", { name: "Add" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add repo" })).not.toBeInTheDocument());
@@ -164,15 +164,15 @@ describe("Settings", () => {
 
   it("keeps Add repo open with the reason when the add is refused", async () => {
     const api = installFakeApi(twoRepos);
-    api.addRepoRefusal = refusals.addRepoNotACheckout;
+    api.addRepoRefusal = refusals.addRepoNotOnGitHub;
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/repos`);
     render(<App />);
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     fireEvent.click(await within(dialog).findByRole("button", { name: "Add repo" }));
     const adding = screen.getByRole("dialog", { name: "Add repo" });
-    fireEvent.change(within(adding).getByLabelText("Folder"), { target: { value: "/tmp/not-a-repo" } });
+    fireEvent.change(within(adding).getByLabelText("GitHub name"), { target: { value: "acme/typo" } });
     fireEvent.click(within(adding).getByRole("button", { name: "Add" }));
-    expect(await within(adding).findByRole("alert")).toHaveTextContent(refusals.addRepoNotACheckout.error);
+    expect(await within(adding).findByRole("alert")).toHaveTextContent(refusals.addRepoNotOnGitHub.error);
     expect(screen.getByRole("dialog", { name: "Add repo" })).toBeInTheDocument();
     expect(settings()).toBeInTheDocument();
   });

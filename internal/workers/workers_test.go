@@ -768,8 +768,9 @@ func TestLoginScriptKillsClaudeWhenItsInputEnds(t *testing.T) {
 	var pid int
 	for range 250 {
 		if b, err := os.ReadFile(filepath.Join(home, "pid")); err == nil {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-			break
+			if pid, _ = strconv.Atoi(strings.TrimSpace(string(b))); pid != 0 { // the file is there before the pid is in it
+				break
+			}
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

@@ -14,17 +14,23 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
-// gate on the Mac: a job's account through the sign-in check, with the job's cleaned environment in the repo's
+// gate on the Mac, once a repo's own clone is there (ownClone), as what follows works in it: a job's account through the sign-in check, with the job's cleaned environment in the repo's
 // folder; a blank terminal only its repo's folder, there.
 func (m mac) gate(ctx context.Context, w What) (gated, error) {
+	folder := w.Repo.MacFolder(m.home)
+	if w.Repo.OwnClone() {
+		if err := m.ownClone(ctx, w.Repo.Name, folder); err != nil {
+			return gated{}, err
+		}
+	}
 	if w.Kind == Job {
-		if err := sessions.SignInCheck(ctx, m.claude, sessions.CleanEnv(m.env, w.Account.ConfigDir), w.Repo.Folder); err != nil {
+		if err := sessions.SignInCheck(ctx, m.claude, sessions.CleanEnv(m.env, w.Account.ConfigDir), folder); err != nil {
 			return gated{}, refusal{kind: ErrSignInRefused, msg: err.Error()}
 		}
 		return gated{}, nil
 	}
-	if st, err := os.Stat(w.Repo.Folder); err != nil || !st.IsDir() {
-		return gated{}, refusal{kind: ErrNotReady, msg: fmt.Sprintf("%s's folder %s is missing or isn't a folder", w.Repo.Name, w.Repo.Folder)}
+	if st, err := os.Stat(folder); err != nil || !st.IsDir() {
+		return gated{}, refusal{kind: ErrNotReady, msg: fmt.Sprintf("%s's folder %s is missing or isn't a folder", w.Repo.Name, folder)}
 	}
 	return gated{}, nil
 }

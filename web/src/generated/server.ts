@@ -133,6 +133,10 @@ export interface RepoState extends RepoConfig {
    */
   queueReading: boolean;
   /**
+   * Cloning: a start on the Mac is making its own clone there, which can take minutes; every start there waits for it.
+   */
+  cloning?: boolean;
+  /**
    * MissingLabels are its configured labels GitHub hasn't got, each with a Create button (labels.go).
    */
   missingLabels: tracker.MissingLabel[];
@@ -285,7 +289,14 @@ export interface Job {
  */
 export interface RepoConfig {
   name: string;
+  /**
+   * Folder is the folder the operator gave; "" when the repo uses its own clone.
+   */
   folder: string;
+  /**
+   * CloneFolder is where its own clone is on the Mac, or would be: there may be none yet.
+   */
+  cloneFolder: string;
   account: string;
   sessionsAtOnce: number /* int */;
   issuesPerGroup: number /* int */;
@@ -354,6 +365,11 @@ export interface UsageWindow {
 export interface RepoEdit {
   name: string;
   folder?: string; // a checkout of the same repo
+  /**
+   * OwnClone true has the repo use its own clone in place of a folder: it goes with no Folder. A Folder alone is the way
+   * back. Neither makes a clone or deletes anything, and what runs stays where it started.
+   */
+  ownClone?: boolean;
   account?: string; // "" is the default account
   sessionsAtOnce?: number /* int */;
   issuesPerGroup?: number /* int */;
@@ -373,15 +389,32 @@ export interface RepoEdit {
   model?: '' | 'opus' | 'sonnet'; // "" follows the default model
 }
 /**
- * RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo
+ * RepoAdd is the Add repo dialog: POST /api/repos. It has the repo's Name or its Folder, one of the two. A new repo
  * starts with Auto off and Merge set to Ask, and the default label names.
  */
 export interface RepoAdd {
-  folder: string;
+  /**
+   * Name is the repo on GitHub: owner/name, a link to it, or its HTTPS or SSH clone address. It is saved under the name
+   * GitHub gives it, with no folder, so it uses its own clone.
+   */
+  name?: string;
+  /**
+   * Folder is a checkout of the repo on the Mac, whose owner/name is its GitHub remote's.
+   * Only the Mac's console sends it: a remote device's request that has it at all is refused whole (ADR 0009).
+   */
+  folder?: string;
   sessionsAtOnce: number /* int */; // 0 is 1
   issuesPerGroup: number /* int */; // 0 is config.DefaultIssuesPerGroup
   account: string; // "" is the default account
   onlyAssignedToMe: boolean;
+}
+/**
+ * GitHubRepo is a repo gh's sign-in on the Mac can push to, as GET /api/github-repos lists them for Add repo: its
+ * owner/name on GitHub, and whether the config already has it.
+ */
+export interface GitHubRepo {
+  name: string;
+  added: boolean;
 }
 /**
  * ConfigStatus is whether code-factory has a config: Status is loaded, missing or invalid; an invalid one has the
@@ -475,10 +508,14 @@ export interface GuideAccount {
  */
 export interface GuideRepo {
   name: string;
-  folder: string;
   /**
-   * SetUp: its checkout has docs/agents/issue-tracker.md and docs/agents/triage-labels.md
-   * (/setup-matt-pocock-skills writes them).
+   * Folder is its folder on the Mac; OwnClone: Code Factory's own clone, which may not be made yet.
+   */
+  folder: string;
+  ownClone?: boolean;
+  /**
+   * SetUp: its checkout on the Mac, or its default branch on GitHub when there is none, has
+   * docs/agents/issue-tracker.md and docs/agents/triage-labels.md (/setup-matt-pocock-skills writes them).
    */
   setUp: boolean;
   /**

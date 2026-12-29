@@ -92,6 +92,8 @@ type RepoState struct {
 	// QueueReading: its queue was never read yet, and is being read from GitHub (a repo just added); Queue, Held
 	// and MissingLabels are empty until it lands.
 	QueueReading bool `json:"queueReading"`
+	// Cloning: a start on the Mac is making its own clone there, which can take minutes; every start there waits for it.
+	Cloning bool `json:"cloning,omitempty"`
 	// MissingLabels are its configured labels GitHub hasn't got, each with a Create button (labels.go).
 	MissingLabels []tracker.MissingLabel `json:"missingLabels"`
 	// Triage is its triage queue: the open issues with its triage label, oldest first, each with its open triage
@@ -206,8 +208,11 @@ type Job struct {
 
 // RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
 type RepoConfig struct {
-	Name             string        `json:"name"`
-	Folder           string        `json:"folder"`
+	Name string `json:"name"`
+	// Folder is the folder the operator gave; "" when the repo uses its own clone.
+	Folder string `json:"folder"`
+	// CloneFolder is where its own clone is on the Mac, or would be: there may be none yet.
+	CloneFolder      string        `json:"cloneFolder"`
 	Account          string        `json:"account"`
 	SessionsAtOnce   int           `json:"sessionsAtOnce"`
 	IssuesPerGroup   int           `json:"issuesPerGroup"`
@@ -259,8 +264,11 @@ type UsageWindow struct {
 // Every edit goes through config.UpdateRepo, which checks it and saves the config file; it applies to jobs started
 // after it. Auto has its own switch (POST /api/auto), kept in the state file.
 type RepoEdit struct {
-	Name             string         `json:"name"`
-	Folder           *string        `json:"folder,omitempty"`  // a checkout of the same repo
+	Name   string  `json:"name"`
+	Folder *string `json:"folder,omitempty"` // a checkout of the same repo
+	// OwnClone true has the repo use its own clone in place of a folder: it goes with no Folder. A Folder alone is the way
+	// back. Neither makes a clone or deletes anything, and what runs stays where it started.
+	OwnClone         *bool          `json:"ownClone,omitempty"`
 	Account          *string        `json:"account,omitempty"` // "" is the default account
 	SessionsAtOnce   *int           `json:"sessionsAtOnce,omitempty"`
 	IssuesPerGroup   *int           `json:"issuesPerGroup,omitempty"`
@@ -276,14 +284,34 @@ type RepoEdit struct {
 	Model       *string   `json:"model,omitempty" tstype:"'' | 'opus' | 'sonnet'"` // "" follows the default model
 }
 
-// RepoAdd is the Add repo dialog: POST /api/repos. The repo's owner/name is its checkout's GitHub remote. A new repo
+// RepoAdd is the Add repo dialog: POST /api/repos. It has the repo's Name or its Folder, one of the two. A new repo
 // starts with Auto off and Merge set to Ask, and the default label names.
 type RepoAdd struct {
-	Folder           string `json:"folder"`
-	SessionsAtOnce   int    `json:"sessionsAtOnce"` // 0 is 1
-	IssuesPerGroup   int    `json:"issuesPerGroup"` // 0 is config.DefaultIssuesPerGroup
-	Account          string `json:"account"`        // "" is the default account
-	OnlyAssignedToMe bool   `json:"onlyAssignedToMe"`
+	// Name is the repo on GitHub: owner/name, a link to it, or its HTTPS or SSH clone address. It is saved under the name
+	// GitHub gives it, with no folder, so it uses its own clone.
+	Name string `json:"name,omitempty"`
+	// Folder is a checkout of the repo on the Mac, whose owner/name is its GitHub remote's.
+	// Only the Mac's console sends it: a remote device's request that has it at all is refused whole (ADR 0009).
+	Folder           *string `json:"folder,omitempty"`
+	SessionsAtOnce   int     `json:"sessionsAtOnce"` // 0 is 1
+	IssuesPerGroup   int     `json:"issuesPerGroup"` // 0 is config.DefaultIssuesPerGroup
+	Account          string  `json:"account"`        // "" is the default account
+	OnlyAssignedToMe bool    `json:"onlyAssignedToMe"`
+}
+
+// folder is the folder given, "" for none.
+func (a RepoAdd) folder() string {
+	if a.Folder == nil {
+		return ""
+	}
+	return *a.Folder
+}
+
+// GitHubRepo is a repo gh's sign-in on the Mac can push to, as GET /api/github-repos lists them for Add repo: its
+// owner/name on GitHub, and whether the config already has it.
+type GitHubRepo struct {
+	Name  string `json:"name"`
+	Added bool   `json:"added"`
 }
 
 // ConfigStatus is whether code-factory has a config: Status is loaded, missing or invalid; an invalid one has the
@@ -361,10 +389,12 @@ type GuideAccount struct {
 
 // GuideRepo is one repo in the checklist.
 type GuideRepo struct {
-	Name   string `json:"name"`
-	Folder string `json:"folder"`
-	// SetUp: its checkout has docs/agents/issue-tracker.md and docs/agents/triage-labels.md
-	// (/setup-matt-pocock-skills writes them).
+	Name string `json:"name"`
+	// Folder is its folder on the Mac; OwnClone: Code Factory's own clone, which may not be made yet.
+	Folder   string `json:"folder"`
+	OwnClone bool   `json:"ownClone,omitempty"`
+	// SetUp: its checkout on the Mac, or its default branch on GitHub when there is none, has
+	// docs/agents/issue-tracker.md and docs/agents/triage-labels.md (/setup-matt-pocock-skills writes them).
 	SetUp bool `json:"setUp"`
 	// MissingLabels are the missing-label check's (labels.go), with its Create button; Error says why its labels
 	// couldn't be read.

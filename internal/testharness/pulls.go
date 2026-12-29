@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
@@ -92,7 +93,29 @@ func (s *Server) SetGhDelay(d time.Duration) {
 // waits for the held gh processes to be gone.
 func (s *Server) HoldGh() (release func()) {
 	s.t.Helper()
-	hold := filepath.Join(s.ghDir, "hold")
+	return s.holdGh("hold")
+}
+
+// HoldClones is HoldGh for gh repo clone alone, held once it has made half of the clone.
+func (s *Server) HoldClones() (release func()) {
+	s.t.Helper()
+	return s.holdGh("hold-clones")
+}
+
+// HeldRunning is how many of the gh calls held so far still run.
+func (s *Server) HeldRunning() int {
+	n := 0
+	for _, pid := range s.heldGh() {
+		if testwatch.Running(pid) {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Server) holdGh(file string) (release func()) {
+	s.t.Helper()
+	hold := filepath.Join(s.ghDir, file)
 	if err := os.MkdirAll(filepath.Join(s.ghDir, "held"), 0o700); err != nil {
 		s.t.Fatal(err)
 	}
@@ -133,9 +156,24 @@ func (s *Server) heldGh() []int {
 	return pids
 }
 
+// lockWorld keeps the fake gh's writes to its world out until unlock, as one landing during an edit here would be lost, or
+// lose the edit.
+func (s *Server) lockWorld() (unlock func()) {
+	s.t.Helper()
+	f, err := os.OpenFile(filepath.Join(s.ghDir, "issues.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		s.t.Fatal(err)
+	}
+	return func() { f.Close() }
+}
+
 // editWorld replaces one key of the fake gh's world with what change makes of it, whole (the fake may be reading).
 func (s *Server) editWorld(key string, change func(json.RawMessage) any) {
 	s.t.Helper()
+	defer s.lockWorld()()
 	path := filepath.Join(s.ghDir, "issues.json")
 	b, err := os.ReadFile(path)
 	if err != nil {

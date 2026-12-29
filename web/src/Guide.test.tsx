@@ -4,7 +4,7 @@ import type { Account, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account, remote, repo } from "./test/builders";
-import { clickFinish } from "./test/wizard";
+import { clickFinish, typeName } from "./test/wizard";
 
 const accounts: Account[] = [
   account({ checked: false, loggedIn: false }),
@@ -49,7 +49,7 @@ describe("The getting-started guide", () => {
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
 
     await guide();
@@ -173,6 +173,19 @@ describe("The getting-started guide", () => {
       token: FAKE_TOKEN,
       body: { repo: "acme/widgets", name: "in-progress" },
     });
+  });
+
+  it("sends a repo with its own clone to a Claude terminal in the console, not to a folder", async () => {
+    const sprockets = repo("acme/sprockets", { folder: "", labels, queue: [], missingLabels: [] });
+    installFakeApi({ repos: [gears, sprockets], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const own = await within(await guide()).findByRole("listitem", { name: "acme/sprockets set up for the skills" });
+    expect(own).toHaveAttribute("data-done", "false");
+    expect(own).toHaveTextContent("Open a Claude terminal in acme/sprockets from the console");
+    expect(own).toHaveTextContent("/setup-matt-pocock-skills");
+    expect(own).not.toHaveTextContent("code-factory/acme/sprockets");
+    expect(item(await guide(), "acme/gears set up for the skills")).toHaveTextContent("/code/gears");
   });
 
   it("shows the default account's install commands without CLAUDE_CONFIG_DIR", async () => {

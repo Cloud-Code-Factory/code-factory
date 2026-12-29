@@ -578,7 +578,7 @@ func start(o options) (*started, error) {
 		Running: func(alias string) []workers.Account {
 			return withLogins(workers.RunningOn(cfg, store.Jobs(), alias), h.Accounts.Last())
 		},
-		Tools: func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
+		Tools: repoTools(cfg)}
 	h.Workers = monitor
 	h.Jobs.Readiness = monitor.Last
 	// Each worker's figures and memory pressure, read over its connection.
@@ -693,6 +693,7 @@ func start(o options) (*started, error) {
 		defer h.Displays.Close()     // nor a wall display's
 		defer h.Capacity.Close()     // nor a capacity test's
 		defer h.FirstRuns.Close()    // nor a first-run terminal's claude on a worker
+		defer h.Jobs.StopStarts()    // nor a start's clone
 		defer remote.Close()
 		defer stop()
 		bg.serving(ctx)

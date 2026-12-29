@@ -1,24 +1,31 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useState } from "react";
 import { offersWorkers, WhereJobsRunOptions } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field } from "./Field";
 import { GearIcon } from "./GearIcon";
 import { Modal } from "./Modal";
-import { FolderField, NamesFolders } from "./FolderField";
+import { NamesFolders } from "./FolderField";
+import { RepoFolder } from "./RepoFolder";
+import { RepoPlace } from "./RepoPlace";
+import { TerminalAllowed } from "./Terminal";
 import { type Account, type Labels, type Model, type RepoAdd, type RepoEdit, type RepoState } from "./api";
 import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 
 const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
 // MODEL_NAMES are the models sessions can start on, as the console names them.
 export const MODEL_NAMES: Record<Model, string> = { opus: "Opus", sonnet: "Sonnet" };
-const EMPTY_ADD: RepoAdd = { folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
+const EMPTY_ADD: RepoAdd = { name: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
 
-// AddRepo is the Add repo button and the modal it opens: the repo's folder (its owner/name comes from the folder's GitHub remote),
+// ADD_REPO_ELSEWHERE is what a remote device without the live terminal shows in place of Add repo.
+const ADD_REPO_ELSEWHERE =
+  "Add a repo on the Mac, the computer that runs Code Factory, or allow the live terminal for other devices there to add one from here.";
+
+// AddRepo is the Add repo button and the modal it opens: the repo's GitHub name or its folder (RepoPlace),
 // sessions at once, issues per group, account and only assigned to me. A new repo starts with Auto off and Merge set to Ask.
-// onAdd resolves when the repo was added, or throws the server's reason, which the modal shows. A remote device isn't
-// offered it (ADR 0009): a line says to add the repo on the Mac instead.
+// onAdd resolves when the repo was added, or throws the server's reason, which the modal shows. A remote device adds one
+// by its name alone, and only where TerminalAllowed (ADR 0009): without it, ADD_REPO_ELSEWHERE shows instead.
 export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add: RepoAdd) => Promise<void> }) {
-  const names = useContext(NamesFolders);
+  const terminals = useContext(TerminalAllowed);
   const [open, setOpen] = useState(false);
   const [add, setAdd] = useState<RepoAdd>(EMPTY_ADD);
   const [problem, setProblem] = useState<string | null>(null);
@@ -31,7 +38,7 @@ export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add:
     await onAdd(add);
     close();
   }, setProblem);
-  if (!names) return <p>Add a repo on the Mac, the computer that runs Code Factory.</p>;
+  if (!terminals) return <p>{ADD_REPO_ELSEWHERE}</p>;
   return (
     <>
       <p>
@@ -57,9 +64,9 @@ export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add:
   );
 }
 
-// RepoFields are a new repo's fields, as Add repo and the setup wizard ask for them: its folder, sessions at once,
-// issues per group, account (only when there is more than the default one) and only assigned to me. A folder
-// picker's failure goes to onProblem.
+// RepoFields are a new repo's fields, as Add repo and the setup wizard ask for them: its GitHub name or its folder
+// (RepoPlace), sessions at once, issues per group, account (only when there is more
+// than the default one) and only assigned to me. A folder picker's failure goes to onProblem.
 export function RepoFields({
   accounts,
   value,
@@ -71,12 +78,9 @@ export function RepoFields({
   onChange: (add: RepoAdd) => void;
   onProblem: (problem: string | null) => void;
 }) {
-  // The picker answers later: its folder goes into the fields as they are then, not as they were when it opened.
-  const latest = useRef(value);
-  latest.current = value;
   return (
     <div className="fields">
-      <FolderField label="Folder" kind="repo" value={value.folder} onChange={(folder) => onChange({ ...latest.current, folder })} onProblem={onProblem} />
+      <RepoPlace value={value} onChange={onChange} onProblem={onProblem} />
       <SessionsAtOnce value={value.sessionsAtOnce} onChange={(n) => onChange({ ...value, sessionsAtOnce: n })} />
       <IssuesPerGroup value={value.issuesPerGroup} onChange={(n) => onChange({ ...value, issuesPerGroup: n })} />
       {accounts.length > 1 && (
@@ -92,7 +96,7 @@ export function RepoFields({
   );
 }
 
-// RepoSettings is a repo's Settings button and the modal it opens on the repo's config: folder, sessions at once,
+// RepoSettings is a repo's Settings button and the modal it opens on the repo's config: folder or own clone, sessions at once,
 // issues per group, account, only assigned to me, label names, skip labels, Merge and model (Auto has its own
 // switch). onSave resolves once saved, or throws the reason.
 // label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
@@ -153,7 +157,7 @@ function SettingsForm({
   onSave: (repo: string, edit: RepoEdit) => Promise<void>;
   onDone: () => void;
 }) {
-  const [edit, setEdit] = useState<Required<Omit<RepoEdit, "skipLabels" | "workerTools">> & { skipLabels: string; workerTools: string }>(() => ({
+  const [edit, setEdit] = useState<Required<Omit<RepoEdit, "skipLabels" | "workerTools" | "ownClone">> & { skipLabels: string; workerTools: string }>(() => ({
     folder: repo.folder,
     sessionsAtOnce: repo.sessionsAtOnce,
     issuesPerGroup: repo.issuesPerGroup,
@@ -167,6 +171,8 @@ function SettingsForm({
     workerTools: repo.workerTools.join(" "),
     model: repo.model,
   }));
+  const saved = repo.folder === "" ? "clone" : "folder";
+  const [uses, setUses] = useState<"folder" | "clone">(saved);
   const workers = offersWorkers(repo);
   const [problem, setProblem] = useState<string | null>(null);
   const names = useContext(NamesFolders);
@@ -178,8 +184,10 @@ function SettingsForm({
     const { workerTools: toolsText, folder, ...rest } = edit;
     // Commands its jobs need on a worker, shown only with workers, is sent only then: hidden, it stays as saved.
     const workerTools = workers ? { workerTools: toolsText.split(/[\s,]+/).filter((t) => t !== "") } : {};
-    // A remote device never sends the folder (ADR 0009): the server refuses an edit that carries one.
-    await onSave(repo.name, { ...(names ? { folder } : {}), ...rest, skipLabels, ...workerTools });
+    // The own clone is sent only to switch to it. A remote device never sends either (ADR 0009): the server refuses an edit
+    // that carries one.
+    const place = !names ? {} : uses === "folder" ? { folder } : uses === saved ? {} : { ownClone: true };
+    await onSave(repo.name, { ...place, ...rest, skipLabels, ...workerTools });
     onDone();
   }, setProblem);
   const label = (key: keyof Labels, name: string) => (
@@ -198,7 +206,15 @@ function SettingsForm({
   return (
     <form onSubmit={onSubmit}>
       <div className="fields">
-        <FolderField label="Folder" kind="repo" value={edit.folder} onChange={(folder) => setEdit((e) => ({ ...e, folder }))} onProblem={setProblem} />
+        <RepoFolder
+          uses={uses}
+          saved={saved}
+          folder={edit.folder}
+          cloneFolder={repo.cloneFolder}
+          onUses={setUses}
+          onFolder={(folder) => setEdit((e) => ({ ...e, folder }))}
+          onProblem={setProblem}
+        />
         <SessionsAtOnce value={edit.sessionsAtOnce} onChange={(n) => setEdit({ ...edit, sessionsAtOnce: n })} />
         <IssuesPerGroup value={edit.issuesPerGroup} onChange={(n) => setEdit({ ...edit, issuesPerGroup: n })} />
         {accounts.length > 1 && (

@@ -2,17 +2,26 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { Account } from "./api";
+import type { Account, Setup } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { account as accountOf, repo as repoOf } from "./test/builders";
-import { clickFinish } from "./test/wizard";
+import { clickFinish, typeFolder, typeName } from "./test/wizard";
 
 const defaultAccount: Account[] = [accountOf({ checked: false, loggedIn: false })];
 
 function openLink() {
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
+}
+
+// openRepoStep opens the wizard at its last step, the first repo.
+async function openRepoStep() {
+  openLink();
+  render(<App />);
+  const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+  fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
+  return wizard;
 }
 
 describe("The setup wizard", () => {
@@ -26,14 +35,14 @@ describe("The setup wizard", () => {
     expect(screen.queryByRole("button", { name: "Pause all starting" })).not.toBeInTheDocument();
   });
 
-  it("finishes with the first repo's folder, sessions at once and only assigned to me, then shows the console", async () => {
+  it("finishes with the first repo's GitHub name, sessions at once and only assigned to me, then shows the console", async () => {
     const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
     openLink();
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     expect(within(wizard).queryByRole("combobox", { name: "Account" })).not.toBeInTheDocument();
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     fireEvent.change(within(wizard).getByLabelText("Sessions at once"), { target: { value: "2" } });
     fireEvent.click(within(wizard).getByRole("checkbox", { name: "Only assigned to me" }));
     await clickFinish(wizard);
@@ -43,11 +52,72 @@ describe("The setup wizard", () => {
       method: "POST",
       path: "/api/setup",
       token: FAKE_TOKEN,
-      body: { accounts: [], repo: { folder: "/code/gears", sessionsAtOnce: 2, issuesPerGroup: 5, account: "", onlyAssignedToMe: true }, sessionsAtOnce: 0, implementersAtOnce: 5 },
+      body: { accounts: [], repo: { name: "acme/gears", sessionsAtOnce: 2, issuesPerGroup: 5, account: "", onlyAssignedToMe: true }, sessionsAtOnce: 0, implementersAtOnce: 5 },
     });
     expect(within(p).getByRole("checkbox", { name: "Auto" })).not.toBeChecked();
     expect(within(p).getByText("Merge: Ask")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Set up Code Factory" })).not.toBeInTheDocument();
+  });
+
+  it("lists the repos to pick the first one from", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.gitHubRepos = ["acme/gears", "me/dotfiles"];
+    const wizard = await openRepoStep();
+    typeName(wizard, "gea");
+    fireEvent.click(await within(wizard).findByRole("option", { name: "acme/gears" }));
+    expect(within(wizard).getByLabelText("GitHub name")).toHaveValue("acme/gears");
+    await clickFinish(wizard);
+    await screen.findByRole("region", { name: "acme/gears" });
+    expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ repo: { name: "acme/gears" } });
+  });
+
+  it("finishes with a folder the user has already, and then sends no name", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    const wizard = await openRepoStep();
+    typeName(wizard, "acme/other");
+    typeFolder(wizard, "/code/gears");
+    expect(within(wizard).queryByLabelText("GitHub name")).not.toBeInTheDocument();
+    await clickFinish(wizard);
+    await screen.findByRole("region", { name: "acme/gears" });
+    expect((api.calls.find((c) => c.path === "/api/setup")?.body as Setup).repo).toEqual({
+      folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false,
+    });
+  });
+
+  it("says when gh isn't signed in, and still takes a folder", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.gitHubReposRefusal = refusals.gitHubReposSignedOut;
+    const wizard = await openRepoStep();
+    expect(await within(wizard).findByText(/gh isn't signed in to GitHub on the Mac/)).toHaveTextContent("gh auth login");
+    typeFolder(wizard, "/code/gears");
+    expect(within(wizard).queryByText(/gh isn't signed in/)).not.toBeInTheDocument();
+    await clickFinish(wizard);
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+  });
+
+  it("shows a refused name in place and keeps everything typed", async () => {
+    const api = installFakeApi({ config: { status: "missing" }, repos: [], accounts: [] });
+    api.setupRefusal = refusals.addRepoNotOnGitHub;
+    openLink();
+    render(<App />);
+    const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
+    addWizardAccount(wizard, "work", "~/.claude-work");
+    fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
+    typeName(wizard, "acme/typo");
+    fireEvent.change(within(wizard).getByLabelText("Sessions at once"), { target: { value: "3" } });
+    fireEvent.change(within(wizard).getByRole("combobox", { name: "Account" }), { target: { value: "work" } });
+    fireEvent.change(within(wizard).getByLabelText("Implementers at once for the Mac"), { target: { value: "4" } });
+    await clickFinish(wizard);
+    expect(await within(wizard).findByRole("alert")).toHaveTextContent(refusals.addRepoNotOnGitHub.error);
+    expect(within(wizard).getByLabelText("GitHub name")).toHaveValue("acme/typo");
+    expect(within(wizard).getByLabelText("Sessions at once")).toHaveValue(3);
+    expect(within(wizard).getByRole("combobox", { name: "Account" })).toHaveValue("work");
+    expect(within(wizard).getByLabelText("Implementers at once for the Mac")).toHaveValue(4);
+
+    api.setupRefusal = undefined;
+    typeName(wizard, "acme/gears");
+    await clickFinish(wizard);
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
   });
 
   it("fills the Mac's numbers in with what is suggested, says from what, and sends them as they were left", async () => {
@@ -71,7 +141,7 @@ describe("The setup wizard", () => {
         fireEvent.change(sessions, { target: { value: change.sessions } });
         fireEvent.change(implementers, { target: { value: change.implementers } });
       }
-      fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+      typeName(wizard, "acme/gears");
       await clickFinish(wizard);
       await screen.findByRole("region", { name: "acme/gears" });
       expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject(sent);
@@ -115,7 +185,7 @@ describe("The setup wizard", () => {
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/tmp/not-a-repo" } });
+    typeFolder(wizard, "/tmp/not-a-repo");
     await clickFinish(wizard);
     expect(await within(wizard).findByRole("alert")).toHaveTextContent(refusals.setupNotACheckout.error);
     expect(within(wizard).getByLabelText("Folder")).toHaveValue("/tmp/not-a-repo");
@@ -165,7 +235,7 @@ describe("The setup wizard", () => {
     const account = within(wizard).getByRole("combobox", { name: "Account" });
     expect(within(account).getAllByRole("option").map((o) => o.textContent)).toEqual(["default account", "work", "home"]);
     fireEvent.change(account, { target: { value: "work" } });
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
 
     await screen.findByRole("region", { name: "acme/gears" });
@@ -179,7 +249,7 @@ describe("The setup wizard", () => {
             { name: "work", configDir: "~/.claude-work" },
             { name: "home", configDir: "~/.claude-home" },
           ],
-          repo: { folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "work", onlyAssignedToMe: false },
+          repo: { name: "acme/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "work", onlyAssignedToMe: false },
           sessionsAtOnce: 0,
           implementersAtOnce: 5,
         },
@@ -226,7 +296,7 @@ describe("The setup wizard", () => {
     expect(within(wizard).queryByRole("group", { name: "Found ~/.claude-work" })).not.toBeInTheDocument();
     expect(within(wizard).getByRole("button", { name: "Add another account" })).toBeInTheDocument();
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ accounts: [{ name: "work", configDir: "~/.claude-work" }] });
@@ -347,7 +417,7 @@ describe("The setup wizard", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     addWizardAccount(wizard, "work", "~/.claude-work");
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     fireEvent.click(within(wizard).getByRole("button", { name: "Back" }));
 
     expect(within(wizard).getByRole("heading", { name: "Claude account" })).toBeInTheDocument();
@@ -355,7 +425,7 @@ describe("The setup wizard", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Remove work" }));
     expect(within(wizard).queryByRole("listitem", { name: "work" })).not.toBeInTheDocument();
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    expect(within(wizard).getByLabelText("Folder")).toHaveValue("/code/gears");
+    expect(within(wizard).getByLabelText("GitHub name")).toHaveValue("acme/gears");
     expect(within(wizard).queryByRole("combobox", { name: "Account" })).not.toBeInTheDocument();
   });
 
@@ -401,7 +471,7 @@ describe("The setup wizard", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     addWizardAccount(wizard, "work", "~/.claude-work");
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/widgets" } });
+    typeName(wizard, "acme/widgets");
     await clickFinish(wizard);
     expect(await within(wizard).findByRole("alert")).toHaveTextContent(refusals.setupAccountTwice.error);
     expect(screen.getByRole("region", { name: "Set up Code Factory" })).toBeInTheDocument();
@@ -467,14 +537,14 @@ describe("The setup screen", () => {
     expect(within(wizard).getByText(/Finishing replaces the config file that failed to load/)).toBeInTheDocument();
     addWizardAccount(wizard, "work", "/home/me/.claude-work");
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
     expect(api.calls).toContainEqual({
       method: "POST",
       path: "/api/setup",
       token: FAKE_TOKEN,
-      body: { accounts: [{ name: "work", configDir: "/home/me/.claude-work" }], startFresh: true, repo: { folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false }, sessionsAtOnce: 0, implementersAtOnce: 5 },
+      body: { accounts: [{ name: "work", configDir: "/home/me/.claude-work" }], startFresh: true, repo: { name: "acme/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false }, sessionsAtOnce: 0, implementersAtOnce: 5 },
     });
   });
 });
@@ -500,7 +570,7 @@ describe("Adding an account by its name in the setup wizard", () => {
     expect(await within(w).findByRole("link", { name: /sign-in page/ })).toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/login", token: FAKE_TOKEN, body: { configDir: "~/.claude-work" } });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     await waitFor(() =>
       expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ accounts: [{ name: "work", configDir: "~/.claude-work" }] }),
@@ -590,7 +660,7 @@ describe("The setup panels' width", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     expect(wizard).toHaveClass("setup");
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    expect(within(wizard).getByLabelText("Folder")).toBeInTheDocument();
+    expect(within(wizard).getByLabelText("GitHub name")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Set up Code Factory" })).toHaveClass("setup");
   });
 
@@ -609,7 +679,7 @@ describe("The setup panels' width", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     const box = within(wizard).getByRole("checkbox", { name: "Open Code Factory at login" });
     expect(box).toBeChecked();
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ openAtLogin: true });
@@ -622,7 +692,7 @@ describe("The setup panels' width", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     fireEvent.click(within(wizard).getByRole("checkbox", { name: "Open Code Factory at login" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ openAtLogin: false });
@@ -658,7 +728,7 @@ describe("The setup panels' width", () => {
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     expect(within(wizard).queryByRole("checkbox", { name: "Open Code Factory at login" })).not.toBeInTheDocument();
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).not.toHaveProperty("openAtLogin");
@@ -671,7 +741,7 @@ describe("The setup panels' width", () => {
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
-    fireEvent.change(within(wizard).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    typeName(wizard, "acme/gears");
     await clickFinish(wizard);
     await screen.findByRole("region", { name: "acme/gears" });
     expect(screen.getByRole("alert")).toHaveTextContent("Open at login didn't turn on: registering the login item: Operation not permitted");

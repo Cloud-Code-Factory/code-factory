@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -87,6 +88,12 @@ type World struct {
 	// Permissions is what the sign-in may do in a repo (GraphQL's viewerPermission), by login then repo: WRITE where none
 	// is given, and "" for a repo it can't see.
 	Permissions map[string]map[string]string `json:"permissions,omitempty"`
+	// RepoNames is the name GitHub gives a repo asked for by another one, and Archived are the repos archived there.
+	RepoNames map[string]string `json:"repoNames,omitempty"`
+	Archived  []string          `json:"archived,omitempty"`
+	// MyRepos are the repos the sign-in has access to, and MyReposError what listing them fails with.
+	MyRepos      []MyRepo `json:"myRepos,omitempty"`
+	MyReposError string   `json:"myReposError,omitempty"`
 	// DelayMs makes every call wait this many milliseconds before it answers, as a slow GitHub does.
 	DelayMs int `json:"delayMs"`
 }
@@ -123,19 +130,18 @@ func main() {
 	}
 	args := os.Args[1:]
 	record(dir, args)
-	waitWhileHeld(dir)
-	var w World
-	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
-		if err := json.Unmarshal(b, &w); err != nil {
-			fail("issues.json: " + err.Error())
-		}
-	}
+	waitWhileHeld(dir, "hold")
+	w := readWorld(dir)
 	time.Sleep(time.Duration(w.DelayMs) * time.Millisecond)
 	if len(args) >= 2 && args[0] == "auth" && args[1] == "login" { // before signIn: it is for a gh that isn't
 		authLogin(dir, w, args[2:])
 		return
 	}
 	me := signIn(dir, w, args)
+	if writes(args) {
+		lockWorld(dir)
+		w = readWorld(dir)
+	}
 	switch {
 	case len(args) >= 2 && args[0] == "auth" && args[1] == "status":
 		authStatus(me)
@@ -162,6 +168,7 @@ func main() {
 	case len(args) >= 3 && args[0] == "pr" && args[1] == "view":
 		prView(w, args[2], args[3:])
 	case len(args) >= 4 && args[0] == "repo" && args[1] == "clone":
+		holdHalfway(dir, args[3])
 		repoClone(w, args[2], args[3], args[4:])
 	case len(args) >= 2 && args[0] == "api" && args[1] == "graphql":
 		graphql(w, me, args[2:])
@@ -176,11 +183,48 @@ func main() {
 	}
 }
 
-// waitWhileHeld waits for as long as the test holds every gh call ($FAKE_GH_DIR/hold is there, testharness.HoldGh), and
-// leaves its process ID in $FAKE_GH_DIR/held, so that the test can see it end.
-func waitWhileHeld(dir string) {
+func readWorld(dir string) (w World) {
+	if b, err := os.ReadFile(filepath.Join(dir, "issues.json")); err == nil {
+		if err := json.Unmarshal(b, &w); err != nil {
+			fail("issues.json: " + err.Error())
+		}
+	}
+	return w
+}
+
+// writes says whether the call changes the world.
+func writes(args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	switch args[0] {
+	case "issue":
+		return args[1] != "view"
+	case "label", "pr":
+		return args[1] == "create"
+	case "api":
+		return args[1] != "graphql" && (slices.Contains(args, "DELETE") || slices.Contains(args, "POST"))
+	}
+	return false
+}
+
+// lockWorld keeps every other call that writes the world, and the test's own edits (testharness.lockWorld), out until this
+// one ends: each reads it, changes it and writes it back whole, so one of two at once would be lost.
+func lockWorld(dir string) {
+	fd, err := syscall.Open(filepath.Join(dir, "issues.lock"), syscall.O_CREAT|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
+	if err == nil {
+		err = syscall.Flock(fd, syscall.LOCK_EX)
+	}
+	if err != nil {
+		fail("locking the world: " + err.Error())
+	}
+}
+
+// waitWhileHeld waits for as long as the test holds every gh call ($FAKE_GH_DIR/hold is there, testharness.HoldGh) or
+// every clone (hold-clones, testharness.HoldClones), and leaves its process ID in $FAKE_GH_DIR/held, so that the test can see it end.
+func waitWhileHeld(dir, file string) {
 	held := func() bool {
-		_, err := os.Stat(filepath.Join(dir, "hold"))
+		_, err := os.Stat(filepath.Join(dir, file))
 		return err == nil
 	}
 	if !held() {
@@ -194,9 +238,33 @@ func waitWhileHeld(dir string) {
 	}
 }
 
-// repoClone answers gh repo clone REPO DIR [-- git flags]: a git clone of the repo's folder in Clones.
+// holdHalfway holds a clone into the folder to, half made, for as long as the test does (testharness.HoldClones).
+func holdHalfway(dir, to string) {
+	if _, err := os.Stat(filepath.Join(dir, "hold-clones")); err != nil {
+		return
+	}
+	half := filepath.Join(to, ".git", "objects")
+	if err := os.MkdirAll(half, 0o700); err != nil {
+		fail(err.Error())
+	}
+	if err := os.WriteFile(filepath.Join(half, "half"), []byte("half"), 0o600); err != nil {
+		fail(err.Error())
+	}
+	waitWhileHeld(dir, "hold-clones")
+	if err := os.RemoveAll(to); err != nil {
+		fail(err.Error())
+	}
+}
+
+// repoClone answers gh repo clone REPO DIR [-- git flags]: a git clone of the repo's folder in Clones. Given REPO as its
+// address on GitHub, as the Mac gives it, it clones that address, which the harness's global git config leads to that
+// folder, so the clone's origin is the address, as with the real gh.
 func repoClone(w World, repo, dir string, rest []string) {
+	repo, byAddress := strings.CutPrefix(repo, "https://github.com/")
 	src, ok := w.Clones[repo]
+	if byAddress {
+		src = "https://github.com/" + repo + ".git"
+	}
 	if !ok {
 		fail("GraphQL: Could not resolve to a Repository with the name '" + repo + "'.")
 	}
@@ -228,6 +296,32 @@ func label(w World, m []string) {
 		fail("gh: Not Found (HTTP 404)")
 	}
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"name": name})
+}
+
+var contentsPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/contents/([^?]+)$`)
+
+// contents answers gh api repos/R/contents/PATH from the branch checked out in the repo's folder in Clones, its default
+// one: a file, a folder's list, or a 404 for what isn't there.
+func contents(w World, repo, path string) {
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	show := func(what string) []byte {
+		src, ok := w.Clones[repo]
+		if !ok {
+			fail("gh: Not Found (HTTP 404)")
+		}
+		out, err := exec.Command("git", "-C", src, "cat-file", what, "HEAD:"+path).Output()
+		if err != nil {
+			fail("gh: Not Found (HTTP 404)")
+		}
+		return out
+	}
+	var out any = []map[string]string{{"type": "file", "name": "a file of the folder"}}
+	if strings.TrimSpace(string(show("-t"))) == "blob" {
+		out = map[string]any{"type": "file", "path": path, "encoding": "base64", "content": show("blob")}
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(out)
 }
 
 // labelCreate adds a label to a repo with labels of its own in the world; one it has already (or any, for a repo with every label)
@@ -495,8 +589,16 @@ func api(w World, me string, args []string) {
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"login": me})
 		return
 	}
+	if q, ok := strings.CutPrefix(path, "user/repos?"); ok {
+		myRepos(w, me, q, paginate)
+		return
+	}
 	if m := labelPath.FindStringSubmatch(path); m != nil {
 		label(w, m)
+		return
+	}
+	if m := contentsPath.FindStringSubmatch(path); m != nil {
+		contents(w, m[1], m[2])
 		return
 	}
 	if m := issuesPath.FindStringSubmatch(path); m != nil {
@@ -656,6 +758,10 @@ func graphql(w World, me string, args []string) {
 		k, v, _ := strings.Cut(kv, "=")
 		raw[k] = v
 	}
+	if strings.Contains(query, "isArchived") {
+		repoDetails(w, me, raw["owner"]+"/"+raw["name"])
+		return
+	}
 	if strings.Contains(query, "viewerPermission") {
 		permissions(w, me, query)
 		return
@@ -732,5 +838,8 @@ func record(dir string, args []string) {
 
 func fail(msg string) {
 	fmt.Fprintln(os.Stderr, msg)
+	if strings.HasPrefix(msg, "To get started with GitHub CLI") {
+		os.Exit(4) // gh's own exit code when nobody is signed in
+	}
 	os.Exit(1)
 }

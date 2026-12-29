@@ -57,6 +57,26 @@ internet, plain HTTP would send both in the clear for anyone on the path to read
 TLS: there's no way to turn it off. On your own network the LAN level uses plain HTTP, and only devices with private
 or link-local addresses get in at all.
 
+## Use it from another Mac
+
+If the Mac that runs your jobs isn't the one you sit at, such as a Mac mini in a cupboard and a laptop on your desk, install
+Code Factory once, on the Mac that is always on. The laptop needs only a browser: nothing is installed, cloned or fetched
+on it.
+
+1. On the Mac that is always on, [install Code Factory](/docs/install/) and finish the setup wizard there.
+2. There too, [turn remote access on](#turning-it-on): the LAN level when both Macs are on a network you trust, or the
+   Internet level to use it from anywhere. Tick **Allow the live terminal from other devices** as well, to use terminals,
+   sign accounts in and add repos from the laptop.
+3. On the laptop, open [the remote link](#the-remote-link-and-the-remote-token) in the browser. At the Internet level,
+   [add a passkey](#adding-a-passkey) for it first.
+
+From then on you work from the laptop: [add a repo](/docs/prepare-your-work/#add-a-repo) by its GitHub name, start jobs, answer
+sessions and merge. Go back to the first Mac, or share its screen, for what works only there: adding an account or a worker,
+using a folder you already have for a repo, changing remote access, and updating Code Factory.
+[What a remote device can and can't do](#what-a-remote-device-can-and-cant-do) has the whole list.
+
+A second Mac can also run jobs for the first: that is a [worker](/docs/workers/), and you don't need one for this.
+
 ## Turning it on
 
 ### In the console's Settings
@@ -320,7 +340,8 @@ a repo's and an account's settings but the folder saves from a remote device (th
 name, usage cap and `CLAUDE.md` switches), and so does the **Default model**. **Remove** still works too.
 
 **The live terminal** is off for remote devices unless you allow it. With it off, a remote device can't open a job's
-live terminal, type into a session or add an image to it, open or close a blank terminal, or **Sign in** an account. Turn on **Allow the live
+live terminal, type into a session or add an image to it, open or close a blank terminal, **Sign in** an account, or add a
+repo. Turn on **Allow the live
 terminal from other devices** in the console's Remote access settings (and confirm it on this Mac), or run
 `code-factory remote terminal on`, to allow them.
 
@@ -331,16 +352,21 @@ terminal, in place of **Sign in**. With it allowed, a remote device can sign in 
 that ended can then be renewed from your phone): claude.ai shows a code, which you paste into the console on that
 device. It never signs in an account the config doesn't have, so not in the setup wizard, before there is a config.
 
+**Add repo** goes with the live terminal too, because adding a repo decides what code runs on this Mac. With it allowed, a
+remote device adds a repo [by its GitHub name](/docs/prepare-your-work/#add-a-repo), and sees the list of repos `gh`'s sign-in on
+this Mac can push to. With it off, the list is refused as well, and in place of **Add repo** a line says to add the repo on the
+Mac, or to allow the live terminal there.
+
 ![A phone's Accounts at the LAN level with the live terminal off: no Add account, the config folder read-only, and a signed-out account saying to sign in on the Mac](../../../assets/shots/remote-device-accounts.png)
 
 These work only on this Mac, whatever you allow, the live terminal included:
 
-- **The folders.** A remote device never names a folder on this Mac: it can't change a repo's **Folder** or an
-  account's **Config folder**, which it shows read-only, with a line saying they change on the Mac. Code Factory runs
+- **The folders.** A remote device never names a folder on this Mac: it can't add a repo from a folder, change a repo's **Folder**,
+  [switch the repo to or from Code Factory's own clone](/docs/reference/#switch-between-a-folder-and-a-clone), or change an
+  account's **Config folder**. It shows them read-only, with a line saying they change on the Mac. Code Factory runs
   `git` in a repo's folder and starts jobs with an account's config folder, and either can hold settings that run
   commands.
-- **Add repo** and **Add account**, which name a folder. A remote device doesn't offer them, and says to add them on
-  the Mac.
+- **Add account**. A remote device doesn't offer it, and says to add the account on the Mac.
 - Adding, changing, testing and removing [workers](/docs/workers/), [installing tools on
   one](/docs/add-a-worker/#install-the-tools), [signing one in to GitHub](/docs/worker-sign-ins/#github-on-a-worker), finishing an
   account's first-run setup on one with [**First run**](/docs/worker-sign-ins/#finish-the-first-run-setup), and ending a worker's setup

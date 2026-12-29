@@ -13,6 +13,7 @@ import accountRemoveInUse from "./refusals/accountRemoveInUse.json";
 import accountRenameInUse from "./refusals/accountRenameInUse.json";
 import accountUsageCap from "./refusals/accountUsageCap.json";
 import addRepoNotACheckout from "./refusals/addRepoNotACheckout.json";
+import addRepoNotOnGitHub from "./refusals/addRepoNotOnGitHub.json";
 import capacityTestInUse from "./refusals/capacityTestInUse.json";
 import closeBuiltChanged from "./refusals/closeBuiltChanged.json";
 import cloudWorkerLimit from "./refusals/cloudWorkerLimit.json";
@@ -20,6 +21,8 @@ import defaultModelUnknown from "./refusals/defaultModelUnknown.json";
 import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
 import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
+import gitHubReposBadCredentials from "./refusals/gitHubReposBadCredentials.json";
+import gitHubReposSignedOut from "./refusals/gitHubReposSignedOut.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
 import macCapacityTestInUse from "./refusals/macCapacityTestInUse.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
@@ -56,6 +59,7 @@ export const refusals = {
   accountRenameInUse,
   accountUsageCap,
   addRepoNotACheckout,
+  addRepoNotOnGitHub,
   capacityTestInUse,
   closeBuiltChanged,
   cloudWorkerLimit,
@@ -63,6 +67,8 @@ export const refusals = {
   dismissNotFinished,
   editRepoAnotherCheckout,
   endJobNotWaiting,
+  gitHubReposBadCredentials,
+  gitHubReposSignedOut,
   imageTooLarge,
   macCapacityTestInUse,
   mergeNotWaiting,

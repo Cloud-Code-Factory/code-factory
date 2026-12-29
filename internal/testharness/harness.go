@@ -84,6 +84,15 @@ func (s *Server) Comments(repo string, number int) []string {
 	return out
 }
 
+// MyRepo is a repo gh's sign-in has access to (Options.MyRepos): by which affiliation (owner, the default, collaborator
+// or organization_member), and when it was last pushed to. Options.Permissions says what the sign-in may do there, and
+// Options.Archived whether it is archived.
+type MyRepo struct {
+	Name        string    `json:"name"`
+	Affiliation string    `json:"affiliation,omitempty"`
+	Pushed      time.Time `json:"pushed,omitzero"`
+}
+
 // Repo is a repo the config names.
 type Repo struct {
 	Name    string `json:"name"` // owner/name on GitHub
@@ -182,6 +191,14 @@ type Options struct {
 	// Permissions is what a GitHub login may do in a repo, by login then repo: WRITE unless given, "" for a repo it can't
 	// see.
 	Permissions map[string]map[string]string
+	// RepoNames is the name GitHub gives a repo asked for by another one, as for another letter case or a repo renamed
+	// since; one left out has the name it is asked for by. Archived are the repos archived there.
+	RepoNames map[string]string
+	Archived  []string
+	// MyRepos are the repos gh's sign-in has access to, as GitHub lists them for it, and MyReposError makes that list fail
+	// with this message on stderr.
+	MyRepos      []MyRepo
+	MyReposError string
 	// FlySignedOut makes the fake fly (FakeWorker) signed out here: fly auth whoami and fly tokens fail, as on a Mac
 	// with no fly login; fly sprites keep-awake on the worker still works.
 	FlySignedOut bool
@@ -197,7 +214,8 @@ type Options struct {
 	Remote json.RawMessage
 	// RemoteIdle is how long remote access keeps a connection idle between requests (-remote-idle); 0: the default.
 	RemoteIdle time.Duration
-	// Clones are the repositories the fake gh's repo clone clones from, by repo name: a folder.
+	// Clones are the repositories the fake gh's repo clone clones from, by repo name: a folder. A repo's files on GitHub
+	// are those of the commit checked out there.
 	Clones map[string]string
 }
 
@@ -336,6 +354,15 @@ func Binary(t *testing.T) string {
 	return filepath.Join(build(t), "code-factory")
 }
 
+// UseFakesHere has this process find the harness's fakes first on PATH too, its gh answering as s's Options say: for a
+// test that asks a server in process, where one of its own can't be reached, as from a remote device. The environment is
+// the whole process's, so the test is Serial.
+func (s *Server) UseFakesHere() {
+	s.t.Helper()
+	s.t.Setenv("PATH", filepath.Dir(Binary(s.t))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s.t.Setenv("FAKE_GH_DIR", s.ghDir)
+}
+
 func moduleRoot() (string, error) {
 	out, err := exec.Command("go", "env", "GOMOD").Output()
 	if err != nil {
@@ -442,7 +469,8 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	writeJSON(t, filepath.Join(ghDir, "issues.json"), map[string]any{"issues": o.Issues, "failures": o.GhFailures, "me": o.Me, "myTeams": o.MyTeams, "teamsError": o.TeamsError, "labels": o.Labels,
 		"graphqlErrors": o.GraphQLErrors, "pulls": o.Pulls, "delayMs": o.GhDelay.Milliseconds(), "clones": o.Clones,
 		"workerSignedOut": o.WorkerGhSignedOut, "workerExpired": o.WorkerGhExpired,
-		"workerTokens": o.WorkerTokens, "permissions": o.Permissions})
+		"workerTokens": o.WorkerTokens, "permissions": o.Permissions, "repoNames": o.RepoNames, "archived": o.Archived,
+		"myRepos": o.MyRepos, "myReposError": o.MyReposError})
 	for name, body := range map[string]string{"auth.json": o.Auth, "worker-auth.json": o.WorkerAuth} {
 		if body != "" {
 			if err := os.WriteFile(filepath.Join(claudeDir, name), []byte(body), 0o600); err != nil {
@@ -583,6 +611,7 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	s.env = append(s.env, "HOME="+s.Home)
 	onboard(t, s.Home)
+	leadToClones(t, s.Home, o.Clones)
 	for _, a := range o.Accounts {
 		if fi, err := os.Stat(a.ConfigDir); err == nil && fi.IsDir() {
 			onboard(t, a.ConfigDir)
@@ -593,6 +622,23 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	t.Cleanup(s.Kill)
 	return s, s.launch()
+}
+
+// leadToClones has git on the Mac, whose home folder is home, find each repo in clones at its folder when it is asked for
+// its address on GitHub, by the global git config; one that is there already is left alone. The .git makes the match
+// longer than the one in the clone's own config, which would win otherwise (machine's cloneOverHTTPS).
+func leadToClones(t *testing.T, home string, clones map[string]string) {
+	file := filepath.Join(home, ".gitconfig")
+	if _, err := os.Lstat(file); err == nil || len(clones) == 0 {
+		return
+	}
+	var b strings.Builder
+	for repo, folder := range clones {
+		fmt.Fprintf(&b, "[url %q]\n\tinsteadOf = https://github.com/%s.git\n", folder, repo)
+	}
+	if err := os.WriteFile(file, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Onboarded is a .claude.json whose first-run setup is finished (hasCompletedOnboarding), as claude leaves it once
@@ -1056,6 +1102,7 @@ func writeJSON(t *testing.T, path string, v any) {
 // AddIssue puts a new issue in the fake gh's repo, as someone labelling work in GitHub would.
 func (s *Server) AddIssue(repo string, is Issue) {
 	s.t.Helper()
+	defer s.lockWorld()()
 	p := filepath.Join(s.ghDir, "issues.json")
 	b, err := os.ReadFile(p)
 	if err != nil {

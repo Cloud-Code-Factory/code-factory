@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,10 +13,11 @@ import (
 )
 
 // The getting-started guide's live checklist (GET /api/guide), checked again each time the guide opens: per account,
-// whether the mattpocock-skills plugin is installed; per repo, whether its checkout is set up for those skills and
-// which of its labels GitHub hasn't got. A file missing or unreadable is an unticked item, never an error.
+// whether the mattpocock-skills plugin is installed; per repo, whether it is set up for those skills (in its checkout on
+// the Mac, or on GitHub's default branch when it has none here) and which of its labels GitHub hasn't got. A file missing
+// or unreadable is an unticked item, never an error.
 
-// guideFiles are what /setup-matt-pocock-skills writes into a repo's checkout.
+// guideFiles are what /setup-matt-pocock-skills writes into a repo.
 var guideFiles = []string{"docs/agents/issue-tracker.md", "docs/agents/triage-labels.md"}
 
 func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
@@ -44,12 +46,9 @@ func (s *Server) guide(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) guideRepo(r *http.Request, repo config.Repo) GuideRepo {
-	gr := GuideRepo{Name: repo.Name, Folder: repo.Folder, SetUp: true, MissingLabels: []tracker.MissingLabel{}}
-	for _, f := range guideFiles {
-		if st, err := os.Stat(filepath.Join(repo.Folder, f)); err != nil || !st.Mode().IsRegular() {
-			gr.SetUp = false
-		}
-	}
+	gr := GuideRepo{Name: repo.Name, Folder: repo.MacFolder(""), OwnClone: repo.OwnClone(), MissingLabels: []tracker.MissingLabel{}}
+	var files sync.WaitGroup
+	files.Go(func() { gr.SetUp = setUpForSkills(r.Context(), repo) })
 	// The missing-label check itself, read now rather than from the last queue read: a label created on GitHub
 	// since shows ticked when the guide opens.
 	missing, err := tracker.MissingLabels(r.Context(), repo)
@@ -58,7 +57,28 @@ func (s *Server) guideRepo(r *http.Request, repo config.Repo) GuideRepo {
 	} else {
 		gr.MissingLabels = append(gr.MissingLabels, missing...)
 	}
+	files.Wait()
 	return gr
+}
+
+// setUpForSkills says whether the repo has every one of guideFiles. GitHub is asked anew each time, so a file added there
+// since shows when the guide opens.
+func setUpForSkills(ctx context.Context, repo config.Repo) bool {
+	onMac := repo.OnMac("")
+	for _, f := range guideFiles {
+		if onMac && repo.OwnClone() {
+			if _, err := repo.CloneFile("", f); err != nil {
+				return false
+			}
+		} else if onMac {
+			if st, err := os.Stat(filepath.Join(repo.MacFolder(""), f)); err != nil || !st.Mode().IsRegular() {
+				return false
+			}
+		} else if _, err := tracker.ReadFile(ctx, repo.Name, f); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // guideSeen says whether the guide was seen; a server without jobs has no state file, and shows it as seen.

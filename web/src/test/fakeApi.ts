@@ -50,6 +50,13 @@ export interface FakeApi {
   repoRefusal?: Refusal;
   // What POST /api/repos answers instead of adding the repo.
   addRepoRefusal?: Refusal;
+  // What GET /api/github-repos lists: the repos gh's sign-in can push to, the last pushed to first. Those in the state's
+  // repos are marked as added, as the server does.
+  gitHubRepos: string[];
+  // What it answers instead: a list that couldn't be read.
+  gitHubReposRefusal?: Refusal;
+  // When given, GET /api/github-repos waits until it resolves.
+  holdGitHubRepos?: Promise<void>;
   // What POST /api/setup answers instead of writing the first config.
   setupRefusal?: Refusal;
   // What POST /api/accounts answers instead of adding the account.
@@ -206,6 +213,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
     githubSignIns: {},
     installs: {},
     macSuggestion: {},
+    gitHubRepos: [],
     capacity: {},
     displayChecks: {},
     displayStates: {},
@@ -252,6 +260,7 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
       if (method === "GET" && url.pathname === "/api/workers" && api.holdWorkers) await api.holdWorkers;
       if (method === "GET" && url.pathname === "/api/setup/machine" && api.holdMacSuggestion) await api.holdMacSuggestion;
       if (method === "GET" && url.pathname === "/api/guide" && api.holdGuide) await api.holdGuide;
+      if (method === "GET" && url.pathname === "/api/github-repos" && api.holdGitHubRepos) await api.holdGitHubRepos;
       if (api.fail) return json(api.fail.status, { error: api.fail.error });
       if (method === "GET" && url.pathname === "/api/state") return json(200, api.state);
       if (method === "POST" && url.pathname === "/api/start") return start(api, body as ItemRequest);
@@ -278,6 +287,11 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
         return json(200, body);
       }
       if (method === "POST" && url.pathname === "/api/repos") return addRepo(api, body as RepoAdd);
+      if (method === "GET" && url.pathname === "/api/github-repos") {
+        if (api.gitHubReposRefusal) return refused(api.gitHubReposRefusal);
+        const added = new Set(api.state.repos.map((r) => r.name.toLowerCase()));
+        return json(200, api.gitHubRepos.map((name) => ({ name, added: added.has(name.toLowerCase()) })));
+      }
       if (method === "POST" && url.pathname === "/api/choose-folder") return chooseFolder(api);
       if (method === "POST" && url.pathname === "/api/terminal") return openTerminal(api, body as { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string });
       if (method === "GET" && url.pathname === "/api/remote-control") {
@@ -611,15 +625,15 @@ function endNothing(api: FakeApi, req: { id: string }, closed: number[]): Respon
   return json(200, { job: ended });
 }
 
-// editRepo changes a repo's config.
+// editRepo changes a repo's config; ownClone takes its folder away.
 function editRepo(api: FakeApi, req: RepoEdit & { name: string }): Response {
   if (api.repoRefusal) return refused(api.repoRefusal);
   const where = req.whereJobsRun;
   if (where) api.workers = { ...api.workers, repos: api.workers.repos.map((r) => (r.name === req.name ? { ...r, whereJobsRun: where } : r)) };
   const repo = api.state.repos.find((r) => r.name === req.name);
   if (!repo) return json(200, {});
-  const { name: _name, ...edit } = req;
-  const changed: RepoState = { ...repo, ...edit };
+  const { name: _name, ownClone, ...edit } = req;
+  const changed: RepoState = { ...repo, ...edit, ...(ownClone ? { folder: "" } : {}) };
   api.state = { ...api.state, repos: api.state.repos.map((r) => (r === repo ? changed : r)) };
   return json(200, { repo: changed });
 }
@@ -632,12 +646,14 @@ function byName(repos: RepoState[]): RepoState[] {
   return [...repos].sort((a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || cmp(a.name, b.name));
 }
 
-// addRepo adds a repo, its owner/name standing in for the checkout's GitHub remote: acme/<the folder's last part>.
+// addRepo adds a repo by the name typed, or by the owner/name at the end of a link, with no folder; or from a folder,
+// with acme/<the folder's last part> standing in for the checkout's GitHub remote.
 function addRepo(api: FakeApi, req: RepoAdd): Response {
   if (api.addRepoRefusal) return refused(api.addRepoRefusal);
-  const name = `acme/${req.folder.split("/").filter(Boolean).pop()}`;
+  const last = (path: string, n: number) => path.split("/").filter(Boolean).slice(-n).join("/");
+  const name = req.name ? last(req.name, 2) : `acme/${last(req.folder ?? "", 1)}`;
   const repo = repoOf(name, {
-    folder: req.folder,
+    folder: req.folder ?? "",
     account: req.account,
     sessionsAtOnce: req.sessionsAtOnce || 1,
     issuesPerGroup: req.issuesPerGroup || 5,
@@ -685,7 +701,7 @@ function createLabel(api: FakeApi, req: { repo: string; name: string }): Respons
 }
 
 // guide is the getting-started guide's checklist as the server reports it: the default account first, then the
-// named ones; each repo with its checkout's setup and its missing labels.
+// named ones; each repo with its folder (its own clone's place when the config has none), its setup and its missing labels.
 function guide(api: FakeApi): Guide {
   const named = api.state.accounts.filter((a) => a.name !== "");
   return {
@@ -694,7 +710,8 @@ function guide(api: FakeApi): Guide {
     ),
     repos: api.state.repos.map((r) => ({
       name: r.name,
-      folder: r.folder,
+      folder: r.folder || r.cloneFolder,
+      ownClone: r.folder ? undefined : true,
       setUp: api.guide.setUp[r.name] ?? false,
       missingLabels: r.missingLabels,
     })),

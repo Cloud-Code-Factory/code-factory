@@ -137,3 +137,26 @@ func permissions(w World, me, query string) {
 		fail(fmt.Sprint("gh: ", errs[0]["message"]))
 	}
 }
+
+// repoDetails answers what GitHub says of one repo: its name there, what the sign-in may do in it and whether it is
+// archived. One it can't see is null with a NOT_FOUND error, and gh prints both and exits 1.
+func repoDetails(w World, me, repo string) {
+	if name, ok := w.RepoNames[repo]; ok {
+		repo = name
+	}
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	p, ok := w.Permissions[me][repo]
+	if !ok {
+		p = "WRITE"
+	}
+	if p == "" {
+		msg := "Could not resolve to a Repository with the name '" + repo + "'."
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": nil},
+			"errors": []map[string]any{{"type": "NOT_FOUND", "path": []string{"repository"}, "message": msg}}})
+		fail("gh: " + msg)
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+		"nameWithOwner": repo, "viewerPermission": p, "isArchived": slices.Contains(w.Archived, repo)}}})
+}

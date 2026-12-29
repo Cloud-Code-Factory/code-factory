@@ -1,6 +1,6 @@
 ---
 title: Prepare your work
-description: "From an idea to an issue Code Factory can build: the mattpocock-skills plugin, setting up a repo and its labels, specs and tickets, triage, and what an issue needs without the plugin."
+description: "From an idea to an issue Code Factory can build: the mattpocock-skills plugin, adding and setting up a repo and its labels, specs and tickets, triage, and what an issue needs without the plugin."
 ---
 
 Code Factory builds issues that are already written and labelled ready on GitHub. Writing them is your part, and the
@@ -36,9 +36,33 @@ CLAUDE_CONFIG_DIR=~/.claude-work claude
 You don't install it on a [worker](/docs/workers/): Code Factory
 [brings this Mac's copy along](/docs/where-jobs-run/#jobs-on-a-worker).
 
+## Add a repo
+
+Click **Add repo** in the console, under the repo cards or in **Settings › Repos**, and pick the repo under
+**GitHub name**. The list has the repos `gh`'s sign-in on the Mac can push to: your own, your organizations' and those you
+collaborate on, the last pushed to first. Type to search it. Archived repos are left out, and those you've added are
+marked.
+
+You can also type any repo's `owner/name`, or paste a link to it or its HTTPS or SSH clone address. That works while the
+list loads too, or when it can't be read; the console then shows what `gh` said.
+
+You don't need a checkout of the repo. Code Factory makes [a clone of its own](/docs/reference/#a-repo-with-no-folder)
+when a job or terminal on the Mac first needs one.
+
+The repo is checked on GitHub with `gh`'s sign-in on the Mac. It isn't added if the sign-in can't see it or push to it, if
+it is archived, or if GitHub can't be reached; the console says which.
+
+You can add a repo this way from another device too, if [the live terminal is allowed
+there](/docs/remote-access/#what-a-remote-device-can-and-cant-do).
+
+To have jobs work from a checkout you already have, tick **Use a folder I already have**, which only the console on the Mac
+has, and give its folder instead. The repo is then the one its GitHub remote names. You can [switch later](/docs/reference/#switch-between-a-folder-and-a-clone).
+
 ## Set up a repo
 
-In each repo's folder, start Claude Code and run:
+In each repo, start Claude Code and run the command below: in the repo's folder, or, for a repo that uses
+[a clone Code Factory makes](/docs/reference/#a-repo-with-no-folder), in a [Claude
+terminal](/docs/concepts/terminals/#blank-terminals) you open with **Claude** in the repo's card.
 
 ```
 /setup-matt-pocock-skills
@@ -48,6 +72,11 @@ It asks where the repo's issues live and what its labels are called. Choose the 
 **default triage labels**. It writes the answers to `docs/agents/` in the repo, and points to them from its `CLAUDE.md` or
 `AGENTS.md`. Commit those files on the repo's default branch and push them: a job reads them too, and
 [its branch starts from there](/docs/concepts/jobs/#where-a-branch-starts).
+
+The guide looks for the files in the repo's folder on this Mac: after you merge them on GitHub, pull there to see the repo
+ticked. In a clone Code Factory made, it looks at the default branch as last pushed or fetched there: files merged on GitHub
+show once the next job or terminal starts in the repo on this Mac. While there is no clone on this Mac, it looks at the
+default branch on GitHub.
 
 ## The labels
 
@@ -74,7 +103,7 @@ settings.
 ## From an idea to a spec and its tickets
 
 For a feature, or anything too big for one issue, write a **spec** and split it into **tickets**. Start Claude Code in
-the repo's folder and run these three in the same session, since each builds on the conversation so far:
+the repo, as for its setup above, and run these three in the same session, since each builds on the conversation so far:
 
 1. **Shape the idea.** Run `/grill-with-docs` and describe what you want. It interviews you about the plan, and records
    what you decide in the repo's `GLOSSARY.md` and ADRs (short notes on decisions).
@@ -91,7 +120,7 @@ before it starts the spec.
 ## Small issues and bugs
 
 A bug or a small change doesn't need a spec. Give the issue the `needs-triage` label, and it shows under **Triage** in the
-repo's card. Click **Start triage** there, or run `/triage` with its number in Claude Code in the repo's folder:
+repo's card. Click **Start triage** there, or run `/triage` with its number in Claude Code in the repo:
 
 ```
 /triage 57

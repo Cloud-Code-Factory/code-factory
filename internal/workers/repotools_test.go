@@ -202,12 +202,12 @@ func TestToolsOfReadTheGoVersion(t *testing.T) {
 		{Name: "acme/mac", Folder: folder("go 1.27.0\n"), NeverUseWorkers: true, WorkerTools: []string{"go", "cargo"}},
 	}}
 	want := []workers.RepoTools{{Repo: "acme/api", Tools: []string{"make", "go"}, Go: "1.25.3"}, {Repo: "acme/web", Tools: []string{"make"}}}
-	if got := workers.ToolsOf(cfg); !reflect.DeepEqual(got, want) {
+	if got := workers.ToolsOf(cfg, nil); !reflect.DeepEqual(got, want) {
 		t.Errorf("ToolsOf = %+v, want %+v", got, want)
 	}
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
-	m := &workers.Monitor{SSH: f.ssh(), Tools: func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
+	m := &workers.Monitor{SSH: f.ssh(), Tools: func() []workers.RepoTools { return workers.ToolsOf(cfg, nil) }}
 	m.Check(t.Context(), "box")
 	if m.Stale("box") {
 		t.Error("stale right after its check")

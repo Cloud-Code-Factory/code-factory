@@ -30,12 +30,64 @@ function openLink() {
 }
 
 describe("Add repo", () => {
+  it("asks for the repo's GitHub name first, and adds it with no folder", async () => {
+    const api = installFakeApi({ repos: [repo], accounts });
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    expect(within(dialog).queryByLabelText("Folder")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" })).not.toBeChecked();
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "https://github.com/acme/gears" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+
+    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(api.calls.find((c) => c.path === "/api/repos")?.body).toEqual({
+      name: "https://github.com/acme/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false,
+    });
+    expect(screen.queryByRole("dialog", { name: "Add repo" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the dialog open with the name typed, and says why, when the repo is refused", async () => {
+    const api = installFakeApi({ repos: [], accounts });
+    api.addRepoRefusal = refusals.addRepoNotOnGitHub;
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/typo" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusals.addRepoNotOnGitHub.error);
+    expect(within(dialog).getByLabelText("GitHub name")).toHaveValue("acme/typo");
+  });
+
+  it("sends only the name after going to a folder and back, and keeps the other fields", async () => {
+    const api = installFakeApi({ repos: [], accounts });
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.change(within(dialog).getByLabelText("Sessions at once"), { target: { value: "2" } });
+    const useFolder = within(dialog).getByRole("checkbox", { name: "Use a folder I already have" });
+    fireEvent.click(useFolder);
+    expect(within(dialog).queryByLabelText("GitHub name")).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    fireEvent.click(useFolder);
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/cogs" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await screen.findByRole("region", { name: "acme/cogs" });
+    expect(api.calls.find((c) => c.path === "/api/repos")?.body).toEqual({
+      name: "acme/cogs", sessionsAtOnce: 2, issuesPerGroup: 5, account: "", onlyAssignedToMe: false,
+    });
+  });
+
   it("adds a repo from its folder, sessions at once, account and only assigned to me, with Auto off and Merge Ask", async () => {
     const api = installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
     fireEvent.change(within(dialog).getByLabelText("Sessions at once"), { target: { value: "2" } });
     expect(within(dialog).getByLabelText("Issues per group")).toHaveValue(5);
@@ -67,6 +119,7 @@ describe("Add repo", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     expect(within(dialog).queryByRole("combobox", { name: "Account" })).not.toBeInTheDocument();
     fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/tmp/not-a-repo" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -160,6 +213,79 @@ describe("A repo's settings", () => {
   });
 });
 
+describe("A repo's folder or its own clone", () => {
+  const useFolder = (form: HTMLElement) => within(form).getByRole("checkbox", { name: "Use a folder I already have" });
+  const open = async (r: RepoState) => {
+    const api = installFakeApi({ repos: [r], accounts });
+    openLink();
+    render(<App />);
+    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const settings = () => {
+      fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
+      return screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    };
+    const save = async (form: HTMLElement) => {
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).not.toBeInTheDocument());
+      return api.calls.filter((c) => c.path === "/api/repo").at(-1)?.body;
+    };
+    return { settings, save };
+  };
+
+  it("shows the clone's place and who looks after it, and saves the other settings with no folder", async () => {
+    const { settings, save } = await open({ ...repo, folder: "" });
+    const form = settings();
+    const clone = within(form).getByLabelText("Clone");
+    expect(clone).toHaveValue("/Users/me/code-factory/acme/widgets");
+    expect(clone).toHaveAttribute("readonly");
+    expect(within(form).getByText(/Code Factory makes this clone and looks after it/)).toBeInTheDocument();
+    expect(within(form).queryByLabelText("Folder")).not.toBeInTheDocument();
+    expect(useFolder(form)).not.toBeChecked();
+    fireEvent.change(within(form).getByLabelText("Sessions at once"), { target: { value: "2" } });
+    const body = await save(form);
+    expect(body).toMatchObject({ sessionsAtOnce: 2 });
+    expect(body).not.toHaveProperty("folder");
+    expect(body).not.toHaveProperty("ownClone");
+  });
+
+  it("goes from a folder to the clone and back, saying what a switch does", async () => {
+    const { settings, save } = await open(repo);
+    let form = settings();
+    const what = /The next job or terminal on the Mac uses it. Those running stay where they started, and nothing is deleted/;
+    expect(useFolder(form)).toBeChecked();
+    expect(within(form).queryByText(what)).not.toBeInTheDocument();
+    fireEvent.click(useFolder(form));
+    expect(within(form).getByLabelText("Clone")).toHaveValue("/Users/me/code-factory/acme/widgets");
+    expect(within(form).getByText(what)).toBeInTheDocument();
+    let body = await save(form);
+    expect(body).toMatchObject({ ownClone: true });
+    expect(body).not.toHaveProperty("folder");
+
+    form = settings();
+    expect(useFolder(form)).not.toBeChecked();
+    fireEvent.click(useFolder(form));
+    expect(within(form).getByLabelText("Folder")).toHaveValue("");
+    expect(within(form).getByLabelText("Folder")).toBeRequired();
+    expect(within(form).getByText(what)).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Folder"), { target: { value: "/code/widgets" } });
+    body = await save(form);
+    expect(body).toMatchObject({ folder: "/code/widgets" });
+    expect(body).not.toHaveProperty("ownClone");
+    expect(within(settings()).getByLabelText("Folder")).toHaveValue("/code/widgets");
+  });
+
+  it("keeps the folder when the switch is taken back before saving", async () => {
+    const { settings, save } = await open(repo);
+    const form = settings();
+    fireEvent.click(useFolder(form));
+    fireEvent.click(useFolder(form));
+    expect(within(form).getByLabelText("Folder")).toHaveValue("/code/widgets");
+    const body = await save(form);
+    expect(body).toMatchObject({ folder: "/code/widgets" });
+    expect(body).not.toHaveProperty("ownClone");
+  });
+});
+
 async function openSettings() {
   installFakeApi({ repos: [repo], accounts });
   openLink();
@@ -228,13 +354,13 @@ describe("The Add repo modal", () => {
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     expect(dialog).toHaveAttribute("open");
     expect(screen.getByRole("button", { name: "Add repo" })).toBe(button);
-    expect(within(dialog).getByLabelText("Folder")).toHaveFocus();
-    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
+    expect(within(dialog).getByLabelText("GitHub name")).toHaveFocus();
+    fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/gears" } });
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.queryByRole("dialog", { name: "Add repo" })).not.toBeInTheDocument();
     expect(button).toHaveFocus();
     fireEvent.click(button);
-    expect(within(screen.getByRole("dialog", { name: "Add repo" })).getByLabelText("Folder")).toHaveValue("");
+    expect(within(screen.getByRole("dialog", { name: "Add repo" })).getByLabelText("GitHub name")).toHaveValue("");
   });
 
   it("closes on a backdrop click", async () => {
@@ -258,6 +384,7 @@ describe("Choosing a repo's folder", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
     await waitFor(() => expect(within(dialog).getByLabelText("Folder")).toHaveValue("/Users/me/code/gears"));
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/choose-folder", token: FAKE_TOKEN, body: { start: "", kind: "repo" } });
@@ -288,7 +415,9 @@ describe("Choosing a repo's folder", () => {
     expect(within(form).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
     fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Add repo" }));
-    expect(within(screen.getByRole("dialog", { name: "Add repo" })).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
+    expect(within(dialog).queryByRole("button", { name: "Choose…" })).not.toBeInTheDocument();
   });
 
   it("leaves the folder as it was, with no alert, when the picker is cancelled", async () => {
@@ -314,6 +443,7 @@ describe("Choosing a repo's folder", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Not authorized to send Apple events");
     expect(within(dialog).getByLabelText("Folder")).toHaveValue("");
@@ -328,6 +458,7 @@ describe("Choosing a repo's folder", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     const choose = within(dialog).getByRole("button", { name: "Choose…" });
     fireEvent.click(choose);
     await waitFor(() => expect(choose).toBeDisabled());

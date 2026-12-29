@@ -198,7 +198,7 @@ level's port.
 | `remote.internet.certFile` | **Advanced › Certificate file** | None: an automatic certificate | Your own certificate, by its path on this Mac. |
 | `remote.internet.keyFile` | **Advanced › Key file** | None | The certificate's key. |
 | `remote.internet.trustForwardedFor` | **Reaches the Mac through** | Off, **Router** | On is **Tunnel**: a [tunnel on this Mac](/docs/cloudflare-tunnel/) brings the traffic. |
-| `remote.allowTerminal` | **Allow the live terminal from other devices** | Off | Whether other devices can use the live terminal. |
+| `remote.allowTerminal` | **Allow the live terminal from other devices** | Off | Whether other devices can use the live terminal, and [what goes with it](/docs/remote-access/#what-a-remote-device-can-and-cant-do): signing an account in and adding a repo. |
 | `remote.relay.enabled` | **Relay** | Off | The [Relay level](/docs/code-factory-cloud/#the-relay-level), which isn't available yet. |
 | `remote.relay.cloudAddress` | Not there | None | The address of [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. It is for Code Factory's own development: leave it out. |
 
@@ -209,8 +209,8 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 
 | Field | In the repo's settings | Default | What it is |
 | --- | --- | --- | --- |
-| `repos[].name` | Not there: read from the folder | None: needed | The repo on GitHub, as `owner/name`. |
-| `repos[].folder` | **Folder** | None: needed | Its checkout on this Mac. |
+| `repos[].name` | Not there: given in **Add repo**, or read from the folder | None: needed | The repo on GitHub, as `owner/name`. |
+| `repos[].folder` | **Folder**, or **Clone** without one | Left out: Code Factory's own clone | Its checkout on this Mac, or nothing for [a clone Code Factory makes](#a-repo-with-no-folder). |
 | `repos[].sessionsAtOnce` | **Sessions at once** | `1` | How many of its jobs hold a [slot](/docs/concepts/jobs/#slots-how-many-run-at-once) at once, on every machine together. |
 | `repos[].issuesPerGroup` | **Issues per group** | `5` | How many of the oldest ready issues an [issue group](/docs/concepts/queue/#issue-groups) starts from, 1 to 10. |
 | `repos[].account` | **Account**, once you have more than one | Empty: the default account | The [account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on) its jobs run on. |
@@ -226,3 +226,32 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | `repos[].model` | **Model** | Empty: **Default** | `opus` or `sonnet` for this repo, instead of `defaultModel`. |
 
 A repo's **Auto** switch is on its card, not in its settings or the config file. It is off when you add a repo.
+
+### A repo with no folder
+
+A repo [added by its GitHub name](/docs/prepare-your-work/#add-a-repo) has no `folder` in the config file, and you can leave
+it out by hand too. The repo then runs on this Mac from a clone of its own, at `~/code-factory/<owner>/<repo>`. The first
+job or terminal that starts on this Mac makes the clone, so that start takes longer: its button and the repo's card say it
+is cloning. Others started there meanwhile wait for the same clone. A repo whose work all runs on workers never gets one
+here.
+
+- The clone fetches and pushes over HTTPS with `gh`'s sign-in, so it needs no SSH key. That is set in the clone alone: your
+  own git settings stay as they are.
+- A checkout of the same repo that is already there is used as it is. If anything else is there, starts are refused with its
+  path, and it is left alone.
+- If the clone fails, or takes more than an hour, a job fails with what `gh` and git said or that the time was up, and a
+  terminal doesn't open. The next start tries again.
+- Quitting Code Factory stops a clone under way, and the starts that wait for it. The next start makes it again.
+- You can delete the clone when nothing in it is unsaved or unpushed: the next start makes it again. Removing the repo from
+  Code Factory leaves the clone on disk.
+
+### Switch between a folder and a clone
+
+On this Mac, open the repo's settings and change **Use a folder I already have**:
+
+- **Untick it** to go from your folder to Code Factory's own clone. **Clone** shows where that is.
+- **Tick it** to go back, and give the **Folder**: a checkout of the same repo.
+
+Then click **Save**. The next job or terminal that starts on this Mac uses the new place, and makes the clone if there is
+none. Running jobs and open terminals stay where they started, and are cleaned up there. The switch deletes nothing: your
+folder, or the clone, stays on disk.

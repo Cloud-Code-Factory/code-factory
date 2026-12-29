@@ -14,8 +14,9 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
-// A remote device never names a folder on the Mac (ADR 0009): adding a repo, a repo's folder, adding an account and
-// an account's config folder are the Mac's alone, at both levels, whatever remote.allowTerminal says.
+// A remote device never names a folder on the Mac (ADR 0009): adding a repo from a folder, a repo's folder, adding an
+// account and an account's config folder are the Mac's alone, at every level, whatever remote.allowTerminal says. Adding
+// a repo by its GitHub name goes with the live terminal (remoteaddrepo_test.go).
 
 const foldersConfig = `{
   "repos": [{"name": "acme/widgets", "folder": "/tmp", "account": "", "sessionsAtOnce": 1, "merge": "ask"}],
@@ -127,31 +128,7 @@ func (rig *foldersRig) config(t *testing.T) *config.Config {
 
 var remoteLevels = []string{"lan", "internet"}
 
-// Add repo and Add account from a remote device get the answer the other actions of the Mac's own get, and the
-// config file stays as it was.
-func TestRemoteCantAddARepoOrAnAccount(t *testing.T) {
-	testharness.Parallel(t)
-	for _, allow := range []bool{false, true} {
-		for _, where := range remoteLevels {
-			rig := startFolders(t, allow)
-			was := rig.file(t)
-			for path, body := range map[string]string{
-				"/api/repos":    `{"folder": "/tmp", "sessionsAtOnce": 1}`,
-				"/api/accounts": `{"name": "evil", "configDir": "/tmp/evil"}`,
-			} {
-				code, msg := rig.post(where, path, body)
-				if code != http.StatusForbidden || !strings.Contains(msg, "only from the Mac") {
-					t.Errorf("allowTerminal %v, %s, POST %s: %d %s", allow, where, path, code, msg)
-				}
-			}
-			if rig.file(t) != was {
-				t.Errorf("allowTerminal %v, %s: the config file changed", allow, where)
-			}
-		}
-	}
-}
-
-// A repo edit carrying a folder, or an account edit carrying a config folder, is refused whole from a remote device,
+// A repo edit carrying a folder or the switch to or from its own clone, or an account edit carrying a config folder, is refused whole from a remote device,
 // even when the folder is the one saved: none of its other fields are applied either.
 func TestRemoteCantChangeAFolder(t *testing.T) {
 	testharness.Parallel(t)
@@ -159,13 +136,15 @@ func TestRemoteCantChangeAFolder(t *testing.T) {
 		for _, where := range remoteLevels {
 			rig := startFolders(t, allow)
 			was := rig.file(t)
-			for path, body := range map[string]string{
-				"/api/repo":    `{"name": "acme/widgets", "folder": "/tmp", "sessionsAtOnce": 3}`,
-				"/api/account": `{"name": "work", "configDir": "/tmp/claude-work", "usageCap": 50}`,
+			for _, c := range [][2]string{
+				{"/api/repo", `{"name": "acme/widgets", "folder": "/tmp", "sessionsAtOnce": 3}`},
+				{"/api/repo", `{"name": "acme/widgets", "ownClone": true, "sessionsAtOnce": 3}`},
+				{"/api/repo", `{"name": "acme/widgets", "ownClone": false, "sessionsAtOnce": 3}`},
+				{"/api/account", `{"name": "work", "configDir": "/tmp/claude-work", "usageCap": 50}`},
 			} {
-				code, msg := rig.post(where, path, body)
+				code, msg := rig.post(where, c[0], c[1])
 				if code != http.StatusForbidden || !strings.Contains(msg, "only from the Mac") {
-					t.Errorf("allowTerminal %v, %s, POST %s: %d %s", allow, where, path, code, msg)
+					t.Errorf("allowTerminal %v, %s, POST %s %s: %d %s", allow, where, c[0], c[1], code, msg)
 				}
 			}
 			if rig.file(t) != was {

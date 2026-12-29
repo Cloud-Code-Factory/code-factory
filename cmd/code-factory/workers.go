@@ -18,6 +18,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -90,7 +91,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }},
 		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), local()) },
-		Tools:    func() []workers.RepoTools { return workers.ToolsOf(cfg) }}
+		Tools:    repoTools(cfg)}
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "code-factory: workers %s: %v\n", cmd, err)
 		return 1
@@ -405,4 +406,13 @@ func withLogins(out []workers.Account, statuses []accounts.Status) []workers.Acc
 		}
 	}
 	return out
+}
+
+// repoTools are the repos' tools a worker needs, as cfg has them at each call. A go.mod read on GitHub, for a repo with no
+// checkout on this Mac, is kept for a while.
+func repoTools(cfg *config.Config) func() []workers.RepoTools {
+	var files tracker.Files
+	return func() []workers.RepoTools {
+		return workers.ToolsOf(cfg, func(repo string) []byte { return files.Get(repo, "go.mod") })
+	}
 }

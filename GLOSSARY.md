@@ -56,12 +56,16 @@ One part of a window's life on a machine (making its worktree, opening it, readi
 _Avoid_: action, operation
 
 **Gate**:
-The check a machine makes before a start (Begin): on the Mac the account's sign-in check, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. A resume passes it too; refused on either, the job stays as it was. Not the merge gate.
+The check a machine makes before a start (Begin): on the Mac the account's sign-in check, once the repo's own clone is there, on a worker its readiness check, for the job's own account. Refused on the Mac, the job fails; refused on a worker, nothing starts and the item stays in the queue. A resume passes it too; refused on either, the job stays as it was. Not the merge gate.
 _Avoid_: preflight
 
 **The Mac**:
 The macOS machine where code-factory is installed and runs its queue, dispatcher and console. Every job runs there unless it runs on a worker. Read on a phone or another device, it is still that Mac.
 _Avoid_: this machine, local, host, local machine
+
+**Own clone** (of a repo):
+The clone of a repo that code-factory makes and looks after on the Mac, at `~/code-factory/<owner>/<repo>`, as on a worker. A repo has one when its folder is left out of the config, as it is when the repo is added by its GitHub name; otherwise it uses the **folder** the operator gave. The repo's settings on the Mac switch between the two, for the next start. The first job or terminal on the Mac makes it, and its start is **cloning** until it is there; starts at once share one clone. Removing the repo leaves it.
+_Avoid_: managed clone, checkout (that is either one)
 
 **Worker**:
 Another machine that runs sessions for the Mac's code-factory, reached over SSH by an alias from the operator's `~/.ssh/config` or by the address and user the operator gave and the host key they confirmed. It has no queue, dispatcher or console of its own; gh is signed in there, and so is the account of each repo that may run on workers. An account that isn't ready there holds back only its own repos' jobs, and a repo gh there can't push to only its own (ADR 0018).
@@ -107,7 +111,7 @@ A shell or a Claude Code session opened by hand in a repo, in a tmux window of i
 _Avoid_: scratch session, ad-hoc job
 
 **Live terminal**:
-Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and signs an account in only then too; its open terminals close when the access that opened them ends. A remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
+Typing into the Mac's sessions from the console: a window's terminal, sending keys to a job's session, and opening a blank terminal. A remote device gets it only with `remote.allowTerminal` on, and only then signs an account in, lists the repos it can add, and adds one, by its GitHub name; its open terminals close when the access that opened them ends. A remote device never names a folder on the Mac, whatever the switch says (ADR 0009).
 _Avoid_: shell access, remote terminal
 
 **Screen in use**:
@@ -230,7 +234,7 @@ The console's first-run flow, shown while the config status is *missing* (or aft
 _Avoid_: onboarding, installer
 
 **Getting-started guide**:
-The console screen that shows, once, after Finish setup, and from the header's `?` icon, beside the Settings gear, at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo's checkout set up for those skills, each repo's labels on GitHub, its triage label among them, and, on the Mac's own console, an optional **Test this Mac**, which opens the Mac's details), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
+The console screen that shows, once, after Finish setup, and from the header's `?` icon, beside the Settings gear, at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo set up for those skills (in its checkout on the Mac, or on GitHub's default branch when it has none here), each repo's labels on GitHub, its triage label among them, and, on the Mac's own console, an optional **Test this Mac**, which opens the Mac's details), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
 _Avoid_: onboarding, tutorial
 
 **Open at login**:

@@ -479,3 +479,43 @@ func TestWhereJobsRun(t *testing.T) {
 		}
 	}
 }
+
+// A repo with no folder has its own clone, under the home folder at its name's place; one with a folder keeps it.
+func TestTheFolderARepoUsesOnTheMac(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"repos":[{"name":"acme/widgets"},{"name":"acme/gears","folder":"~/code/gears"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct {
+		own    bool
+		folder string
+	}{
+		"acme/widgets": {true, home + "/code-factory/acme/widgets"},
+		"acme/gears":   {false, home + "/code/gears"},
+	} {
+		if r, _ := c.Repo(name); r.OwnClone() != want.own || r.MacFolder("") != want.folder {
+			t.Errorf("%s: own clone %v at %s", name, r.OwnClone(), r.MacFolder(""))
+		}
+	}
+	// The clone's place is worked out, never saved.
+	if err := c.SetDefaultModel(config.ModelSonnet); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "code-factory") || strings.Count(string(b), `"folder"`) != 1 {
+		t.Errorf("saved: %s", b)
+	}
+	for _, name := range []string{"../widgets", "acme/..", "./widgets"} {
+		if err := os.WriteFile(path, []byte(`{"repos":[{"name":"`+name+`"}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := config.Load(path); err == nil {
+			t.Errorf("%s loads: its clone would be outside ~/code-factory", name)
+		}
+	}
+}

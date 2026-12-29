@@ -201,7 +201,8 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/repo", macForFolder, s.configured(s.editRepo))
 	s.handle("POST /api/default-model", anyDevice, s.configured(s.setDefaultModel))
 	s.handle("POST /api/skip-close-terminal-confirm", anyDevice, s.configured(s.setSkipCloseTerminalConfirm))
-	s.handle("POST /api/repos", macOnly, s.configured(s.addRepo))
+	s.handle("POST /api/repos", terminalMacForFolder, s.configured(s.addRepo))
+	s.handle("GET /api/github-repos", terminalOnly, s.gitHubRepos)
 	s.handle("POST /api/remove-repo", anyDevice, s.configured(s.removeRepo))
 	s.handle("POST /api/labels", anyDevice, s.configured(s.createLabel))
 	s.handle("POST /api/accounts", macOnly, s.configured(s.addAccount))
@@ -400,6 +401,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}, PullRequests: []OpenPullRequest{}}
 			s.autoView(&rs, repo, all)
 			s.appView(&rs, repo)
+			rs.Cloning = s.Jobs != nil && s.Jobs.Cloning(repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
 			switch {
 			case !read:

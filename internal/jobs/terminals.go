@@ -185,6 +185,9 @@ func (m *Manager) openNew(ctx context.Context, repo config.Repo, t state.Termina
 	}
 	defer st.end()
 	begun, dir, err := m.terminalDir(st.ctx, repo, acct, &t)
+	if err != nil && st.stopped() {
+		return state.Terminal{}, errStopped
+	}
 	if err != nil {
 		return state.Terminal{}, st.refused(err)
 	}
@@ -232,7 +235,7 @@ func (m *Manager) keepTerminal(ctx context.Context, st *starting, t state.Termin
 // on the branch t already names (a review terminal's), which it records on t. A gate that refuses, a machine that can't be reached and a failed first clone (with what gh and git
 // said) are refused; nothing is opened.
 func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config.Account, t *state.Terminal) (*machine.Start, string, error) {
-	what, where := "shell", "in "+repo.Folder
+	what, where := "shell", "in "+repo.MacFolder(m.home())
 	if t.Kind == state.TermClaude {
 		what = "Claude terminal"
 	}
@@ -243,7 +246,6 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 		where = "on " + t.Worker
 	}
 	refused := func(err error) error {
-		var cf machine.CloneFailed
 		switch {
 		case errors.As(err, new(config.NotFound)):
 			return noWorker(t.Worker)
@@ -251,8 +253,8 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 			return WorkerNotReady{Worker: t.Worker, Msg: err.Error() + ": no terminal opened"}
 		case errors.Is(err, machine.ErrUnreachable):
 			return terminalUnreachable(t.Worker, err)
-		case errors.As(err, &cf):
-			return Refused{fmt.Sprintf("no %s opened: %v", what, cf)}
+		case errors.As(err, new(machine.CloneFailed)), errors.As(err, new(machine.CloneBlocked)):
+			return Refused{fmt.Sprintf("no %s opened: %v", what, err)}
 		case t.Kind == state.TermClaude:
 			return Refused{fmt.Sprintf("no %s opened: couldn't make its worktree %s: %v", what, where, err)}
 		}
