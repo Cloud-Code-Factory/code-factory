@@ -647,7 +647,7 @@ section[aria-labelledby^="repo-"][data-open="false"] > .repo-head {
   top: calc(50% - 0.35em);
   left: 0;
 }
-/* the amber dot that marks needs-you, as on the tab's icon and the menu bar's */
+/* the amber dot that marks needs-you, as on the menu bar's icon */
 .needs-dot {
   display: inline-block;
   width: 0.7em;

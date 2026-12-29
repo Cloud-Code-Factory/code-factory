@@ -327,9 +327,7 @@ func TestTheBuiltInWorkloadIgnoresTheWorkersSettings(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, hook := range []string{"pre-commit", "commit-msg", "post-checkout"} {
-					if err := os.WriteFile(filepath.Join(hooks, hook), []byte("#!/bin/sh\ntouch ~/hooked "+r.home+"/hooked\nexit 1\n"), 0o700); err != nil {
-						t.Fatal(err)
-					}
+					writeScript(t, filepath.Join(hooks, hook), "#!/bin/sh\ntouch ~/hooked "+r.home+"/hooked\nexit 1\n")
 				}
 				settings := "[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n[core]\n\thooksPath = " + hooks +
 					"\n[init]\n\ttemplateDir = " + filepath.Dir(hooks) + "\n"

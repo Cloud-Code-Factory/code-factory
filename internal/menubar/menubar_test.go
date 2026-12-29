@@ -98,16 +98,16 @@ func TestPlainIconIsATemplate(t *testing.T) {
 	}
 }
 
-// The dotted robot carries the favicon's amber dot in its bottom-right corner, outlined so it shows on any menu bar;
+// The dotted robot carries an amber dot in its bottom-right corner, outlined so it shows on any menu bar;
 // the robot itself is black with white eyes and a white outline, readable on a light bar and a dark one.
 func TestDottedIconHasTheAmberDot(t *testing.T) {
 	img := decodeIcon(t, "the dotted icon", dottedIcon())
 	at := func(x, y int) color.NRGBA { return pixel(img, x, y) }
-	favicon := color.NRGBA{0xf5, 0xa6, 0x23, 0xff} // web/src/favicon.ts's #f5a623
+	amber := color.NRGBA{0xf5, 0xa6, 0x23, 0xff} // web/src/favicon.ts's #f5a623 too
 	n := 0
 	for y := 24; y < 36; y++ {
 		for x := 24; x < 36; x++ {
-			if at(x, y) == favicon {
+			if at(x, y) == amber {
 				n++
 			}
 		}
@@ -117,7 +117,7 @@ func TestDottedIconHasTheAmberDot(t *testing.T) {
 	}
 	for y := range 18 {
 		for x := range 18 {
-			if at(x, y) == favicon {
+			if at(x, y) == amber {
 				t.Fatalf("amber at (%d,%d), outside the dot", x, y)
 			}
 		}

@@ -159,8 +159,9 @@ Docker is never among them unless you tick **Install Docker too**, which is [a c
 own](/docs/where-jobs-run/#docker-on-a-worker).
 
 A repo's tool that Code Factory doesn't know, and that has no install command of yours, is listed under **Install by hand**
-too, with the repo that needs it. The **Install commands** section of the repo's settings says which tools those are. Only the
-console on this Mac can install on a worker.
+too, with the repo that needs it. The **Install commands** section of the repo's settings says which tools those are, and
+[Install pnpm on a worker](/docs/where-jobs-run/#example-install-pnpm-on-a-worker) goes through giving one a command. Only
+the console on this Mac can install on a worker.
 
 ## Sign it in
 

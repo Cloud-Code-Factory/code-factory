@@ -160,8 +160,8 @@ export function App() {
     const n = needsYou?.find((x) => waitKey(x) === key);
     return n ? { why: n.why, note: n.note } : {};
   };
-  // The tab's icon carries a dot while something needs you; while loading, without a token or on an error, it has none.
-  useFavicon((needsYou?.length ?? 0) > 0);
+  // The tab's icon carries how many things need you; while loading, without a token or on an error, it is plain.
+  useFavicon(needsYou?.length ?? 0);
   useEffect(() => {
     if (!needsYou) return;
     const now = new Set(needsYou.map(waitKey));
