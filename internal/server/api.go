@@ -37,16 +37,15 @@ type State struct {
 	// items as the wall display's summary, without its limit (display.go).
 	UpNext []DisplayNext `json:"upNext"`
 	Paused bool          `json:"paused"` // the global Pause: nothing starts by itself
-	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
-	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
-	// works. Never a pause on a repo.
-	MemoryPaused bool `json:"memoryPaused"`
+	// AutoHeld: every machine is held back, by a memory pause (MemoryPausedOn) or, for the Mac, by being slow (MacSlow), so
+	// Auto starts nothing new in any repo; running jobs carry on and Start by hand still works. Never a pause on a repo.
+	AutoHeld bool `json:"autoHeld"`
 	// MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
 	// nothing new on them, and the other machines carry on.
 	MemoryPausedOn []string `json:"memoryPausedOn,omitempty"`
 	// MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
 	MacTesting bool `json:"macTesting,omitempty"`
-	// MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on.
+	// MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on, and Auto places nothing new there.
 	MacSlow bool `json:"macSlow,omitempty"`
 	// QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
 	// none before the first.
@@ -382,7 +381,7 @@ type GlobalEstimate struct {
 	NotEstimated int      `json:"notEstimated"`                                                                           // repos with Auto on and no rate yet
 	Paused       int      `json:"paused"`                                                                                 // repos with Auto on, a rate and work left that pauses hold: not in Finish
 	AutoOff      int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
-	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 
 // Guide is GET /api/guide.
@@ -860,7 +859,7 @@ type Display struct {
 	// UpNext is the next item of each repo that has one, those with Auto on first.
 	UpNext      []DisplayNext `json:"upNext"`
 	UpNextCount int           `json:"upNextCount"`
-	// AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+	// AutoPaused: the global Pause, or every machine being held back, holds Auto in every repo.
 	AutoPaused   bool             `json:"autoPaused"`
 	Accounts     []DisplayAccount `json:"accounts"`
 	AccountCount int              `json:"accountCount"`

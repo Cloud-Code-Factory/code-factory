@@ -74,3 +74,43 @@ func TestASlowGitHubIsNoSlowMac(t *testing.T) {
 		t.Error("slow as GitHub is")
 	}
 }
+
+// Auto starts nothing on a slow Mac, and says so, and carries on by itself once the Mac keeps up.
+func TestAutoWaitsForASlowMac(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{BreakableTmux: true, TmuxLate: macLate, SlowRecovery: 8 * time.Second})
+	s.DelayTmux(macLate + time.Second)
+	s.WaitFor("a slow Mac", func() bool { return macSlow(s) })
+	s.MendTmux()
+	setAuto(t, s, true)
+	type consoleState struct {
+		MacSlow  bool  `json:"macSlow"`
+		AutoHeld bool  `json:"autoHeld"`
+		Jobs     []job `json:"jobs"`
+		Repos    []struct {
+			Machines []struct {
+				Why      string `json:"why"`
+				StartWhy string `json:"startWhy"`
+			} `json:"machines"`
+		} `json:"repos"`
+	}
+	read := func() (st consoleState) { // afresh each time: a field left out of the answer is off
+		s.GetJSON("/api/state", &st)
+		return st
+	}
+	time.Sleep(5 * testharness.Refresh)
+	st := read()
+	if !st.MacSlow || !st.AutoHeld || len(st.Jobs) != 0 {
+		t.Fatalf("on a slow Mac: %+v; want Auto held back and no job", st)
+	}
+	if m := st.Repos[0].Machines[0]; m.Why != "it is slow" || m.StartWhy != "" {
+		t.Errorf("the Mac on the repo's card: %+v", m)
+	}
+	s.WaitFor("Auto to start a job once the Mac keeps up", func() bool {
+		st := read()
+		if st.MacSlow && len(st.Jobs) > 0 {
+			t.Fatal("started a job on a slow Mac")
+		}
+		return len(st.Jobs) == 1 && !st.AutoHeld
+	})
+}

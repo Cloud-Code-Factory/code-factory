@@ -1,6 +1,6 @@
 ---
 title: Where jobs run
-description: Which machine a job runs on, with a repo's Where jobs run and Never use workers settings and the tools it needs, slots, Auto's choice, waiting for a worker, the memory pause, and starting by hand.
+description: Which machine a job runs on, with a repo's Where jobs run and Never use workers settings and the tools it needs, slots, Auto's choice, waiting for a worker, the memory pause, a slow Mac, and starting by hand.
 ---
 
 Without workers, every job runs on this Mac. Once you have [added a worker](/docs/add-a-worker/), each repo says
@@ -193,8 +193,9 @@ each job on a worker that is **ready** (its last readiness check passed) and has
 one with the most free slots, and by alias when two have as many. With **Workers first, then the Mac**, it uses this Mac
 only when no worker can take the job: every worker is full, not ready, unreachable, not checked yet, memory-paused,
 lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the repo's
-[account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. When no
-machine can take a job, Auto starts nothing more in that repo until a slot frees, and the log says why for each machine.
+[account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. While this Mac is
+[slow](#while-this-mac-is-slow), Auto passes it over too. When no machine can take a job, Auto starts nothing more in that
+repo until one can, and the log says why for each machine.
 
 While Auto is on and not paused, the repo's card says where its next job would go, such as `next job: box`. When that isn't the setting's
 first choice, it says why, such as `next job: The Mac (box: its 1 session at once is in use)`, and it says so when no machine
@@ -227,7 +228,7 @@ Tap it for the same list of every machine's full figures, and tap outside to clo
 
 Each machine has its own [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting). A machine whose pressure is critical
 takes no new Auto jobs; its running jobs carry on, and the other machines go on taking jobs. Only when every machine
-is at critical pressure does Auto pause as a whole. The header then names the machines it places nothing new on, such
+is held back, by its pressure or, for this Mac, by being [slow](#while-this-mac-is-slow), does Auto pause as a whole. The header then names the machines it places nothing new on, such
 as `Auto places nothing new on box: its memory pressure is critical. Jobs go to the other machines; running jobs carry
 on.` **Start** by hand still works on any machine.
 
@@ -240,6 +241,14 @@ counts as available, both here and in the header's figure, so an idle VM doesn't
 A worker whose pressure can't be read isn't paused, and the log says so once.
 
 ![The console with two workers: the header's Machines chip, red and naming box, opened to each machine's CPU and memory, box in red at critical pressure; a red line under it, partly covered, says Auto places nothing new there, and each job's window names the machine it runs on](../../../assets/shots/workers-memory-pause.png)
+
+## While this Mac is slow
+
+While the console says [**This Mac is slow**](/docs/faq/#this-mac-is-slow), Auto places nothing new on it, whatever its memory
+pressure. Jobs go on starting on workers that can take them, and otherwise wait in the queue; a repo that
+[never uses workers](#never-use-workers) waits for the Mac. With workers, the repo's card says why, such as `next job: no
+machine can take one (box: its 1 session at once is in use; The Mac: it is slow)`. Auto uses the Mac again by itself once it
+keeps up. **Start** by hand still works there. A worker is never passed over for being slow.
 
 ## Start by hand
 
@@ -266,8 +275,8 @@ Hover a disabled button for the reason it is disabled on the machine picked:
   terminal holds no slot, and an unreachable worker may be back, so you can still try one there. The menu greys out an
   unreachable worker too, but **Auto's pick** may still name it when a **Workers only** repo has none that can take a job.
 
-Any other reason, such as a failed readiness check or a [memory pause](#memory-pause-on-each-machine), keeps only Auto
-off: **Start** stays enabled, and a worker is checked afresh when you press it. **Start** starts the job on the machine
+Any other reason, such as a failed readiness check, a [memory pause](#memory-pause-on-each-machine) or a [slow Mac](#while-this-mac-is-slow), keeps
+only Auto off: **Start** stays enabled, and a worker is checked afresh when you press it. **Start** starts the job on the machine
 picked. A start by hand isn't held to the repo's sessions at once, but it is held to the machine's.
 
 A job uses the repo's account's own sign-in on the machine it runs on (see [Accounts on a

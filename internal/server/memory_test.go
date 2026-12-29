@@ -12,9 +12,9 @@ import (
 )
 
 type memoryState struct {
-	Paused       bool `json:"paused"`
-	MemoryPaused bool `json:"memoryPaused"`
-	Repos        []struct {
+	Paused   bool `json:"paused"`
+	AutoHeld bool `json:"autoHeld"`
+	Repos    []struct {
 		Name   string  `json:"name"`
 		Pauses []pause `json:"pauses"`
 	} `json:"repos"`
@@ -47,26 +47,26 @@ func TestTheStateSaysWhetherAMemoryPauseIsOn(t *testing.T) {
 	if _, err := store.UpdateAuto("acme/widgets", func(a *cfstate.Auto) bool { a.On = true; return true }); err != nil {
 		t.Fatal(err)
 	}
-	if st := memoryNow(t, h); st.MemoryPaused {
+	if st := memoryNow(t, h); st.AutoHeld {
 		t.Errorf("a memory pause before any: %+v", st)
 	}
 
-	if err := store.SetMemoryPaused(true); err != nil {
+	if err := store.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
 	st := memoryNow(t, h)
-	if !st.MemoryPaused || st.Paused {
-		t.Errorf("under a memory pause: memoryPaused %t, paused %t; want a memory pause and no global Pause", st.MemoryPaused, st.Paused)
+	if !st.AutoHeld || st.Paused {
+		t.Errorf("with every machine held back: autoHeld %t, paused %t; want Auto held back and no global Pause", st.AutoHeld, st.Paused)
 	}
 	r := st.Repos[0]
 	if len(r.Pauses) != 0 {
 		t.Errorf("a pause on the repo for memory: %+v", r.Pauses)
 	}
 
-	if err := store.SetMemoryPaused(false); err != nil {
+	if err := store.SetMachinesHeld(false); err != nil {
 		t.Fatal(err)
 	}
-	if st := memoryNow(t, h); st.MemoryPaused {
+	if st := memoryNow(t, h); st.AutoHeld {
 		t.Error("the memory pause is still on in the state after it lifted")
 	}
 }

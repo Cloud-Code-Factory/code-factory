@@ -27,6 +27,7 @@ type Mac struct {
 	lastLate time.Time // when a call last became late, or ended late
 	slow     bool
 	since    time.Time // when it became slow
+	changed  func()    // OnChange's
 }
 
 func or(d, usual time.Duration) time.Duration {
@@ -44,6 +45,14 @@ func (m *Mac) Slow() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.slow
+}
+
+// OnChange has changed called each time the Mac becomes slow or recovers, once Slow says so. It is called as a tmux call
+// ends or turns late, so it must be quick and make none itself.
+func (m *Mac) OnChange(changed func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.changed = changed
 }
 
 // Begin counts a tmux call on the Mac that starts now. It is late as soon as its time is up, still waiting or not. ended
@@ -68,9 +77,13 @@ func (m *Mac) Begin() (ended func(answered bool)) {
 		if became {
 			m.slow, m.since = true, m.lastLate
 		}
+		changed := m.changed
 		m.mu.Unlock()
 		if became {
 			slog.Warn("the Mac is slow: its tmux answers late")
+			if changed != nil {
+				changed()
+			}
 		}
 	})
 	return func(answered bool) {
@@ -88,10 +101,13 @@ func (m *Mac) Begin() (ended func(answered bool)) {
 		if recovered {
 			m.slow = false
 		}
-		took := now.Sub(m.since)
+		took, changed := now.Sub(m.since), m.changed
 		m.mu.Unlock()
 		if recovered {
 			slog.Info("the Mac is no longer slow", "after", took.Round(time.Second))
+			if changed != nil {
+				changed()
+			}
 		}
 	}
 }

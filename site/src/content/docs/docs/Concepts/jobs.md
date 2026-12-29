@@ -256,9 +256,13 @@ With Auto on, a repo starts nothing while:
   slot frees) and again before each start, so it stops as soon as pressure turns critical; warn doesn't pause, and CPU
   plays no part. The pause lifts by itself on the first pass that reads pressure below critical. With workers the
   pause is per machine: jobs go to the machines that aren't paused, and Auto pauses as a whole only when every
-  machine is (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
+  machine is held back (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
 
   ![The console under a memory pause: the header reads pressure critical and says Auto is paused, while two jobs keep working](../../../../assets/shots/console-memory-pause.png)
+- **This Mac is slow.** While the header says [**This Mac is slow**](/docs/faq/#this-mac-is-slow), Auto starts nothing new
+  on this Mac, so that it can recover. Jobs still go to workers that can take them, and otherwise wait in the queue; running
+  jobs are left alone, and **Start** by hand still works. Auto carries on by itself once the Mac keeps up. A slow GitHub
+  doesn't count.
 - **The repo's Auto is paused.** Its card shows an amber ⚠ beside the Auto switch; hover over it, tab to it or tap it
   to read why: two failed jobs in a row (click **Resume Auto**, beside the ⚠, once you've dealt with them), its account
   at its usage cap, or its account's login ended. The last

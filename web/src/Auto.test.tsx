@@ -242,7 +242,8 @@ describe("the memory pause", () => {
         { ...repo, auto: true },
         { ...repo, name: "acme/gadgets", auto: true },
       ],
-      memoryPaused: true,
+      autoHeld: true,
+      memoryPausedOn: [""],
     });
     openLink();
     render(<App />);
@@ -259,7 +260,7 @@ describe("the memory pause", () => {
   it("names the machines it is on while the others carry on", async () => {
     installFakeApi({
       repos: [{ ...repo, auto: true }],
-      memoryPaused: false,
+      autoHeld: false,
       memoryPausedOn: ["", "cf-linux"],
     });
     openLink();
@@ -275,7 +276,7 @@ describe("the memory pause", () => {
   it("says so for one worker", async () => {
     installFakeApi({
       repos: [{ ...repo, auto: true }],
-      memoryPaused: false,
+      autoHeld: false,
       memoryPausedOn: ["cf-linux"],
     });
     openLink();
@@ -290,7 +291,7 @@ describe("the memory pause", () => {
   it("says every machine when the workers are paused too", async () => {
     installFakeApi({
       repos: [{ ...repo, auto: true }],
-      memoryPaused: true,
+      autoHeld: true,
       memoryPausedOn: ["", "cf-linux"],
     });
     openLink();
@@ -303,7 +304,7 @@ describe("the memory pause", () => {
   });
 
   it("says nothing while it is off", async () => {
-    installFakeApi({ repos: [{ ...repo, auto: true }], memoryPaused: false });
+    installFakeApi({ repos: [{ ...repo, auto: true }], autoHeld: false });
     openLink();
     render(<App />);
     await panel();

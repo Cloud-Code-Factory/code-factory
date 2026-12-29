@@ -244,7 +244,7 @@ type File struct {
 	// LastActivity is when there was last activity (activity.go).
 	LastActivity time.Time `json:"lastActivity,omitzero"`
 	// Saved is when the file was last written: the last time this code-factory is known to have run, at which a
-	// restart ends a memory pause the file can't hold (auto.go).
+	// restart ends a hold of every machine the file can't hold (auto.go).
 	Saved time.Time `json:"saved,omitzero"`
 }
 
@@ -254,8 +254,8 @@ type Store struct {
 	mu   sync.Mutex
 	f    File
 	now  func() time.Time // the clock (tests set it); nil: time.Now
-	// memoryPaused: a memory pause is on (auto.go). Never in the file, so a restart starts with none.
-	memoryPaused bool
+	// machinesHeld: every machine is held back from Auto (auto.go). Never in the file, so a restart starts with it off.
+	machinesHeld bool
 }
 
 func (s *Store) clock() time.Time {
@@ -282,7 +282,7 @@ func openAt(path string, now func() time.Time) (*Store, error) {
 		return nil, err
 	}
 	// An Auto paused in a file written before paused time was kept starts its pause now, so it isn't counted as Auto time.
-	// One whose pause ended with the last run (a memory pause, never kept) ends it at the last save, the last time
+	// One whose pause ended with the last run (every machine held back, never kept) ends it at the last save, the last time
 	// the pause is known to have been on: the time code-factory wasn't running isn't paused time.
 	// It is saved now, or a restart before the next save would start that pause again later.
 	at, settled := s.clock(), false

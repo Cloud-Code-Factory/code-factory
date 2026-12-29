@@ -353,7 +353,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if s.Jobs != nil {
 		all = s.Jobs.Store.Jobs()
 		st.Paused = s.Jobs.Store.Paused()
-		st.MemoryPaused = s.Jobs.Store.MemoryPaused()
+		st.AutoHeld = s.Jobs.Store.MachinesHeld()
 		if s.Sched != nil {
 			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
 		}
@@ -393,8 +393,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()
-	// A memory pause holds every repo back as the global Pause does: no finish estimate under either.
-	held := st.Paused || st.MemoryPaused
+	// Every machine being held back holds every repo back as the global Pause does: no finish estimate under either.
+	held := st.Paused || st.AutoHeld
 	ests, estOK := make([]estimate.Repo, len(repos)), make([]bool, len(repos))
 	var wg sync.WaitGroup
 	for i, repo := range repos {

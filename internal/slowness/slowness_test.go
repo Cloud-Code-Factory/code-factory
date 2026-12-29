@@ -1,6 +1,7 @@
 package slowness_test
 
 import (
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -70,6 +71,24 @@ func TestAMinuteOfCallsInTimeEndsIt(t *testing.T) {
 		want(t, m, false, "after a minute of calls in time")
 		if all := log.All(); len(all) != 2 {
 			t.Errorf("logged: %v", all)
+		}
+	})
+}
+
+// Whoever asked is told once as the Mac becomes slow and once as it recovers, when Slow already says so.
+func TestAChangeIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &slowness.Mac{}
+		var told []bool
+		m.OnChange(func() { told = append(told, m.Slow()) })
+		for range 3 {
+			call(m, 6*time.Second, true)
+		}
+		time.Sleep(time.Minute)
+		call(m, 0, true)
+		call(m, 0, true)
+		if !slices.Equal(told, []bool{true, false}) {
+			t.Errorf("told %v, want slow, then not", told)
 		}
 	})
 }
