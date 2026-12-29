@@ -70,6 +70,7 @@ type Manager struct {
 	queues   tracker.Cache     // each repo's last queue read
 	idle     idleClock         // how long each busy job's screen has read idle (idle.go)
 	server   serverWatch       // the Mac's tmux server's pid, as the screen check last read it (server.go)
+	mac      macTmux           // the Mac's windows and panes, as last read (mactmux.go)
 
 	// serversMu guards what the round trips to the workers read of their tmux servers (server.go): each one's pid,
 	// the windows of code-factory's session there, and the workers whose jobs the restart check left until they are

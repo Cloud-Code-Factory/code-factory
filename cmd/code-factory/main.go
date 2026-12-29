@@ -549,6 +549,7 @@ func start(o options) (*started, error) {
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir, made: &sync.Map{}}}
 	h.Terms = term.New(tm)
+	h.Terms.Ended = func() { h.Jobs.AskMacTmux(time.Second) }
 	h.Resources = &resources.Sampler{Src: resources.System{}, MinTicks: resources.TicksPerSecond * uint64(runtime.NumCPU())}
 	if o.chooseFolder {
 		h.Chooser = picker.OSAScript{}
@@ -654,6 +655,10 @@ func start(o options) (*started, error) {
 			"recovered", runningJobs(store), "failed", wasRunning-runningJobs(store))
 		bg.start(
 			func(ctx context.Context) { h.Jobs.WatchScreens(ctx, o.screenCheck) },
+			// The Mac's windows, terminals and process ids, so that a state read never waits on its tmux.
+			func(ctx context.Context) {
+				h.Jobs.WatchMacTmux(ctx, func() time.Duration { return o.screenCheck })
+			},
 			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
 			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
 			// The hooks of jobs on workers, from their spools there.
