@@ -119,7 +119,8 @@ for.
    marked.
 2. Click **Run these commands**. Code Factory checks the machine again, runs them there one after the other, and shows
    their output as it comes.
-3. When they have ended, the machine is checked again, and the next step opens.
+3. When they have ended, the machine is checked again. With everything there, the next step opens. When a command ran without
+   failing but its tool still isn't found, or Go is still too old, the step says so and offers **Install again**.
 
 Node and Claude Code go under `~/.local` in your user's home on the worker, without root. Node is the version Code
 Factory needs, for the machine's OS and CPU, from [nodejs.org](https://nodejs.org/en/download), and is checked against

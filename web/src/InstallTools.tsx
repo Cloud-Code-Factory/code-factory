@@ -22,8 +22,9 @@ interface NotFound {
   found?: string;
 }
 
-// notFound are those tools, by what the last check found, problems. A tool is left out once the operator gave another
-// command for it than the one that ran.
+// notFound are those tools, by what the last check found, problems. One the check right after the install did find went
+// missing since, for which its commands aren't to blame. A tool is left out too once the operator gave another command for it
+// than the one that ran, or took theirs away, so that it is theirs to install.
 function notFound(install: Install | null, problems: Problem[], plan?: InstallPlan): NotFound[] {
   if (!install || (install.phase !== "done" && install.phase !== "failed")) return [];
   const missing = new Map<string, NotFound>();
@@ -34,8 +35,10 @@ function notFound(install: Install | null, problems: Problem[], plan?: InstallPl
   }
   return [...missing.values()].filter(({ tool }) => {
     const runs = install.runs.filter((r) => r.tools.includes(tool));
-    const now = plan?.commands.find((c) => c.own && c.tools.includes(tool));
-    return runs.length > 0 && runs.every((r) => r.state === "done") && (!now || runs.some((r) => r.command === now.command));
+    const now = plan?.commands.filter((c) => c.tools.includes(tool)) ?? [];
+    const own = now.find((c) => c.own);
+    const changed = own ? !runs.some((r) => r.command === own.command) : now.length > 0 && now.every((c) => c.byOperator);
+    return runs.length > 0 && runs.every((r) => r.state === "done") && !!install.missing?.includes(tool) && !changed;
   });
 }
 
@@ -118,7 +121,7 @@ export function InstallTools({
             : `The commands for ${toolName(tool)} ran without failing, but ${toolName(tool)} isn't on the PATH that Code Factory uses on ${worker}. Have it installed in ~/.local/bin or linked from there, for one.`}
         </p>
       ))}
-      {plan?.needsCurl && <p>Node, Claude Code and Go are downloaded with curl, which isn't there: install it, then press Check again.</p>}
+      {plan?.needsCurl && <p>Some of what's missing is downloaded with curl, which isn't there: install it, then press Check again.</p>}
       {choice}
       {planID && (
         <>

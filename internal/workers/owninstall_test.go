@@ -32,8 +32,12 @@ func TestOwnInstallCommandsInThePlan(t *testing.T) {
 	}
 	tmux := workers.Problem{Kind: workers.ProblemTool, Tools: []string{"tmux"}}
 	apt := workers.System{Manager: "apt", Runs: true, Sudo: true}
+	node := workers.Problem{Kind: workers.ProblemTool, Tools: []string{"claude"}}
+	gh := workers.Problem{Kind: workers.ProblemTool, Tools: []string{"gh", "tmux"}}
+	noCurl, asksNoCurl := workers.System{Manager: "apt", Runs: true, Sudo: true, NoCurl: true}, workers.System{Manager: "apt", NoCurl: true}
 	asks, root := workers.System{Manager: "apt"}, workers.System{Manager: "apt", Runs: true, Root: true}
 	const aptInstall = "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y "
+	const claudeLoad = "claude: curl --proto '=https' -f#Lo claude-install.sh https://claude.ai/install.sh"
 	type want struct {
 		line        string
 		own, differ []string
@@ -58,7 +62,21 @@ func TestOwnInstallCommandsInThePlan(t *testing.T) {
 		"different ones": {apt, []workers.RepoTools{needing("acme/a", "jq", "get jq"), needing("acme/b", "jq", "get jq 2"), needing("acme/c", "jq", "")}, []workers.Problem{lacks("acme/a", "jq"), lacks("acme/b", "jq"), lacks("acme/c", "jq")},
 			[]want{{"you jq: ", nil, ab}}},
 		"different ones for an old Go": {apt, []workers.RepoTools{needing("acme/a", "go", "get go"), needing("acme/b", "go", "get go 2")}, []workers.Problem{{Kind: workers.ProblemRepoGo, Repos: a}}, []want{{"you go: ", nil, ab}}},
-		"sudo":                         {apt, []workers.RepoTools{needing("acme/a", "just", "cd /tmp\nsudo apt-get install just")}, []workers.Problem{lacks("acme/a", "just")}, []want{{"sudo just: cd /tmp\nsudo apt-get install just", a, nil}}},
+		"Go before what may use it": {apt, []workers.RepoTools{needing("acme/a", "gopls", "go install gopls", "go", "get go")}, []workers.Problem{lacks("acme/a", "gopls", "go")},
+			[]want{{"go: get go", a, nil}, {"gopls: go install gopls", a, nil}}},
+		"a Go too old before what may use it": {apt, []workers.RepoTools{needing("acme/a", "gopls", "go install gopls", "go", "get go")}, []workers.Problem{lacks("acme/a", "gopls"), {Kind: workers.ProblemRepoGo, Repos: a}},
+			[]want{{"go: get go", a, nil}, {"gopls: go install gopls", a, nil}}},
+		"gofmt, with different ones for Go": {apt, []workers.RepoTools{needing("acme/a", "go", "get go", "gofmt", ""), needing("acme/b", "go", "get go 2")}, []workers.Problem{lacks("acme/a", "go", "gofmt"), lacks("acme/b", "go")},
+			[]want{{line: "you gofmt: "}, {"you go: ", nil, ab}}},
+		"gofmt, with a sudo for Go that asks": {asks, []workers.RepoTools{needing("acme/a", "go", "sudo get go", "gofmt", "")}, []workers.Problem{lacks("acme/a", "go", "gofmt")},
+			[]want{{line: "you gofmt: "}, {"you sudo go: sudo get go", a, nil}}},
+		"curl, which downloads need": {noCurl, []workers.RepoTools{needing("acme/a", "just", "get just", "curl", "get curl")}, []workers.Problem{node, lacks("acme/a", "just", "curl")},
+			[]want{{"curl: get curl", a, nil}, {line: claudeLoad}, {line: "claude: bash claude-install.sh"}, {"just: get just", a, nil}}},
+		"curl, where packages are the operator's": {asksNoCurl, []workers.RepoTools{needing("acme/a", "curl", "get curl")}, []workers.Problem{node, lacks("acme/a", "curl")},
+			[]want{{"curl: get curl", a, nil}, {line: claudeLoad}, {line: "claude: bash claude-install.sh"}}},
+		"different ones for curl, which downloads need": {noCurl, []workers.RepoTools{needing("acme/a", "curl", "get curl"), needing("acme/b", "curl", "get curl 2")}, []workers.Problem{node, gh, lacks("acme/a", "curl"), lacks("acme/b", "curl")},
+			[]want{{"you curl: ", nil, ab}, {line: "sudo tmux: sudo -n apt-get update"}, {line: "sudo tmux: " + aptInstall + "tmux"}}},
+		"sudo": {apt, []workers.RepoTools{needing("acme/a", "just", "cd /tmp\nsudo apt-get install just")}, []workers.Problem{lacks("acme/a", "just")}, []want{{"sudo just: cd /tmp\nsudo apt-get install just", a, nil}}},
 		"sudo, with no package manager known": {workers.System{Sudo: true}, []workers.RepoTools{needing("acme/a", "just", "/usr/bin/sudo get just")}, []workers.Problem{lacks("acme/a", "just")},
 			[]want{{"sudo just: /usr/bin/sudo get just", a, nil}}},
 		"sudo with a password": {asks, []workers.RepoTools{needing("acme/a", "just", "sudo get just", "cargo", "get cargo")}, []workers.Problem{lacks("acme/a", "just", "cargo")},
@@ -74,6 +92,9 @@ func TestOwnInstallCommandsInThePlan(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
+		}
+		if waits := name == "different ones for curl, which downloads need"; p != nil && p.NeedsCurl != waits {
+			t.Errorf("%s: it waits for curl: %v", name, p.NeedsCurl)
 		}
 		if p != nil && p.Go != nil {
 			t.Errorf("%s: it says it installs Go %+v", name, p.Go)
@@ -91,6 +112,33 @@ func TestDockerComesAfterOwnInstallCommands(t *testing.T) {
 	got := lines(workers.Setup{Last: &r}.DockerPlan())
 	if len(got) < 3 || got[0] != "just: get just" || got[1] != "sudo docker: sudo -n apt-get update" {
 		t.Errorf("the plan with Docker: %q", got)
+	}
+}
+
+// Docker's repository is downloaded with curl: the operator's own command for that runs first, and where repos give different
+// ones, Docker waits for it.
+func TestDockerWithAnOwnCommandForCurl(t *testing.T) {
+	plan := func(needs ...workers.RepoTools) *workers.InstallPlan {
+		r := workers.Readiness{OS: "linux", Arch: "amd64", Problems: []workers.Problem{{Kind: workers.ProblemRepoTools, Repos: []string{"acme/a"}, Tools: []string{"curl"}}}}.
+			On(workers.System{Manager: "apt", Runs: true, Sudo: true, NoCurl: true}).NeedsGo(needs...).WithDocker(workers.DockerMissing, "on-debian", "systemd")
+		return workers.Setup{Last: &r}.DockerPlan()
+	}
+	p := plan(needing("acme/a", "curl", "get curl"))
+	if got := lines(p); p.NeedsCurl || got[0] != "curl: get curl" || got[1] != "sudo docker: sudo -n apt-get update" || strings.HasSuffix(got[2], " curl") {
+		t.Errorf("with one: %q", got)
+	}
+	p = plan(needing("acme/a", "curl", "get curl"), needing("acme/b", "curl", "get curl 2"))
+	if !p.NeedsCurl || p.ID != "" || len(p.Runs()) != 0 {
+		t.Errorf("with different ones: %q", lines(p))
+	}
+}
+
+// What an install's end says is still missing.
+func TestToolsMissing(t *testing.T) {
+	r := workers.Readiness{Problems: []workers.Problem{{Kind: workers.ProblemTool, Tools: []string{"tmux", "make"}}, {Kind: workers.ProblemNode}, {Kind: workers.ProblemGitHubSignIn},
+		{Kind: workers.ProblemRepoTools, Tools: []string{"make", "just"}}, {Kind: workers.ProblemRepoGo}}}
+	if got := r.ToolsMissing(); !slices.Equal(got, []string{"tmux", "make", "node", "just", "go"}) {
+		t.Errorf("got %q", got)
 	}
 }
 

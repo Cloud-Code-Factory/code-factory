@@ -46,7 +46,28 @@ func (r *Readiness) lacksOwnSudo() bool {
 	return !r.system.root && slices.ContainsFunc(r.ownTools(), func(t repoTool) bool { return sudoWord.MatchString(r.installs[t.name].command) })
 }
 
-// ownTools are the repos' tools the check found missing, or for Go too old, that the operator gave a command for.
+// leftToOperator says whether tool, which has an own command or different ones, is the operator's to install: repos give
+// different ones, or sudo would ask for a password.
+func (r *Readiness) leftToOperator(tool string) bool {
+	command := r.installs[tool].command
+	return command == "" || sudoWord.MatchString(command) && !r.system.root && !r.system.sudo
+}
+
+// sameCommand splits tools, which ownTools has, into tool with those that have the same command, and the rest.
+func (r *Readiness) sameCommand(tools []repoTool, tool string) (same, rest []repoTool) {
+	command := r.installs[tool].command
+	for _, t := range tools {
+		if t.name == tool || command != "" && r.installs[t.name].command == command {
+			same = append(same, t)
+		} else {
+			rest = append(rest, t)
+		}
+	}
+	return same, rest
+}
+
+// ownTools are the repos' tools the check found missing, or for Go too old, that the operator gave a command for. Go is
+// first: another's command may use it (go install).
 func (r *Readiness) ownTools() []repoTool {
 	tools := r.repoTools()
 	for _, p := range r.Problems {
@@ -54,7 +75,17 @@ func (r *Readiness) ownTools() []repoTool {
 			tools = append(tools, repoTool{"go", p.Repos})
 		}
 	}
-	return slices.DeleteFunc(tools, func(t repoTool) bool { return !r.ownInstalled(t.name) })
+	tools = slices.DeleteFunc(tools, func(t repoTool) bool { return !r.ownInstalled(t.name) })
+	slices.SortStableFunc(tools, func(a, b repoTool) int {
+		switch {
+		case a.name == "go" && b.name != "go":
+			return -1
+		case b.name == "go" && a.name != "go":
+			return 1
+		}
+		return 0
+	})
+	return tools
 }
 
 // installOwn are the commands for tools, which ownTools has: one for all the tools that have the same, and one with no
@@ -70,8 +101,7 @@ func (r *Readiness) installOwn(tools []repoTool) []InstallCommand {
 		}
 		i := slices.IndexFunc(out, func(c InstallCommand) bool { return c.Command == own.command })
 		if i < 0 {
-			sudo := sudoWord.MatchString(own.command)
-			i, out = len(out), append(out, InstallCommand{Command: own.command, Sudo: sudo, ByOperator: sudo && !r.system.root && !r.system.sudo})
+			i, out = len(out), append(out, InstallCommand{Command: own.command, Sudo: sudoWord.MatchString(own.command), ByOperator: r.leftToOperator(t.name)})
 		}
 		c := &out[i]
 		c.Tools = append(c.Tools, t.name)

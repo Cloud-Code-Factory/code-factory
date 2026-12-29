@@ -139,7 +139,8 @@ type InstallPlan struct {
 	Root bool `json:"root,omitempty"`
 	// Go is the version of Go it installs, and why that one; nil when it installs none.
 	Go *InstallGo `json:"go,omitempty"`
-	// NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
+	// NeedsCurl says that what is downloaded (Node, Claude Code, Go, and gh or Docker from their own repositories) is left
+	// out until the operator has installed curl.
 	NeedsCurl bool `json:"needsCurl,omitempty"`
 }
 
@@ -202,6 +203,8 @@ type Install struct {
 	Phase  InstallPhase  `json:"phase" tstype:"'' | 'starting' | 'running' | 'checking' | 'done' | 'failed'"`
 	Runs   []InstallRun  `json:"runs"` // the commands it runs, in order
 	Error  string        `json:"error,omitempty"`
+	// Missing are the tools the check after it still found missing, or too old.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // InstallRunState is how far one command of an install is.

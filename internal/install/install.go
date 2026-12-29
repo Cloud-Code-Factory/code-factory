@@ -60,6 +60,8 @@ type Manager struct {
 	OnStart func(worker string, choice workers.InstallChoice) error
 	// OnEnded checks the worker again: its commands have ended.
 	OnEnded func(worker string)
+	// Missing are the tools that check found missing (workers.Readiness.ToolsMissing); nil: it isn't asked.
+	Missing func(worker string) []string
 	// Timeout is how long an install's commands may run in all; 0: DefaultTimeout.
 	Timeout time.Duration
 	// Folder is the folder under the worker's home that the commands run in, one per Manager; "": workers.InstallDir.
@@ -205,8 +207,13 @@ func (m *Manager) run(worker string, r *run) {
 	if check && m.OnEnded != nil {
 		m.OnEnded(worker)
 	}
+	var missing []string
+	if check && m.Missing != nil {
+		missing = m.Missing(worker)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	r.st.Missing = missing
 	r.endUse()
 	r.st.Phase = workers.InstallDone
 	if failed != "" {
@@ -302,14 +309,18 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	case i < 0:
 		return "its folder on " + worker + " couldn't be made" + after(w.said)
 	case errors.As(err, &exit):
-		return fmt.Sprintf("%s failed (exit %d)", firstLine(r.st.Runs[i].Command), exit.ExitCode())
+		return fmt.Sprintf("%s failed (exit %d)", nameOf(r.runs[i]), exit.ExitCode())
 	}
-	return firstLine(r.st.Runs[i].Command) + " failed: " + err.Error()
+	return nameOf(r.runs[i]) + " failed: " + err.Error()
 }
 
-// firstLine is the first line of a command, which says enough of one that writes a whole file.
-func firstLine(command string) string {
-	l, _, _ := strings.Cut(command, "\n")
+// nameOf is what a failure calls a command: its first line, which says enough of one that writes a whole file. Of the
+// operator's own with more lines, whose first may be no more than set -e, it is what it was to install.
+func nameOf(c workers.InstallCommand) string {
+	l, _, more := strings.Cut(c.Command, "\n")
+	if more && len(c.Own) > 0 {
+		return "your install command for " + strings.Join(c.Tools, ", ")
+	}
 	return l
 }
 

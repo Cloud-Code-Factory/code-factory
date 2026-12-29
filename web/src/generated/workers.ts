@@ -171,7 +171,8 @@ export interface InstallPlan {
    */
   go?: InstallGo;
   /**
-   * NeedsCurl says Node, Claude Code and Go are left out until the operator has installed curl, which downloads them.
+   * NeedsCurl says that what is downloaded (Node, Claude Code, Go, and gh or Docker from their own repositories) is left
+   * out until the operator has installed curl.
    */
   needsCurl?: boolean;
 }
@@ -248,6 +249,10 @@ export interface Install {
   phase: '' | 'starting' | 'running' | 'checking' | 'done' | 'failed';
   runs: InstallRun[]; // the commands it runs, in order
   error?: string;
+  /**
+   * Missing are the tools the check after it still found missing, or too old.
+   */
+  missing?: string[];
 }
 /**
  * InstallRunState is how far one command of an install is.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -139,6 +140,19 @@ func TestAFailedInstallNamesItsCommandAndCanBeTriedAgain(t *testing.T) {
 	}
 	if st = r.wait(t, "the end", ended); st.Phase != workers.InstallDone || len(st.Runs) != 1 || !r.has("third") {
 		t.Errorf("tried again: %+v", st)
+	}
+}
+
+// The operator's own command of several lines is named by its tools when it fails: its first line may say nothing. What the
+// check after an install still found missing is kept with it.
+func TestAFailedOwnCommandIsNamedByItsTools(t *testing.T) {
+	r := newRig(t)
+	r.Missing = func(worker string) []string { return []string{worker + "-tool"} }
+	r.plan.Commands = []workers.InstallCommand{{Tools: []string{"just", "jq"}, Own: []string{"acme/a"}, Command: "set -e\nexit 22"}}
+	r.start(t)
+	st := r.wait(t, "the end", ended)
+	if st.Error != "your install command for just, jq failed (exit 22)" || !slices.Equal(st.Missing, []string{"box-tool"}) {
+		t.Errorf("%+v", st)
 	}
 }
 

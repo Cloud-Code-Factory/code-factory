@@ -436,7 +436,7 @@ func TestInstallingWithTheOperatorsOwnCommand(t *testing.T) {
 	}
 	was := save("echo nothing installed")
 	s.run()
-	if st := s.waitFor("the command that installs nothing", ended); st.Phase != workers.InstallDone || st.Runs[0].Output != "nothing installed\n" || !s.lacks(workers.ProblemRepoTools, tool) {
+	if st := s.waitFor("the command that installs nothing", ended); st.Phase != workers.InstallDone || st.Runs[0].Output != "nothing installed\n" || !slices.Contains(st.Missing, tool) || !s.lacks(workers.ProblemRepoTools, tool) {
 		t.Errorf("a command that leaves no tool: %+v, then %+v", st, s.tools().Problems)
 	}
 	if code, b := s.Post("/api/start", job); code == http.StatusOK || !strings.Contains(string(b), "it lacks "+tool) {

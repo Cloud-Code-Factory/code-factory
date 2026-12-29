@@ -365,11 +365,11 @@ describe("Installing a worker's tools", () => {
     api.installs.box = { phase: "running", runs: [{ tools: ["just"], command: "get just", state: "running" }] };
     let row = await openBox();
     expect(await tools(row).findByText("Installing on box…")).toBeInTheDocument();
-    api.installs.box = { phase: "failed", error: "get jq failed (exit 1)", runs: [{ tools: ["just"], command: "get just", state: "done" }, { tools: ["jq"], command: "get jq", state: "failed" }] };
+    api.installs.box = { phase: "failed", missing: ["just", "jq"], error: "get jq failed (exit 1)", runs: [{ tools: ["just"], command: "get just", state: "done" }, { tools: ["jq"], command: "get jq", state: "failed" }] };
     const said = "The commands for just ran without failing, but just isn't on the PATH that Code Factory uses on box.";
     expect(await tools(row).findByText(said, { exact: false })).toBeInTheDocument();
     expect(step(row, "Tools")).not.toHaveTextContent("The commands for jq");
-    api.installs.box = { phase: "done", runs: [{ tools: ["just"], command: "get just", state: "done" }] };
+    api.installs.box = { phase: "done", missing: ["just"], runs: [{ tools: ["just"], command: "get just", state: "done" }] };
     cleanup();
     row = await openBox(); // still said when Settings opens again
     expect(await tools(row).findByText(said, { exact: false })).toBeInTheDocument();
@@ -377,6 +377,20 @@ describe("Installing a worker's tools", () => {
     put(api, lacksJust("get just 2"));
     fireEvent.click(within(row).getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(step(row, "Tools")).not.toHaveTextContent("ran without failing"));
+  });
+
+  it.each([
+    ["the check right after it found the tool, which went missing since", [], { own: ["acme/api"], command: "get just" }],
+    ["the operator took their command away", ["just"], { byOperator: true }],
+  ])("doesn't blame an old install when %s", async (_, missing, now) => {
+    const problems = [problem("repo-tools", { blocks: false, repos: ["acme/api"], tools: ["just"] })];
+    const api = fake(box({ setup: steps({ tools: { state: "needs-you", problems, plan: { id: "p1", commands: [{ tools: ["just"], repos: ["acme/api"], ...now }] } } }) }));
+    api.installs.box = { phase: "done", missing, runs: [{ tools: ["just"], command: "get just", state: "done", output: "" }] };
+    const row = await openBox();
+    await act(async () => {}); // the old install is read
+    await waitFor(() => expect(api.calls.some((c) => c.path.startsWith("/api/worker/install"))).toBe(true));
+    expect(step(row, "Tools")).not.toHaveTextContent("ran without failing");
+    expect(step(row, "Tools")).not.toHaveTextContent("Install again");
   });
 
   it("says which command failed, with its output, and then plans only what is still missing", async () => {

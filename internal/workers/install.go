@@ -36,6 +36,7 @@ func (s Setup) DockerPlan() *InstallPlan {
 }
 
 func (s Setup) plan(docker bool) *InstallPlan {
+	chosen := docker
 	if s.Remote || s.Last == nil || s.Last.OS == "" || s.Last.Arch == "" {
 		return nil
 	}
@@ -65,6 +66,7 @@ func (s Setup) plan(docker bool) *InstallPlan {
 	if ownGo || !oldGo && !slices.ContainsFunc(repo, func(t repoTool) bool { return t.name == "go" }) {
 		golang = nil
 	}
+	goByHand := ownGo && s.Last.leftToOperator("go")
 	// What another part of the plan installs: the tools every worker needs, which a repo may list too, and what comes with
 	// Node and Go. installOwn sees to those with a command of the operator's own.
 	repo = slices.DeleteFunc(repo, func(t repoTool) bool {
@@ -77,7 +79,7 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		case "npm", "npx":
 			return node != nil
 		case "go", "gofmt":
-			return golang != nil || ownGo
+			return golang != nil || ownGo && !goByHand
 		}
 		return false
 	})
@@ -96,15 +98,28 @@ func (s Setup) plan(docker bool) *InstallPlan {
 			node = nil // the build is there: only the library is missing
 		}
 	}
+	isCurl := func(t repoTool) bool { return t.name == "curl" }
+	ownCurl := slices.ContainsFunc(own, isCurl)
+	curlByHand := ownCurl && s.Last.leftToOperator("curl")
 	if s.Last.noCurl && (node != nil || claude || golang != nil || s.Last.system.addsRepository(system)) {
-		system = append(system, "curl")
-		if !s.Last.system.runs {
-			// The operator installs it, and the downloads are planned once it is there.
-			plan.NeedsCurl, node, claude, golang = node != nil || claude || golang != nil, nil, false, nil
+		byHand := !s.Last.system.runs
+		if ownCurl {
+			// The operator's own command for it comes first then, with the other tools it is for.
+			var first []repoTool
+			first, own = s.Last.sameCommand(own, "curl")
+			plan.Commands = append(plan.Commands, s.Last.installOwn(first)...)
+			if byHand = curlByHand; byHand && s.Last.system.runs && s.Last.system.addsRepository(system) {
+				system = slices.DeleteFunc(system, func(t string) bool { _, ok := packageRepositories[t]; return ok })
+				plan.NeedsCurl = true
+			}
+		} else {
+			system = append(system, "curl")
 		}
-		// Nor is it installed twice, by an own command too: it is needed before those run.
-		isCurl := func(t repoTool) bool { return t.name == "curl" }
-		repo, own = slices.DeleteFunc(repo, isCurl), slices.DeleteFunc(own, isCurl)
+		if byHand {
+			// The operator installs it, and the downloads are planned once it is there.
+			plan.NeedsCurl, node, claude, golang = plan.NeedsCurl || node != nil || claude || golang != nil, nil, false, nil
+		}
+		repo = slices.DeleteFunc(repo, isCurl) // nor is it installed twice
 	}
 	if len(system) > 0 {
 		plan.Commands = append(plan.Commands, s.Last.system.installPackages(s.Last.OS, system, false)...)
@@ -134,7 +149,10 @@ func (s Setup) plan(docker bool) *InstallPlan {
 	plan.Commands = append(plan.Commands, s.Last.installOwn(own)...)
 	if len(dockerFor) > 0 {
 		var cmds []InstallCommand
-		noCurl := s.Last.noCurl && !slices.Contains(system, "curl")
+		noCurl := s.Last.noCurl && !slices.Contains(system, "curl") && !ownCurl
+		if docker && curlByHand && s.Last.OS == "linux" {
+			docker, plan.NeedsCurl = false, true // its repository is downloaded
+		}
 		if docker {
 			refreshed := len(system) > 0 || slices.ContainsFunc(tools, func(c InstallCommand) bool { return !c.ByOperator })
 			cmds = s.Last.system.installDocker(s.Last.OS, s.Last.docker, refreshed, noCurl)
@@ -150,7 +168,7 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		return nil
 	}
 	if len(plan.Runs()) > 0 {
-		b, _ := json.Marshal([]any{s.Last.OS, s.Last.Arch, plan.Commands, docker})
+		b, _ := json.Marshal([]any{s.Last.OS, s.Last.Arch, plan.Commands, chosen})
 		sum := sha256.Sum256(b)
 		plan.ID = hex.EncodeToString(sum[:16])
 	}
