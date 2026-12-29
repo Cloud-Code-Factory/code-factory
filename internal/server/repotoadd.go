@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
@@ -52,4 +53,24 @@ func nameOnGitHub(ctx context.Context, typed string) (string, error) {
 		return r.Name, config.Invalid{Msg: "gh's sign-in on the Mac can't push to " + r.Name + ", which its jobs need"}
 	}
 	return r.Name, nil
+}
+
+// gitHubRepos lists the repos gh's sign-in can push to (GET /api/github-repos), for Add repo's name field to search:
+// the last pushed to first, those the config has marked. It needs no config. 502, with what gh said, when they can't be
+// read. Only from the Mac, as adding a repo is.
+func (s *Server) gitHubRepos(w http.ResponseWriter, r *http.Request) {
+	names, err := tracker.MyRepos(r.Context())
+	if err != nil {
+		configError(w, githubError{err.Error()})
+		return
+	}
+	added := map[string]bool{}
+	for _, repo := range s.cfg.RepoList() {
+		added[strings.ToLower(repo.Name)] = true
+	}
+	list := make([]GitHubRepo, len(names))
+	for i, name := range names {
+		list[i] = GitHubRepo{Name: name, Added: added[strings.ToLower(name)]}
+	}
+	writeJSON(w, http.StatusOK, list)
 }

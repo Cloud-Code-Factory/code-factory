@@ -1,7 +1,8 @@
 import { useContext, useRef } from "react";
 import type { RepoAdd } from "./api";
-import { CheckField, Field } from "./Field";
+import { CheckField } from "./Field";
 import { FolderField, NamesFolders } from "./FolderField";
+import { RepoNameField } from "./RepoNameField";
 
 // RepoPlace is which repo to add: its GitHub name, or, with "Use a folder I already have" ticked, its folder on the Mac.
 // value holds the one chosen and never both, as the server asks (RepoAdd); changing the choice empties it. Where the page
@@ -42,28 +43,5 @@ export function RepoPlace({
         </CheckField>
       )}
     </>
-  );
-}
-
-// RepoNameField takes a repo's GitHub name, typed as owner/name or pasted as a link. The server reads it (and refuses
-// what it can't use), so it goes as typed.
-export function RepoNameField({ value, onChange }: { value: string; onChange: (name: string) => void }) {
-  return (
-    <Field label="GitHub name" hint="Its owner/name, or a link to it on GitHub. Code Factory clones it when a job or terminal on the Mac first needs it.">
-      {(id) => (
-        <input
-          id={id}
-          type="text"
-          required
-          placeholder="owner/name"
-          autoCapitalize="none"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </Field>
   );
 }

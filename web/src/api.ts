@@ -15,6 +15,7 @@ export type {
   ConfigStatus,
   DisplayLinksSent,
   Enrollment,
+  GitHubRepo,
   GlobalEstimate,
   Guide,
   Job,
@@ -66,6 +67,7 @@ import type {
   CloudStatus,
   ConfigStatus,
   Enrollment,
+  GitHubRepo,
   Guide,
   Job,
   MacSuggestion,
@@ -391,6 +393,12 @@ export async function startJob(
 
 export async function addRepo(add: RepoAdd): Promise<void> {
   await call("/api/repos", { method: "POST", body: JSON.stringify(add) });
+}
+
+// getGitHubRepos lists the repos gh's sign-in on the Mac can push to, the last pushed to first, those the config has
+// marked. It works with no config too. A list that couldn't be read throws what gh said. Aborting signal ends the reading.
+export async function getGitHubRepos(signal?: AbortSignal): Promise<GitHubRepo[]> {
+  return call<GitHubRepo[]>("/api/github-repos", { signal });
 }
 
 // getSetupDefaultAccount is the setup wizard's check of the default account (GET /api/setup/default-account):

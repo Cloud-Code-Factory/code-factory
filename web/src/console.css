@@ -1032,6 +1032,55 @@ form[aria-label^="Usage cap"] {
   color: var(--muted);
   font-size: 0.85em;
 }
+/* the repos to pick from under Add repo's GitHub name (RepoNameField.tsx): a list that scrolls, no taller than leaves the
+   field in view above a phone's keyboard (--vv-height, Modal.tsx); the highlighted one is marked by a bar too */
+.field > .control:has(> .repo-options) {
+  flex-wrap: wrap;
+}
+.repo-options {
+  flex-basis: 100%;
+  min-width: 0;
+  max-height: min(14rem, 35vh, calc(var(--vv-height, 100dvh) * 0.35));
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.repo-options > [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s1) var(--s2);
+  border-left: 3px solid transparent;
+  cursor: pointer;
+}
+.repo-options > [role="option"] > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.repo-options > [role="option"]:hover {
+  background: var(--row);
+}
+.repo-options > [role="option"][aria-selected="true"] {
+  background: var(--busy-bg);
+  border-left-color: var(--accent);
+}
+.repo-options > [role="option"][aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+.repo-added {
+  flex: none;
+  font-size: 0.85em;
+}
+.repo-list-status {
+  white-space: pre-line; /* gh's lines, when it says why there is no list */
+  overflow-wrap: anywhere;
+}
 /* a Claude config folder the setup wizard found (Setup.tsx): a field row, the folder in the label column */
 fieldset.found-folder {
   margin: 0;
@@ -2249,6 +2298,9 @@ button.terminal-live {
 @media (pointer: coarse) {
   dialog.modal :is(button, [role="tab"]),
   dialog.modal .control > label {
+    min-height: 44px;
+  }
+  .repo-options > [role="option"] {
     min-height: 44px;
   }
 }
