@@ -400,6 +400,7 @@ export interface RepoAdd {
   name?: string;
   /**
    * Folder is a checkout of the repo on the Mac, whose owner/name is its GitHub remote's.
+   * Only the Mac's console sends it: a remote device's request that has it at all is refused whole (ADR 0009).
    */
   folder?: string;
   sessionsAtOnce: number /* int */; // 0 is 1

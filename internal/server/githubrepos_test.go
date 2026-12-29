@@ -89,16 +89,3 @@ func TestGitHubReposSaysWhatGhSaid(t *testing.T) {
 	}
 	refusals.Check(t, "gitHubReposBadCredentials", code, b)
 }
-
-// It is the Mac's alone, as adding a repo is (ADR 0009).
-func TestRemoteCantListGitHubRepos(t *testing.T) {
-	testharness.Parallel(t)
-	for _, allow := range []bool{false, true} {
-		rig := startFolders(t, allow)
-		for _, where := range remoteLevels {
-			if code, msg := rig.get(where, "/api/github-repos"); code != http.StatusForbidden || !strings.Contains(msg, "only from the Mac") {
-				t.Errorf("allowTerminal %v, %s: %d %s", allow, where, code, msg)
-			}
-		}
-	}
-}

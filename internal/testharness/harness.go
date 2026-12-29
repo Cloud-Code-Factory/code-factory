@@ -354,6 +354,15 @@ func Binary(t *testing.T) string {
 	return filepath.Join(build(t), "code-factory")
 }
 
+// UseFakesHere has this process find the harness's fakes first on PATH too, its gh answering as s's Options say: for a
+// test that asks a server in process, where one of its own can't be reached, as from a remote device. The environment is
+// the whole process's, so the test is Serial.
+func (s *Server) UseFakesHere() {
+	s.t.Helper()
+	s.t.Setenv("PATH", filepath.Dir(Binary(s.t))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	s.t.Setenv("FAKE_GH_DIR", s.ghDir)
+}
+
 func moduleRoot() (string, error) {
 	out, err := exec.Command("go", "env", "GOMOD").Output()
 	if err != nil {

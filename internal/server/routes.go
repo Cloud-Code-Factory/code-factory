@@ -17,16 +17,21 @@ const (
 	// anyDevice: the API, for any signed-in device.
 	anyDevice
 	// macOnly: the API, never from a remote device, once signed in ("only from the Mac"): what works this machine
-	// itself (the folder picker on its screen, setup, the update), names a folder on it (adding a repo or an account,
-	// ADR 0009), or manages remote access, passkeys (ADR 0005) and workers.
+	// itself (the folder picker on its screen, setup, the update), names a folder on it (adding an account, ADR 0009),
+	// or manages remote access, passkeys (ADR 0005) and workers.
 	macOnly
 	// terminalOnly: the API that works a session's keyboard (the live terminal, typing into a session, opening or
-	// closing a blank terminal) and Sign in, which can switch an account to another Claude login whose owner then sees
-	// its sessions (ADR 0009): for a signed-in device only with remote.allowTerminal.
+	// closing a blank terminal), Sign in, which can switch an account to another Claude login whose owner then sees
+	// its sessions, and the list of repos to add (ADR 0009): for a signed-in device only with remote.allowTerminal.
 	terminalOnly
 	// macForFolder: the API, for any signed-in device, but an edit that names a folder is the Mac's alone (ADR 0009).
 	// The guard never reads a body: the handler refuses the folder (thisMachine).
 	macForFolder
+	// terminalMacForFolder: adding a repo, for a signed-in device only with remote.allowTerminal, and only by its GitHub
+	// name: a request that names a folder is the Mac's alone, whatever is allowed (ADR 0009). The guard never reads a
+	// body, so it lets the request through and the handler refuses both: the folder (thisMachine), then a device without
+	// the terminal (terminalHere).
+	terminalMacForFolder
 	// consolePage is the page itself: at the LAN level before the token; at the Internet level with a passkey
 	// session, a device without one sent to sign in.
 	consolePage
@@ -65,7 +70,8 @@ const (
 
 var ruleNames = map[rule]string{noRoute: "no route", anyDevice: "any device", macOnly: "the Mac only",
 	terminalOnly: "only with the live terminal allowed", macForFolder: "the Mac only for a folder",
-	consolePage: "the console page", consoleAsset: "the console's assets", installFile: "the install files",
+	terminalMacForFolder: "the live terminal, never a folder",
+	consolePage:          "the console page", consoleAsset: "the console's assets", installFile: "the install files",
 	serviceWorker: "the service worker", enrollPage: "the enroll page", enrollCall: "enrollment",
 	signInPage: "the sign-in page", signInCall: "passkey sign-in", macPage: "the Mac's page",
 	displayPage: "the wall display", displaySummary: "the wall display's summary"}
@@ -105,11 +111,24 @@ func (s *Server) ruleOf(r *http.Request) rule {
 	return noRoute
 }
 
-// thisMachine refuses a request that came through the remote listener. Only the folder rule (macForFolder) uses it,
-// in the handler, as only the handler reads the body: every other rule is the guard's.
+// thisMachine refuses a request that came through the remote listener. Only the folder rules (macForFolder,
+// terminalMacForFolder) use it, in the handler, as only the handler reads the body: every other rule is the guard's.
 func thisMachine(w http.ResponseWriter, r *http.Request) bool {
 	if remoteRequest(r) != nil {
 		httpError(w, http.StatusForbidden, "only from the Mac")
+		return false
+	}
+	return true
+}
+
+// noTerminal is why a remote device without the live terminal is refused what goes with it.
+const noTerminal = "the live terminal isn't allowed from another device (remote.allowTerminal)"
+
+// terminalHere refuses a request from a remote device that isn't allowed the live terminal. Only a handler whose rule is
+// terminalMacForFolder uses it: for terminalOnly the guard does.
+func terminalHere(w http.ResponseWriter, r *http.Request) bool {
+	if g := remoteRequest(r); g != nil && !g.AllowTerminal {
+		httpError(w, http.StatusForbidden, noTerminal)
 		return false
 	}
 	return true

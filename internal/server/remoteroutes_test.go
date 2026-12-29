@@ -73,6 +73,7 @@ var ruleOutcomes = map[string][]outcome{
 	"the Mac only":                        {macsOnly, macsOnly, signIn, macsOnly, macsOnly, signIn, locked},
 	"only with the live terminal allowed": {noTerm, admitted, signIn, noTerm, admitted, signIn, locked},
 	"the Mac only for a folder":           {admitted, admitted, signIn, admitted, admitted, signIn, locked},
+	"the live terminal, never a folder":   {noTerm, admitted, signIn, noTerm, admitted, signIn, locked},
 	"the console page":                    {admitted, admitted, admitted, admitted, admitted, signIn, locked},
 	"the console's assets":                {admitted, admitted, admitted, admitted, admitted, signIn, locked},
 	"the install files":                   {admitted, admitted, admitted, admitted, admitted, admitted, locked},
