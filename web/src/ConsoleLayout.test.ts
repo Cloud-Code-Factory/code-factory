@@ -129,6 +129,7 @@ describe("the console's layout", () => {
     expect(rule("header.top .header-left, header.top .header-right")).toMatchObject({ flex: "1 1 0", "min-width": "max-content" });
     expect(rule("header.top .header-right")).toMatchObject({ "justify-content": "flex-end" });
     expect(rule("header.top .memory-pause")).toMatchObject({ flex: "1 0 100%" });
+    expect(rule("header.top .slow-mac")).toMatchObject({ flex: "1 0 100%" });
   });
 
   // The Guide link and the Settings gear share one box to sit side by side; the link has the button's square and look,

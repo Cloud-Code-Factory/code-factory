@@ -416,9 +416,8 @@ header.top .paused-tag {
   line-height: 1.2;
   white-space: nowrap;
 }
-/* A memory pause: red, as the critical pressure that causes it, on a line of its own under the header's zones. A slow
-   Mac: amber, on one too. */
-header.top :is(.memory-pause, .slow-mac) {
+/* A memory pause: red, as the critical pressure that causes it, on a line of its own under the header's zones. */
+header.top .memory-pause {
   box-sizing: border-box;
   flex: 1 0 100%;
   padding: var(--s1) var(--s2);
@@ -427,7 +426,13 @@ header.top :is(.memory-pause, .slow-mac) {
   background: var(--bad-bg);
   color: var(--bad-text);
 }
+/* A slow Mac: the same line, amber. */
 header.top .slow-mac {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  font-size: 0.85em;
   background: var(--warn-bg);
   color: var(--warn-text);
 }
