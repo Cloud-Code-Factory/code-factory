@@ -65,24 +65,22 @@ export function AddRepo({ accounts, onAdd }: { accounts: Account[]; onAdd: (add:
 }
 
 // RepoFields are a new repo's fields, as Add repo and the setup wizard ask for them: its GitHub name or its folder
-// (RepoPlace; with folderOnly, only the folder), sessions at once, issues per group, account (only when there is more
+// (RepoPlace), sessions at once, issues per group, account (only when there is more
 // than the default one) and only assigned to me. A folder picker's failure goes to onProblem.
 export function RepoFields({
   accounts,
   value,
   onChange,
   onProblem,
-  folderOnly,
 }: {
   accounts: Account[];
   value: RepoAdd;
   onChange: (add: RepoAdd) => void;
   onProblem: (problem: string | null) => void;
-  folderOnly?: boolean;
 }) {
   return (
     <div className="fields">
-      <RepoPlace value={value} onChange={onChange} onProblem={onProblem} folderOnly={folderOnly} />
+      <RepoPlace value={value} onChange={onChange} onProblem={onProblem} />
       <SessionsAtOnce value={value.sessionsAtOnce} onChange={(n) => onChange({ ...value, sessionsAtOnce: n })} />
       <IssuesPerGroup value={value.issuesPerGroup} onChange={(n) => onChange({ ...value, issuesPerGroup: n })} />
       {accounts.length > 1 && (

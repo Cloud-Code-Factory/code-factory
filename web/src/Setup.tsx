@@ -38,7 +38,7 @@ function accountProblem(a: NamedAccount, added: NamedAccount[]): string | null {
 // Start fresh (startFresh), when Finish replaces the config file that failed to load. Step 1 shows the Claude login it
 // found (the default account, checked once as the wizard opens) and can add named accounts for other logins: the
 // Claude config folders it found in the home folder, offered with a suggested name, or any folder typed in; most
-// setups add none. Step 2 is the first repo, with Add repo's fields, offered the default
+// setups add none. Step 2 is the first repo, with Add repo's fields (its GitHub name, or a folder), offered the default
 // account and the ones just added, and the Mac's own sessions and implementers at once, filled in with what its CPUs and
 // memory suggest, or with the defaults when they can't be read. Its steps stay in the page until Finish setup, which saves
 // the accounts, the repo and the numbers in one request; nothing is written before it. onFinish resolves once the config is written, or throws the
@@ -57,7 +57,7 @@ export function SetupWizard({
   const [openAtLogin, setOpenAtLogin] = useState(true);
   const [step, setStep] = useState<"accounts" | "repo">("accounts");
   const [accounts, setAccounts] = useState<NamedAccount[]>([]);
-  const [repo, setRepo] = useState<RepoAdd>({ folder: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false });
+  const [repo, setRepo] = useState<RepoAdd>({ name: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false });
   const [found, setFound] = useState<Found>({ kind: "checking" });
   const look = useFolderLook();
   const [suggestion, setSuggestion] = useState<MacSuggestion>(); // undefined: not answered yet
@@ -322,8 +322,8 @@ function RepoStep({
   return (
     <form aria-labelledby="setup-repo" onSubmit={onSubmit}>
       <h3 id="setup-repo">First repo</h3>
-      <p>Its checkout folder: the repo's owner/name comes from its GitHub remote. It starts with Auto off and Merge set to Ask.</p>
-      <RepoFields accounts={choices} value={repo} onChange={onChange} onProblem={setProblem} folderOnly />
+      <p>A repo on GitHub you can push to. It starts with Auto off and Merge set to Ask.</p>
+      <RepoFields accounts={choices} value={repo} onChange={onChange} onProblem={setProblem} />
       <fieldset className="choices">
         <legend>This Mac</legend>
         <p>

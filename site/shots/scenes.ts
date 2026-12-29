@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CapacityTest, CloudStatus, DisplayCheck, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
+import type { CapacityTest, CloudStatus, DisplayCheck, GitHubRepo, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -711,16 +711,17 @@ scenes.push({
 // The setup wizard's last step (Install, "First launch"): the first repo, and the Mac's numbers as suggested.
 scenes.push({
   name: "setup-wizard",
-  viewport: { width: 1100, height: 800 },
+  viewport: { width: 1100, height: 850 },
   state: { ...state({ repos: [], accounts: [], machine: { cpuPercent: 12, memoryUsedBytes: 7 * GB, memoryTotalBytes: 16 * GB, pressure: "normal" } }), config: { status: "missing" }, openAtLogin: true, canChooseFolder: true },
   api: {
     "/api/setup/default-account": account("", 0, 0),
     "/api/setup/claude-folders": [],
     "/api/setup/machine": MAC_8_16,
+    "/api/github-repos": ["acme/storefront", "acme/payments", "acme/handbook", "sam-dev/dotfiles"].map((name) => ({ name, added: false })) satisfies GitHubRepo[],
   },
   then: async (page) => {
     await page.getByRole("button", { name: "Next" }).click();
-    await page.getByLabel("Folder", { exact: true }).fill("/Users/me/code/storefront");
+    await page.getByRole("option", { name: "acme/storefront" }).click();
   },
 });
 

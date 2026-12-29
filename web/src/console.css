@@ -1081,6 +1081,9 @@ form[aria-label^="Usage cap"] {
   white-space: pre-line; /* gh's lines, when it says why there is no list */
   overflow-wrap: anywhere;
 }
+.repo-list-status:empty {
+  position: absolute; /* leaves no gap, and is still there for a screen reader to hear the next one */
+}
 /* a Claude config folder the setup wizard found (Setup.tsx): a field row, the folder in the label column */
 fieldset.found-folder {
   margin: 0;

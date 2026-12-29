@@ -22,6 +22,7 @@ import dismissNotFinished from "./refusals/dismissNotFinished.json";
 import editRepoAnotherCheckout from "./refusals/editRepoAnotherCheckout.json";
 import endJobNotWaiting from "./refusals/endJobNotWaiting.json";
 import gitHubReposBadCredentials from "./refusals/gitHubReposBadCredentials.json";
+import gitHubReposSignedOut from "./refusals/gitHubReposSignedOut.json";
 import imageTooLarge from "./refusals/imageTooLarge.json";
 import macCapacityTestInUse from "./refusals/macCapacityTestInUse.json";
 import mergeNotWaiting from "./refusals/mergeNotWaiting.json";
@@ -67,6 +68,7 @@ export const refusals = {
   editRepoAnotherCheckout,
   endJobNotWaiting,
   gitHubReposBadCredentials,
+  gitHubReposSignedOut,
   imageTooLarge,
   macCapacityTestInUse,
   mergeNotWaiting,

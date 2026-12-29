@@ -594,6 +594,9 @@ func gh(ctx context.Context, v any, args ...string) error {
 	return json.Unmarshal(out, v)
 }
 
+// ghSignedOut is gh's exit code when the call needs a sign-in and there is none.
+const ghSignedOut = 4
+
 // ghOut runs gh with args and returns what it prints, on a failure too; a failure says what gh said on stderr.
 func ghOut(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
@@ -608,6 +611,9 @@ func ghOut(ctx context.Context, args ...string) ([]byte, error) {
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
 			return nil, fmt.Errorf("gh: %w", err)
+		}
+		if exitErr.ExitCode() == ghSignedOut {
+			return out, fmt.Errorf("gh isn't signed in to GitHub on the Mac.\n%s", msg)
 		}
 		return out, fmt.Errorf("gh %s: %s", strings.Join(callName(args), " "), msg)
 	}

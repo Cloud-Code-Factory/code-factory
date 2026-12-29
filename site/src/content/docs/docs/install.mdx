@@ -16,7 +16,8 @@ With two Macs, such as a Mac mini that is always on and a laptop, install it onl
 - **[Homebrew](https://brew.sh)**, to install and update Code Factory.
 - **Claude Code**, signed in with your claude.ai account. Every job runs in a Claude Code session.
 - **tmux**, which keeps each job's session running in a window of its own.
-- **gh**, the GitHub CLI, signed in with `gh auth login`. Code Factory reads your repos' issues and pull requests through it.
+- **gh**, the GitHub CLI, signed in with `gh auth login`. Code Factory lists and clones your repos, and reads their issues
+  and pull requests, through it.
 - **node** 26.15.1 or later, which the skills run their scripts with. It needn't be your default: see
   [Which Node a job uses](/docs/concepts/jobs/#which-node-a-job-uses).
 
@@ -79,7 +80,10 @@ This trusts Code Factory alone, not everything in the tap.
    choose **Open console** to get back to it.
 3. The console shows the **setup wizard**. Its first step reminds you that Code Factory lives in the menu bar (top
    right of the screen), and shows the Claude login it found (with **Sign in** if it isn't signed in); the next asks
-   for your first repo. That last step also has:
+   for your first repo. Pick it from the repos you can push to, or type its `owner/name`: as with
+   [**Add repo**](/docs/prepare-your-work/#add-a-repo), you need no checkout of it first. If you have one you'd rather
+   use, tick **Use a folder I already have**. If the step says gh isn't signed in, run `gh auth login`, or go on with a
+   folder. That last step also has:
    - **This Mac**: how many sessions, and how many implementers in each, run on this Mac at once. Both are filled in with
      what fits its CPUs and memory, with half of the memory left for your apps: 2 sessions of 3 implementers on a Mac with
      8 CPUs and 16 GB. Change them as you like, and leave the sessions empty for no cap. If the Mac's memory can't be read,
@@ -89,7 +93,7 @@ This trusts Code Factory alone, not everything in the tap.
 
    **Finish setup** saves your config, with this Mac's numbers, and sets Open at login as the box says.
 
-![The setup wizard's last step: the first repo's folder and settings, and under This Mac its sessions and implementers at once, filled in from its 8 CPUs and 16 GB of memory](../../../assets/shots/setup-wizard.png)
+![The setup wizard's last step: the first repo's GitHub name and settings, and under This Mac its sessions and implementers at once, filled in from its 8 CPUs and 16 GB of memory](../../../assets/shots/setup-wizard.png)
 
 If you used Code Factory before this option existed, the app asks you once instead, in a dialog when it starts:
 **Open at login** or **Not now**. Either way it doesn't ask again. To change it later, use **Open at login** in the
