@@ -195,7 +195,7 @@ func (m *Manager) openNew(ctx context.Context, repo config.Repo, t state.Termina
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
 	m.markOpening(t.Name, true)
 	defer m.markOpening(t.Name, false)
-	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: t.PullRequest > 0 && !t.Fork}) // the plugin is for Merge, which a fork's never has
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: t.PullRequest > 0 && !t.Fork && !t.Apart}) // the plugin is for Merge, which neither of those has
 	if err != nil {
 		m.discardTerminal(ctx, t)
 		if st.gone() {
@@ -232,7 +232,7 @@ func (m *Manager) keepTerminal(ctx context.Context, st *starting, t state.Termin
 // terminalDir passes blank terminal t's gate on its machine (machine.Begin) and gives the start and where t works
 // there: a shell in the repo's checkout, prepared (on a worker, the clone, made on first use and fetched first), and
 // Claude in a worktree of its own, term-<id4> on the branch code-factory/term-<id4>, from the machine's base, or
-// on the branch t already names (a review terminal's), which it records on t. A gate that refuses, a machine that can't be reached and a failed first clone (with what gh and git
+// on the branch t already names (a review terminal's), or at its commit when that is in use and t only reviews (Apart), which it records on t. A gate that refuses, a machine that can't be reached and a failed first clone (with what gh and git
 // said) are refused; nothing is opened.
 func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config.Account, t *state.Terminal) (*machine.Start, string, error) {
 	what, where := "shell", "in "+repo.MacFolder(m.home())
@@ -255,6 +255,8 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 			return terminalUnreachable(t.Worker, err)
 		case errors.As(err, new(machine.CloneFailed)), errors.As(err, new(machine.CloneBlocked)):
 			return Refused{fmt.Sprintf("no %s opened: %v", what, err)}
+		case t.Fix && errors.As(err, new(machine.BranchInUse)):
+			return Refused{fmt.Sprintf("no %s opened: %v. Review & fix pushes to that branch, so it needs it: switch that worktree to another branch, or remove it once nothing in it is needed, and try again. Review works without it", what, err)}
 		case t.Kind == state.TermClaude:
 			return Refused{fmt.Sprintf("no %s opened: couldn't make its worktree %s: %v", what, where, err)}
 		}
@@ -292,13 +294,20 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 		return begun, dir, nil
 	}
 	var wt machine.Worktree
-	if name := "term-" + t.ID[:4]; t.Branch != "" {
-		wt, err = begun.BranchWorktree(ctx, name, t.Branch)
-	} else {
+	switch name := "term-" + t.ID[:4]; {
+	case t.Branch == "":
 		wt, err = begun.Worktree(ctx, name)
+	case t.Fix: // it pushes to the branch, so it has to have it
+		wt, err = begun.BranchWorktree(ctx, name, t.Branch)
+	default:
+		wt, err = begun.WorktreeAtBranch(ctx, name, t.Branch)
 	}
 	if err != nil {
 		return failed(err)
+	}
+	if wt.InUse != "" {
+		t.Apart, t.Mergeable = true, false
+		wt.Notice = fmt.Sprintf("The branch %s is checked out in another worktree, %s, so this review is on a branch of its own at the pull request's newest commit on GitHub, with no Merge.", t.Branch, wt.InUse)
 	}
 	t.Worktree, t.Branch, t.Base, t.Notice, t.HadBranch = wt.Path, wt.Branch, wt.Base, wt.Notice, wt.HadBranch
 	return begun, wt.Path, nil

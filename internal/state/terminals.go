@@ -25,11 +25,14 @@ type Terminal struct {
 	// Issue is the issue a triage terminal is for: its Claude Code session started with /triage <Issue>. 0: none.
 	Issue int `json:"issue,omitempty"`
 	// PullRequest is the pull request a review terminal is for: its Claude Code session started by reviewing it, in a
-	// worktree with the pull request's own branch checked out, unless Fork. 0: none.
+	// worktree with the pull request's own branch checked out, unless Fork or Apart. 0: none.
 	PullRequest int `json:"pullRequest,omitempty"`
 	// Fork: that pull request comes from a fork, as GitHub said when the terminal opened, so its branch isn't checked out:
 	// the worktree is on a branch of its own from the default branch, and the pull request can't be fixed or merged there.
 	Fork bool `json:"fork,omitempty"`
+	// Apart: that pull request's branch was checked out in another worktree on the machine when the terminal opened, so
+	// the worktree is on a branch of its own at the pull request's newest commit then, and it can't be merged there.
+	Apart bool `json:"apart,omitempty"`
 	// Fix: it was opened by Review & fix, to push fixes to that pull request's branch too, not only to review it.
 	Fix bool `json:"fix,omitempty"`
 	// Mergeable and Merged are a review terminal's pull request as last read from GitHub: open, with the branch checked
@@ -52,7 +55,7 @@ type Terminal struct {
 	Base     string `json:"base,omitempty"`
 	// HadBranch: Branch was there in the checkout before a review terminal's worktree, so it stays when the worktree goes.
 	HadBranch bool `json:"hadBranch,omitempty"`
-	// Notice is what to know about Base (machine.Worktree's Notice), then why a triage terminal's issue wasn't assigned
+	// Notice is what to know about Base (machine.Worktree's Notice), or why a review terminal is Apart, then why a triage terminal's issue wasn't assigned
 	// to you when it should have been: information only, it waits on nothing.
 	Notice string `json:"notice,omitempty"`
 	// Waiting is what a Claude terminal waits on you for, WaitKind what kind of wait (screen, trust or setup, as a
