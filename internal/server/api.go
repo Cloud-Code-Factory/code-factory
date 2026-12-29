@@ -403,7 +403,8 @@ type GuideRepo struct {
 }
 
 // NeedsYou is one entry of the Needs you list: a job or a Claude terminal waiting on you, and why: a prompt or a question
-// in its session, or, for a job, a pull request waiting for your Merge click, a stuck merge or nothing to build.
+// in its session, or, for a job, what its session stopped to ask you, a pull request waiting for your Merge click, a stuck
+// merge or nothing to build.
 type NeedsYou struct {
 	// One of the two: the job's id, or the blank terminal's.
 	Job      string `json:"job,omitempty"`

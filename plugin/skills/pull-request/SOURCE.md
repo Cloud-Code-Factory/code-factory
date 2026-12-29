@@ -25,5 +25,8 @@ repo B's `pull-request-review` checklist are left to each repo's own docs. When 
 build, it opens no pull request and repeats the implement skill's `NOTHING TO BUILD` line, which the
 dispatcher reads to let the job wait for the user instead of failing (#89).
 
+A session that stops to wait for the user ends on a `WAITING FOR YOU` line with what it needs: the dispatcher reads
+it and lets the job wait in Needs you, where it would be moved on or failed (#277).
+
 Every script is run through `scripts/run.sh`, never with `node`: a job's own `node` is its repo's, from its `.nvmrc`,
 and may be too old for them (#280).

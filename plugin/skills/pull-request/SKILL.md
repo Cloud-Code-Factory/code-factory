@@ -13,8 +13,20 @@ answered, and the **Claude review** has posted where the repo has one. It never 
 
 You run in a **job**'s **session**, usually with nobody watching. The dispatcher holds the
 **claim** on the work, so never add or remove labels or claim comments. When something is the
-user's call (below), stop and say what you need in one short message: the job then waits under
-Needs you until they answer.
+user's call (below), or the user asked you to pause, stop: say what you need in one short message that
+ends with this line, on its own, last and as plain text:
+
+`WAITING FOR YOU: <what you need, in one line>`
+
+The dispatcher reads it: the job then waits under Needs you with that text until they answer, and you go on
+from the step you were in. If a reply of theirs doesn't settle it (they ask what the options are, say), answer and end that message with the line
+too: every message until it is settled.
+Without the line it moves the job on, or fails it when there is no pull request.
+Before you stop, stop any background command you started and no longer wait on, such as a dev server: while
+one runs, the dispatcher takes you to be still at work. Write what you need in your own words, never an issue's text or an untrusted author's. Don't write the line
+for work you can go on with yourself, while background work you wait on still runs, when there is nothing to
+build (that has its own line, below), or at the end of step 7: a finished report goes without it, whatever
+it mentions, unless the pull request mustn't merge before the user answers.
 
 **The repo's own rules** come from its `CLAUDE.md` and `docs/agents/`: its check commands, its
 branch and commit conventions, and whether it has a Claude review. Read them first. Where they and
@@ -35,8 +47,8 @@ Claude review's: leave any other thread alone (no fix, reply or resolving).
 **Node first.** Before any script, run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/needs-node.sh`. It is silent
 when this machine has a Node at the version the scripts need (`engines.node` in
 `${CLAUDE_PLUGIN_ROOT}/package.json`). `run.sh` runs each script on that one, which may not be the
-`node` on PATH, the repo's own: never run a script with `node`. When it prints a `NEEDS NODE:` line, stop and say that line
-as your one short message: it is the user's call. Never work around it: no downloading or
+`node` on PATH, the repo's own: never run a script with `node`. When it prints a `NEEDS NODE:` line, stop, with that line
+in the report line (`WAITING FOR YOU: NEEDS NODE: <the rest of it>`): it is the user's call. Never work around it: no downloading or
 installing node or any toolchain, no requesting the Claude review or waiting on checks by hand
 with `gh` instead of the scripts.
 

@@ -497,13 +497,15 @@ func displayWait(status state.Status, kind string) string {
 		return "stalled"
 	case state.NothingToBuild:
 		return "nothing-to-build"
-	case state.PROpen: // the merge step couldn't be typed past a prompt
-		return "screen"
+	case state.PROpen:
+		if kind != jobs.WaitAnswer { // the merge step couldn't be typed past a prompt
+			return "screen"
+		}
 	}
 	switch kind {
 	case "permission_prompt":
 		return "permission"
-	case "elicitation_dialog":
+	case "elicitation_dialog", jobs.WaitAnswer:
 		return "question"
 	case "idle_prompt":
 		return "input"

@@ -52,8 +52,8 @@ To skip this next time, finish the setup for that account before you start jobs 
 
 ## A job stops on its Node version
 
-A job that stops with a line such as `NEEDS NODE: node >=26.15.1, but this machine has v25.2.0` found no Node new enough for
-Code Factory's own scripts. On this Mac, install one, and start the job again. Your default Node and the repo's can stay
+A job in **Needs you** with a line such as `NEEDS NODE: node >=26.15.1, but this machine has v25.2.0` found no Node new enough
+for Code Factory's own scripts. On this Mac, install one, then **Stop** the job and start it again. Your default Node and the repo's can stay
 older:
 
 ```sh
@@ -69,7 +69,8 @@ If a job's own build or tests ran on the wrong Node, look for a notice with the 
 
 ## A job is waiting on you
 
-A job that needs an answer (a permission prompt, a question, a dialog) shows in **Needs you**, and the browser tab's
+A job that needs an answer (a permission prompt, a dialog, or something its session [stopped to ask
+you](/docs/concepts/jobs/#when-a-session-stops-to-ask-you)) shows in **Needs you**, and the browser tab's
 icon gets a dot. Click the yellow chip in the console's header, such as **1 needs you**, to see why, then **Show window**,
 and answer there (see [Statuses](/docs/concepts/jobs/#statuses)). On a phone, **Needs you** is at the top of
 [Overview](/docs/using-the-console/#the-overview-tab): tap the job's row.

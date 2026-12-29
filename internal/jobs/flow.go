@@ -5,6 +5,9 @@ package jobs
 //
 //   - no pull request, and the session's last line reports NOTHING TO BUILD on a branch with no work of its own: it
 //     waits for you to close the issues already built or end the job (nothing-to-build, in Needs you; nothing.go);
+//   - no merged or closed pull request, outside the merge step, and the session's last line reports WAITING FOR YOU: it
+//     waits for your answer (needs-you, or pr-open with a pull request open; waiting.go), and nothing is typed. So does a
+//     pull request step that ended with no pull request and no report, but on a question;
 //   - no pull request after its work: /code-factory:pull-request is typed into its session (working);
 //   - no pull request after that step: a failed job (window killed, claims released, worktree kept, and a
 //     notification); the pull request is looked for from the job's branch and from the one its worktree has out. A
@@ -97,6 +100,9 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 	if pr == nil && j.Step != state.StepMerge && m.nothingToBuild(ctx, repo, j) {
 		return
 	}
+	if (pr == nil || pr.State == "OPEN") && j.Step != state.StepMerge && m.waitForAnswer(ctx, j, pr) {
+		return
+	}
 	switch {
 	case pr == nil && j.Step == "":
 		m.typeStep(ctx, j, PullRequestLine, state.StepPullRequest, state.Working, 0, "")
@@ -156,7 +162,7 @@ func (m *Manager) MergeSettingChanged(ctx context.Context, repo string) {
 }
 
 // Merge is your Merge click: it types /code-factory:merge into a job whose pull request is open and waits (for the
-// click, after Merge Auto couldn't type it, or after a stuck merge). Any other job is Refused, as is a session that
+// click, for your answer, after Merge Auto couldn't type it, or after a stuck merge). Any other job is Refused, as is a session that
 // shows a prompt (nothing is typed then).
 func (m *Manager) Merge(ctx context.Context, id string) (state.Job, error) {
 	m.mu.Lock()
@@ -266,8 +272,8 @@ func (m *Manager) changeFrom(ctx context.Context, id string, from state.Status, 
 // its item again until one of its issues changes.
 const NoPullRequest = "its turn ended with no pull request"
 
-// CheckPRs is the refresh's look at jobs whose pull request waits on you (for the Merge click, after Merge Auto
-// couldn't type the merge step, or on a stuck merge): one merged outside the session (on GitHub, by hand) finishes
+// CheckPRs is the refresh's look at jobs whose pull request waits on you (for the Merge click, for your answer,
+// after Merge Auto couldn't type the merge step, or on a stuck merge): one merged outside the session (on GitHub, by hand) finishes
 // its job as a merge from the session does. It looks at the open review terminals' pull requests too (checkReviews).
 func (m *Manager) CheckPRs(ctx context.Context) {
 	defer m.checkReviews(ctx)()
