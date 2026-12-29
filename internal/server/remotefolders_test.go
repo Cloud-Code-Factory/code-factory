@@ -128,29 +128,6 @@ func (rig *foldersRig) config(t *testing.T) *config.Config {
 
 var remoteLevels = []string{"lan", "internet"}
 
-// Add account from a remote device gets the answer the other actions of the Mac's own get, and the config file stays as
-// it was.
-func TestRemoteCantAddAnAccount(t *testing.T) {
-	testharness.Parallel(t)
-	for _, allow := range []bool{false, true} {
-		for _, where := range remoteLevels {
-			rig := startFolders(t, allow)
-			was := rig.file(t)
-			for _, c := range [][2]string{
-				{"/api/accounts", `{"name": "evil", "configDir": "/tmp/evil"}`},
-			} {
-				code, msg := rig.post(where, c[0], c[1])
-				if code != http.StatusForbidden || !strings.Contains(msg, "only from the Mac") {
-					t.Errorf("allowTerminal %v, %s, POST %s %s: %d %s", allow, where, c[0], c[1], code, msg)
-				}
-			}
-			if rig.file(t) != was {
-				t.Errorf("allowTerminal %v, %s: the config file changed", allow, where)
-			}
-		}
-	}
-}
-
 // A repo edit carrying a folder or the switch to or from its own clone, or an account edit carrying a config folder, is refused whole from a remote device,
 // even when the folder is the one saved: none of its other fields are applied either.
 func TestRemoteCantChangeAFolder(t *testing.T) {

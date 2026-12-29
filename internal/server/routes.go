@@ -70,7 +70,7 @@ const (
 
 var ruleNames = map[rule]string{noRoute: "no route", anyDevice: "any device", macOnly: "the Mac only",
 	terminalOnly: "only with the live terminal allowed", macForFolder: "the Mac only for a folder",
-	terminalMacForFolder: "only with the live terminal allowed, the Mac only for a folder",
+	terminalMacForFolder: "the live terminal, never a folder",
 	consolePage:          "the console page", consoleAsset: "the console's assets", installFile: "the install files",
 	serviceWorker: "the service worker", enrollPage: "the enroll page", enrollCall: "enrollment",
 	signInPage: "the sign-in page", signInCall: "passkey sign-in", macPage: "the Mac's page",
