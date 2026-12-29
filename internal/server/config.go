@@ -205,15 +205,19 @@ func (s *Server) setSkipCloseTerminalConfirm(w http.ResponseWriter, r *http.Requ
 }
 
 // addRepo adds a repo by its GitHub name or from a folder (repoToAdd), and never clones it: 400 for a repo or a field the
-// checks refuse, 409 for a repo the config already has, 502 when GitHub couldn't be asked about a name. Only from the
-// Mac (ADR 0009).
+// checks refuse, 409 for a repo the config already has, 502 when GitHub couldn't be asked about a name. From a
+// remote device only by name, and only with the live terminal allowed: a request that carries a folder, a blank one too, is
+// refused whole (ADR 0009).
 func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	var req RepoAdd
 	if !decode(w, r, &req) {
 		return
 	}
+	if req.Folder != nil && !thisMachine(w, r) || !terminalHere(w, r) {
+		return
+	}
 	name, err := s.addRepoToConfig(r.Context(), req, nil, macNumbers{}, fileLoaded)
-	logAction("add repo", err, "repo", name, "folder", req.Folder)
+	logAction("add repo", err, "repo", name, "folder", req.folder())
 	if err != nil {
 		configError(w, err)
 		return

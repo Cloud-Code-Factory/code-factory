@@ -130,7 +130,7 @@ func (s *Server) finishSetup(w http.ResponseWriter, r *http.Request) {
 		file = fileInvalid
 	}
 	name, err := s.addRepoToConfig(r.Context(), req.Repo, req.Accounts, macNumbers{req.SessionsAtOnce, req.ImplementersAtOnce}, file)
-	logAction("finish setup", err, "repo", name, "folder", req.Repo.Folder, "accounts", len(req.Accounts),
+	logAction("finish setup", err, "repo", name, "folder", req.Repo.folder(), "accounts", len(req.Accounts),
 		"startFresh", startFresh, "sessionsAtOnce", given(req.SessionsAtOnce), "implementersAtOnce", given(req.ImplementersAtOnce))
 	if err != nil {
 		configError(w, err)

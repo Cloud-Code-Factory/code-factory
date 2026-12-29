@@ -19,7 +19,7 @@ func (e githubError) Error() string { return e.msg }
 // for one added by its GitHub name, which has its own clone. A request has the name or the folder; both, or neither, is
 // Invalid. The name comes back with an error too, once it is known.
 func repoToAdd(ctx context.Context, req RepoAdd) (name, folder string, err error) {
-	byName, byFolder := strings.TrimSpace(req.Name) != "", strings.TrimSpace(req.Folder) != ""
+	byName, byFolder := strings.TrimSpace(req.Name) != "", strings.TrimSpace(req.folder()) != ""
 	switch {
 	case byName && byFolder:
 		return "", "", config.Invalid{Msg: "give the repo's GitHub name or its folder, not both"}
@@ -27,7 +27,7 @@ func repoToAdd(ctx context.Context, req RepoAdd) (name, folder string, err error
 		name, err = nameOnGitHub(ctx, req.Name)
 		return name, "", err
 	case byFolder:
-		folder, name, err = config.Checkout(req.Folder)
+		folder, name, err = config.Checkout(req.folder())
 		return name, folder, err
 	}
 	return "", "", config.Invalid{Msg: "give the repo's GitHub name or its folder"}
@@ -57,7 +57,7 @@ func nameOnGitHub(ctx context.Context, typed string) (string, error) {
 
 // gitHubRepos lists the repos gh's sign-in can push to (GET /api/github-repos), for Add repo's name field to search:
 // the last pushed to first, those the config has marked. It needs no config. 502, with what gh said, when they can't be
-// read. Only from the Mac, as adding a repo is.
+// read. From a remote device only with the live terminal allowed, as adding one is (ADR 0009).
 func (s *Server) gitHubRepos(w http.ResponseWriter, r *http.Request) {
 	names, err := tracker.MyRepos(r.Context())
 	if err != nil {

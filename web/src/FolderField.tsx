@@ -8,8 +8,8 @@ import { errorMessage } from "./Pending";
 export const CanChooseFolder = createContext(false);
 
 // NamesFolders says whether this page may name a folder on the Mac: true on the Mac's own console, false on a remote
-// device (the state's remote.remote), which the server refuses a folder from (ADR 0009). Without it, Add repo and Add
-// account aren't offered, and a FolderField shows its folder read-only, with ON_THE_MAC under it.
+// device (the state's remote.remote), which the server refuses a folder from (ADR 0009). Without it, Add repo takes
+// only a GitHub name, Add account isn't offered, and a FolderField shows its folder read-only, with ON_THE_MAC under it.
 export const NamesFolders = createContext(true);
 
 // ON_THE_MAC is the line a remote device shows where a folder would be named: where it changes instead.

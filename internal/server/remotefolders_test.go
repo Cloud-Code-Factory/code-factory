@@ -14,8 +14,9 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
-// A remote device never names a folder on the Mac (ADR 0009): adding a repo, a repo's folder, adding an account and
-// an account's config folder are the Mac's alone, at both levels, whatever remote.allowTerminal says.
+// A remote device never names a folder on the Mac (ADR 0009): adding a repo from a folder, a repo's folder, adding an
+// account and an account's config folder are the Mac's alone, at every level, whatever remote.allowTerminal says. Adding
+// a repo by its GitHub name goes with the live terminal (remoteaddrepo_test.go).
 
 const foldersConfig = `{
   "repos": [{"name": "acme/widgets", "folder": "/tmp", "account": "", "sessionsAtOnce": 1, "merge": "ask"}],
@@ -127,17 +128,15 @@ func (rig *foldersRig) config(t *testing.T) *config.Config {
 
 var remoteLevels = []string{"lan", "internet"}
 
-// Add repo and Add account from a remote device get the answer the other actions of the Mac's own get, and the
-// config file stays as it was.
-func TestRemoteCantAddARepoOrAnAccount(t *testing.T) {
+// Add account from a remote device gets the answer the other actions of the Mac's own get, and the config file stays as
+// it was.
+func TestRemoteCantAddAnAccount(t *testing.T) {
 	testharness.Parallel(t)
 	for _, allow := range []bool{false, true} {
 		for _, where := range remoteLevels {
 			rig := startFolders(t, allow)
 			was := rig.file(t)
 			for _, c := range [][2]string{
-				{"/api/repos", `{"folder": "/tmp", "sessionsAtOnce": 1}`},
-				{"/api/repos", `{"name": "acme/gears", "sessionsAtOnce": 1}`},
 				{"/api/accounts", `{"name": "evil", "configDir": "/tmp/evil"}`},
 			} {
 				code, msg := rig.post(where, c[0], c[1])

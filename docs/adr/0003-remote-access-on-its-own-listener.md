@@ -2,7 +2,7 @@
 
 > Amended by [ADR 0005](0005-passkeys-at-the-internet-level.md): the Internet level signs in with a passkey instead of the remote token, which only the LAN level still takes.
 >
-> Amended by [ADR 0009](0009-remote-devices-name-no-folders.md): a remote device never names a folder on the Mac (Add repo, a repo's folder, Add account, an account's config folder), and signs an account in only when the live terminal is allowed.
+> Amended by [ADR 0009](0009-remote-devices-name-no-folders.md): a remote device never names a folder on the Mac (a repo's folder, new or changed, Add account, an account's config folder), and signs an account in, or adds a repo by its GitHub name, only when the live terminal is allowed.
 >
 > Partly superseded by [ADR 0006](0006-console-proposes-remote-access-changes.md): the console may propose remote access changes, and any change that widens access applies only after this machine confirms it outside the console.
 >
