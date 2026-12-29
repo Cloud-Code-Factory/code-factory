@@ -46,6 +46,19 @@ func (r *rig) onMac(t *testing.T, m *capacity.Manager) {
 		Memory: func(context.Context) (resources.Reading, error) { return (*r.memory.Load())() }}
 }
 
+// writeScript writes a script that can be run at once. A process forked while a file is open for writing holds it open
+// until its own exec, and on Linux a script held so doesn't run ("text file busy"). The tests run in parallel, so another's
+// fork could come at any time: syscall.ForkLock keeps every fork in this process out until the file is closed.
+func writeScript(t *testing.T, path, script string) {
+	t.Helper()
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(path, []byte(script), 0o700)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // nodeOfAnyAge is a folder with this machine's node, saying it is new enough: these tests aren't about its version.
 func nodeOfAnyAge(t *testing.T) string {
 	t.Helper()
@@ -54,9 +67,7 @@ func nodeOfAnyAge(t *testing.T) string {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "node"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo v99.0.0 && exit\nexec '"+node+"' \"$@\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeScript(t, filepath.Join(dir, "node"), "#!/bin/sh\n[ \"$1\" = --version ] && echo v99.0.0 && exit\nexec '"+node+"' \"$@\"\n")
 	return dir
 }
 
@@ -384,9 +395,7 @@ func TestTheMacIsRefusedWithoutNodeOrGit(t *testing.T) {
 				if does == "" {
 					continue
 				}
-				if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+does+"\n"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				writeScript(t, filepath.Join(bin, tool), "#!/bin/sh\n"+does+"\n")
 			}
 			r.Local.Env = []string{"HOME=" + r.home, "PATH=" + bin, "HOMEBREW_PREFIX=" + filepath.Join(r.home, "brew")}
 			if c.memory != nil {
@@ -425,9 +434,7 @@ func TestTheMacsTestRunsOnANewerNodeThanTheDefault(t *testing.T) {
 	if err := os.MkdirAll(old, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(old, "node"), []byte("#!/bin/sh\n[ \"$1\" = --version ] && echo v25.2.0 && exit\ntouch ~/ran-on-the-old\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	writeScript(t, filepath.Join(old, "node"), "#!/bin/sh\n[ \"$1\" = --version ] && echo v25.2.0 && exit\ntouch ~/ran-on-the-old\nexit 1\n")
 	if err := os.Symlink(must(exec.LookPath("git")), filepath.Join(bin, "git")); err != nil {
 		t.Fatal(err)
 	}
