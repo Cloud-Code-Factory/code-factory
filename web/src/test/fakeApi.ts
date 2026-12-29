@@ -687,7 +687,7 @@ function createLabel(api: FakeApi, req: { repo: string; name: string }): Respons
 }
 
 // guide is the getting-started guide's checklist as the server reports it: the default account first, then the
-// named ones; each repo with its checkout's setup and its missing labels.
+// named ones; each repo with its folder (its own clone's place when the config has none), its setup and its missing labels.
 function guide(api: FakeApi): Guide {
   const named = api.state.accounts.filter((a) => a.name !== "");
   return {
@@ -696,7 +696,8 @@ function guide(api: FakeApi): Guide {
     ),
     repos: api.state.repos.map((r) => ({
       name: r.name,
-      folder: r.folder,
+      folder: r.folder || `/Users/me/code-factory/${r.name}`,
+      ownClone: r.folder ? undefined : true,
       setUp: api.guide.setUp[r.name] ?? false,
       missingLabels: r.missingLabels,
     })),

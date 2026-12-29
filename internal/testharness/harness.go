@@ -201,7 +201,8 @@ type Options struct {
 	Remote json.RawMessage
 	// RemoteIdle is how long remote access keeps a connection idle between requests (-remote-idle); 0: the default.
 	RemoteIdle time.Duration
-	// Clones are the repositories the fake gh's repo clone clones from, by repo name: a folder.
+	// Clones are the repositories the fake gh's repo clone clones from, by repo name: a folder. A repo's files on GitHub
+	// are those of the commit checked out there.
 	Clones map[string]string
 }
 

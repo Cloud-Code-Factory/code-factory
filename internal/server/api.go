@@ -367,10 +367,12 @@ type GuideAccount struct {
 
 // GuideRepo is one repo in the checklist.
 type GuideRepo struct {
-	Name   string `json:"name"`
-	Folder string `json:"folder"`
-	// SetUp: its checkout has docs/agents/issue-tracker.md and docs/agents/triage-labels.md
-	// (/setup-matt-pocock-skills writes them).
+	Name string `json:"name"`
+	// Folder is its folder on the Mac; OwnClone: Code Factory's own clone, which may not be made yet.
+	Folder   string `json:"folder"`
+	OwnClone bool   `json:"ownClone,omitempty"`
+	// SetUp: its checkout on the Mac, or its default branch on GitHub when there is none, has
+	// docs/agents/issue-tracker.md and docs/agents/triage-labels.md (/setup-matt-pocock-skills writes them).
 	SetUp bool `json:"setUp"`
 	// MissingLabels are the missing-label check's (labels.go), with its Create button; Error says why its labels
 	// couldn't be read.

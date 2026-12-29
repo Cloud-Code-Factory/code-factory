@@ -33,6 +33,16 @@ func (r Repo) MacFolder(home string) string {
 	return filepath.Join(home, CloneFolder(r.Name))
 }
 
+// OnMac says whether the repo's files can be read in its MacFolder: always there when the operator gave the folder, and once
+// a start on the Mac made it when it is the repo's own clone.
+func (r Repo) OnMac(home string) bool {
+	if !r.OwnClone() {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(r.MacFolder(home), ".git"))
+	return err == nil
+}
+
 // githubRemote is a GitHub remote URL: git@github.com:owner/name(.git), ssh://git@github.com/owner/name(.git) or
 // https://github.com/owner/name(.git).
 var githubRemote = regexp.MustCompile(`^(?:git@github\.com:|ssh://git@github\.com/|https://(?:[^@/]+@)?github\.com/|git://github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
