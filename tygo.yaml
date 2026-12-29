@@ -20,6 +20,7 @@ type_mappings:
   workers.Numbers: workers.Numbers
   workers.Readiness: workers.Readiness
   workers.SetupStep: workers.SetupStep
+  workers.ToolChecks: workers.ToolChecks
 packages:
   - path: github.com/Cloud-Code-Factory/code-factory/internal/server
     output_path: web/src/generated/server.ts

@@ -386,6 +386,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	for _, wk := range s.cfg.WorkerList() {
 		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Health: s.workerHealth(wk)})
 	}
+	toolsOn := s.toolsOnWorkers()
 	st.DefaultModel = s.cfg.GlobalModel()
 	st.SkipCloseTerminalConfirm = s.cfg.SkipsCloseTerminalConfirm()
 	st.CanChooseFolder = s.canChooseFolder(r)
@@ -401,6 +402,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}, PullRequests: []OpenPullRequest{}}
 			s.autoView(&rs, repo, all)
 			s.appView(&rs, repo)
+			rs.ToolChecks = toolChecks(toolsOn, repo, rs.AppMissing != nil)
 			rs.Cloning = s.Jobs != nil && s.Jobs.Cloning(repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
 			switch {

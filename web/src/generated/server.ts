@@ -176,6 +176,10 @@ export interface RepoState extends RepoConfig {
    */
   estimate?: RepoEstimate;
   /**
+   * ToolChecks is what its workers have of the commands its jobs need there, for its settings; nil with no workers.
+   */
+  toolChecks?: workers.ToolChecks;
+  /**
    * AppMissing is the note its worker setting shows when the config has a cloud worker and the Code Factory GitHub
    * App isn't installed on it: its jobs stay off cloud workers. nil otherwise, and while signed out.
    */

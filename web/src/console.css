@@ -1032,9 +1032,54 @@ form[aria-label^="Usage cap"] {
   flex: 1;
   min-width: 0;
 }
-/* a repo's install command for a tool (ToolInstalls.tsx): a few lines of shell, growing with what is typed */
-.field > .control > textarea {
+/* a repo's install commands (ToolInstalls.tsx): a section that folds, a line per tool, and under an open one its command, a
+   few lines of shell that grow with what is typed */
+.field > .tool-installs {
+  display: block;
+}
+.tool-installs > h3 {
+  margin: 0;
+  font-size: 1em;
+}
+.tool-installs > h3 + div {
+  margin-top: var(--s2);
+}
+.tool-installs > h3.quiet {
+  color: var(--muted);
+  font-weight: normal;
+}
+.tool-installs ul {
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tool-installs li,
+.tool-other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  margin: 0;
+  padding: var(--s1) 0;
+}
+.tool-installs code {
+  overflow-wrap: anywhere;
+}
+.tool-status {
   flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.tool-other > label {
+  flex-basis: 100%;
+}
+.tool-other > select {
+  max-width: 100%;
+}
+.tool-installs textarea {
+  flex-basis: 100%;
   min-width: 0;
   max-height: 14em;
   field-sizing: content;

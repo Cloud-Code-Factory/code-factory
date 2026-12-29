@@ -46,6 +46,9 @@ one runs none of that repo's jobs, and says so: the worker's details in **Settin
 the tool there, and the repo's **By hand on** menu says which tool that worker lacks. The worker still takes other repos'
 jobs. Leave the list empty, the default, when the jobs need nothing else: it then asks for nothing more.
 
+Under the list, **Your workers already have** names those of `go`, the common commands below and the list itself that every
+worker the repo may use has, as each one's last check found.
+
 Saving the list installs nothing. The **Tools** step of a worker's [setup
 checklist](/docs/add-a-worker/#the-setup-checklist) does, when you click **Install**, for the repos that [may run on
 workers](#which-jobs-run-on-a-worker):
@@ -66,13 +69,27 @@ workers](#which-jobs-run-on-a-worker):
   listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where it comes from. Install it on
   the worker, then click **Check again**.
 
-![A repo's settings with workers: Where jobs run on Workers first, then the Mac, Never use workers off, and Commands its jobs need on a worker set to just, go and make, under it the hint that jobs go only to workers that have them, and that the setup checklist installs the ones it knows; below it an install command for each, with one given for just](../../../assets/shots/repo-settings.png)
+![A repo's settings with workers: Where jobs run on Workers first, then the Mac, Never use workers off, and Commands its jobs need on a worker set to just, go, make and protoc, under it the hint that jobs go only to workers that have them and the commands the workers already have; below it the open Install commands section, 1 needed, with a line for just, which has a command, and one for protoc, which mini lacks](../../../assets/shots/repo-settings.png)
 
 ### Your own install commands
 
-Under the list, the repo's settings have an **Install command for** each command on it, which you can leave empty. It is shell,
-of one line or more, that `/bin/sh` runs on a worker that lacks the tool. One command serves every worker, whatever its OS: it
-can check `uname` itself.
+Under the list, the repo's settings have an **Install commands** section, folded at first. Its title counts the tools that
+need a command from you and have none. A tool needs one when a worker the repo may use lacks it, Code Factory can't
+install it on that machine (`make` on a Mac, say, or any tool it doesn't know), and no other repo's command installs it.
+Inside, a line for each tool says where it stands:
+
+- **Which workers lack it**, when it needs a command.
+- **not checked yet**, when some worker wasn't looked at for it, such as a tool you just added. Workers are looked at once
+  you save, and one that is asleep before its next job. You can give a command without waiting. While
+  **Never use workers** is on, the line says so: workers aren't looked at for the repo's tools.
+- **The repos whose commands differ**, when other repos give different ones for it: none runs until they are the same.
+- **has a command**, when you gave one, whatever the workers have.
+
+**Command** opens the box for that tool's command. A tool that every worker has, or that Code Factory or another repo's
+command can install, has no line: to give it a command all the same, pick it under **Use your own command for another tool**.
+
+A command is shell, of one line or more, that `/bin/sh` runs on a worker that lacks the tool. One command serves every worker,
+whatever its OS: it can check `uname` itself.
 
 - **It runs only when you click.** The **Tools** step's **Install** shows it with the other commands, marked as your own and
   with its repo, and it runs once you click **Run these commands**: never by itself, and never before a job.
@@ -102,7 +119,7 @@ pnpm isn't one of the commands Code Factory knows, so a repo whose jobs run it n
 
 1. On this Mac, open the repo's settings (the gear by its name) and add `pnpm` to **Commands its jobs need on a worker**, after
    any already there.
-2. In **Install command for pnpm**, put:
+2. Open **Install commands** under the list, click **Command** beside `pnpm`, and put:
 
    ```sh
    npm install -g --prefix ~/.local pnpm

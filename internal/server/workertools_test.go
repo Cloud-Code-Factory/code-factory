@@ -11,6 +11,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // The commands a repo's jobs need on a worker are saved from its settings, each a command's name; once the worker is looked
@@ -31,6 +32,13 @@ func TestARepoToolTheWorkerLacksKeepsItsJobsOff(t *testing.T) {
 		return len(st.Repos[0].Machines) == 2 && strings.Contains(st.Repos[0].Machines[1].Why, "no-such-tool-224") &&
 			!strings.Contains(st.Repos[0].Machines[1].Why, "sh,")
 	})
+	var st struct {
+		Repos []struct{ ToolChecks workers.ToolChecks }
+	}
+	s.GetJSON("/api/state", &st)
+	if got := st.Repos[0].ToolChecks; !slices.Equal(got.Tools["no-such-tool-224"].NeedsCommand, []string{"cf-test"}) || got.Tools["sh"].NeedsCommand != nil || !slices.Contains(got.Have, "sh") {
+		t.Errorf("not only no-such-tool-224 needs an install command: %+v", got)
+	}
 	code, b = s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`)
 	if code == http.StatusOK || !strings.Contains(string(b), "no-such-tool-224") {
 		t.Fatalf("start by hand on the worker: %d %s", code, b)

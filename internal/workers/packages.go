@@ -54,6 +54,19 @@ func readSystem(goos string, root bool, out []byte) system {
 	return s
 }
 
+// managerOf is the package manager systemProbe would name, of the commands a machine with this OS has.
+func managerOf(goos string, has map[string]bool) string {
+	switch {
+	case goos == "darwin" && has["brew"]:
+		return "brew"
+	case goos == "linux" && has["apt-get"]:
+		return "apt"
+	case goos == "linux" && has["dnf"]:
+		return "dnf"
+	}
+	return ""
+}
+
 // packageManager is how one package manager is told to do things.
 type packageManager struct {
 	root     bool              // it runs as root
