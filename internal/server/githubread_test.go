@@ -3,6 +3,7 @@ package server_test
 import (
 	"bytes"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,6 +50,40 @@ func TestTheTokenIsReadOnceForAllReposAndReads(t *testing.T) {
 	passes(s)
 	if n := tokenReads(s); n != 1 {
 		t.Errorf("gh was asked for its token %d times, want 1", n)
+	}
+}
+
+// Reading the queues, the open pull requests with their review requests, and the pull requests of jobs and review terminals
+// again starts gh only for its sign-in.
+func TestARepeatedReadStartsGhOnlyForItsToken(t *testing.T) {
+	testharness.Parallel(t)
+	s, _, _ := reviewServer(t, testharness.Options{Me: "alex", MyTeams: []string{"gears"}}, gears)
+	code, j, msg := start(t, s, `{"repo":"acme/widgets","number":3}`)
+	if code != http.StatusOK {
+		t.Fatalf("start: %d %s", code, msg)
+	}
+	s.WaitFor("the session", func() bool { return strings.Contains(s.Screen(j.Name), "fake claude: session") })
+	asked := gears
+	asked.ReviewerTeams = []string{"gears"}
+	s.SetPRs("acme/widgets", testharness.PR{Number: 12, Head: branchOf(s, j.ID), State: "OPEN"}, asked)
+	s.TypeInto(j.Name, "!stop")
+	s.WaitFor("awaiting merge", func() bool { return jobByID(s, j.ID).Status == "awaiting-merge" })
+	review(t, s, 20)
+
+	reads := []string{queueReads, "states: OPEN", "review-requested:@me", "headRefName: $branch", "pullRequest(number: $number)"}
+	calls, runs := len(s.Calls()), len(s.GhRuns())
+	refreshNow(t, s)
+	refreshNow(t, s)
+	after := s.Calls()[calls:]
+	for _, read := range reads {
+		if !slices.ContainsFunc(after, func(c []string) bool { return strings.Contains(strings.Join(c, " "), read) }) {
+			t.Errorf("GitHub wasn't asked for %q", read)
+		}
+	}
+	for _, r := range s.GhRuns()[runs:] {
+		if !slices.Equal(r, []string{"api", "/"}) && !slices.Equal(r, []string{"auth", "token"}) {
+			t.Errorf("gh was run: %q", r)
+		}
 	}
 }
 

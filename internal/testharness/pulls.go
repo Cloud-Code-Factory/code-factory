@@ -40,7 +40,7 @@ type PR struct {
 	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
 }
 
-// FailPRs makes every gh pr call about repo, and the query for its open pull requests, fail from now on, with msg ("" lets them work again).
+// FailPRs makes every gh pr call about repo, and every query for its pull requests, fail from now on, with msg ("" lets them work again).
 func (s *Server) FailPRs(repo, msg string) {
 	s.t.Helper()
 	s.editWorld("prFailures", func(raw json.RawMessage) any {

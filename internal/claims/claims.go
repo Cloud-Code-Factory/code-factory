@@ -3,19 +3,18 @@
 package claims
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // Marker is the hidden first line of every claim, release and closing comment. The issue reader
@@ -35,12 +34,12 @@ func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error 
 	body := fmt.Sprintf("%s\nCode Factory claimed this for job `%s`.", Marker, job)
 	var posted []string // the comments' URLs
 	for _, n := range numbers {
-		url, err := ghOut(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body)
+		url, err := github.Gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", body)
 		if err != nil {
 			ctx := context.WithoutCancel(ctx)
 			return errors.Join(err, takeBack(ctx, r, numbers), deleteComments(ctx, r, posted))
 		}
-		posted = append(posted, url)
+		posted = append(posted, string(url))
 	}
 	return nil
 }
@@ -80,7 +79,7 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 			errs = append(errs, fmt.Errorf("can't delete the comment %q: no comment id in it", strings.TrimSpace(u)))
 			continue
 		}
-		errs = append(errs, gh(ctx, "api", "--method", "DELETE", fmt.Sprintf("repos/%s/issues/comments/%s", r.Name, m[1])))
+		errs = append(errs, gh(ctx, "api", fmt.Sprintf("repos/%s/issues/comments/%s", r.Name, m[1]), "--method", "DELETE"))
 	}
 	return errors.Join(errs...)
 }
@@ -141,7 +140,7 @@ type Issue struct {
 
 // Look reads issue number from GitHub now.
 func Look(ctx context.Context, r config.Repo, number int) (Issue, error) {
-	out, err := ghOut(ctx, "issue", "view", strconv.Itoa(number), "--repo", r.Name, "--json", "state,labels")
+	out, err := github.Gh(ctx, "issue", "view", strconv.Itoa(number), "--repo", r.Name, "--json", "state,labels")
 	if err != nil {
 		return Issue{}, err
 	}
@@ -151,7 +150,7 @@ func Look(ctx context.Context, r config.Repo, number int) (Issue, error) {
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := json.Unmarshal([]byte(out), &is); err != nil {
+	if err := json.Unmarshal(out, &is); err != nil {
 		return Issue{}, fmt.Errorf("gh issue view: %w", err)
 	}
 	got := Issue{Closed: is.State == "CLOSED"}
@@ -168,14 +167,14 @@ func noMentions(s string) string { return strings.ReplaceAll(s, "@", "@\u200b") 
 // closed already is left as it is. commented says an earlier try posted the comment; posted is called once this one has.
 func CloseBuilt(ctx context.Context, r config.Repo, number int, job, why string, commented bool, posted func()) error {
 	n := strconv.Itoa(number)
-	out, err := ghOut(ctx, "issue", "view", n, "--repo", r.Name, "--json", "state")
+	out, err := github.Gh(ctx, "issue", "view", n, "--repo", r.Name, "--json", "state")
 	if err != nil {
 		return err
 	}
 	var is struct {
 		State string `json:"state"`
 	}
-	if err := json.Unmarshal([]byte(out), &is); err != nil {
+	if err := json.Unmarshal(out, &is); err != nil {
 		return fmt.Errorf("gh issue view: %w", err)
 	}
 	if is.State == "CLOSED" {
@@ -203,11 +202,11 @@ func AssignIfNobodys(ctx context.Context, r config.Repo, number int, login func(
 		Assignees []user `json:"assignees"`
 	}
 	read := func(v any, args ...string) error {
-		out, err := ghOut(ctx, args...)
+		out, err := github.Gh(ctx, args...)
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(out), v); err != nil {
+		if err := json.Unmarshal(out, v); err != nil {
 			return fmt.Errorf("gh %s %s: %w", args[0], args[1], err)
 		}
 		return nil
@@ -248,22 +247,6 @@ func unlabel(ctx context.Context, r config.Repo, numbers []int) (left []int, fir
 }
 
 func gh(ctx context.Context, args ...string) error {
-	_, err := ghOut(ctx, args...)
+	_, err := github.Gh(ctx, args...)
 	return err
-}
-
-// ghOut runs gh and returns what it printed; a failure says what gh said on stderr.
-func ghOut(ctx context.Context, args ...string) (string, error) {
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("gh %s %s: %s", args[0], args[1], msg)
-	}
-	return string(out), nil
 }

@@ -30,7 +30,7 @@ const (
 	PROpen        Status = "pr-open"        // its pull request is open; its session stopped for your answer, or Merge Auto couldn't type the merge step past a prompt
 	AwaitingMerge Status = "awaiting-merge" // Merge Ask: its pull request waits for your Merge click
 	Merging       Status = "merging"        // its session runs /code-factory:merge
-	Merged        Status = "merged"         // gh pr view says merged: claims released, window gone, clean worktree removed
+	Merged        Status = "merged"         // GitHub says merged: claims released, window gone, clean worktree removed
 	MergeStuck    Status = "merge-stuck"    // the merge couldn't finish (Waiting says why): a failed job, waiting on you
 	// Stalled: the flow couldn't move the job on for a reason that is no prompt on its screen (its pull request
 	// couldn't be read, say); Waiting says why. A line typed into its session sets it working again.

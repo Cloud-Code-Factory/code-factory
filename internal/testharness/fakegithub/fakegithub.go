@@ -1,7 +1,7 @@
 // Package fakegithub is GitHub as tests see it: the `gh` command (Main, built as internal/testharness/fakegh) and GitHub's
 // API over HTTP (Handler), which answer from the same world, the issues in $FAKE_GH_DIR/issues.json. Each appends every
 // call it gets, as a JSON array of gh's arguments, to $FAKE_GH_DIR/calls.jsonl: a read over HTTP is on record as the
-// `gh api` call that makes the same one.
+// `gh api` call that makes the same one. gh's own are in $FAKE_GH_DIR/runs.jsonl too.
 //
 // They answer only the calls code-factory makes; anything else fails naming the call, so a test fails loudly
 // when the server starts using one the fake doesn't know yet. Add calls here as tickets need them.
@@ -65,7 +65,7 @@ type World struct {
 	Issues   map[string][]Issue `json:"issues"`
 	Failures map[string]string  `json:"failures"`
 	Pulls    map[string][]PR    `json:"pulls"`
-	// PRFailures makes every gh pr call about a repo, and the query for its open pull requests, fail with this message.
+	// PRFailures makes every gh pr call about a repo, and every query for its pull requests, fail with this message.
 	PRFailures map[string]string `json:"prFailures"`
 	Me         string            `json:"me"`
 	// MyTeams are the teams Me is in. TeamsError makes teams unreadable to the sign-in: a team's review request answers
@@ -150,7 +150,8 @@ func Main() {
 		fail("FAKE_GH_DIR isn't set")
 	}
 	args := os.Args[1:]
-	record(dir, args)
+	record(dir, "calls.jsonl", args)
+	record(dir, "runs.jsonl", args)
 	waitWhileHeld(dir, "hold")
 	w := readWorld(dir)
 	time.Sleep(time.Duration(w.DelayMs) * time.Millisecond)
@@ -188,8 +189,6 @@ func Main() {
 		labelCreate(dir, w, args[2], args[3:])
 	case len(args) >= 2 && args[0] == "pr" && args[1] == "list":
 		prList(w, args[2:])
-	case len(args) >= 3 && args[0] == "pr" && args[1] == "view":
-		prView(w, args[2], args[3:])
 	case len(args) >= 4 && args[0] == "repo" && args[1] == "clone":
 		holdHalfway(dir, args[3])
 		repoClone(w, args[2], args[3], args[4:])
@@ -762,8 +761,7 @@ func issuesREST(w World, m []string, paginate bool) {
 }
 
 // graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), those whose review is
-// requested from Me (reviewSearch), one
-// pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N, or with -f.
+// requested from Me (reviewSearch), those from a branch (branchPulls), one pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N, or with -f.
 func graphql(w World, me string, args []string) {
 	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F", "--hostname")
 	vars := map[string]string{}
@@ -782,6 +780,10 @@ func graphql(w World, me string, args []string) {
 	}
 	if strings.Contains(query, "viewerPermission") {
 		permissions(w, me, query)
+		return
+	}
+	if strings.Contains(query, "headRefName: $branch") {
+		branchPulls(w, vars["owner"]+"/"+vars["name"], query, vars["branch"], vars["endCursor"])
 		return
 	}
 	if strings.Contains(query, "pullRequests(") {
@@ -844,9 +846,9 @@ func authStatus(me string) {
 		"  - Git operations protocol: https\n  - Token: gho_************************************\n", me)
 }
 
-func record(dir string, args []string) {
+func record(dir, file string, args []string) {
 	b, _ := json.Marshal(args)
-	f, err := os.OpenFile(filepath.Join(dir, "calls.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		fail(err.Error())
 	}

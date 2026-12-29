@@ -978,9 +978,14 @@ func firstReads(state []byte) bool {
 
 // Calls is every call GitHub got so far, each as gh's arguments: a read made over HTTP is the gh api call that makes the
 // same one, once however many pages it has. gh's own calls that reach no repo (its token, say) are among them.
-func (s *Server) Calls() [][]string {
+func (s *Server) Calls() [][]string { return s.ghCalls("calls.jsonl") }
+
+// GhRuns is every gh process started so far, on the Mac or a worker, by its arguments: Calls without the reads made over HTTP.
+func (s *Server) GhRuns() [][]string { return s.ghCalls("runs.jsonl") }
+
+func (s *Server) ghCalls(file string) [][]string {
 	s.t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.ghDir, "calls.jsonl"))
+	b, err := os.ReadFile(filepath.Join(s.ghDir, file))
 	if os.IsNotExist(err) {
 		return nil
 	}

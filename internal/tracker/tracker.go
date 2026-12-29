@@ -2,9 +2,7 @@
 package tracker
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -347,7 +345,7 @@ func subIssueTree(ctx context.Context, repo string) (map[int]treeNode, error) {
 	owner, name, _ := strings.Cut(repo, "/")
 	tree := map[int]treeNode{}
 	err := github.Query(ctx, github.Question{Query: subIssueQuery, Vars: map[string]any{"owner": owner, "name": name}},
-		func(page subIssuePage, _ bool) github.PageInfo {
+		func(page subIssuePage) github.PageInfo {
 			page.addTo(tree, repo)
 			return page.Repository.Issues.PageInfo
 		})
@@ -400,36 +398,6 @@ func (p subIssuePage) addTo(tree map[int]treeNode, repo string) {
 		}
 		tree[n.Number] = tn
 	}
-}
-
-// graphqlPages hands each the data of every page in out, as gh api graphql --paginate prints them; an error in any
-// page's errors field (a 200 answer can carry one, with or without data) is an error, unless it is about something under
-// the field forgive ("" none), which is null in the data then: forgiven says the page has such an error.
-func graphqlPages[T any](out []byte, forgive string, each func(data T, forgiven bool)) error {
-	d := json.NewDecoder(bytes.NewReader(out))
-	for d.More() {
-		var page struct {
-			Data   T `json:"data"`
-			Errors []struct {
-				Message string `json:"message"`
-				Path    []any  `json:"path"`
-			} `json:"errors"`
-		}
-		if err := d.Decode(&page); err != nil {
-			return fmt.Errorf("gh api graphql: %w", err)
-		}
-		var msgs []string
-		for _, e := range page.Errors {
-			if forgive == "" || !slices.Contains(e.Path, any(forgive)) {
-				msgs = append(msgs, e.Message)
-			}
-		}
-		if len(msgs) > 0 {
-			return fmt.Errorf("gh api graphql: %s", strings.Join(msgs, "; "))
-		}
-		each(page.Data, len(page.Errors) > 0)
-	}
-	return nil
 }
 
 const subIssueQuery = `query($owner: String!, $name: String!, $endCursor: String) {
