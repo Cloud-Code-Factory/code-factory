@@ -34,5 +34,5 @@ func toolChecks(on []workerTools, repo config.Repo, appMissing bool) *workers.To
 			may = append(may, w.on)
 		}
 	}
-	return workers.ToolChecksOf(may, repo.WorkerTools)
+	return workers.ToolChecksOf(may, repo.Name, repo.WorkerTools)
 }

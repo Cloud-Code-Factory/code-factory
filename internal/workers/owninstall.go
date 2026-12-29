@@ -34,6 +34,13 @@ func installsOf(needs []RepoTools) map[string]ownInstall {
 	return out
 }
 
+// servesWithout says whether the plan would have a command for the tool if repo gave none: the other repos that give one
+// give the same.
+func (o ownInstall) servesWithout(repo string) bool {
+	others := slices.DeleteFunc(slices.Clone(o.repos), func(r string) bool { return r == repo })
+	return len(others) == 1 || len(others) > 1 && o.command != ""
+}
+
 // ownInstalled says whether the operator gave a command for the tool, or different ones.
 func (r *Readiness) ownInstalled(tool string) bool { _, ok := r.installs[tool]; return ok }
 

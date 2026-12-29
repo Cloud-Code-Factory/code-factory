@@ -24,6 +24,7 @@ type ToolsOn struct {
 type toolFound struct {
 	has     bool
 	covered bool // it is there, or Code Factory has a way of its own to install it there
+	own     ownInstall
 }
 
 // ToolsFound is what r, the last check of worker, says of its tools: nothing for a zero r, or one that read nothing.
@@ -31,7 +32,7 @@ func ToolsFound(worker string, r Readiness) ToolsOn {
 	on := ToolsOn{worker, map[string]toolFound{}}
 	for _, looked := range []map[string]bool{r.Common, r.Tools} {
 		for t, has := range looked {
-			on.found[t] = toolFound{has, has || r.canInstall(t)}
+			on.found[t] = toolFound{has, has || r.canInstall(t), r.installs[t]}
 		}
 	}
 	return on
@@ -67,9 +68,10 @@ func (r Readiness) canInstall(tool string) bool {
 	})
 }
 
-// ToolChecksOf is what the workers a repo may use have of listed, its tools, and of the others they were looked at for;
-// nil with no worker.
-func ToolChecksOf(on []ToolsOn, listed []string) *ToolChecks {
+// ToolChecksOf is what the workers repo may use have of listed, its tools, and of the others they were looked at for;
+// nil with no worker. A tool that another repo's install command installs needs none here: a second one that differs would
+// have neither run. repo's own doesn't count, as the form that shows these can clear it.
+func ToolChecksOf(on []ToolsOn, repo string, listed []string) *ToolChecks {
 	if len(on) == 0 {
 		return nil
 	}
@@ -88,7 +90,7 @@ func ToolChecksOf(on []ToolsOn, listed []string) *ToolChecks {
 				c.NotChecked = append(c.NotChecked, w.worker)
 			case f.has:
 				have++
-			case !f.covered:
+			case !f.covered && !f.own.servesWithout(repo):
 				c.NeedsCommand = append(c.NeedsCommand, w.worker)
 			}
 		}

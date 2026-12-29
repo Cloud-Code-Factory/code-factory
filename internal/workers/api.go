@@ -77,11 +77,11 @@ type ToolChecks struct {
 	Tools map[string]ToolCheck `json:"tools"`
 }
 
-// ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it or Code Factory has its
-// own way to install it there.
+// ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it, or Code Factory has its
+// own way to install it there or another repo's install command for it.
 type ToolCheck struct {
-	// NeedsCommand are the workers that lack it and where Code Factory has no way of its own to install it: it needs an
-	// install command of the operator's.
+	// NeedsCommand are the workers that lack it and where Code Factory has no way of its own to install it, nor another
+	// repo's install command: it needs one in this repo's settings.
 	NeedsCommand []string `json:"needsCommand,omitempty"`
 	// NotChecked are the workers whose last check has no answer for it.
 	NotChecked []string `json:"notChecked,omitempty"`

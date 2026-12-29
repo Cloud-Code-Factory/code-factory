@@ -74,16 +74,17 @@ workers](#which-jobs-run-on-a-worker):
 ### Your own install commands
 
 Under the list, the repo's settings have an **Install commands** section, folded at first. Its title counts the tools that
-need a command from you and have none. A tool needs one when a worker the repo may use lacks it and Code Factory can't
-install it on that machine: `make` on a Mac, say, or any tool it doesn't know. Inside, a line for each tool says where it stands:
+need a command from you and have none. A tool needs one when a worker the repo may use lacks it, Code Factory can't
+install it on that machine (`make` on a Mac, say, or any tool it doesn't know), and no other repo's command installs it.
+Inside, a line for each tool says where it stands:
 
 - **Which workers lack it**, when it needs a command.
 - **not checked yet**, when some worker wasn't looked at for it, such as a tool you just added. Workers are looked at once
   you save, and one that is asleep before its next job. You can give a command without waiting.
 - **has a command**, when you gave one, whatever the workers have.
 
-**Command** opens the box for that tool's command. A tool that every worker has, or that Code Factory can install, has no
-line: to give it a command all the same, pick it under **Use your own command for another tool**.
+**Command** opens the box for that tool's command. A tool that every worker has, or that Code Factory or another repo's
+command can install, has no line: to give it a command all the same, pick it under **Use your own command for another tool**.
 
 A command is shell, of one line or more, that `/bin/sh` runs on a worker that lacks the tool. One command serves every worker,
 whatever its OS: it can check `uname` itself.

@@ -67,13 +67,13 @@ export interface ToolChecks {
   tools: { [key: string]: ToolCheck};
 }
 /**
- * ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it or Code Factory has its
- * own way to install it there.
+ * ToolCheck is a command on the workers a repo may use. With neither list, every one of them has it, or Code Factory has its
+ * own way to install it there or another repo's install command for it.
  */
 export interface ToolCheck {
   /**
-   * NeedsCommand are the workers that lack it and where Code Factory has no way of its own to install it: it needs an
-   * install command of the operator's.
+   * NeedsCommand are the workers that lack it and where Code Factory has no way of its own to install it, nor another
+   * repo's install command: it needs one in this repo's settings.
    */
   needsCommand?: string[];
   /**

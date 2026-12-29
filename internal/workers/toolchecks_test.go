@@ -8,7 +8,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// checks is what the settings of a repo that lists tools say, from the last checks on, by worker.
+// checks is what the settings of acme/api, listing tools, say, from the last checks on, by worker.
 func checks(on map[string]workers.Readiness, tools ...string) *workers.ToolChecks {
 	var found []workers.ToolsOn
 	for _, alias := range slices.Sorted(func(yield func(string) bool) {
@@ -20,7 +20,7 @@ func checks(on map[string]workers.Readiness, tools ...string) *workers.ToolCheck
 	}) {
 		found = append(found, workers.ToolsFound(alias, on[alias]))
 	}
-	return workers.ToolChecksOf(found, tools)
+	return workers.ToolChecksOf(found, "acme/api", tools)
 }
 
 // A tool needs a command of the operator's on a worker that lacks it and where the install plan would have none for it: a
@@ -51,6 +51,36 @@ func TestWhichToolsNeedACommand(t *testing.T) {
 			if tc, ok := got.Tools[tool]; !ok || !slices.Equal(tc.NeedsCommand, c.want[tool]) || tc.NotChecked != nil {
 				t.Errorf("%s: %s is %+v (%v), want a command needed on %q", name, tool, tc, ok, c.want[tool])
 			}
+		}
+	}
+}
+
+// Another repo's install command serves a tool here too, so none is asked for; where others give different ones, none runs.
+// The repo's own is left out of it.
+func TestAnotherReposCommandServes(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "x86_64", 4)
+	needs := func(repo, command string) workers.RepoTools {
+		n := workers.RepoTools{Repo: repo, Tools: []string{"just"}}
+		if command != "" {
+			n.Installs = map[string]string{"just": command}
+		}
+		return n
+	}
+	for name, c := range map[string]struct {
+		needs []workers.RepoTools
+		want  []string
+	}{
+		"nobody's":         {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "")}, []string{"box"}},
+		"its own":          {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "")}, []string{"box"}},
+		"another's":        {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b")}, nil},
+		"both, different":  {[]workers.RepoTools{needs("acme/api", "a"), needs("acme/web", "b")}, nil},
+		"two others' same": {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "b")}, nil},
+		"others differ":    {[]workers.RepoTools{needs("acme/api", ""), needs("acme/web", "b"), needs("acme/app", "c")}, []string{"box"}},
+	} {
+		r := f.ssh().Check(t.Context(), "box", accounts, c.needs...)
+		if got := checks(map[string]workers.Readiness{"box": r}, "just").Tools["just"].NeedsCommand; !slices.Equal(got, c.want) {
+			t.Errorf("%s: a command needed on %q, want %q", name, got, c.want)
 		}
 	}
 }
