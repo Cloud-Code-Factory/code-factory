@@ -1027,6 +1027,10 @@ form[aria-label^="Usage cap"] {
   field-sizing: content;
   resize: vertical;
   box-sizing: border-box;
+  padding: var(--s2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control);
   font-family: ui-monospace, Menlo, monospace;
   font-size: 0.9em;
 }

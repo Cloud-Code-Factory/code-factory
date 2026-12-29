@@ -9,8 +9,8 @@ const NO_OWN_INSTALL = ["docker", "tmux", "git", "gh", "node", "npm", "npx", "cl
 // takesOwnInstall is whether the operator can give an install command for tool in a repo's settings.
 export const takesOwnInstall = (tool: string) => !NO_OWN_INSTALL.includes(tool);
 
-const PLAIN_TEXT = "It is kept as plain text in Code Factory's config and shown on devices with remote access, so put no secret in it.";
-const HINT = `Optional. Shell commands that install it on a worker that lacks it, run there with /bin/sh once you have clicked Install in the worker's setup checklist and seen them. They are used in place of Code Factory's own. ${PLAIN_TEXT}`;
+const HINT =
+  "Optional: shell that installs it on a worker that lacks it, in place of Code Factory's own way. It runs with /bin/sh, only once you click Install in the worker's setup checklist and have seen it there. It is kept as plain text in Code Factory's config and shown on devices with remote access, so put no secret in it.";
 
 // ownInstalls are, of commands, those for tools, as an edit sends them: a tool taken off the list loses its own.
 export function ownInstalls(tools: string[], commands: Record<string, string>): Record<string, string> {

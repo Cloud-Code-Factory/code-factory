@@ -1027,11 +1027,11 @@ scenes.push({
   }),
 });
 
-// A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group and Commands its jobs need on a
-// worker each under its hint, their labels level with the input.
+// A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group, Commands its jobs need on a
+// worker and the first install command each over its hint, their labels level with the input.
 scenes.push({
   name: "repo-settings",
-  viewport: { width: 1100, height: 1250 },
+  viewport: { width: 1100, height: 1500 },
   state: state({
     repos: [
       repo("storefront", {
