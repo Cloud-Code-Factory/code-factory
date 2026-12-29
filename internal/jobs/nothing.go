@@ -61,6 +61,9 @@ func (m *Manager) reported(ctx context.Context, j state.Job) (report, bool, erro
 // left alone, when there is no report, or one from a worktree with work of its own: the flow goes on as without it.
 func (m *Manager) nothingToBuild(ctx context.Context, repo config.Repo, j state.Job) bool {
 	r, ok, err := m.reported(ctx, j)
+	if m.stepWaits(j, err) {
+		return true
+	}
 	if err != nil {
 		m.wait(ctx, j, state.Stalled, "couldn't read its screen: "+err.Error())
 		return true

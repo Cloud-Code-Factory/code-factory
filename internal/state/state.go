@@ -171,12 +171,15 @@ type Job struct {
 	WaitKind string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, answer, or flow
 	// Asked is what its session had stopped to ask you, while a prompt on its screen has that wait's place: a menu you
 	// opened there, say. The wait is back once the prompt closes with the session idle.
-	Asked    string    `json:"asked,omitempty"`
-	Since    time.Time `json:"since,omitzero"` // when its status last changed
-	Step     string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
-	PR       int       `json:"pr,omitempty"`   // its pull request's number, once there is one
-	PRURL    string    `json:"prUrl,omitempty"`
-	LastLine string    `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook)
+	Asked string    `json:"asked,omitempty"`
+	Since time.Time `json:"since,omitzero"` // when its status last changed
+	Step  string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
+	PR    int       `json:"pr,omitempty"`   // its pull request's number, once there is one
+	PRURL string    `json:"prUrl,omitempty"`
+	// StepWaits: its session wasn't responding when its next step in the merge flow was due, and nothing was typed: the
+	// step is taken once the session responds. Cleared when its status changes.
+	StepWaits bool   `json:"stepWaits,omitempty"`
+	LastLine  string `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook); while it works, only a turn's whose end is still to be seen on its screen
 	// Background: its last Stop hook came while background tasks (agents, shells) still ran, so its turn isn't over
 	// though its screen may read idle. Cleared when its turn ends.
 	Background bool `json:"background,omitempty"`

@@ -187,7 +187,7 @@ func TestPanePIDs(t *testing.T) {
 // their terminal, each keeping a pty, until the machine had none left.
 func TestNewViewLeavesNoPlaceholder(t *testing.T) {
 	tm, _ := privateTmux(t, [2]string{"base", "cat"})
-	tm.limit = time.Minute // the views queue for one server: on CI's Macs the last of them waits past the usual limit
+	tm.Limit = time.Minute // the views queue for one server: on CI's Macs the last of them waits past the usual limit
 	ctx := context.Background()
 	// A placeholder only this run makes, short enough to wait past: any process still running it after that is stuck.
 	dur := fmt.Sprintf("2.%06d", os.Getpid()%1000000)
@@ -579,11 +579,90 @@ func TestWindowsAsksOnceWhenTmuxHangs(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1\" >> '"+calls+"'\nexec sleep 30\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tm := &Tmux{Bin: bin, limit: 500 * time.Millisecond}
+	tm := &Tmux{Bin: bin, Limit: 500 * time.Millisecond}
 	if ws, err := tm.Windows(context.Background(), "jobs"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("a tmux that hangs: %v, %v", ws, err)
 	}
 	if got, _ := os.ReadFile(calls); string(got) != "list-windows\n" {
 		t.Errorf("tmux was asked: %q", got)
+	}
+}
+
+// fakeTmux is a tmux that logs each call's command to calls, then runs script, a sh fragment with the command in $1 and
+// how many calls there have been in $n.
+func fakeTmux(t *testing.T, script string) (tm *Tmux, calls func() []string) {
+	t.Helper()
+	dir := t.TempDir()
+	bin, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1 $4\" >> '"+log+"'\nn=$(($(wc -l <'"+log+"')))\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &Tmux{Bin: bin, Limit: time.Second}, func() []string {
+		b, _ := os.ReadFile(log)
+		var out []string
+		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			c, arg, _ := strings.Cut(l, " ")
+			if arg == "Enter" {
+				c = "Enter"
+			}
+			out = append(out, c)
+		}
+		return out
+	}
+}
+
+// A pane is gone only when tmux says so. Any other failure to read it is not responding.
+func TestAPaneIsGoneOnlyWhenTmuxSaysSo(t *testing.T) {
+	for name, try := range map[string]struct{ script, want string }{
+		"no such pane":          {"echo \"can't find pane: %7\" >&2; exit 1", StateGone},
+		"no server":             {"echo 'no server running on /tmp/tmux-501/x' >&2; exit 1", StateGone},
+		"no socket":             {"echo 'error connecting to /tmp/tmux-501/x (No such file or directory)' >&2; exit 1", StateGone},
+		"a socket out of reach": {"echo 'error connecting to /tmp/tmux-501/x (Permission denied)' >&2; exit 1", StateNotResponding},
+		"another failure":       {"echo 'lost server' >&2; exit 1", StateNotResponding},
+		"no answer":             {"exec sleep 30", StateNotResponding},
+		"gone between the two":  {"[ $1 = display-message ] && { echo '0 12'; exit; }; echo \"can't find pane: %7\" >&2; exit 1", StateGone},
+		"slow between the two":  {"[ $1 = display-message ] && { echo '0 12'; exit; }; exec sleep 30", StateNotResponding},
+	} {
+		tm, _ := fakeTmux(t, try.script)
+		if got := tm.PaneState(context.Background(), "%7"); got != try.want {
+			t.Errorf("%s: %q, want %q", name, got, try.want)
+		}
+	}
+	tm, _ := fakeTmux(t, "exec sleep 30")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := tm.PaneState(ctx, "%7"); got != StateNotResponding {
+		t.Errorf("a cancelled read: %q", got)
+	}
+	tm, _ = fakeTmux(t, "echo 'error connecting to /tmp/tmux-501/x (Permission denied)' >&2; exit 1")
+	if pid, err := tm.ServerPID(context.Background()); err == nil {
+		t.Errorf("a server out of reach was read as pid %d", pid)
+	}
+}
+
+// Nothing is typed into a session that isn't responding. Once it stopped responding after the text went in, Enter isn't
+// pressed, and no call that types is made twice.
+func TestTypingIntoASessionThatStopsResponding(t *testing.T) {
+	const idle = "case $1 in display-message) echo '0 12' ;; esac; exit 0\n"
+	for name, try := range map[string]struct {
+		script string
+		calls  []string
+		typed  bool
+	}{
+		"from the start":      {"exec sleep 30", []string{"display-message"}, false},
+		"as the text goes":    {"[ $1 = send-keys ] && exec sleep 30\n" + idle, []string{"display-message", "capture-pane", "send-keys"}, true},
+		"once the text is in": {"[ $n = 4 ] && exec sleep 30\n" + idle, []string{"display-message", "capture-pane", "send-keys", "display-message"}, true},
+		"as Enter goes": {"[ $n = 6 ] && exec sleep 30\n" + idle,
+			[]string{"display-message", "capture-pane", "send-keys", "display-message", "capture-pane", "Enter"}, true},
+	} {
+		tm, calls := fakeTmux(t, try.script)
+		err := tm.TypeLine(context.Background(), "%7", "hello")
+		var n NotResponding
+		if !errors.As(err, &n) || n.Typed != try.typed {
+			t.Errorf("%s: %v (typed %v), want typed %v", name, err, n.Typed, try.typed)
+		}
+		if got := calls(); !slices.Equal(got, try.calls) {
+			t.Errorf("%s: called %q, want %q", name, got, try.calls)
+		}
 	}
 }

@@ -19,6 +19,7 @@ package jobs
 //   - after the merge step, gh pr view decides: merged releases the claims, kills the window and removes the
 //     worktree when nothing in it is unsaved (merged); anything else is a stuck merge (merge-stuck, in Needs you,
 //     with the MERGE STUCK reason the merge skill ends on), a failed job that keeps its session for you;
+//   - a session that isn't responding, with nothing typed: the step is taken again once it responds (stepWaits);
 //   - anything that stops the flow and is no prompt (gh can't read the pull request, tmux won't type): stalled, in
 //     Needs you with why, without its slot.
 //
@@ -115,7 +116,11 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 	case pr.State != "OPEN":
 		m.noPullRequest(ctx, j, fmt.Sprintf("its pull request #%d was closed", pr.Number))
 	case j.Step == state.StepMerge:
-		m.wait(ctx, j, state.MergeStuck, m.stuckReason(ctx, j, pr))
+		why, err := m.stuckReason(ctx, j, pr)
+		if m.stepWaits(j, err) {
+			return
+		}
+		m.wait(ctx, j, state.MergeStuck, why)
 	case m.mergeOf(j, repo) == config.MergeAuto:
 		m.typeStep(ctx, j, MergeLine, state.StepMerge, state.Merging, pr.Number, pr.URL)
 	default:
@@ -147,14 +152,18 @@ func (m *Manager) mergeOf(j state.Job, saved config.Repo) string {
 // (pr-open). Under Ask nothing moves: a merge already running carries on, and later turns wait for the click. Jobs
 // waiting on you for another reason (pr-open, merge-stuck, stalled) are left alone.
 func (m *Manager) MergeSettingChanged(ctx context.Context, repo string) {
+	m.mergeWaiting(ctx, func(j state.Job) bool { return j.Repo == repo })
+}
+
+// mergeWaiting types the merge step into each job waiting for the Merge click that which picks, where Merge is Auto now.
+func (m *Manager) mergeWaiting(ctx context.Context, which func(state.Job) bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	live, ok := m.Cfg.Repo(repo)
-	if !ok || live.Merge != config.MergeAuto {
-		return
-	}
 	for _, j := range m.Store.Jobs() {
-		if j.Repo != repo || j.Status != state.AwaitingMerge {
+		if j.Status != state.AwaitingMerge || !which(j) {
+			continue
+		}
+		if live, ok := m.Cfg.Repo(j.Repo); !ok || live.Merge != config.MergeAuto {
 			continue
 		}
 		m.typeStepFrom(ctx, state.AwaitingMerge, j, MergeLine, state.StepMerge, state.Merging, j.PR, j.PRURL)
@@ -187,7 +196,8 @@ func (m *Manager) Merge(ctx context.Context, id string) (state.Job, error) {
 
 // typeStep types a skill line into the job's session and puts the job in status; when the session won't take it
 // for a prompt on its screen, the job waits on you instead: pr-open when a pull request is open, needs you
-// otherwise. Any other failure to type stalls it.
+// otherwise. A session that isn't responding, with nothing typed, leaves the job where it is, to be tried again
+// (stepWaits). Any other failure to type stalls it.
 func (m *Manager) typeStep(ctx context.Context, j state.Job, line, step string, status state.Status, pr int, url string) {
 	m.typeStepFrom(ctx, state.TurnEnded, j, line, step, status, pr, url)
 }
@@ -200,6 +210,9 @@ func (m *Manager) typeStepFrom(ctx context.Context, from state.Status, j state.J
 	m.startSettle(key)
 	defer m.endSettle(key)
 	if err := m.TmuxOf(j.Worker).TypeLine(ctx, j.Pane, line); err != nil {
+		if m.stepWaits(j, err) {
+			return
+		}
 		why := "Code Factory couldn't type " + line + ": " + err.Error()
 		waiting := state.Stalled
 		if errors.As(err, new(tmux.Blocked)) {
@@ -221,6 +234,40 @@ func (m *Manager) typeStepFrom(ctx context.Context, from state.Status, j state.J
 			x.PR, x.PRURL = pr, url
 		}
 	})
+}
+
+// stepWaits is whether err says that job j's session wasn't responding, with nothing typed: its next step then waits until
+// the screen check reads its screen again (stepAgain), and j keeps its status.
+func (m *Manager) stepWaits(j state.Job, err error) bool {
+	var n tmux.NotResponding
+	if !errors.As(err, &n) || n.Typed {
+		return false
+	}
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+		if x.StepWaits || x.Status != j.Status || !x.Since.Equal(j.Since) {
+			return false
+		}
+		x.StepWaits = true
+		return true
+	}); err != nil {
+		slog.Error("saving that a job's next step waits for its session", "job", j.Name, "error", err)
+	}
+	return true
+}
+
+// stepAgain takes the step that waited for job id's session to respond, on its own: it reads GitHub and waits on m.mu.
+// What the step is, is decided afresh.
+func (m *Manager) stepAgain(ctx context.Context, id string) {
+	key := id + " step"
+	if !m.startSettle(key) {
+		return // it is being taken
+	}
+	go func() {
+		defer m.endSettle(key)
+		ctx := context.WithoutCancel(ctx)
+		m.turnEnded(ctx, id)
+		m.mergeWaiting(ctx, func(j state.Job) bool { return j.ID == id && j.StepWaits })
+	}()
 }
 
 // wait puts the job in a status that waits on you, with why.
@@ -301,28 +348,32 @@ func (m *Manager) CheckPRs(ctx context.Context) {
 
 // stuckReason is why a merge step ended with its pull request still open: the merge skill's MERGE STUCK line (from
 // the Stop hook's message, or else its screen), or what it claimed against what GitHub says. Without a window to read
-// (no pane, or tmux can't capture it) the reason says the window is gone rather than pointing at it.
-func (m *Manager) stuckReason(ctx context.Context, j state.Job, pr *prInfo) string {
+// (no pane, or tmux says it isn't there) the reason says the window is gone rather than pointing at it. An error is a
+// session that isn't responding: its screen may have the reason.
+func (m *Manager) stuckReason(ctx context.Context, j state.Job, pr *prInfo) (string, error) {
 	if r := stuckLine.FindStringSubmatch(j.LastLine); r != nil {
-		return r[1]
+		return r[1], nil
 	}
 	if mergedLine.MatchString(j.LastLine) {
-		return fmt.Sprintf("the session said merged, but GitHub says pull request #%d is %s", pr.Number, strings.ToLower(pr.State))
+		return fmt.Sprintf("the session said merged, but GitHub says pull request #%d is %s", pr.Number, strings.ToLower(pr.State)), nil
 	}
 	if j.Pane == "" {
-		return noWindow
+		return noWindow, nil
 	}
 	screen, err := m.TmuxOf(j.Worker).Capture(ctx, j.Pane, 0)
+	if tmux.Gone(err) {
+		return noWindow, nil
+	}
 	if err != nil {
-		return noWindow
+		return "", tmux.NotResponding{Err: err}
 	}
 	lines := strings.Split(screen, "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if r := stuckLine.FindStringSubmatch(strings.TrimSpace(lines[i])); r != nil {
-			return r[1]
+			return r[1], nil
 		}
 	}
-	return noResult
+	return noResult, nil
 }
 
 // jobPR is the job's pull request and the branches it looked on: the job's branch first, then the branch checked out

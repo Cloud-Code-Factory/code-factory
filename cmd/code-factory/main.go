@@ -113,6 +113,7 @@ func main() {
 	tmuxSocket := flag.String("tmux-socket", autoSocket, "the tmux server the jobs run on: auto (a server of their own, tmux -L "+ownSocket+
 		", unless jobs from before still run on the default server), default (the default tmux server), or a name (tmux -L <name>)")
 	screenCheck := flag.Duration("screen-check", 2*time.Second, "how often to read the jobs' screens for a prompt, when a hook doesn't say")
+	tmuxLimit := flag.Duration("tmux-limit", 0, "how long one call to this machine's tmux may take (0: 20s)")
 	refresh := flag.Duration("refresh", 3*time.Minute, "how often the queues (and pull requests waiting on you) are read from GitHub")
 	pluginFlag := flag.String("plugin", "", "Code Factory's plugin folder, such as a checkout's plugin/ (default: the plugin built in, written to <dir>/plugin/<version>)")
 	chooseFolder := flag.Bool("choose-folder", runtime.GOOS == "darwin", "show the macOS folder picker (osascript) for a repo's Folder and an account's Config folder")
@@ -131,7 +132,7 @@ func main() {
 		*cfgPath = filepath.Join(*dir, "config.json")
 	}
 	o := options{dir: *dir, cfgPath: *cfgPath, listen: *listen, remoteBind: *remoteBind, remoteIdle: *remoteIdle, tmuxSocket: *tmuxSocket, plugin: *pluginFlag,
-		screenCheck: *screenCheck, refresh: *refresh, chooseFolder: *chooseFolder, ssh: *sshBin, sshConfig: *sshConfig, workerSocket: *workerSocket, workerPath: *workerPath}
+		screenCheck: *screenCheck, tmuxLimit: *tmuxLimit, refresh: *refresh, chooseFolder: *chooseFolder, ssh: *sshBin, sshConfig: *sshConfig, workerSocket: *workerSocket, workerPath: *workerPath}
 	self, _ := os.Executable()
 	if *bar || inAppBundle(self) {
 		// Open at login is the app's only: the menu bar from a terminal (-menubar) never registers anything.
@@ -226,7 +227,7 @@ type options struct {
 	ssh, sshConfig, workerSocket, workerPath string
 	remoteBind                               string        // remote access's address, without the port ("" every interface)
 	remoteIdle                               time.Duration // how long remote access keeps an idle connection
-	screenCheck, refresh                     time.Duration
+	screenCheck, tmuxLimit, refresh          time.Duration
 	chooseFolder                             bool   // the folder picker (osascript), on macOS
 	app                                      bool   // running as Code Factory.app: Open at login is offered
 	self                                     string // the path the binary was started from ("" os.Executable)
@@ -479,7 +480,7 @@ func start(o options) (*started, error) {
 	// tmux runs with the jobs' clean environment: a tmux server code-factory starts keeps it as its global one.
 	env := sessions.CleanEnv(os.Environ(), "")
 	sock := chooseSocket(context.Background(), o.tmuxSocket, store, &tmux.Tmux{Bin: "tmux", Env: env})
-	tm := &tmux.Tmux{Bin: "tmux", Socket: sock, Env: env}
+	tm := &tmux.Tmux{Bin: "tmux", Socket: sock, Env: env, Limit: o.tmuxLimit}
 	console := consoleURL(fmt.Sprintf("127.0.0.1:%d", port), token)
 	// Inside Code Factory.app the notifications are the app's own, and a click opens the console (at the job it's
 	// about), as Open console does; from a terminal they go through osascript.
