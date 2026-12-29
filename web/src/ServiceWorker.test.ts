@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The installable console's files in web/public (ADR 0008), which the build copies to web/dist for the server.
 // The tests run in web/ (npm test).
@@ -96,7 +96,8 @@ describe("the service worker when Code Factory doesn't answer", () => {
   const mac = { origin: "http://127.0.0.1:7390" };
   // shown is the page the worker answers the console's with, as a document.
   const shown = async (r: Response | undefined) => new DOMParser().parseFromString(await r!.text(), "text/html");
-  const words = (d: Document) => d.querySelector("main")!.textContent!.replace(/\s+/g, " ").trim();
+  const text = (d: Document, selector: string) => d.querySelector(selector)!.textContent!.replace(/\s+/g, " ").trim();
+  const words = (d: Document) => text(d, "[role=status]");
 
   it.each(["http://127.0.0.1:7390", "http://localhost:7390", "http://[::1]:7390"])("says it isn't running, on the Mac's own console at %s", async (origin) => {
     expect(words(await shown(await worker([], { origin }).load("/")))).toBe(MAC);
@@ -106,6 +107,12 @@ describe("the service worker when Code Factory doesn't answer", () => {
     expect(words(await shown(await worker().load("/")))).toBe(
       "Can't reach Code Factory The Mac may be asleep or offline, Code Factory may not be running there, or this device may be offline.",
     );
+  });
+
+  it.each(["http://127.0.0.1:7390", "https://cf.example.net"])("says that it checks by itself, with a Refresh button, at %s", async (origin) => {
+    const d = await shown(await worker([], { origin }).load("/"));
+    expect(text(d, "main")).toMatch(/This page checks again every few seconds\. Refresh$/);
+    expect(d.querySelector("button")!.textContent).toBe("Refresh");
   });
 
   it.each([502, 503, 504, 520, 522, 530])("counts a gateway's own %i as no answer", async (status) => {
@@ -155,19 +162,19 @@ describe("the service worker when Code Factory doesn't answer", () => {
     expect(readFileSync(pub("sw.js"), "utf8")).not.toMatch(/\bcaches\b|indexedDB/);
   });
 
-  // The message's script, run here as the browser would: fetch is the network and reload its own.
-  async function watching(fetch: () => Promise<unknown>) {
-    const script = (await shown(await worker([], mac).load("/"))).querySelector("script")!.textContent!;
+  // The message's script, run on its page as the browser would: fetch is the network and reload its own.
+  async function watching(fetch: (path: string) => Promise<unknown>) {
+    const d = await shown(await worker([], mac).load("/"));
     const reload = vi.fn();
-    new Function("fetch", "location", "document", script)(fetch, { reload }, { addEventListener: () => {} });
-    return reload;
+    new Function("fetch", "location", "document", d.querySelector("script")!.textContent!)(fetch, { reload }, d);
+    return { reload, button: d.querySelector("button")!, main: () => text(d, "main") };
   }
 
   it("loads the console again once Code Factory answers, and not before", async () => {
     vi.useFakeTimers();
     try {
       let answer: () => Promise<unknown> = () => Promise.reject(new TypeError("Failed to fetch"));
-      const reload = await watching(() => answer());
+      const { reload } = await watching(() => answer());
       await vi.advanceTimersByTimeAsync(10_000);
       answer = async () => new Response("<h1>Bad gateway</h1>", { status: 502 });
       await vi.advanceTimersByTimeAsync(10_000);
@@ -178,5 +185,63 @@ describe("the service worker when Code Factory doesn't answer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("Refresh", () => {
+    const STILL = "Still no answer.";
+    const refused = () => Promise.reject(new TypeError("Failed to fetch"));
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    it("asks for the console's page at once, and loads the console once there is an answer", async () => {
+      const fetch = vi.fn(async (_: string) => new Response("<!doctype html>"));
+      const { reload, button } = await watching(fetch);
+      button.click();
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch.mock.calls[0]![0]).toBe("/");
+      await vi.advanceTimersByTimeAsync(100); // sooner than the half second
+      expect(reload).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(button.disabled).toBe(true); // till the console has loaded
+    });
+
+    it("says Checking… for half a second though refused at once, then that there is still no answer, until the next click", async () => {
+      const { reload, button, main } = await watching(refused);
+      button.click();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(button.disabled).toBe(true);
+      expect(button.textContent).toBe("Checking…");
+      expect(main()).not.toContain(STILL);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(button.disabled).toBe(false);
+      expect(button.textContent).toBe("Refresh");
+      expect(main()).toContain(STILL);
+      button.click();
+      expect(main()).not.toContain(STILL);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(main()).toContain(STILL);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it.each([502, 503, 504, 520, 522, 530])("counts a gateway's own %i as no answer", async (status) => {
+      const { reload, button, main } = await watching(async () => new Response("<h1>Bad gateway</h1>", { status }));
+      button.click();
+      await vi.advanceTimersByTimeAsync(600);
+      expect(main()).toContain(STILL);
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("stays as it is through the automatic checks", async () => {
+      const fetch = vi.fn(refused);
+      const { button, main } = await watching(fetch);
+      for (let i = 0; i < 50; i++) {
+        await vi.advanceTimersByTimeAsync(200);
+        expect(button.disabled).toBe(false);
+        expect(button.textContent).toBe("Refresh");
+        expect(main()).not.toContain(STILL);
+      }
+      expect(fetch).toHaveBeenCalled();
+    });
   });
 });
