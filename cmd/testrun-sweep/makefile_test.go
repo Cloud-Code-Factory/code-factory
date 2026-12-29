@@ -183,6 +183,9 @@ func TestNoTestsIsNotAPass(t *testing.T) {
 		{"test-web", "FILE=web/src/", "no test file matches web/src/"},
 		{"test-web", "FILE=*", "no test file matches *"},
 		{"test-plugin", "FILE=Nope", "no test file matches Nope"},
+		// make test is the full run, so it never runs a part of one.
+		{"test", "PKG=./internal/a", "make test runs everything"},
+		{"test", "FILE=Queue", "make test runs everything"},
 	} {
 		t.Run(c.target+" "+c.option, func(t *testing.T) {
 			t.Parallel()

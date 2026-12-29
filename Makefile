@@ -39,6 +39,12 @@ override FILE := $(value FILE)
 TEST_FILE := $(FILE)
 endif
 export TEST_PKG TEST_FILE
+# make test is the full run: narrowed, it would still look like one.
+ifneq ($(filter test,$(MAKECMDGOALS)),)
+ifneq ($(strip $(TEST_PKG)$(TEST_FILE)),)
+$(error make test runs everything: give PKG to make test-go, and FILE to make test-web or make test-plugin)
+endif
+endif
 
 # Go tests run the real binary against a fake gh (internal/testharness); the page's tests run against a fake API;
 # the plugin's tests run with vitest and node --test; the app icon's build and a dry run of the release are tested on
