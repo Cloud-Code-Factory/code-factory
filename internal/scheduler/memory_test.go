@@ -103,7 +103,7 @@ func TestAMemoryPauseHoldsAutoInEveryRepoUntilPressureDrops(t *testing.T) {
 	if got := w.startedNow(); len(got) != 0 {
 		t.Fatalf("started %v under critical pressure", got)
 	}
-	if !w.store.MemoryPaused() {
+	if !w.store.MachinesHeld() {
 		t.Error("no memory pause on under critical pressure")
 	}
 	for _, r := range w.repos {
@@ -129,7 +129,7 @@ func TestAMemoryPauseHoldsAutoInEveryRepoUntilPressureDrops(t *testing.T) {
 	if got := w.startedNow(); len(got) != 5 { // 2 free slots in widgets (1 running), 3 in gadgets
 		t.Errorf("started %v once pressure dropped, want 5 jobs", got)
 	}
-	if w.store.MemoryPaused() {
+	if w.store.MachinesHeld() {
 		t.Error("the memory pause didn't lift")
 	}
 }
@@ -142,7 +142,7 @@ func TestWarnPressureDoesNotPauseAuto(t *testing.T) {
 	if got := w.startedNow(); len(got) != 6 {
 		t.Errorf("started %v under warn pressure, want 6 jobs", got)
 	}
-	if w.store.MemoryPaused() {
+	if w.store.MachinesHeld() {
 		t.Error("a memory pause under warn pressure")
 	}
 }
@@ -155,7 +155,7 @@ func TestPressureTurningCriticalStopsThePass(t *testing.T) {
 	if got := w.startedNow(); len(got) != 1 {
 		t.Errorf("started %v, want only the first start before pressure turned critical", got)
 	}
-	if !w.store.MemoryPaused() {
+	if !w.store.MachinesHeld() {
 		t.Error("no memory pause after pressure turned critical in the pass")
 	}
 }
@@ -170,7 +170,7 @@ func TestUnknownPressureDoesNotPauseAndIsLoggedOnce(t *testing.T) {
 	if got := w.startedNow(); len(got) != 6 {
 		t.Errorf("started %v with pressure unknown, want 6 jobs", got)
 	}
-	if w.store.MemoryPaused() {
+	if w.store.MachinesHeld() {
 		t.Error("a memory pause with pressure unknown")
 	}
 	if got := logs.Find("Auto: memory pressure can't be read"); len(got) != 1 {

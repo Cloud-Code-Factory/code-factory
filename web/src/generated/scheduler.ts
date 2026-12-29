@@ -26,7 +26,7 @@ export interface Machine {
   /**
    * StartWhy is why Start by hand can't start a job there. A worker last seen unreachable has one, though a start that
    * reaches the server is checked afresh. What only a fresh check can tell (its readiness, Code Factory Cloud, the
-   * GitHub App) isn't one, nor is a memory pause.
+   * GitHub App) isn't one, nor is a memory pause or a slow Mac.
    */
   startWhy?: string;
   /**

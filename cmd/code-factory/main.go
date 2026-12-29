@@ -601,12 +601,13 @@ func start(o options) (*started, error) {
 	h.CloudDir = o.dir // Code Factory Cloud: called only once signed in (internal/cloud)
 	h.MacName = cloud.MacName
 	// Whether a machine can take a repo's work: the jobs module asks before every start, the scheduler for the console.
-	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Uses.Testing, CloudWhy: h.CloudWhy,
+	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Uses.Testing, MacSlow: h.Jobs.MacSlow, CloudWhy: h.CloudWhy,
 		// A repo runs on cloud workers only where the Code Factory GitHub App is installed.
 		GitHubApp: h.GitHubAppWhy}
 	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
 		WorkerPressure: remotes.Pressure, Placement: h.Jobs.Placement,
 		CheckWorker: func(ctx context.Context, alias string) { monitor.Check(ctx, alias) }}
+	slow.OnChange(h.Sched.MacSlowChanged)
 	// Sign in: claude auth login per config folder, with the jobs' clean environment. Signed in, the account is checked
 	// again at once and Auto takes another pass, so a pause for its login lifts without waiting for the next check.
 	// A worker's account signs in there over the worker's connection; signed in, the worker is checked again at

@@ -48,7 +48,7 @@ A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no 
 _Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
 
 **Slow Mac**:
-The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
+The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on, and Auto starts nothing new there, as in a memory pause. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
 _Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
 
 **Machine**:
@@ -182,7 +182,7 @@ The used percentage of either usage window (5-hour or weekly) at which Auto paus
 _Avoid_: limit, quota
 
 **Memory pause**:
-Auto starting nothing new on a machine (this one or a worker), in every repo, while that machine's memory pressure is critical. Jobs go to the machines that aren't paused; running jobs carry on, and Start by hand still works. It lifts by itself once pressure drops below critical.
+Auto starting nothing new on a machine (this one or a worker), in every repo, while that machine's memory pressure is critical. Jobs go to the machines that aren't held back; running jobs carry on, and Start by hand still works. It lifts by itself once pressure drops below critical. A **slow Mac** is held back in the same way, but isn't memory-paused. When every machine is held back, for either reason, Auto as a whole is.
 _Avoid_: memory hold, throttle
 
 **Failed job**:
@@ -231,7 +231,7 @@ The median time from start to merge, less any time between an end and a resume, 
 _Avoid_: merge rate, average job time
 
 **Finish estimate**:
-When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause and a memory pause don't hold back a repo with Auto off: its running jobs carry on.
+When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause, a memory pause and a slow Mac don't hold back a repo with Auto off: its running jobs carry on.
 _Avoid_: ETA, forecast
 
 **Config status**:

@@ -8,7 +8,7 @@ import { OverviewRow } from "./OverviewRow";
 // repo's Auto is on; and that Auto is paused, when it is in every repo. A tap goes to the repo's card in Repos, where
 // Start is.
 export function UpNextSection({ state, onRepo }: { state: State } & Pick<OverviewActions, "onRepo">) {
-  const paused = state.paused || state.memoryPaused;
+  const paused = state.paused || state.autoHeld;
   if (state.upNext.length === 0 && !paused) return null;
   return (
     <section aria-labelledby="overview-up-next">

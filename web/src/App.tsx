@@ -514,11 +514,14 @@ export function App() {
             )}
           </div>
           {load.kind === "ok" && configured && load.state.macSlow && (
-            <SlowMac remote={load.state.remote.remote} />
+            <SlowMac
+              remote={load.state.remote.remote}
+              auto={load.state.repos.some((r) => r.auto && r.whereJobsRun !== "workers-only")}
+            />
           )}
           {load.kind === "ok" && configured && (
             <AutoStatus
-              memoryPaused={load.state.memoryPaused}
+              autoHeld={load.state.autoHeld}
               memoryPausedOn={load.state.memoryPausedOn ?? []}
               macTesting={load.state.macTesting}
             />

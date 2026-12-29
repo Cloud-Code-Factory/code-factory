@@ -81,7 +81,7 @@ export function state(more: Partial<State> = {}): State {
     needsYou: [],
     upNext: [],
     paused: false,
-    memoryPaused: false,
+    autoHeld: false,
     accounts: [],
     defaultModel: "opus",
     canChooseFolder: false,

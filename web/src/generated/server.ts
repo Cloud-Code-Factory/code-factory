@@ -46,11 +46,10 @@ export interface State {
   upNext: DisplayNext[];
   paused: boolean; // the global Pause: nothing starts by itself
   /**
-   * MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
-   * alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
-   * works. Never a pause on a repo.
+   * AutoHeld: every machine is held back, by a memory pause (MemoryPausedOn) or, for the Mac, by being slow (MacSlow), so
+   * Auto starts nothing new in any repo; running jobs carry on and Start by hand still works. Never a pause on a repo.
    */
-  memoryPaused: boolean;
+  autoHeld: boolean;
   /**
    * MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
    * nothing new on them, and the other machines carry on.
@@ -61,7 +60,7 @@ export interface State {
    */
   macTesting?: boolean;
   /**
-   * MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on.
+   * MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on, and Auto places nothing new there.
    */
   macSlow?: boolean;
   /**
@@ -505,7 +504,7 @@ export interface GlobalEstimate {
   notEstimated: number /* int */; // repos with Auto on and no rate yet
   paused: number /* int */; // repos with Auto on, a rate and work left that pauses hold: not in Finish
   autoOff: number /* int */; // repos with Auto off and a typical job length: in Finish, counted apart
-  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 /**
  * Guide is GET /api/guide.
@@ -1129,7 +1128,7 @@ export interface Display {
   upNext: DisplayNext[];
   upNextCount: number /* int */;
   /**
-   * AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+   * AutoPaused: the global Pause, or every machine being held back, holds Auto in every repo.
    */
   autoPaused: boolean;
   accounts: DisplayAccount[];

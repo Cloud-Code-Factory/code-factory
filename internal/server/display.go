@@ -416,7 +416,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 		}
 	}
 	slices.Reverse(d.Failed)
-	d.AutoPaused = store.Paused() || store.MemoryPaused()
+	d.AutoPaused = store.Paused() || store.MachinesHeld()
 	d.UpNext = append(d.UpNext, s.upNext(d.AutoPaused, now)...)
 
 	d.NeedsYou, d.NeedsYouCount = firstRows(d.NeedsYou, displayWaits)
