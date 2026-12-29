@@ -369,7 +369,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				st.Jobs = append(st.Jobs, v)
 			}
 		}
-		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
+		terms = s.Jobs.LastTerminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
@@ -378,7 +378,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			}
 			st.Terminals = append(st.Terminals, v)
 		}
-		st.UnknownWindows = s.unknownWindows(r.Context())
+		st.UnknownWindows = s.unknownWindows()
 		s.resourceUse(r.Context(), &st, all, terms)
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)

@@ -67,6 +67,9 @@ type Terminals struct {
 	slots chan struct{} // one held by each open terminal
 	modes *modes        // the copy-mode poll the local terminals share
 	sizes sizes         // which screen sets each window's size
+	// Ended, when set, is called when a session on this machine's tmux has ended, before its terminal closes: the page
+	// then reads the state, which mustn't have it any more.
+	Ended func()
 
 	mu sync.Mutex
 	// admitted are the open terminals with an Admission; this machine's own have none, so nothing here closes them.
@@ -197,6 +200,9 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	scr.attached(f)
 
 	s := &session{c: c, tm: tm, pane: pane, pty: f, cmd: cmd, scr: scr, adm: adm, gone: make(chan struct{})}
+	if !tm.Remote() {
+		s.ended = t.Ended
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	var wg sync.WaitGroup
 	defer close(s.gone) // after the teardown
@@ -271,12 +277,13 @@ func refuse(w http.ResponseWriter, r *http.Request, code websocket.StatusCode, w
 
 // session is one open terminal.
 type session struct {
-	c    *websocket.Conn
-	tm   *tmux.Tmux // nil for a terminal on a command of its own (ServeCommand)
-	pane string     // the job's own pane, which keys go to
-	pty  *os.File
-	cmd  *exec.Cmd
-	scr  *screen // its part in the window's size; nil with tm
+	c     *websocket.Conn
+	tm    *tmux.Tmux // nil for a terminal on a command of its own (ServeCommand)
+	pane  string     // the job's own pane, which keys go to
+	pty   *os.File
+	cmd   *exec.Cmd
+	scr   *screen // its part in the window's size; nil with tm
+	ended func()  // Terminals.Ended; nil: none
 
 	adm    Admission     // how its device was let in; nil on this machine's own page
 	ending atomic.Bool   // its device's access ended (endAccess): nothing more goes in or out
@@ -337,6 +344,9 @@ func (s *session) screen(ctx context.Context) {
 			_ = s.c.Close(CloseUnreachable, "the worker can't be reached")
 			return
 		}
+	}
+	if s.ended != nil {
+		s.ended()
 	}
 	_ = s.c.Close(CloseEnded, "the terminal ended")
 }

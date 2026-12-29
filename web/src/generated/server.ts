@@ -35,7 +35,7 @@ export interface State {
   terminals: BlankTerminal[];
   /**
    * UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
-   * null when tmux can't be read (not the same as none: the page keeps the windows it had).
+   * null when tmux couldn't be read (not the same as none: the page keeps the windows it had).
    */
   unknownWindows: Window[] | null;
   needsYou: NeedsYou[]; // every job and Claude terminal waiting on you (needsyou.go)

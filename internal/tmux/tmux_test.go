@@ -571,3 +571,19 @@ func TestGoneIsTmuxsOwnAnswer(t *testing.T) {
 		}
 	}
 }
+
+// A listing of the windows that ran out of time isn't followed by a second call, which would only wait as long again.
+func TestWindowsAsksOnceWhenTmuxHangs(t *testing.T) {
+	dir := t.TempDir()
+	bin, calls := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1\" >> '"+calls+"'\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tm := &Tmux{Bin: bin, limit: 500 * time.Millisecond}
+	if ws, err := tm.Windows(context.Background(), "jobs"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a tmux that hangs: %v, %v", ws, err)
+	}
+	if got, _ := os.ReadFile(calls); string(got) != "list-windows\n" {
+		t.Errorf("tmux was asked: %q", got)
+	}
+}

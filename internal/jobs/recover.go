@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
-	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
@@ -28,7 +27,7 @@ func (m *Manager) Recover(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.noteServer(ctx)
-	ws, err := m.Tmux.Windows(ctx, sessions.TmuxSession)
+	ws, err := m.macWindows(ctx)
 	if err != nil {
 		return err // can't tell which are alive: leave every job as it is
 	}
@@ -201,13 +200,28 @@ type UnknownWindow struct {
 // Unknown is every window in code-factory's tmux session, on the Mac and on each worker, that no running job or blank
 // terminal there owns (its "home" window aside): a window someone made by hand, or one a job's record lost. They are
 // shown, never touched. A worker's are those the last round trip to it read (ReadSpools): reading them makes none, and
-// a worker with nothing on it isn't asked, so its windows aren't listed. An error is the Mac's tmux that couldn't be
-// read.
+// a worker with nothing on it isn't asked, so its windows aren't listed. The Mac's are read now, and an error is its tmux
+// that couldn't be read.
 func (m *Manager) Unknown(ctx context.Context) ([]UnknownWindow, error) {
-	ws, err := m.Tmux.Windows(ctx, sessions.TmuxSession)
+	ws, err := m.macWindows(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return m.unknownAmong(ws), nil
+}
+
+// LastUnknown is Unknown with the Mac's windows as last read too, so it waits on no tmux: what the state shows. An error
+// is that last read's, or that there was none yet.
+func (m *Manager) LastUnknown() ([]UnknownWindow, error) {
+	ws, err := m.mac.last()
+	if err != nil {
+		return nil, err
+	}
+	return m.unknownAmong(ws), nil
+}
+
+// unknownAmong is the windows nothing owns among ws, the Mac's, and those last read on each worker.
+func (m *Manager) unknownAmong(ws []tmux.Window) []UnknownWindow {
 	// Opening before the list: a terminal no longer opening is on the list by then (OpenTerminal puts it first).
 	opening := m.openingNow()
 	known := window.All(m.Store.Jobs(), m.Store.Terminals())
@@ -227,5 +241,5 @@ func (m *Manager) Unknown(ctx context.Context) ([]UnknownWindow, error) {
 	for _, alias := range slices.Sorted(maps.Keys(theirs)) {
 		out = append(out, unknown(alias, theirs[alias])...)
 	}
-	return out, nil
+	return out
 }
