@@ -175,6 +175,19 @@ describe("The getting-started guide", () => {
     });
   });
 
+  it("sends a repo with its own clone to a Claude terminal in the console, not to a folder", async () => {
+    const sprockets = repo("acme/sprockets", { folder: "", labels, queue: [], missingLabels: [] });
+    installFakeApi({ repos: [gears, sprockets], accounts, guideSeen: true });
+    openLink("/guide");
+    render(<App />);
+    const own = await within(await guide()).findByRole("listitem", { name: "acme/sprockets set up for the skills" });
+    expect(own).toHaveAttribute("data-done", "false");
+    expect(own).toHaveTextContent("Open a Claude terminal in acme/sprockets from the console");
+    expect(own).toHaveTextContent("/setup-matt-pocock-skills");
+    expect(own).not.toHaveTextContent("code-factory/acme/sprockets");
+    expect(item(await guide(), "acme/gears set up for the skills")).toHaveTextContent("/code/gears");
+  });
+
   it("shows the default account's install commands without CLAUDE_CONFIG_DIR", async () => {
     installFakeApi({ repos: [gears], accounts: accounts.slice(0, 1), guideSeen: true });
     openLink("/guide");

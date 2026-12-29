@@ -542,7 +542,7 @@ const (
 type RepoTools struct {
 	Repo  string
 	Tools []string
-	// Go is the version of Go its go.mod asks for (goModVersion); "" when it doesn't list go, or none could be read.
+	// Go is the version of Go its go.mod asks for (ToolsOf); "" when it doesn't list go, or none could be read.
 	Go string
 }
 

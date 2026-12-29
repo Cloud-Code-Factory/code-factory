@@ -234,7 +234,7 @@ The console's first-run flow, shown while the config status is *missing* (or aft
 _Avoid_: onboarding, installer
 
 **Getting-started guide**:
-The console screen that shows, once, after Finish setup, and from the header's `?` icon, beside the Settings gear, at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo's checkout set up for those skills, each repo's labels on GitHub, its triage label among them, and, on the Mac's own console, an optional **Test this Mac**, which opens the Mac's details), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
+The console screen that shows, once, after Finish setup, and from the header's `?` icon, beside the Settings gear, at any time: a live checklist (the `mattpocock-skills` plugin in each account, each repo set up for those skills (in its checkout on the Mac, or on GitHub's default branch when it has none here), each repo's labels on GitHub, its triage label among them, and, on the Mac's own console, an optional **Test this Mac**, which opens the Mac's details), then the workflow from `/grill-with-docs` to Auto. That it has been seen is kept in the state file.
 _Avoid_: onboarding, tutorial
 
 **Open at login**:

@@ -261,6 +261,32 @@ func label(w World, m []string) {
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"name": name})
 }
 
+var contentsPath = regexp.MustCompile(`^repos/([^/]+/[^/]+)/contents/([^?]+)$`)
+
+// contents answers gh api repos/R/contents/PATH from the branch checked out in the repo's folder in Clones, its default
+// one: a file, a folder's list, or a 404 for what isn't there.
+func contents(w World, repo, path string) {
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	show := func(what string) []byte {
+		src, ok := w.Clones[repo]
+		if !ok {
+			fail("gh: Not Found (HTTP 404)")
+		}
+		out, err := exec.Command("git", "-C", src, "cat-file", what, "HEAD:"+path).Output()
+		if err != nil {
+			fail("gh: Not Found (HTTP 404)")
+		}
+		return out
+	}
+	var out any = []map[string]string{{"type": "file", "name": "a file of the folder"}}
+	if strings.TrimSpace(string(show("-t"))) == "blob" {
+		out = map[string]any{"type": "file", "path": path, "encoding": "base64", "content": show("blob")}
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(out)
+}
+
 // labelCreate adds a label to a repo with labels of its own in the world; one it has already (or any, for a repo with every label)
 // fails as gh does.
 func labelCreate(dir string, w World, name string, args []string) {
@@ -532,6 +558,10 @@ func api(w World, me string, args []string) {
 	}
 	if m := labelPath.FindStringSubmatch(path); m != nil {
 		label(w, m)
+		return
+	}
+	if m := contentsPath.FindStringSubmatch(path); m != nil {
+		contents(w, m[1], m[2])
 		return
 	}
 	if m := issuesPath.FindStringSubmatch(path); m != nil {

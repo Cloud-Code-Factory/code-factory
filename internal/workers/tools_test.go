@@ -124,7 +124,7 @@ func TestToolsOf(t *testing.T) {
 		{Name: "acme/web", WhereJobsRun: config.WorkersFirst},
 		{Name: "acme/local", NeverUseWorkers: true, WorkerTools: []string{"cargo"}},
 	}}
-	got := workers.ToolsOf(cfg)
+	got := workers.ToolsOf(cfg, nil)
 	want := []workers.RepoTools{{Repo: "acme/api", Tools: []string{"go", "make"}}}
 	if len(got) != 1 || got[0].Repo != want[0].Repo || !slices.Equal(got[0].Tools, want[0].Tools) {
 		t.Errorf("ToolsOf = %+v, want %+v", got, want)
