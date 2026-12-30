@@ -727,7 +727,7 @@ func (s *Server) Confirm() {
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
 // <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
-// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session. With -v it
+// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session, a line in ../refused.log for each. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
 // (Server.WorkerKex).
 const fakeSSH = `#!/bin/sh
@@ -751,6 +751,7 @@ done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
 if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
+	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
 	echo "SSH session rejected: rate_limited" >&2
 	exit 1
 fi
