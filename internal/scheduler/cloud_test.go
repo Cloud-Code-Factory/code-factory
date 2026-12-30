@@ -33,7 +33,7 @@ func (a *cloudAccount) ask(_ context.Context, fresh bool) string {
 
 func cloudWorld(t *testing.T, acct *cloudAccount) *placeWorld {
 	t.Helper()
-	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)},
+	w := newPlaceWorld(t, []config.Repo{ordered("acme/widgets", 3, config.CloudWorkers, config.MyWorkers, config.TheMac)},
 		[]config.Worker{{Alias: "forge", SessionsAtOnce: 2, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}},
 			{Alias: "mini", SessionsAtOnce: 1}}, 0)
 	w.s.Placement.CloudWhy = acct.ask
@@ -109,7 +109,7 @@ func TestAJobRunningOnACloudWorkerIsLeftToFinish(t *testing.T) {
 // the repo waits for, in the account's own words.
 func TestAutosStartAsksTheAccountOnce(t *testing.T) {
 	acct := &cloudAccount{why: atCap} // the last read said available
-	w := newPlaceWorld(t, []config.Repo{workersOnly("acme/widgets", 3)},
+	w := newPlaceWorld(t, []config.Repo{ordered("acme/widgets", 3, config.CloudWorkers)},
 		[]config.Worker{{Alias: "forge", SessionsAtOnce: 2, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}}}, 0)
 	w.s.Placement.CloudWhy = acct.ask
 	w.s.Placement.GitHubApp = func(string) string { return "" }

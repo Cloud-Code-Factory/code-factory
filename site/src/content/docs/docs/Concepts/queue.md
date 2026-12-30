@@ -212,8 +212,8 @@ And in the repo's settings:
   every machine.
 - **Issues per group** sets how many of the oldest ready issues an [issue group](#issue-groups) starts from, 1 to 10 (5 by
   default). A change reads the queue again.
-- **Where jobs run**, once you have [workers](/docs/workers/), says whether Auto starts its jobs on this Mac, on workers or
-  on both (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). It is on the repo's card too.
+- **Where jobs run**, once you have [workers](/docs/workers/), says which kinds of machine Auto starts its jobs on, and in
+  what order (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). The repo's card shows the order.
 
 ## The triage queue
 

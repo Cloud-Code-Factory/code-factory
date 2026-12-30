@@ -55,6 +55,10 @@ _Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not respo
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target
 
+**Kind of machine**:
+Who runs a machine: the Mac; **My workers**, every worker the operator set up, a Fly Sprite of their own included, whatever it costs them; or **Cloud workers**, those Code Factory Cloud runs. Where jobs run orders kinds, never single machines, so a worker added later has its place already.
+_Avoid_: local worker (the Mac is the local machine), free or paid worker, tier
+
 **Use** (of a machine):
 Something Code Factory runs on a machine, from the moment it is given the machine until it gives it back: a job or a blank terminal, open or only starting, a capacity test, an install, a change to a wall display, a first-run terminal, or a sign-in. Whatever wants to run there asks for the machine first, and gets it or is told which use is in the way. A capacity test runs beside no other use but a sign-in; any other two may run together. Once a worker is removed nothing is given it, and what it was given ends, all at once; one added again under its alias is another worker. A Fly Sprite with no use is asleep. Reading or checking a machine isn't a use, and neither is what its CPU and memory are at (resource use).
 _Avoid_: claim (an issue's), hold, lock, reservation
@@ -92,11 +96,11 @@ Whether a machine, the Mac or a worker, can take a repo's work now, and why not.
 _Avoid_: eligibility, availability check
 
 **Where jobs run**:
-A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. It is on the repo's card, beside Auto, and in the repo's settings, and decides Auto's jobs alone. By hand on, on the card, is apart: it picks the machine for Start by hand and terminals, for the visit only, and Auto doesn't follow it.
-_Avoid_: May run on workers (the box it replaced), placement setting
+A repo's setting for the kinds of machine Auto starts its jobs on, and in what order: the Mac, My workers and Cloud workers, each on or off, with at least one on. Auto takes the first kind that has a machine able to take the job, and in it the machine with the most free slots; when no kind that is on has one, the job waits in the queue. The Mac alone for a new repo. Cloud workers is off until the operator turns it on for the repo. It is on the repo's card, beside Auto, in the repo's settings and in a worker's setup, and decides Auto's jobs alone. By hand on, on the card, is apart: it picks the machine for Start by hand and terminals, for the visit only, and Auto doesn't follow it.
+_Avoid_: May run on workers (a box it replaced), Workers first, Workers only (choices it replaced), placement setting
 
 **Never use workers**:
-A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac only. A repo that "may run on workers" has it off, even when Auto starts its jobs on the Mac only: a worker is checked for its account and tools.
+A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac alone. A repo that "may run on workers" has it off, even when the Mac is the only kind on for Auto: a worker is checked for its account and tools.
 
 **Cloud worker**:
 A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).

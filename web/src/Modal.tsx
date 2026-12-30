@@ -8,12 +8,26 @@ import { useKeyboardFit } from "./keyboardFit";
 // Its children render only while it is open, so each opening starts fresh.
 // On a phone it fills the screen (console.css), and while the on-screen keyboard is up it fits the space above it
 // (useKeyboardFit), so its own actions and the focused field stay in view.
-export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+// aside hides it while it stays open: its children keep what they hold until it shows again.
+export function Modal({
+  open,
+  aside = false,
+  onClose,
+  title,
+  children,
+}: {
+  open: boolean;
+  aside?: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+}) {
+  const shown = open && !aside;
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
     const dialog = ref.current;
-    if (!open || !dialog) return;
+    if (!shown || !dialog) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!dialog.open) dialog.showModal();
     dialog.querySelector<HTMLElement>(FOCUSABLE)?.focus();
@@ -21,8 +35,8 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
       dialog.close();
       opener?.focus();
     };
-  }, [open]);
-  useKeyboardFit(ref, open);
+  }, [shown]);
+  useKeyboardFit(ref, shown);
   // React passes a modal's events up through its portal: Esc in a modal opened from this one's content is that
   // modal's alone.
   const cancel = (e: SyntheticEvent) => {

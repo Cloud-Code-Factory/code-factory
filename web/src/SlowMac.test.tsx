@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
+import type { Machine } from "./api";
 import { remote, repo, state } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 
@@ -41,7 +42,7 @@ describe("the slow Mac banner", () => {
   });
 
   it("leaves Auto out when it wouldn't use the Mac anyway", async () => {
-    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, whereJobsRun: "workers-only" }), repo("acme/gadgets")], macSlow: true }));
+    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, autoRunsOn: ["my-workers"] }), repo("acme/gadgets")], macSlow: true }));
     openLink();
     render(<App />);
     expect(await screen.findByText(banner)).toBeVisible();
@@ -55,11 +56,11 @@ describe("the slow Mac banner", () => {
   });
 
   it("is why the repo's card passes the Mac over", async () => {
-    const machines = [
-      { worker: "", sessionsAtOnce: 0, slotsHeld: 0, why: "it is slow" },
-      { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use" },
+    const machines: Machine[] = [
+      { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, why: "it is slow" },
+      { worker: "mini", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use" },
     ];
-    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, whereJobsRun: "workers-first", machines })], macSlow: true }));
+    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, autoRunsOn: ["my-workers", "mac"], machines })], macSlow: true }));
     openLink();
     render(<App />);
     expect(await screen.findByText(/no machine can take one \(mini: its 1 session at once is in use; The Mac: it is slow\)/)).toBeVisible();

@@ -3,6 +3,7 @@ package placement
 import (
 	"fmt"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -42,8 +43,7 @@ const (
 	MemoryPause              // the machine's memory pressure is critical
 	MacSlow                  // the Mac is slow (package slowness)
 	SlotsFull                // the machine's own slots are all held
-	OffTheMac                // the Mac, for a repo on workers only: after what else is wrong there, which a start by hand meets too
-	KeptToTheMac             // a worker, for a repo whose jobs Auto starts on the Mac only: after what else is wrong there, as for OffTheMac
+	KindOff                  // the machine's kind is off in the repo's Where jobs run: after what else is wrong there, which a start by hand meets too
 	StartRefused             // the start got past placement, and the machine's gate or a grant refused it (Refused)
 
 	kinds
@@ -76,8 +76,7 @@ var effects = [kinds][works]effect{
 	MemoryPause:  {Auto: stops, ByHand: passes, Terminal: passes},
 	MacSlow:      {Auto: stops, ByHand: passes, Terminal: passes},
 	SlotsFull:    {Auto: stops, ByHand: stops, Terminal: passes},
-	OffTheMac:    {Auto: stops, ByHand: passes, Terminal: passes},
-	KeptToTheMac: {Auto: stops, ByHand: passes, Terminal: passes},
+	KindOff:      {Auto: stops, ByHand: passes, Terminal: passes},
 	StartRefused: {Auto: elsewhere, ByHand: elsewhere, Terminal: elsewhere},
 }
 
@@ -85,12 +84,13 @@ var effects = [kinds][works]effect{
 // can.
 type Reason struct {
 	Kind    Kind
-	atOnce  int            // SlotsFull: the machine's sessions at once
-	missing string         // NotReady: what the worker lacks
-	asleep  bool           // NotReady: it is an asleep Fly Sprite, which nothing checks on a timer
-	account string         // OtherLogin: the repo's account
-	said    workers.Clause // CloudRefuses, NoApp, HoldsBack, StartRefused: why, in the words of what answered
-	name    string         // StartRefused: what its own message calls the machine, "" when it names none
+	atOnce  int                // SlotsFull: the machine's sessions at once
+	missing string             // NotReady: what the worker lacks
+	asleep  bool               // NotReady: it is an asleep Fly Sprite, which nothing checks on a timer
+	kind    config.MachineKind // KindOff: the machine's kind
+	account string             // OtherLogin: the repo's account
+	said    workers.Clause     // CloudRefuses, NoApp, HoldsBack, StartRefused: why, in the words of what answered
+	name    string             // StartRefused: what its own message calls the machine, "" when it names none
 }
 
 // Refused is StartRefused: why the machine refused a start that placement let go ahead. name is what its message calls
@@ -104,9 +104,20 @@ const (
 	offWorkers = "may not run on workers (Never use workers, in its settings, is on)"
 )
 
+// KindName is the kind of machine as a sentence names it.
+func KindName(k config.MachineKind) string {
+	switch k {
+	case config.MyWorkers:
+		return "My workers"
+	case config.CloudWorkers:
+		return "Cloud workers"
+	}
+	return "the Mac"
+}
+
 // AutoOnly says whether the reason is where the repo's Where jobs run has Auto start its jobs, and nothing about the
 // machine: it means nothing to a start by hand or a terminal.
-func (r Reason) AutoOnly() bool { return r.Kind == OffTheMac || r.Kind == KeptToTheMac }
+func (r Reason) AutoOnly() bool { return r.Kind == KindOff }
 
 // String is the reason as a machine's own line says it, such as "it is unreachable"; "" for the zero Reason.
 func (r Reason) String() string {
@@ -147,10 +158,8 @@ func (r Reason) clause() workers.Clause {
 		}
 		return workers.Says(label + " is signed in to another login there than on the Mac, so its jobs would spend that login's usage: " +
 			"use Sign in beside it in Settings › Workers")
-	case OffTheMac:
-		return workers.Says("Auto starts this repo's jobs on workers only")
-	case KeptToTheMac:
-		return workers.Says("Auto starts this repo's jobs on the Mac only")
+	case KindOff:
+		return workers.Says("Auto doesn't start this repo's jobs on " + KindName(r.kind))
 	case MemoryPause:
 		return workers.Its("memory pressure is critical")
 	case MacSlow:

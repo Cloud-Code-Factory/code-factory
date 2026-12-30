@@ -188,7 +188,7 @@ func TestTheCheckTriesSudoForAnOwnInstallCommand(t *testing.T) {
 
 // A repo's install commands reach the check, and a changed one makes the last check stale.
 func TestToolsOfHaveTheInstallCommands(t *testing.T) {
-	cfg := &config.Config{Repos: []config.Repo{{Name: "acme/api", WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"just"}, WorkerToolInstalls: map[string]string{"just": "get just"}}}}
+	cfg := &config.Config{Repos: []config.Repo{{Name: "acme/api", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, WorkerTools: []string{"just"}, WorkerToolInstalls: map[string]string{"just": "get just"}}}}
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: f.ssh(), Tools: func() []workers.RepoTools { return workers.ToolsOf(cfg, nil) }}

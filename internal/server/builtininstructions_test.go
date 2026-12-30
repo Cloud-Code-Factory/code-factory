@@ -42,7 +42,7 @@ func TestANamedAccountsJobsGetOnlyTheBuiltInInstructions(t *testing.T) {
 		Clones:   map[string]string{"acme/widgets": testharness.GitRepo(t)},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}},
 		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work",
-			WhereJobsRun: config.WorkersFirst, SessionsAtOnce: 2}},
+			AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, SessionsAtOnce: 2}},
 		Issues: map[string][]testharness.Issue{"acme/widgets": specs(3, 5)},
 	})
 	// The work account's first-run setup is finished on the worker too, so the worker is ready for its jobs.

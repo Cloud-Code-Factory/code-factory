@@ -169,8 +169,8 @@ export interface RepoState extends RepoConfig {
    */
   machines: scheduler.Machine[];
   /**
-   * WaitingForWorker is what its card says while it runs on workers only and its jobs wait for one, with why for each
-   * worker, or that nothing can start with no workers (scheduler.WaitingForWorker). Empty otherwise.
+   * WaitingForWorker is what its card says while the Mac is off for Auto and its jobs wait for a worker, with why for
+   * each of the kinds that are on, or that nothing can start with none (scheduler.WaitingForWorker). Empty otherwise.
    */
   waitingForWorker?: string;
   /**
@@ -325,11 +325,12 @@ export interface RepoConfig {
   skipLabels: string[];
   merge: 'ask' | 'auto';
   /**
-   * WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
+   * AutoRunsOn is Where jobs run: the kinds of machine Auto starts its jobs on, in the order it tries them, at least one
+   * (ADR 0007). A kind that isn't in it is off.
    */
-  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
+  autoRunsOn: ('mac' | 'my-workers' | 'cloud-workers')[];
   /**
-   * NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; WhereJobsRun is then mac.
+   * NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; AutoRunsOn is then the Mac alone.
    */
   neverUseWorkers: boolean;
   /**
@@ -397,9 +398,9 @@ export interface RepoEdit {
   labels?: config.Labels; // an empty name is its default
   skipLabels?: string[];
   merge?: 'ask' | 'auto';
-  whereJobsRun?: 'mac' | 'workers-first' | 'workers-only';
+  autoRunsOn?: ('mac' | 'my-workers' | 'cloud-workers')[];
   /**
-   * NeverUseWorkers can't be on with a WhereJobsRun that uses workers: an edit that would leave both is refused.
+   * NeverUseWorkers can't be on with an AutoRunsOn that has workers: an edit that would leave both is refused.
    */
   neverUseWorkers?: boolean;
   /**
@@ -866,7 +867,7 @@ export interface Workers {
  */
 export interface WorkerRepo {
   name: string;
-  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
+  autoRunsOn: ('mac' | 'my-workers' | 'cloud-workers')[]; // as RepoConfig's
 }
 /**
  * MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names

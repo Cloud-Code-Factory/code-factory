@@ -132,7 +132,7 @@ func TestASignedOutGhIsSaid(t *testing.T) {
 // no session gets it, on the Mac or on a worker.
 func TestTheTokenIsInNoLogStateOrFile(t *testing.T) {
 	testharness.Parallel(t)
-	s := placed(t, 1, testharness.Repo{WhereJobsRun: config.WorkersFirst, SessionsAtOnce: 2})
+	s := placed(t, 1, testharness.Repo{AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, SessionsAtOnce: 2})
 	workerChecked(t, s)
 	const second = "gho_TheMacsSecondToken"
 	var seen [][]byte

@@ -9,32 +9,47 @@ machine for what you start yourself.
 
 ## Which jobs run on a worker
 
-**Where jobs run** says where Auto starts a repo's jobs. It is on the repo's card, beside **Auto**, as **runs on**, and in
-the repo's settings (the gear by its name). It is one setting: changing it in either place changes both.
+**Where jobs run** says which kinds of machine Auto may start a repo's jobs on, and in what order:
 
-- **The Mac only**, the default: Auto starts its jobs on this Mac.
-- **Workers first, then the Mac**: Auto puts each job on a worker that can take it, and on this Mac when none can.
-- **Workers only**: Auto starts its jobs on workers and never on this Mac. When no worker can take one, it
-  [waits in the queue](#when-jobs-wait-for-a-worker).
+- **The Mac**: this Mac.
+- **My workers**: every worker you set up, a Fly Sprite of your own included.
+- **Cloud workers**: those Code Factory Cloud runs, [not available yet](/docs/code-factory-cloud/#cloud-workers).
 
-The setting shows once you have a worker. If you remove the last one, a repo set to use workers keeps its choice and
-still shows the setting. It replaces the **May run on workers** box: a repo that had the box on is set to **Workers
-first, then the Mac**, and one that had it off to **The Mac only**, so its jobs run where they did.
+Tick the kinds Auto may use, and move them up or down with the arrows beside them. Auto takes the first kind that has a
+machine able to take the job, and in it the machine with the most free slots. When no machine of the kinds that are on can
+take it, the job [waits in the queue](#when-no-machine-can-take-a-job). At least one kind stays on. A repo you add has **The
+Mac** alone.
 
-**Where jobs run** is for Auto alone. What you [start by hand](#start-by-hand) may use any worker, unless the repo never
-uses them.
+The repo's card shows the order beside **Auto**, such as **runs on My workers → The Mac**. Click or tap it to open the
+list there: each change is saved at once, and Auto's next job goes by it. The same list is in the repo's settings (the gear
+by its name), saved with the rest of them, and in a worker's [setup
+checklist](/docs/add-a-worker/#the-setup-checklist).
+
+Two orders to start from, once there are cloud workers ([not available yet](/docs/code-factory-cloud/#in-a-repos-order)):
+**Free first** is **My workers**, **Cloud workers**, **The Mac**, and **Fast first** is **Cloud workers**, **My workers**, **The Mac**.
+
+The setting shows once you have a worker. A kind you have no machine of is hidden unless it is on, so a kind that is on still
+shows once its last machine is removed. A worker you add later joins its kind by itself.
+
+A repo set before there was an order goes on running where it did: **The Mac only** is now **The Mac**, **Workers first,
+then the Mac** (or the older **May run on workers** box) is **My workers** then **The Mac**, and **Workers only** is **My
+workers**. If you had a cloud worker at the update, the last two also have **Cloud workers** on, right after **My
+workers** ([not available yet](/docs/code-factory-cloud/#in-a-repos-order)).
+
+**Where jobs run** is for Auto alone. What you [start by hand](#start-by-hand) may use any machine, unless the repo never
+uses workers.
 
 ### Never use workers
 
 **Never use workers**, in the repo's settings, keeps everything of the repo's on this Mac: Auto's jobs, the jobs you start
-and terminals. It is on for a repo you add. While it is on, **Where jobs run** is **The Mac only**, and the choices
-that use workers are greyed out.
+and terminals. It is on for a repo you add. While it is on, **Where jobs run** is **The Mac** alone, and the kinds of
+worker are greyed out.
 
-To let a repo use workers, turn it off, then choose where Auto runs. Choosing **Workers first, then the Mac** or
-**Workers only** in a worker's [setup checklist](/docs/add-a-worker/#the-setup-checklist) turns it off for you. To keep Auto
-on this Mac but use workers yourself, turn it off and leave **Where jobs run** on **The Mac only**.
+To let a repo use workers, turn it off, then turn on the kinds Auto may use. Turning on a kind of worker in a worker's
+[setup checklist](/docs/add-a-worker/#the-setup-checklist) turns it off for you. To keep Auto on this Mac but use workers
+yourself, turn it off and leave **The Mac** the only kind that is on.
 
-A repo from before this setting has it on if its jobs ran on **The Mac only**, and off otherwise, so an update sends nothing
+A repo from before this setting has it on if its jobs ran on this Mac only, and off otherwise, so an update sends nothing
 new to a worker.
 
 ## Tools a repo needs
@@ -69,7 +84,7 @@ workers](#which-jobs-run-on-a-worker):
   listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where it comes from. Install it on
   the worker, then click **Check again**.
 
-![A repo's settings with workers: Where jobs run on Workers first, then the Mac, Never use workers off, and Commands its jobs need on a worker set to just, go, make and protoc, under it the hint that jobs go only to workers that have them and the commands the workers already have; below it the open Install commands section, 1 needed, with a line for just, which has a command, and one for protoc, which mini lacks](../../../assets/shots/repo-settings.png)
+![A repo's settings with workers: Where jobs run with My workers first, then The Mac, Never use workers off, and Commands its jobs need on a worker set to just, go, make and protoc, under it the hint that jobs go only to workers that have them and the commands the workers already have; below it the open Install commands section, 1 needed, with a line for just, which has a command, and one for protoc, which mini lacks](../../../assets/shots/repo-settings.png)
 
 ### Your own install commands
 
@@ -188,27 +203,35 @@ A job holds a slot on its repo and a slot on its machine, for as long as the
 
 ## Where Auto puts a job
 
-For a repo whose [Where jobs run](#which-jobs-run-on-a-worker) allows workers, Auto fills the workers first. It puts
-each job on a worker that is **ready** (its last readiness check passed) and has a free slot of its own, choosing the
-one with the most free slots, and by alias when two have as many. With **Workers first, then the Mac**, it uses this Mac
-only when no worker can take the job: every worker is full, not ready, unreachable, not checked yet, memory-paused,
-lacks one of the repo's [tools](#tools-a-repo-needs), or its sign-in for the repo's
-[account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't ready. With **Workers only**, it never uses this Mac. While this Mac is
-[slow](#while-this-mac-is-slow), Auto passes it over too. When no machine can take a job, Auto starts nothing more in that
-repo until one can, and the log says why for each machine.
+Auto goes through the kinds that are on in the repo's [Where jobs run](#which-jobs-run-on-a-worker), in order. In the first
+with a machine that can take the job, it chooses the one with the most free slots, and by alias when two have as many. It goes
+on to the next kind only when no machine of this one can take the job.
 
-While Auto is on and not paused, the repo's card says where its next job would go, such as `next job: box`. When that isn't the setting's
-first choice, it says why, such as `next job: The Mac (box: its 1 session at once is in use)`, and it says so when no machine
-can take one.
+A worker can take a job when it is **ready** (its last readiness check passed) and has a free slot of its own. Auto passes over
+one that is full, not ready, unreachable, not checked yet or memory-paused, that lacks one of the repo's
+[tools](#tools-a-repo-needs), or whose sign-in for the repo's [account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't
+ready. It passes over this Mac while its own slots are all held, it is memory-paused or it is
+[slow](#while-this-mac-is-slow).
 
-## When jobs wait for a worker
+This Mac has no cap by default, so the kinds below **The Mac** are used only while it is slow or low on memory. The list of
+kinds says so under them, with **Set a limit**, a link to the Mac's **sessions at once**: set it, and jobs go on to the next
+kind once the Mac is full. When no machine can take a job, Auto starts nothing more in that repo until one can, and the log
+says why for each machine of the kinds that are on.
 
-While a **Workers only** repo has jobs to start and no worker can take one, its card says so, with why for each worker,
-such as `Waiting for a worker: box's 1 session at once is in use; mini is unreachable`. The jobs stay in the queue, and
+While Auto is on and not paused, the repo's card says where its next job would go, such as `next job: box`. When that isn't a machine of
+the first kind, it gives the reason for each machine of the kinds before, such as `next job: The Mac (box: its 1 session at once
+is in use; mini: it is unreachable)`. When no machine can take one, it says so, with the reason for every machine of the kinds that
+are on. A kind that is on and has no machines is named too, such as `there are no My workers`. A machine of a kind that is
+off is never named.
+
+## When no machine can take a job
+
+While **The Mac** is off for a repo that has jobs to start, and no worker of the kinds that are on can take one, its card says
+so, with why for each, such as `Waiting for a worker: box's 1 session at once is in use; mini is unreachable`. The jobs stay in the queue, and
 Auto starts them by itself once a worker can take them. Other repos carry on meanwhile.
 
-With no workers at all, the card says that nothing can start: add a worker, or change where Auto runs. The repo doesn't
-go back to this Mac by itself. You can still start a job on this Mac by hand (see [Start by hand](#start-by-hand)).
+With no workers of the kinds that are on, the card says that nothing can start, and what to change: add a worker, change where Auto
+runs, or start a job on this Mac [by hand](#start-by-hand). The repo doesn't go back to this Mac by itself.
 
 ## The Machines chip
 
@@ -245,8 +268,8 @@ A worker whose pressure can't be read isn't paused, and the log says so once.
 ## While this Mac is slow
 
 While the console says [**This Mac is slow**](/docs/faq/#this-mac-is-slow), Auto places nothing new on it, whatever its memory
-pressure. Jobs go on starting on workers that can take them, and otherwise wait in the queue; a repo that
-[never uses workers](#never-use-workers) waits for the Mac. With workers, the repo's card says why, such as `next job: no
+pressure. Jobs go on starting on workers that can take them, where the repo's [order](#which-jobs-run-on-a-worker) has them, and
+otherwise wait in the queue. With workers, the repo's card says why, such as `next job: no
 machine can take one (box: its 1 session at once is in use; The Mac: it is slow)`. Auto uses the Mac again by itself once it
 keeps up. **Start** by hand still works there. A worker is never passed over for being slow.
 
@@ -254,13 +277,15 @@ keeps up. **Start** by hand still works there. A worker is never passed over for
 
 With workers, a repo's card has a **By hand on** menu beside **Shell** and **Claude**. It picks the machine for them and for
 **Start**, **Start triage**, **Review** and **Review & fix**. Its first choice, the default, is **Auto's pick**, with the machine
-named: it follows the machine Auto would use, and changes as that does. **The Mac** and each worker come next, and one you
-pick stays picked until you reload the page or choose **Auto's pick** again. Auto never follows this menu, only the repo's
-[Where jobs run](#which-jobs-run-on-a-worker).
+named: it follows the machine Auto would use, and changes as that does. The machines come next, grouped under the names of
+their [kinds](#which-jobs-run-on-a-worker). A group with no machines is left out. A machine you pick stays picked until you
+reload the page or choose **Auto's pick** again. Auto never follows this menu, only the repo's [Where jobs run](#which-jobs-run-on-a-worker).
 
-When Auto has no pick, the first choice says so and names the machine used instead: this Mac, or for a **Workers only** repo a
-worker. With no workers, a **Workers only** repo's menu says **No worker: terminals open on the Mac**; pick **The Mac** to
-start a job there all the same.
+When Auto has no pick, the first choice says so and names the machine used instead, with why Auto passes it over, such as
+`Auto's pick: none, so mini (it is unreachable)`. That is this Mac when **The Mac** is on for the repo. Otherwise it is the first
+worker, in the repo's order, that can take a job by hand, else the first a terminal can open on, else the first. A worker of
+a kind that is off is never used unless you pick it. With no workers of the kinds that are on, the menu says that terminals open
+on this Mac; pick **The Mac** to start a job there all the same.
 
 A machine that can't take a job now says why: its sessions at once are in use, it is still
 [being set up](/docs/add-a-worker/#the-setup-checklist), it is unreachable or not ready, the repo's account isn't ready
@@ -273,7 +298,8 @@ Hover a disabled button for the reason it is disabled on the machine picked:
   a worker and the repo [never uses workers](#never-use-workers). The menu greys that machine out.
 - **Start** alone, while the machine's sessions at once are all in use, or the worker was unreachable at its last check. A
   terminal holds no slot, and an unreachable worker may be back, so you can still try one there. The menu greys out an
-  unreachable worker too, but **Auto's pick** may still name it when a **Workers only** repo has none that can take a job.
+  unreachable worker too, but **Auto's pick** may still name it when **The Mac** is off for
+  Auto and no worker can take a job.
 
 Any other reason, such as a failed readiness check, a [memory pause](#memory-pause-on-each-machine) or a [slow Mac](#while-this-mac-is-slow), keeps
 only Auto off: **Start** stays enabled, and a worker is checked afresh when you press it. **Start** starts the job on the machine
@@ -283,11 +309,11 @@ A job uses the repo's account's own sign-in on the machine it runs on (see [Acco
 worker](/docs/worker-sign-ins/#accounts-on-a-worker)).
 
 A worker that went down or stopped being ready since its last check refuses the start: no job fails for it, nothing
-is claimed, and the item stays in the queue. Auto then places the item on another machine that the repo's **Where jobs
-run** allows, and tries that worker
+is claimed, and the item stays in the queue. Auto then places the item on the next machine by the repo's **Where
+jobs run**, and tries that worker
 again at its next pass.
 
-![A repo's card on a Mac with two workers: Auto runs on workers first, then the Mac, and its next job goes to mini; By hand on follows Auto's pick, mini, beside Shell and Claude; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
+![A repo's card on a Mac with two workers: Auto runs on My workers, then The Mac, and its next job goes to mini; By hand on follows Auto's pick, mini, beside Shell and Claude; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
 
 Blank, triage and review terminals hold no slot on the machine they open on (see
 [Terminals on a worker](/docs/concepts/terminals/#terminals-on-a-worker)).

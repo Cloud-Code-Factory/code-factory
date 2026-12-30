@@ -92,8 +92,8 @@ func signedOutWorker(t *testing.T) *testharness.Server {
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Home: home, WorkerAuth: signedOut,
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}, {Name: "off", ConfigDir: filepath.Join(home, ".claude-off")}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
-			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst},
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
+			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
 			{Name: "acme/private", Folder: testharness.GitRepo(t), Account: "off"}}})
 }
 
@@ -176,7 +176,7 @@ func TestASignInHereAndOnAWorkerRunSideBySide(t *testing.T) {
 	s := testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", WorkerAuth: signedOut, Auth: signedOut,
 		Accounts: []testharness.Account{{Name: "shared", ConfigDir: shared}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared", WhereJobsRun: config.WorkersFirst}}})
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}}})
 
 	if code, st, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"configDir": shared}); code != http.StatusOK || st.Worker != "" {
 		t.Fatalf("sign in here: %d %+v %q", code, st, msg)

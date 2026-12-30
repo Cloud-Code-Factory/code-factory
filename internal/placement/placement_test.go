@@ -25,8 +25,9 @@ const (
 	lacksGH   = "it isn't ready: it needs gh sign-in"
 	pressure  = "its memory pressure is critical"
 	slow      = "it is slow"
-	offMac    = "Auto starts this repo's jobs on workers only"
-	onlyMac   = "Auto starts this repo's jobs on the Mac only"
+	macOff    = "Auto doesn't start this repo's jobs on the Mac"
+	mineOff   = "Auto doesn't start this repo's jobs on My workers"
+	cloudOff  = "Auto doesn't start this repo's jobs on Cloud workers"
 	lacksGo   = "it lacks go, which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup " +
 		"checklist, in Settings › Workers, installs it or says what you have to install"
 	signedOut = "it needs a claude sign-in for the default account, which this repo uses: use Sign in beside it in Settings › Workers"
@@ -57,7 +58,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
-	w := &world{t: t, repo: config.Repo{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, store: store,
+	w := &world{t: t, repo: config.Repo{Name: "acme/widgets", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}, store: store,
 		cfg:     &config.Config{Workers: []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}, MachineSessions: 1},
 		ready:   map[string]workers.Readiness{"mini": {Status: workers.Ready}},
 		testing: map[string]bool{}, paused: map[string]bool{}}
@@ -85,8 +86,10 @@ func (w *world) fill(alias string) {
 	}
 }
 
-func offWorkers(w *world)  { w.repo.WhereJobsRun, w.repo.NeverUseWorkers = config.MacOnly, true }
-func macOnly(w *world)     { w.repo.WhereJobsRun = config.MacOnly }
+func offWorkers(w *world) {
+	w.repo.AutoRunsOn, w.repo.NeverUseWorkers = []config.MachineKind{config.TheMac}, true
+}
+func macOnly(w *world)     { w.repo.AutoRunsOn = []config.MachineKind{config.TheMac} }
 func settingUp(w *world)   { w.cfg.Workers[0].SettingUp = true }
 func tested(w *world)      { w.testing["mini"] = true }
 func filled(w *world)      { w.fill("mini") }
@@ -105,15 +108,22 @@ func otherLogin(w *world) {
 	w.ready["mini"] = r
 }
 func memoryPaused(w *world) { w.paused["mini"] = true }
-func cloud(w *world)        { w.cfg.Workers[0].Cloud = &config.CloudWorker{} }
-func capReached(w *world)   { cloud(w); w.lastCloud, w.freshCloud = spent, spent }
-func appMissing(w *world)   { cloud(w); w.c.GitHubApp = func(string) string { return noApp } }
+func cloud(w *world) {
+	w.cfg.Workers[0].Cloud = &config.CloudWorker{}
+	w.repo.AutoRunsOn = []config.MachineKind{config.MyWorkers, config.CloudWorkers, config.TheMac}
+}
+func noCloud(w *world) {
+	cloud(w)
+	w.repo.AutoRunsOn = []config.MachineKind{config.MyWorkers, config.TheMac}
+}
+func capReached(w *world) { cloud(w); w.lastCloud, w.freshCloud = spent, spent }
+func appMissing(w *world) { cloud(w); w.c.GitHubApp = func(string) string { return noApp } }
 
 func macTested(w *world)   { w.testing[""] = true }
 func macFull(w *world)     { w.fill("") }
 func macPaused(w *world)   { w.paused[""] = true }
 func macSlow(w *world)     { w.slow = true }
-func workersOnly(w *world) { w.repo.WhereJobsRun = config.WorkersOnly }
+func workersOnly(w *world) { w.repo.AutoRunsOn = []config.MachineKind{config.MyWorkers} }
 
 // signIn is the default account signed out on a worker: blocks says that no account is usable there.
 func signIn(blocks bool) workers.Problem {
@@ -144,7 +154,7 @@ func TestWhatStopsWork(t *testing.T) {
 		{name: "the free Mac"},
 		{name: "a repo off workers", worker: "mini", set: offWorkers, auto: off, jobShown: off, jobRefused: off, termShown: off, termRefused: off},
 		{name: "a repo off workers, on the Mac", set: offWorkers},
-		{name: "Auto on the Mac only", worker: "mini", set: macOnly, auto: onlyMac},
+		{name: "Auto on the Mac only", worker: "mini", set: macOnly, auto: mineOff},
 		{name: "Auto on the Mac only, on the Mac", set: macOnly},
 		{name: "being set up", worker: "mini", set: settingUp, auto: setup, jobShown: setup, jobRefused: setup, termShown: setup, termRefused: setup},
 		{name: "a capacity test on a worker", worker: "mini", set: tested, auto: test, jobShown: test, jobRefused: test, termShown: test, termRefused: test},
@@ -206,8 +216,10 @@ func TestWhatStopsWork(t *testing.T) {
 		{name: "a slow Mac", set: macSlow, auto: slow},
 		{name: "a slow Mac, for a repo off workers", set: func(w *world) { offWorkers(w); macSlow(w) }, auto: slow},
 		{name: "a worker, while the Mac is slow", worker: "mini", set: macSlow},
-		{name: "the Mac, for a repo on workers only", set: workersOnly, auto: offMac},
+		{name: "the Mac, for a repo on workers only", set: workersOnly, auto: macOff},
 		{name: "a worker, for a repo on workers only", worker: "mini", set: workersOnly},
+		{name: "a cloud worker, for a repo with those off", worker: "mini", set: noCloud, auto: cloudOff},
+		{name: "a cloud worker, for a repo with only those on", worker: "mini", set: func(w *world) { cloud(w); w.repo.AutoRunsOn = []config.MachineKind{config.CloudWorkers} }},
 		{name: "the cloud refuses", worker: "mini", set: capReached, auto: spent, jobRefused: spent},
 		{name: "the cloud refused, but doesn't now", worker: "mini", set: func(w *world) { cloud(w); w.lastCloud = spent }, auto: spent},
 		{name: "the cloud refuses since", worker: "mini", set: func(w *world) { cloud(w); w.freshCloud = spent }, jobRefused: spent},
@@ -287,7 +299,7 @@ func TestAReasonNamesItsMachine(t *testing.T) {
 	}{
 		{"nothing", func(*world) {}, ""},
 		{"off workers", offWorkers, "mini: " + off},
-		{"Auto on the Mac only", macOnly, "mini: " + onlyMac},
+		{"Auto on the Mac only", macOnly, "mini: " + mineOff},
 		{"being set up", settingUp, "mini is being set up: press Finish in Settings › Workers once it is ready"},
 		{"a capacity test", tested, "mini is running a capacity test, and takes jobs again once that ends"},
 		{"not checked yet", notChecked, "mini's readiness check hasn't finished yet"},

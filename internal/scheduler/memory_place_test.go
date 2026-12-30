@@ -82,7 +82,7 @@ func TestThisMachineAtCriticalPressureLeavesTheWorkers(t *testing.T) {
 			why = l.Attrs["why"]
 		}
 	}
-	if want := "no machine can take a job (the Mac: its memory pressure is critical; mini: this repo may not run on workers (Never use workers, in its settings, is on))"; why != want {
+	if want := "no machine can take a job (the Mac: its memory pressure is critical)"; why != want {
 		t.Errorf("acme/local held back for %q, want %q", why, want)
 	}
 	// Start by hand still works on the Mac.
@@ -290,7 +290,7 @@ func TestASlowMacLeavesTheWorkers(t *testing.T) {
 	if w.store.MachinesHeld() {
 		t.Error("Auto is held back as a whole, with a worker that takes jobs")
 	}
-	if got, want := heldFor(logs, "acme/local"), "no machine can take a job (the Mac: it is slow; mini: this repo may not run on workers (Never use workers, in its settings, is on))"; got != want {
+	if got, want := heldFor(logs, "acme/local"), "no machine can take a job (the Mac: it is slow)"; got != want {
 		t.Errorf("acme/local held back for %q, want %q", got, want)
 	}
 	if m := w.s.ShownMachines(w.cfg.RepoList()[1])[0]; m.Why != "it is slow" || m.StartWhy != "" || m.TerminalWhy != "" {

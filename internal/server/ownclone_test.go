@@ -186,7 +186,7 @@ func TestAFailedOwnCloneRefusesTheStart(t *testing.T) {
 // A repo with no folder whose starts are on a worker gets no clone on the Mac.
 func TestStartsOnAWorkerMakeNoCloneOnTheMac(t *testing.T) {
 	testharness.Parallel(t)
-	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"go"}}}})
+	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, WorkerTools: []string{"go"}}}})
 	startOnWorker(t, s)
 	openOn(t, s, `{"repo":"acme/widgets","kind":"shell","worker":"cf-test"}`)
 	noMacClone(t, s, "starts on a worker")

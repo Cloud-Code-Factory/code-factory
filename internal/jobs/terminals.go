@@ -71,7 +71,7 @@ type TerminalOpening struct {
 // missing; on a worker, its readiness check) or a worktree that can't be made is Refused, with nothing opened; when
 // it ends, endTerminal removes the worktree. Both run on the repo's account's environment, without the forbidden
 // variables. No slot is held, here or on a worker. A machine that
-// can't take one (placement: the repo's Where jobs run is The Mac only, it is being set up, or it runs a capacity test) is
+// can't take one (placement: the repo's Never use workers is on, it is being set up, or it runs a capacity test) is
 // a WorkerNotReady. On a cloud worker it reaches GitHub through a grant of its own, as a job does:
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //

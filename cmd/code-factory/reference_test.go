@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -303,6 +304,13 @@ func TestReferencePageHasEveryConfigFieldAndItsDefault(t *testing.T) {
 		program = append(program, path)
 		if path != "repos[].name" && !slices.Contains(ownBlocks, path) && !v.IsZero() {
 			defaults[path] = fmt.Sprint(v.Interface())
+			if v.Kind() == reflect.Slice { // as the file has it
+				b, err := json.Marshal(v.Interface())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defaults[path] = string(b)
+			}
 		}
 	})
 	page := map[string]string{}

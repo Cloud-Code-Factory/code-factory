@@ -32,7 +32,7 @@ const noTmux: Partial<SetupStep> = {
 
 function fake(w: Worker, more: Partial<FakeApi["workers"]> = {}) {
   const api = installFakeApi(state({ accounts: [] }));
-  api.workers = workers({ workers: [w], repos: [{ name: "acme/web", whereJobsRun: "mac" }], ...more });
+  api.workers = workers({ workers: [w], repos: [{ name: "acme/web", autoRunsOn: ["mac"] }], ...more });
   return api;
 }
 
@@ -108,12 +108,51 @@ describe("A worker's setup checklist", () => {
     api.readiness.box = { status: "ready", checked };
     const row = await openBox();
     const repos = step(row, "Repos");
-    expect(repos).toHaveTextContent("covers every worker, not only this one");
-    fireEvent.change(within(repos).getByLabelText("acme/web"), { target: { value: "workers-first" } });
+    expect(repos).toHaveTextContent("covers every worker of it, not only this one");
+    const list = within(repos).getByRole("list", { name: "Where jobs run in acme/web" });
+    const boxes = () => within(list).getAllByRole("checkbox").map((b) => [(b as HTMLInputElement).labels![0]!.textContent, (b as HTMLInputElement).checked]);
+    expect(boxes()).toEqual([["The Mac", true], ["My workers", false]]);
+    fireEvent.click(within(list).getByRole("checkbox", { name: "My workers" }));
     expect(await within(row).findByText("Saved.")).toBeInTheDocument();
-    expect(posts(api, "/api/repo")).toEqual([{ name: "acme/web", whereJobsRun: "workers-first", neverUseWorkers: false }]);
+    expect(posts(api, "/api/repo")).toEqual([{ name: "acme/web", autoRunsOn: ["mac", "my-workers"], neverUseWorkers: false }]);
     expect(posts(api, "/api/worker/check")).toEqual([{ alias: "box" }]);
-    expect(within(repos).getByLabelText("acme/web")).toHaveValue("workers-first");
+    expect(boxes()).toEqual([["The Mac", true], ["My workers", true]]);
+  });
+
+  it("says that the kinds below the Mac are seldom used while it has no limit, with a link that opens the Mac's details", async () => {
+    const api = fake(box({ setup: steps({ repos: { state: "needs-you" } }) }));
+    api.readiness.box = { status: "ready", checked };
+    const row = await openBox();
+    const repos = step(row, "Repos");
+    const note = () => within(repos).queryByRole("note", { name: "The Mac has no limit" });
+    expect(note()).toBeNull();
+    fireEvent.click(within(repos).getByRole("checkbox", { name: "My workers" }));
+    expect(note()).toHaveTextContent("My workers are used only when the Mac is slow or low on memory");
+    await within(row).findByText("Saved.");
+    fireEvent.click(within(note()!).getByRole("link", { name: "Set a limit" }));
+    const mac = screen.getByRole("listitem", { name: "The Mac" });
+    expect(within(mac).getByRole("button", { name: /^The Mac/ })).toHaveFocus();
+    fireEvent.change(within(mac).getByRole("spinbutton", { name: /^Sessions/ }), { target: { value: "2" } });
+    fireEvent.click(within(mac).getByRole("button", { name: "Save" }));
+    await within(mac).findByText("Saved.");
+    fireEvent.click(within(row).getByRole("button", { name: /^box/ }));
+    expect(note()).toBeNull();
+  });
+
+  it("saves every change of a repo's order, one after the other, when they come fast", async () => {
+    const api = fake(box({ setup: steps({ repos: { state: "needs-you" } }) }));
+    api.readiness.box = { status: "ready", checked };
+    const row = await openBox();
+    const list = within(step(row, "Repos")).getByRole("list", { name: "Where jobs run in acme/web" });
+    fireEvent.click(within(list).getByRole("checkbox", { name: "My workers" }));
+    fireEvent.click(within(list).getByRole("button", { name: "Move My workers up" }));
+    fireEvent.click(within(list).getByRole("checkbox", { name: "The Mac" }));
+    await waitFor(() => expect(list).not.toHaveAttribute("aria-busy"));
+    const sent = posts(api, "/api/repo");
+    expect(sent[0]).toEqual({ name: "acme/web", autoRunsOn: ["mac", "my-workers"], neverUseWorkers: false });
+    expect(sent.at(-1)).toEqual({ name: "acme/web", autoRunsOn: ["my-workers"], neverUseWorkers: false });
+    expect(within(list).getByRole("checkbox", { name: "My workers" })).toBeChecked();
+    expect(within(list).getByRole("checkbox", { name: "The Mac" })).not.toBeChecked();
   });
 
   it("has a row for each account, with what it needs next: Sign in, First run, Ready", async () => {
@@ -249,7 +288,7 @@ describe("A worker's setup checklist", () => {
     fake(box({ canFinish: true, setup: steps({ repos: { state: "needs-you" }, tools: { ...noTmux, plan: undefined } }) }), { canEdit: false });
     const row = await openBox();
     expect(stepLine(row, "Tools")).toHaveTextContent("Needs you");
-    expect(within(row).getByLabelText("acme/web")).toBeDisabled();
+    for (const b of within(within(row).getByRole("list", { name: "Where jobs run in acme/web" })).getAllByRole("checkbox")) expect(b).toBeDisabled();
     fireEvent.click(stepLine(row, "Capacity"));
     expect(row).toHaveTextContent("Set now: 1 session at once, 5 implementers at once. To change them or test capacity, open the console on the Mac.");
     for (const name of ["Finish", "Remove", "Check again", "Save"]) expect(within(row).queryByRole("button", { name })).not.toBeInTheDocument();

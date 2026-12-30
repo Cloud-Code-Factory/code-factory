@@ -2441,6 +2441,10 @@ button.terminal-live {
   dialog.modal .control > label {
     min-height: 44px;
   }
+  .kinds label,
+  .kinds button {
+    min-height: 44px;
+  }
   .repo-options > [role="option"] {
     min-height: 44px;
   }
@@ -3154,7 +3158,7 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   gap: var(--s1) var(--s2);
   padding: var(--s1) 0;
 }
-.setup-repos > li > label {
+.setup-repos > li > .setup-repo {
   flex: 0 1 16em;
   overflow-wrap: anywhere;
 }
@@ -3349,8 +3353,74 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   flex: none;
   gap: var(--s2) var(--s3);
 }
-.auto-controls select {
-  width: 14.5rem;
+/* where Auto runs: the order may be long, and breaks between lines on a phone rather than widening the card */
+.auto-runs-on-wrap {
+  max-width: 100%;
+}
+.auto-runs-on {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+/* The list it opens hangs under the button (no top: where it would sit in the flow) from the controls' own left edge, and
+   is never wider than them, so it stays inside the side panel and a phone's screen. */
+.auto-runs-on-popover {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(26em, 100%);
+  margin-top: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  overflow-wrap: anywhere;
+}
+.auto-runs-on-popover > p {
+  margin: var(--s1) 0 0;
+}
+/* A repo's Where jobs run (WhereJobsRun.tsx): a row for each kind of machine, its box first and its up and down at the
+   right, in one column. */
+.kinds {
+  flex: 1 1 18em;
+  min-width: 0;
+  max-width: 26em;
+}
+.kinds > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kinds > ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+  min-height: 2.2em;
+  margin: 0;
+  padding: 0;
+}
+.kind-why {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.kinds-note {
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.kind-moves {
+  display: flex;
+  gap: var(--s1);
+  margin-left: auto;
+}
+.kind-moves > button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
 }
 .help-icon-wrap {
   flex: none;

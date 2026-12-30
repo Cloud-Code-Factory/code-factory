@@ -387,7 +387,7 @@ scenes.push({
         auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 3,
-        whereJobsRun: "workers-first",
+        autoRunsOn: ["my-workers", "mac"],
         queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
       }),
     ],
@@ -863,7 +863,7 @@ scenes.push({
   }),
   api: {
     "/api/workers": workers({
-      repos: [{ name: `${ORG}/storefront`, whereJobsRun: "workers-first" }, { name: `${ORG}/billing-api`, whereJobsRun: "mac" }],
+      repos: [{ name: `${ORG}/storefront`, autoRunsOn: ["my-workers", "mac"] }, { name: `${ORG}/billing-api`, autoRunsOn: ["mac"] }],
       workers: [
         worker({
           alias: "box", sessionsAtOnce: 1, implementersAtOnce: 4, settingUp: true,
@@ -996,7 +996,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
 });
 
-// Placement (Where jobs run, "Start by hand"): a repo with Auto on, on workers first, its next job and its By hand on menu
+// Placement (Where jobs run, "Start by hand"): a repo with Auto on, on My workers first, its next job and its By hand on menu
 // both on Auto's pick (the Mac mini with the most free slots). The box isn't ready.
 scenes.push({
   name: "workers-placement",
@@ -1007,11 +1007,11 @@ scenes.push({
         auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 2,
-        whereJobsRun: "workers-first",
+        autoRunsOn: ["my-workers", "mac"],
         machines: [
-          { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
-          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
-          { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 1 },
+          { worker: "mini", kind: "my-workers", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
+          { worker: "box", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
         ],
         queue: [
           spec(205, "Saved carts"),
@@ -1037,7 +1037,7 @@ scenes.push({
     repos: [
       repo("storefront", {
         sessionsAtOnce: 4,
-        whereJobsRun: "workers-first",
+        autoRunsOn: ["my-workers", "mac"],
         workerTools: ["just", "go", "make", "protoc"],
         toolChecks: {
           have: ["curl", "go", "jq", "make", "python3"],
@@ -1045,8 +1045,8 @@ scenes.push({
         },
         workerToolInstalls: { just: "curl -fsSL https://just.systems/install.sh | bash -s -- --to ~/.local/bin" },
         machines: [
-          { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+          { worker: "mini", kind: "my-workers", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
         ],
         queue: [spec(205, "Saved carts")],
       }),

@@ -245,8 +245,10 @@ you can **Start** a queue item by hand at any time, on any machine with a free s
 With Auto on, a repo starts nothing while:
 
 - **Every slot is in use.** The next item starts as soon as one frees.
-- **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
-  ready with a free slot (see [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)).
+- **No machine can take a job.** No machine of the kinds that are on in the repo's **Where jobs run** is ready with a free slot
+  (see [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)). With **The Mac** off there, its jobs wait for a
+  worker, and its card says why for each (see [When no machine can take a
+  job](/docs/where-jobs-run/#when-no-machine-can-take-a-job)).
 - **A machine's capacity is being tested.** Until the test ends, no job or terminal starts on that machine, by Auto or by
   hand: a worker (see [Test capacity](/docs/add-a-worker/#test-capacity)) or this Mac (see
   [Test this Mac](/docs/add-a-worker/#test-this-mac)). The others carry on.
@@ -254,8 +256,6 @@ With Auto on, a repo starts nothing while:
   [with no folder of yours](/docs/reference/#a-repo-with-no-folder) clones it first; the other repos carry on. If Auto was
   turned off or paused by the time the clone is done, or the slots are taken, that job doesn't start and its item stays in
   the queue.
-- **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
-  says why for each (see [When jobs wait for a worker](/docs/where-jobs-run/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to

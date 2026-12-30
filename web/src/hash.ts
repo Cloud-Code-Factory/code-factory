@@ -83,8 +83,15 @@ export function parseSettings(hash: string): SettingsTab | null {
   return SETTINGS_TABS.find((t) => t === m[1]) ?? SETTINGS_TABS[0];
 }
 
-// MAC_DETAILS is the route to the Mac's details in Settings' Workers: the getting-started guide links to it.
+// MAC_DETAILS is the route to the Mac's details in Settings' Workers: the getting-started guide and a repo's Where jobs run
+// link to it.
 export const MAC_DETAILS = "#/settings/workers/mac";
+
+// showMacDetails opens the Mac's details: in place when Settings is open already, as its tabs open.
+export function showMacDetails(): void {
+  if (parseSettings(window.location.hash) === null) window.location.hash = MAC_DETAILS;
+  else replaceHash(MAC_DETAILS);
+}
 
 export const opensTheMac = (hash: string) => hash === MAC_DETAILS;
 
@@ -99,7 +106,11 @@ export function goSettings(tab?: SettingsTab): void {
 // selectSettingsTab moves open Settings to tab in place: the address changes without a new history entry, so Back
 // closes Settings rather than stepping back through its tabs.
 export function selectSettingsTab(tab: SettingsTab): void {
-  window.history.replaceState(window.history.state, "", `#/settings/${tab}`);
+  replaceHash(`#/settings/${tab}`);
+}
+
+function replaceHash(hash: string): void {
+  window.history.replaceState(window.history.state, "", hash);
   window.dispatchEvent(new HashChangeEvent("hashchange"));
 }
 
