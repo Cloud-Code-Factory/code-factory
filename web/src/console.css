@@ -1686,6 +1686,16 @@ body:has(.win-full) main {
   padding: 0;
   font-size: 16px;
 }
+/* holds its terminal's reconnect button, there only while disconnected: empty, it takes no room or gap */
+.win-slot {
+  display: contents;
+}
+/* busy, it keeps the keyboard, so it isn't disabled, but looks it */
+.win-slot button[aria-disabled="true"] {
+  border-color: var(--border);
+  opacity: 0.5;
+  cursor: progress;
+}
 /* why closing it failed: one line before the X, cut short, in full in its tooltip */
 .win-title > [role="alert"] {
   max-width: 50%;
