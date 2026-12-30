@@ -46,9 +46,9 @@ describe("A repo without the Code Factory GitHub App", () => {
   const repo: RepoState = repoOf("acme/widgets", {
     whereJobsRun: "workers-first",
     machines: [
-      { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-      { worker: "forge", sessionsAtOnce: 4, slotsHeld: 0, why: "the Code Factory GitHub App isn't installed on this repo" },
-      { worker: "mini", sessionsAtOnce: 1, slotsHeld: 0, pick: true },
+      { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+      { worker: "forge", kind: "cloud-workers", sessionsAtOnce: 4, slotsHeld: 0, why: "the Code Factory GitHub App isn't installed on this repo" },
+      { worker: "mini", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 0, pick: true },
     ],
     appMissing: { installUrl: INSTALL },
   });

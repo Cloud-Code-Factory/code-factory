@@ -1009,9 +1009,9 @@ scenes.push({
         slotsHeld: 2,
         whereJobsRun: "workers-first",
         machines: [
-          { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
-          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
-          { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 1 },
+          { worker: "mini", kind: "my-workers", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
+          { worker: "box", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
         ],
         queue: [
           spec(205, "Saved carts"),
@@ -1045,8 +1045,8 @@ scenes.push({
         },
         workerToolInstalls: { just: "curl -fsSL https://just.systems/install.sh | bash -s -- --to ~/.local/bin" },
         machines: [
-          { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+          { worker: "mini", kind: "my-workers", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
         ],
         queue: [spec(205, "Saved carts")],
       }),

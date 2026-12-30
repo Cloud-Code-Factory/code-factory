@@ -80,8 +80,8 @@ describe("a start that clones its repo", () => {
           neverUseWorkers: false,
           cloning: true,
           machines: [
-            { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-            { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
+            { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+            { worker: "mini", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
           ],
         },
       ],

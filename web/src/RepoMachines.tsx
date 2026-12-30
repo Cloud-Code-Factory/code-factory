@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { editRepo, type Machine, type RepoState } from "./api";
 import { useConsole } from "./consoleState";
+import { MACHINE_KINDS } from "./machineKinds";
 import { PopoverIcon } from "./PopoverIcon";
 import { type WhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
 
@@ -114,7 +115,7 @@ function followedLabel(repo: RepoState): string {
 const AUTOS = "?";
 
 // ByHandOn is where Start starts a job, and Shell, Claude, Start triage, Review and Review & fix open: Auto's pick first,
-// then this machine and the workers, each a fixed choice. One that can't take a job now says why, and the server says which
+// then the machines, each a fixed choice, grouped by kind so that the ones billed by use show. One that can't take a job now says why, and the server says which
 // are disabled. Its ? icon says what it picks beyond the buttons beside it, and whose sign-in a job uses.
 export function ByHandOn({ repo, byHand }: { repo: RepoState; byHand: ByHand }) {
   return (
@@ -123,11 +124,20 @@ export function ByHandOn({ repo, byHand }: { repo: RepoState; byHand: ByHand }) 
         By hand on{" "}
         <select value={byHand.picked ?? AUTOS} onChange={(e) => byHand.choose(e.target.value === AUTOS ? null : e.target.value)}>
           <option value={AUTOS}>{followedLabel(repo)}</option>
-          {repo.machines.map((m) => (
-            <option key={m.worker} value={m.worker} disabled={m.menuDisabled}>
-              {whyOf(m) ? `${nameOf(m)}: ${whyOf(m)}` : nameOf(m)}
-            </option>
-          ))}
+          {MACHINE_KINDS.map(({ kind, name }) => {
+            const machines = repo.machines.filter((m) => m.kind === kind);
+            return (
+              machines.length > 0 && (
+                <optgroup key={kind} label={name}>
+                  {machines.map((m) => (
+                    <option key={m.worker} value={m.worker} disabled={m.menuDisabled}>
+                      {whyOf(m) ? `${nameOf(m)}: ${whyOf(m)}` : nameOf(m)}
+                    </option>
+                  ))}
+                </optgroup>
+              )
+            );
+          })}
         </select>
       </label>
       <PopoverIcon

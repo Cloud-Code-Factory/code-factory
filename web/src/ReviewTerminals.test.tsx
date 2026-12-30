@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { OpenPullRequest, RepoState } from "./api";
+import type { Machine, OpenPullRequest, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
@@ -62,9 +62,9 @@ describe("Review on an open pull request", () => {
   });
 
   it("opens on the machine the picker shows", async () => {
-    const machines = [
-      { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-      { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
+    const machines: Machine[] = [
+      { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+      { worker: "mini", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
     ];
     const api = installFakeApi({ repos: [widgets([pr(52)], { whereJobsRun: "workers-first", machines })] });
     const list = await openSection(1);

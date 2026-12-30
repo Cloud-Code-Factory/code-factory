@@ -278,8 +278,8 @@ describe("Test capacity on the Mac", () => {
       queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
       whereJobsRun: "workers-first",
       machines: [
-        { worker: "", sessionsAtOnce: 0, slotsHeld: 0, why, startWhy: why, terminalWhy: why, menuDisabled: true },
-        { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
+        { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, why, startWhy: why, terminalWhy: why, menuDisabled: true },
+        { worker: "box", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
       ],
     });
     installFakeApi(state({ accounts: [], repos: [gears], macTesting: true }));
