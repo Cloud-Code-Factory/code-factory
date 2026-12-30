@@ -330,6 +330,56 @@ describe("Where jobs run", () => {
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/start", token: FAKE_TOKEN, body: { repo: "acme/widgets", number: 3, worker: "mini" } });
   });
 
+  // The note about the Mac above other kinds, which it leaves next to nothing while it has no sessions at once of its own.
+  const macNote = (form: HTMLElement) => within(form).queryByRole("note", { name: "The Mac has no limit" });
+
+  it("says that the kinds below the Mac are seldom used while the Mac has no limit, and stops once it is last", async () => {
+    const { form, list } = await settings({ autoRunsOn: ["my-workers", "mac"] });
+    expect(macNote(form)).toBeNull();
+    fireEvent.click(move(list, "The Mac", "up"));
+    expect(macNote(form)).toHaveTextContent("My workers are used only when the Mac is slow or low on memory, as the Mac has no sessions at once of its own. Set a limit");
+    fireEvent.click(box(list, "Cloud workers"));
+    expect(macNote(form)).toHaveTextContent("My workers and Cloud workers are used only when");
+    fireEvent.click(move(list, "The Mac", "down"));
+    expect(macNote(form)).toHaveTextContent(/^Cloud workers are used only when/);
+    fireEvent.click(move(list, "The Mac", "down"));
+    expect(macNote(form)).toBeNull();
+    fireEvent.click(box(list, "The Mac"));
+    expect(macNote(form)).toBeNull();
+  });
+
+  it("says nothing of it once the Mac has a limit", async () => {
+    const { form } = await settings({ autoRunsOn: ["mac", "my-workers"], machines: [{ ...mac, sessionsAtOnce: 2 }, mini] });
+    expect(macNote(form)).toBeNull();
+  });
+
+  it("links to the Mac's sessions at once, over the repo's settings, which keep what isn't saved", async () => {
+    const { form, list } = await settings({ autoRunsOn: ["my-workers", "mac"] });
+    fireEvent.click(move(list, "The Mac", "up"));
+    fireEvent.click(within(macNote(form)!).getByRole("link", { name: "Set a limit" }));
+    const app = await screen.findByRole("dialog", { name: "Settings" });
+    expect(await within(app).findByRole("spinbutton", { name: /^Sessions/ })).toBeVisible();
+    fireEvent.click(within(app).getByRole("button", { name: "Close" }));
+    expect(rows(list)).toEqual(["✓ The Mac", "✓ My workers", "– Cloud workers"]);
+  });
+
+  it("from the Repos tab, the link steps aside from the repo's settings, there again with that tab", async () => {
+    installFakeApi({ repos: [{ ...repo, machines: [mac, mini] }] });
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/repos`);
+    render(<App />);
+    const app = await screen.findByRole("dialog", { name: "Settings" });
+    fireEvent.click(await within(app).findByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    fireEvent.click(move(within(form).getByRole("list", { name: "Where jobs run" }), "The Mac", "up"));
+    fireEvent.click(within(macNote(form)!).getByRole("link", { name: "Set a limit" }));
+    expect(form).not.toHaveAttribute("open");
+    expect(within(app).getByRole("tab", { name: "Workers" })).toHaveFocus();
+    expect(await within(app).findByRole("spinbutton", { name: /^Sessions/ })).toBeVisible();
+    fireEvent.click(within(app).getByRole("tab", { name: "Repos" }));
+    expect(form).toHaveAttribute("open");
+    expect(rows(within(form).getByRole("list", { name: "Where jobs run" }))).toEqual(["✓ The Mac", "✓ My workers"]);
+  });
+
   it("isn't offered without workers", async () => {
     installFakeApi({ repos: [{ ...repo, autoRunsOn: ["mac"], machines: [{ worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, pick: true }] }] });
     openLink();
@@ -398,6 +448,21 @@ describe("Where jobs run on the card", () => {
       press(p.getByText(/sessions at once in use/));
       closed();
     }
+  });
+
+  it("says that the kinds below the Mac are seldom used while it has no limit, and closes for the link to where one is set", async () => {
+    await card({ autoRunsOn: ["my-workers", "mac"] });
+    fireEvent.click(order());
+    const note = () => screen.queryByRole("note", { name: "The Mac has no limit" });
+    expect(note()).toBeNull();
+    fireEvent.click(up("The Mac"));
+    expect(note()).toHaveTextContent("My workers are used only when the Mac is slow or low on memory");
+    fireEvent.click(within(note()!).getByRole("link", { name: "Set a limit" }));
+    closed();
+    const app = await screen.findByRole("dialog", { name: "Settings" });
+    expect(await within(app).findByRole("spinbutton", { name: /^Sessions/ })).toBeVisible();
+    fireEvent.click(within(app).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(order()).toHaveFocus());
   });
 
   it("saves each change at once, and the button and the repo's settings show the new order", async () => {
@@ -490,6 +555,8 @@ describe("Auto's next job", () => {
   const linux: Machine = { worker: "linux", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 0 };
   const full = { why: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" };
   const down = { why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true };
+  const forge: Machine = { worker: "forge", kind: "cloud-workers", sessionsAtOnce: 1, slotsHeld: 0 };
+  const capped = { why: "your spend cap for cloud workers is reached" };
   const macOnly = { why: "Auto doesn't start this repo's jobs on My workers", whyAutoOnly: true };
   const workersOnly = { why: "Auto doesn't start this repo's jobs on the Mac", whyAutoOnly: true };
 
@@ -497,6 +564,10 @@ describe("Auto's next job", () => {
     ["names a worker, the first choice, and no reason", { machines: [mac, { ...mini, pick: true }, { ...linux, ...down }] }, "next job: mini"],
     ["says why it is the Mac on workers first", { machines: [{ ...mac, pick: true }, { ...mini, ...full }, { ...linux, ...down }] },
       "next job: The Mac (mini: its 1 session at once is in use; linux: it is unreachable)"],
+    ["gives the reasons of the kinds before the pick's alone", { autoRunsOn: ["cloud-workers", "my-workers", "mac"], machines: [{ ...mac, ...full }, { ...mini, pick: true }, { ...linux, ...down }, { ...forge, ...capped }] },
+      "next job: mini (forge: your spend cap for cloud workers is reached)"],
+    ["never names a machine of a kind that is off, whatever is wrong with it", { autoRunsOn: ["my-workers", "mac"], machines: [{ ...mac, ...full }, { ...mini, ...down }, { ...forge, ...capped }] },
+      "next job: no machine can take one (mini: it is unreachable; The Mac: its 1 session at once is in use)"],
     ["says no machine can take one", { machines: [{ ...mac, ...full }, { ...mini, ...down }] },
       "next job: no machine can take one (mini: it is unreachable; The Mac: its 1 session at once is in use)"],
     ["names the Mac, the only choice, and no worker", { autoRunsOn: ["mac"], machines: [{ ...mac, pick: true }, { ...mini, ...macOnly }, { ...linux, ...down }] }, "next job: The Mac"],
@@ -566,7 +637,7 @@ describe("A repo on workers only", () => {
     const p = await panel();
     expect(within(p).getByText(/^Nothing can start/)).toBeInTheDocument();
     const machine = within(p).getByRole("combobox", { name: "By hand on" });
-    expect(machine).toHaveDisplayValue("No worker: terminals open on the Mac");
+    expect(machine).toHaveDisplayValue("Auto's pick: none, as there are no My workers: terminals open on the Mac");
     const start = within(p).getByRole("button", { name: "Start #3" });
     expect(start).toBeDisabled();
     expect(start).toHaveAttribute("title", expect.stringContaining("pick The Mac under By hand on"));
@@ -655,7 +726,7 @@ describe("the buttons of a repo's card on the machine picked", () => {
   it("with no workers, follows the Mac for terminals", async () => {
     const why = "it is running a capacity test, and takes jobs again once that ends";
     const { machine, start, terminals } = await on(mini, { machines: [{ ...free, pick: undefined, why, startWhy: why, terminalWhy: why, menuDisabled: true }] });
-    expect(machine).toHaveDisplayValue("No worker: terminals open on the Mac");
+    expect(machine).toHaveDisplayValue("Auto's pick: none, as there are no My workers: terminals open on the Mac");
     expect(start).toBeDisabled();
     for (const b of terminals) expect(b).toHaveAttribute("title", why);
   });
@@ -669,6 +740,29 @@ describe("the buttons of a repo's card on the machine picked", () => {
   ])("with no pick by Auto, a repo on workers only shows %s", async (_, whys, want) => {
     const machines = [{ ...free, pick: undefined }, ...whys.map((w, i) => ({ ...mini, worker: `w${i}`, ...w }))];
     expect((await on(mini, { machines })).machine).toHaveDisplayValue(new RegExp(`^Auto's pick: none, so ${want}`));
+  });
+});
+
+describe("By hand on while Auto has no pick", () => {
+  const mac: Machine = { worker: "", kind: "mac", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" };
+  const cap = { why: "your spend cap for cloud workers is reached" };
+  const down = { why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true };
+  const setup = { why: "it is being set up", startWhy: "it is being set up", terminalWhy: "it is being set up", menuDisabled: true };
+  const mini = (more: Partial<Machine>): Machine => ({ worker: "mini", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 0, ...more });
+  const forge = (more: Partial<Machine>): Machine => ({ worker: "forge", kind: "cloud-workers", sessionsAtOnce: 1, slotsHeld: 0, ...more });
+
+  it.each<[string, RepoState["autoRunsOn"], Machine[], string]>([
+    ["follows the Mac wherever it is in the order", ["my-workers", "mac"], [mac, mini(down)], "none, so The Mac (its 1 session at once is in use)"],
+    ["takes the first kind's worker first", ["cloud-workers", "my-workers"], [mac, mini({ why: "it lacks go" }), forge(cap)], "none, so forge (your spend cap for cloud workers is reached)"],
+    ["goes on to the next kind for a worker that can take a start", ["my-workers", "cloud-workers"], [mac, mini(down), forge(cap)], "none, so forge (your spend cap for cloud workers is reached)"],
+    ["else takes the first, in the order, that a terminal can open on", ["cloud-workers", "my-workers"], [mac, mini(down), forge(setup)], "none, so mini (it is unreachable)"],
+    ["else the first in the order", ["cloud-workers", "my-workers"], [mac, mini(setup), forge(setup)], "none, so forge (it is being set up)"],
+    ["never falls back to a kind that is off", ["my-workers"], [mac, forge({})], "none, as there are no My workers: terminals open on the Mac"],
+  ])("%s", async (_, autoRunsOn, machines, want) => {
+    installFakeApi({ repos: [{ ...repo, autoRunsOn, machines }] });
+    openLink();
+    render(<App />);
+    expect(within(await panel()).getByRole("combobox", { name: "By hand on" })).toHaveDisplayValue(`Auto's pick: ${want}`);
   });
 });
 

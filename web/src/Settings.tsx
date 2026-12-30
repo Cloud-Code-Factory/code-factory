@@ -82,6 +82,7 @@ export function Settings({
             accounts.length === 0 && repos === null ? <p>Loading…</p> : <AccountsPanel accounts={accounts} edit={accountEditing} onSignedIn={onSignedIn} />,
           repos: () => (
             <ReposSection
+              shown={tab === "repos"}
               repos={repos}
               accounts={accounts}
               defaultModel={defaultModel}
@@ -265,6 +266,7 @@ function DefaultModel({ value, onChange }: { value: Model; onChange: (model: Mod
 // ReposSection is the Repos tab: the default model, then the repos, each with a button to its own Settings modal, and Add repo. It waits on
 // the repos list, which the other tabs don't: Loading… until the list comes, hidden or not.
 function ReposSection({
+  shown,
   repos,
   accounts,
   defaultModel,
@@ -273,6 +275,7 @@ function ReposSection({
   onRemove,
   onAdd,
 }: {
+  shown: boolean; // its tab is the open one: a repo's Settings modal goes aside with it
   repos: RepoState[] | null;
   accounts: Account[];
   defaultModel: Model;
@@ -303,6 +306,7 @@ function ReposSection({
                     onSave={onSave}
                     onRemove={onRemove}
                     label={`Settings for ${r.name}`}
+                    aside={!shown}
                   />
                 </li>
               ))}

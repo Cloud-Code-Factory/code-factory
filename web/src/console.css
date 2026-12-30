@@ -3348,6 +3348,11 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   color: var(--muted);
   font-size: 0.9em;
 }
+.kinds-note {
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
 .kind-moves {
   display: flex;
   gap: var(--s1);

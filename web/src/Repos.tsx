@@ -1,6 +1,6 @@
 import { useContext, useState } from "react";
 import type { MachineKind } from "./machineKinds";
-import { KindsList, offersWorkers } from "./WhereJobsRun";
+import { KindsList, macUncapped, offersWorkers } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
 import { Actions, CheckField, Field, GroupField } from "./Field";
 import { GearIcon } from "./GearIcon";
@@ -111,7 +111,8 @@ export function RepoFields({
 // switch). onSave resolves once saved, or throws the reason.
 // label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
 // the button is the gear icon (named "Settings for <repo>" unless label says otherwise), as in a repo's panel header.
-// With onRemove, the modal also has Remove repo, after a confirmation.
+// With onRemove, the modal also has Remove repo, after a confirmation. aside hides the open modal, which keeps its unsaved
+// edits: on Settings' Repos tab, while another tab is open.
 export function RepoSettings({
   repo,
   accounts,
@@ -120,6 +121,7 @@ export function RepoSettings({
   onRemove,
   label,
   gear = false,
+  aside,
 }: {
   repo: RepoState;
   accounts: Account[];
@@ -128,6 +130,7 @@ export function RepoSettings({
   onRemove?: (repo: string) => Promise<void>;
   label?: string;
   gear?: boolean;
+  aside?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -141,7 +144,7 @@ export function RepoSettings({
           Settings
         </button>
       )}
-      <Modal open={open} onClose={() => setOpen(false)} title={`Settings for ${repo.name}`}>
+      <Modal open={open} aside={aside} onClose={() => setOpen(false)} title={`Settings for ${repo.name}`}>
         <SettingsForm repo={repo} accounts={accounts} defaultModel={defaultModel} onSave={onSave} onDone={() => setOpen(false)} />
         {onRemove && (
           <div className="danger-zone">
@@ -245,6 +248,7 @@ function SettingsForm({
               value={edit.autoRunsOn}
               present={repo.machines.map((m) => m.kind)}
               never={edit.neverUseWorkers}
+              macUncapped={macUncapped(repo)}
               onChange={(autoRunsOn) => setEdit({ ...edit, autoRunsOn })}
             />
           </GroupField>

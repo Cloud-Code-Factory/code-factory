@@ -61,31 +61,33 @@ describe("A repo without the Code Factory GitHub App", () => {
     return screen.getByRole("dialog", { name: "Settings for acme/widgets" });
   }
 
+  const appNote = (form: HTMLElement) => within(form).queryByText(/The Code Factory GitHub App isn't installed/);
+
   it("says beside Where jobs run that its jobs stay off cloud workers, with the install link", async () => {
     const form = await repoSettings(repo);
-    const note = within(form).getByRole("note");
+    const note = appNote(form)!;
     expect(note).toHaveTextContent("stay off cloud workers");
     expect(within(note).getByRole("link", { name: "Install the Code Factory GitHub App on it" })).toHaveAttribute("href", INSTALL);
   });
 
   it("says nothing while it never uses workers, and what its jobs still run on otherwise", async () => {
     const form = await repoSettings({ ...repo, autoRunsOn: ["mac"], neverUseWorkers: true });
-    expect(within(form).queryByRole("note")).toBeNull();
+    expect(appNote(form)).toBeNull();
     fireEvent.click(within(form).getByRole("checkbox", { name: "Never use workers" }));
-    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers, those you start by hand too.");
+    expect(appNote(form)!).toHaveTextContent("stay off cloud workers, those you start by hand too.");
     const kind = (name: string) => fireEvent.click(within(within(form).getByRole("list", { name: "Where jobs run" })).getByRole("checkbox", { name }));
     kind("Cloud workers");
-    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers: they run on the Mac.");
+    expect(appNote(form)!).toHaveTextContent("stay off cloud workers: they run on the Mac.");
     kind("My workers");
-    expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers and the Mac.");
+    expect(appNote(form)!).toHaveTextContent("they run on your own workers and the Mac.");
     kind("The Mac");
-    expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers only.");
+    expect(appNote(form)!).toHaveTextContent("they run on your own workers only.");
     kind("My workers");
-    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers, and wait in the queue.");
+    expect(appNote(form)!).toHaveTextContent("stay off cloud workers, and wait in the queue.");
   });
 
   it("isn't there with the App installed", async () => {
     const form = await repoSettings({ ...repo, appMissing: undefined });
-    expect(within(form).queryByRole("note")).toBeNull();
+    expect(appNote(form)).toBeNull();
   });
 });

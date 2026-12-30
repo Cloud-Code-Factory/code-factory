@@ -69,8 +69,8 @@ func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	return ms
 }
 
-// ShownMachines are Machines as the console shows them: a worker that refused repo's start in the last pass can't take
-// one, and isn't Auto's pick. Auto itself goes by Machines, so the next pass tries that worker again.
+// ShownMachines are Machines as the console shows them: a machine that refused repo's start in the last pass can't take
+// one, and isn't Auto's pick. Auto itself goes by Machines, so the next pass tries that machine again.
 func (s *Scheduler) ShownMachines(repo config.Repo) []Machine {
 	ms := s.withRefusals(repo.Name, s.Machines(repo))
 	for i := range ms {
@@ -171,8 +171,7 @@ func (s *Scheduler) WaitingForWorker(repo config.Repo, ms []Machine, q tracker.Q
 	return waitingWhy(ofItsKinds(repo, ms))
 }
 
-// noteRefusals keeps which workers refused repo's start in the pass that just ended for want of a machine, and why; nil
-// when it didn't end so.
+// noteRefusals keeps which machines refused a start of repo's in the pass that just ended, and why.
 func (s *Scheduler) noteRefusals(repo string, refusedBy map[string]placement.Reason) {
 	s.refusals.Lock()
 	defer s.refusals.Unlock()
@@ -182,14 +181,14 @@ func (s *Scheduler) noteRefusals(repo string, refusedBy map[string]placement.Rea
 	s.refusedStarts[repo] = maps.Clone(refusedBy)
 }
 
-// withRefusals is ms with the why of each worker that refused repo's start in the last pass (noteRefusals), where its
+// withRefusals is ms with the why of each machine that refused repo's start in the last pass (noteRefusals), where its
 // Machine gives none: a cloud worker that can't reach GitHub, say, still passes its readiness check.
 func (s *Scheduler) withRefusals(repo string, ms []Machine) []Machine {
 	s.refusals.Lock()
 	defer s.refusals.Unlock()
 	ms = slices.Clone(ms)
 	for i := range ms {
-		if why, refused := s.refusedStarts[repo][ms[i].Worker]; refused && ms[i].Worker != "" && ms[i].why.Kind == placement.None {
+		if why, refused := s.refusedStarts[repo][ms[i].Worker]; refused && ms[i].why.Kind == placement.None {
 			ms[i] = ms[i].passedOver(why)
 		}
 	}

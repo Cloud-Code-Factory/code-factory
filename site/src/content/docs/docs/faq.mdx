@@ -138,6 +138,19 @@ give the Mac less to do at once:
 - Quit other apps that use a lot of CPU or memory.
 - [Add a worker](/docs/add-a-worker/), so that jobs run on another machine.
 
+## A repo's jobs wait, or a worker is never used
+
+With Auto on, the repo's card says why. While its jobs wait, it names each machine Auto may use and what stops it, such as
+`Waiting for a worker: box is unreachable`. When its next job goes past the first kind of machine in the repo's order, the
+**next job** line has the reason for each machine passed over.
+
+- **Nothing can start:** there is no machine of the kinds that are on. [Add a worker](/docs/add-a-worker/), change the order
+  on the card, or pick **The Mac** under **By hand on** and start the job yourself.
+- **Your workers stay idle:** **The Mac** is above them in the order and has no limit of its own, so it takes every job
+  unless it is slow or low on memory. Move it down, or set its [sessions at once](/docs/where-jobs-run/#slots-on-each-machine).
+
+See [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job).
+
 ## What do cloud workers cost?
 
 They aren't available yet; once they are, they are billed by use, up to a monthly cap you set (see [Billing, usage and

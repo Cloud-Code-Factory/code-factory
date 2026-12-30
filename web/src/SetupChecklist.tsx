@@ -27,6 +27,7 @@ export function SetupChecklist({
   worker,
   repos,
   present,
+  macUncapped,
   start,
   readOnly,
   numbers,
@@ -38,6 +39,7 @@ export function SetupChecklist({
   worker: Worker;
   repos: WorkerRepo[];
   present: MachineKind[]; // the kinds of machine there are
+  macUncapped: boolean; // the Mac has no sessions at once of its own
   start?: StepName;
   readOnly: boolean;
   numbers: ReactNode; // its two numbers and Test capacity, for the Capacity step
@@ -60,7 +62,7 @@ export function SetupChecklist({
       case "connect":
         return <Connect worker={worker} step={step} />;
       case "repos":
-        return <Repos repos={repos} present={present} readOnly={readOnly} setAutoRunsOn={setAutoRunsOn} />;
+        return <Repos repos={repos} present={present} macUncapped={macUncapped} readOnly={readOnly} setAutoRunsOn={setAutoRunsOn} />;
       case "tools":
         return <Tools worker={worker} step={step} readOnly={readOnly} reload={reload} />;
       case "github":
@@ -193,12 +195,13 @@ function Connect({ worker, step }: { worker: Worker; step: SetupStep }) {
 
 function Repos({
   repos,
-  present,
   readOnly,
   setAutoRunsOn,
+  ...machines
 }: {
   repos: WorkerRepo[];
   present: MachineKind[];
+  macUncapped: boolean;
   readOnly: boolean;
   setAutoRunsOn: (repo: string, kinds: MachineKind[]) => Promise<unknown>;
 }) {
@@ -212,7 +215,7 @@ function Repos({
       </p>
       <ul aria-label="Repos" className="setup-repos">
         {repos.map((r) => (
-          <RepoRow key={r.name} repo={r} present={present} readOnly={readOnly} save={(kinds) => setAutoRunsOn(r.name, kinds)} />
+          <RepoRow key={r.name} repo={r} {...machines} readOnly={readOnly} save={(kinds) => setAutoRunsOn(r.name, kinds)} />
         ))}
       </ul>
     </>
@@ -220,12 +223,22 @@ function Repos({
 }
 
 // RepoRow saves its repo's Where jobs run as soon as it is changed.
-function RepoRow({ repo, present, readOnly, save }: { repo: WorkerRepo; present: MachineKind[]; readOnly: boolean; save: (kinds: MachineKind[]) => Promise<unknown> }) {
+function RepoRow({
+  repo,
+  save,
+  ...list
+}: {
+  repo: WorkerRepo;
+  present: MachineKind[];
+  macUncapped: boolean;
+  readOnly: boolean;
+  save: (kinds: MachineKind[]) => Promise<unknown>;
+}) {
   const kinds = useSavedAtOnce(repo.autoRunsOn, save);
   return (
     <li>
       <span className="setup-repo">{repo.name}</span>
-      <KindsList label={`Where jobs run in ${repo.name}`} present={present} readOnly={readOnly} {...kinds} />
+      <KindsList label={`Where jobs run in ${repo.name}`} {...list} {...kinds} />
       {kinds.busy && <span role="status">Saving…</span>}
     </li>
   );
