@@ -208,14 +208,13 @@ type answer struct {
 // do makes one request, which errors name as the gh call name. When GitHub refuses the sign-in, gh is asked for it again,
 // once, and the request made again if gh has another now.
 func (c *client) do(ctx context.Context, name string, request func(context.Context, signIn) (*http.Request, error)) (answer, error) {
-	s, err := c.signIn.get(ctx)
+	s, from, err := c.signIn.getFrom(ctx)
 	if err != nil {
 		return answer{}, named(err, name)
 	}
-	began := time.Now()
 	a, err := c.send(ctx, s, name, request)
 	if err == nil && a.status == http.StatusUnauthorized {
-		again, readErr := c.signIn.again(ctx, began)
+		again, _, readErr := c.signIn.again(ctx, from)
 		if e, ok := errors.AsType[*callError](readErr); ok && e.signedOut {
 			return a, readErr
 		}

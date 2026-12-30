@@ -137,3 +137,25 @@ func TestALookupUnderWayIsntTakenForARefreshs(t *testing.T) {
 		f.is(t, m, "robin", 2)
 	})
 }
+
+// Requests refused with the same sign-in have it looked up again once, also one that took it as another's lookup was about
+// to begin and is refused only after that has answered.
+func TestWhatWasRefusedIsLookedUpAgainOnce(t *testing.T) {
+	f := &fakeLogin{login: "old"}
+	m := f.memory()
+	_, first, _ := m.getFrom(t.Context())
+	_, second, _ := m.getFrom(t.Context())
+	for _, from := range []int{first, second} {
+		if got, _, err := m.again(t.Context(), from); got != "old" || err != nil {
+			t.Errorf("%q, %v", got, err)
+		}
+	}
+	if f.lookups != 2 {
+		t.Errorf("%d lookups, want 2", f.lookups)
+	}
+	_, third, _ := m.getFrom(t.Context())
+	_, _, _ = m.again(t.Context(), third)
+	if f.lookups != 3 {
+		t.Errorf("%d lookups after what the second gave was refused, want 3", f.lookups)
+	}
+}

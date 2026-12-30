@@ -28,13 +28,15 @@ type memory[T comparable] struct {
 
 	mu       sync.Mutex
 	last     T          // the last one known; zero for none
-	began    time.Time  // when the lookup it is from began
+	from     int        // the number of the lookup it is from
+	begun    int        // the lookups begun so far, which numbers them
 	due      time.Time  // when it is looked up again
 	warned   bool       // a lookup failed and that was logged; none has worked since
 	underWay *lookup[T] // the lookup a get that needs one waits for; nil: it starts one
 }
 
 type lookup[T comparable] struct {
+	number  int
 	done    chan struct{} // closed once found and err are set
 	found   T
 	err     error
@@ -43,11 +45,17 @@ type lookup[T comparable] struct {
 }
 
 func (m *memory[T]) get(ctx context.Context) (T, error) {
+	v, _, err := m.getFrom(ctx)
+	return v, err
+}
+
+// getFrom is get, and the number of the lookup that the answer is from, for again.
+func (m *memory[T]) getFrom(ctx context.Context) (T, int, error) {
 	var none T
 	m.mu.Lock()
 	if m.last != none && time.Now().Before(m.due) {
 		defer m.mu.Unlock()
-		return m.last, nil
+		return m.last, m.from, nil
 	}
 	l := m.underWay
 	if l == nil {
@@ -74,7 +82,7 @@ func (m *memory[T]) get(ctx context.Context) (T, error) {
 	err := gaveUp
 	if gaveUp == nil {
 		if l.err == nil {
-			return l.found, nil
+			return l.found, l.number, nil
 		}
 		err = l.err
 	} else if m.underWay == l {
@@ -89,19 +97,19 @@ func (m *memory[T]) get(ctx context.Context) (T, error) {
 		l.cancel()
 	}
 	if m.last != none {
-		return m.last, nil
+		return m.last, m.from, nil
 	}
-	return none, err
+	return none, 0, err
 }
 
 // start starts a lookup, which goes on after ctx ends for the others that wait for it. m.mu is held.
 func (m *memory[T]) start(ctx context.Context) *lookup[T] {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookupTimeout)
-	l := &lookup[T]{done: make(chan struct{}), cancel: cancel}
+	m.begun++
+	l := &lookup[T]{number: m.begun, done: make(chan struct{}), cancel: cancel}
 	m.underWay = l
 	go func() {
 		defer cancel()
-		began := time.Now()
 		found, err := m.read(ctx)
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -115,7 +123,7 @@ func (m *memory[T]) start(ctx context.Context) *lookup[T] {
 			m.failed(err)
 			return
 		}
-		m.last, m.began, m.due, m.warned = found, began, time.Now().Add(kept), false
+		m.last, m.from, m.due, m.warned = found, l.number, time.Now().Add(kept), false
 	}()
 	return l
 }
@@ -152,15 +160,15 @@ func (m *memory[T]) keepIf(ok func(T) bool) {
 	}
 }
 
-// again is get for a caller whose request, begun then, was refused with what it had: it looks up again, unless a lookup
-// has begun since.
-func (m *memory[T]) again(ctx context.Context, then time.Time) (T, error) {
+// again is getFrom for a caller whose request was refused with what lookup number from gave: it looks up again, unless a
+// later lookup has answered already.
+func (m *memory[T]) again(ctx context.Context, from int) (T, int, error) {
 	m.mu.Lock()
-	if !m.began.After(then) {
+	if m.from == from {
 		m.due = time.Time{}
 	}
 	m.mu.Unlock()
-	return m.get(ctx)
+	return m.getFrom(ctx)
 }
 
 // expire has the next get look it up again, or wait for the lookup under way.
