@@ -54,3 +54,21 @@ func TestRequireWorkerFailsWithoutDockerWhenRequired(t *testing.T) {
 		t.Fatalf("want a failure, got skipped=%q failed=%q", r.skipped, r.failed)
 	}
 }
+
+func TestSkipTmuxTakesKeysSkipsLocally(t *testing.T) {
+	t.Setenv(RequireTmuxRefusesKeysEnv, "")
+	r := &recorder{TB: t}
+	SkipTmuxTakesKeys(r)
+	if r.skipped == "" || r.failed != "" {
+		t.Fatalf("want a skip, got skipped=%q failed=%q", r.skipped, r.failed)
+	}
+}
+
+func TestSkipTmuxTakesKeysFailsWhenRefusalIsRequired(t *testing.T) {
+	t.Setenv(RequireTmuxRefusesKeysEnv, "1")
+	r := &recorder{TB: t}
+	SkipTmuxTakesKeys(r)
+	if r.failed == "" || r.skipped != "" {
+		t.Fatalf("want a failure, got skipped=%q failed=%q", r.skipped, r.failed)
+	}
+}

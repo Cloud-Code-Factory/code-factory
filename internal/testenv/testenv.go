@@ -33,6 +33,22 @@ func RequireTmux(t testing.TB) {
 	t.Skip("no tmux")
 }
 
+// RequireTmuxRefusesKeysEnv, when set, makes SkipTmuxTakesKeys fail a test rather than skip it. CI sets it in the one job
+// that runs a pinned newer tmux (.github/workflows/test.yml), so what only that tmux shows can't go untested unnoticed.
+const RequireTmuxRefusesKeysEnv = "CODE_FACTORY_REQUIRE_TMUX_REFUSES_KEYS"
+
+// SkipTmuxTakesKeys skips a test that needs tmux to refuse keys while a read-only client is attached, or fails it when
+// RequireTmuxRefusesKeysEnv is set. The test calls it once it has seen its tmux take them, as versions before 3.7 do.
+func SkipTmuxTakesKeys(t testing.TB) {
+	t.Helper()
+	const takes = "this tmux takes keys with a read-only client attached"
+	if os.Getenv(RequireTmuxRefusesKeysEnv) != "" {
+		t.Fatal(takes + ", and " + RequireTmuxRefusesKeysEnv + " is set")
+		return
+	}
+	t.Skip(takes)
+}
+
 // RequireWorkerEnv, when set, makes RequireWorker fail a test rather than skip it. CI sets it
 // (.github/workflows/test.yml), so a runner without Docker can't pass by skipping the worker tests (internal/testworker).
 const RequireWorkerEnv = "CODE_FACTORY_REQUIRE_WORKER"
