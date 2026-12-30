@@ -155,8 +155,8 @@ describe("the console's layout", () => {
   it("draws the header's Guide link as the Settings gear's pair", () => {
     expect(rule("header.top .header-icons")).toMatchObject({ display: "inline-flex" });
     expect(rule("button.icon-button, a.icon-button")).toMatchObject({ width: "2em", height: "2em", padding: "0" });
-    expect(rule("a.icon-button")).toMatchObject({ color: "inherit", "text-decoration": "none", background: "var(--control)" });
-    expect(rule("a.icon-button:focus-visible")).toMatchObject({ outline: "2px solid var(--accent)" });
+    expect(rule("a.icon-button, a.button")).toMatchObject({ color: "inherit", "text-decoration": "none", background: "var(--control)" });
+    expect(rule("a.icon-button:focus-visible, a.button:focus-visible")).toMatchObject({ outline: "2px solid var(--accent)" });
   });
 
   // The Terminals view's rows: the name is cut short rather than the buttons moved, a group that doesn't fit beside it goes
@@ -302,7 +302,7 @@ describe("the Settings modal's layout", () => {
 
   it("gives tabs, buttons and checkboxes a finger's height on a touch screen", () => {
     const touch = rulesIn("(pointer: coarse)");
-    expect(touch.get('dialog.modal :is(button, [role="tab"]), dialog.modal .control > label')).toMatchObject({ "min-height": "44px" });
+    expect(touch.get('dialog.modal :is(button, a.button, [role="tab"]), dialog.modal .control > label')).toMatchObject({ "min-height": "44px" });
   });
 
   // A form's label lines up with its control's first line, not the middle of the control and its hint: the

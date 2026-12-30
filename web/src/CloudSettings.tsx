@@ -4,7 +4,6 @@ import { Cost } from "./Cost";
 import { Actions } from "./Field";
 import { errorMessage } from "./Pending";
 import { dollars } from "./money";
-import { SettingsTabLink } from "./SettingsTabLink";
 
 const POLL_MS = 1000; // how often a sign-in under way is checked on
 const REFRESH_MS = 30_000; // how often the account is read again while signed in
@@ -53,9 +52,10 @@ export function useCloud(on: boolean, needed: boolean): Cloud {
 }
 
 // CloudSettings is Settings' Cloud tab, on the Mac's console (a remote device can't link the Mac to an account, and
-// its API refuses these calls: it has RemoteCloudSettings): what is paid, Sign in with GitHub's device flow (its code shown and its page opened),
-// with the name a sign-in sends for this Mac, and once signed in what the account includes, a link to the account page,
-// and Sign out; and in every state, last, a link to the status page. Settings keeps the status (useCloud), so Remote access follows a sign-in or sign-out made here.
+// its API refuses these calls: it has RemoteCloudSettings). Until signed in: what is paid, and Sign in with GitHub's device
+// flow (its code shown and its page opened), with the name a sign-in sends for this Mac. Signed in: the account as compact
+// rows (AccountRows). In every state, last, a link to the status page. Settings keeps the status (useCloud), so Remote
+// access follows a sign-in or sign-out made here.
 export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus } }: { cloud: Cloud }) {
   const [actProblem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -80,56 +80,18 @@ export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus
       if (s.signIn?.verificationUri) window.open(s.signIn.verificationUri, "_blank", "noopener");
     });
 
-  const account = status?.signedIn ? status.account : undefined;
   const ended = status?.signIn && status.signIn.state !== "pending" ? status.signIn.error || `The sign-in ${status.signIn.state}.` : "";
   return (
     <section aria-labelledby="settings-cloud" className="cloud-settings">
       <h3 id="settings-cloud">Code Factory Cloud</h3>
-      <p>Code Factory is free and needs no account.</p>
-      <ul className="cloud-offers">
-        <li aria-label="Relay">
-          <b>Relay</b> <Cost>Paid · subscription</Cost>
-          <p>Open the console from anywhere, with nothing to set up on your router.</p>
-          {account && <p>{account.relay ? `Included, at ${account.relayHostname ?? ""}.` : "Not included."}</p>}
-        </li>
-        <li aria-label="Cloud workers">
-          <b>Cloud workers</b> <Cost>Paid · billed by use</Cost>
-          <p>Workers that Code Factory Cloud runs for you.</p>
-          {account && (
-            <p>
-              {account.workers ? (
-                <>
-                  Included, up to {account.workerLimit} at once: add them on <SettingsTabLink tab="workers">the Workers tab</SettingsTabLink>.
-                </>
-              ) : (
-                "Not included."
-              )}
-            </p>
-          )}
-        </li>
-      </ul>
+      {!status?.signedIn && <Offers />}
       {!status ? (
         problem ? <p role="alert">{problem}</p> : <p>Loading…</p>
       ) : status.signedIn ? (
         <>
-          <p>
-            Signed in as <b>{status.account?.login ?? "(unknown)"}</b> on GitHub.
-          </p>
-          {account?.workers && <CloudSpend account={account} />}
-          {account?.workers && account.app && <GitHubAppState app={account.app} />}
+          <AccountRows status={status} busy={busy} onSignOut={() => act(signOutOfCloud)} />
           {status.error && <p role="alert">Code Factory Cloud didn't answer: {status.error}</p>}
-          <p>
-            <a href={status.accountPage} target="_blank" rel="noopener noreferrer">
-              Your account
-            </a>{" "}
-            <span className="muted">{account?.workers ? "to subscribe, change your plan or your spend cap, or cancel." : "to subscribe, change your plan or cancel."}</span>
-          </p>
           {problem && <p role="alert">{problem}</p>}
-          <Actions>
-            <button type="button" disabled={busy} onClick={() => act(signOutOfCloud)}>
-              Sign out
-            </button>
-          </Actions>
         </>
       ) : (
         <>
@@ -161,20 +123,84 @@ export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus
   );
 }
 
+// Offers is what Code Factory Cloud offers and that it is paid, for someone deciding whether to sign in.
+function Offers() {
+  return (
+    <>
+      <p>Code Factory is free and needs no account.</p>
+      <ul className="cloud-offers">
+        <li aria-label="Relay">
+          <b>Relay</b> <Cost>Paid · subscription</Cost>
+          <p>Open the console from anywhere, with nothing to set up on your router.</p>
+        </li>
+        <li aria-label="Cloud workers">
+          <b>Cloud workers</b> <Cost>Paid · billed by use</Cost>
+          <p>Workers that Code Factory Cloud runs for you.</p>
+        </li>
+      </ul>
+    </>
+  );
+}
+
+// AccountRows is the signed-in account, a row each: its GitHub login with the account page and Sign out, then what it
+// includes. With no account read, only the first: what it includes isn't known.
+function AccountRows({ status, busy, onSignOut }: { status: CloudStatus; busy: boolean; onSignOut: () => void }) {
+  const account = status.account;
+  return (
+    <ul className="cloud-rows">
+      <li aria-label="Account">
+        <div className="cloud-row">
+          <b className="cloud-row-text">{account?.login ?? "(unknown)"}</b>
+          <div className="cloud-row-buttons">
+            <LinkButton href={status.accountPage}>Your account</LinkButton>
+            <button type="button" disabled={busy} onClick={onSignOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </li>
+      {account && (
+        <>
+          <li aria-label="Relay">
+            <div className="cloud-row">
+              <b>Relay</b>
+              <span>{account.relay ? account.relayHostname || "Included" : "Not included"}</span>
+            </div>
+          </li>
+          <li aria-label="Cloud workers">
+            <div className="cloud-row">
+              <b>Cloud workers</b>
+              <span>{account.workers ? `Up to ${account.workerLimit ?? 0} at once` : "Not included"}</span>
+            </div>
+            {account.workers && <CloudSpend account={account} />}
+            {account.workers && account.app && <GitHubAppState app={account.app} />}
+          </li>
+        </>
+      )}
+    </ul>
+  );
+}
+
+// LinkButton is a link to another site, in a new tab, that looks like the console's buttons.
+function LinkButton({ href, children }: { href: string; children: string }) {
+  return (
+    <a className="button" href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  );
+}
+
 // RemoteCloudSettings is the Cloud tab on a remote device, there while the Mac holds a token: a link to the account page,
-// where the rest is done, and a link to the status page. The server tells a remote device nothing else of the account. It doesn't say that the Mac
-// is signed in: a token revoked on the account page stays until Code Factory Cloud next refuses it.
+// where to sign out, and a link to the status page. The server tells a remote device nothing else of the account. It
+// doesn't say that the Mac is signed in: a token revoked on the account page stays until Code Factory Cloud next refuses it.
 export function RemoteCloudSettings({ accountPage }: { accountPage: string }) {
   return (
     <section aria-labelledby="settings-cloud" className="cloud-settings">
       <h3 id="settings-cloud">Code Factory Cloud</h3>
-      <p>
-        <a href={accountPage} target="_blank" rel="noopener noreferrer">
-          Your account
-        </a>{" "}
-        <span className="muted">to subscribe, change your plan or cancel.</span>
-      </p>
-      <p className="muted">To see what your account includes or sign out, open Settings on your Mac.</p>
+      <div className="cloud-row">
+        <LinkButton href={accountPage}>Your account</LinkButton>
+        <span className="muted">Sign out on your Mac</span>
+      </div>
       <StatusPageLink />
     </section>
   );
@@ -184,12 +210,10 @@ export function RemoteCloudSettings({ accountPage }: { accountPage: string }) {
 // the status page for anything until it is clicked.
 function StatusPageLink() {
   return (
-    <p>
-      Something not working? See{" "}
+    <p className="cloud-status">
       <a href={STATUS_PAGE} target="_blank" rel="noopener noreferrer">
-        Code Factory Cloud's status
+        Service status
       </a>
-      .
     </p>
   );
 }
@@ -200,11 +224,7 @@ function CloudSpend({ account }: { account: CloudAccount }) {
   const used = dollars(account.usageCents ?? 0);
   return (
     <>
-      <p>
-        {account.spendCapCents
-          ? `Cloud workers used ${used} of your ${dollars(account.spendCapCents)} spend cap this month.`
-          : `Cloud workers used ${used} this month.`}
-      </p>
+      <p>{account.spendCapCents ? `${used} of ${dollars(account.spendCapCents)} spend cap this month` : `${used} this month`}</p>
       {account.spendCapReached && (
         <p role="alert">
           Your spend cap is reached: jobs running on cloud workers finish, and no new one starts on them until you raise
@@ -215,28 +235,16 @@ function CloudSpend({ account }: { account: CloudAccount }) {
   );
 }
 
-// GitHubAppState is the Code Factory GitHub App's state: cloud workers' jobs reach GitHub only through it, so a
-// repo runs on them only where it is installed. Its link installs it, or changes its repos, on GitHub.
+// GitHubAppState is the repos the Code Factory GitHub App is installed on: cloud workers' jobs reach GitHub only through
+// it, so only those repos' jobs run there. Select repos installs it, or changes its repos, on GitHub.
 function GitHubAppState({ app }: { app: CloudApp }) {
-  const repos = app.repos ?? [];
-  const link = (name: string) =>
-    app.installUrl ? (
-      <>
-        {" "}
-        <a href={app.installUrl} target="_blank" rel="noopener noreferrer">
-          {name}
-        </a>
-      </>
-    ) : null;
-  return app.installed && repos.length > 0 ? (
-    <p>
-      The Code Factory GitHub App is installed on {repos.join(", ")}: only those repos' jobs run on cloud workers.
-      {link("Change its repos")}
-    </p>
-  ) : (
-    <p>
-      The Code Factory GitHub App isn't installed on any repo, so no job runs on cloud workers: it is how their jobs reach GitHub, as you.
-      {link("Install the Code Factory GitHub App")}
-    </p>
+  const repos = app.installed ? (app.repos ?? []) : [];
+  return (
+    <div className="cloud-row">
+      <span className="cloud-row-text">
+        {repos.length > 0 ? `Runs jobs for ${repos.join(", ")}` : "No repos yet: jobs can't run here"}
+      </span>
+      {app.installUrl && <LinkButton href={app.installUrl}>Select repos</LinkButton>}
+    </div>
   );
 }
