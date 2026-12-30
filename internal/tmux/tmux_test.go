@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 )
 
 // SendLine is your own send: it types where TypeLine does, and also answers the folder-trust check (code-factory
@@ -238,7 +240,13 @@ func TestNewViewLeavesNoPlaceholder(t *testing.T) {
 
 // ServerPID names the server while it runs, and reads 0 (not an error) once it has gone.
 func TestServerPID(t *testing.T) {
-	tm, _ := privateTmux(t, [2]string{"w", "sleep 30"})
+	tm, panes := privateTmux(t, [2]string{"w", "echo ready; sleep 30"})
+	// The pane's process starts as a copy of the server, with the server's socket open until it runs its command: a server
+	// killed before that would seem to be there still.
+	waitFor(t, "the pane's command to run", func() bool {
+		out, err := tm.Run(context.Background(), "capture-pane", "-p", "-t", panes["w"])
+		return err == nil && strings.Contains(out, "ready")
+	})
 	pid, err := tm.ServerPID(context.Background())
 	if err != nil || pid <= 0 {
 		t.Fatalf("running server: pid %d, error %v", pid, err)
@@ -246,6 +254,9 @@ func TestServerPID(t *testing.T) {
 	if err := exec.Command("tmux", "-L", tm.Socket, "kill-server").Run(); err != nil {
 		t.Fatal(err)
 	}
+	// kill-server returns before the server has exited, and a call that reaches it on its way out fails ("server exited
+	// unexpectedly"). The wait is for its process, not for what ServerPID says, which is what is tested.
+	waitFor(t, fmt.Sprintf("the killed server, %d, to exit", pid), func() bool { return !testwatch.Running(pid) })
 	pid, err = tm.ServerPID(context.Background())
 	if err != nil || pid != 0 {
 		t.Fatalf("gone server: pid %d, error %v; want 0, nil", pid, err)
