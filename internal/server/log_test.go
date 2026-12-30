@@ -54,7 +54,7 @@ func post(t *testing.T, h http.Handler, path, body string) int {
 
 // Your actions in the console are logged where the server accepts them, refusals too (with why); the token never is.
 func TestConsoleActionsAreLogged(t *testing.T) {
-	testharness.Parallel(t)
+	testharness.Serial(t) // the log it captures is the whole process's
 	logs := logtest.Capture(t)
 	h, store := inProcess(t)
 	for _, j := range []cfstate.Job{

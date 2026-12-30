@@ -129,6 +129,7 @@ func TestALookupUnderWayIsntTakenForARefreshs(t *testing.T) {
 		var wg sync.WaitGroup
 		wg.Go(func() { _, _ = m.get(context.Background()) })
 		time.Sleep(time.Second)
+		synctest.Wait() // the lookup has read f
 		f.login = "robin"
 		m.forgetLookup()
 		f.is(t, m, "robin", 2)
