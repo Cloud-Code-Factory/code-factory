@@ -572,8 +572,28 @@ func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool
 func (m *Manager) Terminals(ctx context.Context) []state.Terminal { return m.terminals(ctx, true) }
 
 // LastTerminals is Terminals without waiting on the Mac's tmux, for the state: one there that ended by itself comes off
-// the list with the next background read (ReadMacTmux).
-func (m *Manager) LastTerminals(ctx context.Context) []state.Terminal { return m.terminals(ctx, false) }
+// the list with the next background read (ReadMacTmux), also while its worktree is still being seen to (dropEnded).
+func (m *Manager) LastTerminals(ctx context.Context) []state.Terminal {
+	m.endMu.Lock()
+	ended := maps.Clone(m.ended) // before the state file is read: one that comes off both meanwhile isn't listed
+	m.endMu.Unlock()
+	return slices.DeleteFunc(m.terminals(ctx, false), func(t state.Terminal) bool { return ended[t.ID] })
+}
+
+// noteEnded notes that terminal id on the Mac was seen to have ended and is being taken off the state file (is), or that
+// this is over.
+func (m *Manager) noteEnded(id string, is bool) {
+	m.endMu.Lock()
+	defer m.endMu.Unlock()
+	if !is {
+		delete(m.ended, id)
+		return
+	}
+	if m.ended == nil {
+		m.ended = map[string]bool{}
+	}
+	m.ended[id] = true
+}
 
 // openTerminals is the state file's terminals that weren't closed.
 func (m *Manager) openTerminals() []state.Terminal {
@@ -665,6 +685,11 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 	if now, ok := m.Store.Terminal(t.ID); !ok || !window.OfTerminal(now).Open() {
 		done()
 		return nil // ended, or closed, since its machine's windows were read
+	}
+	if t.Worker == "" {
+		release := done
+		m.noteEnded(t.ID, true)
+		done = func() { m.noteEnded(t.ID, false); release() }
 	}
 	endThenRemove := func() error {
 		defer done()

@@ -105,9 +105,11 @@ type Manager struct {
 	// grantMu guards grantEnds: by job id, the last end of its grant under way (endGrantSoon), closed once it is over.
 	grantMu   sync.Mutex
 	grantEnds map[string]chan struct{}
-	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
+	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd). It guards ended
+	// too: those of them on the Mac whose session was seen to have ended, still on the state file (dropEnded).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}
+	ended  map[string]bool
 	// termChecks are the machines (a worker's alias, "" for the Mac) whose terminals' screens are being read.
 	termChecks sync.Map
 	// screens is when each session's screen was last read, and which can't be read now (unread.go).
