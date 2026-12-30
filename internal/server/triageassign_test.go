@@ -122,7 +122,7 @@ func TestStartTriageOnAWorkerAssignsTheMacsLogin(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Me: "alex",
 		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t),
-			WhereJobsRun: config.WorkersFirst, OnlyAssignedToMe: true}}})
+			AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, OnlyAssignedToMe: true}}})
 	s.SetWorkerLogin("builder")
 	const onIt = `{"repo":"acme/widgets","kind":"claude","issue":4,"worker":"cf-test"}`
 	if code, b := s.Post("/api/terminal", onIt); code != http.StatusConflict { // the triage skill isn't installed

@@ -16,7 +16,7 @@ import (
 // Each machine in a repo's state says its kind: the Mac, my workers (a Fly Sprite of the operator's own is one) or cloud
 // workers, by who runs it. No edit of a worker sets it.
 func TestAReposMachinesSayTheirKind(t *testing.T) {
-	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "whereJobsRun": "workers-first"}], "workers": [
+	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "autoRunsOn":["my-workers","mac"]}], "workers": [
 		{"alias": "forge", "sessionsAtOnce": 1, "cloud": {"id": "w1", "host": "h.sprites.dev", "user": "u"}},
 		{"alias": "mini", "sessionsAtOnce": 1},
 		{"alias": "sprite", "sessionsAtOnce": 1}]}`)

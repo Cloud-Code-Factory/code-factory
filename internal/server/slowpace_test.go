@@ -30,7 +30,7 @@ func aJobOnEach(t *testing.T, o testharness.Options) (s *testharness.Server, mac
 	t.Helper()
 	o.BreakableTmux, o.FakeWorker, o.Me = true, true, "worker"
 	o.Workers = []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 2}}
-	o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst, SessionsAtOnce: 2}}
+	o.Repos = []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, SessionsAtOnce: 2}}
 	o.Clones = map[string]string{"acme/widgets": testharness.GitRepo(t)}
 	o.Issues = map[string][]testharness.Issue{"acme/widgets": specs(3, 5)}
 	s = testharness.Start(t, o)

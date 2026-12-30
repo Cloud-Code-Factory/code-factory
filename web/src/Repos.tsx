@@ -1,7 +1,8 @@
 import { useContext, useState } from "react";
-import { offersWorkers, WhereJobsRunOptions } from "./WhereJobsRun";
+import type { MachineKind } from "./machineKinds";
+import { KindsList, offersWorkers } from "./WhereJobsRun";
 import { AccountSelectInput } from "./Accounts";
-import { Actions, CheckField, Field } from "./Field";
+import { Actions, CheckField, Field, GroupField } from "./Field";
 import { GearIcon } from "./GearIcon";
 import { Modal } from "./Modal";
 import { NamesFolders } from "./FolderField";
@@ -110,7 +111,8 @@ export function RepoFields({
 // switch). onSave resolves once saved, or throws the reason.
 // label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
 // the button is the gear icon (named "Settings for <repo>" unless label says otherwise), as in a repo's panel header.
-// With onRemove, the modal also has Remove repo, after a confirmation.
+// With onRemove, the modal also has Remove repo, after a confirmation. open and setOpen are for a page that opens the modal
+// from elsewhere too.
 export function RepoSettings({
   repo,
   accounts,
@@ -119,6 +121,8 @@ export function RepoSettings({
   onRemove,
   label,
   gear = false,
+  open: opened,
+  setOpen: onOpen,
 }: {
   repo: RepoState;
   accounts: Account[];
@@ -127,8 +131,12 @@ export function RepoSettings({
   onRemove?: (repo: string) => Promise<void>;
   label?: string;
   gear?: boolean;
+  open?: boolean;
+  setOpen?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const open = opened ?? own;
+  const setOpen = onOpen ?? setOwn;
   return (
     <>
       {gear ? (
@@ -175,7 +183,7 @@ function SettingsForm({
     labels: repo.labels,
     skipLabels: repo.skipLabels.join(", "),
     merge: repo.merge,
-    whereJobsRun: repo.whereJobsRun,
+    autoRunsOn: repo.autoRunsOn,
     neverUseWorkers: repo.neverUseWorkers,
     workerTools: repo.workerTools.join(" "),
     workerToolInstalls: repo.workerToolInstalls,
@@ -238,20 +246,22 @@ function SettingsForm({
           Only assigned to me
         </CheckField>
         {workers && (
-          <Field label="Where jobs run" hint="Where Auto starts its jobs. With Workers only, they wait in the queue while no worker can take one, and never start on the Mac by themselves.">
-            {(id) => (
-              <select id={id} value={edit.whereJobsRun} onChange={(e) => setEdit({ ...edit, whereJobsRun: e.target.value as RepoState["whereJobsRun"] })}>
-                <WhereJobsRunOptions never={edit.neverUseWorkers} />
-              </select>
-            )}
-          </Field>
+          <GroupField label="Where jobs run" hint="The kinds of machine Auto starts its jobs on: the first with a machine that can take one. While none that is on can, jobs wait in the queue.">
+            <KindsList
+              label="Where jobs run"
+              value={edit.autoRunsOn}
+              present={repo.machines.map((m) => m.kind)}
+              never={edit.neverUseWorkers}
+              onChange={(autoRunsOn) => setEdit({ ...edit, autoRunsOn })}
+            />
+          </GroupField>
         )}
         {workers && (
-          <CheckField hint="Keeps everything of this repo's on the Mac: Auto's jobs, the jobs you start and terminals. Off, with Where jobs run on The Mac only, you can still use workers by hand.">
+          <CheckField hint="Keeps everything of this repo's on the Mac: Auto's jobs, the jobs you start and terminals. Off, you can use any worker by hand, also of a kind that is off for Auto.">
             <input
               type="checkbox"
               checked={edit.neverUseWorkers}
-              onChange={(e) => setEdit({ ...edit, neverUseWorkers: e.target.checked, ...(e.target.checked ? { whereJobsRun: "mac" } : {}) })}
+              onChange={(e) => setEdit({ ...edit, neverUseWorkers: e.target.checked, ...(e.target.checked ? { autoRunsOn: ["mac"] } : {}) })}
             />
             Never use workers
           </CheckField>
@@ -259,7 +269,7 @@ function SettingsForm({
         {workers && !edit.neverUseWorkers && repo.appMissing && (
           <p role="note" className="muted">
             The Code Factory GitHub App isn't installed on this repo, so its jobs stay off cloud workers
-            {edit.whereJobsRun === "mac" ? ", those you start by hand too" : `: they run on your own workers ${edit.whereJobsRun === "workers-only" ? "only" : "and the Mac"}`}.
+            {withoutCloud(edit.autoRunsOn)}.
             {repo.appMissing.installUrl && (
               <>
                 {" "}
@@ -331,6 +341,14 @@ function SettingsForm({
   );
 }
 
+
+// withoutCloud is what the jobs of a repo with this Where jobs run do while cloud workers can't take them.
+function withoutCloud(kinds: MachineKind[]): string {
+  const mine = kinds.includes("my-workers");
+  const mac = kinds.includes("mac");
+  if (!mine) return kinds.includes("cloud-workers") ? (mac ? ": they run on the Mac" : ", and wait in the queue") : ", those you start by hand too";
+  return `: they run on your own workers ${mac ? "and the Mac" : "only"}`;
+}
 
 // RemoveRepo takes the repo out of the config, after a confirmation. Its running jobs carry on; its skips are kept
 // for when it is added back, with Auto off. onRemove throws the server's reason, which shows in place; onDone closes

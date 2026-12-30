@@ -66,7 +66,7 @@ describe("Review on an open pull request", () => {
       { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
       { worker: "mini", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
     ];
-    const api = installFakeApi({ repos: [widgets([pr(52)], { whereJobsRun: "workers-first", machines })] });
+    const api = installFakeApi({ repos: [widgets([pr(52)], { autoRunsOn: ["my-workers", "mac"], machines })] });
     const list = await openSection(1);
     fireEvent.click(within(list).getByRole("button", { name: "Review #52" }));
     await waitFor(() =>

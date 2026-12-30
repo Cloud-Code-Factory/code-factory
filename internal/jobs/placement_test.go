@@ -24,7 +24,7 @@ func placedManager(t *testing.T) *Manager {
 		t.Fatal(err)
 	}
 	return &Manager{Store: store, Uses: uses.New(window.InUseIn(store), nil), Workers: &workers.SSH{}, Cfg: &config.Config{MachineSessions: 1,
-		Repos:   []config.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersFirst}, {Name: "acme/local", WhereJobsRun: config.MacOnly, NeverUseWorkers: true}},
+		Repos:   []config.Repo{{Name: "acme/widgets", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}, {Name: "acme/local", AutoRunsOn: []config.MachineKind{config.TheMac}, NeverUseWorkers: true}},
 		Workers: []config.Worker{{Alias: "mini", SessionsAtOnce: 1}}}}
 }
 

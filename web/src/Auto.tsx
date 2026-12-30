@@ -15,10 +15,12 @@ export function AutoControls({
   repo,
   paused,
   onAuto,
+  onSettings,
 }: {
   repo: RepoState;
   paused: boolean; // the global Pause
   onAuto: (repo: string, on: boolean) => Promise<void>;
+  onSettings: () => void; // opens the repo's settings, for Where jobs run
 }) {
   const pauses = repo.pauses;
   const next = nextJob(repo, paused);
@@ -39,7 +41,7 @@ export function AutoControls({
         />
         Auto
       </label>{" "}
-      {offersWorkers(repo) && <RunsOn repo={repo} />}{" "}
+      {offersWorkers(repo) && <RunsOn repo={repo} onSettings={onSettings} />}{" "}
       <span>
         {repo.slotsHeld} of {repo.sessionsAtOnce} sessions at once in
         use

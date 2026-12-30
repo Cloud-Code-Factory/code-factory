@@ -130,10 +130,12 @@ func (c *Checker) holds(k Kind, repo config.Repo, w config.Worker, cloudWhy func
 			last, _ := c.readiness(w.Alias)
 			on, r.account = last.OtherLogin(repo.Account), repo.Account
 		}
-	case OffTheMac:
-		on = !isWorker && repo.OnlyOnWorkers()
-	case KeptToTheMac:
-		on = isWorker && repo.AutoOffWorkers()
+	case KindOff:
+		r.kind = config.TheMac
+		if isWorker {
+			r.kind = w.Kind()
+		}
+		on = !repo.AutoUses(r.kind)
 	case MemoryPause:
 		on = c.MemoryPaused != nil && c.MemoryPaused(w.Alias)
 	case MacSlow:

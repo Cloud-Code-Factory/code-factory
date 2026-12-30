@@ -18,7 +18,7 @@ import (
 // at for them, a tool it lacks keeps the repo's jobs off it, and its machine says which.
 func TestARepoToolTheWorkerLacksKeepsItsJobsOff(t *testing.T) {
 	testharness.Parallel(t)
-	s := placed(t, 2, testharness.Repo{WhereJobsRun: config.WorkersFirst})
+	s := placed(t, 2, testharness.Repo{AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}})
 	workerChecked(t, s)
 	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","workerTools":["go; rm -rf ~"]}`); code != http.StatusBadRequest {
 		t.Fatalf("a tool that isn't a command's name: %d %s", code, b)
@@ -51,7 +51,7 @@ func TestARepoToolTheWorkerLacksKeepsItsJobsOff(t *testing.T) {
 // An install command is saved from the Mac for a command on the list and no other, and the workers are looked at again when
 // one changes, so the plan shown has it.
 func TestARepoToolsInstallCommand(t *testing.T) {
-	rig := startWorkers(t, `{"repos": [{"name": "acme/web", "whereJobsRun": "workers-first", "workerTools": ["just"]}], "workers": [{"alias": "box", "sessionsAtOnce": 1}]}`)
+	rig := startWorkers(t, `{"repos": [{"name": "acme/web", "autoRunsOn":["my-workers","mac"], "workerTools": ["just"]}], "workers": [{"alias": "box", "sessionsAtOnce": 1}]}`)
 	post := func(body string) (int, string) {
 		t.Helper()
 		resp := rig.do("POST", "/api/repo", body)

@@ -232,8 +232,9 @@ details name:
   then no cloud worker can be added either.
 
 No new job starts there meanwhile, by Auto or by **Start**. Jobs already running there carry on, though for any reason
-but the spend cap this Mac can't reach them until you put it right. New ones go to your other workers and, unless their
-repo is on **Workers only**, this Mac, which none of this affects.
+but the spend cap this Mac can't reach them until you put it right. New ones go to the next kind that is on in their
+repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), your own workers or this Mac, which none of this
+affects, and wait in the queue when there is none.
 
 If only one repo's jobs never go to cloud workers, the [Code Factory GitHub App](#the-code-factory-github-app) isn't
 installed on it.
@@ -260,7 +261,7 @@ A terminal on a cloud worker gets GitHub access of its own the same way, when it
 and git in it, use it, and it ends when the terminal is closed.
 
 A repo that may use workers, but without the App, keeps its jobs off cloud workers: they still run on
-your own workers and, unless Auto is set to **Workers only**, on this Mac. Its settings say so under **Where jobs run**,
+your own workers and this Mac, where those are on in **Where jobs run**. Its settings say so under **Where jobs run**,
 with an **Install the Code Factory GitHub App on it** link. Your own workers keep using their own gh sign-in and need no App.
 The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-cant-push-to) isn't made on a cloud worker.
 
@@ -278,7 +279,7 @@ The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-can
 
 Choose a cloud worker for more parallel jobs, or jobs that run while this Mac is closed, without a machine to keep.
 Choose your own when you already have spare compute, need tools or access a cloud worker doesn't have, or would rather
-not pay for compute by use. Both kinds sit side by side, and Auto spreads jobs over them and this Mac alike (see
+not pay for compute by use. Both kinds sit side by side, and each repo says which of them Auto uses, and in what order (see
 [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)).
 
 ### How Code Factory reaches a cloud worker

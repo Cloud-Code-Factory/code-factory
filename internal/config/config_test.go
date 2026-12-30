@@ -380,81 +380,169 @@ func TestReposByNameIgnoresCaseAndKeepsTheConfigsOrder(t *testing.T) {
 	}
 }
 
-// Where a repo's jobs run: the older mayRunOnWorkers box loads with the behaviour it had, on as workers first and off
-// or unset as the Mac only, and a save writes the new setting alone. A file with both follows the new one. With no
-// neverUseWorkers, it is on where nothing went to workers and off where something did; once in the file, it is as saved.
+// Where a repo's jobs run: the settings before autoRunsOn load as the kinds of machine they used, a cloud worker's
+// too when the config has one then, and a save writes autoRunsOn alone. With no neverUseWorkers, it is on where nothing
+// went to workers and off where something did; once in the file, it is as saved.
 func TestWhereJobsRun(t *testing.T) {
+	mac, mine, cloud := config.TheMac, config.MyWorkers, config.CloudWorkers
+	kinds := func(k ...config.MachineKind) []config.MachineKind { return k }
 	for _, c := range []struct {
-		name      string
-		set       map[string]any
-		want      string
-		may, only bool
+		name            string
+		set             map[string]any
+		want, withCloud []config.MachineKind // in a config with no cloud worker, and with one
+		may             bool
 	}{
-		{"unset", map[string]any{}, "mac", false, false},
-		{"the box off", map[string]any{"mayRunOnWorkers": false}, "mac", false, false},
-		{"the box on", map[string]any{"mayRunOnWorkers": true}, "workers-first", true, false},
-		{"the Mac only", map[string]any{"whereJobsRun": "mac"}, "mac", false, false},
-		{"workers first", map[string]any{"whereJobsRun": "workers-first"}, "workers-first", true, false},
-		{"workers only", map[string]any{"whereJobsRun": "workers-only"}, "workers-only", true, true},
-		{"both", map[string]any{"whereJobsRun": "mac", "mayRunOnWorkers": true}, "mac", false, false},
-		{"the Mac only, workers by hand", map[string]any{"whereJobsRun": "mac", "neverUseWorkers": false}, "mac", true, false},
-		{"unset, workers by hand", map[string]any{"neverUseWorkers": false}, "mac", true, false},
-		{"never", map[string]any{"whereJobsRun": "mac", "neverUseWorkers": true}, "mac", false, false},
-		{"workers first, not never", map[string]any{"whereJobsRun": "workers-first", "neverUseWorkers": false}, "workers-first", true, false},
+		{"unset", map[string]any{}, kinds(mac), kinds(mac), false},
+		{"the box off", map[string]any{"mayRunOnWorkers": false}, kinds(mac), kinds(mac), false},
+		{"the box on", map[string]any{"mayRunOnWorkers": true}, kinds(mine, mac), kinds(mine, cloud, mac), true},
+		{"the Mac only", map[string]any{"whereJobsRun": "mac"}, kinds(mac), kinds(mac), false},
+		{"workers first", map[string]any{"whereJobsRun": "workers-first"}, kinds(mine, mac), kinds(mine, cloud, mac), true},
+		{"workers only", map[string]any{"whereJobsRun": "workers-only"}, kinds(mine), kinds(mine, cloud), true},
+		{"the box and the choice after it", map[string]any{"whereJobsRun": "mac", "mayRunOnWorkers": true}, kinds(mac), kinds(mac), false},
+		{"the Mac only, workers by hand", map[string]any{"whereJobsRun": "mac", "neverUseWorkers": false}, kinds(mac), kinds(mac), true},
+		{"unset, workers by hand", map[string]any{"neverUseWorkers": false}, kinds(mac), kinds(mac), true},
+		{"never", map[string]any{"whereJobsRun": "mac", "neverUseWorkers": true}, kinds(mac), kinds(mac), false},
+		{"workers first, not never", map[string]any{"whereJobsRun": "workers-first", "neverUseWorkers": false}, kinds(mine, mac), kinds(mine, cloud, mac), true},
+		{"an order", map[string]any{"autoRunsOn": kinds(cloud, mac, mine)}, kinds(cloud, mac, mine), kinds(cloud, mac, mine), true},
+		{"an order with no cloud", map[string]any{"autoRunsOn": kinds(mine, mac)}, kinds(mine, mac), kinds(mine, mac), true},
+		{"an order beside the old choice", map[string]any{"autoRunsOn": kinds(mine), "whereJobsRun": "workers-first"}, kinds(mine), kinds(mine), true},
+	} {
+		for _, hasCloud := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, cloud worker %t", c.name, hasCloud), func(t *testing.T) {
+				c.set["name"], c.set["folder"] = "acme/widgets", "/w"
+				file, want := map[string]any{"repos": []any{c.set}}, c.want
+				if hasCloud {
+					file["workers"], want = []any{cloudWorker}, c.withCloud
+				}
+				path := write(t, file)
+				cfg, err := config.Load(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check := func(cfg *config.Config) {
+					t.Helper()
+					r, _ := cfg.Repo("acme/widgets")
+					if !slices.Equal(r.AutoRunsOn, want) || r.MayRunOnWorkers() != c.may {
+						t.Errorf("%q, may run on workers %t; want %q, %t", r.AutoRunsOn, r.MayRunOnWorkers(), want, c.may)
+					}
+				}
+				check(cfg)
+				if _, err := cfg.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.SessionsAtOnce = 2; return nil }); err != nil {
+					t.Fatal(err)
+				}
+				check(cfg)
+				again, err := config.Load(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				check(again)
+				b, _ := os.ReadFile(path)
+				for _, old := range []string{"mayRunOnWorkers", "whereJobsRun"} {
+					if strings.Contains(string(b), old) {
+						t.Errorf("the saved file still has %s: %s", old, b)
+					}
+				}
+				if !strings.Contains(string(b), fmt.Sprintf(`"neverUseWorkers": %t`, !c.may)) {
+					t.Errorf("the saved file doesn't say whether it never uses workers: %s", b)
+				}
+				// Saved, it no longer follows Where jobs run.
+				if _, err := again.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.AutoRunsOn = kinds(mac); return nil }); err != nil {
+					t.Fatal(err)
+				}
+				if again, err = config.Load(path); err != nil {
+					t.Fatal(err)
+				}
+				if r, _ := again.Repo("acme/widgets"); r.MayRunOnWorkers() != c.may {
+					t.Errorf("set to the Mac alone, may run on workers %t, want %t still", r.MayRunOnWorkers(), c.may)
+				}
+			})
+		}
+	}
+}
+
+// cloudWorker is a cloud worker as the config file has it.
+var cloudWorker = map[string]any{"alias": "forge", "sessionsAtOnce": 1, "cloud": map[string]any{"id": "cw_1", "host": "sprites.dev", "user": "forge"}}
+
+// A cloud worker added later turns Cloud workers on in no repo: not in one loaded from an older setting and not saved
+// since, in memory or in the file, nor in one whose order leaves it out.
+func TestAddingACloudWorkerTurnsItOnInNoRepo(t *testing.T) {
+	path := write(t, map[string]any{"repos": []any{
+		map[string]any{"name": "acme/old", "folder": "/a", "whereJobsRun": "workers-first"},
+		map[string]any{"name": "acme/older", "folder": "/b", "mayRunOnWorkers": true},
+		map[string]any{"name": "acme/new", "folder": "/c", "autoRunsOn": []string{"my-workers", "mac"}},
+	}})
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.AddWorker(config.Worker{Alias: "forge", SessionsAtOnce: 1, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(when string, cfg *config.Config) {
+		t.Helper()
+		if len(cfg.WorkerList()) != 1 {
+			t.Fatalf("%s: workers %+v", when, cfg.WorkerList())
+		}
+		for _, r := range cfg.RepoList() {
+			if r.AutoUses(config.CloudWorkers) {
+				t.Errorf("%s, %s runs on %q", when, r.Name, r.AutoRunsOn)
+			}
+		}
+	}
+	check("added", cfg)
+	loaded, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("loaded again", loaded)
+	if _, err := cfg.UpdateRepo("acme/old", func(r *config.Repo) error { r.SessionsAtOnce = 2; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	check("saved and reloaded", cfg)
+}
+
+// A list of kinds that can't be is refused as the file loads and as it is edited, and so is Never use workers beside one
+// with workers.
+func TestABadWhereJobsRunIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  map[string]any
+		says string
+	}{
+		{"empty", map[string]any{"autoRunsOn": []string{}}, "autoRunsOn"},
+		{"unknown", map[string]any{"autoRunsOn": []string{"mac", "moon"}}, `"moon"`},
+		{"twice", map[string]any{"autoRunsOn": []string{"mac", "my-workers", "mac"}}, "mac twice"},
+		{"an unknown old choice", map[string]any{"whereJobsRun": "moon"}, "whereJobsRun"},
+		{"never, with workers", map[string]any{"autoRunsOn": []string{"my-workers"}, "neverUseWorkers": true}, "neverUseWorkers"},
+		{"never, with the Mac and the cloud", map[string]any{"autoRunsOn": []string{"mac", "cloud-workers"}, "neverUseWorkers": true}, "neverUseWorkers"},
+		{"never, with old workers first", map[string]any{"whereJobsRun": "workers-first", "neverUseWorkers": true}, "neverUseWorkers"},
+		{"never, with old workers only", map[string]any{"whereJobsRun": "workers-only", "neverUseWorkers": true}, "neverUseWorkers"},
+		{"never, with the older box", map[string]any{"mayRunOnWorkers": true, "neverUseWorkers": true}, "neverUseWorkers"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			c.set["name"], c.set["folder"] = "acme/widgets", "/w"
-			path := write(t, map[string]any{"repos": []any{c.set}})
-			cfg, err := config.Load(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			check := func(cfg *config.Config) {
-				t.Helper()
-				r, _ := cfg.Repo("acme/widgets")
-				if r.WhereJobsRun != c.want || r.MayRunOnWorkers() != c.may || r.OnlyOnWorkers() != c.only {
-					t.Errorf("%q, may run on workers %t, only %t; want %q, %t, %t", r.WhereJobsRun, r.MayRunOnWorkers(), r.OnlyOnWorkers(), c.want, c.may, c.only)
-				}
-			}
-			check(cfg)
-			if _, err := cfg.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.SessionsAtOnce = 2; return nil }); err != nil {
-				t.Fatal(err)
-			}
-			check(cfg)
-			again, err := config.Load(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			check(again)
-			b, _ := os.ReadFile(path)
-			if strings.Contains(string(b), "mayRunOnWorkers") {
-				t.Errorf("the saved file still has the old setting: %s", b)
-			}
-			if !strings.Contains(string(b), fmt.Sprintf(`"neverUseWorkers": %t`, !c.may)) {
-				t.Errorf("the saved file doesn't say whether it never uses workers: %s", b)
-			}
-			// Saved, it no longer follows Where jobs run.
-			if _, err := again.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.WhereJobsRun = config.MacOnly; return nil }); err != nil {
-				t.Fatal(err)
-			}
-			if again, err = config.Load(path); err != nil {
-				t.Fatal(err)
-			}
-			if r, _ := again.Repo("acme/widgets"); r.MayRunOnWorkers() != c.may {
-				t.Errorf("set to the Mac only, may run on workers %t, want %t still", r.MayRunOnWorkers(), c.may)
+			_, err := config.Load(write(t, map[string]any{"repos": []any{c.set}}))
+			var invalid config.Invalid
+			if !errors.As(err, &invalid) || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "acme/widgets") {
+				t.Errorf("load: %v", err)
 			}
 		})
 	}
-	_, err := config.Load(write(t, map[string]any{"repos": []any{map[string]any{"name": "acme/widgets", "folder": "/w", "whereJobsRun": "moon"}}}))
-	var invalid config.Invalid
-	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "whereJobsRun") {
-		t.Errorf("an unknown choice: %v", err)
+	cfg, err := config.Load(write(t, map[string]any{"repos": []any{map[string]any{"name": "acme/widgets", "folder": "/w", "autoRunsOn": []string{"my-workers"}}}}))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, old := range []map[string]any{{"whereJobsRun": "workers-first"}, {"whereJobsRun": "workers-only"}, {"mayRunOnWorkers": true}} {
-		old["name"], old["folder"], old["neverUseWorkers"] = "acme/widgets", "/w", true
-		if _, err := config.Load(write(t, map[string]any{"repos": []any{old}})); !errors.As(err, &invalid) || !strings.Contains(err.Error(), "neverUseWorkers") {
-			t.Errorf("%v: %v", old, err)
+	for _, bad := range [][]config.MachineKind{{}, {"moon"}, {config.TheMac, config.TheMac}} {
+		var invalid config.Invalid
+		if _, err := cfg.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.AutoRunsOn = bad; return nil }); !errors.As(err, &invalid) {
+			t.Errorf("edit to %q: %v", bad, err)
 		}
+	}
+	if r, _ := cfg.Repo("acme/widgets"); !slices.Equal(r.AutoRunsOn, []config.MachineKind{config.MyWorkers}) {
+		t.Errorf("now %q", r.AutoRunsOn)
 	}
 }
 

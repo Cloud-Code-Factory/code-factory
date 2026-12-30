@@ -276,7 +276,7 @@ describe("Test capacity on the Mac", () => {
     const why = "it is running a capacity test, and takes jobs again once that ends";
     const gears = repo("acme/gears", {
       queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
-      whereJobsRun: "workers-first",
+      autoRunsOn: ["my-workers", "mac"],
       machines: [
         { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, why, startWhy: why, terminalWhy: why, menuDisabled: true },
         { worker: "box", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, pick: true },

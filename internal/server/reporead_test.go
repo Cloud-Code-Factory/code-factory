@@ -129,7 +129,7 @@ func goWorker(t *testing.T, home, goMod string) *testharness.Server {
 	s, _ := widgets(t, testharness.Options{Home: home, FakeWorker: true, Me: "worker",
 		Workers: []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 2}},
 		Clones:  map[string]string{"acme/widgets": origin},
-		Repos:   []testharness.Repo{{Name: "acme/widgets", WhereJobsRun: config.WorkersOnly, WorkerTools: []string{"go"}}}})
+		Repos:   []testharness.Repo{{Name: "acme/widgets", AutoRunsOn: []config.MachineKind{config.MyWorkers}, WorkerTools: []string{"go"}}}})
 	s.WaitFor("the worker to be checked", func() bool { return workerStatus(t, s, "cf-test") == "ready" })
 	return s
 }

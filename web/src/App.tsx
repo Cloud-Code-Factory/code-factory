@@ -516,7 +516,7 @@ export function App() {
           {load.kind === "ok" && configured && load.state.macSlow && (
             <SlowMac
               remote={load.state.remote.remote}
-              auto={load.state.repos.some((r) => r.auto && r.whereJobsRun !== "workers-only")}
+              auto={load.state.repos.some((r) => r.auto && r.autoRunsOn.includes("mac"))}
             />
           )}
           {load.kind === "ok" && configured && (
