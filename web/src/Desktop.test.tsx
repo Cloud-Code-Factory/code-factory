@@ -385,7 +385,7 @@ describe("the desktop", () => {
     const s = sockets.find((x) => x.job === "j1")!.socket;
     act(() => s.onclose?.({ code: 4001, reason: "couldn't open that window" }));
     expect(await within(win).findByRole("status")).toHaveTextContent(
-      "The terminal couldn't connect (couldn't open that window): reload the page to connect again.",
+      "The terminal couldn't connect (couldn't open that window): use Reconnect the terminal, in the window's title bar, to try again.",
     );
     expect(screen.getByRole("article", { name: "widgets-spec-1" })).toBe(win);
   });
