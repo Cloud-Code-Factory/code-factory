@@ -543,9 +543,9 @@ describe("Where jobs run on the card", () => {
   it("is never wider than the card, and a long order breaks between lines", () => {
     const css = readFileSync(join(import.meta.dirname, "console.css"), "utf8");
     const rule = (selector: string) => css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
-    expect(rule(".runs-on-popover")).toMatch(/position: absolute;[^]*max-width: min\(26em, 100%\);/);
-    expect(rule(".runs-on-wrap")).toMatch(/max-width: 100%;/);
-    expect(rule(".runs-on")).toMatch(/white-space: normal;/);
+    expect(rule(".auto-runs-on-popover")).toMatch(/position: absolute;[^]*max-width: min\(26em, 100%\);/);
+    expect(rule(".auto-runs-on-wrap")).toMatch(/max-width: 100%;/);
+    expect(rule(".auto-runs-on")).toMatch(/white-space: normal;/);
   });
 });
 

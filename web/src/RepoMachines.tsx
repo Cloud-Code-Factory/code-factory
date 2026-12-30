@@ -47,12 +47,12 @@ export function RunsOn({ repo }: { repo: RepoState }) {
     }
   });
   return (
-    <div className="runs-on-wrap" ref={wrap}>
-      <button {...button} className="runs-on" aria-label={`Auto runs on ${orderSaid(kinds.value)}. Change the order`} title="Where jobs run: change the order">
+    <div className="auto-runs-on-wrap" ref={wrap}>
+      <button {...button} className="auto-runs-on" aria-label={`Auto runs on ${orderSaid(kinds.value)}. Change the order`} title="Where jobs run: change the order">
         runs on {orderLine(kinds.value)}
       </button>
       {open && (
-        <div id={popoverId} className="runs-on-popover">
+        <div id={popoverId} className="auto-runs-on-popover">
           <KindsList
             label="Where jobs run"
             present={repo.machines.map((m) => m.kind)}
