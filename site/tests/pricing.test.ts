@@ -139,9 +139,10 @@ describe("The rest of the site", () => {
     expect(parse(path).querySelector('main a[href="/pricing/"]')).not.toBeNull();
   });
 
-  // The console's own amounts in the docs (usage against a spend cap) are examples, not prices.
-  it("states no price of Code Factory Cloud's", () => {
-    const others = files.filter((f) => (f.endsWith(".md") && f !== join("pricing", "index.md")) || f === "llms.txt");
+  // The console's own amounts in the docs (usage against a spend cap) are examples, not prices. The terms of service have to say
+  // what is paid, and a version of them never changes.
+  it("states no price of Code Factory Cloud's, but for the terms of service", () => {
+    const others = files.filter((f) => (f.endsWith(".md") && f !== join("pricing", "index.md") && !f.startsWith(join("terms", "/"))) || f === "llms.txt");
     expect(others.length).toBeGreaterThan(10);
     for (const file of others) {
       expect(prices(read(file)).filter((price) => PRICES.includes(price)), file).toEqual([]);

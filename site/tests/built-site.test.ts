@@ -727,8 +727,9 @@ function pagination(url: string, rel: "prev" | "next"): string | null {
 }
 
 describe("Page order", () => {
-  it("covers every built page but the product pages, so a new page can't go unplaced", () => {
-    expect([...builtPages()].sort()).toEqual(["/", "/pricing/", ...ORDER].sort());
+  it("covers every built page but the product and legal pages, so a new page can't go unplaced", () => {
+    const legal = /^\/(terms|privacy|security)\//; // tests/legal.test.ts
+    expect([...builtPages()].filter((url) => !legal.test(url)).sort()).toEqual(["/", "/pricing/", ...ORDER].sort());
   });
 
   it.each(ORDER)("has the full sidebar in order on %s, starting at the overview", (url) => {
