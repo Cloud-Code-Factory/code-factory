@@ -108,6 +108,17 @@ describe("the cloud on the desktop", () => {
     expect(cloud(titleBar(await windowOf("the-job")))).not.toBeNull();
   });
 
+  it("is on no title bar on the Mac maximized or at full window either", async () => {
+    open({ repos: [], jobs: [each().job] });
+    const win = await windowOf("the-job");
+    fireEvent.click(within(win).getByRole("button", { name: "Maximize the-job" }));
+    expect(within(win).getByRole("button", { name: "Restore the-job" })).toBeInTheDocument();
+    expect(cloud(titleBar(win))).toBeNull();
+    fireEvent.click(within(win).getByRole("button", { name: "the-job full window" }));
+    await waitFor(async () => expect(await windowOf("the-job")).toHaveAttribute("data-full", "true"));
+    expect(cloud(titleBar(await windowOf("the-job")))).toBeNull();
+  });
+
   it("drags the window and maximizes it on a double-click, as the name does", async () => {
     window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ wins: { j1: { x: 100, y: 100, w: 500, h: 300, z: 1, used: 1 } }, opened: [] }));
     open({ repos: [], jobs: [each("mini").job] });
@@ -147,8 +158,8 @@ describe("the cloud on a phone", () => {
     for (const name of NAMES) expect(cloud(await row(name))).toBeNull();
   });
 
-  it("is on the row of a job whose window closed, and of a terminal that waits with none", async () => {
-    const e = each("mini");
+  it.each(["mini", undefined])("is on the row of a job whose window closed, and of a terminal that waits with none, on a worker alone (%s)", async (worker) => {
+    const e = each(worker);
     const waits = { terminal: "t2", name: "the-claude", repo: e.claude.repo, why: "asks a question" };
     open({ repos: [], jobs: [e.job], terminals: [{ ...e.claude, waitKind: "question" }], needsYou: [waits] });
     await toWindows();
@@ -158,7 +169,7 @@ describe("the cloud on a phone", () => {
       await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
       act(() => sockets.at(-1)!.socket.onclose?.({ code: 4000 }));
       await waitFor(() => expect(screen.queryByRole("article")).not.toBeInTheDocument());
-      expect(cloud(await row(name))).not.toBeNull();
+      expect(!!cloud(await row(name))).toBe(!!worker);
     }
   });
 
@@ -170,6 +181,15 @@ describe("the cloud on a phone", () => {
     expect(bar.children[0]).toHaveClass("win-back");
     expect(bar.children[1]).toBe(cloud(bar));
     expect(bar.children[2]).toHaveClass("win-heading");
+  });
+
+  it("isn't in the title bar of an open window on the Mac", async () => {
+    open(stateOf(each()));
+    await toWindows();
+    fireEvent.click(await row("the-job"));
+    const bar = titleBar(await windowOf("the-job"));
+    expect(bar.children[0]).toHaveClass("win-back");
+    expect(cloud(bar)).toBeNull();
   });
 
   it("comes before the title in Overview's Running now, for a job on a worker alone", async () => {
@@ -185,6 +205,10 @@ describe("the cloud on a phone", () => {
 // jsdom lays nothing out, so this reads the stylesheets, as ConsoleLayout.test.ts does.
 describe("the cloud's look", () => {
   const css = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8");
+
+  it("lies over a row's tap area, so that its tooltip shows", () => {
+    expect(css("console.css")).toMatch(/\n\.win-row \.cloud \{[^}]*position: relative;[^}]*z-index: 1;/);
+  });
 
   it("is whole when space is short: it never shrinks, and the name is what is cut", () => {
     expect(css("console.css")).toMatch(/\n\.cloud \{[^}]*flex: none;/);
