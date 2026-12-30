@@ -126,6 +126,10 @@ jobs:
       # Later steps find the pinned tmux first; the check fails if they don't, so the job can't run on the runner's own.
       - name: Put tmux on PATH
         run: echo "$HOME/newer-tmux/bin" >> "$GITHUB_PATH"
+      # A cached tmux needs libevent and ncurses, which come with the image's own tmux. An image that lost them gets them as
+      # what Ubuntu's tmux depends on; the pinned one stays first on PATH.
+      - name: Install tmux's libraries
+        run: tmux -V || { sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends tmux; }
       - name: Check the tmux version
         run: |
           command -v tmux
