@@ -84,7 +84,7 @@ running before the update carry on with the version they started on.
 1. Stop any running jobs in the console: they run Code Factory's command, which the uninstall removes.
 2. If a worker has a [wall display](/docs/wall-display/#on-a-worker-from-settings) set up, remove the display in
    **Settings › Workers**. Otherwise it stays there, with its autostart entry and the page that holds the display token.
-3. If you will remove your settings and state too, and you use Code Factory Cloud, which isn't available yet,
+3. If you will remove your settings and state too, and you use Code Factory Cloud,
    [sign out of it](/docs/code-factory-cloud/#before-you-uninstall) now: that needs the `code-factory` command, which the
    next step removes.
 4. Quit Code Factory from its menu bar menu, then:
@@ -116,7 +116,7 @@ terminal share it.
 | `remote-addresses.json` | The network addresses already [announced as signed in](/docs/remote-access/#when-a-device-signs-in) at the LAN level. |
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |
 | `plugin/` | Code Factory's Claude Code plugin, written out for the version you run. |
-| `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. |
+| `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/). |
 | `tunnel-ca.pem`, `tunnel-ca-key.pem`, `tunnel-cert.pem`, `tunnel-key.pem` | The local CA and the certificate Code Factory makes for the Internet level [behind a tunnel](/docs/cloudflare-tunnel/#why-it-works), with their keys. Your tunnel's config names `tunnel-ca.pem`. |
 
 Your repos' checkouts, [the clones Code Factory makes](/docs/reference/#a-repo-with-no-folder) in `~/code-factory`, your

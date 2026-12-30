@@ -92,21 +92,16 @@ export function CloudSettings({ cloud: { status, problem: loadProblem, setStatus
           <p>Open the console from anywhere, with nothing to set up on your router.</p>
           {account && <p>{account.relay ? `Included, at ${account.relayHostname ?? ""}.` : "Not included."}</p>}
         </li>
-        <li aria-label="Cloud workers">
-          <b>Cloud workers</b> <Cost>Paid · billed by use</Cost>
-          <p>Workers that Code Factory Cloud runs for you.</p>
-          {account && (
+        {/* Nobody can subscribe to cloud workers yet, so only an account that has them hears of them. */}
+        {account?.workers && (
+          <li aria-label="Cloud workers">
+            <b>Cloud workers</b> <Cost>Paid · billed by use</Cost>
+            <p>Workers that Code Factory Cloud runs for you.</p>
             <p>
-              {account.workers ? (
-                <>
-                  Included, up to {account.workerLimit} at once: add them on <SettingsTabLink tab="workers">the Workers tab</SettingsTabLink>.
-                </>
-              ) : (
-                "Not included."
-              )}
+              Included, up to {account.workerLimit} at once: add them on <SettingsTabLink tab="workers">the Workers tab</SettingsTabLink>.
             </p>
-          )}
-        </li>
+          </li>
+        )}
       </ul>
       {!status ? (
         problem ? <p role="alert">{problem}</p> : <p>Loading…</p>

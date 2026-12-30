@@ -56,7 +56,7 @@ seconds. `code-factory remote` or `code-factory workers` alone prints its usage.
 | `code-factory remote approve <id>` | Let a waiting passkey sign in. Check first that its ID is the one the device shows. |
 | `code-factory remote deny <id>` | Discard a waiting passkey. |
 | `code-factory remote revoke <id>` | Remove a passkey and end its sessions. |
-| `code-factory remote relay on\|off` | Turn the [Relay level](/docs/code-factory-cloud/#the-relay-level) on or off. It isn't available yet. |
+| `code-factory remote relay on\|off` | Turn the [Relay level](/docs/code-factory-cloud/#the-relay-level) on or off. |
 
 `remote setup` takes these flags:
 
@@ -96,8 +96,7 @@ Give only one of `--auto-cert`, `--lets-encrypt`, or `--cert` with `--key`.
 
 ### code-factory cloud
 
-This Mac's sign-in to [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet: until it is, each command
-only says so.
+This Mac's sign-in to [Code Factory Cloud](/docs/code-factory-cloud/).
 
 | Command | What it does |
 | --- | --- |
@@ -197,8 +196,8 @@ level's port.
 | `remote.internet.keyFile` | **Advanced › Key file** | None | The certificate's key. |
 | `remote.internet.trustForwardedFor` | **Reaches the Mac through** | Off, **Router** | On is **Tunnel**: a [tunnel on this Mac](/docs/cloudflare-tunnel/) brings the traffic. |
 | `remote.allowTerminal` | **Allow the live terminal from other devices** | Off | Whether other devices can use the live terminal, and [what goes with it](/docs/remote-access/#what-a-remote-device-can-and-cant-do): signing an account in and adding a repo. |
-| `remote.relay.enabled` | **Relay** | Off | The [Relay level](/docs/code-factory-cloud/#the-relay-level), which isn't available yet. |
-| `remote.relay.cloudAddress` | Not there | None | The address of [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. It is for Code Factory's own development: leave it out. |
+| `remote.relay.enabled` | **Relay** | Off | The [Relay level](/docs/code-factory-cloud/#the-relay-level). |
+| `remote.relay.cloudAddress` | Not there | `https://app.codefactory.cloud` | The address of [Code Factory Cloud](/docs/code-factory-cloud/). It is for Code Factory's own development: leave it out. |
 
 ## A repo's settings
 

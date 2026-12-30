@@ -403,12 +403,11 @@ describe("Code Factory Cloud", () => {
     }
   });
 
-  it("says once, above everything else, that it isn't available yet", () => {
-    const content = main().querySelector(".sl-markdown-content")!;
-    const notes = content.querySelectorAll(".starlight-aside");
+  it("says once, first under Cloud workers, that they aren't available yet", () => {
+    const notes = main().querySelectorAll(".starlight-aside");
     expect(notes).toHaveLength(1);
     expect(notes[0].textContent).toContain("Not available yet");
-    expect(content.firstElementChild).toBe(notes[0]);
+    expect(notes[0].previousElementSibling?.querySelector("h2")?.id).toBe("cloud-workers");
   });
 
   it("shows the relay's settings, the cloud workers and the Cloud settings", () => {
@@ -416,16 +415,17 @@ describe("Code Factory Cloud", () => {
     expect(shots).toEqual(["cloud-settings", "remote-relay", "workers-cloud"]);
   });
 
-  // The page is the one place to change when it opens, so elsewhere it is only named, linked and said to be unavailable.
+  // The page is the one place to change when cloud workers open, so elsewhere they are only named, linked and said to be
+  // unavailable.
   // Release notes describe their own version and stay as written.
-  it("is linked, and said not to be available yet, wherever another page names it", () => {
+  it("is linked wherever another page names it, which says of cloud workers that they aren't available yet", () => {
     let mentions = 0;
     for (const url of ORDER.filter((url) => url !== CLOUD && url !== "/docs/release-notes/")) {
       for (const block of page(join(url, "index.html")).querySelectorAll(".sl-markdown-content :is(p, li:not(:has(p, li)), tr)")) {
         const text = block.textContent!.replace(/\s+/g, " ");
         if (!/Code Factory Cloud|Relay|cloud worker|Code Factory GitHub App|spend cap/i.test(text)) continue;
         mentions++;
-        expect(text, url).toMatch(/available yet/);
+        if (/cloud worker|Code Factory GitHub App|spend cap/i.test(text)) expect(text, url).toMatch(/available yet/);
         expect(block.querySelector(`a[href^="${CLOUD}"]`), `${url}: ${text}`).not.toBeNull();
       }
     }

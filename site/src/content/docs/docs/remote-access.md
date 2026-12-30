@@ -44,8 +44,8 @@ certificate is automatic; otherwise you give your own certificate files. Each de
 
 You can run both at once: that's the menu bar's **LAN + Internet**.
 
-A third level, the [Relay level](/docs/code-factory-cloud/#the-relay-level), will need no port on your router and no
-domain of your own, with a Code Factory Cloud account; it isn't available yet.
+A third level, the [Relay level](/docs/code-factory-cloud/#the-relay-level), needs no port on your router and no
+domain of your own, but a paid Code Factory Cloud account.
 
 With the LAN level on, a screen that's always on can also show what Code Factory is doing, through a link of its own that
 opens nothing else: see [Wall display](/docs/wall-display/).

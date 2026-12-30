@@ -59,8 +59,8 @@ Factory merge it.
 - [Decide what a worker's sign-ins can reach](/docs/worker-sign-ins/).
 - [Fix a worker that takes no jobs](/docs/worker-troubleshooting/), or can't be reached.
 - [Use a Fly Sprite as a worker](/docs/fly-sprites/).
-- [See what Code Factory Cloud will add](/docs/code-factory-cloud/): a relay for remote access, and workers it runs for
-  you. It isn't available yet.
+- [See what Code Factory Cloud adds](/docs/code-factory-cloud/), by subscription: a relay for remote access. Workers it
+  runs for you aren't available yet.
 
 ### Keep it running
 

@@ -1,20 +1,15 @@
 ---
 title: Code Factory Cloud
-description: What Code Factory Cloud will offer once it opens, the Relay level and cloud workers, with signing in, billing and the GitHub App. It isn't available yet.
+description: What Code Factory Cloud adds, the Relay level and, once they are available, cloud workers, with signing in, billing and the GitHub App.
 ---
-
-:::note[Not available yet]
-Code Factory Cloud isn't open yet, so there is no account to sign in to, the Relay level can't be turned on and there is
-no cloud worker to add. Until it opens, the console and the menu bar app show none of it, and `code-factory cloud` and
-`code-factory remote relay on` say that it isn't available yet. This page describes how it works once it is.
-:::
 
 **Code Factory Cloud** is Code Factory's hosted service. Code Factory itself is free and needs no account; an account
 with Code Factory Cloud adds what is paid:
 
 - **[The Relay level](#the-relay-level)**, by subscription: the console from anywhere, with no port opened on your
   router.
-- **[Cloud workers](#cloud-workers)**, billed by use: machines that run jobs, with none of your own to set up.
+- **[Cloud workers](#cloud-workers)**, which aren't available yet: machines that run jobs, billed by use, with none of your
+  own to set up.
 
 Until this Mac signs in, Code Factory never contacts Code Factory Cloud, and your own workers and the other
 [remote access levels](/docs/remote-access/#the-levels) work without it.
@@ -24,14 +19,14 @@ Until this Mac signs in, Code Factory never contacts Code Factory Cloud, and you
 In the console on this Mac, open **Settings › Cloud**, which lists what is paid, and choose **Sign in**: it shows a code
 and opens GitHub's page, where you enter it. Once signed in, the tab shows:
 
-- whether your account includes the relay, with its relay hostname, and cloud workers, with how many you may have at once
+- whether your account includes the relay, with its relay hostname
 - your GitHub login
-- **Your account**, the account page where you subscribe, change your plan or cancel
-- with cloud workers, their usage this month against your [spend cap](#billing-usage-and-the-spend-cap), and where the
+- **Your account**, the account page where you subscribe or cancel
+- with cloud workers, how many you may have at once, their usage this month against your [spend cap](#billing-usage-and-the-spend-cap), and where the
   [Code Factory GitHub App](#the-code-factory-github-app) is installed
 - **Sign out**
 
-![The console's Cloud settings: what is paid, and an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
+![The console's Cloud settings: the relay, which is paid, and an account that includes it, with its relay hostname](../../../assets/shots/cloud-settings.png)
 
 On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account** and the status
 page: a remote device can't sign this Mac in or out.
@@ -73,8 +68,10 @@ Internet level and the Relay level are alternatives: only one of them is on at a
 
 ### What it needs
 
-A Code Factory Cloud account that includes the relay, and nothing on your router. The account gets a relay hostname from
-your GitHub login when it first includes the relay, and keeps it if you rename yourself on GitHub.
+A Code Factory Cloud account that includes the relay, and nothing on your router. To subscribe, sign in and open **Your
+account** in **Settings › Cloud**: it shows the price and what a month includes. You have to be 18 or over, with a US billing
+address. The account gets a relay hostname from your GitHub login when it first includes the relay, and keeps it if you
+rename yourself on GitHub.
 
 ### Turning it on
 
@@ -158,6 +155,11 @@ their own.
 | Depends on | Your router and DNS | Code Factory's relay being up |
 
 ## Cloud workers
+
+:::note[Not available yet]
+Nobody can subscribe to cloud workers yet. Until they open, the console shows them only on an account that has them already.
+This section describes how they work.
+:::
 
 A **cloud worker** is a [worker](/docs/workers/) that Code Factory Cloud runs for you: a Fly Sprite in Code Factory
 Cloud's own Fly organization, ready for jobs. There is no machine to set up, no Fly account, no SSH key to approve, no

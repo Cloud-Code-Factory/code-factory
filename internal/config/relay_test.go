@@ -14,7 +14,7 @@ func TestCodeFactoryCloudAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.RemoteAccess().Relay.Cloud(); got != config.DefaultCloudAddress {
+	if got := c.RemoteAccess().Relay.Cloud(); got != "https://app.codefactory.cloud" {
 		t.Errorf("no address: %q", got)
 	}
 	c, err = config.Load(writeConfig(t, `{"repos": [], "remote": {"relay": {"cloudAddress": "https://staging.example.net/"}}}`))

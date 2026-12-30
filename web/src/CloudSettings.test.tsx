@@ -28,17 +28,16 @@ describe("Code Factory Cloud settings", () => {
     await within(section).findByRole("button", { name: "Sign in" });
     expect(section.querySelector("p")).toHaveTextContent("Code Factory is free and needs no account.");
     expect(item(section, "Relay")).toHaveTextContent("Paid · subscription");
-    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · billed by use");
-    expect(section).not.toHaveTextContent(/included/i);
+    expect(section).not.toHaveTextContent(/included|cloud workers/i);
   });
 
-  it("says nothing about the GitHub App or spend without cloud workers", async () => {
+  it("says nothing about cloud workers, the GitHub App or spend without cloud workers", async () => {
     const api = installFakeApi(noRepos);
     const account = { login: "bob", id: 2, relay: true, usageCents: 100, spendCapCents: 5000, app: { installed: false, repos: [], installUrl: "https://github.com/apps/x" } };
     api.cloud = { signedIn: true, account, accountPage: "https://cloud.example.net/account" };
     const section = await openCloudSettings();
     await within(section).findByText("bob");
-    expect(section).not.toHaveTextContent(/GitHub App|spend/i);
+    expect(section).not.toHaveTextContent(/cloud workers|GitHub App|spend/i);
   });
 
   it("signs in: shows GitHub's code, opens its page, then the account once signed in", async () => {
@@ -57,7 +56,7 @@ describe("Code Factory Cloud settings", () => {
     await poll();
     expect(await within(section).findByText("alice")).toBeInTheDocument();
     expect(item(section, "Relay")).toHaveTextContent("Included, at alice.relay.example");
-    expect(item(section, "Cloud workers")).toHaveTextContent("Included, up to 3 at once");
+    expect(item(section, "Cloud workers")).toHaveTextContent(/Paid · billed by use.*Included, up to 3 at once/);
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", "https://cloud.example.net/account");
     expect(within(section).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(section).queryByText("WDJB-MJHT")).not.toBeInTheDocument();
@@ -112,7 +111,7 @@ describe("Code Factory Cloud settings", () => {
     const section = await openCloudSettings();
     expect(await within(section).findByText("bob")).toBeInTheDocument();
     expect(item(section, "Relay")).toHaveTextContent("Not included");
-    expect(item(section, "Cloud workers")).toHaveTextContent("Not included");
+    expect(section).not.toHaveTextContent(/cloud workers/i);
     fireEvent.click(within(section).getByRole("button", { name: "Sign out" }));
     expect(await within(section).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(within(section).queryByText("bob")).not.toBeInTheDocument();

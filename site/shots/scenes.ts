@@ -417,7 +417,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN and Internet", internet: true, cloudAvailable: false }),
+    remote: remote({ level: "LAN and Internet", internet: true }),
   }),
   api: {
     "/api/passkeys": {
@@ -451,7 +451,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true, cloudAvailable: false }),
+    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true }),
   }),
   api: {
     "/api/workers": workers({ canEdit: false }),
@@ -480,7 +480,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN", cloudAvailable: false }),
+    remote: remote({ level: "LAN" }),
   }),
   api: {
     "/api/workers": workers(),
@@ -494,6 +494,7 @@ scenes.push({
       internet: false,
       relay: { state: "" },
     } satisfies RemoteAccess,
+    "/api/cloud": { signedIn: false, accountPage: "https://cloud.example.net/account" } satisfies CloudStatus,
   },
   then: async (page) => {
     await page.getByRole("radio", { name: /^Your own hostname/ }).click();
@@ -511,7 +512,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "Internet", internet: true, cloudAvailable: false }),
+    remote: remote({ level: "Internet", internet: true }),
   }),
   api: {
     ...scenes.at(-1)!.api,
@@ -967,8 +968,7 @@ scenes.push({
 });
 
 // The console's Cloud settings (Code Factory Cloud, "Signing in to Code Factory Cloud"): an account that
-// includes cloud workers, their usage this month against the spend cap, and where the Code Factory GitHub App is
-// installed.
+// includes the relay, with its hostname.
 scenes.push({
   name: "cloud-settings",
   viewport: { width: 1400, height: 1000 },
@@ -986,8 +986,7 @@ scenes.push({
     "/api/cloud": {
       signedIn: true,
       account: {
-        login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 2315,
-        app: { installed: true, repos: [`${ORG}/storefront`, `${ORG}/billing-api`], installUrl: "https://github.com/apps/code-factory/installations/new" },
+        login: "sam", id: 1, relay: true, relayHostname: "sam.relay.example.net",
       },
       accountPage: "https://cloud.example.net/account",
     } satisfies CloudStatus,
