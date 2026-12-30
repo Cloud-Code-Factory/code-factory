@@ -102,8 +102,8 @@ export type NoFinish = NonNullable<server.RepoEstimate["why"]>;
 export type RepoEdit = Omit<server.RepoEdit, "name">;
 
 // AccountEdit is a change to an account (POST /api/account, the account named apart): a new name, a new config
-// folder, a new usage cap (1 to 100), either switch that loads ~/.claude/CLAUDE.md. An account repos use can't be
-// renamed; the default account's only change is its usage cap.
+// folder or a new usage cap (1 to 100). An account repos use can't be renamed; the default account's only change is
+// its usage cap.
 export type AccountEdit = Omit<server.AccountEdit, "name">;
 
 // numbers is a spec's number, or a group's issue numbers. An item's fields depend on its kind (internal/tracker Item,

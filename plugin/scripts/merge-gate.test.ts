@@ -2,11 +2,18 @@ import { mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import { main } from "./merge-gate.ts";
 import { checkoutOf, detachedCheckout } from "./testdata/checkout.ts";
-import { runWithFakeGh, type Reply, type Scenario } from "./testdata/run-with-fake-gh.ts";
+import { callWithFakeGh, runWithFakeGh, type Reply, type Scenario } from "./testdata/run-with-fake-gh.ts";
 import { tempDir } from "./testdata/temp-dir.ts";
+
+// Lets callWithFakeGh answer the gate's `gh` calls here. Everything else still runs for real.
+vi.mock("node:child_process", async (importActual) => {
+  const actual = await importActual<typeof import("node:child_process")>();
+  return { ...actual, spawnSync: vi.fn(actual.spawnSync) };
+});
 
 const script = fileURLToPath(new URL("./merge-gate.ts", import.meta.url));
 const HEAD = "abc1234def5678";
@@ -91,12 +98,18 @@ function clean(overrides: Scenario = {}): Scenario {
   };
 }
 
-function gate(scenario: Scenario, cwd = plainDir(), args = ["12"]) {
+/** Runs the gate in this process: a process for it, and one for each of its `gh` calls, cost most of a second. */
+function gate(scenario: Scenario, cwd = plainDir(), env: Record<string, string> = {}) {
+  return callWithFakeGh(main, scenario, { args: ["12"], cwd, env });
+}
+
+/** Runs the gate as the command the skills run. At least one test for each exit status does. */
+function gateCommand(scenario: Scenario, cwd = plainDir(), args = ["12"]) {
   return runWithFakeGh(script, scenario, { args, cwd });
 }
 
 it("passes a clean pull request, naming the head it checked", () => {
-  const ran = gate(clean());
+  const ran = gateCommand(clean());
   expect(ran.stderr).toBe("");
   expect(ran.stdout.split("\n")[0]).toBe("gate: pass");
   expect(ran.stdout).toContain(`head: ${HEAD}`);
@@ -122,14 +135,14 @@ it.each(["OPEN", "MERGED"])("refuses another branch's %s pull request in the sam
 });
 
 it("refuses any pull request when no branch is checked out", () => {
-  const ran = gate(clean(), detachedCheckout(BRANCH));
+  const ran = gateCommand(clean(), detachedCheckout(BRANCH));
   expect(ran.status).toBe(5);
   expect(ran.stdout).toBe("");
   expect(ran.stderr).toMatch(/^merge-gate: #12 isn't this branch's pull request: no branch is checked out/);
 });
 
 it("asks to fix each failed or cancelled check, naming it with its link", () => {
-  const ran = gate(
+  const ran = gateCommand(
     clean({
       "pr checks": [
         { ...checks([{ name: "Test", bucket: "fail" }, { name: "Lint", bucket: "cancel" }, { name: "Build", bucket: "pass" }]), status: 1 },
@@ -144,7 +157,7 @@ it("asks to fix each failed or cancelled check, naming it with its link", () => 
 });
 
 it("waits on checks still pending, and on GitHub working out whether it merges", () => {
-  const ran = gate(
+  const ran = gateCommand(
     clean({
       "pr view": [prView({ mergeable: "UNKNOWN" })],
       "pr checks": [{ ...checks([{ name: "Test", bucket: "pending" }, { name: "Lint", bucket: "pass" }]), status: 8 }],
@@ -715,7 +728,7 @@ it("says merged for a merged pull request, and closed (exit 6) for a closed one"
   const merged = gate(clean({ "pr view": [prView({ state: "MERGED" })] }));
   expect(merged.stdout.split("\n")[0]).toBe("gate: merged");
   expect(merged.status).toBe(0);
-  const closed = gate(clean({ "pr view": [prView({ state: "CLOSED" })] }));
+  const closed = gateCommand(clean({ "pr view": [prView({ state: "CLOSED" })] }));
   expect(closed.stdout.split("\n")[0]).toBe("gate: closed");
   expect(closed.status).toBe(6);
 });
@@ -727,10 +740,10 @@ it("waits when a push lands while it reads, rather than pass a head it didn't ch
 });
 
 it("exits 3 when GitHub can't be read, and 64 on a bad argument", () => {
-  const unreadable = gate(clean({ "api graphql": [{ stderr: "HTTP 502", status: 1 }] }));
+  const unreadable = gateCommand(clean({ "api graphql": [{ stderr: "HTTP 502", status: 1 }] }));
   expect(unreadable.status).toBe(3);
   expect(unreadable.stdout).not.toContain("gate: pass");
-  expect(gate(clean(), plainDir(), ["twelve"]).status).toBe(64);
+  expect(gateCommand(clean(), plainDir(), ["twelve"]).status).toBe(64);
 });
 
 /** A repo whose default branch has this sh script as its repo gate check. */
@@ -854,10 +867,9 @@ it.each<[string, Reply, RegExp]>([
 
 it("exits 3 when the repo gate check runs past its time, and leaves no copy behind", () => {
   const tmp = tempDir("gate-tmp-");
-  const ran = runWithFakeGh(script, withRepoCheck("trap '' TERM\nwhile :; do sleep 0.1; done"), {
-    args: ["12"],
-    cwd: plainDir(),
-    env: { REPO_GATE_CHECK_TIMEOUT_MS: "500", TMPDIR: tmp },
+  const ran = gate(withRepoCheck("trap '' TERM\nwhile :; do sleep 0.1; done"), plainDir(), {
+    REPO_GATE_CHECK_TIMEOUT_MS: "500",
+    TMPDIR: tmp,
   });
   expect(ran.status).toBe(3);
   expect(ran.stdout).toBe("");
@@ -867,11 +879,7 @@ it("exits 3 when the repo gate check runs past its time, and leaves no copy behi
 
 it("exits 3 at the time limit when something the repo gate check left running holds its output open", () => {
   const started = Date.now();
-  const ran = runWithFakeGh(script, withRepoCheck("sleep 20 &\nexit 0"), {
-    args: ["12"],
-    cwd: plainDir(),
-    env: { REPO_GATE_CHECK_TIMEOUT_MS: "500" },
-  });
+  const ran = gate(withRepoCheck("sleep 20 &\nexit 0"), plainDir(), { REPO_GATE_CHECK_TIMEOUT_MS: "500" });
   expect(ran.status).toBe(3);
   expect(ran.stderr).toMatch(/repo gate check ran past/);
   expect(Date.now() - started).toBeLessThan(15_000);

@@ -74,8 +74,6 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 		Model:    s.what.Model,
 		Settings: sessions.Settings(sessions.Hooks{URL: m.hookBase + "/hook/" + o.JobID, Token: o.HookToken}, statusLine),
 		Env:      append(env, sessions.HookTokenVar+"="+o.HookToken),
-		// This Mac's ~/.claude/CLAUDE.md and rules, which the account's CLAUDE_CONFIG_DIR skips.
-		HomeInstructions: acct.LoadHomeClaudeMd,
 	}
 	w, err := sessions.Start(ctx, tm, m.self, launch, spec)
 	return Opened{Window: w, PluginDir: m.plugin, Notice: notice}, err

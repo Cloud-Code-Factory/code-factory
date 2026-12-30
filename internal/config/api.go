@@ -10,12 +10,6 @@ type Account struct {
 	ConfigDir string `json:"configDir"`
 	// UsageCap is the account's usage cap, 1 to 100; 0 (not set) is DefaultUsageCap.
 	UsageCap int `json:"usageCap,omitempty"`
-	// LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers: a named account runs with CLAUDE_CONFIG_DIR set, so
-	// Claude Code skips ~/.claude/CLAUDE.md and ~/.claude/rules. With the switch for where a job runs on (this machine,
-	// or a worker), the job's claude gets their text added to its system prompt, read on that machine as the job
-	// launches (sessions.Launch.HomeInstructions). Off by default; the default account has neither, as it loads them.
-	LoadHomeClaudeMd          bool `json:"loadHomeClaudeMd,omitempty"`
-	LoadHomeClaudeMdOnWorkers bool `json:"loadHomeClaudeMdOnWorkers,omitempty"`
 }
 
 // Labels are the label names a repo uses; empty ones take the defaults. No label says an issue is a spec: its

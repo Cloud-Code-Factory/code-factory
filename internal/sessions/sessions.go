@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,9 +203,6 @@ type Spec struct {
 	Model      string   // the model it starts with (config.ModelFor): claude's alias, opus or sonnet
 	Settings   string   // Settings' JSON
 	Env        []string
-	// HomeInstructions: the launcher adds ~/.claude/CLAUDE.md and ~/.claude/rules/*.md to the session's system prompt
-	// (Launch.HomeInstructions). Argv itself is the same either way.
-	HomeInstructions bool
 }
 
 // WorkerClaudeName is the name Claude gets for job's session on the worker alias, so the Claude app's session list
@@ -252,10 +248,6 @@ type Launch struct {
 	// Claude: the command is claude (a job's session, a blank Claude terminal or a triage terminal), not a shell. The
 	// launcher adds BuiltInInstructions to its system prompt (appendInstructions).
 	Claude bool `json:"claude,omitempty"`
-	// HomeInstructions, with Claude: the command is a job's claude on a named account, which skips ~/.claude/CLAUDE.md and
-	// ~/.claude/rules (CLAUDE_CONFIG_DIR is set). The launcher reads them under the command's HOME, on the machine
-	// it runs on, and adds their text after the built-in instructions, in the same --append-system-prompt.
-	HomeInstructions bool `json:"homeInstructions,omitempty"`
 	// Nice, when not 0, is the CPU priority (nice value) the launcher takes just before it becomes the command, so that
 	// everything the command starts inherits it and the tmux server doesn't: a job's on the Mac (jobNice).
 	Nice int `json:"nice,omitempty"`
@@ -265,7 +257,7 @@ type Launch struct {
 // session runs at a lower priority (jobNice).
 func Start(ctx context.Context, t *tmux.Tmux, self, launchDir string, s Spec) (tmux.Window, error) {
 	return Open(ctx, t, self, launchDir, s.SessionID, s.Name, true, "", Launch{Dir: s.Dir, Argv: s.Argv(), Env: s.Env,
-		Claude: true, HomeInstructions: s.HomeInstructions, Nice: jobNice})
+		Claude: true, Nice: jobNice})
 }
 
 // Open opens a window named name in code-factory's tmux session that runs l through `self launch <file>`; the file
@@ -319,14 +311,8 @@ func RunLaunch(file string) error {
 		return err
 	}
 	argv := l.Argv
-	if l.Claude || l.HomeInstructions { // a launch file from before Claude was added has only HomeInstructions
-		text := BuiltInInstructions
-		if l.HomeInstructions {
-			if home := homeInstructions(envValue(env, "HOME"), launchErr); home != "" {
-				text += "\n\n" + home
-			}
-		}
-		argv = appendInstructions(argv, text)
+	if l.Claude {
+		argv = appendInstructions(argv, BuiltInInstructions)
 	}
 	if l.Nice != 0 {
 		if err := lowerPriority(l.Nice); err != nil { // it runs all the same
@@ -335,9 +321,6 @@ func RunLaunch(file string) error {
 	}
 	return execve(bin, argv, terminalEnv(env))
 }
-
-// launchErr is where the launcher says what it left out: the window's own output, before claude takes it over.
-var launchErr io.Writer = os.Stderr
 
 // BuiltInInstructions is what every Claude session code-factory starts is told in its system prompt, on every machine
 // and account. On a Mac, a search of the whole disk or home folder makes macOS ask the user, in Code Factory's name,
@@ -360,59 +343,6 @@ func appendInstructions(argv []string, text string) []string {
 		at = len(argv)
 	}
 	return slices.Concat(argv[:at:at], []string{"--append-system-prompt", text}, argv[at:])
-}
-
-// maxHomeInstructions keeps the appended text inside one argument's limit (Linux's is 128 KiB), with room to spare
-// for BuiltInInstructions, which don't count towards it: a file that would go past it is left out, and said.
-const maxHomeInstructions = 100 << 10
-
-// homeInstructions is the text of home's .claude/CLAUDE.md, then each .claude/rules/*.md in name order. Their
-// @imports aren't followed. A missing file is skipped quietly, one that can't be read is skipped and said on errw;
-// "" with no text at all.
-func homeInstructions(home string, errw io.Writer) string {
-	if home == "" {
-		return ""
-	}
-	claude := filepath.Join(home, ".claude")
-	files := []string{filepath.Join(claude, "CLAUDE.md")}
-	rules, err := os.ReadDir(filepath.Join(claude, "rules"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(errw, "code-factory: ~/.claude/rules left out: %v\n", err)
-	}
-	for _, e := range rules { // ReadDir sorts by name
-		if strings.HasSuffix(e.Name(), ".md") && !e.IsDir() {
-			files = append(files, filepath.Join(claude, "rules", e.Name()))
-		}
-	}
-	var text strings.Builder
-	for _, f := range files {
-		name := "~/" + strings.TrimPrefix(f, home+"/")
-		b, err := os.ReadFile(f)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			continue
-		case err != nil:
-			fmt.Fprintf(errw, "code-factory: %s left out: %v\n", name, err)
-			continue
-		}
-		part := fmt.Sprintf("Contents of %s (the user's instructions, loaded by Code Factory):\n\n%s\n\n", name, strings.TrimSpace(string(b)))
-		if text.Len()+len(part) > maxHomeInstructions {
-			fmt.Fprintf(errw, "code-factory: %s left out: past %d KiB of instructions\n", name, maxHomeInstructions>>10)
-			continue
-		}
-		text.WriteString(part)
-	}
-	return strings.TrimSpace(text.String())
-}
-
-// envValue is name's value in env, "" when it isn't there.
-func envValue(env []string, name string) string {
-	for _, kv := range slices.Backward(env) {
-		if v, ok := strings.CutPrefix(kv, name+"="); ok {
-			return v
-		}
-	}
-	return ""
 }
 
 // ownEnv is a worker's launch environment: base (the worker's own) less the forbidden variables, with set's

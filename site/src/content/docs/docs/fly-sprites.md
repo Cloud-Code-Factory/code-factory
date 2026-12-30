@@ -94,7 +94,8 @@ the Fly organization `myorg`; use your own names.
 The first job in each repo on the Sprite asks Claude Code's **Trust this folder?** once; it shows in **Needs you**.
 
 A job on a named account may say that `~/.claude/CLAUDE.md` no longer loads because `CLAUDE_CONFIG_DIR` is set. On a
-Sprite that file is Fly's own guidance, which jobs don't need. To load it anyway:
+Sprite that file is Fly's own guidance, which jobs don't need. To load it anyway,
+[import it](/docs/concepts/accounts-and-usage/#your-claudemd-on-a-named-account) on the Sprite:
 `ssh cf-sprite 'echo "@~/.claude/CLAUDE.md" >> ~/.claude-work/CLAUDE.md'`.
 
 ## A Sprite stays awake while it has jobs

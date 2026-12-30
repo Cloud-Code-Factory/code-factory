@@ -3,7 +3,7 @@ import { FolderField, NamesFolders } from "./FolderField";
 import { type Account, type AccountEdit, checkLogin, type UsageWindow } from "./api";
 import { Actions, Field } from "./Field";
 import { AboutAddingAccounts, FoundFolders, useFolderLook } from "./FoundFolders";
-import { errorMessage, PendingButton, usePending, usePendingSubmit } from "./Pending";
+import { errorMessage, PendingButton, usePendingSubmit } from "./Pending";
 import { SignIn } from "./SignIn";
 
 const WINDOW_NAMES: Record<string, string> = { five_hour: "5-hour", seven_day: "weekly" };
@@ -71,7 +71,6 @@ export function AccountsPanel({
                   <SignIn configDir={a.configDir ?? ""} onSignedIn={onSignedIn} />
                 </>
               )}
-              {a.name !== "" && <HomeClaudeMd account={a} onEdit={edit.onEdit} />}
               {a.name !== "" && <AccountControls account={a} onEdit={edit.onEdit} onRemove={edit.onRemove} />}
             </li>
           );
@@ -413,47 +412,6 @@ function UsageCap({ account, onEdit }: { account: Account; onEdit: (name: string
       </Field>
       {problem && <p role="alert">{problem}</p>}
     </form>
-  );
-}
-
-// HomeClaudeMd is a named account's two switches: with CLAUDE_CONFIG_DIR set, Claude Code skips
-// ~/.claude/CLAUDE.md and ~/.claude/rules, so its jobs get their text added to the system prompt when the switch for
-// where they run is on: this machine, or workers (each worker's own files). Each saves as it is clicked, for jobs
-// started after it; a refusal shows in place.
-function HomeClaudeMd({ account, onEdit }: { account: Account; onEdit: (name: string, edit: AccountEdit) => Promise<void> }) {
-  const [saving, run] = usePending();
-  const [problem, setProblem] = useState<string | null>(null);
-  const toggle = (edit: AccountEdit) =>
-    void run(async () => {
-      setProblem(null);
-      try {
-        await onEdit(account.name, edit);
-      } catch (err) {
-        setProblem(errorMessage(err));
-      }
-    });
-  return (
-    <div role="group" aria-label={`CLAUDE.md of ${account.name}`} className="home-claude-md">
-      <label>
-        <input
-          type="checkbox"
-          checked={account.loadHomeClaudeMd}
-          disabled={saving}
-          onChange={(e) => toggle({ loadHomeClaudeMd: e.target.checked })}
-        />{" "}
-        Also load ~/.claude/CLAUDE.md on the Mac
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          checked={account.loadHomeClaudeMdOnWorkers}
-          disabled={saving}
-          onChange={(e) => toggle({ loadHomeClaudeMdOnWorkers: e.target.checked })}
-        />{" "}
-        … on workers (each worker's own)
-      </label>
-      {problem && <p role="alert">{problem}</p>}
-    </div>
   );
 }
 

@@ -102,8 +102,6 @@ export function account(more: Partial<Account> = {}): Account {
     usage: [],
     noCap: true,
     usageCap: 70,
-    loadHomeClaudeMd: false,
-    loadHomeClaudeMdOnWorkers: false,
     ...more,
   };
 }

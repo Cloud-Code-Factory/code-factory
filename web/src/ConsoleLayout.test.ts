@@ -69,6 +69,24 @@ describe("the console's layout", () => {
     expect(rule('.needs-popover > [role="alert"]')).toMatchObject({ position: "sticky", top: "0" });
   });
 
+  // On a phone the header's popovers span it, each under its chip's own row. In the sticky header, WebKit puts a fixed one
+  // with top: auto too low by as far as the page is scrolled, so they are absolute, placed in the header.
+  it("places a phone's header popovers in the header, under their chips, never fixed", () => {
+    const across = { top: "auto", left: "var(--s2)", right: "var(--s2)", width: "auto", "max-width": "none" };
+    expect(rule("header.top")).toMatchObject({ position: "sticky" });
+    expect(rule("header.top .machines-popover.compact, header.top .estimate-popover.compact")).toMatchObject(across);
+    expect(rule("header.top :is(.machines-wrap, .estimate-wrap):has(> .compact)")).toMatchObject({ position: "static" });
+    const phone = rulesIn("(max-width: 600px)");
+    expect(phone.get(".remote-popover")).toMatchObject(across);
+    expect(phone.get(".remote-chip-wrap")).toMatchObject({ position: "static" });
+    expect(rule(".remote-popover")).toMatchObject({ position: "absolute" });
+
+    const fixed = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /\.(machines|estimate|remote|needs)-popover/.test(m[1]!) && /position:\s*fixed/.test(m[2]!))
+      .map((m) => m[1]!.trim());
+    expect(fixed).toEqual([]);
+  });
+
   it("lays a taskbar button's badge over it, so the button's width, and the taskbar's scrollbar, never change with it", () => {
     expect(rule(".task > .badge")).toMatchObject({ position: "absolute" });
   });

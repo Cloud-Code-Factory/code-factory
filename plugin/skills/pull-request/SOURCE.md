@@ -30,3 +30,6 @@ it and lets the job wait in Needs you, where it would be moved on or failed (#27
 
 Every script is run through `scripts/run.sh`, never with `node`: a job's own `node` is its repo's, from its `.nvmrc`,
 and may be too old for them (#280).
+
+Step 2 is a job's one run of the full suite. A later fix gets the tests it affects, where the repo's docs say how to
+choose them, and the repo's full commands otherwise (#328).

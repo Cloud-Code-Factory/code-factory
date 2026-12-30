@@ -21,6 +21,31 @@ ifeq ($(origin VERSION),command line)
 override VERSION := $(value VERSION)
 endif
 
+# Part of a suite, for the tests an edit affects (CLAUDE.md says which); without these, each target runs everything:
+#   make test-go PKG="./internal/jobs ./internal/tmux"   vets and tests these packages only
+#   make test-web FILE=Queue                             the typecheck, and the test files with Queue in their name
+#   make test-plugin FILE="merge-gate workflows"         likewise, in whichever of its two runners has them
+# FILE takes several words, and a path stands for its file name. A package or a word that matches nothing fails, as do
+# packages with no tests among them. They are read from the command line only, so one left in the environment can't make
+# a full run a partial one, and are data, as VERSION is above: neither make nor the recipe's shell runs a part of one.
+TEST_PKG :=
+TEST_FILE :=
+ifeq ($(origin PKG),command line)
+override PKG := $(value PKG)
+TEST_PKG := $(PKG)
+endif
+ifeq ($(origin FILE),command line)
+override FILE := $(value FILE)
+TEST_FILE := $(FILE)
+endif
+export TEST_PKG TEST_FILE
+# make test is the full run: narrowed, it would still look like one.
+ifneq ($(filter test,$(MAKECMDGOALS)),)
+ifneq ($(strip $(TEST_PKG)$(TEST_FILE)),)
+$(error make test runs everything: give PKG to make test-go, and FILE to make test-web or make test-plugin)
+endif
+endif
+
 # Go tests run the real binary against a fake gh (internal/testharness); the page's tests run against a fake API;
 # the plugin's tests run with vitest and node --test; the app icon's build and a dry run of the release are tested on
 # macOS (they skip elsewhere), and the cask template everywhere (brew style only where brew is); the public site (site/)
@@ -47,12 +72,23 @@ test: test-go test-web test-plugin test-packaging test-site
 # time waiting on it, so running more of them than there are CPUs (go test's default) is faster, on CI's 4 CPUs too.
 # GO_TEST_LOAD, in the environment or on the command line, sets how much runs at once instead: the Release workflow's
 # Mac runner is too slow for this much.
+# The packages are PKG's, or all of them. go vet and go test pass a pattern that matches no package and a package with no
+# tests, so PKG is checked first.
 GO_TEST_LOAD ?= -parallel 8
 test-go:
-	@d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; find "$$d" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
+	@set -f; set -- $$TEST_PKG; tests=; \
+	for p in "$$@"; do \
+		case $$p in -*) echo "not a package: $$p" >&2; exit 1 ;; esac; \
+		found=$$(go list -f '{{len .TestGoFiles}}{{len .XTestGoFiles}}' "$$p") || exit 1; \
+		[ -n "$$found" ] || { echo "no package matches $$p" >&2; exit 1; }; \
+		tests="$$tests$$(echo "$$found" | grep -vx 00)"; \
+	done; \
+	[ $$# = 0 ] || [ -n "$$tests" ] || { echo "no tests in $$*" >&2; exit 1; }; \
+	[ $$# != 0 ] || set -- ./...; \
+	d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; find "$$d" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
 	{ go run ./cmd/testrun-sweep "$$d" $$$$ || true; } && \
-	echo "go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./... (TMPDIR and TMUX_TMPDIR=$$d)" && \
-	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet ./... && go test -count=1 $(GO_TEST_LOAD) $(RACE) ./...'
+	echo "go vet $$* && go test -count=1 $(GO_TEST_LOAD) $(RACE) $$* (TMPDIR and TMUX_TMPDIR=$$d)" && \
+	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet "$$@" && go test -count=1 $(GO_TEST_LOAD) $(RACE) "$$@"' sh "$$@"
 
 # The console's API types (ADR 0011): web/src/generated/, generated from the Go types the server sends and decodes
 # (each package's api.go) by tygo, a tool in go.mod, as tygo.yaml says. Committed: web's TestGeneratedTypes, in
@@ -64,13 +100,20 @@ web/node_modules: web/package-lock.json
 	cd web && npm ci --no-fund --no-audit && touch node_modules
 
 test-web: web/node_modules
-	cd web && npm run typecheck && npm test
+	@set -f; files=; \
+	if [ -n "$$TEST_FILE" ]; then files=$$(cd web && ../scripts/test-files.sh src) || exit 1; fi; \
+	set -x; cd web && npm run typecheck && npm test $${files:+-- $$files}
 
 plugin/node_modules: plugin/package-lock.json
 	cd plugin && npm ci --no-fund --no-audit && touch node_modules
 
 test-plugin: plugin/node_modules
-	cd plugin && npm test
+	@set -f; cd plugin || exit 1; \
+	if [ -z "$$TEST_FILE" ]; then set -x; npm test; exit; fi; \
+	files=$$(../scripts/test-files.sh scripts tests) || exit 1; \
+	vitest=$$(echo "$$files" | grep '^scripts/'); node=$$(echo "$$files" | grep '^tests/'); \
+	set -x; \
+	{ [ -z "$$vitest" ] || npx --no -- vitest run $$vitest; } && { [ -z "$$node" ] || node --test $$node; }
 
 test-packaging:
 	scripts/private_names_test.sh

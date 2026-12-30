@@ -15,6 +15,10 @@ without it.
     site.
   - `make test-packaging`: the app icon, the Homebrew cask, a dry run of the release, the Linux worker builds, the
     dependency licence check's own tests and the issue templates.
+- After an edit, run only the tests it affects: `make test-go PKG=./internal/jobs`, `make test-web FILE=Queue` or
+  `make test-plugin FILE=merge-gate`. Each option takes several, in quotes. The Running tests section of
+  [`CLAUDE.md`](CLAUDE.md#running-tests) says how to choose them. Don't run a bare `go test` inside tmux: only
+  `make test-go` keeps the tests away from your own tmux server.
 - `make build` writes `bin/code-factory`; `make app` builds `bin/Code Factory Dev.app` for this Mac.
 - `make gen` regenerates the console's TypeScript types from the Go API types; `make test-go` fails when they're
   stale.
@@ -39,7 +43,7 @@ issue that hasn't been triaged may wait until it is.
 
 - Keep a pull request to one change, and say in its description what changed for the user and how you tested it
   (the template asks). End it with `Closes #<issue>`.
-- `make test` passes. Add tests for what you change.
+- `make test` passes: run it once, before you open the pull request. Add tests for what you change.
 - **Site docs:** the public site's pages (Home, whose words are in `site/src/home.ts` and layout in
   `site/src/pages/index.astro`, and the docs pages in `site/src/content/docs/docs/`) describe what users see, so a
   pull request that changes what users see updates the matching page in the same pull request. The Site docs section of

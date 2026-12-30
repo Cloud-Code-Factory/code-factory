@@ -368,11 +368,6 @@ export interface Account {
    * (SetupNeeded): Auto pauses.
    */
   setup?: string;
-  /**
-   * LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers are the named account's switches (config.Account).
-   */
-  loadHomeClaudeMd: boolean;
-  loadHomeClaudeMdOnWorkers: boolean;
 }
 /**
  * UsageWindow is one usage window: five_hour or seven_day.
@@ -996,19 +991,14 @@ export interface RepoAdded {
   openAtLoginError?: string;
 }
 /**
- * AccountEdit is POST /api/account: the account named Name, with a new name, a new config folder, a new usage cap,
- * or either switch that loads ~/.claude/CLAUDE.md. A field left out stays as it is.
+ * AccountEdit is POST /api/account: the account named Name, with a new name, a new config folder or a new
+ * usage cap. A field left out stays as it is.
  */
 export interface AccountEdit {
   name: string;
   newName?: string;
   configDir?: string;
   usageCap?: number /* int */;
-  /**
-   * LoadHomeClaudeMd and LoadHomeClaudeMdOnWorkers are config.Account's switches; nil leaves one as it is.
-   */
-  loadHomeClaudeMd?: boolean;
-  loadHomeClaudeMdOnWorkers?: boolean;
 }
 /**
  * Passkeys is GET /api/passkeys: the Internet hostname set now, and every passkey, pending ones too.

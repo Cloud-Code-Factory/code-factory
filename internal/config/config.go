@@ -710,14 +710,12 @@ func (c *Config) AddAccount(a Account) error {
 	})
 }
 
-// AccountEdit is a change to an account: a new name, a new config folder, a new usage cap (1 to 100), either switch
-// that loads ~/.claude/CLAUDE.md (named accounts only). Empty or nil fields stay as they are.
+// AccountEdit is a change to an account: a new name, a new config folder, or a new usage cap (1 to
+// 100). Empty or nil fields stay as they are.
 type AccountEdit struct {
-	NewName                   string
-	ConfigDir                 string
-	UsageCap                  *int
-	LoadHomeClaudeMd          *bool
-	LoadHomeClaudeMdOnWorkers *bool
+	NewName   string
+	ConfigDir string
+	UsageCap  *int
 }
 
 // EditAccount changes the account named name (see Update), in one save. The default account ("") can only change its
@@ -729,7 +727,7 @@ func (c *Config) EditAccount(name string, e AccountEdit) error {
 			if err := checkUsageCap(*e.UsageCap, accountLabel(name), 1); err != nil {
 				return err
 			}
-			if name == "" && e.NewName == "" && e.ConfigDir == "" && e.LoadHomeClaudeMd == nil && e.LoadHomeClaudeMdOnWorkers == nil {
+			if name == "" && e.NewName == "" && e.ConfigDir == "" {
 				next.DefaultAccountUsageCap = *e.UsageCap
 				return nil
 			}
@@ -752,12 +750,6 @@ func (c *Config) EditAccount(name string, e AccountEdit) error {
 		}
 		if e.UsageCap != nil {
 			next.Accounts[i].UsageCap = *e.UsageCap
-		}
-		if e.LoadHomeClaudeMd != nil {
-			next.Accounts[i].LoadHomeClaudeMd = *e.LoadHomeClaudeMd
-		}
-		if e.LoadHomeClaudeMdOnWorkers != nil {
-			next.Accounts[i].LoadHomeClaudeMdOnWorkers = *e.LoadHomeClaudeMdOnWorkers
 		}
 		return nil
 	})
