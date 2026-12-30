@@ -26,6 +26,7 @@ esac
 echo "$(basename "$PWD"): $name $*" >>"$STUB_LOG"
 if [ "$name $1" = "go test" ]; then
 	echo "TMUX=${TMUX-none} TMUX_PANE=${TMUX_PANE-none} own=$([ -n "$TMPDIR" ] && [ "$TMPDIR" = "$TMUX_TMPDIR" ] && echo yes)" >>"$STUB_LOG"
+	echo "CODE_FACTORY_GRANT=${CODE_FACTORY_GRANT-none} GIT_CONFIG_COUNT=${GIT_CONFIG_COUNT-none}" >>"$STUB_LOG"
 fi
 `
 
@@ -94,7 +95,8 @@ func newTree(t *testing.T) *tree {
 	return tr
 }
 
-// make runs make as from a tmux pane, and returns what it printed, the commands it ran, and whether it passed.
+// make runs make as from the tmux pane of a job on a cloud worker, with its GitHub access (machine.grantEnv). It returns what
+// make printed, the commands it ran, and whether it passed.
 func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool) {
 	tr.t.Helper()
 	goBin, err := exec.LookPath("go")
@@ -110,7 +112,10 @@ func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool
 			"TEST_FILE", "GO_TEST_LOAD", "GOFLAGS"}, name)
 	})
 	cmd.Env = append(cmd.Env, "PATH="+tr.bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_GO="+goBin,
-		"STUB_LOG="+tr.log, "TMUX=/live,1,0", "TMUX_PANE=%1")
+		"STUB_LOG="+tr.log, "TMUX=/live,1,0", "TMUX_PANE=%1",
+		"CODE_FACTORY_GRANT=/job/grant.json", "GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=credential.https://github.com.helper", "GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=credential.https://github.com.helper", "GIT_CONFIG_VALUE_1=!false")
 	cmd.Env = append(cmd.Env, env...)
 	b, err := cmd.CombinedOutput()
 	log, _ := os.ReadFile(tr.log)
@@ -121,7 +126,7 @@ func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool
 // sweep's arguments, a folder and a PID, are left out (sweepArgs).
 func goRun(pkgs string) string {
 	return "tree: go run ./cmd/testrun-sweep\ntree: go vet " + pkgs + "\ntree: go test -count=1 -parallel 8 " + pkgs +
-		"\nTMUX=none TMUX_PANE=none own=yes\ntree: go run ./cmd/testworker-sweep"
+		"\nTMUX=none TMUX_PANE=none own=yes\nCODE_FACTORY_GRANT=none GIT_CONFIG_COUNT=none\ntree: go run ./cmd/testworker-sweep"
 }
 
 func sweepArgs(ran string) string {
