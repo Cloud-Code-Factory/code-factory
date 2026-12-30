@@ -74,12 +74,12 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 // windowCommand is the command the window named name started with on r's tmux; "" when there is no such window.
 func windowCommand(t *testing.T, r rig, name string) string {
 	t.Helper()
-	out, err := r.tmux.Run(context.Background(), "list-windows", "-t", "=code-factory", "-F", "#{window_name}\t#{pane_start_command}")
+	out, err := r.tmux.Run(context.Background(), "list-windows", "-t", "=code-factory", "-F", "#{window_name} #{pane_start_command}")
 	if err != nil {
 		return ""
 	}
 	for _, l := range strings.Split(out, "\n") {
-		if n, cmd, _ := strings.Cut(l, "\t"); n == name {
+		if n, cmd, _ := strings.Cut(l, " "); n == name {
 			return cmd
 		}
 	}
