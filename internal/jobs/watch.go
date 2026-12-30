@@ -13,6 +13,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
@@ -366,9 +367,23 @@ func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			m.logLaunchProblems()
 			m.checkScreens(ctx, onWorker, grace, 0)
 		}
 	}
+}
+
+// logLaunchProblems logs what the launchers of the jobs' sessions on the Mac couldn't do, each once.
+func (m *Manager) logLaunchProblems() {
+	sessions.TakeProblems(machine.LaunchDir(m.Dir), func(sessionID, problem string) {
+		name := sessionID
+		for _, j := range m.Store.Jobs() {
+			if j.SessionID == sessionID {
+				name = j.Name
+			}
+		}
+		slog.Warn("starting a session", "job", name, "problem", problem)
+	})
 }
 
 // onMacsPace runs check, a repeated read of the Mac's tmux, until ctx ends: every so long after the last one, and less

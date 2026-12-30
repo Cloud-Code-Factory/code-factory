@@ -256,12 +256,16 @@ type Launch struct {
 	// ~/.claude/rules (CLAUDE_CONFIG_DIR is set). The launcher reads them under the command's HOME, on the machine
 	// it runs on, and adds their text after the built-in instructions, in the same --append-system-prompt.
 	HomeInstructions bool `json:"homeInstructions,omitempty"`
+	// Nice, when not 0, is the CPU priority (nice value) the launcher takes just before it becomes the command, so that
+	// everything the command starts inherits it and the tmux server doesn't: a job's on the Mac (jobNice).
+	Nice int `json:"nice,omitempty"`
 }
 
-// Start opens s's tmux window, which runs `self launch <file>` (self: this binary), and returns it.
+// Start opens s's tmux window on the Mac, which runs `self launch <file>` (self: this binary), and returns it. The
+// session runs at a lower priority (jobNice).
 func Start(ctx context.Context, t *tmux.Tmux, self, launchDir string, s Spec) (tmux.Window, error) {
 	return Open(ctx, t, self, launchDir, s.SessionID, s.Name, true, "", Launch{Dir: s.Dir, Argv: s.Argv(), Env: s.Env,
-		Claude: true, HomeInstructions: s.HomeInstructions})
+		Claude: true, HomeInstructions: s.HomeInstructions, Nice: jobNice})
 }
 
 // Open opens a window named name in code-factory's tmux session that runs l through `self launch <file>`; the file
@@ -323,6 +327,11 @@ func RunLaunch(file string) error {
 			}
 		}
 		argv = appendInstructions(argv, text)
+	}
+	if l.Nice != 0 {
+		if err := lowerPriority(l.Nice); err != nil { // it runs all the same
+			noteProblem(file, fmt.Sprintf("its session doesn't run at a lower priority: %v", err))
+		}
 	}
 	return execve(bin, argv, terminalEnv(env))
 }
