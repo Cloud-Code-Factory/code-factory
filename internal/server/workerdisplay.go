@@ -24,7 +24,10 @@ import (
 //
 //	POST /api/worker/display/check {alias}         looks at the worker, and answers {check}: what is missing, or the plan
 //	POST /api/worker/display {alias, plan, choice} runs that plan, choice being set-up or remove, or rejoins the run under
-//	                                               way there; 409 when the machine changed since
+//	                                               way there; 409 when the machine changed since. A set-up may have a theme,
+//	                                               else it keeps the one there is
+//	POST /api/worker/display/theme {alias, theme}  sets the display's theme, which it gets with its next summary: nothing
+//	                                               runs on the worker
 //	GET  /api/worker/display?alias=                where the run stands, and {remove}, the plan that removes a display
 //	POST /api/worker/display/cancel {alias}        ends it, on the worker too
 //	GET  /api/worker/display/state?alias=          asks the worker whether the browser runs, and answers {state}
@@ -45,6 +48,47 @@ type displayRequest struct {
 	Alias  string                `json:"alias"`
 	Plan   string                `json:"plan"`
 	Choice workers.InstallChoice `json:"choice"`
+	Theme  string                `json:"theme"` // as WorkerView.WallDisplayTheme
+}
+
+// matchDevice is the theme of a wall display that is light or dark as its device is, which the config has as "".
+const matchDevice = "device"
+
+// checkTheme refuses a theme no wall display can have (config.Invalid).
+func checkTheme(theme string) error {
+	switch theme {
+	case matchDevice, config.ThemeLight, config.ThemeDark:
+		return nil
+	}
+	return config.Invalid{Msg: "choose " + matchDevice + ", " + config.ThemeLight + " or " + config.ThemeDark}
+}
+
+// setTheme sets the theme, a checked one, of the worker's wall display.
+func (s *Server) setTheme(alias, theme string) error {
+	kept := theme
+	if theme == matchDevice {
+		kept = ""
+	}
+	err := s.cfg.SetWallDisplayTheme(alias, kept)
+	logAction("set a wall display's theme", err, "worker", alias, "theme", theme)
+	return err
+}
+
+// setDisplayTheme is POST /api/worker/display/theme. It applies at once, also while a run is under way there.
+func (s *Server) setDisplayTheme(w http.ResponseWriter, r *http.Request) {
+	var req displayRequest
+	if !decode(w, r, &req) || !s.displayOn(w, req.Alias) {
+		return
+	}
+	err := checkTheme(req.Theme)
+	if err == nil {
+		err = s.setTheme(req.Alias, req.Theme)
+	}
+	if err != nil {
+		configError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 // NewDisplays is the Manager that sets up and removes workers' wall displays, over cmd (workers.SSH.Cmd).
@@ -193,7 +237,7 @@ func (s *Server) displayStarts(alias string, choice workers.InstallChoice) error
 	if choice == workers.DisplayRemove || wk.WallDisplay != nil {
 		return nil
 	}
-	return s.cfg.SetWallDisplay(alias, &config.WallDisplay{})
+	return s.cfg.NoteWallDisplay(alias, "")
 }
 
 // displayEnded notes how a run left the worker's wall display. One that failed after it wrote the display link over an old
@@ -209,13 +253,16 @@ func (s *Server) displayEnded(alias string) {
 			return
 		}
 	}
-	var d *config.WallDisplay
-	if run.Choice != workers.DisplayRemove {
+	var err error
+	if run.Choice == workers.DisplayRemove {
+		err = s.cfg.ForgetWallDisplay(alias)
+	} else {
 		s.displayMu.Lock()
-		d = &config.WallDisplay{Link: s.displayLinks[alias]}
+		link := s.displayLinks[alias]
 		s.displayMu.Unlock()
+		err = s.cfg.NoteWallDisplay(alias, link)
 	}
-	if err := s.cfg.SetWallDisplay(alias, d); err != nil {
+	if err != nil {
 		slog.Error("saving a worker's wall display", "worker", alias, "error", err.Error())
 	}
 }
@@ -229,10 +276,24 @@ func (s *Server) startDisplay(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "choose set-up or remove")
 		return
 	}
+	if req.Theme != "" {
+		if err := checkTheme(req.Theme); err != nil {
+			configError(w, err)
+			return
+		}
+	}
 	st, err := s.runDisplay(req)
 	if err != nil {
 		notStarted(w, err, http.StatusConflict)
 		return
+	}
+	// Only now does a first setup have a wall display to keep it with. The run may be another one, rejoined: a remove
+	// forgets the theme as it ends.
+	if req.Theme != "" && st.Choice != workers.DisplayRemove {
+		if err := s.setTheme(req.Alias, req.Theme); err != nil {
+			httpError(w, http.StatusInternalServerError, "the setup is running, but the choice of light or dark wasn't saved: "+err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"install": st})
 }
@@ -317,6 +378,14 @@ func (s *Server) wallDisplayOf(wk config.Worker) string {
 		return "old-link"
 	}
 	return "set-up"
+}
+
+// wallDisplayThemeOf is the theme chosen for wk's wall display, matchDevice included; "" when it has none.
+func wallDisplayThemeOf(wk config.Worker) string {
+	if wk.WallDisplay == nil {
+		return ""
+	}
+	return cmp.Or(wk.WallDisplay.Theme, matchDevice)
 }
 
 // oldDisplays are the workers whose wall display has a display link from before the one there is now; none while there is

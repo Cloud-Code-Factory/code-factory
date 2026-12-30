@@ -263,6 +263,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
 	s.handle("POST /api/worker/display/check", macOnly, s.configured(s.checkDisplay))
 	s.handle("POST /api/worker/display", macOnly, s.configured(s.startDisplay))
+	s.handle("POST /api/worker/display/theme", macOnly, s.configured(s.setDisplayTheme))
 	s.handle("GET /api/worker/display", macOnly, s.configured(s.displayRun))
 	s.handle("GET /api/worker/display/state", macOnly, s.configured(s.displayState))
 	s.handle("POST /api/worker/display/cancel", macOnly, s.configured(s.cancelDisplay))

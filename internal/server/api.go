@@ -705,6 +705,9 @@ type WorkerView struct {
 	// WallDisplay says a wall display is on its screen: set-up, unfinished when no setup has gone through, or old-link
 	// once the display link was replaced or revoked. The Mac's console only; "" when there is none.
 	WallDisplay string `json:"wallDisplay,omitempty" tstype:"'set-up' | 'unfinished' | 'old-link'"`
+	// WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
+	// is no wall display.
+	WallDisplayTheme string `json:"wallDisplayTheme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
 	Setup []workers.SetupStep `json:"setup"`
 }
@@ -855,6 +858,9 @@ type Display struct {
 	AnsweredAt string `json:"answeredAt"`
 	// Dimmed is whether to be dimmed now, the same for every display (nighthours.go).
 	Dimmed bool `json:"dimmed"`
+	// Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
+	// isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+	Theme string `json:"theme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
 	// changes, after an update.
 	Page          string           `json:"page"`

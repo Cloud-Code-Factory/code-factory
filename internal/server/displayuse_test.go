@@ -166,6 +166,52 @@ func TestADisplayGetsTheGraphOfTheWorkerItIsOn(t *testing.T) {
 	}
 }
 
+// A display gets the theme of the worker it is on, matching the device included, and none where that isn't known or the
+// worker's display wasn't set up from Settings.
+func TestADisplayGetsTheThemeOfTheWorkerItIsOn(t *testing.T) {
+	testharness.Parallel(t)
+	f := startFleet(t, "forge", "anvil", "bench", "plain")
+	f.set(func() {
+		f.addrs["forge"] += " 172.17.0.1"
+		f.addrs["anvil"] += " 172.17.0.1"
+	})
+	for alias, theme := range map[string]string{"forge": config.ThemeDark, "anvil": config.ThemeLight, "bench": ""} {
+		if err := errors.Join(f.cfg.NoteWallDisplay(alias, "x"), f.cfg.SetWallDisplayTheme(alias, theme)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	theme := func(addr string) string {
+		t.Helper()
+		d, body := f.from(t, addr)
+		if (d.Theme == "") == strings.Contains(body, `"theme"`) {
+			t.Errorf("from %s: %s", addr, body)
+		}
+		return d.Theme
+	}
+	if got := theme("192.168.1.30:5000"); got != "" {
+		t.Errorf("before any sample: %q", got)
+	}
+	f.s.SampleWorkers(t.Context())
+	for addr, want := range map[string]string{
+		"192.168.1.30:5000": "dark",
+		"192.168.1.31:5000": "light",
+		"192.168.1.32:5000": "device",
+		"192.168.1.33:5000": "", // no wall display from Settings
+		"192.168.1.99:5000": "", // a tablet
+		"172.17.0.1:5000":   "", // two workers have it
+	} {
+		if got := theme(addr); got != want {
+			t.Errorf("from %s: %q, want %q", addr, got, want)
+		}
+	}
+	if err := f.cfg.SetWallDisplayTheme("forge", config.ThemeLight); err != nil {
+		t.Fatal(err)
+	}
+	if got := theme("192.168.1.30:5000"); got != "light" {
+		t.Errorf("once changed: %q", got)
+	}
+}
+
 // A removed worker's history, addresses and figures go with it: one added under its alias again starts empty.
 func TestARemovedWorkersHistoryGoes(t *testing.T) {
 	testharness.Parallel(t)

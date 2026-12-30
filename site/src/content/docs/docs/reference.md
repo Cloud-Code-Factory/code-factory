@@ -167,6 +167,7 @@ the machine, rather than here.
 | `workers[].address.host` | **Address**, in **Workers › Add a machine** | None | The host name or IP address of a worker added by its address. |
 | `workers[].address.user` | **User**, there too | None | The user to sign in as. |
 | `workers[].address.port` | **Port**, there too | 22 | Its SSH port. |
+| `workers[].wallDisplay.theme` | **Wall display › Light or dark**, in the worker's details | None: matches the device | Whether the [wall display](/docs/wall-display/#light-or-dark) set up on its screen is `light` or `dark`. |
 | `workers[].address.hostKey` | Confirmed as you add it | None | The host key you confirmed, the only one it may answer with. |
 
 Code Factory keeps these for itself. Leave them as they are:
@@ -177,7 +178,7 @@ Code Factory keeps these for itself. Leave them as they are:
 | `workers[].suggestNumbers` | Its numbers are to be set at the first check that reads its memory and CPUs. |
 | `workers[].added` | When it was added. |
 | `workers[].numbersChanged` | When its numbers last changed. |
-| `workers[].wallDisplay` | It has a [wall display](/docs/wall-display/#on-a-worker-from-settings) on its screen. |
+| `workers[].wallDisplay.link` | When the display link was made that its [wall display](/docs/wall-display/#on-a-worker-from-settings) last got. |
 | `workers[].cloud` | How a [cloud worker](/docs/code-factory-cloud/#cloud-workers) is reached. They aren't available yet. |
 
 ### Remote access

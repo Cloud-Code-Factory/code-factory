@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type Guide, type Install, type InstallPlan, type Job, type LoginState, type MacSuggestion, type NightHoursEdit, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
+import { type Account, type AccountEdit, type BlankTerminal, type CapacityTest, type ClaudeFolder, type CloudStatus, type ConfigStatus, type DisplayCheck, type DisplayLinksSent, type DisplayState, type DisplayTheme, type Guide, type Install, type InstallPlan, type Job, type LoginState, type MacSuggestion, type NightHoursEdit, numbers, type Passkey, type QueueItem, type RemoteAccess, type RemoteSettings, type RepoAdd, type RepoEdit, type RepoState, type Setup, type State, type Readiness, type WorkerConnect, type Workers } from "../api";
 import { account as accountOf, job as jobOf, repo as repoOf, state as stateOf, terminal as terminalOf, workers as workersOf } from "./builders";
 import type { Refusal } from "./refusals";
 
@@ -1038,6 +1038,7 @@ interface DisplayReq {
   alias: string;
   plan: string;
   choice: "set-up" | "remove";
+  theme?: DisplayTheme;
 }
 
 // REMOVE_DISPLAY is the plan that removes a wall display, the same on every worker.
@@ -1048,6 +1049,9 @@ function displayCall(api: FakeApi, method: string, url: URL, req: DisplayReq): R
   const alias = method === "GET" ? (url.searchParams.get("alias") ?? "") : req.alias;
   if (api.workerRefusal) return refused(api.workerRefusal);
   switch (url.pathname) {
+    case "/api/worker/display/theme":
+      api.workers = { ...api.workers, workers: api.workers.workers.map((w) => (w.alias === alias ? { ...w, wallDisplayTheme: req.theme } : w)) };
+      return json(200, {});
     case "/api/worker/display/check":
       return json(200, { check: api.displayChecks[alias] ?? { missing: [], warnings: [] } });
     case "/api/worker/display/state":

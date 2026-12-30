@@ -3,20 +3,23 @@ import { WorkerIcon } from "../WorkerIcon";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
+import { useTheme } from "./theme";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
 // The wall display (GET /display): a page to look at, with nothing to press. It shows one summary at a time, whole:
 // the server sends as many rows as fit (internal/server/display.go) and a count of the rest.
 export function WallDisplay() {
   const summary = useSummary();
-  useDimmed(isDimmed(summary));
+  const answer = lastData(summary);
+  useTheme(answer?.theme);
+  useDimmed(!!answer?.dimmed);
   return <Screen summary={summary} />;
 }
 
-// isDimmed is whether the page is dimmed: as the Mac last said, also while it is slow or can't be reached.
-function isDimmed(summary: Summary): boolean {
-  if (summary.kind === "ok") return summary.data.dimmed;
-  return summary.kind === "away" && !!summary.lastAnswer?.data.dimmed;
+// lastData is the Mac's last answer, also while it is slow or can't be reached: how the page looks goes by it.
+function lastData(summary: Summary): Display | undefined {
+  if (summary.kind === "ok") return summary.data;
+  return summary.kind === "away" ? summary.lastAnswer?.data : undefined;
 }
 
 // useDimmed marks the page dimmed or not (display.css has its colours), fading from one to the other where the browser
