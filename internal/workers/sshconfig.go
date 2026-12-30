@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -22,8 +23,10 @@ const systemSSHConfig = "/etc/ssh/ssh_config"
 
 // WriteWorkersSSHConfig is WriteSSHConfig with the Host entries of cfg's workers, as the config file has them now. The app
 // and the CLI both write the file, so each holds a lock from that read to the end of its write: from an older read, one
-// would take out the entry and host key of a worker the other just added.
-func WriteWorkersSSHConfig(cfg *config.Config, dir, include string) (string, error) {
+// would take out the entry and host key of a worker the other just added. Cloud workers' entries are left out when bin,
+// the ssh binary ("" is ssh on PATH), lacks their key exchange, as such an ssh refuses the whole file for naming it, or couldn't be asked; CloudCerts puts them
+// back once it can be.
+func WriteWorkersSSHConfig(cfg *config.Config, dir, include, bin string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -36,7 +39,12 @@ func WriteWorkersSSHConfig(cfg *config.Config, dir, include string) (string, err
 		return "", fmt.Errorf("locking %s: %w", lock.Name(), err)
 	}
 	_, _ = cfg.ReloadWorkers() // a config file that doesn't load leaves those held
-	return WriteSSHConfig(dir, include, HostEntriesOf(cfg, dir)...)
+	hosts := HostEntriesOf(cfg, dir)
+	isCloud := func(h HostEntry) bool { return h.Key != "" }
+	if slices.ContainsFunc(hosts, isCloud) && cloudKexWith(bin) != nil {
+		hosts = slices.DeleteFunc(hosts, isCloud)
+	}
+	return WriteSSHConfig(dir, include, hosts...)
 }
 
 // WriteSSHConfig writes code-factory's own SSH config file in dir, owner-only, and returns its path. It includes

@@ -23,8 +23,10 @@
 //	GET    /api/v1/workers/{id}  → Worker
 //	DELETE /api/v1/workers/{id}  → 204: the Sprite and its disk gone
 //
+//	POST   /api/v1/workers/ssh-token {publicKey} → {token, expiresAt, principal, extension} (sshtoken.go)
+//
 // A Worker is {id, name, host, user, port (0: 22), state: creating | ready | failed, usageCents, hostKeys}; it is
-// reachable over SSH, with the public key sent, once ready. hostKeys, optional, are its host's public SSH keys, each an
+// reachable over SSH once ready, with a certificate that carries an SSH token, never with the public key alone. hostKeys, optional, are its host's public SSH keys, each an
 // authorized_keys line with no options: named, by the time it is ready, the Mac connects to a host with one of them
 // only; left out, the Mac takes the key of the first connection. Usage is this month's, in US cents, as the account's is.
 //
@@ -387,7 +389,7 @@ func (w *Worker) check() error {
 }
 
 // CreateWorker asks Code Factory Cloud for a cloud worker named name, sending publicKey, the public half of this
-// Mac's cloud-worker key (one authorized_keys line): never the key. It answers as soon as the worker is made, often
+// Mac's cloud-worker key (one authorized_keys line): never the key. It doesn't let the Mac in: SSHToken does. It answers as soon as the worker is made, often
 // still WorkerCreating; Worker says when it is ready. CodeWorkersNotIncluded and CodeWorkerLimit refuse it.
 func (c *Client) CreateWorker(ctx context.Context, name, publicKey string) (Worker, error) {
 	tok, err := c.token()

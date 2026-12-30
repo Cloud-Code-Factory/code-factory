@@ -23,9 +23,13 @@ func (s *Server) cloudAvailability() *cloud.Availability {
 }
 
 // CloudWhy is why cloud workers take no job now, "" when they can (placement.Checker.CloudWhy): fresh reads the
-// account again.
+// account again. An account that can use them isn't enough: this Mac must also be able to reach them (CloudSSHWhy).
 func (s *Server) CloudWhy(ctx context.Context, fresh bool) string {
-	return s.cloudAvailability().Why(ctx, fresh)
+	why := s.cloudAvailability().Why(ctx, fresh)
+	if why == "" && s.CloudSSHWhy != nil {
+		return s.CloudSSHWhy(ctx, fresh) // the account was just seen to be good: a refusal may be over
+	}
+	return why
 }
 
 // cloudAccount reads the account, keeping what it says of cloud workers for the scheduler.

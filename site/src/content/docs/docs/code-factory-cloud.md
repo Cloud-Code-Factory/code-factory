@@ -228,9 +228,12 @@ details name:
   workers in your account, and signing back in brings them back; they are deleted only by **Remove** or by closing the
   account.
 - **The account doesn't include cloud workers.** Change your plan on **Your account**.
+- **This Mac's ssh is too old.** Cloud workers need OpenSSH 9.9 or later. Update macOS, then start Code Factory again. Until
+  then no cloud worker can be added either.
 
-No new job starts there meanwhile, by Auto or by **Start**. Jobs already running there finish, and new ones go to your
-other workers and, unless their repo is on **Workers only**, this Mac, which none of this affects.
+No new job starts there meanwhile, by Auto or by **Start**. Jobs already running there carry on, though for any reason
+but the spend cap this Mac can't reach them until you put it right. New ones go to your other workers and, unless their
+repo is on **Workers only**, this Mac, which none of this affects.
 
 If only one repo's jobs never go to cloud workers, the [Code Factory GitHub App](#the-code-factory-github-app) isn't
 installed on it.
@@ -243,9 +246,8 @@ cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **She
 refused, saying so. Once your account includes cloud workers, **Settings › Cloud** says where it is installed, with a link
 to install it (**Install the Code Factory GitHub App**) or to change its repos (**Change its repos**) on GitHub.
 
-**Install it on as few repos as you can: only the repos whose jobs should run on cloud workers.** A job's access
-reaches every repo the App is installed on, not only the job's own repo, so a repo you add widens what every job on a
-cloud worker can reach.
+A job's access reaches only that job's own repo, not the others the App is installed on. Still, **install it only on
+the repos whose jobs should run on cloud workers**.
 
 Each job there gets GitHub access of its own when it starts, for as long as it runs, even with this Mac asleep: gh and
 git in the job use short-lived tokens the worker gets for it, so its pushes, pull requests, comments, review requests
@@ -269,7 +271,7 @@ The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-can
 | **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Add a worker](/docs/add-a-worker/)) |
 | **Cost** | Billed by use to Code Factory Cloud, up to your spend cap | Your own machine, or what your host charges; nothing in Code Factory |
 | **GitHub** | The Code Factory GitHub App, per job or terminal, ending with it | gh's own sign-in on the worker, for as long as it lasts |
-| **Repos it can reach** | Only those the App is installed on | Whatever its gh sign-in reaches |
+| **Repos it can reach** | Each job, only its own repo | Whatever its gh sign-in reaches |
 | **Claude accounts** | Your own, signed in on it | Your own, signed in on it |
 | **Asleep when idle** | Yes, and awake while it has jobs | A Fly Sprite of your own, with `fly` signed in on this Mac; other machines are always on |
 | **Needs** | A Code Factory Cloud account that includes cloud workers | Nothing beyond the machine |
@@ -282,9 +284,16 @@ not pay for compute by use. Both kinds sit side by side, and Auto spreads jobs o
 ### How Code Factory reaches a cloud worker
 
 Over SSH, like any other worker, with a key of its own (`cloud_worker_key` in Code Factory's folder, made once,
-owner-only; only its public half is sent to Code Factory Cloud) and a `Host` entry in its own ssh config file
-(`ssh_config` in its folder), which includes your `~/.ssh/config`. Your `~/.ssh/config` is never written, and your own
-aliases keep working.
+owner-only; only its public half is sent to Code Factory Cloud), a certificate for that key and a `Host` entry in its
+own ssh config file (`ssh_config` in its folder), which includes your `~/.ssh/config`. Your `~/.ssh/config` is never
+written, and your own aliases keep working.
+
+The certificate (`cloud_worker_key-cert.pub`, readable by your user only) carries a token from Code Factory Cloud that lasts
+24 hours and lets this Mac in to all of your cloud workers. Code Factory renews it by itself halfway through, and as soon
+as this Mac wakes if it's due. Jobs carry on through a renewal, and an open terminal stays open or connects again by itself.
+If Code Factory Cloud can't be reached, Code Factory keeps using the certificate it has and tries again.
+
+The connection uses only a post-quantum key exchange (`mlkem768x25519-sha256`), which ssh has from OpenSSH 9.9.
 
 When Code Factory Cloud names a new cloud worker's SSH host keys, Code Factory keeps them in a file of that worker's
 own and connects only to a host that has one of them, from the first connection on; any other is refused. When it

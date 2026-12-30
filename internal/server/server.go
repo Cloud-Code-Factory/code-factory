@@ -145,6 +145,9 @@ type Server struct {
 	// WriteSSHConfig writes code-factory's own ssh config file again, with the Host entries of the config's cloud workers
 	// and of those added by their address: after one is added or removed. nil: no file (neither can be added).
 	WriteSSHConfig func() error
+	// CloudSSHWhy is why this Mac can't reach any cloud worker over SSH now, "" when nothing says so
+	// (workers.CloudCerts.Why); again asks Code Factory Cloud once more after a refusal. nil: nothing does.
+	CloudSSHWhy func(ctx context.Context, again bool) string
 	// CloseWorker ends the shared SSH connection to a worker, if one is open (workers.SSH.Close).
 	CloseWorker func(ctx context.Context, alias string)
 	// Connect makes the first connection to a machine added by its address (connect.go); nil: none can be.

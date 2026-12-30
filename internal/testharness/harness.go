@@ -182,6 +182,8 @@ type Options struct {
 	// (-R, -L, -D), as hosts such as Fly Sprites refuse ssh -R, but takes the options that turn it off. Its calls go
 	// to <WorkerHome>/../ssh.log.
 	FakeWorker bool
+	// OldSSH makes that fake ssh one that lacks the key exchange cloud workers need.
+	OldSSH bool
 	// WorkerHostname is the host ssh -G reports for the fake worker, such as a Fly Sprite's (*.sprites.dev); empty:
 	// localhost.
 	WorkerHostname string
@@ -590,6 +592,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		s.workerCLI = []string{"-ssh", fake, "-worker-path", bin + string(os.PathListSeparator) + nodeDir}
 		s.argv = append(s.argv, s.workerCLI...)
 		s.env = append(s.env, "FAKE_WORKER_HOME="+s.WorkerHome)
+		if o.OldSSH {
+			s.env = append(s.env, "FAKE_SSH_KEX=curve25519-sha256")
+		}
 		if o.WorkerHostname != "" {
 			s.env = append(s.env, "FAKE_WORKER_HOSTNAME="+o.WorkerHostname)
 		}
@@ -721,6 +726,7 @@ echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-G) echo "hostname ${FAKE_WORKER_HOSTNAME:-localhost}"; [ -n "$FAKE_WORKER_USER" ] && echo "user $FAKE_WORKER_USER"; exit 0 ;;
+	-Q) echo "${FAKE_SSH_KEX:-mlkem768x25519-sha256}"; exit 0 ;;
 	-R*|-L*|-D*|-W*) echo "fake ssh: forwarding refused" >&2; exit 255 ;;
 	-o) case "$2" in
 		ForwardAgent=no|ForwardX11=no|ClearAllForwardings=yes) ;;

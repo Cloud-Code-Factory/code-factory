@@ -99,11 +99,11 @@ _Avoid_: May run on workers (the box it replaced), placement setting
 A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac only. A repo that "may run on workers" has it off, even when Auto starts its jobs on the Mac only: a worker is checked for its account and tools.
 
 **Cloud worker**:
-A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file and a key of code-factory's own; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
+A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
 _Avoid_: managed worker, hosted worker
 
 **Code Factory GitHub App**:
-The GitHub App that gives jobs on cloud workers GitHub access: each job gets short-lived user access tokens that act as the operator, for the repos where the App is installed, through a grant that ends with the job. No gh sign-in is stored on a cloud worker (ADR 0013).
+The GitHub App that gives jobs on cloud workers GitHub access: each job gets short-lived user access tokens that act as the operator, for its own repo alone, on which the App must be installed, through a grant that ends with the job. No gh sign-in is stored on a cloud worker (ADR 0013).
 _Avoid_: bot, the GitHub integration
 
 **Spend cap**:
