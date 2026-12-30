@@ -350,13 +350,14 @@ func (s *session) endAccess() {
 // screen copies what the attach client draws to the browser until the pty ends, then closes with why.
 func (s *session) screen(ctx context.Context) {
 	buf := make([]byte, screenChunk)
+	first := opening{over: !s.tm.Remote()}
 	for {
 		n, err := s.pty.Read(buf)
 		if s.ending.Load() {
 			return // endAccess closes the socket, saying why
 		}
-		if n > 0 {
-			if werr := s.c.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
+		if show := first.take(buf[:n]); len(show) > 0 {
+			if werr := s.c.Write(ctx, websocket.MessageBinary, show); werr != nil {
 				return
 			}
 		}
@@ -366,6 +367,13 @@ func (s *session) screen(ctx context.Context) {
 	}
 	if ctx.Err() != nil {
 		return // torn down: nothing ended
+	}
+	if refused, ok := first.refused(); ok { // the client never ran, which says nothing of the pane
+		_ = s.c.Close(CloseUnreachable, unreachableWhy(refused))
+		return
+	}
+	if show := first.rest(); len(show) > 0 {
+		_ = s.c.Write(ctx, websocket.MessageBinary, show)
 	}
 	if s.tm.Remote() {
 		// The ssh the client ran over may have dropped and be back already: the session ended only if its pane is gone.

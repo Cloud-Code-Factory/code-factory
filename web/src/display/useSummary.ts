@@ -19,7 +19,7 @@ export type Summary =
   | { kind: "loading" }
   | { kind: "no-link" } // opened without a display link
   | { kind: "refused" } // the display token no longer works: nothing more is asked
-  | { kind: "ok"; data: Display; age?: number }
+  | { kind: "ok"; data: Display; age?: number; updating?: boolean } // updating: the Mac answers, but its new page isn't here yet
   | { kind: "away"; why: "unreachable" | "blocked"; lastAnswer?: LastAnswer; now: number };
 
 export interface LastAnswer {
@@ -68,6 +68,7 @@ function watch(token: string | null, show: (s: Summary) => void, replace: (html:
   let lastAnswer: LastAnswer | undefined;
   let fresh: Summary | undefined; // lastAnswer's while it isn't old: the same object, so a tick renders nothing
   let blockedAt: number | undefined; // when the Mac last said that this address is blocked, if nothing came after it
+  let updatingAt: number | undefined; // when the Mac last answered with another version's summary, if none of this one's came after it
   const page = pageName(document);
   let ctl = new AbortController();
 
@@ -76,9 +77,10 @@ function watch(token: string | null, show: (s: Summary) => void, replace: (html:
     const now = performance.now();
     if (blockedAt !== undefined && now - blockedAt < AWAY_MS) return { kind: "away", why: "blocked", lastAnswer, now };
     const age = now - (lastAnswer?.at ?? opened);
-    if (age >= AWAY_MS) return { kind: "away", why: "unreachable", lastAnswer, now };
+    const updating = updatingAt !== undefined && now - updatingAt < AWAY_MS;
+    if (age >= AWAY_MS && !updating) return { kind: "away", why: "unreachable", lastAnswer, now };
     if (!lastAnswer || !fresh) return { kind: "loading" };
-    return age > OLD_MS ? { kind: "ok", data: lastAnswer.data, age: Math.floor(age / 1000) } : fresh;
+    return age > OLD_MS ? { kind: "ok", data: lastAnswer.data, age: Math.floor(age / 1000), updating } : fresh;
   };
   const tick = window.setInterval(() => show(current()), TICK_MS);
   const stop = () => {
@@ -100,12 +102,15 @@ function watch(token: string | null, show: (s: Summary) => void, replace: (html:
       }
       if (data && page && data.page && data.page !== page) {
         // Another version's summary may not be one this page can show: what it has stays up until the new page is here.
+        updatingAt = performance.now();
+        blockedAt = undefined;
         const html = await fetchPage(ctl.signal, data.page);
         if (stopped) return;
         if (html) return replace(html);
       } else if (data) {
         lastAnswer = { data, at: performance.now() };
         fresh = { kind: "ok", data };
+        updatingAt = undefined;
         blockedAt = undefined;
         show(fresh);
       } else if (res.status === 429) {

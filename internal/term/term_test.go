@@ -613,7 +613,7 @@ func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
 	}{
 		"while its pane is looked up": {"display-message", refusal, why, CloseUnreachable},
 		"while its view is made":      {"new-session", refusal, why, CloseUnreachable},
-		"while it attaches":           {"attach-session", refusal, "", CloseUnreachable},
+		"while it attaches":           {"attach-session", refusal, why, CloseUnreachable},
 		"tmux failing":                {"new-session", "echo 'some tmux error' >&2; exit 1", "couldn't open that window", CloseSetup},
 	} {
 		tm, panes := privateTmux(t, [2]string{"work", "cat"})
@@ -625,11 +625,16 @@ func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
 		}}
 		conn := dial(ctx, t, serve(t, over, panes), "work")
 		var err error
-		for err == nil { // what ssh -t says is drawn first
-			_, _, err = conn.Read(ctx)
+		for err == nil {
+			var kind websocket.MessageType
+			var drew []byte
+			// The page takes any screen for a terminal that is back, and starts its retry wait over.
+			if kind, drew, err = conn.Read(ctx); err == nil && kind == websocket.MessageBinary {
+				t.Errorf("%s: %q was drawn", name, drew)
+			}
 		}
 		var closed websocket.CloseError
-		if !errors.As(err, &closed) || closed.Code != c.code || c.why != "" && closed.Reason != c.why {
+		if !errors.As(err, &closed) || closed.Code != c.code || closed.Reason != c.why {
 			t.Errorf("%s: %v, want %d %q", name, err, c.code, c.why)
 		}
 	}

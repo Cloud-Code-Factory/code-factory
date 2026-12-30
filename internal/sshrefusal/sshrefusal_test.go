@@ -25,3 +25,15 @@ func TestOnlySSHsOwnRefusalIsOne(t *testing.T) {
 		}
 	}
 }
+
+// Begins holds for a refusal however little of it has come, and for nothing a terminal draws.
+func TestWhatMayBeARefusalsStart(t *testing.T) {
+	for said, want := range map[string]bool{
+		"": true, "SSH sess": true, "\r\nSSH session rejected: rate_limited\r\n": true,
+		"\x1b[?1049h": false, "SSH keys": false, "S \x1b[H": false,
+	} {
+		if got := Begins(said); got != want {
+			t.Errorf("Begins(%q) = %v", said, got)
+		}
+	}
+}

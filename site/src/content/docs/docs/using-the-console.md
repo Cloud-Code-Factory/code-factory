@@ -65,6 +65,15 @@ That goes for a job, a terminal and a tmux window Code Factory doesn't own, and 
 **Terminals** view. The taskbar button also has the worker's name in a tag after the window's. A long name is cut short
 before the icon and the tag are; hover over the button for both names in full. A window on this Mac has neither.
 
+## Reconnecting a terminal
+
+While a window's terminal is disconnected, its title bar has a refresh icon, **Reconnect the terminal**, on a phone too.
+It's there when the connection was lost, when the terminal's worker can't be reached, and when the terminal couldn't be
+set up. The first two also try again by themselves, waiting up to 30 seconds between tries; a terminal that couldn't be
+set up doesn't. Click the icon to try now: it reconnects only that window's terminal, without reloading the page, and
+spins while a try is under way. It isn't there once the session, or a
+[remote device's access](/docs/remote-access/#what-ends-a-devices-terminal), has ended.
+
 ## Adding images to a Claude window
 
 Paste an image into a Claude window (a job's session, or a [terminal](/docs/concepts/terminals/) running Claude), or drop an

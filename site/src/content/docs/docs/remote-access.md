@@ -390,11 +390,8 @@ A live terminal that loses its connection, as when a phone sleeps or changes net
 says *The connection was lost: connecting again…* until its screen is back, and coming back to the page makes it try
 at once. The session carries on meanwhile. What you type into the terminal before its screen is back isn't sent.
 
-While a terminal is disconnected, its window's title bar has a refresh icon, **Reconnect the terminal**, on a phone too.
-Click it to try now rather than wait, up to 30 seconds between tries. It reconnects only that window's terminal, without
-reloading the page, and spins while a try is under way. It's also there when the terminal's worker can't be reached, and
-when the terminal couldn't be set up, which it doesn't try again by itself. It isn't there once the session, or the
-device's access, has ended.
+To try now rather than wait, use **Reconnect the terminal** in the window's title bar
+([Reconnecting a terminal](/docs/using-the-console/#reconnecting-a-terminal)).
 
 ### What ends a device's terminal
 

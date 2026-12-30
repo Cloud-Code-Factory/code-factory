@@ -577,6 +577,19 @@ describe("the wall display once Code Factory has another version of the page", (
     expect(reloaded).not.toHaveBeenCalled();
   });
 
+  it("says it is loading the new page, not that the Mac is away, for as long as the Mac answers", async () => {
+    await open(running);
+    serve = () => { throw new TypeError("network"); };
+    answer = ok(summary({ page: "def" }));
+    await pass(40 * POLL_MS);
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument();
+    expect(within(document.body).getByText(/^Code Factory was updated: loading its new page\. Last updated/)).toBeInTheDocument();
+
+    answer = () => { throw new TypeError("network"); };
+    await pass(20 * POLL_MS);
+    expect(within(document.body).getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+  });
+
   it("reloads when the new page shows nothing, once the Mac has a good page", async () => {
     await open({ page: "def" });
     expect(shown()).toBe("def");

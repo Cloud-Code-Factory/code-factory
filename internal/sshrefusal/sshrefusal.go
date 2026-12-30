@@ -13,8 +13,11 @@ type Error struct{ Reason string }
 
 func (e Error) Error() string { return "SSH session rejected: " + e.Reason }
 
+// start is how a refusal begins.
+const start = "SSH session rejected:"
+
 var (
-	refused = regexp.MustCompile(`^SSH session rejected: ?(.*)$`)
+	refused = regexp.MustCompile(`^` + start + ` ?(.*)$`)
 	// closing is ssh's own line after a session with a terminal.
 	closing = regexp.MustCompile(`^(Shared c|C)onnection to .* closed\.$`)
 	unsafe  = regexp.MustCompile(`[^ -~]+`)
@@ -55,4 +58,10 @@ func In(stdout, stderr string) (Error, bool) {
 func Said(said string) bool {
 	_, ok := In("", said)
 	return ok
+}
+
+// Begins is whether said, the first of what an ssh prints, may be a refusal's start: what comes next, or the end, tells.
+func Begins(said string) bool {
+	said = strings.TrimLeft(said, "\r\n ")
+	return strings.HasPrefix(said, start) || strings.HasPrefix(start, said)
 }

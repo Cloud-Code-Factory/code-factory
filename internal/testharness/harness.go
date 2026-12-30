@@ -751,7 +751,6 @@ done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
 if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
-	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
 	echo "SSH session rejected: rate_limited" >&2
 	exit 1
 fi
@@ -868,12 +867,6 @@ func (s *Server) WorkerRefuses(refuse bool) {
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
 		s.t.Fatal(err)
 	}
-}
-
-// WorkerRefusals is how many SSH sessions the fake worker has refused (WorkerRefuses).
-func (s *Server) WorkerRefusals() int {
-	b, _ := os.ReadFile(filepath.Join(s.WorkerHome, "..", "refused.log"))
-	return strings.Count(string(b), "\n")
 }
 
 // Restart kills the code-factory process if it is running and starts it again on the same folder, config, tmux
