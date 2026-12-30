@@ -223,6 +223,41 @@ func TestWorkersOnlyNamesAWorkerThatRefusedTheStart(t *testing.T) {
 	})
 }
 
+// At the spend cap a repo on cloud workers alone waits, naming its cloud worker and not the Mac. With the Mac on after them
+// its next job goes there, and the state says why the cloud worker is passed over; once the Mac is full too, each has its
+// reason.
+func TestTheStateSaysWhyAKindIsPassedOver(t *testing.T) {
+	testharness.Parallel(t)
+	s, fake := cloudWorkerServer(t)
+	edit := func(path, body string) {
+		t.Helper()
+		if code, b := s.Post(path, body); code != http.StatusOK {
+			t.Fatalf("%s %s: %d %s", path, body, code, b)
+		}
+	}
+	edit("/api/repo", `{"name":"acme/widgets","autoRunsOn":["cloud-workers"]}`)
+	fake.ReachSpendCap(true)
+	const capped = "spend cap for cloud workers is reached"
+	setAuto(t, s, true)
+	s.WaitFor("the card to name the cloud worker alone", func() bool {
+		s.GetJSON("/api/workers", &struct{}{}) // Settings › Workers reads the account again
+		got := placementNow(t, s).Repos[0].WaitingForWorker
+		return strings.HasPrefix(got, "Waiting for a worker: cf-test") && strings.Contains(got, capped) && !strings.Contains(got, "Mac")
+	})
+	setAuto(t, s, false)
+	edit("/api/repo", `{"name":"acme/widgets","autoRunsOn":["cloud-workers","mac"]}`)
+	r := placementNow(t, s).Repos[0]
+	if ms := r.Machines; !ms[0].Pick || ms[0].SessionsAtOnce != 0 || !strings.Contains(ms[1].Why, capped) || r.WaitingForWorker != "" {
+		t.Errorf("with the Mac on: %+v", r)
+	}
+	edit("/api/machine", `{"sessionsAtOnce":1}`)
+	edit("/api/start", `{"repo":"acme/widgets","number":3,"worker":""}`)
+	r = placementNow(t, s).Repos[0]
+	if ms := r.Machines; ms[0].Pick || ms[1].Pick || ms[0].Why != "its 1 session at once is in use" || !strings.Contains(ms[1].Why, capped) {
+		t.Errorf("with the Mac full: %+v", r)
+	}
+}
+
 // Never use workers and a worker choice don't go together: an edit that would leave both is refused whole, whichever of
 // them it asks for, and one that turns Never use workers off with the choice is saved.
 func TestNeverUseWorkersRefusesAWorkerChoice(t *testing.T) {

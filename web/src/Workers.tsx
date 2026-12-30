@@ -49,8 +49,18 @@ type Act = (at: string, what: () => Promise<unknown>, done: string, doneAt?: str
 export function WorkersSettings() {
   const [view, setView] = useState<Workers | null>(null);
   const [open, setOpen] = useState<string | null>(() => (opensTheMac(window.location.hash) ? MAC : null)); // the one place that is open
-  const [added, setAdded] = useState<string | null>(null); // the machine added here last
+  const [focused, setFocused] = useState<string | null>(null); // the machine whose line takes the focus: added, or linked to, here last
   const [said, setSaid] = useState<{ at: string; problem?: string; note?: string } | null>(null);
+  useEffect(() => {
+    // A link to the Mac's details followed here, such as a repo's Where jobs run in a checklist: they open in place.
+    const show = () => {
+      if (!opensTheMac(window.location.hash)) return;
+      setOpen(MAC);
+      setFocused(MAC);
+    };
+    window.addEventListener("hashchange", show);
+    return () => window.removeEventListener("hashchange", show);
+  }, []);
   const addButton = useRef<HTMLButtonElement>(null);
   const newId = useId();
 
@@ -101,14 +111,14 @@ export function WorkersSettings() {
   };
   const toggle = (place: string) => {
     setSaid(null);
-    setAdded(null);
+    setFocused(null);
     setOpen(open === place ? null : place);
   };
   const add = async (name: string, what: () => Promise<unknown>, done: string) => {
     const place = workerPlace(name);
     if (!(await act(NEW, what, done, place))) return false;
     setOpen(place);
-    setAdded(place);
+    setFocused(place);
     return true;
   };
   const remove = async (alias: string) => {
@@ -158,6 +168,7 @@ export function WorkersSettings() {
           platform={platformText(view.mac)}
           load={loadText(view.mac.jobs.length, view.machineSessionsAtOnce)}
           open={open === MAC}
+          takesFocus={focused === MAC}
           onToggle={() => toggle(MAC)}
         >
           <Jobs names={view.mac.jobs} />
@@ -192,10 +203,10 @@ export function WorkersSettings() {
               load={loadText(w.jobs.length, w.sessionsAtOnce)}
               extras={workerExtras(w)}
               open={open === place}
-              justAdded={added === place}
+              takesFocus={focused === place}
               onToggle={() => toggle(place)}
             >
-              <WorkerDetails worker={w} repos={view.repos} present={["mac", ...view.workers.map((x): MachineKind => (x.cloud ? "cloud-workers" : "my-workers"))]} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
+              <WorkerDetails worker={w} repos={view.repos} present={["mac", ...view.workers.map((x): MachineKind => (x.cloud ? "cloud-workers" : "my-workers"))]} macUncapped={view.machineSessionsAtOnce === 0} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
               {says(place)}
             </MachineRow>
           );
@@ -254,6 +265,7 @@ function WorkerDetails({
   worker,
   repos,
   present,
+  macUncapped,
   readOnly,
   act,
   reload,
@@ -262,6 +274,7 @@ function WorkerDetails({
   worker: Worker;
   repos: WorkerRepo[];
   present: MachineKind[]; // the kinds of machine there are
+  macUncapped: boolean; // the Mac has no sessions at once of its own
   readOnly: boolean;
   act: Act;
   reload: () => Promise<unknown>;
@@ -319,6 +332,7 @@ function WorkerDetails({
           worker={worker}
           repos={repos}
           present={present}
+          macUncapped={macUncapped}
           start={repairing?.start}
           readOnly={readOnly}
           numbers={numbers}

@@ -84,7 +84,7 @@ export function MachineRow({
   load,
   extras,
   open,
-  justAdded = false,
+  takesFocus = false,
   onToggle,
   children,
 }: {
@@ -94,15 +94,15 @@ export function MachineRow({
   load: string;
   extras?: string;
   open: boolean;
-  justAdded?: boolean; // it was added here just now: its line takes the focus the add form had
+  takesFocus?: boolean; // its line takes the focus: it was added just now, or a link here opened it
   onToggle: () => void;
   children: ReactNode;
 }) {
   const id = useId();
   const line = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (justAdded) line.current?.focus();
-  }, [justAdded]);
+    if (takesFocus) line.current?.focus();
+  }, [takesFocus]);
   return (
     <li aria-label={name} className="machine">
       <button ref={line} type="button" className="machine-line" aria-expanded={open} aria-controls={id} onClick={onToggle}>

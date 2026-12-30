@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { editRepo, type Machine, type RepoState } from "./api";
 import { useConsole } from "./consoleState";
-import { MACHINE_KINDS, orderLine, orderSaid } from "./machineKinds";
+import { kindNamed, MACHINE_KINDS, orderLine, orderSaid } from "./machineKinds";
 import { errorMessage } from "./Pending";
 import { useChipPopover } from "./popover";
 import { PopoverIcon } from "./PopoverIcon";
-import { KindsList, useSavedAtOnce } from "./WhereJobsRun";
+import { KindsList, macUncapped, useSavedAtOnce } from "./WhereJobsRun";
 
 // The machines of a repo's card, by who starts the work: beside Auto, where it runs (RunsOn) and where its next job would
 // go (nextJob); apart from it, the machine for what is started by hand (useByHand, ByHandOn).
@@ -26,7 +26,7 @@ function hasMenu(repo: RepoState): boolean {
 // problem line does once the popover is closed.
 export function RunsOn({ repo }: { repo: RepoState }) {
   const { submit, setProblem } = useConsole();
-  const { open, wrap, popoverId, button } = useChipPopover();
+  const { open, wrap, popoverId, close, button } = useChipPopover();
   const [failed, setFailed] = useState<string | null>(null);
   const openNow = useRef(open); // as it is once a save has failed
   useEffect(() => {
@@ -53,7 +53,17 @@ export function RunsOn({ repo }: { repo: RepoState }) {
       </button>
       {open && (
         <div id={popoverId} className="runs-on-popover">
-          <KindsList label="Where jobs run" present={repo.machines.map((m) => m.kind)} never={repo.neverUseWorkers} {...kinds} />
+          <KindsList
+            label="Where jobs run"
+            present={repo.machines.map((m) => m.kind)}
+            macUncapped={macUncapped(repo)}
+            never={repo.neverUseWorkers}
+            onLeave={() => {
+              button.ref.current?.focus(); // Settings gives the focus back to it
+              close();
+            }}
+            {...kinds}
+          />
           {failed && <p role="alert">Not saved: {failed}</p>}
         </div>
       )}
@@ -75,7 +85,7 @@ export function nextJob(repo: RepoState, paused: boolean): string | null {
 }
 
 // ByHand is the machine that what is started by hand goes to. worker is its alias, "" the Mac, and undefined when there is
-// no choice (no menu) or, with the Mac off for Auto, no worker. startWhy and terminalWhy are why the server would refuse a
+// no choice (no menu) or, with the Mac off for Auto, no worker of the kinds that are on. startWhy and terminalWhy are why the server would refuse a
 // start and a terminal there: their buttons wait for another pick.
 export interface ByHand {
   menu: boolean;
@@ -101,27 +111,30 @@ export function useByHand(repo: RepoState): ByHand {
     picked,
     choose,
     worker,
-    startWhy: worker === undefined ? "there are no workers: pick The Mac under By hand on to start it there" : shown?.startWhy,
+    startWhy: worker === undefined ? `there are no ${kindsOr(repo)}: pick The Mac under By hand on to start it there` : shown?.startWhy,
     terminalWhy: shown?.terminalWhy,
   };
 }
 
 // followed is the machine while none is picked: Auto's pick. While Auto has none it is the Mac, or with the Mac off for
-// Auto the first worker that can take a start by hand, else the first a terminal can open on, else the first; undefined
-// with no workers.
+// Auto the first worker, by the repo's order of kinds, that can take a start by hand, else the first a terminal can open
+// on, else the first; undefined with no workers of the kinds that are on: one of a kind that is off is only ever picked.
 function followed({ machines, autoRunsOn }: RepoState): string | undefined {
   const pick = machines.find((m) => m.pick);
   if (pick) return pick.worker;
   if (autoRunsOn.includes("mac")) return "";
-  const ws = machines.filter((m) => m.worker !== "");
+  const ws = autoRunsOn.flatMap((kind) => machines.filter((m) => m.kind === kind));
   return (ws.find((m) => !m.startWhy) ?? ws.find((m) => !m.terminalWhy) ?? ws[0])?.worker;
 }
+
+// kindsOr are the kinds that are on for the repo, as in "there are no My workers or Cloud workers".
+const kindsOr = (repo: RepoState) => repo.autoRunsOn.map((k) => kindNamed(k).name).join(" or ");
 
 // followedLabel names what followed gives: Auto's pick, or that it has none and what stands in for it.
 function followedLabel(repo: RepoState): string {
   const worker = followed(repo);
   const m = repo.machines.find((x) => x.worker === worker);
-  if (!m) return "No worker: terminals open on the Mac";
+  if (!m) return `Auto's pick: none, as there are no ${kindsOr(repo)}: terminals open on the Mac`;
   if (m.pick) return `Auto's pick: ${nameOf(m)}`;
   const why = whyOf(m);
   return `Auto's pick: none, so ${nameOf(m)}${why ? ` (${why})` : ""}`;

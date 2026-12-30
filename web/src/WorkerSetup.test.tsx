@@ -119,6 +119,26 @@ describe("A worker's setup checklist", () => {
     expect(boxes()).toEqual([["The Mac", true], ["My workers", true]]);
   });
 
+  it("says that the kinds below the Mac are seldom used while it has no limit, with a link that opens the Mac's details", async () => {
+    const api = fake(box({ setup: steps({ repos: { state: "needs-you" } }) }));
+    api.readiness.box = { status: "ready", checked };
+    const row = await openBox();
+    const repos = step(row, "Repos");
+    const note = () => within(repos).queryByRole("note", { name: "The Mac has no limit" });
+    expect(note()).toBeNull();
+    fireEvent.click(within(repos).getByRole("checkbox", { name: "My workers" }));
+    expect(note()).toHaveTextContent("My workers are used only when the Mac is slow or low on memory");
+    await within(row).findByText("Saved.");
+    fireEvent.click(within(note()!).getByRole("link", { name: "Set a limit" }));
+    const mac = screen.getByRole("listitem", { name: "The Mac" });
+    expect(within(mac).getByRole("button", { name: /^The Mac/ })).toHaveFocus();
+    fireEvent.change(within(mac).getByRole("spinbutton", { name: /^Sessions/ }), { target: { value: "2" } });
+    fireEvent.click(within(mac).getByRole("button", { name: "Save" }));
+    await within(mac).findByText("Saved.");
+    fireEvent.click(within(row).getByRole("button", { name: /^box/ }));
+    expect(note()).toBeNull();
+  });
+
   it("saves every change of a repo's order, one after the other, when they come fast", async () => {
     const api = fake(box({ setup: steps({ repos: { state: "needs-you" } }) }));
     api.readiness.box = { status: "ready", checked };

@@ -1,8 +1,12 @@
 package scheduler
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -172,5 +176,107 @@ func TestAKindWithNoMachinesSaysNothingCanStart(t *testing.T) {
 	w.pass()
 	if got := w.waiting(0); len(w.started) != 0 || !strings.HasPrefix(got, "Nothing can start: this repo's jobs run on Cloud workers only, and there are none.") {
 		t.Errorf("started %q, says %q", w.started, got)
+	}
+}
+
+// shown is what the console is given for the repo's machines: each one's why by its name, but where Auto runs alone, and
+// Auto's pick ("the Mac", or "" with none).
+func (w *placeWorld) shown() (whys map[string]string, pick string) {
+	whys = map[string]string{}
+	for _, m := range w.s.ShownMachines(w.cfg.RepoList()[0]) {
+		name := cmp.Or(m.Worker, "the Mac")
+		if m.Why != "" && !m.WhyAutoOnly {
+			whys[name] = m.Why
+		}
+		if m.Pick {
+			pick = name
+		}
+	}
+	return whys, pick
+}
+
+// When the next job goes past the first kind, every machine passed over before the pick has its reason.
+func TestEveryMachinePassedOverHasItsReason(t *testing.T) {
+	t.Run("the spend cap", func(t *testing.T) {
+		w := orderWorld(t, 1, cloud, mine, mac)
+		w.s.Placement.CloudWhy = (&cloudAccount{why: atCap, cached: atCap}).ask
+		if whys, pick := w.shown(); pick != "mini" || !maps.Equal(whys, map[string]string{"forge": atCap}) {
+			t.Errorf("picks %q, passed over %q", pick, whys)
+		}
+	})
+	t.Run("a start refused, and made on the next kind", func(t *testing.T) {
+		w := orderWorld(t, 1, cloud, mac)
+		start := w.s.startItem
+		w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
+			if worker == "forge" {
+				return state.Job{}, jobs.RefusedBy(worker, "worker forge", workers.It("can't reach GitHub for this job"))
+			}
+			return start(ctx, repo, kind, numbers, worker)
+		}
+		w.cfg.MachineSessions = 2
+		w.pass()
+		if got := w.machines(); !slices.Equal(got, []string{""}) {
+			t.Fatalf("started on %q", got)
+		}
+		if whys, pick := w.shown(); pick != "the Mac" || whys["forge"] != "it can't reach GitHub for this job" {
+			t.Errorf("picks %q, passed over %q", pick, whys)
+		}
+	})
+	t.Run("a start the Mac refused", func(t *testing.T) {
+		w := orderWorld(t, 1, mac, mine)
+		start := w.s.startItem
+		w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
+			if worker == "" {
+				return state.Job{}, jobs.RefusedBy(worker, "", workers.It("needs node"))
+			}
+			return start(ctx, repo, kind, numbers, worker)
+		}
+		w.pass()
+		if whys, pick := w.shown(); pick != "mini" && pick != "pi" || whys["the Mac"] != "it needs node" {
+			t.Errorf("picks %q, passed over %q", pick, whys)
+		}
+	})
+}
+
+// With no machine to take a job, the log's line and the card's give the reason of every machine of the kinds that are on,
+// and never name one of a kind that is off, whatever is wrong with it.
+func TestNoMachineOfAKindThatIsOffIsNamed(t *testing.T) {
+	for _, c := range []struct {
+		kinds      []config.MachineKind
+		log, waits string
+	}{
+		{kinds: []config.MachineKind{mine, mac}, log: "no machine can take a job (the Mac: its 1 session at once is in use; pi: it is unreachable; mini: it is unreachable)"},
+		{kinds: []config.MachineKind{mac}, log: "no machine can take a job (the Mac: its 1 session at once is in use)"},
+		{kinds: []config.MachineKind{mine}, log: "Waiting for a worker: pi is unreachable; mini is unreachable", waits: "Waiting for a worker: pi is unreachable; mini is unreachable"},
+		{kinds: []config.MachineKind{cloud}, log: "Waiting for a worker: forge: " + atCap, waits: "Waiting for a worker: forge: " + atCap},
+	} {
+		t.Run(fmt.Sprint(c.kinds), func(t *testing.T) {
+			var logged bytes.Buffer
+			was := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+			defer slog.SetDefault(was)
+			w := orderWorld(t, 1, c.kinds...)
+			w.put(state.Job{ID: "x", Repo: "acme/other", Numbers: []int{90}, Status: state.Working})
+			w.ready["pi"], w.ready["mini"] = workers.Readiness{Status: workers.Unreachable}, workers.Readiness{Status: workers.Unreachable}
+			w.s.Placement.CloudWhy = (&cloudAccount{why: atCap, cached: atCap}).ask
+			w.pass()
+			if want := fmt.Sprintf("why=%q\n", c.log); len(w.started) != 0 || !strings.Contains(logged.String(), want) {
+				t.Errorf("started %q, logged %s\nwant %s", w.started, logged.String(), want)
+			}
+			if got := w.waiting(0); got != c.waits {
+				t.Errorf("the card says %q, want %q", got, c.waits)
+			}
+		})
+	}
+}
+
+// With no machines of the kinds that are on, the card says the three ways out.
+func TestNothingCanStartSaysWhatToChange(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{ordered("acme/widgets", 1, mine, cloud)}, nil, 0)
+	got := w.waiting(0)
+	for _, want := range []string{"My workers and Cloud workers", "Add one in Settings › Workers", "change where Auto runs", "pick The Mac under By hand on"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("says %q, without %q", got, want)
+		}
 	}
 }

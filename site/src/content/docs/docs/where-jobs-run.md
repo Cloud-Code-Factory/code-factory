@@ -214,13 +214,17 @@ A worker can take a job when it is **ready** (its last readiness check passed) a
 one that is full, not ready, unreachable, not checked yet or memory-paused, that lacks one of the repo's
 [tools](#tools-a-repo-needs), or whose sign-in for the repo's [account](/docs/worker-sign-ins/#accounts-on-a-worker) isn't
 ready. It passes over this Mac while its own slots are all held, it is memory-paused or it is
-[slow](#while-this-mac-is-slow). This Mac has no cap by default, so the kinds under **The Mac** are seldom used until you set
-its **sessions at once**. When no machine can take a job, Auto starts nothing more in that repo until one can, and the log
+[slow](#while-this-mac-is-slow).
+
+This Mac has no cap by default, so the kinds below **The Mac** are used only while it is slow or low on memory. The list of
+kinds says so under them, with **Set a limit**, a link to the Mac's **sessions at once**: set it, and jobs go on to the next
+kind once the Mac is full. When no machine can take a job, Auto starts nothing more in that repo until one can, and the log
 says why for each machine of the kinds that are on.
 
 While Auto is on and not paused, the repo's card says where its next job would go, such as `next job: box`. When that isn't a machine of
-the first kind, it says why, such as `next job: The Mac (box: its 1 session at once is in use)`, and it says so when no machine
-can take one.
+the first kind, it gives the reason for each machine of the kinds before, such as `next job: The Mac (box: its 1 session at once
+is in use; mini: it is unreachable)`. When no machine can take one, it says so, with the reason for every machine of the kinds that
+are on. A machine of a kind that is off is never named.
 
 ## When no machine can take a job
 
@@ -228,8 +232,8 @@ While **The Mac** is off for a repo that has jobs to start, and no worker of the
 so, with why for each, such as `Waiting for a worker: box's 1 session at once is in use; mini is unreachable`. The jobs stay in the queue, and
 Auto starts them by itself once a worker can take them. Other repos carry on meanwhile.
 
-With no workers of the kinds that are on, the card says that nothing can start: add one, or change where Auto runs. The repo
-doesn't go back to this Mac by itself. You can still start a job on this Mac by hand (see [Start by hand](#start-by-hand)).
+With no workers of the kinds that are on, the card says that nothing can start, and what to change: add a worker, change where Auto
+runs, or start a job on this Mac [by hand](#start-by-hand). The repo doesn't go back to this Mac by itself.
 
 ## The Machines chip
 
@@ -284,9 +288,11 @@ named: it follows the machine Auto would use, and changes as that does. The mach
 A group with no machines is left out. A machine you pick stays picked until you reload the page or choose **Auto's pick**
 again. Auto never follows this menu, only the repo's [Where jobs run](#which-jobs-run-on-a-worker).
 
-When Auto has no pick, the first choice says so and names the machine used instead: this Mac, or a
-worker when **The Mac** is off for Auto. If there are then no workers, the menu says **No worker: terminals open on the Mac**; pick **The Mac** to
-start a job there all the same.
+When Auto has no pick, the first choice says so and names the machine used instead, with why Auto passes it over, such as
+`Auto's pick: none, so mini (it is unreachable)`. That is this Mac when **The Mac** is on for the repo. Otherwise it is the first
+worker, in the repo's order, that can take a job by hand, else the first a terminal can open on, else the first. A worker of
+a kind that is off is never used unless you pick it. With no workers of the kinds that are on, the menu says that terminals open
+on this Mac; pick **The Mac** to start a job there all the same.
 
 A machine that can't take a job now says why: its sessions at once are in use, it is still
 [being set up](/docs/add-a-worker/#the-setup-checklist), it is unreachable or not ready, the repo's account isn't ready

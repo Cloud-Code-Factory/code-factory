@@ -1,29 +1,36 @@
-import { useId, useRef, useState } from "react";
+import { type MouseEvent, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { RepoState } from "./api";
+import { MAC_DETAILS, parseSettings, settingsTabId, showMacDetails } from "./hash";
 import { MACHINE_KINDS, type MachineKind, kindNamed, orderSaid } from "./machineKinds";
 import { usePending } from "./Pending";
 
 // KindsList is a repo's Where jobs run: a row for each kind of machine, with a box that turns it on and buttons that move
 // it. The kinds that are on come first, in the order Auto tries them, then those that are off, which have no order. One
 // with no machines (present lists the kinds that have some) shows only while it is on. The only kind that is on stays on,
-// and with never (the repo's Never use workers is on) the kinds of worker can't be turned on; both say why. It keeps
-// nothing: onChange gets the whole new order, and value shows it once the host takes it. busy says it is being saved,
+// and with never (the repo's Never use workers is on) the kinds of worker can't be turned on; both say why. It
+// says when the Mac leaves the kinds below it next to nothing (MacNote), for which macUncapped is that the Mac has no
+// sessions at once of its own. It keeps nothing: onChange gets the whole new order, and value shows it once the host takes it. busy says it is being saved,
 // and disables nothing, which would lose the focus.
 export function KindsList({
   label,
   value,
   present,
+  macUncapped,
   never = false,
   readOnly = false,
   busy = false,
+  onLeave,
   onChange,
 }: {
   label: string; // its accessible name
   value: MachineKind[];
   present: MachineKind[];
+  macUncapped: boolean;
   never?: boolean;
   readOnly?: boolean;
   busy?: boolean;
+  onLeave?: () => void; // the note's link was followed to Settings: a popover closes
   onChange: (kinds: MachineKind[]) => void;
 }) {
   const id = useId();
@@ -93,10 +100,35 @@ export function KindsList({
           );
         })}
       </ul>
+      {macUncapped && value.includes("mac") && <MacNote below={value.slice(value.indexOf("mac") + 1)} onLeave={onLeave} />}
       <span role="status" aria-label={`${label}: the order`} className="visually-hidden">
         {changed && `Auto runs on ${orderSaid(value)}`}
       </span>
     </div>
+  );
+}
+
+// MacNote says that the kinds below the Mac are seldom used, as it takes every job while it has no limit, and links to
+// where one is set.
+function MacNote({ below, onLeave }: { below: MachineKind[]; onLeave?: () => void }) {
+  if (below.length === 0) return null;
+  const show = (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onLeave?.();
+    const tab = parseSettings(window.location.hash);
+    flushSync(showMacDetails); // the link is hidden with what it is in, so the focus can move
+    // From another tab the focus goes to the Workers tab, as SettingsTabLink's does; on it, the Mac's line takes it.
+    if (tab !== null && tab !== "workers") document.getElementById(settingsTabId("workers"))?.focus();
+  };
+  return (
+    <p role="note" aria-label="The Mac has no limit" className="kinds-note">
+      {below.map((k) => kindNamed(k).name).join(" and ")} are used only when the Mac is slow or low on memory, as
+      the Mac has no sessions at once of its own.{" "}
+      <a href={MAC_DETAILS} onClick={show}>
+        Set a limit
+      </a>
+    </p>
   );
 }
 
@@ -127,6 +159,9 @@ export function useSavedAtOnce(saved: MachineKind[], save: (kinds: MachineKind[]
   };
   return { value: chosen ?? saved, busy, onChange };
 }
+
+// macUncapped says whether the Mac has no sessions at once of its own, as the repo's machines have it.
+export const macUncapped = (repo: RepoState): boolean => repo.machines.some((m) => m.kind === "mac" && m.sessionsAtOnce === 0);
 
 // offersWorkers says whether Where jobs run shows for the repo, in its settings and on its card: there is a worker, or it
 // is set to use them.
