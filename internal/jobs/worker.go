@@ -79,13 +79,15 @@ func (m *Manager) WatchWorkers(ctx context.Context, every time.Duration) {
 	}
 }
 
-// screensFresh is how long after a worker was read its screens are still gone by: later, as when its hooks took long to
-// handle, each is read again.
+// screensFresh is how long after a worker's answer came its screens are still gone by: later, as when its hooks took long
+// to handle, each is read again. How long the answer took doesn't count, or a slow worker would be asked for each screen
+// apart, every round.
 const screensFresh = 2 * time.Second
 
-// screens are a worker's panes as one read of it, begun at at, found them. The zero value has none.
+// screens are a worker's panes as one read of it, begun at at and answered at came, found them. The zero value has none.
 type screens struct {
 	at    time.Time
+	came  time.Time
 	panes map[string]tmux.PaneRead
 }
 
@@ -93,7 +95,7 @@ type screens struct {
 // its session last changed.
 func (s screens) pane(id string, since time.Time) (tmux.PaneRead, bool) {
 	r, ok := s.panes[id]
-	return r, ok && since.Before(s.at) && time.Since(s.at) < screensFresh
+	return r, ok && since.Before(s.at) && time.Since(s.came) < screensFresh
 }
 
 // readWorker is one round of WatchWorkers on worker alias, whose live jobs with a spool are jobs. When the worker answers
@@ -118,7 +120,7 @@ func (m *Manager) readWorker(ctx context.Context, alias string, jobs []state.Job
 	if !ok {
 		return // its sessions stay as they were until it answers
 	}
-	seen.panes = c.Panes
+	seen.panes, seen.came = c.Panes, c.At
 	m.checkScreens(ctx, func(a string) bool { return a == alias }, grace, 0, seen)
 	if len(terms) == 0 {
 		return

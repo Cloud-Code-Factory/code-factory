@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
@@ -45,6 +46,8 @@ type Collected struct {
 	Tmux *TmuxSeen
 	// Panes is what the read of each pane asked for found, by its id. One whose screen passed panePartMax isn't there.
 	Panes map[string]tmux.PaneRead
+	// At is when the machine's answer came; zero when there was none.
+	At time.Time
 }
 
 // TmuxSeen is a machine's tmux server: its pid (0: none runs; -1: it couldn't be told), and the windows of
@@ -72,12 +75,17 @@ const (
 )
 
 // tmuxScript prints the machine's tmux server's pid ("0" when none runs, "?" when it couldn't be told), then the
-// windows of code-factory's session there (tmux.WindowsFormat). Windows that can't be listed while the session is
-// there make the pid "?" too: an empty list then would pass for a session that is gone.
+// windows of code-factory's session there (tmux.WindowsFormat). Only tmux's own answer that there is no server, or no
+// such session, counts as none, as tmux.Gone has it: any other failure makes the pid "?", since an empty list would pass
+// for a session that is gone, and end the terminals there.
 func (m Machine) tmuxScript() string {
 	t := m.a.tmux()
-	return fmt.Sprintf(`if p=$(%[1]s display-message -p '#{pid}' 2>&1); then :; else case "$p" in *"no server running"*|*"error connecting to"*) p=0;; *) p='?';; esac; fi
-if ws=$(%[1]s list-windows -t %[2]s -F %[3]s 2>/dev/null); then :; elif [ "$p" != 0 ] && %[1]s has-session -t %[2]s 2>/dev/null; then p='?'; ws=; else ws=; fi
+	return fmt.Sprintf(`none() { case "$1" in *"no server running on "*|*"error connecting to "*"(No such file or directory)"*) return 0;; esac; return 1; }
+if p=$(%[1]s display-message -p '#{pid}' 2>&1); then :; elif none "$p"; then p=0; else p='?'; fi
+if ws=$(%[1]s list-windows -t %[2]s -F %[3]s 2>&1); then :; else
+	case "$ws" in *"can't find session"*|*"no current target"*) ;; *) none "$ws" || p='?';; esac
+	ws=
+fi
 printf '%%s\n%%s\n' "$p" "$ws"
 exit 0`, t, quote("="+sessions.TmuxSession), quote(tmux.WindowsFormat))
 }
@@ -174,6 +182,7 @@ func (m Machine) Collect(ctx context.Context, spools []Spool, panes ...string) (
 	if err != nil {
 		return c, m.failed("collecting the spools and usage", err)
 	}
+	c.At = time.Now()
 	if len(gots) < len(spools) {
 		return c, fmt.Errorf("collecting the spools and usage%s: %d answers for %d spools", m.a.on(), len(gots), len(spools))
 	}

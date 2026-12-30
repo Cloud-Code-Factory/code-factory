@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -208,5 +209,37 @@ func TestASpoolAskingForAWholePartGetsOne(t *testing.T) {
 	}
 	if total >= workers.OutputCap {
 		t.Errorf("collected %d bytes: past the cap of %d", total, workers.OutputCap)
+	}
+}
+
+// Only tmux's own answer that its server or session isn't there says so: after any other failure the server can't be told,
+// so the empty list of windows ends no terminal.
+func TestACollectTellsAnUnreadableTmuxFromOneThatIsGone(t *testing.T) {
+	r := workerRig(t)
+	const list = `case "$*" in *display-message*) echo 42; exit 0;; esac; `
+	for name, c := range map[string]struct {
+		tmux string
+		want int
+	}{
+		"no server":             {`echo 'no server running on /tmp/x' >&2; exit 1`, 0},
+		"no socket":             {`echo 'error connecting to /tmp/x (No such file or directory)' >&2; exit 1`, 0},
+		"a socket out of reach": {`echo 'error connecting to /tmp/x (Permission denied)' >&2; exit 1`, -1},
+		"no session":            {list + `echo "can't find session: code-factory" >&2; exit 1`, 42},
+		"windows not listed":    {list + `echo 'fork failed: Resource temporarily unavailable' >&2; exit 1`, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\n"+c.tmux+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			script := "PATH=" + quote(bin) + ":$PATH\n" + r.machine.tmuxScript()
+			out, err := exec.Command("/bin/sh", "-c", script).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := parseTmux(out); got.Server != c.want || len(got.Windows) != 0 {
+				t.Errorf("read as %+v, want server %d and no windows", got, c.want)
+			}
+		})
 	}
 }

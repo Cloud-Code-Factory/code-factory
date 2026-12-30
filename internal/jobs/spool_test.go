@@ -17,6 +17,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -477,5 +478,21 @@ func TestAWorkerWhoseSpoolsCantBeReadHasItsScreensChecked(t *testing.T) {
 	m.readWorker(context.Background(), "cf-test", []state.Job{j}, time.Second)
 	if now, _ := m.Store.Job(j.ID); now.Status != state.Working {
 		t.Errorf("its answered prompt wasn't seen: %+v", now)
+	}
+}
+
+// A worker slow to answer still has its screens gone by: their age counts from when the answer came.
+func TestASlowAnswersScreensAreStillFresh(t *testing.T) {
+	now := time.Now()
+	s := screens{at: now.Add(-10 * time.Second), came: now, panes: map[string]tmux.PaneRead{"%1": {}}}
+	if _, ok := s.pane("%1", now.Add(-time.Minute)); !ok {
+		t.Error("a screen that just came is read again")
+	}
+	if _, ok := s.pane("%1", now.Add(-time.Second)); ok {
+		t.Error("a screen read before its job last changed is gone by")
+	}
+	s.came = now.Add(-screensFresh)
+	if _, ok := s.pane("%1", now.Add(-time.Minute)); ok {
+		t.Error("an old screen is gone by")
 	}
 }
