@@ -1141,7 +1141,7 @@ scenes.push({
       { repo: `${ORG}/docs-site`, numbers: [23], title: "Search the docs by version", auto: "off" },
     ],
     accounts: [account("", 38, 52), account("work", 74, 61, { capped })],
-    workerHealth: [{ worker: "forge", health: "ok" }, { worker: "mini", health: "ok" }],
+    workerHealth: [{ worker: "forge", kind: "own", health: "ok" }, { worker: "mini", kind: "own", health: "ok" }],
     workerMachines: [
       workerMachine({ worker: "forge", machine: { cpuPercent: 91, memoryUsedBytes: 38 * GB, memoryTotalBytes: 64 * GB, level: "warn" } }),
       workerMachine({ worker: "mini", machine: { cpuPercent: 7, memoryUsedBytes: 5 * GB, memoryTotalBytes: 16 * GB } }),
@@ -1169,7 +1169,7 @@ scenes.push({
       needsYouCount: 0,
       running: [
         { repo: `${ORG}/storefront`, numbers: [212, 214], title: "Gift cards at checkout", status: "working", seconds: 18 * 60 },
-        { repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", status: "merging", seconds: 101 * 60 },
+        { repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", workerKind: "own", status: "merging", seconds: 101 * 60 },
       ],
       runningCount: 2,
       failed: [{ repo: `${ORG}/docs-site`, title: "Dark mode for code blocks" }],

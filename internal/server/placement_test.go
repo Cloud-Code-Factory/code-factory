@@ -90,6 +90,7 @@ func TestAutoPutsJobsOnTheWorkerFirstThenThisMachine(t *testing.T) {
 	if on["cf-test"] != 1 || on[""] != 1 {
 		t.Errorf("jobs on %v, want one on cf-test and one here: %+v", on, st.Jobs)
 	}
+	saysKind(t, s, "cf-test", "own")
 	ms := st.Repos[0].Machines
 	if ms[1].SlotsHeld != 1 || !strings.Contains(ms[1].Why, "its 1 session at once is in use") {
 		t.Errorf("the full worker: %+v", ms[1])

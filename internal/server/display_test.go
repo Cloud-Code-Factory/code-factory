@@ -483,7 +483,7 @@ func TestTheSummaryHoldsOnlyWhatTheDisplayShows(t *testing.T) {
 	testharness.Parallel(t)
 	want := strings.Fields(`answeredAt dimmed page
 		needsYou needsYou.repo needsYou.numbers needsYou.pullRequest needsYou.title needsYou.wait needsYou.seconds needsYouCount
-		running running.repo running.numbers running.title running.worker running.status running.seconds running.unreachable runningCount
+		running running.repo running.numbers running.title running.worker running.workerKind running.status running.seconds running.unreachable runningCount
 		failed failed.repo failed.title failedCount
 		upNext upNext.repo upNext.numbers upNext.title upNext.auto upNextCount autoPaused
 		accounts accounts.name accounts.left accounts.left.window accounts.left.percent accountCount

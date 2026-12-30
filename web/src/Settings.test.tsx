@@ -113,7 +113,7 @@ describe("Settings", () => {
     render(<App />);
     const cloud = () => within(screen.getByRole("dialog", { name: "Settings" })).getByRole("region", { name: "Code Factory Cloud" });
     await within(await screen.findByRole("dialog", { name: "Settings" })).findByRole("region", { name: "Code Factory Cloud" });
-    expect(await within(cloud()).findByText(/Signed in as/)).toHaveTextContent("alice");
+    expect(await within(cloud()).findByText("alice")).toBeInTheDocument();
     fireEvent.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(settings()).not.toBeInTheDocument());
 

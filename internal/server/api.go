@@ -76,8 +76,8 @@ type State struct {
 	// WorkerMachines are each ready worker's resource use as last sampled in the background, in the config's order;
 	// a worker not sampled yet has none (resources.go).
 	WorkerMachines []WorkerMachine `json:"workerMachines,omitempty"`
-	// WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
-	// none without workers.
+	// WorkerHealth is each worker's kind and how it is, in the config's order, as the wall display's summary says it
+	// (display.go); none without workers.
 	WorkerHealth []WorkerHealth `json:"workerHealth,omitempty"`
 }
 
@@ -629,9 +629,11 @@ type WorkerMachine struct {
 	Sampled string             `json:"sampled"`
 }
 
-// WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+// WorkerHealth is a worker as every device sees it: its kind, for its icon, and whether it can take jobs, from its last
+// readiness check, in DisplayWorker's four words.
 type WorkerHealth struct {
 	Worker string `json:"worker"`
+	Kind   string `json:"kind" tstype:"'cloud' | 'own'"` // a cloud worker, or the operator's own (workerKind)
 	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 }
 
@@ -906,9 +908,10 @@ type DisplayJob struct {
 	Repo        string `json:"repo"`
 	Numbers     []int  `json:"numbers"`
 	Title       string `json:"title"`
-	Worker      string `json:"worker,omitempty"` // the worker it runs on; none for the Mac
-	Status      string `json:"status"`           // state.Status, which the display words as the console does
-	Seconds     int64  `json:"seconds"`          // since it started
+	Worker      string `json:"worker,omitempty"`                              // the worker it runs on; none for the Mac
+	WorkerKind  string `json:"workerKind,omitempty" tstype:"'cloud' | 'own'"` // as WorkerHealth's; none for the Mac, or a worker no longer in the config
+	Status      string `json:"status"`                                        // state.Status, which the display words as the console does
+	Seconds     int64  `json:"seconds"`                                       // since it started
 	Unreachable bool   `json:"unreachable,omitempty"`
 }
 

@@ -1,12 +1,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { RepoState } from "./api";
+import type { CloudApp, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf, state } from "./test/builders";
 
-// The Code Factory GitHub App: Settings' Cloud tab shows whether it is installed, and where,
-// with its install link; a repo without it says so, with the link, beside Where jobs run.
+// The Code Factory GitHub App: Settings' Cloud tab shows the repos it is installed on,
+// with Select repos; a repo without it says so, with the link, beside Where jobs run.
 
 const INSTALL = "https://github.com/apps/code-factory-cloud/installations/new";
 const alice = { login: "alice", id: 1234, relay: false, workers: true, workerLimit: 2 };
@@ -21,24 +21,38 @@ async function openCloudSettings() {
 }
 
 describe("The Code Factory GitHub App in Settings", () => {
-  it("says it isn't installed, with the install link", async () => {
-    const api = installFakeApi(state({ accounts: [] }));
-    api.cloud = { signedIn: true, account: { ...alice, app: { installed: false, repos: [], installUrl: INSTALL } }, accountPage: "https://cloud.example.net/account" };
+  const signedIn = (app: CloudApp) => {
+    installFakeApi(state({ accounts: [] })).cloud = { signedIn: true, account: { ...alice, app }, accountPage: "https://cloud.example.net/account" };
+  };
+  const expectSelectRepos = (section: HTMLElement) => {
+    const link = within(section).getByRole("link", { name: "Select repos" });
+    expect(link).toHaveAttribute("href", INSTALL);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  };
+
+  it.each([
+    ["not installed", false],
+    ["installed on no repo", true],
+  ])("says there are no repos yet, with Select repos: %s", async (_, installed) => {
+    signedIn({ installed, repos: [], installUrl: INSTALL });
     const section = await openCloudSettings();
-    expect(await within(section).findByText(/The Code Factory GitHub App isn't installed/)).toBeInTheDocument();
-    expect(within(section).getByRole("link", { name: "Install the Code Factory GitHub App" })).toHaveAttribute("href", INSTALL);
+    expect(await within(section).findByText("No repos yet: jobs can't run here")).toBeInTheDocument();
+    expectSelectRepos(section);
   });
 
-  it("names the repos it is installed on, with the link to add more", async () => {
-    const api = installFakeApi(state({ accounts: [] }));
-    api.cloud = {
-      signedIn: true,
-      account: { ...alice, app: { installed: true, repos: ["acme/widgets", "acme/gadgets"], installUrl: INSTALL } },
-      accountPage: "https://cloud.example.net/account",
-    };
+  it("names the repos it is installed on, with Select repos", async () => {
+    signedIn({ installed: true, repos: ["acme/widgets", "acme/gadgets"], installUrl: INSTALL });
     const section = await openCloudSettings();
-    expect(await within(section).findByText(/installed on acme\/widgets, acme\/gadgets/)).toBeInTheDocument();
-    expect(within(section).getByRole("link", { name: "Change its repos" })).toHaveAttribute("href", INSTALL);
+    expect(await within(section).findByText("Runs jobs for acme/widgets, acme/gadgets")).toBeInTheDocument();
+    expectSelectRepos(section);
+  });
+
+  it.each([[["acme/widgets"]], [[]]])("has no Select repos without an install address: %j", async (repos) => {
+    signedIn({ installed: repos.length > 0, repos });
+    const section = await openCloudSettings();
+    await within(section).findByText(/Runs jobs for|No repos yet/);
+    expect(within(section).queryByRole("link", { name: "Select repos" })).not.toBeInTheDocument();
   });
 });
 

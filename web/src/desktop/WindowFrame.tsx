@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { CloudIcon } from "../CloudIcon";
+import { WorkerIcon } from "../WorkerIcon";
 import { useKeyboardFit } from "../keyboardFit";
 import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
 import { TAP_SLOP } from "../terminalGestures";
@@ -11,7 +11,7 @@ import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TI
 // spaces or animations library.
 //
 // On a phone (onBack given) a window is only ever full screen: its bar starts with a back chevron to the Windows
-// list, then the cloud of one on a worker and its heading (name, status, actions), and while the on-screen keyboard is up it fits the space above it.
+// list, then the icon of one on a worker and its heading (name, status, actions), and while the on-screen keyboard is up it fits the space above it.
 //
 // Pressed, a window comes to the front at once. One small in Spotlight's column (onPlainClick given) comes only as a plain
 // click in it ends (plainClick), so that it can be used where it is, and doesn't move under the pointer.
@@ -93,8 +93,8 @@ function plainClick(e: ReactPointerEvent<HTMLElement>, node: HTMLElement, done: 
 
 export function WindowFrame(p: {
   label: string;
-  worker?: string; // the worker it runs on: a cloud before the heading, which stays whole however short the space is
-  workerUnnamed?: boolean; // the heading doesn't name the worker: the cloud says it to a screen reader
+  worker?: string; // the worker it runs on: its icon before the heading, which stays whole however short the space is
+  workerUnnamed?: boolean; // the heading doesn't name the worker: the icon says it to a screen reader
   heading: ReactNode; // the title bar's own content: name, badge, buttons
   rect: Rect; // where it shows on the desktop
   normal: Rect; // its own size, taken back when dragged off a side or out of maximized
@@ -270,7 +270,7 @@ export function WindowFrame(p: {
             </svg>
           </button>
         )}
-        <CloudIcon worker={p.worker} spoken={p.workerUnnamed} />
+        <WorkerIcon worker={p.worker} spoken={p.workerUnnamed} />
         <div className="win-heading">
           {p.heading}
           {p.attention && (

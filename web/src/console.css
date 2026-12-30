@@ -120,18 +120,29 @@ a.icon-button {
   height: 2em;
   padding: 0;
 }
-/* the link takes the look a button has already */
-a.icon-button {
+/* a link that looks like a button with words */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s1) var(--s3);
+  white-space: nowrap;
+}
+/* the links take the look a button has already */
+a.icon-button,
+a.button {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--control);
   color: inherit;
   text-decoration: none;
 }
-a.icon-button:hover {
+a.icon-button:hover,
+a.button:hover {
   border-color: var(--accent);
 }
-a.icon-button:focus-visible {
+a.icon-button:focus-visible,
+a.button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -139,34 +150,36 @@ svg.icon {
   display: block;
   flex: none;
 }
-/* The cloud before the name of what runs on a worker (CloudIcon): never cut or shrunk, the name is. In a line of text
+/* The cloud or server before the name of what runs on a worker (WorkerIcon): never cut or shrunk, the name is. In a line of text
    (a row's name) it sits on the text's line; in a title bar or taskbar button it is an item of its own. */
-.cloud {
+.runs-on {
   display: inline-block;
   flex: none;
 }
-.win-row-name > .cloud {
+.win-row-name > .runs-on,
+.run-name > .runs-on,
+.other-name > .runs-on {
   margin-right: 0.4em;
   vertical-align: -0.125em;
 }
-/* An Overview title wraps: beside its cloud, never under it, so the cloud isn't left on a line alone. */
-.overview-title:has(> .cloud) {
+/* An Overview title wraps: beside its icon, never under it, so the icon isn't left on a line alone. */
+.overview-title:has(> .runs-on) {
   display: flex;
   align-items: baseline;
   gap: 0.4em;
 }
-.overview-title > .cloud {
+.overview-title > .runs-on {
   top: 0.125em;
 }
 /* over the tap area a row's button stretches over the row, for its tooltip; a tap on it is still the button's */
-.win-row .cloud {
+.win-row .runs-on {
   position: relative;
   z-index: 1;
 }
-.win-title > .cloud {
+.win-title > .runs-on {
   font-size: 16px;
 }
-.task > .cloud {
+.task > .runs-on {
   font-size: 14px;
 }
 /* a primary button (a form's submit, or class="primary": Merge) is filled with the accent, which each theme sets; its
@@ -1345,6 +1358,13 @@ button.danger {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* an unowned tmux window's name, in Other windows: cut short as a row's name is */
+.other-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .run-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -2417,7 +2437,7 @@ button.terminal-live {
 
 /* a touch screen: tabs, buttons and a checkbox's row are a finger's height */
 @media (pointer: coarse) {
-  dialog.modal :is(button, [role="tab"]),
+  dialog.modal :is(button, a.button, [role="tab"]),
   dialog.modal .control > label {
     min-height: 44px;
   }
@@ -2657,8 +2677,48 @@ input[role="switch"]:checked::before {
 .cloud-offers p {
   margin: var(--s1) 0 0;
 }
-/* the status page's line, set apart from Sign in or Sign out above it */
-.cloud-settings > .actions + p {
+/* the signed-in account there, a row each: a name left and its value or buttons right, wrapping when narrow, a long name
+   or list of repos too */
+.cloud-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cloud-rows > li {
+  display: block;
+}
+.cloud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+dialog.modal .cloud-rows > li > .cloud-row:first-child {
+  margin-top: 0;
+}
+.cloud-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cloud-row > .cloud-row-text {
+  flex: 1 1 10rem;
+}
+.cloud-row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+/* the status page's line, last */
+.cloud-status {
+  margin: var(--s3) 0 0;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+}
+.cloud-rows + .cloud-status {
+  margin-top: 0;
+}
+.cloud-settings > .actions + .cloud-status {
   margin-top: var(--s4);
 }
 

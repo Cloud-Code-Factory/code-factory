@@ -390,7 +390,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
 	for _, wk := range s.cfg.WorkerList() {
-		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Health: s.workerHealth(wk)})
+		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Kind: workerKind(wk), Health: s.workerHealth(wk)})
 	}
 	toolsOn := s.toolsOnWorkers()
 	st.DefaultModel = s.cfg.GlobalModel()
