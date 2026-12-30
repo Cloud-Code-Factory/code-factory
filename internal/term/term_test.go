@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -151,6 +153,34 @@ func write(ctx context.Context, t *testing.T, c *websocket.Conn, typ websocket.M
 	}
 }
 
+// logBuffer keeps what is logged, for a test to read while the server's goroutines still log.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLog returns what is logged from now until the test is over, which still goes where it went before. slog's
+// default logger writes through the log package, whose output, unlike that logger, can be put back as it was.
+func captureLog(t *testing.T) *logBuffer {
+	t.Helper()
+	logged, was := &logBuffer{}, log.Writer()
+	log.SetOutput(io.MultiWriter(was, logged))
+	t.Cleanup(func() { log.SetOutput(was) })
+	return logged
+}
+
 // clients lists the clients on tm's server by size.
 func clients(tm *tmux.Tmux) string {
 	out, _ := tm.Run(context.Background(), "list-clients", "-F", "#{client_width}x#{client_height}")
@@ -219,7 +249,8 @@ func TestTerminal(t *testing.T) {
 }
 
 // When tmux refuses the keys (here a read-only client is attached, which tmux 3.7 on makes the current client), they
-// are dropped and the terminal stays open; keys typed once tmux takes them again arrive.
+// are dropped and the terminal stays open; keys typed once tmux takes them again arrive. The client stays until the log
+// says the keys were refused: a pong does not say so, as keys are typed beside the loop that answers a ping.
 func TestTerminalStaysWhenTypingFails(t *testing.T) {
 	tm, panes := privateTmux(t, [2]string{"work", "cat"})
 	base := serve(t, tm, panes)
@@ -246,7 +277,11 @@ func TestTerminalStaysWhenTypingFails(t *testing.T) {
 	if err := tm.Type(ctx, panes["work"], []byte("x")); err == nil {
 		t.Skip("this tmux takes keys with a read-only client attached")
 	}
+	logged := captureLog(t)
 	write(ctx, t, c, websocket.MessageBinary, "dropped\r")
+	waitFor(t, "tmux to refuse the keys", func() bool {
+		return strings.Contains(logged.String(), "terminal: keys dropped")
+	})
 	write(ctx, t, c, websocket.MessageText, `{"type":"ping"}`)
 	if got := readText(ctx, t, c); got != `{"type":"pong"}` {
 		t.Fatalf("ping answered %q", got)
