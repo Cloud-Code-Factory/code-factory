@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { CloudIcon } from "../CloudIcon";
+import { WorkerIcon } from "../WorkerIcon";
 import { useKeyboardFit } from "../keyboardFit";
 import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
 import { TAP_SLOP } from "../terminalGestures";
@@ -94,7 +94,7 @@ function plainClick(e: ReactPointerEvent<HTMLElement>, node: HTMLElement, done: 
 export function WindowFrame(p: {
   label: string;
   worker?: string; // the worker it runs on: a cloud before the heading, which stays whole however short the space is
-  workerUnnamed?: boolean; // the heading doesn't name the worker: the cloud says it to a screen reader
+  workerUnnamed?: boolean; // the heading doesn't name the worker: the icon says it to a screen reader
   heading: ReactNode; // the title bar's own content: name, badge, buttons
   rect: Rect; // where it shows on the desktop
   normal: Rect; // its own size, taken back when dragged off a side or out of maximized
@@ -270,7 +270,7 @@ export function WindowFrame(p: {
             </svg>
           </button>
         )}
-        <CloudIcon worker={p.worker} spoken={p.workerUnnamed} />
+        <WorkerIcon worker={p.worker} spoken={p.workerUnnamed} />
         <div className="win-heading">
           {p.heading}
           {p.attention && (

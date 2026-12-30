@@ -19,6 +19,7 @@ import { UseFigures } from "./Resources";
 import { CloseIcon, WINDOW_CLOSE, WindowButton } from "./RowIcons";
 import { ClearFinishedButton, DismissButton, ResumeButton, StopButton, UnknownWindows } from "./Stop";
 import { JobTerminal, TerminalAllowed } from "./Terminal";
+import { WorkerIcon } from "./WorkerIcon";
 
 // Blank terminals: a shell (in a repo's checkout) or a Claude Code session (in a worktree of its own) opened by hand, in a tmux window of their own:
 // the session has no prompt, but a triage terminal's (Start triage) starts with /triage <n>, and a review terminal's
@@ -220,6 +221,7 @@ function RepoGroup({
             <Row
               key={j.id}
               name={j.name}
+              worker={j.worker}
               buttons={
                 <>
                   {j.live && <WindowButton does="Show window" of={j.name} onClick={() => onShowJob(j)} />}
@@ -249,6 +251,7 @@ function RepoGroup({
             <Row
               key={t.id}
               name={t.name}
+              worker={t.worker}
               buttons={
                 <>
                   <WindowButton does="Show window" of={t.name} onClick={() => onShowTerminal(t)} />
@@ -267,14 +270,15 @@ function RepoGroup({
   );
 }
 
-// Row is a job's or blank terminal's row: its name with its buttons at the right edge, then the rest of it below, so
+// Row is a job's or blank terminal's row: its worker's icon and its name, with its buttons at the right edge, then the rest of it below, so
 // that however long the text is it never moves them. A name too long for the line is cut short, and its tooltip has it
 // in full.
-function Row({ name, buttons, children }: { name: string; buttons: ReactNode; children: ReactNode }) {
+function Row({ name, worker, buttons, children }: { name: string; worker?: string; buttons: ReactNode; children: ReactNode }) {
   return (
     <li>
       <div className="run-head">
         <span className="run-name" title={name}>
+          <WorkerIcon worker={worker} />
           {name}
         </span>
         <span className="run-buttons">{buttons}</span>

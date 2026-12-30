@@ -142,7 +142,7 @@ export interface DeskItem {
   status?: string;
   statusKey?: string;
   worker?: string;
-  taskWorker?: string; // an unowned tmux window's worker: named on its taskbar button, but not in its title bar or the Windows list, where only its cloud (CloudIcon) says it
+  taskWorker?: string; // an unowned tmux window's worker: named on its taskbar button, but not in its title bar or the Windows list, where only its icon (WorkerIcon) says it
   why?: string; // waiting on you: why, as Needs you says it, and what to know before answering
   note?: string;
   details?: ReactNode; // what else the row shows: a job's issue links, pull request, use figures and error
@@ -152,7 +152,7 @@ export interface DeskItem {
 export interface Closed {
   key: string;
   label: string;
-  worker?: string; // the worker it's on, for its button; a phone's Windows list has its cloud alone
+  worker?: string; // the worker it's on, for its button; a phone's Windows list has its icon alone
 }
 
 export function Desktop({

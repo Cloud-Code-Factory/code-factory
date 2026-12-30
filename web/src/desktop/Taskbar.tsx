@@ -1,4 +1,4 @@
-import { CloudIcon } from "../CloudIcon";
+import { WorkerIcon } from "../WorkerIcon";
 
 // The taskbar: a button per window, minimized or not, and one per tmux window code-factory doesn't own that isn't
 // open yet, in one A to Z order by name (Desktop.tsx sorts them, with order.ts). A click shows a window (or minimizes the one in front); a window waiting on you shows a badge, and
@@ -37,7 +37,7 @@ export function Taskbar({ items, onActivate }: { items: TaskItem[]; onActivate: 
             data-flash={it.flash || undefined}
             onClick={() => onActivate(it.key)}
           >
-            <CloudIcon worker={it.worker} tooltip={false} />
+            <WorkerIcon worker={it.worker} tooltip={false} />
             <span className="task-label">{it.name}</span>
             {it.worker && <span className="task-worker">{it.worker}</span>}
             {it.attention && (

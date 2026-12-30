@@ -75,6 +75,7 @@ import { useFavicon } from "./favicon";
 import { MachineFigures } from "./Resources";
 import { SlowMac } from "./SlowMac";
 import { UpdateBanner, updateShown } from "./Update";
+import { kindsOf, WorkerKinds } from "./WorkerIcon";
 import { browserPush } from "./webPush";
 import { InstallBanner } from "./Install";
 import { consoleLevel } from "./webInstall";
@@ -443,6 +444,7 @@ export function App() {
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
     <CloningRepos.Provider value={load.kind === "ok" ? cloningIn(load.state.repos) : []}>
+    <WorkerKinds.Provider value={load.kind === "ok" ? kindsOf(load.state.workerHealth) : kindsOf(undefined)}>
     <SkipCloseConfirm.Provider value={load.kind === "ok" && load.state.skipCloseTerminalConfirm === true}>
       {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
           and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
@@ -769,6 +771,7 @@ export function App() {
         )}
       </main>
     </SkipCloseConfirm.Provider>
+    </WorkerKinds.Provider>
     </CloningRepos.Provider>
     </TerminalAllowed.Provider>
     </NamesFolders.Provider>

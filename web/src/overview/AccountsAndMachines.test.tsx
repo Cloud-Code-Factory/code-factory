@@ -66,10 +66,10 @@ describe("Overview's Machines", () => {
     open({
       machine: use({ cpuPercent: undefined, level: "warn" }),
       workerHealth: [
-        { worker: "forge", health: "ok" },
-        { worker: "broken", health: "problem" },
-        { worker: "unseen", health: "checking" },
-        { worker: "fresh", health: "setting-up" },
+        { worker: "forge", kind: "own", health: "ok" },
+        { worker: "broken", kind: "own", health: "problem" },
+        { worker: "unseen", kind: "own", health: "checking" },
+        { worker: "fresh", kind: "own", health: "setting-up" },
       ],
       workerMachines: [workerMachine({ worker: "forge", machine: use({ level: "critical" }) }), workerMachine({ worker: "broken" })],
     });

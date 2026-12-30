@@ -409,7 +409,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 		case v.WaitsOnYou:
 		case v.Live:
 			_, down := s.Jobs.Away(window.OfJob(j))
-			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: jobTitle(j), Worker: j.Worker,
+			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: jobTitle(j), Worker: j.Worker, WorkerKind: s.jobWorkerKind(j.Worker),
 				Status: v.Status, Seconds: secondsSince(v.Started, now), Unreachable: down})
 		case v.Failed:
 			d.Failed = append(d.Failed, DisplayFailure{Repo: j.Repo, Title: jobTitle(j)})
@@ -522,6 +522,24 @@ func secondsSince(at string, now time.Time) int64 {
 		return 0
 	}
 	return max(0, int64(now.Sub(t)/time.Second))
+}
+
+// workerKind is which of the two kinds of worker wk is: a cloud worker, or the operator's own, a Fly Sprite they set up
+// included.
+func workerKind(wk config.Worker) string {
+	if wk.Cloud != nil {
+		return "cloud"
+	}
+	return "own"
+}
+
+// jobWorkerKind is the kind of the worker a job runs on; "" for the Mac, or for a worker no longer in the config.
+func (s *Server) jobWorkerKind(alias string) string {
+	wk, ok := s.cfg.Worker(alias)
+	if !ok {
+		return ""
+	}
+	return workerKind(wk)
 }
 
 // workerHealth is a worker's health, for the summary and the state: being set up, else as its last readiness check found
