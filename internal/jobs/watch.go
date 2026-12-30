@@ -15,6 +15,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
+	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
 // A live job moves between working, needs you and turn ended. Its session's hooks say so first (Hook); the screen
@@ -152,6 +153,7 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		// dropped: the screen check sees a prompt that comes up, and lostStop ends a turn left with nothing running.
 		if ev.NotificationType == "idle_prompt" && j.Pane != "" && tm != nil {
 			seen, running, _ := tm.PaneStateAgents(ctx, j.Pane)
+			m.noteRead(window.OfJob(j), seen != tmux.StateNotResponding)
 			switch {
 			case seen == tmux.StateNotResponding:
 				return nil // can't tell: the screen check takes over, as for one still at work
@@ -239,6 +241,7 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 			return end(ctx, false)
 		}
 		seen, running, _ := tm.PaneStateAgents(ctx, j.Pane)
+		m.noteRead(window.OfJob(j), seen != tmux.StateNotResponding)
 		switch {
 		case seen == tmux.StateNotResponding:
 			return m.noteStop(ctx, j, last)
@@ -395,12 +398,13 @@ func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 
 // checkMacScreens is the screen check of the Mac's jobs (checkScreens). It reads the tmux server's pid first
 // (noteServer): a job whose session ended with the server it ran on failed for that. When that read times out, the
-// jobs' screens aren't read in this check, as if none of them responded.
+// jobs' screens aren't read in this check, and none of them is responding.
 func (m *Manager) checkMacScreens(ctx context.Context, grace, most time.Duration) {
 	if err := m.noteServer(ctx); errors.Is(err, context.DeadlineExceeded) {
 		for _, j := range m.Store.Jobs() {
-			if j.Worker == "" {
+			if j.Worker == "" && j.Status.Live() && j.Pane != "" {
 				m.idle.skip(j.ID)
+				m.noteRead(window.OfJob(j), false)
 			}
 		}
 		return
@@ -412,10 +416,11 @@ func (m *Manager) checkMacScreens(ctx context.Context, grace, most time.Duration
 // (the prompt answered, or a line typed after its turn ended) puts it back to working, a working job idle and
 // unchanged for grace has ended its turn (its Stop hook lost, lostStop), and a session that ended
 // (exited or crashed; its window gone or showing a dead pane) makes it a failed job. A job whose screen couldn't be read
-// (not responding) is left as it is, and one whose next step waited for its session to respond takes it. A job whose status changed
-// within grace is left alone, so a hook's word isn't undone by a screen that hasn't caught up yet. The jobs are those on
-// the machines on says; most is the most idle time one check adds (idleFor).
+// (not responding) is left as it is and marked so (NotResponding), and one whose next step waited for its session to
+// respond takes it. A job whose status changed within grace is left alone, so a hook's word isn't undone by a screen that
+// hasn't caught up yet. The jobs are those on the machines on says; most is the most idle time one check adds (idleFor).
 func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, grace, most time.Duration) {
+	m.screens.keep(window.All(m.Store.Jobs(), m.Store.Terminals()))
 	for _, j := range m.Store.Jobs() {
 		if !on(j.Worker) || !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || !m.WorkerReachable(j.Worker) || m.recoveringOnReach(j.Worker) {
 			continue // a job whose worker can't be reached is left as it is until the worker is back
@@ -434,6 +439,7 @@ func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, 
 		if !onLost {
 			var pid int
 			seen, agents, screen, pid = m.TmuxOf(j.Worker).PaneStateServer(ctx, j.Pane)
+			m.noteRead(window.OfJob(j), seen != tmux.StateNotResponding)
 			if j.Worker != "" && pid > 0 {
 				m.noteWorkerServer(j.Worker, pid)
 				_, onLost = m.lostWith(j)
