@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -71,6 +72,26 @@ func TestContractCollect(t *testing.T) {
 			t.Errorf("a collect took %d round trips", n)
 		}
 	})
+}
+
+// The panes asked for, and the root process of each pane, come on a collect's one round trip too. A pane that isn't there
+// is gone, and what is no pane id is never asked for.
+func TestACollectReadsPanes(t *testing.T) {
+	r := workerRig(t)
+	before := r.trips()
+	c, err := r.machine.Collect(context.Background(), nil, "%999", "%1; touch pwned")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := c.Panes["%999"]; !ok || p.State != tmux.StateGone || len(c.Panes) != 1 {
+		t.Errorf("panes: %+v", c.Panes)
+	}
+	if c.Tmux == nil || c.Tmux.PIDs == nil {
+		t.Errorf("tmux: %+v", c.Tmux)
+	}
+	if n := r.trips() - before; n != 1 {
+		t.Errorf("%d round trips", n)
+	}
 }
 
 // However much the spools have gained, each spool's part is bounded so that the whole answer stays under the cap on

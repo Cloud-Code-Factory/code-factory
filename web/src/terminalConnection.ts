@@ -9,6 +9,7 @@ const SETUP = 4001; // internal/term CloseSetup: the terminal couldn't be set up
 // internal/term CloseUnreachable: the job's worker can't be reached. Its session carries on there: the terminal
 // connects again, as after a close with none of these codes, which is a lost connection.
 const UNREACHABLE = 4002;
+const CANT_REACH = "the worker can't be reached"; // internal/term CantReach: its reason, unless the worker refused
 const ACCESS = 4003; // internal/term CloseAccess: this device's access ended (signed out, revoked); the session carries on
 // Connecting again waits longer each time: RETRY_FIRST doubled, up to RETRY_LAST, started over once the screen is back.
 const RETRY_FIRST = 2000;
@@ -27,7 +28,10 @@ export type Size = { cols: number; rows: number };
 
 // Closed is why the terminal isn't connected: for good, or, when lost or unreachable, until it has connected again. After
 // a failed setup, only reconnect connects it again.
-export type Closed = { how: "ended" | "setup" | "access"; why?: string } | { how: "lost" | "unreachable"; why?: undefined };
+// Unreachable has a why when the worker refused the connection.
+export type Closed =
+  | { how: "ended" | "setup" | "access" | "unreachable"; why?: string }
+  | { how: "lost"; why?: undefined };
 
 // Events is what to do with what comes.
 export type Events = {
@@ -129,7 +133,8 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
       if (e.code === ENDED) finish({ how: "ended" });
       else if (e.code === ACCESS) finish({ how: "access" });
       else if (e.code === SETUP) finish({ how: "setup", why: e.reason });
-      else retryLater(e.code === UNREACHABLE ? "unreachable" : "lost");
+      else if (e.code !== UNREACHABLE) retryLater({ how: "lost" });
+      else retryLater({ how: "unreachable", why: e.reason === CANT_REACH ? undefined : e.reason });
     };
     expectScreen(s);
   };
@@ -137,12 +142,12 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
     clearTimeout(alive);
     alive = setTimeout(() => {
       if (s !== socket || hidden()) return; // hidden, it is left to wake
-      retryLater("lost");
+      retryLater({ how: "lost" });
       s.close();
     }, OPEN_MS);
   };
-  const retryLater = (how: "lost" | "unreachable") => {
-    disconnect(how);
+  const retryLater = (closed: Closed & { how: "lost" | "unreachable" }) => {
+    disconnect(closed);
     retry = setTimeout(reconnect, wait);
     wait = Math.min(2 * wait, RETRY_LAST);
   };
@@ -154,13 +159,13 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
     on.closed(closed);
     on.ready();
   };
-  const disconnect = (how: "lost" | "unreachable") => {
+  const disconnect = (closed: Closed & { how: "lost" | "unreachable" }) => {
     socket = null;
     away = true;
     checking = false;
     clearTimeout(alive);
     setTrying(false);
-    on.closed({ how });
+    on.closed(closed);
   };
   // reconnect opens a new socket, unless this device's access has ended. Not while the page is hidden: wake does it
   // once the page is back.
@@ -193,7 +198,7 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
     alive = setTimeout(
       () => {
         if (s !== socket || hidden()) return;
-        disconnect("lost");
+        disconnect({ how: "lost" });
         s.close();
         wait = RETRY_FIRST;
         reconnect();

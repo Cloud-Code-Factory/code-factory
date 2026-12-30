@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/install"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -92,7 +93,7 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		select {
 		case <-g.here:
 		default:
-			if !workers.IsUnreachable(err) {
+			if !workers.IsUnreachable(err) && !sshrefusal.Said(install.Text(said)) {
 				what = "the test's folder couldn't be made there"
 			}
 		}

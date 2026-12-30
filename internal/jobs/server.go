@@ -179,6 +179,26 @@ func (m *Manager) forgetWorkerWindows(keep []string) {
 	m.serversMu.Lock()
 	defer m.serversMu.Unlock()
 	maps.DeleteFunc(m.workerWindows, func(alias string, _ []tmux.Window) bool { return !slices.Contains(keep, alias) })
+	maps.DeleteFunc(m.workerPIDs, func(alias string, _ map[string]int) bool { return !slices.Contains(keep, alias) })
+}
+
+// noteWorkerPIDs records the root process of each live pane on worker alias's tmux server, as a round trip to it read them.
+func (m *Manager) noteWorkerPIDs(alias string, pids map[string]int) {
+	m.serversMu.Lock()
+	defer m.serversMu.Unlock()
+	if m.workerPIDs == nil {
+		m.workerPIDs = map[string]map[string]int{}
+	}
+	m.workerPIDs[alias] = pids
+}
+
+// WorkerPanePIDs is every live pane on worker alias's tmux server with its root process's pid, as last read (collect);
+// false when it wasn't yet. The map isn't to be changed.
+func (m *Manager) WorkerPanePIDs(alias string) (map[string]int, bool) {
+	m.serversMu.Lock()
+	defer m.serversMu.Unlock()
+	pids, ok := m.workerPIDs[alias]
+	return pids, ok
 }
 
 // lastWorkerWindows is the windows last read on each worker, by alias.

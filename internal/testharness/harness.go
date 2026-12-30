@@ -150,6 +150,8 @@ type Options struct {
 	GhDelay time.Duration
 	// Refresh is how often the server reads the queues from GitHub; 0 is the harness's Refresh.
 	Refresh time.Duration
+	// ScreenCheck is how often the server reads its sessions' screens, and its workers; 0 is the harness's ScreenCheck.
+	ScreenCheck time.Duration
 	// Listen is the address it is told to listen on; empty is a free loopback port.
 	Listen string
 	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose calls FailTmux, HangTmux and
@@ -519,6 +521,10 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	if refresh == 0 {
 		refresh = Refresh
 	}
+	screenCheck := o.ScreenCheck
+	if screenCheck == 0 {
+		screenCheck = ScreenCheck
+	}
 	t.Cleanup(func() { killTmux(sock) })
 	plugin := filepath.Join(root, "plugin")
 
@@ -530,7 +536,7 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	s.argv = []string{filepath.Join(bin, "code-factory"), "-config", cfg, "-dir", stateDir, "-listen", listen,
 		"-remote-bind", "127.0.0.1", // remote access, when a test's config turns it on, on loopback only
-		"-tmux-socket", sock, "-screen-check", ScreenCheck.String(), "-refresh", refresh.String(),
+		"-tmux-socket", sock, "-screen-check", screenCheck.String(), "-refresh", refresh.String(),
 		fmt.Sprintf("-choose-folder=%t", o.ChooseFolder)}
 	if o.TmuxLimit > 0 {
 		s.argv = append(s.argv, "-tmux-limit", o.TmuxLimit.String())
@@ -720,7 +726,8 @@ func (s *Server) Confirm() {
 // fakeSSH is the fake worker's ssh (Options.FakeWorker): it takes ssh's options, refuses forwarding of any kind (an
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
-// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off. With -v it
+// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
+// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
 // (Server.WorkerKex).
 const fakeSSH = `#!/bin/sh
@@ -743,6 +750,11 @@ while [ $# -gt 0 ]; do
 done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
+if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
+	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
+	echo "SSH session rejected: rate_limited" >&2
+	exit 1
+fi
 if [ -n "$verbose" ]; then
 	echo "debug1: kex: algorithm: $(cat "$FAKE_WORKER_HOME/../kex" 2>/dev/null || echo curve25519-sha256)" >&2
 	echo "debug1: kex: host key algorithm: ssh-ed25519" >&2
@@ -840,6 +852,28 @@ func (s *Server) WorkerDown(down bool) {
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
 		s.t.Fatal(err)
 	}
+}
+
+// WorkerRefuses makes the fake worker refuse every SSH session, as a cloud worker's rate limit does, or take them again:
+// ssh says so on stderr and exits with 1, and the command never runs (Options.FakeWorker).
+func (s *Server) WorkerRefuses(refuse bool) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "refuse")
+	if !refuse {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			s.t.Fatal(err)
+		}
+		return
+	}
+	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerRefusals is how many SSH sessions the fake worker has refused (WorkerRefuses).
+func (s *Server) WorkerRefusals() int {
+	b, _ := os.ReadFile(filepath.Join(s.WorkerHome, "..", "refused.log"))
+	return strings.Count(string(b), "\n")
 }
 
 // Restart kills the code-factory process if it is running and starts it again on the same folder, config, tmux

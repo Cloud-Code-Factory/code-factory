@@ -382,3 +382,66 @@ func TestTheSpoolPassForgetsWhatNoJobNeeds(t *testing.T) {
 		t.Errorf("ended windows kept: %v", m.endedWindows)
 	}
 }
+
+// Hooks written while a worker refuses SSH sessions are each handled once, in order, once it takes them again. Meanwhile
+// it is asked less and less often, and nothing of its job or terminals changes; then it is read at the usual pace.
+func TestARefusingWorkerIsBackedOffAndCaughtUpWith(t *testing.T) {
+	m, j, spool, home, handled := spoolJob(t)
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool { x.Pane, x.Window = "%1", "@1"; return true }); err != nil {
+		t.Fatal(err)
+	}
+	for id, kind := range map[string]string{"t1": state.TermClaude, "t2": state.TermShell} {
+		if err := m.Store.PutTerminal(state.Terminal{ID: id, Repo: "o/r", Kind: kind, Name: id, Worker: "cf-test", Window: "@2", Pane: "%2"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuse := filepath.Join(home, "..", "refuse")
+	if err := os.WriteFile(refuse, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := func(f string) int {
+		b, _ := os.ReadFile(filepath.Join(home, "..", f))
+		return strings.Count(string(b), "refused\n")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var loop sync.WaitGroup
+	defer loop.Wait()
+	defer cancel()
+	loop.Go(func() { m.WatchWorkers(ctx, 20*time.Millisecond) })
+	for i := range 5 {
+		appendSpool(t, spool, hookLine(fmt.Sprintf("hook %d", i), 0))
+		time.Sleep(500 * time.Millisecond)
+	}
+	// Tried at once, a second later, and 2 seconds after that: not 50 times a second.
+	if n := lines("refused.log"); n < 1 || n > 3 {
+		t.Errorf("%d sessions refused in 2.5 s, want 1 to 3", n)
+	}
+	if now, _ := m.Store.Job(j.ID); now.Status != state.Working || len(handled()) != 0 {
+		t.Errorf("the job moved while its worker refused sessions: %+v", now)
+	}
+	if n := len(m.LastTerminals()); n != 2 {
+		t.Errorf("%d terminals listed, want both", n)
+	}
+	if _, msg, down := m.Reach.Down("cf-test"); !down || !strings.Contains(msg, "rate_limited") {
+		t.Errorf("down %v: %q", down, msg)
+	}
+	// The terminals, which have no windows there, go once it answers.
+	if err := os.Remove(refuse); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"hook 0", "hook 1", "hook 2", "hook 3", "hook 4"}
+	for end := time.Now().Add(6 * time.Second); len(handled()) < len(want) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	appendSpool(t, spool, hookLine("later", 0)) // at the usual pace again
+	for end := time.Now().Add(900 * time.Millisecond); len(handled()) < len(want)+1 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := handled()
+	if i := slices.Index(got, "later"); i >= 0 {
+		got = got[:i+1]
+	}
+	if !slices.Equal(got, append(want, "later")) {
+		t.Errorf("handled %q, want %q", handled(), append(want, "later"))
+	}
+}

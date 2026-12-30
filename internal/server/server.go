@@ -374,7 +374,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				st.Jobs = append(st.Jobs, v)
 			}
 		}
-		terms = s.Jobs.LastTerminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
+		terms = s.Jobs.LastTerminals() // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
@@ -687,7 +687,7 @@ func (s *Server) noWindow(w http.ResponseWriter, r *http.Request, id, worker str
 	ws, err := tm.Windows(r.Context(), sessions.TmuxSession)
 	switch {
 	case tm.Unreachable(err):
-		term.Unreachable(w, r)
+		term.Unreachable(w, r, err)
 	case err != nil:
 		httpError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
 	case slices.ContainsFunc(ws, func(x tmux.Window) bool { return x.ID == id }):

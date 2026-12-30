@@ -34,7 +34,8 @@ const (
 )
 
 // Note records what a command to alias found: an ssh that didn't get through (IsUnreachable) puts the worker down,
-// from the first such on, and makes its next try wait longer; anything else (the command ran, whether or not it
+// from the first such on, and makes its next try wait longer, once for each wait however many commands under way fail
+// together; anything else (the command ran, whether or not it
 // failed) puts it up. It is true when that changed whether the worker can be reached.
 func (r *Reach) Note(alias string, err error) (changed bool) {
 	if r == nil {
@@ -66,8 +67,10 @@ func (r *Reach) Note(alias string, err error) (changed bool) {
 		changed = true
 	}
 	st.msg = err.Error()
-	st.wait = min(2*st.wait, lastRetry)
-	st.next = now.Add(st.wait)
+	if !now.Before(st.next) {
+		st.wait = min(2*st.wait, lastRetry)
+		st.next = now.Add(st.wait)
+	}
 	return changed
 }
 

@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -304,7 +305,7 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	}
 	var exit *exec.ExitError
 	switch {
-	case workers.IsUnreachable(err):
+	case workers.IsUnreachable(err), sshrefusal.Said(Text(w.said)):
 		return "the connection to " + worker + " was lost" + after(w.said)
 	case i < 0:
 		return "its folder on " + worker + " couldn't be made" + after(w.said)
