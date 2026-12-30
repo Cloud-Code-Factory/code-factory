@@ -186,21 +186,47 @@ func (c *CloudCerts) current() (cloudCert, bool) {
 const certNote = "obtained=%d expires=%d sign-in=%s"
 
 // Ready is nil once a cloud worker may be connected to: at once while there is a certificate, else after getting one.
-// Otherwise it is why not. It is SSH.Certify.
-func (c *CloudCerts) Ready(_ context.Context, _ string) error {
+// Otherwise it is why not. It is SSH.Certify. It waits no longer than ctx; one being got then is still got, for the others.
+func (c *CloudCerts) Ready(ctx context.Context, alias string) error {
 	if !hasCloudKex(c.SSH.Bin) {
 		return errors.New(WhyOldSSH)
 	}
-	if _, ok := c.current(); ok {
+	if _, ok := c.current(); ok && c.hasEntry(alias) {
 		return nil
 	}
+	done := make(chan error, 1)
+	go func() { done <- c.get(alias) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// get gets a certificate unless there is one, and has the ssh config name alias.
+func (c *CloudCerts) get(alias string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.current(); ok {
-		return nil // got while this waited
+	if _, ok := c.current(); !ok { // else got while this waited
+		// Not the caller's context: a page that goes away meanwhile would leave its failure to the others.
+		if err := c.try(context.Background()); err != nil {
+			return err
+		}
 	}
-	return c.try()
+	if !c.hasEntry(alias) {
+		c.writeConfig()
+		if !c.hasEntry(alias) {
+			return errors.New("its entry isn't in Code Factory's ssh config: not connected to")
+		}
+	}
+	return nil
 }
+
+// hasEntry says whether the ssh config has alias's Host entry. The app and the CLI both write that file, each leaving cloud
+// workers out when its own ssh lacks cloudKex or couldn't be asked; without its entry, alias is whatever the operator's own
+// ssh config makes of it.
+func (c *CloudCerts) hasEntry(alias string) bool { return ownEntry(c.SSH.Config, alias) != "" }
 
 // Why is why no cloud worker can be used now, as a cloud worker's card says it: an ssh that is too old, or Code Factory
 // Cloud's refusal of a certificate; "" when neither. It gets none and waits for none.
@@ -222,7 +248,7 @@ func (c *CloudCerts) Watch(ctx context.Context) {
 		every = cloudCertEvery
 	}
 	for {
-		c.look()
+		c.look(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -231,20 +257,31 @@ func (c *CloudCerts) Watch(ctx context.Context) {
 	}
 }
 
-// look renews the certificate if it is due.
-func (c *CloudCerts) look() {
-	if len(c.Workers()) == 0 || !hasCloudKex(c.SSH.Bin) {
+// look renews the certificate if it is due, unless one is being got already. With no cloud worker it removes it.
+func (c *CloudCerts) look(ctx context.Context) {
+	if !c.mu.TryLock() {
 		return
 	}
-	c.mu.Lock()
 	defer c.mu.Unlock()
+	aliases := c.Workers()
+	if len(aliases) == 0 {
+		c.drop() // nothing needs it, and nothing else would remove it once this Mac is signed out
+		return
+	}
+	if !hasCloudKex(c.SSH.Bin) {
+		// Entries the CLI wrote, with a newer ssh than this one, which refuses the whole file for them.
+		if slices.ContainsFunc(aliases, c.hasEntry) {
+			c.writeConfig()
+		}
+		return
+	}
 	if cert, ok := c.current(); ok && c.now().Before(cert.halfway()) && !c.now().Before(cert.obtained.Add(-time.Minute)) {
 		if c.unwritten {
 			c.writeConfig()
 		}
 		return
 	}
-	_ = c.try()
+	_ = c.try(ctx)
 }
 
 func (c *CloudCerts) lastTry() certTry {
@@ -253,8 +290,9 @@ func (c *CloudCerts) lastTry() certTry {
 	return c.last
 }
 
-// try gets a certificate, unless the last try failed too short a time ago: then it is that failure again. c.mu is held.
-func (c *CloudCerts) try() error {
+// try gets a certificate, unless the last try failed too short a time ago: then it is that failure again. One that
+// ctx's end stopped doesn't count as a failure. c.mu is held.
+func (c *CloudCerts) try(ctx context.Context) error {
 	now, signIn, last := c.now(), c.signIn(), c.lastTry()
 	if last.err == nil || last.signIn != signIn {
 		last = certTry{}
@@ -267,10 +305,12 @@ func (c *CloudCerts) try() error {
 	if since := now.Sub(last.at); last.err != nil && since >= 0 && since < min(last.wait, limit) {
 		return last.err
 	}
-	// Not the caller's context: a page that goes away meanwhile would leave its failure to the others.
-	ctx, cancel := context.WithTimeout(context.Background(), cloudCertTimeout)
+	tctx, cancel := context.WithTimeout(ctx, cloudCertTimeout)
 	defer cancel()
-	err := c.renew(ctx)
+	err := c.renew(tctx)
+	if err != nil && ctx.Err() != nil {
+		return err
+	}
 	next := certTry{}
 	if err != nil {
 		next = certTry{signIn: signIn, at: now, wait: max(cloudCertRetry, 2*last.wait)}

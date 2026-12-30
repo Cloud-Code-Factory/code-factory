@@ -82,3 +82,24 @@ func TestSSHTokenRefusesAnAnswerItCantUse(t *testing.T) {
 		})
 	}
 }
+
+// Signed in again while a token was being asked for, the answer that the old sign-in is dead leaves the new one alone.
+func TestSSHTokenLeavesANewerSignIn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), cloud.TokenFile)
+	const newer = "cfc_fedcba9876543210"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := os.WriteFile(path, []byte(newer+"\n"), 0o600); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"code":"signed_out","message":"signed out"}}`))
+	}))
+	defer srv.Close()
+	if err := os.WriteFile(path, []byte("cfc_0123456789abcdef\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &cloud.Client{Address: srv.URL, Dir: filepath.Dir(path)}
+	if _, err := c.SSHToken(context.Background(), macKey); !cloud.Is(err, cloud.CodeSignedOut) || !c.SignedIn() {
+		t.Errorf("%v, signed in %v", err, c.SignedIn())
+	}
+}

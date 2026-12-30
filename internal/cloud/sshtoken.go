@@ -50,7 +50,10 @@ func (c *Client) SSHToken(ctx context.Context, publicKey string) (SSHToken, erro
 	}
 	if err := c.call(ctx, http.MethodPost, "/api/v1/workers/ssh-token", tok, map[string]string{"publicKey": publicKey}, &out); err != nil {
 		if Is(err, CodeSignedOut) {
-			_ = c.removeToken()
+			// Unless it was signed in again meanwhile: this is asked for in the background, and says nothing of that token.
+			if now, terr := c.token(); terr == nil && now == tok {
+				_ = c.removeToken()
+			}
 		}
 		return SSHToken{}, err
 	}

@@ -124,6 +124,14 @@ func TestCloudWorkersThisMacCantReach(t *testing.T) {
 	if w := rig.card(t, "mini", false); w.Unavailable != "" {
 		t.Errorf("mini: %+v", w)
 	}
+	// Nor is another made there, to be paid for and never reached.
+	before := len(rig.fake.Requests())
+	if code, body := rig.addCloud("anvil"); code != http.StatusConflict || !strings.Contains(body, "too old") {
+		t.Errorf("add: %d %s", code, body)
+	}
+	if n := len(rig.fake.Requests()); n != before {
+		t.Errorf("the add made %d requests to Code Factory Cloud", n-before)
+	}
 }
 
 // Signed out, cloud workers show unavailable and the scheduler's question says why; signing back in brings them

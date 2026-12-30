@@ -228,7 +228,8 @@ details name:
   workers in your account, and signing back in brings them back; they are deleted only by **Remove** or by closing the
   account.
 - **The account doesn't include cloud workers.** Change your plan on **Your account**.
-- **This Mac's ssh is too old.** Cloud workers need OpenSSH 9.9 or later. Update macOS, then start Code Factory again.
+- **This Mac's ssh is too old.** Cloud workers need OpenSSH 9.9 or later. Update macOS, then start Code Factory again. Until
+  then no cloud worker can be added either.
 
 No new job starts there meanwhile, by Auto or by **Start**. Jobs already running there carry on, though for any reason
 but the spend cap this Mac can't reach them until you put it right. New ones go to your other workers and, unless their

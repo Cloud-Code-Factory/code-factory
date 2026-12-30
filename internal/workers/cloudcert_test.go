@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -451,4 +452,85 @@ func TestAnOldSSHLeavesCloudWorkersOut(t *testing.T) {
 	if n := len(r.fake.SSHTokens()); n != 0 {
 		t.Errorf("%d tokens got", n)
 	}
+}
+
+// The CLI writes the same ssh config, with an ssh that may not be the app's. Left without the cloud worker's entry, the
+// config is written again before the worker is connected to: its name would go to the operator's own ssh config. Left with
+// one this ssh can't read, it is written again without.
+func TestACloudWorkersEntryIsPutRight(t *testing.T) {
+	r := startCerts(t)
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	operators := filepath.Join(r.dir, "operators")
+	if _, err := workers.WriteSSHConfig(r.dir, operators); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.run(t); err != nil || len(r.fake.SSHTokens()) != 1 {
+		t.Errorf("with its entry gone: %v, %d tokens", err, len(r.fake.SSHTokens()))
+	}
+
+	old := filepath.Join(t.TempDir(), "ssh")
+	if err := os.WriteFile(old, []byte("#!/bin/sh\necho curve25519-sha256\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(filepath.Join(r.dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ssh.Bin = old
+	r.certs.WriteConfig = func() error { _, err := workers.WriteWorkersSSHConfig(cfg, r.dir, operators, old); return err }
+	r.watch(t)
+	eventually(t, "its entry taken out", func() bool {
+		b, _ := os.ReadFile(r.ssh.Config)
+		return !strings.Contains(string(b), "KexAlgorithms")
+	})
+}
+
+// A Code Factory Cloud that doesn't answer holds up neither a command past its own time nor the end of the watch.
+func TestACertificateIsWaitedForNoLongerThanAsked(t *testing.T) {
+	r := startCerts(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0") // takes connections and says nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var silent atomic.Bool
+	silent.Store(true)
+	r.certs.Client = func() *cloud.Client {
+		if silent.Load() {
+			return &cloud.Client{Address: "http://" + ln.Addr().String(), Dir: r.dir}
+		}
+		return r.client()
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); r.certs.Watch(ctx) }()
+	time.Sleep(200 * time.Millisecond) // it is asking
+	start := time.Now()
+	short, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := r.ssh.Run(short, "forge", "true"); !workers.IsUnreachable(err) {
+		t.Errorf("a command: %v", err)
+	}
+	silent.Store(false) // for the command's own try, once the watch lets it
+	stop()
+	<-done
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("it took %v", d)
+	}
+	if err := r.run(t); err != nil {
+		t.Errorf("afterwards: %v", err)
+	}
+}
+
+// With no cloud worker left, the certificate goes: signed out after that, this Mac would otherwise keep a live token.
+func TestTheCertificateGoesWithTheLastCloudWorker(t *testing.T) {
+	r := startCerts(t)
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	r.certs.Workers = func() []string { return nil }
+	r.watch(t)
+	eventually(t, "removed", func() bool { return r.cert(t) == "" })
 }

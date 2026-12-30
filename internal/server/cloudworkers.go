@@ -147,6 +147,12 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 		httpError(w, http.StatusNotFound, "no cloud workers here")
 		return
 	}
+	// Not made, as it is paid for and this Mac could never reach it. A refusal of the certificate is left to Code Factory
+	// Cloud's own answer: what CloudSSHWhy says of that may be out of date.
+	if s.CloudSSHWhy != nil && s.CloudSSHWhy() == workers.WhyOldSSH {
+		httpError(w, http.StatusConflict, workers.WhyOldSSH)
+		return
+	}
 	pub, err := workers.CloudKey(s.CloudDir)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "making the cloud-worker key: "+err.Error())
