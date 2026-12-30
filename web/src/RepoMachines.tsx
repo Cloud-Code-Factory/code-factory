@@ -1,7 +1,11 @@
-import { useState } from "react";
-import type { Machine, RepoState } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { editRepo, type Machine, type RepoState } from "./api";
+import { useConsole } from "./consoleState";
 import { MACHINE_KINDS, orderLine, orderSaid } from "./machineKinds";
+import { errorMessage } from "./Pending";
+import { useChipPopover } from "./popover";
 import { PopoverIcon } from "./PopoverIcon";
+import { KindsList, useSavedAtOnce } from "./WhereJobsRun";
 
 // The machines of a repo's card, by who starts the work: beside Auto, where it runs (RunsOn) and where its next job would
 // go (nextJob); apart from it, the machine for what is started by hand (useByHand, ByHandOn).
@@ -17,19 +21,43 @@ function hasMenu(repo: RepoState): boolean {
   return repo.machines.length > 1 || (!repo.autoRunsOn.includes("mac") && repo.machines.length > 0);
 }
 
-// RunsOn is the repo's Where jobs run beside Auto: a button that shows the order, and opens the settings that have it.
-export function RunsOn({ repo, onSettings }: { repo: RepoState; onSettings: () => void }) {
+// RunsOn is the repo's Where jobs run beside Auto: a button that shows the order, and opens the list that changes it in a
+// popover. Each change is saved at once. When one can't be, the list goes back and the popover says why, or the page's
+// problem line does once the popover is closed.
+export function RunsOn({ repo }: { repo: RepoState }) {
+  const { submit, setProblem } = useConsole();
+  const { open, wrap, popoverId, button } = useChipPopover();
+  const [failed, setFailed] = useState<string | null>(null);
+  const openNow = useRef(open); // as it is once a save has failed
+  useEffect(() => {
+    openNow.current = open;
+    if (!open) setFailed(null);
+    return () => {
+      openNow.current = false;
+    };
+  }, [open]);
+  const kinds = useSavedAtOnce(repo.autoRunsOn, async (autoRunsOn) => {
+    setFailed(null);
+    try {
+      await submit(() => editRepo(repo.name, { autoRunsOn }));
+    } catch (err: unknown) {
+      if (openNow.current) setFailed(errorMessage(err));
+      else setProblem(`Where ${repo.name}'s jobs run wasn't saved: ${errorMessage(err)}`);
+      throw err;
+    }
+  });
   return (
-    <button
-      type="button"
-      className="runs-on"
-      aria-label={`Auto runs on ${orderSaid(repo.autoRunsOn)}. Change it in the repo's settings`}
-      title="Where jobs run: change it in this repo's settings"
-      aria-haspopup="dialog"
-      onClick={onSettings}
-    >
-      runs on {orderLine(repo.autoRunsOn)}
-    </button>
+    <div className="runs-on-wrap" ref={wrap}>
+      <button {...button} className="runs-on" aria-label={`Auto runs on ${orderSaid(kinds.value)}. Change the order`} title="Where jobs run: change the order">
+        runs on {orderLine(kinds.value)}
+      </button>
+      {open && (
+        <div id={popoverId} className="runs-on-popover">
+          <KindsList label="Where jobs run" present={repo.machines.map((m) => m.kind)} never={repo.neverUseWorkers} {...kinds} />
+          {failed && <p role="alert">Not saved: {failed}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 

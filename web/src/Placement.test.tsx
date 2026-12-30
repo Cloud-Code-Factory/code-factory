@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Machine, RepoState } from "./api";
 import { App } from "./App";
-import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { jobRows } from "./test/views";
 import { account as accountOf, repo as repoOf } from "./test/builders";
 
@@ -311,21 +313,6 @@ describe("Where jobs run", () => {
     expect(options[2]).toHaveTextContent(`mini: ${OFF}`);
   });
 
-  it("shows the order on the card beside Auto, on a button that opens the repo's settings", async () => {
-    installFakeApi({ repos: [{ ...repo, autoRunsOn: ["my-workers", "cloud-workers", "mac"], machines: [mac, mini, forge] }] });
-    openLink();
-    render(<App />);
-    const p = within(await panel());
-    const order = p.getByRole("button", { name: /^Auto runs on My workers, then Cloud workers, then The Mac\./ });
-    expect(order).toHaveTextContent("runs on My workers → Cloud → The Mac");
-    expect(order.closest(".auto-controls")).toContainElement(p.getByRole("checkbox", { name: "Auto" }));
-    fireEvent.click(order);
-    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
-    expect(rows(within(form).getByRole("list", { name: "Where jobs run" }))).toEqual(["✓ My workers", "✓ Cloud workers", "✓ The Mac"]);
-    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).toBeNull();
-  });
-
   it("the Mac only, lets a worker be picked by hand while Never use workers is off, with no reason against it", async () => {
     const machines: Machine[] = [
       { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
@@ -352,6 +339,148 @@ describe("Where jobs run", () => {
     expect(within(form).queryByRole("list", { name: "Where jobs run" })).toBeNull();
     expect(within(form).queryByRole("checkbox", { name: "Never use workers" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Auto runs on/ })).toBeNull();
+  });
+});
+
+describe("Where jobs run on the card", () => {
+  const mac: Machine = { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 };
+  const mini: Machine = { worker: "mini", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0 };
+  const forge: Machine = { worker: "forge", kind: "cloud-workers", sessionsAtOnce: 2, slotsHeld: 0 };
+  const all = ["my-workers", "cloud-workers", "mac"] as const;
+
+  async function card(more: Partial<RepoState> = {}) {
+    const api = installFakeApi({ repos: [{ ...repo, autoRunsOn: [...all], machines: [mac, mini, forge], ...more }] });
+    openLink();
+    render(<App />);
+    return { api, p: within(await panel()) };
+  }
+  const order = () => screen.getByRole("button", { name: /^Auto runs on/ });
+  const list = () => screen.getByRole("list", { name: "Where jobs run" });
+  const closed = () => expect(screen.queryByRole("list", { name: "Where jobs run" })).toBeNull();
+  const box = (name: string) => within(list()).getByRole("checkbox", { name });
+  const up = (name: string) => within(list()).getByRole("button", { name: `Move ${name} up` });
+  const names = () => within(list()).getAllByRole("checkbox").map((b) => `${(b as HTMLInputElement).checked ? "✓" : "–"} ${(b as HTMLInputElement).labels![0]!.textContent}`);
+  const saves = (api: FakeApi) => api.calls.filter((c) => c.path === "/api/repo").map((c) => c.body);
+  // held keeps saves waiting until the test lets them go.
+  const held = (api: FakeApi) => {
+    let go = () => {};
+    api.hold["/api/repo"] = new Promise<void>((done) => (go = done));
+    return () => go();
+  };
+
+  it("shows the order beside Auto, on a button that says what it is for and opens the list, not the settings", async () => {
+    const { p } = await card();
+    expect(order()).toHaveAccessibleName("Auto runs on My workers, then Cloud workers, then The Mac. Change the order");
+    expect(order()).toHaveTextContent("runs on My workers → Cloud → The Mac");
+    expect(order().closest(".auto-controls")).toContainElement(p.getByRole("checkbox", { name: "Auto" }));
+    expect(order()).toHaveAttribute("aria-expanded", "false");
+    closed();
+    fireEvent.click(order());
+    expect(order()).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(order().getAttribute("aria-controls")!)).toContainElement(list());
+    expect(names()).toEqual(["✓ My workers", "✓ Cloud workers", "✓ The Mac"]);
+    expect(screen.queryByRole("dialog", { name: "Settings for acme/widgets" })).toBeNull();
+    fireEvent.click(order());
+    closed();
+  });
+
+  it("closes on Escape, the focus back on the button, and on a press outside, by mouse or touch, but not inside", async () => {
+    const { p } = await card();
+    fireEvent.click(order());
+    box("The Mac").focus();
+    fireEvent.keyDown(box("The Mac"), { key: "Escape" });
+    closed();
+    expect(order()).toHaveFocus();
+    for (const press of [fireEvent.mouseDown, fireEvent.pointerDown]) {
+      fireEvent.click(order());
+      press(list());
+      expect(list()).toBeInTheDocument();
+      press(p.getByText(/sessions at once in use/));
+      closed();
+    }
+  });
+
+  it("saves each change at once, and the button and the repo's settings show the new order", async () => {
+    const { api, p } = await card({ autoRunsOn: ["my-workers", "mac"] });
+    fireEvent.click(order());
+    fireEvent.click(box("Cloud workers"));
+    await waitFor(() => expect(saves(api)).toEqual([{ name: "acme/widgets", autoRunsOn: ["my-workers", "mac", "cloud-workers"] }]));
+    await waitFor(() => expect(list()).not.toHaveAttribute("aria-busy"));
+    fireEvent.click(up("Cloud workers"));
+    await waitFor(() => expect(saves(api).at(-1)).toEqual({ name: "acme/widgets", autoRunsOn: [...all] }));
+    await waitFor(() => expect(list()).not.toHaveAttribute("aria-busy"));
+    expect(order()).toHaveTextContent("runs on My workers → Cloud → The Mac");
+    fireEvent.click(p.getByRole("button", { name: "Settings for acme/widgets" }));
+    const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
+    const inSettings = within(within(form).getByRole("list", { name: "Where jobs run" })).getAllByRole("checkbox");
+    expect(inSettings.map((b) => (b as HTMLInputElement).labels![0]!.textContent)).toEqual(["My workers", "Cloud workers", "The Mac"]);
+  });
+
+  it("keeps the focus while a change is saved, and saves the last one made meanwhile after it", async () => {
+    const { api } = await card();
+    const go = held(api);
+    fireEvent.click(order());
+    up("The Mac").focus();
+    fireEvent.click(up("The Mac"));
+    expect(list()).toHaveAttribute("aria-busy", "true");
+    expect(up("The Mac")).toHaveFocus();
+    fireEvent.click(up("The Mac"));
+    fireEvent.click(box("Cloud workers"));
+    expect(names()).toEqual(["✓ The Mac", "✓ My workers", "– Cloud workers"]);
+    expect(saves(api)).toHaveLength(1);
+    go();
+    await waitFor(() => expect(list()).not.toHaveAttribute("aria-busy"));
+    expect(saves(api)).toEqual([
+      { name: "acme/widgets", autoRunsOn: ["my-workers", "mac", "cloud-workers"] },
+      { name: "acme/widgets", autoRunsOn: ["mac", "my-workers"] },
+    ]);
+    expect(names()).toEqual(["✓ The Mac", "✓ My workers", "– Cloud workers"]);
+    expect(order()).toHaveTextContent("runs on The Mac → My workers");
+    expect(up("The Mac")).toHaveFocus();
+  });
+
+  it("puts the list back and says why when a change can't be saved, until the next one is", async () => {
+    const { api } = await card();
+    api.repoRefusal = { status: 500, error: "the config file can't be written" };
+    fireEvent.click(order());
+    fireEvent.click(up("The Mac"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: the config file can't be written");
+    expect(document.getElementById(order().getAttribute("aria-controls")!)).toContainElement(screen.getByRole("alert"));
+    expect(names()).toEqual(["✓ My workers", "✓ Cloud workers", "✓ The Mac"]);
+    expect(order()).toHaveTextContent("runs on My workers → Cloud → The Mac");
+    api.repoRefusal = undefined;
+    fireEvent.click(up("The Mac"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    await waitFor(() => expect(list()).not.toHaveAttribute("aria-busy"));
+    expect(order()).toHaveTextContent("runs on My workers → The Mac → Cloud");
+  });
+
+  it("says on the page why a change wasn't saved when the list was closed meanwhile", async () => {
+    const { api } = await card();
+    const go = held(api);
+    api.repoRefusal = { status: 500, error: "the config file can't be written" };
+    fireEvent.click(order());
+    fireEvent.click(up("The Mac"));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    go();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Where acme/widgets's jobs run wasn't saved: the config file can't be written");
+    expect(order()).toHaveTextContent("runs on My workers → Cloud → The Mac");
+  });
+
+  it("with Never use workers on, bars the kinds of worker and says why", async () => {
+    await card({ autoRunsOn: ["mac"], neverUseWorkers: true });
+    fireEvent.click(order());
+    expect(box("My workers")).toBeDisabled();
+    expect(box("My workers")).toHaveAccessibleDescription("Never use workers is on");
+  });
+
+  // jsdom lays nothing out: these are the rules that keep the list and a long order inside the card, so inside a phone.
+  it("is never wider than the card, and a long order breaks between lines", () => {
+    const css = readFileSync(join(import.meta.dirname, "console.css"), "utf8");
+    const rule = (selector: string) => css.slice(css.indexOf(`\n${selector} {`)).split("}")[0];
+    expect(rule(".runs-on-popover")).toMatch(/position: absolute;[^]*max-width: min\(26em, 100%\);/);
+    expect(rule(".runs-on-wrap")).toMatch(/max-width: 100%;/);
+    expect(rule(".runs-on")).toMatch(/white-space: normal;/);
   });
 });
 

@@ -101,7 +101,7 @@ export function KindsList({
 }
 
 // useSavedAtOnce is a KindsList whose every change is saved at once with save. It shows the order chosen while that is
-// being saved, then the saved one, which is the old one again when save failed. One save runs at a time, and a change made
+// being saved, then the saved one, which is the old one again when save rejects: save says why itself. One save runs at a time, and a change made
 // meanwhile is saved after it: the last one is what stays.
 export function useSavedAtOnce(saved: MachineKind[], save: (kinds: MachineKind[]) => Promise<unknown>) {
   const [chosen, setChosen] = useState<MachineKind[] | null>(null);
@@ -117,6 +117,8 @@ export function useSavedAtOnce(saved: MachineKind[], save: (kinds: MachineKind[]
           next.current = null;
           await save(sending);
         }
+      } catch {
+        // the host has said why
       } finally {
         next.current = null;
         setChosen(null);

@@ -20,9 +20,10 @@ machine able to take the job, and in it the machine with the most free slots. Wh
 take it, the job [waits in the queue](#when-no-machine-can-take-a-job). At least one kind stays on. A repo you add has **The
 Mac** alone.
 
-The list is in the repo's settings (the gear by its name) and in a worker's [setup
-checklist](/docs/add-a-worker/#the-setup-checklist). The repo's card shows the order beside **Auto**, such as **runs on My
-workers → The Mac**: click it to open the settings.
+The repo's card shows the order beside **Auto**, such as **runs on My workers → The Mac**. Click or tap it to open the
+list there: each change is saved at once, and Auto's next job goes by it. The same list is in the repo's settings (the gear
+by its name), saved with the rest of them, and in a worker's [setup
+checklist](/docs/add-a-worker/#the-setup-checklist).
 
 With cloud workers, which [aren't available yet](/docs/code-factory-cloud/#cloud-workers), there are two orders to start
 from. **Free first** is **My workers**, **Cloud workers**, **The Mac**: your own workers take what they can, and a cloud

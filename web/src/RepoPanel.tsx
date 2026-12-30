@@ -86,7 +86,6 @@ export function RepoPanel({
   const switches = accounts.length > 1;
   const [saving, setSaving] = useState<string | null>(null); // the account being saved; Account and Start wait for it
   const [chosen, setChosen] = useState(() => loadOpen(repo.name));
-  const [settings, setSettings] = useState(false); // its Settings modal is open: from the gear, or from where Auto runs
   const byHand = useByHand(repo);
   const { worker, startWhy, terminalWhy } = byHand;
   const open = chosen ?? defaultOpen;
@@ -113,7 +112,7 @@ export function RepoPanel({
           </button>
         </h2>
         {!open && <Summary repo={repo} jobs={jobs} />}
-        <RepoSettings repo={repo} accounts={accounts} defaultModel={defaultModel} onSave={onSave} onRemove={onRemove} gear open={settings} setOpen={setSettings} />
+        <RepoSettings repo={repo} accounts={accounts} defaultModel={defaultModel} onSave={onSave} onRemove={onRemove} gear />
       </div>
       <div id={`${id}-body`} className="repo-body" hidden={!open}>
         {switches && (
@@ -130,7 +129,7 @@ export function RepoPanel({
             />
           </p>
         )}
-        <AutoControls repo={repo} paused={paused} onAuto={onAuto} onSettings={() => setSettings(true)} />
+        <AutoControls repo={repo} paused={paused} onAuto={onAuto} />
         {repo.waitingForWorker && (
           <p role="status" className="worker-wait">
             {repo.waitingForWorker}

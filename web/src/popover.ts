@@ -4,9 +4,11 @@ import { createContext, type RefObject, useContext, useEffect, useId, useLayoutE
 // it had open closes.
 export const HeaderCovered = createContext(false);
 
-// useChipPopover is a header chip that opens a popover (the Machines chip, the finish estimate's, Remote, Needs you): a click or tap on
-// the button opens and closes it, Escape closes it and returns focus to the button, and a click or tap outside wrap
-// closes it, as does a window covering the header (HeaderCovered). close closes it from inside. button is the chip's props; the popover, rendered inside wrap while open, takes popoverId as its id.
+// useChipPopover is a button that opens a popover (the header's Machines chip, finish estimate, Remote and Needs you, and
+// where Auto runs on a repo's card): a click or tap on the button opens and closes it, Escape closes it and returns focus
+// to the button, and a click or tap outside wrap closes it, as does a window covering the header (HeaderCovered). close
+// closes it from inside. button is the button's props; the popover, rendered inside wrap while open, takes popoverId as
+// its id.
 export function useChipPopover() {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
