@@ -106,7 +106,7 @@ type Manager struct {
 	grantMu   sync.Mutex
 	grantEnds map[string]chan struct{}
 	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd). It guards ended
-	// too: those of them on the Mac whose session was seen to have ended, still on the state file (dropEnded).
+	// too: the terminals on the Mac whose session was seen to have ended, still on the state file (noteEnded).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}
 	ended  map[string]bool

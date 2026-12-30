@@ -43,3 +43,23 @@ func TestAnEndedReviewTerminalIsOffTheStateWhileItIsSeenTo(t *testing.T) {
 		t.Errorf("still on the state file: %+v", ts)
 	}
 }
+
+// So is one whose Close still sees to its worktree, as soon as its window was read as gone.
+func TestATerminalBeingClosedIsOffTheStateOnceItsWindowIsGone(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "tmux")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncase \"$*\" in *list-panes*) exit 0 ;; esac\necho '@9 %9 0  home'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-review-20", PullRequest: 20, Branch: "gears",
+		WindowRecord: state.WindowRecord{Window: "@1", Pane: "%1"}})
+	m.Tmux = &tmux.Tmux{Bin: bin}
+	done := m.awaitEnd("t1") // as Close has it
+	m.ReadMacTmux(context.Background())
+	if got := m.LastTerminals(context.Background()); len(got) != 0 {
+		t.Errorf("still in the state: %+v", got)
+	}
+	done()
+	if got := m.LastTerminals(context.Background()); len(got) != 1 {
+		t.Errorf("not in the state again after a Close that failed: %+v", got)
+	}
+}

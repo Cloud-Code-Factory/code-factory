@@ -445,6 +445,7 @@ func (m *Manager) claimEnd(id string) (done func(), busy <-chan struct{}) {
 		m.endMu.Lock()
 		defer m.endMu.Unlock()
 		delete(m.ending, id)
+		delete(m.ended, id) // it is off the state file, or its end failed and it is listed again
 		close(c)
 	}, nil
 }
@@ -580,19 +581,18 @@ func (m *Manager) LastTerminals(ctx context.Context) []state.Terminal {
 	return slices.DeleteFunc(m.terminals(ctx, false), func(t state.Terminal) bool { return ended[t.ID] })
 }
 
-// noteEnded notes that terminal id on the Mac was seen to have ended and is being taken off the state file (is), or that
-// this is over.
-func (m *Manager) noteEnded(id string, is bool) {
-	m.endMu.Lock()
-	defer m.endMu.Unlock()
-	if !is {
-		delete(m.ended, id)
+// noteEnded notes that t, on the Mac, was seen to have ended, so the state leaves it out until whoever claims its end is
+// through (claimEnd): a dropEnded of it must follow. Nothing for one on a worker, whose windows a state read reads.
+func (m *Manager) noteEnded(t state.Terminal) {
+	if t.Worker != "" {
 		return
 	}
+	m.endMu.Lock()
+	defer m.endMu.Unlock()
 	if m.ended == nil {
 		m.ended = map[string]bool{}
 	}
-	m.ended[id] = true
+	m.ended[t.ID] = true
 }
 
 // openTerminals is the state file's terminals that weren't closed.
@@ -648,14 +648,18 @@ func (m *Manager) terminals(ctx context.Context, askMac bool) []state.Terminal {
 // stillRunning is those of ts, all on the machine whose windows ws are, that still run; the others have ended, and
 // come off the list as Terminals says.
 func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tmux.Window) []state.Terminal {
-	var out []state.Terminal
-	var errs []error
+	var out, gone []state.Terminal
 	for _, t := range ts {
 		i := slices.IndexFunc(ws, window.OfTerminal(t).Is)
 		if i >= 0 && !ws[i].Dead {
 			out = append(out, t)
 			continue
 		}
+		m.noteEnded(t) // all of them first: dropping one can wait on its worktree
+		gone = append(gone, t)
+	}
+	var errs []error
+	for _, t := range gone {
 		if err := m.dropEnded(ctx, t); err != nil {
 			errs = append(errs, err)
 		}
@@ -674,6 +678,7 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 // (awaitReviewEnds), and one code-factory stopped in the middle of is ended when it starts again. When its worker can't be
 // reached to end it, it stays there as closed (takeOff), and is ended once the worker is back.
 func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
+	m.noteEnded(t) // before the claim: Close may have it, and be seeing to its worktree
 	var done func()
 	onBranch := window.CloseRule(t) == machine.RemoveIfPushed
 	wait := t.Worker == "" && !onBranch
@@ -686,11 +691,7 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 		done()
 		return nil // ended, or closed, since its machine's windows were read
 	}
-	if t.Worker == "" {
-		release := done
-		m.noteEnded(t.ID, true)
-		done = func() { m.noteEnded(t.ID, false); release() }
-	}
+	m.noteEnded(t) // again: one that had the claim until now, and couldn't end it, took the note with it
 	endThenRemove := func() error {
 		defer done()
 		ended, err := m.endTerminal(ctx, t, window.CloseRule(t))
