@@ -155,6 +155,7 @@ export interface FakeApi {
   displayStates: Record<string, DisplayState>;
   displayRuns: Record<string, Install>;
   displayLinksSent: DisplayLinksSent;
+  displayUnsaved?: string; // why a set-up's theme isn't saved
   // What GET /api/setup/machine suggests for the Mac: nothing, unless a test says so.
   macSuggestion: MacSuggestion;
   // Workers' capacity tests, by alias ("" the Mac's), as GET /api/worker/capacity answers them: a test sets how far one is.
@@ -1066,6 +1067,7 @@ function displayCall(api: FakeApi, method: string, url: URL, req: DisplayReq): R
         ...api.displayRuns,
         [alias]: { plan: req.plan, choice: req.choice, phase: "running", runs: plan.commands.map((c, i) => ({ tools: c.tools, command: c.command ?? "", state: i ? "waiting" : "running" })) },
       };
+      return json(200, { install: api.displayRuns[alias], unsaved: api.displayUnsaved });
     }
   }
   return json(200, { install: api.displayRuns[alias] ?? { phase: "", runs: [] }, remove: REMOVE_DISPLAY });

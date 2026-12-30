@@ -90,6 +90,39 @@ describe("A worker's wall display", () => {
     expect(posts(api, "/api/worker/display/theme")).toEqual([]);
   });
 
+  it("starts from matching the device again once the display was removed", async () => {
+    const api = fake(pi());
+    await openPi();
+    const s = await section();
+    const setUp = async () => {
+      fireEvent.click(await within(s).findByRole("button", { name: /^Set up/ }));
+      return within(s).findByLabelText("Light or dark");
+    };
+    const run = async (now: Worker["wallDisplay"]) => {
+      fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
+      await within(s).findByRole("button", { name: "Cancel" });
+      setTo(api, now);
+      api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
+    };
+    fireEvent.change(await setUp(), { target: { value: "dark" } });
+    await run("set-up");
+    fireEvent.click(await within(s).findByRole("button", { name: /^Remove/ }));
+    await run(undefined);
+    expect(await setUp()).toHaveDisplayValue("Match the device");
+  });
+
+  it("follows a setup whose theme couldn't be saved, and says so", async () => {
+    const api = fake(pi());
+    api.displayUnsaved = "The choice of light or dark wasn't saved: the disk is full";
+    await openPi();
+    const s = await section();
+    fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
+    fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
+    expect(await within(s).findByText(/the disk is full/)).toBeVisible();
+    expect(within(s).getByText("Setting up the wall display on pi…")).toBeVisible();
+    expect(within(s).getByRole("button", { name: "Cancel" })).toBeEnabled();
+  });
+
   it("changes a set-up display's theme at once, running nothing, says when it can't, and leaves it out of a Repair", async () => {
     const api = fake(pi({ wallDisplay: "set-up", wallDisplayTheme: "light" }));
     await openPi();

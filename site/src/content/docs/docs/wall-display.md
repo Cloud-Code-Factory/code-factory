@@ -123,7 +123,7 @@ Once it is set up, the same place says whether its browser is open and when the 
 - **Repair**, which checks the Pi again, writes the files again and opens the display again.
 - **Remove**, which closes its browser and deletes its files and that browser's profile, and nothing else.
 
-Only the console on this Mac can do any of this.
+Only the console on this Mac can do any of this, or choose light or dark.
 
 ### Light or dark
 
@@ -137,7 +137,7 @@ seconds, with nothing run on the Pi. **Repair** and a new display link keep the 
 [night hours](#dimming-it-at-night) the display still dims, whichever you chose.
 
 This Mac tells which worker a display is on by its address, as it does for the graphs. While it can't tell, such as just after Code
-Factory starts, the screen keeps the last choice it had.
+Factory starts, the screen keeps the last choice it had. Any other wall display opened on the same Pi follows the choice too.
 
 ## On a Raspberry Pi, by hand
 

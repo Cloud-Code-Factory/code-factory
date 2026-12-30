@@ -445,6 +445,28 @@ func TestAWallDisplaysThemeIsKeptUntilItIsRemoved(t *testing.T) {
 	want("set up again", "", "device")
 }
 
+// A set-up whose theme can't be saved is answered with its run, which goes on, and says why.
+func TestASetUpWhoseThemeIsNotSavedIsStillAnsweredWithItsRun(t *testing.T) {
+	d := startDisplays(t, lanOn)
+	displayToken(t, d.dir)
+	plan := d.check(t, "pi").Plan.ID
+	d.run(t, "pi", plan, "set-up")
+	if err := os.WriteFile(d.path, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Install workers.Install
+		Unsaved string
+	}
+	code, body := d.call(t, "/api/worker/display", `{"alias":"pi","plan":"`+plan+`","choice":"set-up","theme":"dark"}`, &v)
+	if code != http.StatusOK || v.Install.Choice != workers.DisplaySetUp || !strings.Contains(v.Unsaved, "wasn't saved") {
+		t.Errorf("%d %s", code, body)
+	}
+	if st := d.h.Displays.Wait(t.Context(), "pi"); st.Phase != workers.InstallDone {
+		t.Errorf("%+v", st)
+	}
+}
+
 // A set-up with a theme that rejoins a first one still looking at the worker is answered with that run, whose theme it has.
 func TestASetUpRejoinedWhileItLooksKeepsItsOwnTheme(t *testing.T) {
 	d := startDisplays(t, lanOn)

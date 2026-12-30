@@ -33,7 +33,7 @@ import (
 //	GET  /api/worker/display/state?alias=          asks the worker whether the browser runs, and answers {state}
 //	POST /api/display-link/send                    writes the new display link on the workers that have an old one
 //
-// The second, third and fourth answer {install}.
+// The second, fourth and fifth answer {install}, the second with {unsaved} too when its theme couldn't be saved: why.
 
 const (
 	// displayLookLimit is how long a look at a worker may take: each address is tried for 5 seconds.
@@ -289,14 +289,14 @@ func (s *Server) startDisplay(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only now does a first setup have a wall display to keep it with. The run may be another one, rejoined: a remove
 	// forgets the theme as it ends, and a first setup still looking at the worker has no display yet (config.Conflict): it
-	// keeps the theme it was asked for with.
+	// keeps the theme it was asked for with. A theme that isn't saved is said beside the run, which goes on.
+	v := map[string]any{"install": st}
 	if req.Theme != "" && st.Choice != workers.DisplayRemove {
 		if err := s.setTheme(req.Alias, req.Theme); err != nil && !errors.As(err, new(config.Conflict)) {
-			httpError(w, http.StatusInternalServerError, "the setup is running, but the choice of light or dark wasn't saved: "+err.Error())
-			return
+			v["unsaved"] = "The choice of light or dark wasn't saved: " + err.Error()
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"install": st})
+	writeJSON(w, http.StatusOK, v)
 }
 
 func (s *Server) runDisplay(req displayRequest) (workers.Install, error) {

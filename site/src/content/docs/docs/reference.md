@@ -167,8 +167,8 @@ the machine, rather than here.
 | `workers[].address.host` | **Address**, in **Workers › Add a machine** | None | The host name or IP address of a worker added by its address. |
 | `workers[].address.user` | **User**, there too | None | The user to sign in as. |
 | `workers[].address.port` | **Port**, there too | 22 | Its SSH port. |
-| `workers[].wallDisplay.theme` | **Wall display › Light or dark**, in the worker's details | None: matches the device | Whether the [wall display](/docs/wall-display/#light-or-dark) set up on its screen is `light` or `dark`. |
 | `workers[].address.hostKey` | Confirmed as you add it | None | The host key you confirmed, the only one it may answer with. |
+| `workers[].wallDisplay.theme` | **Wall display › Light or dark**, in the worker's details | None: matches the device | Whether the [wall display](/docs/wall-display/#light-or-dark) set up on its screen is `light` or `dark`. |
 
 Code Factory keeps these for itself. Leave them as they are:
 

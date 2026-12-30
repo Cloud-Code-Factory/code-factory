@@ -58,8 +58,12 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     setState(await getDisplayState(alias));
   }, [alias]);
 
-  // How it is, asked once the details open and after each run.
   const set = wallDisplay !== undefined;
+  useEffect(() => {
+    if (set) setFirstTheme("device"); // a Remove forgets the choice: the next Set up starts anew
+  }, [set]);
+
+  // How it is, asked once the details open and after each run.
   useEffect(() => {
     if (set && !running) readState().catch(() => {}); // Check the display says why
   }, [set, running, readState]);
@@ -91,7 +95,13 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     }
   };
   const start = async (plan: InstallPlan, choice: "set-up" | "remove") => {
-    await act(() => startDisplay(alias, plan.id ?? "", choice, choice === "set-up" && !set ? firstTheme : undefined));
+    let unsaved: string | undefined;
+    await act(async () => {
+      const r = await startDisplay(alias, plan.id ?? "", choice, choice === "set-up" && !set ? firstTheme : undefined);
+      unsaved = r.unsaved;
+      return r.install;
+    });
+    if (unsaved) setProblem(unsaved);
     // Either way what was shown is done with: refused, the machine changed, and is looked at anew.
     setCheck(null);
     setRemove(null);
