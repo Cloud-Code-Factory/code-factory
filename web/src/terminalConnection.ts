@@ -25,7 +25,8 @@ const OPEN_MS = 30000;
 
 export type Size = { cols: number; rows: number };
 
-// Closed is why the terminal isn't connected: for good, or, when lost or unreachable, until it has connected again.
+// Closed is why the terminal isn't connected: for good, or, when lost or unreachable, until it has connected again. After
+// a failed setup, only reconnect connects it again.
 export type Closed = { how: "ended" | "setup" | "access"; why?: string } | { how: "lost" | "unreachable"; why?: undefined };
 
 // Events is what to do with what comes.
@@ -33,6 +34,7 @@ export type Events = {
   screen: (bytes: Uint8Array) => void;
   copyMode: (on: boolean) => void; // the server says whether tmux's copy mode is on in the pane; a worker's never does
   closed: (closed: Closed | null) => void; // null once the screen is back
+  trying: (on: boolean) => void; // a try to connect again is under way, or over: connected, or closed says why not
   ready: () => void; // standing may have become alive, or over: whoever waits to type should look again
 };
 
@@ -43,8 +45,11 @@ export type Connection = {
   // resized says the terminal has a new size here; inUse, that it is in use here, so it takes the size.
   resized: (size: Size) => void;
   inUse: (size: Size) => void;
+  // reconnect tries to connect a disconnected terminal again now, in use here at that size, and starts the retry wait
+  // over. It does nothing while connected or during a try, nor once the session or this device's access has ended.
+  reconnect: (at: Size) => void;
   // standing is whether what is typed now gets there: alive; unsure, connected as far as the browser says, but not heard
-  // from since the page came back; away, until the terminal has connected again; or over, never.
+  // from since the page came back; away, until the terminal has connected again; or over, never by itself.
   standing: () => "alive" | "unsure" | "away" | "over";
   close: () => void;
 };
@@ -57,7 +62,8 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
   // The socket in use, or null while disconnected: waiting to connect again, or for good (final). Events of any other
   // socket are late ones, and change nothing.
   let socket: WebSocket | null = null;
-  let final = false; // the session or this device's access ended, or the terminal couldn't be set up
+  let final: "ended" | "access" | "setup" | "closed" | null = null; // why it no longer connects again by itself
+  let trying = false; // from asking about access for a reconnect until its screen, or its failure
   let away = false; // from a lost connection until the screen is back: what is typed meanwhile is dropped
   let retry: ReturnType<typeof setTimeout> | undefined;
   let alive: ReturnType<typeof setTimeout> | undefined;
@@ -73,6 +79,12 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
   };
   const sendSize = (background: boolean) =>
     sendText({ type: "resize", cols: size.cols, rows: size.rows, ...(background && { background }) });
+
+  const setTrying = (now: boolean) => {
+    if (now === trying) return;
+    trying = now;
+    on.trying(now);
+  };
 
   const connect = () => {
     const s = openTerminalSocket(target, { cols: size.cols, rows: size.rows, background: !using }, server);
@@ -106,6 +118,7 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
         wait = RETRY_FIRST;
         away = false;
         drawn = true;
+        setTrying(false);
         on.closed(null);
         on.screen(new Uint8Array(e.data as ArrayBuffer));
       }
@@ -133,10 +146,11 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
     retry = setTimeout(reconnect, wait);
     wait = Math.min(2 * wait, RETRY_LAST);
   };
-  const finish = (closed: Closed) => {
-    final = true;
+  const finish = (closed: Closed & { how: "ended" | "access" | "setup" }) => {
+    final = closed.how;
     socket = null;
     clearTimeout(alive);
+    setTrying(false);
     on.closed(closed);
     on.ready();
   };
@@ -145,6 +159,7 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
     away = true;
     checking = false;
     clearTimeout(alive);
+    setTrying(false);
     on.closed({ how });
   };
   // reconnect opens a new socket, unless this device's access has ended. Not while the page is hidden: wake does it
@@ -153,9 +168,11 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
     clearTimeout(retry);
     if (hidden()) return;
     const n = ++attempt;
+    setTrying(true);
     void terminalAccessEnded().then((ended) => {
-      if (n !== attempt || hidden()) return;
-      if (ended) finish({ how: "access" });
+      if (n !== attempt) return;
+      if (hidden()) setTrying(false);
+      else if (ended) finish({ how: "access" });
       else connect();
     });
   };
@@ -205,6 +222,15 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
       using = true;
       sendSize(false);
     },
+    reconnect: (at) => {
+      if (socket || trying || (final && final !== "setup")) return;
+      final = null;
+      away = true;
+      size = at;
+      using = true;
+      wait = RETRY_FIRST;
+      reconnect();
+    },
     standing: () => (final ? "over" : away || !isOpen(socket) ? "away" : checking ? "unsure" : "alive"),
     close: () => {
       document.removeEventListener("visibilitychange", wake);
@@ -212,7 +238,7 @@ export function connectTerminal(target: TerminalTarget, size: Size, using: boole
       clearTimeout(retry);
       clearTimeout(alive);
       attempt++;
-      final = true;
+      final = "closed";
       const last = socket;
       socket = null;
       last?.close();
