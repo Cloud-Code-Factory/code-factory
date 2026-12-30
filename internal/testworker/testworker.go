@@ -51,13 +51,13 @@ type Worker struct {
 	Port     int
 }
 
-// Authorize lets pubKey (an authorized_keys line) in as well, as Code Factory Cloud approves the Mac's key on a
-// cloud worker it makes.
-func (w Worker) Authorize(pubKey string) error {
+// AuthorizeCertificate lets pubKey (an authorized_keys line) in as well, but only with a certificate for principal that it
+// signed itself, as a cloud worker's host does. Unlike that host, it doesn't look at the token in it.
+func (w Worker) AuthorizeCertificate(pubKey, principal string) error {
 	if strings.ContainsAny(pubKey, "'\r\n") {
 		return fmt.Errorf("not one authorized_keys line: %q", pubKey)
 	}
-	if out, err := w.Command("printf '%s\\n' '" + pubKey + "' >> ~/.ssh/authorized_keys").CombinedOutput(); err != nil {
+	if out, err := w.Command("printf '%s\\n' 'cert-authority,principals=\"" + principal + "\" " + pubKey + "' >> ~/.ssh/authorized_keys").CombinedOutput(); err != nil {
 		return fmt.Errorf("%v: %s", err, out)
 	}
 	return nil

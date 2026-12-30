@@ -4,6 +4,7 @@ package testenv
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,6 +36,23 @@ func RequireTmux(t testing.TB) {
 // RequireWorkerEnv, when set, makes RequireWorker fail a test rather than skip it. CI sets it
 // (.github/workflows/test.yml), so a runner without Docker can't pass by skipping the worker tests (internal/testworker).
 const RequireWorkerEnv = "CODE_FACTORY_REQUIRE_WORKER"
+
+// RequireCloudSSH skips the test when ssh isn't on PATH or lacks the one key exchange cloud workers are reached with (OpenSSH
+// has it from 9.9). With RequireWorkerEnv set it fails instead.
+func RequireCloudSSH(t testing.TB) {
+	t.Helper()
+	const kex = "mlkem768x25519-sha256"
+	out, err := exec.Command("ssh", "-Q", "kex").Output()
+	if err == nil && slices.Contains(strings.Fields(string(out)), kex) {
+		return
+	}
+	missing := "no ssh with " + kex
+	if os.Getenv(RequireWorkerEnv) != "" {
+		t.Fatal(missing + ", and " + RequireWorkerEnv + " is set")
+		return
+	}
+	t.Skip(missing)
+}
 
 // RequireWorker skips the test when it can't start a worker container (internal/testworker): Docker isn't on PATH or
 // its daemon doesn't answer, or ssh or ssh-keygen isn't on PATH. With RequireWorkerEnv set it fails instead.

@@ -110,6 +110,22 @@ func TestCloudWorkerAtTheSpendCap(t *testing.T) {
 	}
 }
 
+// A Mac that can't reach cloud workers over SSH, its ssh being too old say, has them unavailable with that reason, however
+// good the account is; the other workers are as they were.
+func TestCloudWorkersThisMacCantReach(t *testing.T) {
+	rig := cloudReady(t, cloudWithCap)
+	rig.h.CloudSSHWhy = func() string { return workers.WhyOldSSH }
+	if why := rig.h.CloudWhy(context.Background(), true); why != workers.WhyOldSSH {
+		t.Errorf("the scheduler's question: %q", why)
+	}
+	if w := rig.card(t, "forge", false); w.Unavailable != workers.WhyOldSSH {
+		t.Errorf("forge: %+v", w)
+	}
+	if w := rig.card(t, "mini", false); w.Unavailable != "" {
+		t.Errorf("mini: %+v", w)
+	}
+}
+
 // Signed out, cloud workers show unavailable and the scheduler's question says why; signing back in brings them
 // back. Without cloud workers on the account they are unavailable too.
 func TestCloudWorkersSignedOutAndBackIn(t *testing.T) {

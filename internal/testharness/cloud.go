@@ -56,6 +56,10 @@ type Cloud struct {
 	onDelete     func(id string) error
 	// Keep-awake tokens minted, in order.
 	keepAwake []KeepAwakeToken
+	// SSH tokens given, in order, how long each lasts (0: 24 hours), and the error code that refuses them ("": none does).
+	sshTokens    []CloudSSHToken
+	sshTokenLife time.Duration
+	sshRefusal   string
 	// Spend: usage this month of workers since deleted, and the switch that says the cap is reached.
 	usedGone   int64
 	capReached bool
@@ -153,6 +157,7 @@ func StartCloud(t *testing.T, account CloudAccount) *Cloud {
 	c.mux.HandleFunc("POST /api/v1/relay/certificate", c.signedIn(c.relayCertificate))
 	c.mux.HandleFunc("POST /api/v1/relay/tunnel", c.signedIn(c.tunnelCredentials))
 	c.mux.HandleFunc("POST /api/v1/workers", c.signedIn(c.createWorker))
+	c.mux.HandleFunc("POST /api/v1/workers/ssh-token", c.signedIn(c.sshToken))
 	c.mux.HandleFunc("GET /api/v1/workers", c.signedIn(c.listWorkers))
 	c.mux.HandleFunc("GET /api/v1/workers/{id}", c.signedIn(c.getWorker))
 	c.mux.HandleFunc("DELETE /api/v1/workers/{id}", c.signedIn(c.deleteWorker))

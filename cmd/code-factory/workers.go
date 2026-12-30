@@ -81,15 +81,20 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	})
 	// Workers are reached with code-factory's own ssh config file, written here as the app writes it at its
 	// start, from the same -ssh-config: whatever an earlier run left in it, the CLI reaches workers as the app does.
-	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude)
+	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude, *sshBin)
 	if err != nil {
 		fmt.Fprintf(stderr, "code-factory: writing its ssh config: %v\n", err)
 		return 1
 	}
 	addressed := func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Address != nil }
-	monitor := &workers.Monitor{SSH: workers.SSH{Bin: *sshBin, Addressed: addressed, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
+	ssh := workers.SSH{Bin: *sshBin, Addressed: addressed, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
-		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }},
+		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }}
+	cloudCerts(cfg, *dir, &ssh, func() error {
+		_, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude, *sshBin)
+		return err
+	})
+	monitor := &workers.Monitor{SSH: ssh,
 		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), local()) },
 		Tools:    repoTools(cfg)}
 	fail := func(err error) int {
@@ -210,7 +215,7 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 		}
 		if byAddress {
 			monitor.SSH.Close(ctx, alias) // while its entry is there, which says where its connection is
-			if _, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude); err != nil {
+			if _, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude, *sshBin); err != nil {
 				return fail(fmt.Errorf("%s is removed, but not its entry in Code Factory's ssh config: %w", alias, err))
 			}
 		}

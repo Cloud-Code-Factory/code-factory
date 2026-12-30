@@ -695,6 +695,7 @@ echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-G) echo "hostname ${FAKE_WORKER_HOSTNAME:-localhost}"; [ -n "$FAKE_WORKER_USER" ] && echo "user $FAKE_WORKER_USER"; exit 0 ;;
+	-Q) echo mlkem768x25519-sha256; exit 0 ;;
 	-R*|-L*|-D*|-W*) echo "fake ssh: forwarding refused" >&2; exit 255 ;;
 	-o) case "$2" in
 		ForwardAgent=no|ForwardX11=no|ClearAllForwardings=yes) ;;

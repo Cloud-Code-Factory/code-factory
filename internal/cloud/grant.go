@@ -14,12 +14,13 @@ import (
 // A job's GitHub access on a cloud worker (ADR 0013):
 //
 //	POST   /api/v1/workers/{id}/grants        {repo, job} → {grant, exchangeAddress}: a secret that can only be
-//	                                           exchanged for GitHub tokens for that repo's owner, for that job, and
+//	                                           exchanged for GitHub tokens for that repo alone, for that job, and
 //	                                           the address the worker exchanges it at ("": Code Factory Cloud's own)
 //	DELETE /api/v1/workers/{id}/grants/{job}  → 204: the job's grant revoked (it also lapses after a fixed maximum life)
 //	POST   /api/v1/grants/exchange            with the grant as the bearer token, not the Code Factory Cloud token
 //	                                           → {token, expiresAt (RFC 3339)}: a GitHub user access token from the
 //	                                           Code Factory GitHub App, minted from the operator's refresh token
+//	                                           and narrowed to the grant's repo: it reaches no other
 //
 // The worker makes the exchange itself (internal/grant), so a job's access lasts as long as it does, with no call back
 // to the Mac. A grant revoked or lapsed answers CodeGrantLapsed; a repo without the App, CodeAppNotInstalled.

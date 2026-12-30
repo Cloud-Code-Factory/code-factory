@@ -526,12 +526,12 @@ func start(o options) (*started, error) {
 	// own ssh config file, which includes ~/.ssh/config or the -ssh-config file.
 	// The Host entries of cloud workers and of those added by their address go in it, and it is written again when one is
 	// added or removed.
-	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig)
+	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig, o.ssh)
 	if err != nil {
 		return nil, fmt.Errorf("writing Code Factory's ssh config: %w", err)
 	}
 	h.WriteSSHConfig = func() error {
-		_, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig)
+		_, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig, o.ssh)
 		return err
 	}
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.
@@ -539,6 +539,8 @@ func start(o options) (*started, error) {
 	ssh := &workers.SSH{Bin: o.ssh, Addressed: addressed, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: h.HoldsWorker}
+	certs := cloudCerts(cfg, o.dir, ssh, h.WriteSSHConfig) // before ssh is copied
+	h.CloudSSHWhy = certs.Why
 	h.CloseWorker = ssh.Close
 	h.Connect = &workers.Connector{SSH: *ssh, Dir: o.dir, Include: o.sshConfig}
 	if err := h.Connect.Clear(); err != nil {
@@ -659,6 +661,8 @@ func start(o options) (*started, error) {
 			// The hooks of jobs on workers, from their spools there.
 			func(ctx context.Context) { h.Jobs.WatchSpools(ctx, time.Second) },
 			func(ctx context.Context) { h.Sched.Run(ctx, o.refresh) },
+			// The certificate cloud workers are reached with.
+			certs.Watch,
 			// The CLI's remote setup, terminal and confirm write the config file: their remote block applies here.
 			func(ctx context.Context) { sw.Watch(ctx, 2*time.Second) },
 			// The CLI's workers commands write the config file too: their workers are taken in here.

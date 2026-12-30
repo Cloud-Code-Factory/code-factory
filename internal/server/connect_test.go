@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/refusals"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -81,6 +83,9 @@ func (m *aMachine) serve(c net.Conn) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.sent = append(m.sent, conn.User())
+		if cert, ok := k.(*ssh.Certificate); ok {
+			k = cert.Key
+		}
 		if !m.lets[string(k.Marshal())] {
 			return nil, fmt.Errorf("not let in")
 		}
@@ -288,8 +293,17 @@ func TestAMachineIsAddedByItsAddress(t *testing.T) {
 // A worker held to its own host key never takes a connection opened without that check: by an alias of the operator's for the
 // same host, user and port, or by a worker of the same name held to another key. Close finds each one's own.
 func TestAWorkerHeldToItsHostKeySharesNoOthersConnection(t *testing.T) {
+	testenv.RequireCloudSSH(t)
 	rig, m := startConnect(t), startMachine(t)
 	m.lets[string(rig.signer.PublicKey().Marshal())] = true
+	// forge is a cloud worker, reached only with a certificate for its key.
+	cert := &ssh.Certificate{Key: rig.signer.PublicKey(), CertType: ssh.UserCert, ValidPrincipals: []string{"me"}, ValidBefore: ssh.CertTimeInfinity}
+	if err := cert.SignCert(rand.Reader, rig.signer); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Symlink(rig.key, rig.key+"-cert"), os.WriteFile(rig.key+"-cert.pub", ssh.MarshalAuthorizedKey(cert), 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	host := fmt.Sprintf("  HostName 127.0.0.1\n  User me\n  Port %d\n", m.port)
 	alias := "Host lax\n" + host + "  UserKnownHostsFile /dev/null\n  StrictHostKeyChecking no\nHost *\n  IdentitiesOnly yes\n  IdentityFile " + rig.key + "\n"
 	if err := os.WriteFile(rig.operators, []byte(alias), 0o600); err != nil {
