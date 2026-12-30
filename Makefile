@@ -64,7 +64,9 @@ test: test-go test-web test-plugin test-packaging test-site
 # A job on a cloud worker also has its GitHub access in the environment (internal/machine/grant.go). It would reach the
 # tests and the programs they start: git would use the job's credential helper beside a test's own, and a test that expects
 # no grant would find the job's. So the tests get no CODE_FACTORY_GRANT and no GIT_CONFIG_COUNT, without which git ignores
-# every GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>. Only the test run loses them: the job keeps its access.
+# every GIT_CONFIG_KEY_<n> and GIT_CONFIG_VALUE_<n>. The job's gh shim, in bin beside the grant, leaves their PATH too:
+# with no grant, the code-factory it runs doesn't act as gh but starts a Code Factory of its own. Only the test run loses
+# them: the job keeps its access.
 # What a run leaves when it is killed: the consoles and tmux servers of a test binary that is gone, and what runs in
 # them, are ended by the binary's own watcher (internal/testwatch), whatever ended the binary, under plain go test too.
 # The folder is removed by the EXIT trap, which a SIGKILL skips, and in dash a SIGTERM or SIGHUP too: so each run first
@@ -92,7 +94,9 @@ test-go:
 	d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; find "$$d" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
 	{ go run ./cmd/testrun-sweep "$$d" $$$$ || true; } && \
 	echo "go vet $$* && go test -count=1 $(GO_TEST_LOAD) $(RACE) $$* (TMPDIR and TMUX_TMPDIR=$$d)" && \
-	env -u TMUX -u TMUX_PANE -u CODE_FACTORY_GRANT -u GIT_CONFIG_COUNT TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet "$$@" && go test -count=1 $(GO_TEST_LOAD) $(RACE) "$$@"' sh "$$@"
+	shim=$${CODE_FACTORY_GRANT:+$${CODE_FACTORY_GRANT%/*}/bin} && \
+	path=$$(printf '%s\n' "$$PATH" | tr : '\n' | grep -vxF -e "$$shim" | paste -s -d : -) && \
+	env -u TMUX -u TMUX_PANE -u CODE_FACTORY_GRANT -u GIT_CONFIG_COUNT PATH="$$path" TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet "$$@" && go test -count=1 $(GO_TEST_LOAD) $(RACE) "$$@"' sh "$$@"
 
 # The console's API types (ADR 0011): web/src/generated/, generated from the Go types the server sends and decodes
 # (each package's api.go) by tygo, a tool in go.mod, as tygo.yaml says. Committed: web's TestGeneratedTypes, in

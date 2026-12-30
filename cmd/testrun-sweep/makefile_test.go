@@ -27,6 +27,7 @@ echo "$(basename "$PWD"): $name $*" >>"$STUB_LOG"
 if [ "$name $1" = "go test" ]; then
 	echo "TMUX=${TMUX-none} TMUX_PANE=${TMUX_PANE-none} own=$([ -n "$TMPDIR" ] && [ "$TMPDIR" = "$TMUX_TMPDIR" ] && echo yes)" >>"$STUB_LOG"
 	echo "CODE_FACTORY_GRANT=${CODE_FACTORY_GRANT-none} GIT_CONFIG_COUNT=${GIT_CONFIG_COUNT-none}" >>"$STUB_LOG"
+	case ":$PATH:" in *:/job/bin:*) echo "the job's gh shim is on PATH" >>"$STUB_LOG" ;; esac
 fi
 `
 
@@ -111,7 +112,7 @@ func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool
 		return slices.Contains([]string{"MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MAKELEVEL", "PKG", "FILE", "TEST_PKG",
 			"TEST_FILE", "GO_TEST_LOAD", "GOFLAGS"}, name)
 	})
-	cmd.Env = append(cmd.Env, "PATH="+tr.bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_GO="+goBin,
+	cmd.Env = append(cmd.Env, "PATH=/job/bin:"+tr.bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_GO="+goBin,
 		"STUB_LOG="+tr.log, "TMUX=/live,1,0", "TMUX_PANE=%1",
 		"CODE_FACTORY_GRANT=/job/grant.json", "GIT_CONFIG_COUNT=2",
 		"GIT_CONFIG_KEY_0=credential.https://github.com.helper", "GIT_CONFIG_VALUE_0=",
