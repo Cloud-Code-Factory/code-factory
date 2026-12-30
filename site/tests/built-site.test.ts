@@ -247,9 +247,9 @@ describe("Wall display", () => {
     }
   });
 
-  it("shows the display, and a worker's settings for it", () => {
+  it("shows the display, with and without Needs you, and a worker's settings for it", () => {
     const shots = [...page("docs/wall-display/index.html").querySelectorAll("main img")].map((img) => img.getAttribute("src")!);
-    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "workers-wall-display"]);
+    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "wall-display-needs-you", "workers-wall-display"]);
   });
 });
 
