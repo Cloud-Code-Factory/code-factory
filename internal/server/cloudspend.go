@@ -27,7 +27,7 @@ func (s *Server) cloudAvailability() *cloud.Availability {
 func (s *Server) CloudWhy(ctx context.Context, fresh bool) string {
 	why := s.cloudAvailability().Why(ctx, fresh)
 	if why == "" && s.CloudSSHWhy != nil {
-		return s.CloudSSHWhy()
+		return s.CloudSSHWhy(ctx, fresh) // the account was just seen to be good: a refusal may be over
 	}
 	return why
 }

@@ -117,6 +117,7 @@ terminal share it.
 | `code-factory.log` | The menu bar app's log (**Show log** in its menu opens it). |
 | `plugin/` | Code Factory's Claude Code plugin, written out for the version you run. |
 | `cloud-token`, `relay-key.pem`, `relay-cert.pem` | This Mac's sign-in, and its relay key and certificate, for [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. |
+| `cloud_worker_key`, `cloud_worker_key.pub`, `cloud_worker_key-cert`, `cloud_worker_key-cert.pub` | The key this Mac [reaches cloud workers](/docs/code-factory-cloud/#how-code-factory-reaches-a-cloud-worker) with, a link to it, and its certificate, which holds a token that lasts 24 hours. |
 | `tunnel-ca.pem`, `tunnel-ca-key.pem`, `tunnel-cert.pem`, `tunnel-key.pem` | The local CA and the certificate Code Factory makes for the Internet level [behind a tunnel](/docs/cloudflare-tunnel/#why-it-works), with their keys. Your tunnel's config names `tunnel-ca.pem`. |
 
 Your repos' checkouts, [the clones Code Factory makes](/docs/reference/#a-repo-with-no-folder) in `~/code-factory`, your

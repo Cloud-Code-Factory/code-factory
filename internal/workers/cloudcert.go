@@ -51,16 +51,21 @@ func cloudCertKey(key string) string { return key + "-cert" }
 // cloudCertPath is where the certificate for the cloud-worker key at key is.
 func cloudCertPath(key string) string { return cloudCertKey(key) + ".pub" }
 
-// linkCloudCertKey makes cloudCertKey, unless it is there.
+// linkCloudCertKey makes cloudCertKey, unless it is there. It is put in place in one step: the app and the CLI may both be
+// making it.
 func linkCloudCertKey(key string) error {
 	link, to := cloudCertKey(key), filepath.Base(key)
 	if has, err := os.Readlink(link); err == nil && has == to {
 		return nil
 	}
-	if err := os.Remove(link); err != nil && !errors.Is(err, os.ErrNotExist) {
+	made := fmt.Sprintf("%s.%d", link, os.Getpid())
+	if err := os.Remove(made); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Symlink(to, link)
+	if err := os.Symlink(to, made); err != nil {
+		return err
+	}
+	return os.Rename(made, link)
 }
 
 // fileID names the contents of the file at path; "none" when it can't be read.
@@ -76,21 +81,31 @@ func fileID(path string) string {
 // cloudKexIn is whether each ssh binary asked has cloudKex, by its name; one that couldn't be asked is asked again.
 var cloudKexIn sync.Map
 
-// hasCloudKex says whether bin, "" for ssh on PATH, has cloudKex.
-func hasCloudKex(bin string) bool {
+// errOldSSH is WhyOldSSH, as cloudKexWith gives it.
+var errOldSSH = errors.New(WhyOldSSH)
+
+// cloudKexWith is nil when bin, "" for ssh on PATH, has cloudKex: errOldSSH when it lacks it, another error when it couldn't
+// be asked, which may pass.
+func cloudKexWith(bin string) error {
 	bin = SSH{Bin: bin}.bin()
 	if has, ok := cloudKexIn.Load(bin); ok {
-		return has.(bool)
+		if has.(bool) {
+			return nil
+		}
+		return errOldSSH
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, bin, "-Q", "kex").Output()
 	if err != nil {
-		return false
+		return fmt.Errorf("this Mac's ssh couldn't be asked whether it has cloud workers' key exchange, %s: %w", cloudKex, err)
 	}
 	has := slices.Contains(strings.Fields(string(out)), cloudKex)
 	cloudKexIn.Store(bin, has)
-	return has
+	if !has {
+		return errOldSSH
+	}
+	return nil
 }
 
 // CloudCerts gets, keeps and renews the certificate cloud workers are reached with. Its fields are set before its first
@@ -111,8 +126,9 @@ type CloudCerts struct {
 
 	mu        sync.Mutex // held while one is got: one at a time
 	last      certTry
-	lastMu    sync.Mutex // guards last, for Why
-	unwritten bool       // the ssh config doesn't name the certificate yet; guarded by mu
+	lastMu    sync.Mutex     // guards last, for Why
+	ending    sync.WaitGroup // the old shared connections being ended
+	unwritten bool           // the ssh config doesn't name the certificate yet; guarded by mu
 }
 
 // certTry is the last try to get a certificate, when it failed: the zero one is a try that worked, or none.
@@ -188,8 +204,8 @@ const certNote = "obtained=%d expires=%d sign-in=%s"
 // Ready is nil once a cloud worker may be connected to: at once while there is a certificate, else after getting one.
 // Otherwise it is why not. It is SSH.Certify. It waits no longer than ctx; one being got then is still got, for the others.
 func (c *CloudCerts) Ready(ctx context.Context, alias string) error {
-	if !hasCloudKex(c.SSH.Bin) {
-		return errors.New(WhyOldSSH)
+	if err := cloudKexWith(c.SSH.Bin); err != nil {
+		return err
 	}
 	if _, ok := c.current(); ok && c.hasEntry(alias) {
 		return nil
@@ -228,17 +244,45 @@ func (c *CloudCerts) get(alias string) error {
 // ssh config makes of it.
 func (c *CloudCerts) hasEntry(alias string) bool { return ownEntry(c.SSH.Config, alias) != "" }
 
-// Why is why no cloud worker can be used now, as a cloud worker's card says it: an ssh that is too old, or Code Factory
-// Cloud's refusal of a certificate; "" when neither. It gets none and waits for none.
-func (c *CloudCerts) Why() string {
-	if !hasCloudKex(c.SSH.Bin) {
-		return WhyOldSSH
+// Why is why no cloud worker can be used now, as a cloud worker's card says it: an ssh that is too old or couldn't be asked,
+// or Code Factory Cloud's refusal of a certificate; "" when neither. After a refusal, again asks for a certificate once more
+// first, without the wait there is after a failed try, for when the account has been seen to be good since.
+func (c *CloudCerts) Why(ctx context.Context, again bool) string {
+	if err := cloudKexWith(c.SSH.Bin); err != nil {
+		return err.Error()
 	}
+	if again && c.refused() != "" {
+		ctx, cancel := context.WithTimeout(ctx, cloudCertTimeout)
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.refused() == "" {
+				return // got while this waited
+			}
+			c.setLast(certTry{})
+			_ = c.try(context.Background())
+		}()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	return c.refused()
+}
+
+// refused is why Code Factory Cloud refused this sign-in a certificate at the last try, "" when it didn't.
+func (c *CloudCerts) refused() string {
 	if t := c.lastTry(); t.signIn == c.signIn() {
 		return t.refuse
 	}
 	return ""
 }
+
+// Wait waits until the shared connections a renewal moved the workers off have been ended, for a process about to exit.
+func (c *CloudCerts) Wait() { c.ending.Wait() }
 
 // Watch renews the certificate halfway through its life, until ctx ends, while there is a cloud worker. It looks at the
 // wall clock every so often, so a Mac that slept past halfway, or an app started then, renews it at once.
@@ -272,15 +316,16 @@ func (c *CloudCerts) look(ctx context.Context) {
 		}
 		return
 	}
-	if !hasCloudKex(c.SSH.Bin) {
+	if err := cloudKexWith(c.SSH.Bin); err != nil {
 		// Entries the CLI wrote, with a newer ssh than this one, which refuses the whole file for them.
-		if slices.ContainsFunc(aliases, c.hasEntry) {
+		if errors.Is(err, errOldSSH) && slices.ContainsFunc(aliases, c.hasEntry) {
 			c.writeConfig()
 		}
 		return
 	}
 	if cert, ok := c.current(); ok && c.now().Before(cert.halfway()) && !c.now().Before(cert.obtained.Add(-time.Minute)) {
-		if c.unwritten {
+		// An entry is missing when the file was written by one whose ssh lacks cloudKex, or couldn't be asked.
+		if c.unwritten || slices.ContainsFunc(aliases, func(a string) bool { return !c.hasEntry(a) }) {
 			c.writeConfig()
 		}
 		return
@@ -292,6 +337,12 @@ func (c *CloudCerts) lastTry() certTry {
 	c.lastMu.Lock()
 	defer c.lastMu.Unlock()
 	return c.last
+}
+
+func (c *CloudCerts) setLast(t certTry) {
+	c.lastMu.Lock()
+	defer c.lastMu.Unlock()
+	c.last = t
 }
 
 // try gets a certificate, unless the last try failed too short a time ago: then it is that failure again. One that
@@ -337,9 +388,7 @@ func (c *CloudCerts) try(ctx context.Context) error {
 			slog.Warn("no new certificate for cloud workers", "error", err.Error())
 		}
 	}
-	c.lastMu.Lock()
-	c.last = next
-	c.lastMu.Unlock()
+	c.setLast(next)
 	return err
 }
 
@@ -425,13 +474,13 @@ func (c *CloudCerts) replace(change func() error) error {
 	if c.unwritten {
 		return nil // the connections there are stay the shared ones
 	}
-	go func() {
+	c.ending.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		for _, end := range old {
 			end(ctx)
 		}
-	}()
+	})
 	return nil
 }
 

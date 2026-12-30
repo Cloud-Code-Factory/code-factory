@@ -90,10 +90,10 @@ func workersCommand(args []string, defaultDir string, stdout, stderr io.Writer) 
 	ssh := workers.SSH{Bin: *sshBin, Addressed: addressed, Config: sshConfig, Path: *workerPath, ControlDir: filepath.Join(*dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, *dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: func(alias string) bool { w, ok := cfg.Worker(alias); return ok && w.Cloud != nil && w.Cloud.Creating }}
-	cloudCerts(cfg, *dir, &ssh, func() error {
+	defer cloudCerts(cfg, *dir, &ssh, func() error {
 		_, err := workers.WriteWorkersSSHConfig(cfg, *dir, *sshInclude, *sshBin)
 		return err
-	})
+	}).Wait()
 	monitor := &workers.Monitor{SSH: ssh,
 		Accounts: func() []workers.Account { return withLogins(workers.AccountsOf(cfg), local()) },
 		Tools:    repoTools(cfg)}

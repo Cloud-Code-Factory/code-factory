@@ -372,8 +372,8 @@ func TestAFailedRenewalKeepsTheCertificate(t *testing.T) {
 	if n := len(r.fake.Requests()) - before; n != 1 {
 		t.Errorf("tried %d times at once", n)
 	}
-	if err := r.run(t); err != nil || r.cert(t) != had || r.certs.Why() != "" {
-		t.Errorf("after a failed renewal: %v, the same certificate %v, why %q", err, r.cert(t) == had, r.certs.Why())
+	if err := r.run(t); err != nil || r.cert(t) != had || r.certs.Why(context.Background(), false) != "" {
+		t.Errorf("after a failed renewal: %v, the same certificate %v, why %q", err, r.cert(t) == had, r.certs.Why(context.Background(), false))
 	}
 	r.fake.RefuseSSHTokens("")
 	r.forward(time.Minute)
@@ -391,24 +391,26 @@ func TestARefusedCertificateStopsCloudWorkers(t *testing.T) {
 	r.fake.RefuseSSHTokens(cloud.CodeWorkersNotIncluded)
 	r.fake.SSHTokenLife(48 * time.Hour)
 	r.forward(13 * time.Hour)
-	eventually(t, "dropped", func() bool { return r.cert(t) == "" && r.certs.Why() == cloud.WhyNotIncluded })
+	eventually(t, "dropped", func() bool {
+		return r.cert(t) == "" && r.certs.Why(context.Background(), false) == cloud.WhyNotIncluded
+	})
 	_, conns := r.host.seen()
 	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), cloud.WhyNotIncluded) {
 		t.Errorf("not included: %v", err)
 	}
 	r.fake.RefuseSSHTokens("")
 	r.forward(2 * time.Minute)
-	eventually(t, "back", func() bool { return r.certs.Why() == "" && r.run(t) == nil })
+	eventually(t, "back", func() bool { return r.certs.Why(context.Background(), false) == "" && r.run(t) == nil })
 
 	if err := r.client().SignOut(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), cloud.WhySignedOut) || r.cert(t) != "" || r.certs.Why() != cloud.WhySignedOut {
-		t.Errorf("signed out: %v, why %q", err, r.certs.Why())
+	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), cloud.WhySignedOut) || r.cert(t) != "" || r.certs.Why(context.Background(), false) != cloud.WhySignedOut {
+		t.Errorf("signed out: %v, why %q", err, r.certs.Why(context.Background(), false))
 	}
 	r.signIn(t) // at once, with no wait for the last try's
-	if err := r.run(t); err != nil || r.certs.Why() != "" {
-		t.Errorf("signed in again: %v, why %q", err, r.certs.Why())
+	if err := r.run(t); err != nil || r.certs.Why(context.Background(), false) != "" {
+		t.Errorf("signed in again: %v, why %q", err, r.certs.Why(context.Background(), false))
 	}
 	if bare, now := r.host.seen(); bare != 0 || now != conns+2 {
 		t.Errorf("%d bare keys offered, %d connections after %d", bare, now, conns)
@@ -445,8 +447,8 @@ func TestAnOldSSHLeavesCloudWorkersOut(t *testing.T) {
 	}
 	r.ssh.Bin = old
 	r.watch(t)
-	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "update macOS") || r.certs.Why() != workers.WhyOldSSH {
-		t.Errorf("%v, why %q", err, r.certs.Why())
+	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "update macOS") || r.certs.Why(context.Background(), false) != workers.WhyOldSSH {
+		t.Errorf("%v, why %q", err, r.certs.Why(context.Background(), false))
 	}
 	if _, err := r.ssh.Run(context.Background(), "mini", "true"); err != nil {
 		t.Errorf("another worker: %v", err)
@@ -577,10 +579,94 @@ func TestARefusedSignInSaysNothingOfANewerOne(t *testing.T) {
 		t.Errorf("with the old sign-in: %v", err)
 	}
 	r.certs.Client = r.client
-	if why := r.certs.Why(); why != "" {
+	if why := r.certs.Why(context.Background(), false); why != "" {
 		t.Errorf("signed in again, why %q", why)
 	}
 	if err := r.run(t); err != nil {
 		t.Errorf("signed in again: %v", err)
+	}
+}
+
+// Once the account is seen to be good again, a refusal is asked about again at once: no wait, though the last try failed a
+// moment ago. While it still holds, it is what Why says.
+func TestARefusalIsAskedAboutAgain(t *testing.T) {
+	r := startCerts(t)
+	r.fake.RefuseSSHTokens(cloud.CodeWorkersNotIncluded)
+	if err := r.run(t); !workers.IsUnreachable(err) {
+		t.Fatalf("not included: %v", err)
+	}
+	if why := r.certs.Why(context.Background(), true); why != cloud.WhyNotIncluded {
+		t.Errorf("still not included: %q", why)
+	}
+	r.fake.RefuseSSHTokens("")
+	if why := r.certs.Why(context.Background(), false); why != cloud.WhyNotIncluded {
+		t.Errorf("not asked again: %q", why)
+	}
+	if why := r.certs.Why(context.Background(), true); why != "" || r.cert(t) == "" {
+		t.Errorf("asked again: %q", why)
+	}
+}
+
+// An ssh that couldn't be asked which key exchanges it has isn't called too old: it is asked again, and the workers' entries
+// left out meanwhile are put back.
+func TestAnSSHThatCouldntBeAskedIsAskedAgain(t *testing.T) {
+	r := startCerts(t)
+	dir := t.TempDir()
+	flaky := filepath.Join(dir, "ssh")
+	if err := os.WriteFile(flaky, []byte("#!/bin/sh\nif [ \"$1\" = -Q ] && [ -e \"$0.busy\" ]; then exit 1; fi\nexec ssh \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(flaky+".busy", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(filepath.Join(r.dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func() error {
+		_, err := workers.WriteWorkersSSHConfig(cfg, r.dir, filepath.Join(r.dir, "operators"), flaky)
+		return err
+	}
+	r.ssh.Bin, r.certs.WriteConfig = flaky, write
+	if err := write(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.run(t); !workers.IsUnreachable(err) || strings.Contains(err.Error(), "too old") || !strings.Contains(err.Error(), "couldn't be asked") {
+		t.Errorf("not asked: %v", err)
+	}
+	if why := r.certs.Why(context.Background(), false); why == "" || why == workers.WhyOldSSH {
+		t.Errorf("not asked, why %q", why)
+	}
+	if err := os.Remove(flaky + ".busy"); err != nil {
+		t.Fatal(err)
+	}
+	r.watch(t)
+	eventually(t, "its entry back", func() bool {
+		b, _ := os.ReadFile(r.ssh.Config)
+		return strings.Contains(string(b), "Host forge\n")
+	})
+	if err := r.run(t); err != nil || r.certs.Why(context.Background(), false) != "" {
+		t.Errorf("asked again: %v", err)
+	}
+}
+
+// Wait returns once a renewal has ended the shared connection it moved the workers off.
+func TestWaitEndsTheOldConnection(t *testing.T) {
+	r := startCerts(t)
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	socks := func() int { l, _ := os.ReadDir(r.ssh.ControlDir); return len(l) }
+	if n := socks(); n != 1 {
+		t.Fatalf("%d shared connections", n)
+	}
+	r.fake.SSHTokenLife(72 * time.Hour)
+	r.forward(25 * time.Hour)
+	if err := r.certs.Ready(context.Background(), "forge"); err != nil {
+		t.Fatal(err)
+	}
+	r.certs.Wait()
+	if n := socks(); n != 0 {
+		t.Errorf("%d shared connections left", n)
 	}
 }

@@ -114,7 +114,7 @@ func TestCloudWorkerAtTheSpendCap(t *testing.T) {
 // good the account is; the other workers are as they were.
 func TestCloudWorkersThisMacCantReach(t *testing.T) {
 	rig := cloudReady(t, cloudWithCap)
-	rig.h.CloudSSHWhy = func() string { return workers.WhyOldSSH }
+	rig.h.CloudSSHWhy = func(context.Context, bool) string { return workers.WhyOldSSH }
 	if why := rig.h.CloudWhy(context.Background(), true); why != workers.WhyOldSSH {
 		t.Errorf("the scheduler's question: %q", why)
 	}

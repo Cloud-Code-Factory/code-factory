@@ -149,7 +149,7 @@ func (s *Server) addCloudWorker(w http.ResponseWriter, r *http.Request, c *cloud
 	}
 	// Not made, as it is paid for and this Mac could never reach it. A refusal of the certificate is left to Code Factory
 	// Cloud's own answer: what CloudSSHWhy says of that may be out of date.
-	if s.CloudSSHWhy != nil && s.CloudSSHWhy() == workers.WhyOldSSH {
+	if s.CloudSSHWhy != nil && s.CloudSSHWhy(r.Context(), false) == workers.WhyOldSSH {
 		httpError(w, http.StatusConflict, workers.WhyOldSSH)
 		return
 	}
