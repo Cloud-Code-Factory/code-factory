@@ -283,6 +283,14 @@ describe("Where jobs run", () => {
     expect(rows(list)).toEqual(["✓ Cloud workers", "– The Mac", "– My workers"]);
   });
 
+  it("moves the focus to a row beside it when the kind turned off has no machines, and so goes", async () => {
+    const { list } = await settings({ autoRunsOn: ["my-workers", "cloud-workers"], machines: [mac, mini] });
+    box(list, "Cloud workers").focus();
+    fireEvent.click(box(list, "Cloud workers"));
+    expect(rows(list)).toEqual(["✓ My workers", "– The Mac"]);
+    expect(list).toContainElement(document.activeElement as HTMLElement);
+  });
+
   it("with Never use workers on, disables the kinds of worker and says why; turning it on goes back to the Mac alone", async () => {
     const { api, form, list } = await settings({ autoRunsOn: ["mac"], neverUseWorkers: true, machines: [mac, { ...mini, ...barred }, { ...forge, ...barred }] });
     for (const name of ["My workers", "Cloud workers"]) {
@@ -520,7 +528,21 @@ describe("Where jobs run on the card", () => {
     expect(order()).toHaveTextContent("runs on My workers → The Mac → Cloud");
   });
 
-  it("says on the page why a change wasn't saved when the list was closed meanwhile", async () => {
+  it("still saves the last change made while one that can't be saved is being sent", async () => {
+    const { api } = await card();
+    const go = held(api);
+    Object.defineProperty(api, "repoRefusal", { get: () => (saves(api).length === 1 ? { status: 500, error: "busy" } : undefined) });
+    fireEvent.click(order());
+    fireEvent.click(up("The Mac"));
+    fireEvent.click(box("Cloud workers"));
+    go();
+    await waitFor(() => expect(list()).not.toHaveAttribute("aria-busy"));
+    expect(saves(api).at(-1)).toEqual({ name: "acme/widgets", autoRunsOn: ["my-workers", "mac"] });
+    expect(order()).toHaveTextContent("runs on My workers → The Mac");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says on the page why a change wasn't saved when the list was closed meanwhile, until the next one", async () => {
     const { api } = await card();
     const go = held(api);
     api.repoRefusal = { status: 500, error: "the config file can't be written" };
@@ -530,6 +552,11 @@ describe("Where jobs run on the card", () => {
     go();
     expect(await screen.findByRole("alert")).toHaveTextContent("Where acme/widgets's jobs run wasn't saved: the config file can't be written");
     expect(order()).toHaveTextContent("runs on My workers → Cloud → The Mac");
+    api.repoRefusal = undefined;
+    fireEvent.click(order());
+    fireEvent.click(up("The Mac"));
+    await waitFor(() => expect(order()).toHaveTextContent("runs on My workers → The Mac → Cloud"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("with Never use workers on, bars the kinds of worker and says why", async () => {
@@ -566,6 +593,7 @@ describe("Auto's next job", () => {
       "next job: The Mac (mini: its 1 session at once is in use; linux: it is unreachable)"],
     ["gives the reasons of the kinds before the pick's alone", { autoRunsOn: ["cloud-workers", "my-workers", "mac"], machines: [{ ...mac, ...full }, { ...mini, pick: true }, { ...linux, ...down }, { ...forge, ...capped }] },
       "next job: mini (forge: your spend cap for cloud workers is reached)"],
+    ["says that a kind before the pick's has no machines", { autoRunsOn: ["my-workers", "cloud-workers"], machines: [mac, { ...forge, pick: true }] }, "next job: forge (there are no My workers)"],
     ["never names a machine of a kind that is off, whatever is wrong with it", { autoRunsOn: ["my-workers", "mac"], machines: [{ ...mac, ...full }, { ...mini, ...down }, { ...forge, ...capped }] },
       "next job: no machine can take one (mini: it is unreachable; The Mac: its 1 session at once is in use)"],
     ["says no machine can take one", { machines: [{ ...mac, ...full }, { ...mini, ...down }] },

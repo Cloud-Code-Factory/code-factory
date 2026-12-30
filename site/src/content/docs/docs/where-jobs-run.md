@@ -13,7 +13,7 @@ machine for what you start yourself.
 
 - **The Mac**: this Mac.
 - **My workers**: every worker you set up, a Fly Sprite of your own included.
-- **Cloud workers**: those Code Factory Cloud runs, which [aren't available yet](/docs/code-factory-cloud/#cloud-workers).
+- **Cloud workers**: those Code Factory Cloud runs, [not available yet](/docs/code-factory-cloud/#cloud-workers).
 
 Tick the kinds Auto may use, and move them up or down with the arrows beside them. Auto takes the first kind that has a
 machine able to take the job, and in it the machine with the most free slots. When no machine of the kinds that are on can
@@ -25,19 +25,16 @@ list there: each change is saved at once, and Auto's next job goes by it. The sa
 by its name), saved with the rest of them, and in a worker's [setup
 checklist](/docs/add-a-worker/#the-setup-checklist).
 
-With cloud workers, which [aren't available yet](/docs/code-factory-cloud/#cloud-workers), there are two orders to start
-from. **Free first** is **My workers**, **Cloud workers**, **The Mac**: your own workers take what they can, and a cloud
-worker, billed by use, only the jobs they have no room for. **Fast first** is **Cloud workers**, **My workers**, **The
-Mac**: jobs go to the cloud first, and your own machines take the rest, or all of them once your spend cap is reached.
-**Cloud workers** stays off in a repo until you turn it on there, so adding one changes nothing by itself. Leave it off to
-never pay for one.
+Two orders to start from, once there are cloud workers ([not available yet](/docs/code-factory-cloud/#in-a-repos-order)):
+**Free first** is **My workers**, **Cloud workers**, **The Mac**, and **Fast first** is **Cloud workers**, **My workers**, **The Mac**.
 
 The setting shows once you have a worker. A kind you have no machine of is hidden unless it is on, so a kind that is on still
 shows once its last machine is removed. A worker you add later joins its kind by itself.
 
 A repo set before there was an order goes on running where it did: **The Mac only** is now **The Mac**, **Workers first,
 then the Mac** (or the older **May run on workers** box) is **My workers** then **The Mac**, and **Workers only** is **My
-workers**.
+workers**. If you had a cloud worker at the update, the last two also have **Cloud workers** on, right after **My
+workers** ([not available yet](/docs/code-factory-cloud/#in-a-repos-order)).
 
 **Where jobs run** is for Auto alone. What you [start by hand](#start-by-hand) may use any machine, unless the repo never
 uses workers.
@@ -224,7 +221,8 @@ says why for each machine of the kinds that are on.
 While Auto is on and not paused, the repo's card says where its next job would go, such as `next job: box`. When that isn't a machine of
 the first kind, it gives the reason for each machine of the kinds before, such as `next job: The Mac (box: its 1 session at once
 is in use; mini: it is unreachable)`. When no machine can take one, it says so, with the reason for every machine of the kinds that
-are on. A machine of a kind that is off is never named.
+are on. A kind that is on and has no machines is named too, such as `there are no My workers`. A machine of a kind that is
+off is never named.
 
 ## When no machine can take a job
 
@@ -279,14 +277,9 @@ keeps up. **Start** by hand still works there. A worker is never passed over for
 
 With workers, a repo's card has a **By hand on** menu beside **Shell** and **Claude**. It picks the machine for them and for
 **Start**, **Start triage**, **Review** and **Review & fix**. Its first choice, the default, is **Auto's pick**, with the machine
-named: it follows the machine Auto would use, and changes as that does. The machines come next, grouped by who runs them:
-
-- **The Mac**: this Mac.
-- **My workers**: every worker you set up, a Fly Sprite of your own included.
-- **Cloud workers**: those Code Factory Cloud runs, which [aren't available yet](/docs/code-factory-cloud/#cloud-workers).
-
-A group with no machines is left out. A machine you pick stays picked until you reload the page or choose **Auto's pick**
-again. Auto never follows this menu, only the repo's [Where jobs run](#which-jobs-run-on-a-worker).
+named: it follows the machine Auto would use, and changes as that does. The machines come next, grouped under the names of
+their [kinds](#which-jobs-run-on-a-worker). A group with no machines is left out. A machine you pick stays picked until you
+reload the page or choose **Auto's pick** again. Auto never follows this menu, only the repo's [Where jobs run](#which-jobs-run-on-a-worker).
 
 When Auto has no pick, the first choice says so and names the machine used instead, with why Auto passes it over, such as
 `Auto's pick: none, so mini (it is unreachable)`. That is this Mac when **The Mac** is on for the repo. Otherwise it is the first

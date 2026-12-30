@@ -81,7 +81,15 @@ export function KindsList({
                   disabled={readOnly || barred}
                   aria-disabled={only || undefined}
                   aria-describedby={why && `${id}-${kind}`}
-                  onChange={() => !only && change(on ? value.filter((k) => k !== kind) : [...value, kind])}
+                  onChange={(e) => {
+                    if (only) return;
+                    // Its row goes with it when it has no machines: the focus moves to a row beside it.
+                    if (on && !present.includes(kind)) {
+                      const row = e.currentTarget.closest("li");
+                      (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector("input")?.focus();
+                    }
+                    change(on ? value.filter((k) => k !== kind) : [...value, kind]);
+                  }}
                 />
                 {name}
               </label>
@@ -134,7 +142,7 @@ function MacNote({ below, onLeave }: { below: MachineKind[]; onLeave?: () => voi
 
 // useSavedAtOnce is a KindsList whose every change is saved at once with save. It shows the order chosen while that is
 // being saved, then the saved one, which is the old one again when save rejects: save says why itself. One save runs at a time, and a change made
-// meanwhile is saved after it: the last one is what stays.
+// meanwhile is saved after it, whether or not that one could be: the last one is what stays.
 export function useSavedAtOnce(saved: MachineKind[], save: (kinds: MachineKind[]) => Promise<unknown>) {
   const [chosen, setChosen] = useState<MachineKind[] | null>(null);
   const next = useRef<MachineKind[] | null>(null); // chosen, and not sent yet
@@ -143,18 +151,16 @@ export function useSavedAtOnce(saved: MachineKind[], save: (kinds: MachineKind[]
     setChosen(kinds);
     next.current = kinds;
     void run(async () => {
-      try {
-        while (next.current) {
-          const sending = next.current;
-          next.current = null;
-          await save(sending);
-        }
-      } catch {
-        // the host has said why
-      } finally {
+      while (next.current) {
+        const sending = next.current;
         next.current = null;
-        setChosen(null);
+        try {
+          await save(sending);
+        } catch {
+          // the host has said why
+        }
       }
+      setChosen(null);
     });
   };
   return { value: chosen ?? saved, busy, onChange };

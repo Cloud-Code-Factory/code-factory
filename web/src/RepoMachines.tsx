@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { editRepo, type Machine, type RepoState } from "./api";
 import { useConsole } from "./consoleState";
-import { kindNamed, MACHINE_KINDS, orderLine, orderSaid } from "./machineKinds";
+import { kindNamed, MACHINE_KINDS, type MachineKind, orderLine, orderSaid } from "./machineKinds";
 import { errorMessage } from "./Pending";
 import { useChipPopover } from "./popover";
 import { PopoverIcon } from "./PopoverIcon";
@@ -38,6 +38,7 @@ export function RunsOn({ repo }: { repo: RepoState }) {
   }, [open]);
   const kinds = useSavedAtOnce(repo.autoRunsOn, async (autoRunsOn) => {
     setFailed(null);
+    setProblem(null);
     try {
       await submit(() => editRepo(repo.name, { autoRunsOn }));
     } catch (err: unknown) {
@@ -79,8 +80,12 @@ export function nextJob(repo: RepoState, paused: boolean): string | null {
   const pick = repo.machines.find((m) => m.pick);
   // The kinds that are on before the pick's, or all of them when there is none.
   const before = pick ? repo.autoRunsOn.slice(0, repo.autoRunsOn.indexOf(pick.kind)) : repo.autoRunsOn;
-  const passedOver = before.flatMap((kind) => repo.machines.filter((m) => m.kind === kind));
-  const whys = passedOver.flatMap((m) => (whyOf(m) ? [`${nameOf(m)}: ${whyOf(m)}`] : [])).join("; ");
+  const whysOf = (kind: MachineKind) => {
+    const machines = repo.machines.filter((m) => m.kind === kind);
+    if (machines.length === 0) return [`there are no ${kindNamed(kind).name}`];
+    return machines.flatMap((m) => (whyOf(m) ? [`${nameOf(m)}: ${whyOf(m)}`] : []));
+  };
+  const whys = before.flatMap(whysOf).join("; ");
   return `next job: ${pick ? nameOf(pick) : "no machine can take one"}${whys && ` (${whys})`}`;
 }
 

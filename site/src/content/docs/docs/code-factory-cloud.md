@@ -202,6 +202,17 @@ jobs or open terminals, as for [any worker](/docs/worker-troubleshooting/#the-li
 add or remove one: a remote device sees cloud workers and whether they take jobs, but can't add, remove or change them,
 and doesn't see their usage.
 
+### In a repo's order
+
+**Cloud workers** is one of the kinds of machine in a repo's
+[**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), and is off in a repo until you turn it on there, so
+adding a cloud worker spends nothing by itself. Leave it off and Auto never starts the repo's jobs on one. A repo that used
+workers before there was an order has it on, after **My workers**, if you had a cloud worker at the update.
+
+In the **free first** order, a cloud worker takes only the jobs your own workers can't. In the **fast first** one, jobs go to
+the cloud first, and your own machines take the rest, or all of them once your [spend
+cap](#billing-usage-and-the-spend-cap) is reached.
+
 ### Billing, usage and the spend cap
 
 A cloud worker is billed by use to your Code Factory Cloud account: what it uses while it runs, not a fixed price per
