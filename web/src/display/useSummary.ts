@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Display } from "../generated/server";
-import { reloadPage } from "../reload";
 import { dropDisplayToken, takeDisplayToken } from "./displayToken";
+import { fetchPage, pageName, showPage } from "./newPage";
 
 export const POLL_MS = 5000; // between an answer, or a failure, and the next question
 const TIMEOUT_MS = 30_000; // a slow Mac's late answer still counts
@@ -28,29 +28,36 @@ export interface LastAnswer {
 }
 
 // useSummary asks the Mac for the summary again and again, and starts over when a new display link is opened in the
-// same tab. An update of Code Factory changes the built page's name (Display.page): the page loads itself again then.
+// same tab. An update of Code Factory changes the built page's name (Display.page): the new page takes this one's
+// place then (newPage.ts).
 export function useSummary(): Summary {
   const [summary, setSummary] = useState<Summary>({ kind: "loading" });
   useEffect(() => {
     let stop = () => {};
     const start = () => {
       stop();
-      stop = watch(takeDisplayToken(), setSummary);
+      stop = watch(takeDisplayToken(), setSummary, (html) => {
+        leave();
+        showPage(html);
+      });
     };
     const opened = () => {
       if (window.location.hash) start();
     };
-    start();
-    window.addEventListener("hashchange", opened);
-    return () => {
+    const leave = () => {
       window.removeEventListener("hashchange", opened);
       stop();
     };
+    start();
+    window.addEventListener("hashchange", opened);
+    return leave;
   }, []);
   return summary;
 }
 
-function watch(token: string | null, show: (s: Summary) => void): () => void {
+// watch asks with token and shows what comes of it, until the function it returns is called. replace gets another
+// version's page once there is one.
+function watch(token: string | null, show: (s: Summary) => void, replace: (html: string) => void): () => void {
   if (!token) {
     show({ kind: "no-link" });
     return () => {};
@@ -61,8 +68,7 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
   let lastAnswer: LastAnswer | undefined;
   let fresh: Summary | undefined; // lastAnswer's while it isn't old: the same object, so a tick renders nothing
   let blockedAt: number | undefined; // when the Mac last said that this address is blocked, if nothing came after it
-  // The build this page is; empty when nothing filled it in, as in development.
-  const page = document.querySelector<HTMLMetaElement>('meta[name="display-page"]')?.content;
+  const page = pageName(document);
   let ctl = new AbortController();
 
   // current is what to show now. It goes by the clock alone: a request that fails changes nothing.
@@ -92,12 +98,12 @@ function watch(token: string | null, show: (s: Summary) => void): () => void {
         show({ kind: "refused" });
         return;
       }
-      if (data) {
-        if (page && data.page && data.page !== page) {
-          stop();
-          reloadPage();
-          return;
-        }
+      if (data && page && data.page && data.page !== page) {
+        // Another version's summary may not be one this page can show: what it has stays up until the new page is here.
+        const html = await fetchPage(ctl.signal, data.page);
+        if (stopped) return;
+        if (html) return replace(html);
+      } else if (data) {
         lastAnswer = { data, at: performance.now() };
         fresh = { kind: "ok", data };
         blockedAt = undefined;
