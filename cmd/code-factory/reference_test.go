@@ -31,7 +31,7 @@ var (
 )
 
 // ownBlocks are the blocks of the config file Code Factory writes for itself: the page has each as one row.
-var ownBlocks = []string{"workers[].cloud", "workers[].wallDisplay"}
+var ownBlocks = []string{"workers[].cloud"}
 
 // source is one of this package's files, parsed.
 func source(t *testing.T, name string) *ast.File {

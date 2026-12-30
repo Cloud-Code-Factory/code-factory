@@ -612,9 +612,17 @@ export async function checkDisplay(alias: string): Promise<DisplayCheck> {
 
 // startDisplay runs the plan with this ID, which sets the worker's wall display up or removes it, or rejoins the run under
 // way there. The server refuses a plan the machine changed under.
-export async function startDisplay(alias: string, plan: string, choice: "set-up" | "remove"): Promise<Install> {
-  const r = await call<{ install: Install }>("/api/worker/display", { method: "POST", body: JSON.stringify({ alias, plan, choice }) });
-  return r.install;
+// theme is a set-up's, the one there is when left out; unsaved is why it wasn't saved, though the run goes on.
+export async function startDisplay(alias: string, plan: string, choice: "set-up" | "remove", theme?: DisplayTheme): Promise<{ install: Install; unsaved?: string }> {
+  return call("/api/worker/display", { method: "POST", body: JSON.stringify({ alias, plan, choice, theme }) });
+}
+
+// DisplayTheme is whether a worker's wall display is light, dark, or as its device is.
+export type DisplayTheme = NonNullable<server.WorkerView["wallDisplayTheme"]>;
+
+// setDisplayTheme sets the theme of the worker's wall display, which the screen follows within seconds: nothing runs there.
+export async function setDisplayTheme(alias: string, theme: DisplayTheme): Promise<void> {
+  await call("/api/worker/display/theme", { method: "POST", body: JSON.stringify({ alias, theme }) });
 }
 
 // getDisplay is the last run on the worker's wall display as it stands now, and the plan that removes the display.

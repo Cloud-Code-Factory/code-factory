@@ -1,4 +1,6 @@
-/* The colours and the font the console and the wall display share, light and dark from prefers-color-scheme. */
+/* The colours and the font the console and the wall display share, light and dark from prefers-color-scheme. Only a wall
+   display has data-theme (display/theme.ts), which wins over the device: light keeps the dark colours below off, and dark
+   has them from display.css. */
 :root {
   color-scheme: light dark;
 
@@ -28,7 +30,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #15171b;
     --panel: #1e2126;
     --text: #e5e7eb;

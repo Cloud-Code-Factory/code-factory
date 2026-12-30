@@ -38,7 +38,8 @@ the Mac…** for up to 75 seconds.
 After an update of Code Factory the display loads its new page by itself. If that takes over 15 seconds, the last data
 stays up, with its age and **Code Factory was updated: loading its new page**, until the new page is there.
 
-The page is made for 800 × 480, fills any larger screen, and goes light or dark with the device, but for [night hours](#dimming-it-at-night).
+The page is made for 800 × 480, and fills any larger screen. It goes light or dark with the device, unless
+you [choose one](#light-or-dark) for a worker's screen.
 
 :::caution[Titles are readable on the screen and on the network]
 A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
@@ -125,7 +126,21 @@ Once it is set up, the same place says whether its browser is open and when the 
 - **Repair**, which checks the Pi again, writes the files again and opens the display again.
 - **Remove**, which closes its browser and deletes its files and that browser's profile, and nothing else.
 
-Only the console on this Mac can do any of this.
+Only the console on this Mac can do any of this, or choose light or dark.
+
+### Light or dark
+
+Under **Wall display** in the worker's details, **Light or dark** is one of:
+
+- **Match the device**, unless you choose another: the page is light or dark as the Pi's desktop is.
+- **Light** or **Dark**, whatever the desktop is.
+
+Choose it above **Run these commands** when you set the display up, or change it at any time later. The screen follows within
+seconds, with nothing run on the Pi. **Repair** and a new display link keep the choice, and **Remove** forgets it. In
+[night hours](#dimming-it-at-night) the display still dims, whichever you chose.
+
+This Mac tells which worker a display is on by its address, as it does for the graphs. While it can't tell, such as just after Code
+Factory starts, the screen keeps the last choice it had. Any other wall display opened on the same Pi follows the choice too.
 
 ## On a Raspberry Pi, by hand
 
@@ -146,7 +161,8 @@ and its desktop, Chromium can show the wall display full screen from boot:
 
 - The `until` line waits for the Mac, which may be off or asleep when the Pi starts: Chromium itself wouldn't load the
   page again. Once the page is open it keeps trying on its own.
-- `--force-dark-mode` makes it dark. Leave it out for light.
+- `--force-dark-mode` makes it dark. Leave it out to match the desktop. **Light or dark** in Settings is only for a display set up
+  from there.
 - The address there has no token on purpose: other users of the Pi can read a running command's arguments.
 
 If the Pi is also a [worker](/docs/workers/), run the browser as a **different Linux user** from the one sessions run

@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Display, DisplayWait } from "../generated/server";
 import * as reload from "../reload";
@@ -478,6 +479,89 @@ describe("the wall display dimmed", () => {
     } finally {
       Reflect.deleteProperty(document, "startViewTransition");
     }
+  });
+});
+
+describe("the wall display's theme", () => {
+  const theme = () => document.documentElement.getAttribute("data-theme");
+  const clear = () => document.documentElement.removeAttribute("data-theme");
+  afterEach(clear);
+  const next = async (d: Partial<Display>) => {
+    answer = ok(summary(d));
+    await pass(POLL_MS);
+  };
+
+  it("is the device's until the Mac says light or dark, and again once it says to match it", async () => {
+    await open();
+    expect(theme()).toBeNull();
+    await next({ theme: "dark" });
+    expect(theme()).toBe("dark");
+    await next({ theme: "light" });
+    expect(theme()).toBe("light");
+    await next({ theme: "device" });
+    expect(theme()).toBeNull();
+  });
+
+  it("stays when an answer has none, and while the Mac can't be reached", async () => {
+    await open({ theme: "dark" });
+    await next({});
+    expect(theme()).toBe("dark");
+    answer = () => Promise.reject(new TypeError("network"));
+    await pass(80_000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(theme()).toBe("dark");
+  });
+
+  it("is there after a reload before the first answer, matching the device included", async () => {
+    await open({ theme: "dark" });
+    const reopen = async () => {
+      cleanup();
+      clear();
+      answer = () => new Promise<Response>(() => {});
+      await open();
+      expect(screen.getByRole("heading", { name: "Connecting to the Mac…" })).toBeInTheDocument();
+    };
+    await reopen();
+    expect(theme()).toBe("dark");
+    cleanup();
+    await open({ theme: "device" });
+    await reopen();
+    expect(theme()).toBeNull();
+  });
+
+  it("works with storage off, without being remembered", async () => {
+    const off = () => {
+      throw new Error("storage is off");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(off);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(off);
+    await open({ theme: "dark" });
+    expect(theme()).toBe("dark");
+    await next({});
+    expect(theme()).toBe("dark");
+  });
+
+  it("is kept while dimmed, for when it brightens", async () => {
+    await open({ theme: "light", dimmed: true });
+    expect(theme()).toBe("light");
+    expect(document.documentElement).toHaveAttribute("data-dimmed");
+    await next({ theme: "light" });
+    expect(theme()).toBe("light");
+    expect(document.documentElement).not.toHaveAttribute("data-dimmed");
+  });
+
+  it("has the shared palette's dark colours, and gives way to the dimmed ones", () => {
+    const [palette, display] = ["src/palette.css", "src/display/display.css"].map((f) => readFileSync(f, "utf8")) as [string, string];
+    const colours = (css: string, selector: string) => {
+      const from = css.indexOf(`${selector} {`);
+      expect(from, selector).toBeGreaterThan(-1);
+      return css.slice(from, css.indexOf("}", from)).match(/--[\w-]+: [^;]+/g);
+    };
+    const dark = colours(palette, ':root:not([data-theme="light"])');
+    expect(dark!.length).toBeGreaterThan(15);
+    expect(colours(display, ':root[data-theme="dark"]')).toEqual(dark);
+    // As specific as the themes, so it has to come after them.
+    expect(display.indexOf(":root[data-dimmed] {")).toBeGreaterThan(display.indexOf(':root[data-theme="dark"] {'));
   });
 });
 

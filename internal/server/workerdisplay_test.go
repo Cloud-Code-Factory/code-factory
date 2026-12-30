@@ -317,7 +317,7 @@ func TestANewDisplayLinkIsSentToTheWorkersSetUp(t *testing.T) {
 		t.Errorf("a repair that failed once the link was written: %+v, old %q", st, old())
 	}
 	d.fails = ""
-	if err := d.sw.Cfg.SetWallDisplay("shelf", &config.WallDisplay{Link: "older"}); err != nil {
+	if err := d.sw.Cfg.NoteWallDisplay("shelf", "older"); err != nil {
 		t.Fatal(err)
 	}
 	// A screen that is off now still gets the link: it shows it later.
@@ -333,6 +333,174 @@ func TestANewDisplayLinkIsSentToTheWorkersSetUp(t *testing.T) {
 	}
 	if got := old(); !slices.Equal(got, []string{"shelf"}) || d.wallDisplay(t, "pi") != "set-up" {
 		t.Errorf("after: %q, the display %q", got, d.wallDisplay(t, "pi"))
+	}
+}
+
+// themes are the theme the config file has for the worker's wall display, "none" without one, and the console's.
+func (d *displaysRig) themes(t *testing.T, alias string) (kept, shown string) {
+	t.Helper()
+	cfg, err := config.Load(d.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept = "none"
+	if wk, _ := cfg.Worker(alias); wk.WallDisplay != nil {
+		kept = wk.WallDisplay.Theme
+	}
+	var v server.Workers
+	if code, body := d.read(t, "/api/workers", &v); code != http.StatusOK {
+		t.Fatalf("workers: %d %s", code, body)
+	}
+	for _, w := range v.Workers {
+		if w.Alias == alias {
+			shown = w.WallDisplayTheme
+		}
+	}
+	return kept, shown
+}
+
+// Chosen as it is set up or later, a wall display's theme outlives every run but a remove, and setting it runs nothing.
+func TestAWallDisplaysThemeIsKeptUntilItIsRemoved(t *testing.T) {
+	d := startDisplays(t, lanOn)
+	displayToken(t, d.dir)
+	want := func(when, kept, shown string) {
+		t.Helper()
+		if k, s := d.themes(t, "pi"); k != kept || s != shown {
+			t.Errorf("%s: %q in the config and %q in the console, want %q and %q", when, k, s, kept, shown)
+		}
+	}
+	set := func(body string) int {
+		t.Helper()
+		code, _ := d.call(t, "/api/worker/display/theme", body, nil)
+		return code
+	}
+	setUp := func(theme string) (int, workers.Install) {
+		t.Helper()
+		code, _ := d.call(t, "/api/worker/display", `{"alias":"pi","plan":"`+d.check(t, "pi").Plan.ID+`","choice":"set-up"`+theme+`}`, nil)
+		return code, d.h.Displays.Wait(t.Context(), "pi")
+	}
+
+	if code := set(`{"alias":"pi","theme":"dark"}`); code != http.StatusConflict {
+		t.Errorf("with no wall display: %d", code)
+	}
+	if code, _ := setUp(`,"theme":"sepia"`); code != http.StatusBadRequest {
+		t.Errorf("a setup with an unknown theme: %d", code)
+	}
+	want("refused", "none", "")
+
+	d.fails = "start.sh <<"
+	if _, st := setUp(`,"theme":"dark"`); st.Phase != workers.InstallFailed {
+		t.Fatalf("%+v", st)
+	}
+	want("a setup that failed", "dark", "dark")
+	d.fails = ""
+	for _, when := range []string{"set up", "repaired"} {
+		if _, st := setUp(""); st.Phase != workers.InstallDone {
+			t.Fatalf("%s: %+v", when, st)
+		}
+		want(when, "dark", "dark")
+	}
+
+	sent := len(d.scripts())
+	for body, code := range map[string]int{`{"alias":"pi","theme":"sepia"}`: http.StatusBadRequest, `{"alias":"pi"}`: http.StatusBadRequest,
+		`{"alias":"shelf","theme":"dark"}`: http.StatusConflict, `{"alias":"nobody","theme":"dark"}`: http.StatusNotFound} {
+		if got := set(body); got != code {
+			t.Errorf("%s: %d, want %d", body, got, code)
+		}
+	}
+	want("after what was refused", "dark", "dark")
+	if code := set(`{"alias":"pi","theme":"device"}`); code != http.StatusOK {
+		t.Errorf("device: %d", code)
+	}
+	want("matching the device", "", "device")
+	if code := set(`{"alias":"pi","theme":"light"}`); code != http.StatusOK {
+		t.Errorf("light: %d", code)
+	}
+	want("light", "light", "light")
+	if len(d.scripts()) != sent {
+		t.Errorf("setting the theme ran %q", d.scripts()[sent:])
+	}
+
+	d.fails = "setsid -f"
+	if _, st := setUp(""); st.Phase != workers.InstallFailed {
+		t.Fatalf("%+v", st)
+	}
+	want("a repair that failed", "light", "light")
+	d.fails = ""
+	if err := d.sw.Cfg.NoteWallDisplay("pi", "older"); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := d.call(t, "/api/display-link/send", `{}`, nil); code != http.StatusOK || d.wallDisplay(t, "pi") != "set-up" {
+		t.Fatalf("sent: %d %s", code, body)
+	}
+	want("sent a new link", "light", "light")
+
+	d.fails = "rm -rf ~/" + workers.DisplayDir
+	d.run(t, "pi", workers.DisplayRemovePlan().ID, "remove")
+	want("a remove that failed", "light", "light")
+	d.fails = ""
+	d.run(t, "pi", workers.DisplayRemovePlan().ID, "remove")
+	want("removed", "none", "")
+	setUp("")
+	want("set up again", "", "device")
+}
+
+// A set-up whose theme can't be saved is answered with its run, which goes on, and says why.
+func TestASetUpWhoseThemeIsNotSavedIsStillAnsweredWithItsRun(t *testing.T) {
+	d := startDisplays(t, lanOn)
+	displayToken(t, d.dir)
+	plan := d.check(t, "pi").Plan.ID
+	d.run(t, "pi", plan, "set-up")
+	if err := os.WriteFile(d.path, []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Install workers.Install
+		Unsaved string
+	}
+	code, body := d.call(t, "/api/worker/display", `{"alias":"pi","plan":"`+plan+`","choice":"set-up","theme":"dark"}`, &v)
+	if code != http.StatusOK || v.Install.Choice != workers.DisplaySetUp || !strings.Contains(v.Unsaved, "wasn't saved") {
+		t.Errorf("%d %s", code, body)
+	}
+	if st := d.h.Displays.Wait(t.Context(), "pi"); st.Phase != workers.InstallDone {
+		t.Errorf("%+v", st)
+	}
+}
+
+// A set-up with a theme that rejoins a first one still looking at the worker is answered with that run, whose theme it has.
+func TestASetUpRejoinedWhileItLooksKeepsItsOwnTheme(t *testing.T) {
+	d := startDisplays(t, lanOn)
+	displayToken(t, d.dir)
+	plan := d.check(t, "pi").Plan.ID
+	looking, goOn := make(chan struct{}), make(chan struct{})
+	look := d.h.RunOnWorker
+	d.h.RunOnWorker = func(ctx context.Context, alias, script string) ([]byte, error) {
+		close(looking)
+		<-goOn
+		return look(ctx, alias, script)
+	}
+	ask := func(theme string) (int, string) {
+		return d.call(t, "/api/worker/display", `{"alias":"pi","plan":"`+plan+`","choice":"set-up","theme":"`+theme+`"}`, nil)
+	}
+	first := make(chan int, 1)
+	go func() {
+		code, _ := ask("dark")
+		first <- code
+	}()
+	<-looking
+	code, body := ask("light")
+	close(goOn)
+	if code != http.StatusOK || !strings.Contains(body, `"install"`) {
+		t.Errorf("rejoined: %d %s", code, body)
+	}
+	if code := <-first; code != http.StatusOK {
+		t.Errorf("the first: %d", code)
+	}
+	if st := d.h.Displays.Wait(t.Context(), "pi"); st.Phase != workers.InstallDone {
+		t.Fatalf("%+v", st)
+	}
+	if kept, _ := d.themes(t, "pi"); kept != "dark" {
+		t.Errorf("the theme kept: %q", kept)
 	}
 }
 
@@ -382,7 +550,7 @@ func TestAWallDisplaysStateSaysWhenItLastRead(t *testing.T) {
 // Changing a worker's numbers keeps its wall display, and removing it ends its setup.
 func TestAWallDisplayIsKeptWithItsWorker(t *testing.T) {
 	d := startDisplays(t, lanOn)
-	if err := d.sw.Cfg.SetWallDisplay("pi", &config.WallDisplay{Link: "x"}); err != nil {
+	if err := d.sw.Cfg.NoteWallDisplay("pi", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := d.call(t, "/api/worker", `{"alias":"pi","sessionsAtOnce":2}`, nil); code != http.StatusOK {
