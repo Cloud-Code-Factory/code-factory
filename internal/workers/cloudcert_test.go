@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -198,11 +200,14 @@ func (r *certRig) forward(d time.Duration) {
 	r.ahead += d
 }
 
-func (r *certRig) watch(t *testing.T) {
-	ctx, stop := context.WithCancel(context.Background())
+func (r *certRig) watch(t *testing.T) { t.Cleanup(r.watching()) }
+
+// watching starts the watch; what it returns ends it and waits for that.
+func (r *certRig) watching() (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); r.certs.Watch(ctx) }()
-	t.Cleanup(func() { stop(); <-done })
+	return func() { cancel(); <-done }
 }
 
 func (r *certRig) run(t *testing.T) error {
@@ -531,6 +536,51 @@ func TestTheCertificateGoesWithTheLastCloudWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.certs.Workers = func() []string { return nil }
-	r.watch(t)
+	var wrote atomic.Bool
+	r.certs.WriteConfig = func() error { wrote.Store(true); return nil }
+	stop := r.watching()
 	eventually(t, "removed", func() bool { return r.cert(t) == "" })
+	stop()
+	// The one being removed may still have commands to come: without its entry they would go to the operator's own alias.
+	if wrote.Load() {
+		t.Error("the ssh config was written again")
+	}
+}
+
+// Signed in again while a certificate was being got, the answer that the old sign-in is dead isn't held against the new one:
+// its workers are reached at once.
+func TestARefusedSignInSaysNothingOfANewerOne(t *testing.T) {
+	r := startCerts(t)
+	path := filepath.Join(r.dir, cloud.TokenFile)
+	older, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.signIn(t)
+	newer, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if err := os.WriteFile(path, newer, 0o600); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"code":"signed_out","message":"signed out"}}`))
+	}))
+	defer srv.Close()
+	r.certs.Client = func() *cloud.Client { return &cloud.Client{Address: srv.URL, Dir: r.dir} }
+	if err := r.run(t); !workers.IsUnreachable(err) {
+		t.Errorf("with the old sign-in: %v", err)
+	}
+	r.certs.Client = r.client
+	if why := r.certs.Why(); why != "" {
+		t.Errorf("signed in again, why %q", why)
+	}
+	if err := r.run(t); err != nil {
+		t.Errorf("signed in again: %v", err)
+	}
 }

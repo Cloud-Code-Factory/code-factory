@@ -265,7 +265,11 @@ func (c *CloudCerts) look(ctx context.Context) {
 	defer c.mu.Unlock()
 	aliases := c.Workers()
 	if len(aliases) == 0 {
-		c.drop() // nothing needs it, and nothing else would remove it once this Mac is signed out
+		// Nothing needs it, and nothing else would remove it once this Mac is signed out. The ssh config is left as it is: a
+		// worker being removed keeps its entry there until what runs on it has ended (server.removeWorker).
+		if err := os.Remove(cloudCertPath(c.key())); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Error("removing cloud workers' certificate", "error", err.Error())
+		}
 		return
 	}
 	if !hasCloudKex(c.SSH.Bin) {
@@ -317,7 +321,9 @@ func (c *CloudCerts) try(ctx context.Context) error {
 		switch {
 		case cloud.Is(err, cloud.CodeSignedOut):
 			next.refuse = cloud.WhySignedOut
-			next.signIn = c.signIn() // removed with that answer
+			if c.signIn() == "" {
+				next.signIn = "" // removed with that answer; else signed in again meanwhile, of which it says nothing
+			}
 		case cloud.Is(err, cloud.CodeWorkersNotIncluded):
 			next.refuse = cloud.WhyNotIncluded
 		}
