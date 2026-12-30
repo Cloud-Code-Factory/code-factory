@@ -1,8 +1,9 @@
-import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { WorkerIcon } from "../WorkerIcon";
 import { useKeyboardFit } from "../keyboardFit";
 import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
 import { TAP_SLOP } from "../terminalGestures";
+import { TitleBar } from "../TitleBar";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
 // A window's frame on the desktop: its title bar and controls, moved by the title bar, resized by its edges, snapped
@@ -123,6 +124,7 @@ export function WindowFrame(p: {
   backName?: string; // its name, which says where it goes
 }) {
   const ref = useRef<HTMLElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null); // for its terminal's button (TitleBar)
   const onDesk = !p.full;
   const phone = p.full && !!p.onBack;
   const backName = p.backName ?? "Back to the windows";
@@ -284,6 +286,7 @@ export function WindowFrame(p: {
             </span>
           )}
         </div>
+        <span ref={setSlot} className="win-slot" />
         {onDesk && (
           <button
             type="button"
@@ -322,7 +325,9 @@ export function WindowFrame(p: {
         )}
         {p.closeButton}
       </header>
-      <div className="win-body">{p.children}</div>
+      <div className="win-body">
+        <TitleBar value={slot}>{p.children}</TitleBar>
+      </div>
       {onDesk &&
         !p.max &&
         EDGES.map((edge) => (

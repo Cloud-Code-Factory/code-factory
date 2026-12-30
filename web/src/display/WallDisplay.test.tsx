@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Display, DisplayWait } from "../generated/server";
 import * as reload from "../reload";
 import { token as consoleToken } from "../token";
+import { START_MS } from "./newPage";
 import { POLL_MS } from "./useSummary";
 import { WallDisplay } from "./WallDisplay";
 
@@ -564,19 +565,125 @@ describe("the wall display's theme", () => {
   });
 });
 
-it("loads itself again once Code Factory has another version of the page", async () => {
-  const again = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
-  document.head.innerHTML = '<meta name="display-page" content="abc" />'; // as summary()'s page
-  await open(running);
-  await pass(POLL_MS);
-  expect(again).not.toHaveBeenCalled();
-  answer = ok(summary({ page: "def" }));
-  await pass(POLL_MS);
-  expect(again).toHaveBeenCalledTimes(1);
+describe("the wall display once Code Factory has another version of the page", () => {
+  const html = (page: string, css = "new") =>
+    `<!doctype html><html lang="en"><head><meta name="display-page" content="${page}"><script type="module" crossorigin src="/assets/display-1.js"></script>` +
+    `<link rel="modulepreload" crossorigin href="/assets/chunk-1.js"><link rel="stylesheet" crossorigin href="/assets/${css}.css"></head><body><div id="root"></div></body></html>`;
+  let serve: (path: string) => Response; // the page and its files
+  let got: string[]; // what was asked for of them
+  let reloaded: ReturnType<typeof vi.spyOn>;
+  const good = (path: string) => new Response(path === "/display" ? html("def") : "");
+  const shown = () => document.querySelector<HTMLMetaElement>('meta[name="display-page"]')?.content;
+  const script = () => document.querySelector("script")!.getAttribute("src")!;
 
-  // The very first answer may already come from another version than the page did.
-  cleanup();
-  await open();
-  expect(again).toHaveBeenCalledTimes(2);
-  document.head.innerHTML = "";
+  beforeEach(() => {
+    reloaded = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
+    document.head.innerHTML = '<meta name="display-page" content="abc">'; // as summary()'s page
+    got = [];
+    serve = good;
+    const api = fetch;
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      if (path === "/api/display") return api(path, init);
+      got.push(path);
+      return serve(path);
+    });
+  });
+  afterEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+  });
+
+  it("puts the new page in its place without a navigation, and stops asking", async () => {
+    await open(running);
+    await pass(POLL_MS);
+    expect(got).toEqual([]);
+    expect(shown()).toBe("abc");
+
+    answer = ok(summary({ page: "def" }));
+    await pass(POLL_MS);
+    expect(shown()).toBe("def");
+    expect(document.compatMode).toBe("CSS1Compat");
+    expect([...got].sort()).toEqual([script(), "/assets/chunk-1.js", "/assets/new.css", "/display"].sort());
+    expect(window.location.href).not.toContain(TOKEN);
+    expect(window.localStorage.getItem("code-factory.display-token")).toBe(TOKEN);
+
+    // The old page is done: neither its polls nor a new link has it ask again.
+    const before = asked.length;
+    document.getElementById("root")!.textContent = "started";
+    window.history.replaceState(null, "", `/display#token=${NEW_TOKEN}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await pass(20 * POLL_MS);
+    expect(asked).toHaveLength(before);
+    expect(reloaded).not.toHaveBeenCalled();
+  });
+
+  it("does so when the very first answer comes from another version than the page did", async () => {
+    await open({ page: "def" });
+    await pass(0);
+    expect(shown()).toBe("def");
+  });
+
+  it("gives the page's script a new address each time, so it runs again when its name is the same", async () => {
+    await open({ page: "def" });
+    const first = script();
+    expect(first).toMatch(/^\/assets\/display-1\.js\?at=\d+$/);
+    cleanup();
+    await pass(1000);
+    serve = (path) => new Response(path === "/display" ? html("ghi", "newer") : "");
+    render(<WallDisplay />, { container: document.getElementById("root")! });
+    answer = ok(summary({ page: "ghi" }));
+    await pass(POLL_MS);
+    expect(shown()).toBe("ghi");
+    expect(script()).toMatch(/^\/assets\/display-1\.js\?at=\d+$/);
+    expect(script()).not.toBe(first);
+  });
+
+  const bad: [string, (path: string) => Response][] = [
+    ["can't be fetched", () => { throw new TypeError("network"); }],
+    ["is an error", () => new Response(html("def"), { status: 502 })],
+    ["is something else", () => new Response("<p>Sign in to the network</p>")],
+    ["is yet another version", (path) => new Response(path === "/display" ? html("xyz") : "")],
+    ["has a script that isn't there", (path) => (path.includes(".js") ? new Response("", { status: 404 }) : good(path))],
+    ["has a stylesheet that isn't there", (path) => (path.includes(".css") ? new Response("", { status: 404 }) : good(path))],
+  ];
+  it.each(bad)("keeps what it shows while the new page %s, and tries again", async (_, answers) => {
+    await open(running);
+    serve = answers;
+    answer = ok(summary({ page: "def" }));
+    await pass(2 * POLL_MS);
+    expect(got.filter((p) => p === "/display")).toHaveLength(2);
+    expect(shown()).toBe("abc");
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument(); // screen keeps to the body before a test's new page
+
+    serve = good;
+    await pass(POLL_MS);
+    expect(shown()).toBe("def");
+    expect(reloaded).not.toHaveBeenCalled();
+  });
+
+  it("says it is loading the new page, not that the Mac is away, for as long as the Mac answers", async () => {
+    await open(running);
+    serve = () => { throw new TypeError("network"); };
+    answer = ok(summary({ page: "def" }));
+    await pass(40 * POLL_MS);
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument();
+    expect(within(document.body).getByText(/^Code Factory was updated: loading its new page\. Last updated/)).toBeInTheDocument();
+
+    answer = () => { throw new TypeError("network"); };
+    await pass(20 * POLL_MS);
+    expect(within(document.body).getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+  });
+
+  it("reloads when the new page shows nothing, once the Mac has a good page", async () => {
+    await open({ page: "def" });
+    expect(shown()).toBe("def");
+    serve = () => { throw new TypeError("network"); };
+    await pass(START_MS + 2 * POLL_MS);
+    expect(reloaded).not.toHaveBeenCalled();
+    serve = good;
+    await pass(POLL_MS);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+    await pass(10 * POLL_MS);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+  });
 });

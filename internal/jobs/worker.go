@@ -13,6 +13,8 @@ import (
 	"log/slog"
 	"maps"
 	"os/exec"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
@@ -34,11 +36,28 @@ func (m *Manager) workerTmux(alias string) *tmux.Tmux {
 	ssh := m.Workers
 	return &tmux.Tmux{Bin: "tmux", Socket: m.WorkerSocket, Host: alias, Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
 		return ssh.Cmd(ctx, alias, script, tty)
-	}}
+	}, Refused: func(err error) { m.noteRefused(alias, err) }}
 }
 
-// WatchSpools follows the spools of the jobs on workers every interval until ctx ends (ReadSpools).
-func (m *Manager) WatchSpools(ctx context.Context, every time.Duration) {
+// noteRefused notes that worker alias refused an SSH session: it counts as unreachable, so the background reads leave it
+// alone until its backoff is over (Reach). One being removed isn't noted: nothing would try it again.
+func (m *Manager) noteRefused(alias string, err error) {
+	if _, ok := m.Cfg.Worker(alias); !ok {
+		return
+	}
+	if m.Reach.Note(alias, err) {
+		slog.Warn("a worker refused an SSH session: it is tried again with backoff", "worker", alias, "error", err)
+	}
+}
+
+// WatchWorkers reads each worker with jobs or terminals on it every interval until ctx ends: what ReadSpools does, and the
+// screen checks of its jobs and Claude terminals (checkScreens, checkTerminals), all from one SSH session's answer. A
+// worker's SSH side may refuse sessions that come too often, so nothing here opens one for each job. No worker waits on
+// another: one still being read is left out of the next round.
+func (m *Manager) WatchWorkers(ctx context.Context, every time.Duration) {
+	var reads sync.WaitGroup
+	defer reads.Wait()
+	var reading sync.Map
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -46,9 +65,97 @@ func (m *Manager) WatchSpools(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			m.ReadSpools(ctx)
+		}
+		order, byWorker := m.askedWorkers()
+		for _, alias := range order {
+			if _, still := reading.LoadOrStore(alias, true); still {
+				continue
+			}
+			reads.Go(func() {
+				defer reading.Delete(alias)
+				m.readWorker(ctx, alias, byWorker[alias], 3*every)
+			})
 		}
 	}
+}
+
+// screensFresh is how long after a worker's answer came its screens are still gone by: later, as when its hooks took long
+// to handle, each is read again. How long the answer took doesn't count, or a slow worker would be asked for each screen
+// apart, every round.
+const screensFresh = 2 * time.Second
+
+// screens are a worker's panes as one read of it, begun at at and answered at came, found them. The zero value has none.
+type screens struct {
+	at    time.Time
+	came  time.Time
+	panes map[string]tmux.PaneRead
+}
+
+// pane is the read of pane id; false when there is none, or it is no longer to be gone by: since is when what is known of
+// its session last changed.
+func (s screens) pane(id string, since time.Time) (tmux.PaneRead, bool) {
+	r, ok := s.panes[id]
+	return r, ok && since.Before(s.at) && time.Since(s.came) < screensFresh
+}
+
+// readWorker is one round of WatchWorkers on worker alias, whose live jobs with a spool are jobs. When the worker answers
+// but what it was asked can't be read, as with a full disk there, each screen is read on its own.
+func (m *Manager) readWorker(ctx context.Context, alias string, jobs []state.Job, grace time.Duration) {
+	jobs = m.asNow(jobs)
+	var panes []string
+	for _, j := range m.Store.Jobs() {
+		if j.Worker == alias && j.Status.Live() && j.Pane != "" {
+			panes = append(panes, j.Pane)
+		}
+	}
+	// Those listed before the read alone: one opened since has no window in it, and would seem to have ended.
+	terms := slices.DeleteFunc(m.openTerminals(), func(t state.Terminal) bool { return t.Worker != alias })
+	for _, t := range terms {
+		if t.Kind == state.TermClaude {
+			panes = append(panes, t.Pane)
+		}
+	}
+	seen := screens{at: time.Now()}
+	c, ok := m.collect(ctx, alias, jobs, panes...)
+	if !ok {
+		return // its sessions stay as they were until it answers
+	}
+	seen.panes, seen.came = c.Panes, c.At
+	m.checkScreens(ctx, func(a string) bool { return a == alias }, grace, 0, seen)
+	if len(terms) == 0 {
+		return
+	}
+	var ws []tmux.Window
+	if c.Tmux != nil {
+		ws, ok = c.Tmux.Windows, c.Tmux.Server >= 0
+	} else {
+		ws, ok = m.terminalWindows(ctx, alias)
+	}
+	if !ok {
+		for _, t := range terms {
+			if t.Kind == state.TermClaude {
+				m.noteRead(window.OfTerminal(t), false)
+			}
+		}
+		return
+	}
+	for _, t := range m.stillRunning(ctx, terms, ws) {
+		if t.Kind == state.TermClaude {
+			m.checkTerminal(ctx, t, seen)
+		}
+	}
+}
+
+// asNow is those of jobs that are still live, as they are now: the round before may have handled hooks since they were
+// listed, and reading their spools from where they were then would handle those again.
+func (m *Manager) asNow(jobs []state.Job) []state.Job {
+	var out []state.Job
+	for _, j := range jobs {
+		if now, ok := m.Store.Job(j.ID); ok && now.Worker == j.Worker && now.Spool != "" && now.Status.Live() {
+			out = append(out, now)
+		}
+	}
+	return out
 }
 
 // ReadSpools reads what each live job on a worker has added to its spool since the last read, and the worker's usage
@@ -60,12 +167,20 @@ func (m *Manager) WatchSpools(ctx context.Context, every time.Duration) {
 // on in order, its usage is taken in (takeUsage), and what waited for it is done (catchUp: the windows of jobs
 // stopped and blank terminals closed meanwhile).
 func (m *Manager) ReadSpools(ctx context.Context) {
+	order, byWorker := m.askedWorkers()
+	for _, alias := range order {
+		m.collect(ctx, alias, byWorker[alias])
+	}
+}
+
+// askedWorkers is the workers to read, in order, each with its live jobs: those with jobs, or windows of ended ones, or
+// blank terminals on them. What is kept of the others is dropped.
+func (m *Manager) askedWorkers() (order []string, byWorker map[string][]state.Job) {
 	if m.Workers == nil {
-		return
+		return nil, nil
 	}
 	m.ForgetLeft()
-	byWorker := map[string][]state.Job{}
-	var order []string
+	byWorker = map[string][]state.Job{}
 	for _, j := range m.Store.Jobs() {
 		live := j.Worker != "" && j.Spool != "" && j.Status.Live()
 		if !live {
@@ -99,9 +214,7 @@ func (m *Manager) ReadSpools(ctx context.Context) {
 	}
 	m.forgetWorkerWindows(order)
 	m.pruneOnReach(byWorker)
-	for _, alias := range order {
-		m.collect(ctx, alias, byWorker[alias])
-	}
+	return order, byWorker
 }
 
 // pruneOnReach drops what the spool pass keeps by job or worker once nothing needs it: the restart check's wait for
@@ -132,10 +245,10 @@ func (m *Manager) pruneOnReach(asked map[string][]state.Job) {
 	m.wholeMu.Unlock()
 }
 
-// collect reads the spools of jobs, all live on worker alias, its usage files and its tmux server, in one round trip,
-// and handles what came; then it does what waited for the worker to answer (the restart check's pass over its jobs,
+// collect reads the spools of jobs, all live on worker alias, its usage files, its tmux server and panes there (ids), in
+// one round trip, and handles what came but the panes, which are the caller's; it is false when the worker couldn't be reached. Then it does what waited for the worker to answer (the restart check's pass over its jobs,
 // recoverWorker, and catchUp).
-func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job) {
+func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job, panes ...string) (machine.Collected, bool) {
 	spools := make([]machine.Spool, len(jobs))
 	m.wholeMu.Lock()
 	for i, j := range jobs {
@@ -143,7 +256,7 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job) {
 	}
 	m.wholeMu.Unlock()
 	_, _, wasDown := m.Reach.Down(alias)
-	c, err := m.machineFor(alias).Collect(ctx, spools)
+	c, err := m.machineFor(alias).Collect(ctx, spools, panes...)
 	if _, _, down := m.Reach.Down(alias); down != wasDown {
 		if down {
 			slog.Warn("worker unreachable: its jobs are kept, and caught up with once it is back", "worker", alias, "error", err)
@@ -152,7 +265,7 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job) {
 		}
 	}
 	if errors.Is(err, machine.ErrUnreachable) {
-		return
+		return c, false
 	}
 	if err != nil {
 		slog.Warn("reading a worker's spools and usage", "worker", alias, "error", err)
@@ -163,6 +276,7 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job) {
 		if c.Tmux != nil && c.Tmux.Server >= 0 {
 			m.noteWorkerServer(alias, c.Tmux.Server)
 			m.noteWorkerWindows(alias, c.Tmux.Windows)
+			m.noteWorkerPIDs(alias, c.Tmux.PIDs)
 			m.recoverWorker(ctx, alias, c.Tmux.Windows)
 		} else {
 			m.endRecoverOnReach(alias, "its tmux server couldn't be read")
@@ -173,6 +287,7 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job) {
 		m.takeUsage(alias, c.Usage)
 	}
 	m.catchUp(ctx, alias)
+	return c, true
 }
 
 // handleGained handles what j's spool has gained (machine.Gained), up to a part.

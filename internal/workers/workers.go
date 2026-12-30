@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
 )
 
@@ -204,14 +205,15 @@ func (s SSH) cmd(ctx context.Context, alias, script string, tty bool, ctl string
 }
 
 // IsUnreachable says whether err, from running a Cmd, is ssh not getting through (exit 255) rather than the script
-// failing.
+// failing, or a session the worker's SSH side refused, which Run's errors and tmux.Tmux's tell: a Cmd's own error has
+// only its exit status (sshrefusal.In reads what it said).
 func IsUnreachable(err error) bool {
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 255 || errors.As(err, new(UnreachableError))
+	return errors.As(err, new(sshrefusal.Error)) || errors.As(err, &exit) && exit.ExitCode() == 255 || errors.As(err, new(UnreachableError))
 }
 
 // Run runs script with /bin/sh on the worker and returns what it printed. An ssh that didn't get through (exit 255) is an
-// UnreachableError, with what ssh said.
+// UnreachableError, with what ssh said, and so is a session the worker's SSH side refused, whatever ssh's exit status.
 func (s SSH) Run(ctx context.Context, alias, script string) ([]byte, error) {
 	return s.RunWith(ctx, alias, script, nil)
 }
@@ -278,6 +280,9 @@ func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(c
 	out := stdout.buf.Bytes()
 	if stdout.over {
 		return out, fmt.Errorf("on %s: its output passed the cap of %d MiB, so the command was stopped", alias, OutputCap>>20)
+	}
+	if refused, ok := sshrefusal.In(stdout.buf.String(), stderr.String()); ok && ctx.Err() == nil {
+		return nil, UnreachableError{fmt.Sprintf("ssh %s: %v", alias, refused)}
 	}
 	if err != nil {
 		var exit *exec.ExitError

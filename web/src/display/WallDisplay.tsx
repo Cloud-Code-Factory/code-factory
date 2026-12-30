@@ -50,7 +50,7 @@ export function Screen({ summary }: { summary: Summary }) {
     case "away":
       return <Away why={summary.why} last={summary.lastAnswer} now={summary.now} />;
     case "ok":
-      return <Now d={summary.data} age={summary.age} />;
+      return <Now d={summary.data} age={summary.age} updating={summary.updating} />;
   }
 }
 
@@ -74,11 +74,15 @@ function Away({ why, last, now }: { why: "unreachable" | "blocked"; last?: LastA
 
 // Now is the Mac's last answer, whose age in seconds is given once it is old. That line is over a corner that is empty in
 // every layout, so it takes no row from the rest.
-function Now({ d, age }: { d: Display; age?: number }) {
+function Now({ d, age, updating }: { d: Display; age?: number; updating?: boolean }) {
   const [longest, ...others] = d.needsYou;
   return (
     <>
-      {age !== undefined && <p className="slow">The Mac is slow to answer. Last updated {age}s ago.</p>}
+      {age !== undefined && (
+        <p className="slow">
+          {updating ? `Code Factory was updated: loading its new page. Last updated ${ago(age)}.` : `The Mac is slow to answer. Last updated ${age}s ago.`}
+        </p>
+      )}
       {longest ? <Takeover d={d} longest={longest} others={others} /> : <Work d={d} />}
       <Footer d={d} takeover={!!longest} />
     </>

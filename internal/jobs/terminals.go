@@ -573,43 +573,7 @@ func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool
 // worktree goes as on Close (endTerminal; on a worker, or for a review terminal, in the background, so a state read doesn't wait on ssh or GitHub). When a machine's tmux can't be read, its terminals are listed as the state
 // file has them: one on a worker that can't be reached is kept, and shown unreachable (Away). One
 // closed while its worker couldn't be reached isn't listed.
-func (m *Manager) Terminals(ctx context.Context) []state.Terminal { return m.terminals(ctx, true) }
-
-// LastTerminals is Terminals without waiting on the Mac's tmux, for the state: one there that ended by itself comes off
-// the list with the next background read (ReadMacTmux), also while its worktree is still being seen to (dropEnded).
-func (m *Manager) LastTerminals(ctx context.Context) []state.Terminal {
-	m.endMu.Lock()
-	ended := maps.Clone(m.ended) // before the state file is read: one that comes off both meanwhile isn't listed
-	m.endMu.Unlock()
-	return slices.DeleteFunc(m.terminals(ctx, false), func(t state.Terminal) bool { return ended[t.ID] })
-}
-
-// noteEnded notes that t, on the Mac, was seen to have ended, so the state leaves it out until whoever claims its end is
-// through (claimEnd): a dropEnded of it must follow. It is false when that was noted already. Nothing for one on a
-// worker, whose windows a state read reads.
-func (m *Manager) noteEnded(t state.Terminal) bool {
-	if t.Worker != "" {
-		return false
-	}
-	m.endMu.Lock()
-	defer m.endMu.Unlock()
-	if m.ended[t.ID] {
-		return false
-	}
-	if m.ended == nil {
-		m.ended = map[string]bool{}
-	}
-	m.ended[t.ID] = true
-	return true
-}
-
-// openTerminals is the state file's terminals that weren't closed.
-func (m *Manager) openTerminals() []state.Terminal {
-	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return !window.OfTerminal(t).Open() })
-}
-
-// terminals is Terminals; without askMac, those on the Mac are listed as the state file has them.
-func (m *Manager) terminals(ctx context.Context, askMac bool) []state.Terminal {
+func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
 	all := m.openTerminals()
 	if len(all) == 0 {
 		return all
@@ -629,9 +593,6 @@ func (m *Manager) terminals(ctx context.Context, askMac bool) []state.Terminal {
 	got := make([]read, len(aliases))
 	var wg sync.WaitGroup
 	for i, alias := range aliases {
-		if alias == "" && !askMac {
-			continue
-		}
 		wg.Go(func() {
 			ws, ok := m.terminalWindows(ctx, alias)
 			got[i] = read{ws, ok}
@@ -651,6 +612,35 @@ func (m *Manager) terminals(ctx context.Context, askMac bool) []state.Terminal {
 		}
 	}
 	return out
+}
+
+// LastTerminals is Terminals without waiting on any tmux, for the state: one that ended by itself comes off the list with
+// the next background read (ReadMacTmux, or on a worker WatchWorkers), also while its worktree is still being seen to (dropEnded).
+func (m *Manager) LastTerminals() []state.Terminal {
+	m.endMu.Lock()
+	ended := maps.Clone(m.ended) // before the state file is read: one that comes off both meanwhile isn't listed
+	m.endMu.Unlock()
+	return slices.DeleteFunc(m.openTerminals(), func(t state.Terminal) bool { return ended[t.ID] })
+}
+
+// noteEnded notes that t was seen to have ended, so the state leaves it out until whoever claims its end is
+// through (claimEnd): a dropEnded of it must follow. It is false when that was noted already.
+func (m *Manager) noteEnded(t state.Terminal) bool {
+	m.endMu.Lock()
+	defer m.endMu.Unlock()
+	if m.ended[t.ID] {
+		return false
+	}
+	if m.ended == nil {
+		m.ended = map[string]bool{}
+	}
+	m.ended[t.ID] = true
+	return true
+}
+
+// openTerminals is the state file's terminals that weren't closed.
+func (m *Manager) openTerminals() []state.Terminal {
+	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return !window.OfTerminal(t).Open() })
 }
 
 // stillRunning is those of ts, all on the machine whose windows ws are, that still run; the others have ended, and

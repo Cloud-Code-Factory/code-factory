@@ -188,7 +188,7 @@ func TestASlowTerminalHoldsUpNoJobsScreenCheck(t *testing.T) {
 	var loops sync.WaitGroup
 	defer loops.Wait()
 	defer cancel()
-	loops.Go(func() { m.WatchTerminals(ctx, 10*time.Millisecond) })
+	loops.Go(func() { m.WatchWorkers(ctx, 10*time.Millisecond) })
 	until := func(what string, ok func() bool) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
@@ -219,7 +219,7 @@ func TestASlowMachineHoldsUpNoOthersTerminals(t *testing.T) {
 	var loops sync.WaitGroup
 	defer loops.Wait()
 	defer cancel()
-	loops.Go(func() { m.WatchTerminals(ctx, 10*time.Millisecond) })
+	loops.Go(func() { m.WatchWorkers(ctx, 10*time.Millisecond) })
 	for end := time.Now().Add(4 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if b, _ := os.ReadFile(asked); strings.Count(string(b), "x") >= 3 {
 			return

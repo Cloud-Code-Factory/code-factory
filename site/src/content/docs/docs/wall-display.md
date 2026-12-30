@@ -35,6 +35,9 @@ ago.** After 75 seconds without an answer, the whole screen gives way to **Can't
 answered. The page goes back to normal by itself on the next answer. One that has just been opened says **Connecting to
 the Mac…** for up to 75 seconds.
 
+After an update of Code Factory the display loads its new page by itself. If that takes over 15 seconds, the last data
+stays up, with its age and **Code Factory was updated: loading its new page**, until the new page is there.
+
 The page is made for 800 × 480, and fills any larger screen. It goes light or dark with the device, unless
 you [choose one](#light-or-dark) for a worker's screen.
 

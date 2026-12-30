@@ -255,6 +255,17 @@ describe("a terminal whose connection was lost", () => {
     expect(backToLive()).not.toBeInTheDocument();
   });
 
+  it("says when the worker refused the connection, and why, and connects again", async () => {
+    open();
+    act(() => last().onclose?.({ code: 4002, reason: "the worker refused the connection (rate_limited)" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The worker refused the connection (rate_limited): the terminal keeps trying to connect.",
+    );
+    await pass(2000);
+    draw("back");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("shows Back to live again once the terminal is back and still in copy mode", async () => {
     open();
     draw("history");

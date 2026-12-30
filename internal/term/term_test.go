@@ -600,6 +600,46 @@ func TestAWorkersTerminalOutlivesItsSSH(t *testing.T) {
 	}
 }
 
+// An SSH session the worker refused, whichever of the terminal's calls it was for, closes it as unreachable, saying so:
+// the page connects again. One that tmux itself fails while the view is made is a failed setup, as before.
+func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const refusal = "echo 'SSH session rejected: rate_limited' >&2; exit 1"
+	const why = "the worker refused the connection (rate_limited)"
+	for name, c := range map[string]struct {
+		call, script, why string
+		code              websocket.StatusCode
+	}{
+		"while its pane is looked up": {"display-message", refusal, why, CloseUnreachable},
+		"while its view is made":      {"new-session", refusal, why, CloseUnreachable},
+		"while it attaches":           {"attach-session", refusal, why, CloseUnreachable},
+		"tmux failing":                {"new-session", "echo 'some tmux error' >&2; exit 1", "couldn't open that window", CloseSetup},
+	} {
+		tm, panes := privateTmux(t, [2]string{"work", "cat"})
+		over := &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+			if strings.Contains(script, c.call) {
+				script = c.script
+			}
+			return exec.CommandContext(ctx, "sh", "-c", script)
+		}}
+		conn := dial(ctx, t, serve(t, over, panes), "work")
+		var err error
+		for err == nil {
+			var kind websocket.MessageType
+			var drew []byte
+			// The page takes any screen for a terminal that is back, and starts its retry wait over.
+			if kind, drew, err = conn.Read(ctx); err == nil && kind == websocket.MessageBinary {
+				t.Errorf("%s: %q was drawn", name, drew)
+			}
+		}
+		var closed websocket.CloseError
+		if !errors.As(err, &closed) || closed.Code != c.code || closed.Reason != c.why {
+			t.Errorf("%s: %v, want %d %q", name, err, c.code, c.why)
+		}
+	}
+}
+
 // A scroll frame scrolls the pane's history in copy mode, by its lines (back, above 0; forward, below 0), and scrolling
 // forward past the bottom leaves copy mode; a leave frame leaves it. The page hears of each through mode frames.
 func TestTerminalScrolls(t *testing.T) {

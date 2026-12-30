@@ -11,10 +11,44 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 )
 
 // lastDraw is how long a command that has exited has for its last output to be read.
 const lastDraw = 500 * time.Millisecond
+
+// firstDrawn is how much of what a command drew Command.Ended gets: enough for what ssh says of a command that never ran.
+const firstDrawn = 4 << 10
+
+// opening holds back the first of what an ssh's terminal draws while it may be a refused session's words
+// (sshrefusal.Begins): the page would take them for its screen, and so try the worker again without waiting longer.
+type opening struct {
+	held []byte
+	over bool
+}
+
+// take is what to show now that b was drawn.
+func (o *opening) take(b []byte) []byte {
+	if o.over {
+		return b
+	}
+	o.held = append(o.held, b...)
+	if len(o.held) < firstDrawn && sshrefusal.Begins(string(o.held)) {
+		return nil
+	}
+	return o.rest()
+}
+
+// rest is what is still held back, which isn't any more.
+func (o *opening) rest() []byte {
+	b := o.held
+	o.held, o.over = nil, true
+	return b
+}
+
+// refused is the refusal that was all the ssh said, once it has ended.
+func (o *opening) refused() (sshrefusal.Error, bool) { return sshrefusal.In("", string(o.held)) }
 
 // Command is a terminal on a command of its own, on a pty, rather than on a tmux pane: it lives exactly as long as its
 // socket does.
@@ -23,8 +57,8 @@ type Command struct {
 	// End ends the terminal once it is closed: the command is killed, as when the browser goes away. nil: never.
 	End <-chan struct{}
 	// Ended runs once the command has exited or been killed, however that came about, and answers the code and reason the
-	// socket closes with. say shows text on the terminal's screen, while a browser is there to see it.
-	Ended func(state *os.ProcessState, say func(string)) (websocket.StatusCode, string)
+	// socket closes with. drew is the start of what it drew (firstDrawn). say shows text on the terminal's screen, while a browser is there to see it.
+	Ended func(state *os.ProcessState, drew string, say func(string)) (websocket.StatusCode, string)
 }
 
 // ServeCommand opens a terminal on c, at the size the query's cols and rows ask for, and returns once its command is
@@ -71,13 +105,18 @@ func (t *Terminals) ServeCommand(w http.ResponseWriter, r *http.Request, c Comma
 	})
 	// What it draws is read until it ends, whether or not a browser still takes it, so the command never blocks on it.
 	drawn := make(chan struct{})
+	var drew []byte // once drawn is closed, as is first
+	var first opening
 	go func() {
 		defer close(drawn)
 		buf := make([]byte, screenChunk)
 		for {
 			n, err := f.Read(buf)
 			if n > 0 {
-				_ = ws.Write(ctx, websocket.MessageBinary, buf[:n])
+				drew = append(drew, buf[:min(n, firstDrawn-len(drew))]...)
+				if show := first.take(buf[:n]); len(show) > 0 {
+					_ = ws.Write(ctx, websocket.MessageBinary, show)
+				}
 			}
 			if err != nil {
 				return
@@ -93,7 +132,12 @@ func (t *Terminals) ServeCommand(w http.ResponseWriter, r *http.Request, c Comma
 	}
 	_ = f.Close()
 	<-drawn
-	code, why := c.Ended(c.Cmd.ProcessState, func(text string) {
+	if _, refused := first.refused(); !refused {
+		if show := first.rest(); len(show) > 0 {
+			_ = ws.Write(ctx, websocket.MessageBinary, show)
+		}
+	}
+	code, why := c.Ended(c.Cmd.ProcessState, string(drew), func(text string) {
 		_ = ws.Write(ctx, websocket.MessageBinary, []byte(text))
 	})
 	_ = ws.Close(code, why)

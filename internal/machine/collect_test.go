@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -71,6 +73,26 @@ func TestContractCollect(t *testing.T) {
 			t.Errorf("a collect took %d round trips", n)
 		}
 	})
+}
+
+// The panes asked for, and the root process of each pane, come on a collect's one round trip too. A pane that isn't there
+// is gone, and what is no pane id is never asked for.
+func TestACollectReadsPanes(t *testing.T) {
+	r := workerRig(t)
+	before := r.trips()
+	c, err := r.machine.Collect(context.Background(), nil, "%999", "%1; touch pwned")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := c.Panes["%999"]; !ok || p.State != tmux.StateGone || len(c.Panes) != 1 {
+		t.Errorf("panes: %+v", c.Panes)
+	}
+	if c.Tmux == nil || c.Tmux.PIDs == nil {
+		t.Errorf("tmux: %+v", c.Tmux)
+	}
+	if n := r.trips() - before; n != 1 {
+		t.Errorf("%d round trips", n)
+	}
 }
 
 // However much the spools have gained, each spool's part is bounded so that the whole answer stays under the cap on
@@ -187,5 +209,37 @@ func TestASpoolAskingForAWholePartGetsOne(t *testing.T) {
 	}
 	if total >= workers.OutputCap {
 		t.Errorf("collected %d bytes: past the cap of %d", total, workers.OutputCap)
+	}
+}
+
+// Only tmux's own answer that its server or session isn't there says so: after any other failure the server can't be told,
+// so the empty list of windows ends no terminal.
+func TestACollectTellsAnUnreadableTmuxFromOneThatIsGone(t *testing.T) {
+	r := workerRig(t)
+	const list = `case "$*" in *display-message*) echo 42; exit 0;; esac; `
+	for name, c := range map[string]struct {
+		tmux string
+		want int
+	}{
+		"no server":             {`echo 'no server running on /tmp/x' >&2; exit 1`, 0},
+		"no socket":             {`echo 'error connecting to /tmp/x (No such file or directory)' >&2; exit 1`, 0},
+		"a socket out of reach": {`echo 'error connecting to /tmp/x (Permission denied)' >&2; exit 1`, -1},
+		"no session":            {list + `echo "can't find session: code-factory" >&2; exit 1`, 42},
+		"windows not listed":    {list + `echo 'fork failed: Resource temporarily unavailable' >&2; exit 1`, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\n"+c.tmux+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			script := "PATH=" + quote(bin) + ":$PATH\n" + r.machine.tmuxScript()
+			out, err := exec.Command("/bin/sh", "-c", script).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := parseTmux(out); got.Server != c.want || len(got.Windows) != 0 {
+				t.Errorf("read as %+v, want server %d and no windows", got, c.want)
+			}
+		})
 	}
 }

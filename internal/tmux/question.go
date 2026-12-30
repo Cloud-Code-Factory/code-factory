@@ -37,10 +37,15 @@ type Turn struct {
 // PaneTurn reads pane's screen for its session's turn.
 func (t *Tmux) PaneTurn(ctx context.Context, pane string) Turn {
 	state, running, screen := t.PaneStateAgents(ctx, pane)
-	if state != StateIdle {
-		return Turn{State: state, Running: running}
+	return PaneRead{State: state, Agents: running, Screen: screen}.Turn()
+}
+
+// Turn is PaneTurn of a screen already read.
+func (r PaneRead) Turn() Turn {
+	if r.State != StateIdle {
+		return Turn{State: r.State, Running: r.Agents}
 	}
-	return Turn{State: state, Asks: lastMessageAsks(screen), Running: running, Ended: turnEnded(screen)}
+	return Turn{State: r.State, Asks: lastMessageAsks(r.Screen), Running: r.Agents, Ended: turnEnded(r.Screen)}
 }
 
 // turnEnded reads an idle screen for the finished line of a turn that ended, above the input box, with neither a line

@@ -212,6 +212,20 @@ func TestSignInOnAnUnreachableWorkerFails(t *testing.T) {
 	}
 }
 
+// A worker whose SSH side refuses the session does too, though ssh then exits as claude itself might.
+func TestSignInOnAWorkerThatRefusesTheSessionFails(t *testing.T) {
+	testharness.Parallel(t)
+	s := signedOutWorker(t)
+	s.WorkerRefuses(true)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work"}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %q", code, msg)
+	}
+	st := waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "failed")
+	if !strings.Contains(st.Error, "ssh cf-test didn't get through") || !strings.Contains(st.Error, "rate_limited") {
+		t.Fatalf("the error is %q, want what ssh said", st.Error)
+	}
+}
+
 // Only a worker in the config, and the folder there of an account of a repo that may run on workers, signs in.
 func TestSignInOnAWorkerTakesOnlyItsAccounts(t *testing.T) {
 	testharness.Parallel(t)

@@ -29,7 +29,9 @@ func (m *Manager) takeUsage(alias string, files map[string][]byte) {
 		if !m.sameLogin(alias, usageAccount(name)) {
 			continue
 		}
+		m.mergeMu.Lock()
 		_, err := statusline.Merge(filepath.Join(m.Dir, "usage", name), data)
+		m.mergeMu.Unlock()
 		ahead := errors.Is(err, statusline.ErrAhead)
 		if m.leftOut(alias+"\x00ahead\x00"+name, ahead) {
 			slog.Warn("leaving out a worker's usage", "worker", alias, "file", name, "why", err.Error())

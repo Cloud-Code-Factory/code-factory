@@ -17,6 +17,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -380,5 +381,118 @@ func TestTheSpoolPassForgetsWhatNoJobNeeds(t *testing.T) {
 	defer m.serversMu.Unlock()
 	if len(m.endedWindows) != 0 {
 		t.Errorf("ended windows kept: %v", m.endedWindows)
+	}
+}
+
+// Hooks written while a worker refuses SSH sessions are each handled once, in order, once it takes them again. Meanwhile
+// it is asked less and less often, and nothing of its job or terminals changes; then it is read at the usual pace.
+func TestARefusingWorkerIsBackedOffAndCaughtUpWith(t *testing.T) {
+	m, j, spool, home, handled := spoolJob(t)
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool { x.Pane, x.Window = "%1", "@1"; return true }); err != nil {
+		t.Fatal(err)
+	}
+	for id, kind := range map[string]string{"t1": state.TermClaude, "t2": state.TermShell} {
+		if err := m.Store.PutTerminal(state.Terminal{ID: id, Repo: "o/r", Kind: kind, Name: id, Worker: "cf-test", Window: "@2", Pane: "%2"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuse := filepath.Join(home, "..", "refuse")
+	if err := os.WriteFile(refuse, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := func(f string) int {
+		b, _ := os.ReadFile(filepath.Join(home, "..", f))
+		return strings.Count(string(b), "refused\n")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var loop sync.WaitGroup
+	defer loop.Wait()
+	defer cancel()
+	loop.Go(func() { m.WatchWorkers(ctx, 20*time.Millisecond) })
+	for i := range 5 {
+		appendSpool(t, spool, hookLine(fmt.Sprintf("hook %d", i), 0))
+		time.Sleep(500 * time.Millisecond)
+	}
+	// Tried at once, a second later, and 2 seconds after that: not 50 times a second.
+	if n := lines("refused.log"); n < 1 || n > 3 {
+		t.Errorf("%d sessions refused in 2.5 s, want 1 to 3", n)
+	}
+	if now, _ := m.Store.Job(j.ID); now.Status != state.Working || len(handled()) != 0 {
+		t.Errorf("the job moved while its worker refused sessions: %+v", now)
+	}
+	if n := len(m.LastTerminals()); n != 2 {
+		t.Errorf("%d terminals listed, want both", n)
+	}
+	if _, msg, down := m.Reach.Down("cf-test"); !down || !strings.Contains(msg, "rate_limited") {
+		t.Errorf("down %v: %q", down, msg)
+	}
+	// The terminals, which have no windows there, go once it answers.
+	if err := os.Remove(refuse); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"hook 0", "hook 1", "hook 2", "hook 3", "hook 4"}
+	for end := time.Now().Add(6 * time.Second); len(handled()) < len(want) && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	appendSpool(t, spool, hookLine("later", 0)) // at the usual pace again
+	for end := time.Now().Add(900 * time.Millisecond); len(handled()) < len(want)+1 && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := handled()
+	if i := slices.Index(got, "later"); i >= 0 {
+		got = got[:i+1]
+	}
+	if !slices.Equal(got, append(want, "later")) {
+		t.Errorf("handled %q, want %q", handled(), append(want, "later"))
+	}
+}
+
+// A round's jobs may have been listed before the round before it had handled their hooks: those aren't handled again.
+func TestARoundListedBeforeTheLastEndedHandlesNoHookTwice(t *testing.T) {
+	m, j, spool, _, handled := spoolJob(t)
+	appendSpool(t, spool, hookLine("first", 0)+hookLine("second", 0))
+	listed := []state.Job{j}
+	m.readWorker(context.Background(), "cf-test", listed, time.Hour)
+	m.readWorker(context.Background(), "cf-test", listed, time.Hour)
+	if got := handled(); !slices.Equal(got, []string{"first", "second"}) {
+		t.Errorf("handled %q, want each once", got)
+	}
+}
+
+// A worker that answers, but whose spools and usage can't be read, as with its disk full, still has its screens checked.
+func TestAWorkerWhoseSpoolsCantBeReadHasItsScreensChecked(t *testing.T) {
+	m, j, _, _, _ := spoolJob(t)
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+		x.Status, x.WaitKind, x.Waiting, x.Pane, x.Window = state.NeedsYou, waitScreen, "a prompt on its screen", "%1", "@1"
+		x.Since = time.Now().Add(-time.Minute)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "ssh")
+	script := "#!/bin/sh\ncase \"$*\" in *mktemp*) echo 'mktemp: No space left on device' >&2; exit 1;; *capture-pane*) printf '0 7\\n✻ Working… (3s · esc to interrupt)\\n'; exit 0;; esac\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.Workers = &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}
+	m.readWorker(context.Background(), "cf-test", []state.Job{j}, time.Second)
+	if now, _ := m.Store.Job(j.ID); now.Status != state.Working {
+		t.Errorf("its answered prompt wasn't seen: %+v", now)
+	}
+}
+
+// A worker slow to answer still has its screens gone by: their age counts from when the answer came.
+func TestASlowAnswersScreensAreStillFresh(t *testing.T) {
+	now := time.Now()
+	s := screens{at: now.Add(-10 * time.Second), came: now, panes: map[string]tmux.PaneRead{"%1": {}}}
+	if _, ok := s.pane("%1", now.Add(-time.Minute)); !ok {
+		t.Error("a screen that just came is read again")
+	}
+	if _, ok := s.pane("%1", now.Add(-time.Second)); ok {
+		t.Error("a screen read before its job last changed is gone by")
+	}
+	s.came = now.Add(-screensFresh)
+	if _, ok := s.pane("%1", now.Add(-time.Minute)); ok {
+		t.Error("an old screen is gone by")
 	}
 }
