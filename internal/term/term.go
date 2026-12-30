@@ -78,7 +78,7 @@ type Terminals struct {
 
 // New makes the terminals of this machine's tmux t.
 func New(t *tmux.Tmux) *Terminals {
-	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode), admitted: map[*session]bool{},
+	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode, t.Mac), admitted: map[*session]bool{},
 		sizes: sizes{windows: map[windowKey]*sized{}}}
 }
 

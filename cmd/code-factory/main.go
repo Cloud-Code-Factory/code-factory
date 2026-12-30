@@ -664,9 +664,7 @@ func start(o options) (*started, error) {
 		bg.start(
 			func(ctx context.Context) { h.Jobs.WatchScreens(ctx, o.screenCheck) },
 			// The Mac's windows, terminals and process ids, so that a state read never waits on its tmux.
-			func(ctx context.Context) {
-				h.Jobs.WatchMacTmux(ctx, func() time.Duration { return o.screenCheck })
-			},
+			func(ctx context.Context) { h.Jobs.WatchMacTmux(ctx, o.screenCheck) },
 			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
 			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
 			// The hooks of jobs on workers, from their spools there.

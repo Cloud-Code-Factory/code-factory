@@ -26,7 +26,7 @@ import (
 func (m *Manager) Recover(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.noteServer(ctx)
+	_ = m.noteServer(ctx)
 	ws, err := m.macWindows(ctx)
 	if err != nil {
 		return err // can't tell which are alive: leave every job as it is

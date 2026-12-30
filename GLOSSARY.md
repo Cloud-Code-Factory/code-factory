@@ -48,7 +48,7 @@ A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no 
 _Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
 
 **Slow Mac**:
-The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on, and Auto starts nothing new there, as in a memory pause. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
+The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on, and Auto starts nothing new there, as in a memory pause. While its calls are late, code-factory checks its jobs and terminals less often, up to 30 seconds apart instead of 2, until the first one in time; those on workers are checked as usual. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
 _Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
 
 **Machine**:

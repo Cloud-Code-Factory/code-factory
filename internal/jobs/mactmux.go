@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
@@ -96,10 +97,11 @@ func (m *Manager) macWindows(ctx context.Context) ([]tmux.Window, error) {
 	return ws, err
 }
 
-// WatchMacTmux reads the Mac's tmux for the state reads (ReadMacTmux) until ctx ends: at once, then each time pace, asked
-// again before every wait, has passed since the last read was over, and when AskMacTmux asks. pace is the one place these
-// reads take their pace from.
-func (m *Manager) WatchMacTmux(ctx context.Context, pace func() time.Duration) {
+// WatchMacTmux reads the Mac's tmux for the state reads (ReadMacTmux) until ctx ends: at once, then every so long after
+// the last read was over, less often while the Mac answers late (slowness.Pace), and when AskMacTmux asks.
+func (m *Manager) WatchMacTmux(ctx context.Context, every time.Duration) {
+	pace := m.macPace(every)
+	defer pace.Stop()
 	asked := m.mac.asked()
 	var done chan struct{}
 	for {
@@ -108,14 +110,11 @@ func (m *Manager) WatchMacTmux(ctx context.Context, pace func() time.Duration) {
 			close(done)
 			done = nil
 		}
-		wait := time.NewTimer(pace())
 		select {
 		case <-ctx.Done():
-			wait.Stop()
 			return
-		case <-wait.C:
+		case <-pace.Next():
 		case done = <-asked:
-			wait.Stop()
 		}
 	}
 }
@@ -139,11 +138,16 @@ func (m *Manager) AskMacTmux(atMost time.Duration) {
 
 // ReadMacTmux reads what the state shows of the Mac's tmux: code-factory's windows, which also says which blank terminals
 // have ended (they come off the list, stillRunning), and, while a job or terminal runs there, the panes' process ids. What
-// can't be read leaves the terminals on the list, and the process ids as they were.
+// can't be read leaves the terminals on the list, and the process ids as they were. When the windows' read times out, the
+// process ids aren't asked for.
 func (m *Manager) ReadMacTmux(ctx context.Context) {
 	// The terminals before the windows: one opened after the windows were read isn't among them.
 	open := slices.DeleteFunc(m.openTerminals(), func(t state.Terminal) bool { return t.Worker != "" })
-	if ws, err := m.macWindows(ctx); err == nil {
+	ws, err := m.macWindows(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return
+	}
+	if err == nil {
 		m.stillRunning(ctx, open, ws)
 	}
 	if len(window.InUse(m.Store.Jobs(), m.Store.Terminals(), "")) == 0 {
@@ -160,6 +164,15 @@ func (m *Manager) ReadMacTmux(ctx context.Context) {
 
 // MacSlow is whether the Mac is slow now, as its tmux calls show.
 func (m *Manager) MacSlow() bool { return m.Tmux != nil && m.Tmux.Mac.Slow() }
+
+// macPace is the pace of a read of the Mac's tmux made every so often.
+func (m *Manager) macPace(every time.Duration) *slowness.Pace {
+	var mac *slowness.Mac
+	if m.Tmux != nil {
+		mac = m.Tmux.Mac
+	}
+	return mac.Pace(every)
+}
 
 // MacPanePIDs is every live pane on the Mac's tmux server with its root process's pid, as last read (ReadMacTmux).
 func (m *Manager) MacPanePIDs() map[string]int {

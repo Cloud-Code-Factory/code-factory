@@ -5,6 +5,7 @@ package slowness
 
 import (
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -12,7 +13,8 @@ import (
 const (
 	usualLate     = 5 * time.Second
 	usualRecovery = time.Minute
-	slowAfter     = 2 // the late calls in a row that make the Mac slow
+	longestPause  = 30 * time.Second // the longest a Pace waits while the calls are late
+	slowAfter     = 2                // the late calls in a row that make the Mac slow
 )
 
 // Mac is how slow the Mac is, from its tmux calls: slow after 2 late ones in a row, until a minute has passed in which
@@ -28,6 +30,7 @@ type Mac struct {
 	slow     bool
 	since    time.Time // when it became slow
 	changed  func()    // OnChange's
+	paces    []*Pace
 }
 
 func or(d, usual time.Duration) time.Duration {
@@ -94,8 +97,11 @@ func (m *Mac) Begin() (ended func(answered bool)) {
 		if late {
 			m.waiting--
 			m.lastLate = now
-		} else if answered {
+		} else if answered && m.row > 0 {
 			m.row = 0
+			for _, p := range m.paces {
+				p.usualAgain(now)
+			}
 		}
 		recovered := m.slow && !late && answered && m.waiting == 0 && now.Sub(m.lastLate) >= or(m.Recovery, usualRecovery)
 		if recovered {
@@ -110,4 +116,65 @@ func (m *Mac) Begin() (ended func(answered bool)) {
 			}
 		}
 	}
+}
+
+// Pace times one repeated read of the Mac's tmux: usual apart, and twice as long each time, up to 30 seconds, while the
+// Mac's calls are late. The first call in time, whoever made it, brings every pace back to its usual, the pause under
+// way included. It is for one goroutine.
+type Pace struct {
+	mac   *Mac
+	usual time.Duration
+	timer *time.Timer
+	pause time.Duration // the last one, or the one under way
+	from  time.Time     // when that began
+}
+
+// Pace is a new pace for a read made every usual, for as long as code-factory runs or until Stop. A nil *Mac's never
+// slows down.
+func (m *Mac) Pace(usual time.Duration) *Pace {
+	p := &Pace{mac: m, usual: usual, pause: usual, timer: time.NewTimer(usual)}
+	p.timer.Stop()
+	if m != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.paces = append(m.paces, p)
+	}
+	return p
+}
+
+// Next begins the pause before the next read, and returns what is sent to once it is over. It ends the pause before it.
+func (p *Pace) Next() <-chan time.Time {
+	if p.mac == nil {
+		p.timer.Reset(p.usual)
+		return p.timer.C
+	}
+	p.mac.mu.Lock()
+	defer p.mac.mu.Unlock()
+	if p.mac.row == 0 {
+		p.pause = p.usual
+	} else {
+		p.pause = min(2*p.pause, max(longestPause, p.usual))
+	}
+	p.from = time.Now()
+	p.timer.Reset(p.pause)
+	return p.timer.C
+}
+
+// usualAgain cuts a longer pause under way down to the usual one. p.mac.mu is held.
+func (p *Pace) usualAgain(now time.Time) {
+	if p.pause > p.usual {
+		p.pause = p.usual
+		p.timer.Reset(max(0, p.usual-now.Sub(p.from)))
+	}
+}
+
+// Stop ends the pace.
+func (p *Pace) Stop() {
+	p.timer.Stop()
+	if p.mac == nil {
+		return
+	}
+	p.mac.mu.Lock()
+	defer p.mac.mu.Unlock()
+	p.mac.paces = slices.DeleteFunc(p.mac.paces, func(q *Pace) bool { return q == p })
 }

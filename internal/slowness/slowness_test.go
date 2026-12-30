@@ -92,3 +92,71 @@ func TestAChangeIsTold(t *testing.T) {
 		}
 	})
 }
+
+// paused is how long p's next pause takes.
+func paused(p *slowness.Pace) time.Duration {
+	start := time.Now()
+	<-p.Next()
+	return time.Since(start)
+}
+
+func TestTheChecksThinOutWhileCallsAreLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &slowness.Mac{}
+		p := m.Pace(2 * time.Second)
+		defer p.Stop()
+		var got []time.Duration
+		for range 2 {
+			got = append(got, paused(p)/time.Second)
+			call(m, time.Second, true)
+		}
+		for range 6 {
+			call(m, 6*time.Second, false)
+			got = append(got, paused(p)/time.Second)
+		}
+		call(m, 0, true)
+		got = append(got, paused(p)/time.Second)
+		if want := []time.Duration{2, 2, 4, 8, 16, 30, 30, 30, 2}; !slices.Equal(got, want) {
+			t.Errorf("paused for %v seconds, want %v", got, want)
+		}
+	})
+}
+
+// A long pause ends early once a call made by something else is in time; a pause that has gone on for the usual time
+// already ends at once.
+func TestACallInTimeCutsALongPauseShort(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &slowness.Mac{}
+		p := m.Pace(2 * time.Second)
+		defer p.Stop()
+		for after, want := range map[time.Duration]time.Duration{time.Second: 2 * time.Second, 5 * time.Second: 5 * time.Second} {
+			for range 4 {
+				call(m, 6*time.Second, true)
+				paused(p)
+			}
+			go func() {
+				time.Sleep(after)
+				call(m, 0, true)
+			}()
+			if got := paused(p); got != want {
+				t.Errorf("paused for %v with a call in time after %v, want %v", got, after, want)
+			}
+		}
+	})
+}
+
+// A worker's tmux has no Mac to be slow: its pace never changes. Nor does one slower than the longest pause get quicker.
+func TestAPaceWithNothingToSlowIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var none *slowness.Mac
+		p := none.Pace(2 * time.Second)
+		defer p.Stop()
+		m := &slowness.Mac{}
+		slower := m.Pace(time.Hour)
+		defer slower.Stop()
+		call(m, 6*time.Second, true)
+		if a, b := paused(p), paused(slower); a != 2*time.Second || b != time.Hour {
+			t.Errorf("paused for %v and %v", a, b)
+		}
+	})
+}

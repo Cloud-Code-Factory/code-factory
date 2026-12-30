@@ -19,12 +19,17 @@ import (
 // The server's kept connection (tmux -C) goes through it line by line, a call on each, and those break the same way: one
 // that fails is answered here, in place of tmux, and one that hangs is dropped once the server has closed the connection.
 // It ends when the real tmux does. The lines that ask for the end of a call's answers (code-factory-end-) go with the call before them.
+//
+// Each call, made either way, is first noted, as its words, in the file beside the folder named as it is with .calls after
+// it. The fake worker's tmux (Options.FakeWorker) comes this way too, and is neither broken nor noted.
 const tmuxWrapper = `#!/bin/sh
-breaks=%s
+breaks=%[1]s
+[ -n "$FAKE_ON_WORKER" ] && exec %[2]s "$@"
 control=
 for a in "$@"; do [ "$a" = -C ] && control=1; done
-# broken WORDS: waits as the breaks say for a call of these words, and fails when it is to fail.
+# broken WORDS: notes a call of these words, waits as the breaks say for it, and fails when it is to fail.
 broken() {
+	printf '%%s\n' "$1" >>"$breaks.calls"
 	for f in "$breaks"/*; do
 		[ -e "$f" ] || continue
 		case " $1 " in *" ${f##*/} "*) ;; *) [ "${f##*/}" = any ] || continue ;; esac
@@ -40,7 +45,7 @@ if ! broken "$*"; then
 	echo 'tmux broken by the test' >&2
 	exit 1
 fi
-[ -n "$control" ] || exec %s "$@"
+[ -n "$control" ] || exec %[2]s "$@"
 exec 3>&1
 while IFS= read -r line; do
 	case $line in *code-factory-end-*) ;; *)
@@ -51,7 +56,7 @@ while IFS= read -r line; do
 		kill -0 $$ 2>/dev/null || exit
 	esac
 	printf '%%s\n' "$line"
-done 2>/dev/null | { %s "$@"; kill $$; }
+done 2>/dev/null | { %[2]s "$@"; kill $$; }
 `
 
 // breakableTmux writes a tmux in the folder bin that breaks as the folder breaks says.
@@ -66,7 +71,7 @@ func breakableTmux(t *testing.T, bin, breaks string) {
 			t.Fatal(err)
 		}
 	}
-	script := fmt.Sprintf(tmuxWrapper, "'"+breaks+"'", "'"+real+"'", "'"+real+"'")
+	script := fmt.Sprintf(tmuxWrapper, "'"+breaks+"'", "'"+real+"'")
 	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +145,20 @@ func (s *Server) MendTmux() {
 			s.t.Fatal(err)
 		}
 	}
+}
+
+// TmuxCalls is every call the server has made to the Mac's tmux so far, over its kept connection or not, as lines of a
+// call's words, without the quotes the connection has some in (Options.BreakableTmux).
+func (s *Server) TmuxCalls() []string {
+	s.t.Helper()
+	if s.tmuxBreaks == "" {
+		s.t.Fatal("TmuxCalls needs Options.BreakableTmux")
+	}
+	b, err := os.ReadFile(s.tmuxBreaks + ".calls")
+	if err != nil && !os.IsNotExist(err) {
+		s.t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(b), `"`, ""), "\n"), "\n")
 }
 
 func (s *Server) breakTmux(how string, commands []string) {

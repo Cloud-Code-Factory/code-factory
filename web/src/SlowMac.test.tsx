@@ -9,7 +9,7 @@ function openLink() {
 }
 
 describe("the slow Mac banner", () => {
-  const banner = "This Mac is slow. Running jobs carry on.";
+  const banner = "This Mac is slow. Running jobs carry on; Code Factory checks them less often.";
 
   it("shows once while the Mac is slow", async () => {
     installFakeApi(state({ repos: [repo("acme/widgets"), repo("acme/gadgets")], macSlow: true }));
@@ -23,7 +23,7 @@ describe("the slow Mac banner", () => {
     installFakeApi(state({ macSlow: true, remote: remote({ level: "LAN", remote: true }) }));
     openLink();
     render(<App />);
-    expect(await screen.findByText("The Mac is slow. Running jobs carry on.")).toBeVisible();
+    expect(await screen.findByText("The Mac is slow. Running jobs carry on; Code Factory checks them less often.")).toBeVisible();
     expect(screen.queryByText(/This Mac is slow/)).not.toBeInTheDocument();
   });
 
@@ -37,7 +37,7 @@ describe("the slow Mac banner", () => {
     unmount();
     api.state = { ...api.state, remote: remote({ level: "LAN", remote: true }) };
     render(<App />);
-    expect(await screen.findByText("The Mac is slow. Running jobs carry on. Auto starts nothing new there.")).toBeVisible();
+    expect(await screen.findByText("The Mac is slow. Running jobs carry on; Code Factory checks them less often. Auto starts nothing new there.")).toBeVisible();
   });
 
   it("leaves Auto out when it wouldn't use the Mac anyway", async () => {
