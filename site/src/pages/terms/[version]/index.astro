@@ -1,0 +1,16 @@
+---
+// Each version of the terms, at an address that lasts: /terms/2030-01-31/ (src/legal.ts).
+import type { GetStaticPaths } from "astro";
+import { getCollection } from "astro:content";
+import Legal from "../../../components/Legal.astro";
+import { legalPages, type LegalPage } from "../../../legal";
+
+export const getStaticPaths = (async () =>
+  legalPages(await getCollection("legal"))
+    .filter(({ id }) => id.startsWith("terms/"))
+    .map((page) => ({ params: { version: page.id.slice("terms/".length) }, props: { page } }))) satisfies GetStaticPaths;
+
+const { page } = Astro.props as { page: LegalPage };
+---
+
+<Legal page={page} />
