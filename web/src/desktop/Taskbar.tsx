@@ -2,7 +2,7 @@ import { WorkerIcon } from "../WorkerIcon";
 
 // The taskbar: a button per window, minimized or not, and one per tmux window code-factory doesn't own that isn't
 // open yet, in one A to Z order by name (Desktop.tsx sorts them, with order.ts). A click shows a window (or minimizes the one in front); a window waiting on you shows a badge, and
-// flashes when it starts waiting. A window on a worker has a cloud before its name and the worker in a tag after it; the name is cut short first
+// flashes when it starts waiting. A window on a worker has the worker's icon before its name and the worker in a tag after it; the name is cut short first
 // (console.css). Written fresh after the console's Taskbar (SOURCE.md), cut down: no spaces, laptop
 // marks, tints or reordering tmux windows by dragging.
 

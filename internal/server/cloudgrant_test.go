@@ -72,6 +72,7 @@ func TestAJobOnACloudWorkerReachesGitHubThroughItsGrant(t *testing.T) {
 	if j.Status != "working" {
 		t.Fatalf("job %+v", j)
 	}
+	saysKind(t, s, "cf-test", "cloud")
 	grants := fake.Grants()
 	if len(grants) != 1 || grants[0] != (testharness.CloudGrant{Worker: "cf-test", Job: j.ID, Repo: "acme/widgets"}) {
 		t.Fatalf("grants %+v", grants)

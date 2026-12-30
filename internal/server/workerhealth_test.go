@@ -134,3 +134,25 @@ func TestTheStateAndTheSummarySayEachWorkersKind(t *testing.T) {
 		}
 	}
 }
+
+// saysKind checks that a running server says worker is of this kind: in the state, and in the summary on its one running
+// job there.
+func saysKind(t *testing.T, s *testharness.Server, worker, kind string) {
+	t.Helper()
+	var st server.State
+	s.GetJSON("/api/state", &st)
+	if len(st.WorkerHealth) != 1 || st.WorkerHealth[0].Worker != worker || st.WorkerHealth[0].Kind != kind {
+		t.Errorf("the state's workers: %+v, want %s to be %q", st.WorkerHealth, worker, kind)
+	}
+	var d server.Display
+	s.GetJSON("/api/display", &d)
+	var kinds []string
+	for _, j := range d.Running {
+		if j.Worker == worker {
+			kinds = append(kinds, j.WorkerKind)
+		}
+	}
+	if len(kinds) != 1 || kinds[0] != kind {
+		t.Errorf("the summary's running jobs: %+v, want one on %s, of the kind %q", d.Running, worker, kind)
+	}
+}
