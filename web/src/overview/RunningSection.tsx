@@ -19,6 +19,7 @@ export function RunningSection({ jobs, now, onOpen }: { jobs: Job[]; now: number
           <OverviewRow
             key={j.id}
             title={j.title}
+            worker={j.worker}
             where={
               <>
                 {j.repo} <span className="job-machine">on {j.worker || "the Mac"}</span>

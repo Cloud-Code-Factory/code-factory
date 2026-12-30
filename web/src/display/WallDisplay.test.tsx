@@ -164,6 +164,16 @@ describe("the wall display with nothing waiting", () => {
     expect(screen.getByText("+4 more")).toBeInTheDocument();
   });
 
+  it("has a cloud before the title of a job on a worker, and none on the Mac's", async () => {
+    await open({ running: [...running.running!, { ...running.running![0]!, title: "Webhooks", worker: "forge" }], runningCount: 2 });
+    const [mac, forge] = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
+    expect(mac!.querySelector(".cloud")).toBeNull();
+    const cloud = forge!.querySelector(".title")!.firstElementChild;
+    expect(cloud).toHaveClass("cloud");
+    expect(cloud).toHaveAttribute("aria-hidden", "true"); // the worker is named under the title
+    expect(cloud).toHaveAttribute("title", "Runs on the worker forge");
+  });
+
   it("shows failed jobs on a line, without taking over, until they are dismissed", async () => {
     await open({ ...running, failed: [{ repo: "acme/shop", title: "Broken" }], failedCount: 2 });
     expect(screen.getByRole("region", { name: "Failed" })).toHaveTextContent("2 failedBroken acme/shop +1 more");
