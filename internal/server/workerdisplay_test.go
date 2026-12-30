@@ -445,6 +445,43 @@ func TestAWallDisplaysThemeIsKeptUntilItIsRemoved(t *testing.T) {
 	want("set up again", "", "device")
 }
 
+// A set-up with a theme that rejoins a first one still looking at the worker is answered with that run, whose theme it has.
+func TestASetUpRejoinedWhileItLooksKeepsItsOwnTheme(t *testing.T) {
+	d := startDisplays(t, lanOn)
+	displayToken(t, d.dir)
+	plan := d.check(t, "pi").Plan.ID
+	looking, goOn := make(chan struct{}), make(chan struct{})
+	look := d.h.RunOnWorker
+	d.h.RunOnWorker = func(ctx context.Context, alias, script string) ([]byte, error) {
+		close(looking)
+		<-goOn
+		return look(ctx, alias, script)
+	}
+	ask := func(theme string) (int, string) {
+		return d.call(t, "/api/worker/display", `{"alias":"pi","plan":"`+plan+`","choice":"set-up","theme":"`+theme+`"}`, nil)
+	}
+	first := make(chan int, 1)
+	go func() {
+		code, _ := ask("dark")
+		first <- code
+	}()
+	<-looking
+	code, body := ask("light")
+	close(goOn)
+	if code != http.StatusOK || !strings.Contains(body, `"install"`) {
+		t.Errorf("rejoined: %d %s", code, body)
+	}
+	if code := <-first; code != http.StatusOK {
+		t.Errorf("the first: %d", code)
+	}
+	if st := d.h.Displays.Wait(t.Context(), "pi"); st.Phase != workers.InstallDone {
+		t.Fatalf("%+v", st)
+	}
+	if kept, _ := d.themes(t, "pi"); kept != "dark" {
+		t.Errorf("the theme kept: %q", kept)
+	}
+}
+
 // The state has when the machine last read the summary, by its address, which only the Mac's console gets.
 func TestAWallDisplaysStateSaysWhenItLastRead(t *testing.T) {
 	d := startDisplays(t, lanOn)

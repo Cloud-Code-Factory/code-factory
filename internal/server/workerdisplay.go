@@ -288,9 +288,10 @@ func (s *Server) startDisplay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only now does a first setup have a wall display to keep it with. The run may be another one, rejoined: a remove
-	// forgets the theme as it ends.
+	// forgets the theme as it ends, and a first setup still looking at the worker has no display yet (config.Conflict): it
+	// keeps the theme it was asked for with.
 	if req.Theme != "" && st.Choice != workers.DisplayRemove {
-		if err := s.setTheme(req.Alias, req.Theme); err != nil {
+		if err := s.setTheme(req.Alias, req.Theme); err != nil && !errors.As(err, new(config.Conflict)) {
 			httpError(w, http.StatusInternalServerError, "the setup is running, but the choice of light or dark wasn't saved: "+err.Error())
 			return
 		}
