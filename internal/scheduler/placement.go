@@ -39,19 +39,19 @@ const noWorkers = "Nothing can start: this repo's jobs run on workers only, and 
 // Auto's pick marked. It asks nothing of a worker or of Code Factory Cloud.
 func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	jobs, p := s.Store.Jobs(), s.placement()
-	machine := func(worker string, atOnce int) Machine {
+	machine := func(worker string, kind config.MachineKind, atOnce int) Machine {
 		auto, start, terminal := p.Shown(repo, worker, placement.Auto), p.Shown(repo, worker, placement.ByHand), p.Shown(repo, worker, placement.Terminal)
-		return Machine{Worker: worker, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
+		return Machine{Worker: worker, Kind: kind, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
 			StartWhy: start.String(), TerminalWhy: terminal.String(),
 			MenuDisabled: terminal.Kind != placement.None || start.Kind == placement.Unreachable}.passedOver(auto)
 	}
 	var ms []Machine
 	if s.Cfg == nil {
-		ms = append(ms, machine("", 0))
+		ms = append(ms, machine("", config.TheMac, 0))
 	} else {
-		ms = append(ms, machine("", s.Cfg.MachineSessionsAtOnce()))
+		ms = append(ms, machine("", config.TheMac, s.Cfg.MachineSessionsAtOnce()))
 		for _, w := range s.Cfg.WorkerList() {
-			ms = append(ms, machine(w.Alias, w.SessionsAtOnce))
+			ms = append(ms, machine(w.Alias, w.Kind(), w.SessionsAtOnce))
 		}
 	}
 	markPick(ms)

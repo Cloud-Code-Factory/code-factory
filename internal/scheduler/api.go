@@ -1,6 +1,9 @@
 package scheduler
 
-import "github.com/Cloud-Code-Factory/code-factory/internal/placement"
+import (
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
+)
 
 // The types of this package the console's API sends and decodes, as JSON: web/src/generated/scheduler.ts is generated from
 // this file (make gen; ADR 0011).
@@ -10,6 +13,8 @@ import "github.com/Cloud-Code-Factory/code-factory/internal/placement"
 // when it can. All are from what is known already: the last readiness check, and Code Factory Cloud's last answer.
 type Machine struct {
 	Worker string `json:"worker"` // "" is this machine
+	// Kind is who runs it: the Mac itself, my workers (the operator's own) or cloud workers (Code Factory Cloud's).
+	Kind config.MachineKind `json:"kind" tstype:"'mac' | 'my-workers' | 'cloud-workers'"`
 	// SessionsAtOnce is its own sessions at once across every repo; 0 is no cap (this machine only).
 	SessionsAtOnce int `json:"sessionsAtOnce"`
 	SlotsHeld      int `json:"slotsHeld"` // its slots held now, by every repo's jobs

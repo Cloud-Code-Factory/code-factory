@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { Account, RemoteStatus, RepoState } from "./api";
+import type { Account, Machine, RemoteStatus, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account as accountOf, remote as remoteOf, repo as repoOf } from "./test/builders";
@@ -84,7 +84,7 @@ describe("On a remote device", () => {
   });
 
   it("shows a repo's install commands read-only, and saves its tools without them", async () => {
-    const workers = [{ worker: "", sessionsAtOnce: 1, slotsHeld: 0, pick: true }, { worker: "mini", sessionsAtOnce: 1, slotsHeld: 0 }];
+    const workers: Machine[] = [{ worker: "", kind: "mac", sessionsAtOnce: 1, slotsHeld: 0, pick: true }, { worker: "mini", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 0 }];
     const tools = { workerTools: ["just", "make", "go"], workerToolInstalls: { just: "get just" }, toolChecks: { have: [], tools: { just: {}, make: { needsCommand: ["mini"] }, go: {} } } };
     const api = installFakeApi({ repos: [{ ...repo, ...tools, machines: workers, whereJobsRun: "workers-first", neverUseWorkers: false }], accounts, remote: tablet });
     open();

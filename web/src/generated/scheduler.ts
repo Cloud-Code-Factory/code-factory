@@ -11,6 +11,10 @@
 export interface Machine {
   worker: string; // "" is this machine
   /**
+   * Kind is who runs it: the Mac itself, my workers (the operator's own) or cloud workers (Code Factory Cloud's).
+   */
+  kind: 'mac' | 'my-workers' | 'cloud-workers';
+  /**
    * SessionsAtOnce is its own sessions at once across every repo; 0 is no cap (this machine only).
    */
   sessionsAtOnce: number /* int */;

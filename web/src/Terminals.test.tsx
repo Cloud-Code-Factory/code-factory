@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BlankTerminal } from "./api";
+import type { BlankTerminal, Machine } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
@@ -117,9 +117,9 @@ describe("blank terminals on a worker", () => {
     whereJobsRun: "workers-first" as const,
     triage: [{ number: 9, title: "Newer bug" }],
     machines: [
-      { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-      { worker: "mini", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
-    ],
+      { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+      { worker: "mini", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, pick: true },
+    ] as Machine[],
   };
 
   it("opens Shell, Claude and Start triage on the machine the picker shows", async () => {
@@ -154,11 +154,11 @@ describe("blank terminals on a worker", () => {
       neverUseWorkers: false,
       queue: [{ kind: "spec" as const, number: 3, title: "Spec: gears" }],
       machines: [
-        { worker: "", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
-        { worker: "mini", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" },
-        { worker: "linux", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true },
-        { worker: "box", sessionsAtOnce: 1, slotsHeld: 0, why: "it is being set up", startWhy: "it is being set up", terminalWhy: "it is being set up", menuDisabled: true },
-      ],
+        { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, pick: true },
+        { worker: "mini", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use", startWhy: "its 1 session at once is in use" },
+        { worker: "linux", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 0, why: "it is unreachable", startWhy: "it is unreachable", menuDisabled: true },
+        { worker: "box", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 0, why: "it is being set up", startWhy: "it is being set up", terminalWhy: "it is being set up", menuDisabled: true },
+      ] as Machine[],
     };
     const api = installFakeApi({ repos: [full] });
     openLink();

@@ -343,12 +343,12 @@ func TestMachinesCarryPlacementsAnswers(t *testing.T) {
 	w.ready["down"] = workers.Readiness{Status: workers.Unreachable}
 	w.ready["half"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"tmux"}}
 	for i, want := range []Machine{
-		{SessionsAtOnce: 1},
-		{Worker: "new", SessionsAtOnce: 1, Why: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
-		{Worker: "full", SessionsAtOnce: 1, SlotsHeld: 1, Why: full, StartWhy: full},
-		{Worker: "down", SessionsAtOnce: 1, Why: down, StartWhy: down, MenuDisabled: true},
-		{Worker: "half", SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux"},
-		{Worker: "free", SessionsAtOnce: 1, Pick: true},
+		{Kind: config.TheMac, SessionsAtOnce: 1},
+		{Worker: "new", Kind: config.MyWorkers, SessionsAtOnce: 1, Why: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
+		{Worker: "full", Kind: config.MyWorkers, SessionsAtOnce: 1, SlotsHeld: 1, Why: full, StartWhy: full},
+		{Worker: "down", Kind: config.MyWorkers, SessionsAtOnce: 1, Why: down, StartWhy: down, MenuDisabled: true},
+		{Worker: "half", Kind: config.MyWorkers, SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux"},
+		{Worker: "free", Kind: config.MyWorkers, SessionsAtOnce: 1, Pick: true},
 	} {
 		got := w.s.Machines(w.cfg.RepoList()[0])[i]
 		if got.why.String() != got.Why {

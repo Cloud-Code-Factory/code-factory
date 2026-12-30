@@ -254,9 +254,14 @@ keeps up. **Start** by hand still works there. A worker is never passed over for
 
 With workers, a repo's card has a **By hand on** menu beside **Shell** and **Claude**. It picks the machine for them and for
 **Start**, **Start triage**, **Review** and **Review & fix**. Its first choice, the default, is **Auto's pick**, with the machine
-named: it follows the machine Auto would use, and changes as that does. **The Mac** and each worker come next, and one you
-pick stays picked until you reload the page or choose **Auto's pick** again. Auto never follows this menu, only the repo's
-[Where jobs run](#which-jobs-run-on-a-worker).
+named: it follows the machine Auto would use, and changes as that does. The machines come next, grouped by who runs them:
+
+- **The Mac**: this Mac.
+- **My workers**: every worker you set up, a Fly Sprite of your own included.
+- **Cloud workers**: those Code Factory Cloud runs, which [aren't available yet](/docs/code-factory-cloud/#cloud-workers).
+
+A group with no machines is left out. A machine you pick stays picked until you reload the page or choose **Auto's pick**
+again. Auto never follows this menu, only the repo's [Where jobs run](#which-jobs-run-on-a-worker).
 
 When Auto has no pick, the first choice says so and names the machine used instead: this Mac, or for a **Workers only** repo a
 worker. With no workers, a **Workers only** repo's menu says **No worker: terminals open on the Mac**; pick **The Mac** to
