@@ -89,6 +89,11 @@ The sessions run on a tmux server of Code Factory's own (`tmux -L code-factory`)
 run `tmux -L code-factory attach`. After an update from a version that used the default server, jobs already running
 there stay on it, and Code Factory moves to its own server the next time it starts with none left there.
 
+On this Mac, jobs give way to other work: a job's session, with every build and test it starts, runs at a lower CPU
+priority than Code Factory, its tmux server and your other apps. When nothing else needs the CPU, jobs still use all of
+it. Terminals you open by hand (blank, triage and review ones) and jobs on workers run at normal priority. There is no
+setting for this.
+
 A job's session always starts in Claude Code's auto permission mode, whatever the account's Claude settings set (a
 `permissions.defaultMode` of `bypassPermissions` in its `settings.json`, say), on this Mac or a worker. So routine
 commands run without asking. An action auto mode turns down doesn't ask you: the session is told no and tries another
