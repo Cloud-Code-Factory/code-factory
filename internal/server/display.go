@@ -336,6 +336,9 @@ func (s *Server) display(now time.Time, on string) Display {
 	}
 	if on != "" {
 		d.Graph = s.workerGraph(on, now)
+		if wk, ok := s.cfg.Worker(on); ok {
+			d.Theme = wallDisplayThemeOf(wk)
+		}
 	}
 	// When some are left out, never the ones worth knowing about: the workers with a problem and the one the display is on,
 	// the accounts with least left.
