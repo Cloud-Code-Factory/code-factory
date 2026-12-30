@@ -22,21 +22,21 @@ Until this Mac signs in, Code Factory never contacts Code Factory Cloud, and you
 ## Signing in to Code Factory Cloud
 
 In the console on this Mac, open **Settings › Cloud**, which lists what is paid, and choose **Sign in**: it shows a code
-and opens GitHub's page, where you enter it. Once signed in, the tab shows:
+and opens GitHub's page, where you enter it. Once signed in, the tab shows instead:
 
-- whether your account includes the relay, with its relay hostname, and cloud workers, with how many you may have at once
-- your GitHub login
-- **Your account**, the account page where you subscribe, change your plan or cancel
-- with cloud workers, their usage this month against your [spend cap](#billing-usage-and-the-spend-cap), and where the
-  [Code Factory GitHub App](#the-code-factory-github-app) is installed
-- **Sign out**
+- your GitHub login, with **Your account**, the account page where you subscribe, change your plan or cancel, and
+  **Sign out**
+- **Relay**: your relay hostname, or **Not included**
+- **Cloud workers**: how many you may have at once, or **Not included**. With them, their usage this month against your
+  [spend cap](#billing-usage-and-the-spend-cap), and the repos the [Code Factory GitHub
+  App](#the-code-factory-github-app) is installed on, with **Select repos**
 
-![The console's Cloud settings: what is paid, and an account that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos the Code Factory GitHub App is installed on](../../../assets/shots/cloud-settings.png)
+![The console's Cloud settings: an account without the relay that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos they run jobs for, with Select repos](../../../assets/shots/cloud-settings.png)
 
-On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account** and the status
-page: a remote device can't sign this Mac in or out.
+On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account** and **Service
+status**: a remote device can't sign this Mac in or out.
 
-If the relay or signing in doesn't work, the tab's last line links to **Code Factory Cloud's status**, at
+If the relay or signing in doesn't work, the tab's last line, **Service status**, links to
 [status.codefactory.cloud](https://status.codefactory.cloud), which says whether the service is down.
 
 Signing in sends this Mac's name, the one in **System Settings › General › About** (or its hostname, when that can't be
@@ -214,8 +214,8 @@ toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usa
 this Mac.
 
 Each cloud worker's line in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. **Settings
-› Cloud** shows the total against your **spend cap**, the monthly limit on cloud worker charges (**Cloud workers used
-$23.15 of your $50.00 spend cap this month.**), with a link to **Your account**, where you change the cap. Both are read
+› Cloud** shows the total against your **spend cap**, the monthly limit on cloud worker charges (**$23.15 of
+$50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are read
 from your account while Settings is open, and again before each job starts on a cloud worker.
 
 ### A cloud worker takes no jobs
@@ -243,8 +243,8 @@ installed on it.
 Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
 cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage** and
 **Review** terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is
-refused, saying so. Once your account includes cloud workers, **Settings › Cloud** says where it is installed, with a link
-to install it (**Install the Code Factory GitHub App**) or to change its repos (**Change its repos**) on GitHub.
+refused, saying so. Once your account includes cloud workers, **Settings › Cloud** names the repos it is installed on,
+with **Select repos** to install it or change its repos on GitHub.
 
 A job's access reaches only that job's own repo, not the others the App is installed on. Still, **install it only on
 the repos whose jobs should run on cloud workers**.
