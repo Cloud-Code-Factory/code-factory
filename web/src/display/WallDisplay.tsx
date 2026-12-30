@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { CloudIcon } from "../CloudIcon";
+import { WorkerIcon } from "../WorkerIcon";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
@@ -202,7 +202,7 @@ function RunningJob({ j }: { j: DisplayJob }) {
   return (
     <li>
       <span className="title">
-        <CloudIcon worker={j.worker} />
+        <WorkerIcon worker={j.worker} kind={j.workerKind} />
         {j.title}
       </span>
       <span className="elapsed">{duration(j.seconds)}</span>

@@ -52,10 +52,18 @@ Only one of **Auto tile** and **Spotlight** is on at a time, and the browser rem
 own checkbox tiles the windows once; **Tile**, **Cascade** and **Auto tile** turn it off too. Either way, the windows it
 minimized come back.
 
-With [workers](/docs/workers/), a cloud before the name, in the title bar and on the taskbar button, means that the window
-is on a worker: any worker, your own machines as well as ones in a cloud. That goes for a job, a terminal and a tmux window
-Code Factory doesn't own. The taskbar button also has the worker's name in a tag after the window's. A long name is cut
-short before the cloud and the tag are; hover over the button for both names in full. A window on this Mac has neither.
+### Which machine a window is on
+
+With [workers](/docs/workers/), an icon before the name, in the title bar and on the taskbar button, means that the window
+is on a worker, and says which kind:
+
+- **A server**: a worker of your own, a [Fly Sprite](/docs/fly-sprites/) you set up included.
+- **A cloud**: a cloud worker, one that [Code Factory Cloud](/docs/code-factory-cloud/#cloud-workers) runs. These aren't
+  available yet.
+
+That goes for a job, a terminal and a tmux window Code Factory doesn't own, and for their rows in the side panel's
+**Terminals** view. The taskbar button also has the worker's name in a tag after the window's. A long name is cut short
+before the icon and the tag are; hover over the button for both names in full. A window on this Mac has neither.
 
 ## Adding images to a Claude window
 
@@ -220,8 +228,8 @@ and leaves out a section with nothing in it. From top to bottom:
   one to open its window. **Merge**, and **Close** and **End job** for a job with [nothing to build](/docs/concepts/jobs/#nothing-to-build),
   are on the row.
 - **Running now**: every other running job, with its repo, the machine it's on, for how long it has run and its status,
-  or **worker unreachable**. A cloud before the title means the job is on a [worker](/docs/workers/), of any kind. Tap one
-  to open its window.
+  or **worker unreachable**. An icon before the title means the job is on a worker, and
+  [which kind](#which-machine-a-window-is-on). Tap one to open its window.
 - **Failed**: failed jobs, the last started first, each with its error, **Dismiss** and, where it
   applies, [**Resume**](/docs/concepts/jobs/#resuming-a-job). They have no window to open.
 - **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
@@ -246,8 +254,8 @@ and each [terminal](/docs/concepts/terminals/).
 
 - Windows that wait on you come first, in alphabetical order, then all the others, also in alphabetical order.
 - Each row shows the window's name, its repo and its status; one waiting on you also says why. One on a
-  [worker](/docs/workers/), of any kind, has a cloud before its name, and names the worker unless it's a tmux window Code
-  Factory doesn't own.
+  worker has [its icon](#which-machine-a-window-is-on) before its name, and names the worker unless it's a tmux window
+  Code Factory doesn't own.
 - A row also shows what the **Terminals** view shows of it: for a job, its issue links, its pull request, its CPU and
   memory while it runs, and its error if it has one; for a blank terminal, its CPU and memory; for a triage terminal, its
   issue link; and for a review terminal, its pull request link.
@@ -259,7 +267,7 @@ and each [terminal](/docs/concepts/terminals/).
 - With nothing open and nothing finished, the list points you to **Repos**.
 
 Tap a row to open its window full screen; opening a terminal does the same. The console's header makes way for the
-window's own bar: a back chevron, the cloud of one on a worker, the window's name, its status and its buttons (such as **Merge**, the hand that
+window's own bar: a back chevron, the icon of one on a worker, the window's name, its status and its buttons (such as **Merge**, the hand that
 stops a job, and the X that [closes a terminal](/docs/concepts/terminals/#closing-a-terminal)). While the on-screen
 keyboard is up, the window fits the space above it, so the line you type on stays in view. The back chevron, the browser's
 Back or your phone's back gesture take you back to the tab you opened it from, **Overview** or **Windows**, scrolled where

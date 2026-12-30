@@ -117,8 +117,8 @@ export interface State {
    */
   workerMachines?: WorkerMachine[];
   /**
-   * WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
-   * none without workers.
+   * WorkerHealth is each worker's kind and how it is, in the config's order, as the wall display's summary says it
+   * (display.go); none without workers.
    */
   workerHealth?: WorkerHealth[];
 }
@@ -832,10 +832,12 @@ export interface WorkerMachine {
   sampled: string;
 }
 /**
- * WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+ * WorkerHealth is a worker as every device sees it: its kind, for its icon, and whether it can take jobs, from its last
+ * readiness check, in DisplayWorker's four words.
  */
 export interface WorkerHealth {
   worker: string;
+  kind: 'cloud' | 'own'; // a cloud worker, or the operator's own (workerKind)
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
 }
 /**
@@ -1185,6 +1187,7 @@ export interface DisplayJob {
   numbers: number /* int */[];
   title: string;
   worker?: string; // the worker it runs on; none for the Mac
+  workerKind?: 'cloud' | 'own'; // as WorkerHealth's; none for the Mac, or a worker no longer in the config
   status: string; // state.Status, which the display words as the console does
   seconds: number /* int64 */; // since it started
   unreachable?: boolean;

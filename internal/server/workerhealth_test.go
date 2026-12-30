@@ -2,13 +2,16 @@ package server_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
+	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -55,8 +58,8 @@ func TestTheStateHasEveryWorkersHealth(t *testing.T) {
 		"fresh":  {Status: workers.Ready},
 	}}
 	before := f.runs
-	want := []server.WorkerHealth{{Worker: "ready", Health: "ok"}, {Worker: "broken", Health: "problem"}, {Worker: "dozing", Health: "ok"},
-		{Worker: "ill", Health: "problem"}, {Worker: "unseen", Health: "checking"}, {Worker: "fresh", Health: "setting-up"}}
+	want := []server.WorkerHealth{{Worker: "ready", Kind: "own", Health: "ok"}, {Worker: "broken", Kind: "own", Health: "problem"}, {Worker: "dozing", Kind: "own", Health: "ok"},
+		{Worker: "ill", Kind: "own", Health: "problem"}, {Worker: "unseen", Kind: "own", Health: "checking"}, {Worker: "fresh", Kind: "own", Health: "setting-up"}}
 	got := f.consoleState(t).WorkerHealth
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the workers' health: %+v, want %+v", got, want)
@@ -86,5 +89,70 @@ func TestTheStateHasNoHealthWithoutWorkers(t *testing.T) {
 	w.s.Jobs.Tmux = &tmux.Tmux{Bin: "false"}
 	if st := w.consoleState(t); st.WorkerHealth != nil {
 		t.Errorf("the workers' health: %+v", st.WorkerHealth)
+	}
+}
+
+// The state says which workers are cloud ones, on a remote device as on the Mac, and the summary the kind of each running
+// job's worker: none for the Mac, or for a worker no longer in the config. A Fly Sprite the operator set up is their own.
+func TestTheStateAndTheSummarySayEachWorkersKind(t *testing.T) {
+	testharness.Parallel(t)
+	f := startFleet(t, "hosted", "mini", "sprite")
+	f.s.Jobs.Tmux = &tmux.Tmux{Bin: "false"}
+	f.cfg.Workers[0].Cloud = &config.CloudWorker{ID: "cw_secret", Host: "secret.dev", User: "secret"}
+	f.s.Workers = checked{f, map[string]workers.Readiness{"sprite": {Status: workers.Ready, Sprite: true}}}
+	kinds := map[string]string{"hosted": "cloud", "mini": "own", "sprite": "own"}
+	check := func(who string, st server.State) {
+		t.Helper()
+		got := map[string]string{}
+		for _, w := range st.WorkerHealth {
+			got[w.Worker] = w.Kind
+		}
+		if !maps.Equal(got, kinds) {
+			t.Errorf("the workers' kinds %s: %v, want %v", who, got, kinds)
+		}
+	}
+	check("on the Mac", f.consoleState(t))
+	rec := serve(f.lan, f.rm.request("GET", "/api/state"))
+	var remote server.State
+	if err := json.Unmarshal(rec.Body.Bytes(), &remote); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the state on a tablet: %d %s (%v)", rec.Code, rec.Body, err)
+	}
+	check("on a tablet", remote)
+
+	for worker, kind := range map[string]string{"hosted": "cloud", "mini": "own", "sprite": "own", "gone": "", "": ""} {
+		id := "on-" + worker
+		f.add(t, cfstate.Job{ID: id, Repo: "acme/widgets", Title: id, Worker: worker, Status: cfstate.Working, Started: time.Now()})
+		d, body := f.summary(t)
+		if len(d.Running) != 1 || d.Running[0].Worker != worker || d.Running[0].WorkerKind != kind {
+			t.Errorf("a job on %q, want the kind %q: %s", worker, kind, body)
+		}
+		if strings.Contains(body, "secret") {
+			t.Errorf("the summary says more of a cloud worker than its kind: %s", body)
+		}
+		if _, _, err := f.store.Update(id, func(j *cfstate.Job) bool { j.Status = cfstate.Merged; return true }); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// saysKind checks that a running server says worker is of this kind: in the state, and in the summary on its one running
+// job there.
+func saysKind(t *testing.T, s *testharness.Server, worker, kind string) {
+	t.Helper()
+	var st server.State
+	s.GetJSON("/api/state", &st)
+	if len(st.WorkerHealth) != 1 || st.WorkerHealth[0].Worker != worker || st.WorkerHealth[0].Kind != kind {
+		t.Errorf("the state's workers: %+v, want %s to be %q", st.WorkerHealth, worker, kind)
+	}
+	var d server.Display
+	s.GetJSON("/api/display", &d)
+	var kinds []string
+	for _, j := range d.Running {
+		if j.Worker == worker {
+			kinds = append(kinds, j.WorkerKind)
+		}
+	}
+	if len(kinds) != 1 || kinds[0] != kind {
+		t.Errorf("the summary's running jobs: %+v, want one on %s, of the kind %q", d.Running, worker, kind)
 	}
 }

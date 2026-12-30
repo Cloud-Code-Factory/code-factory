@@ -150,34 +150,36 @@ svg.icon {
   display: block;
   flex: none;
 }
-/* The cloud before the name of what runs on a worker (CloudIcon): never cut or shrunk, the name is. In a line of text
+/* The cloud or server before the name of what runs on a worker (WorkerIcon): never cut or shrunk, the name is. In a line of text
    (a row's name) it sits on the text's line; in a title bar or taskbar button it is an item of its own. */
-.cloud {
+.runs-on {
   display: inline-block;
   flex: none;
 }
-.win-row-name > .cloud {
+.win-row-name > .runs-on,
+.run-name > .runs-on,
+.other-name > .runs-on {
   margin-right: 0.4em;
   vertical-align: -0.125em;
 }
-/* An Overview title wraps: beside its cloud, never under it, so the cloud isn't left on a line alone. */
-.overview-title:has(> .cloud) {
+/* An Overview title wraps: beside its icon, never under it, so the icon isn't left on a line alone. */
+.overview-title:has(> .runs-on) {
   display: flex;
   align-items: baseline;
   gap: 0.4em;
 }
-.overview-title > .cloud {
+.overview-title > .runs-on {
   top: 0.125em;
 }
 /* over the tap area a row's button stretches over the row, for its tooltip; a tap on it is still the button's */
-.win-row .cloud {
+.win-row .runs-on {
   position: relative;
   z-index: 1;
 }
-.win-title > .cloud {
+.win-title > .runs-on {
   font-size: 16px;
 }
-.task > .cloud {
+.task > .runs-on {
   font-size: 14px;
 }
 /* a primary button (a form's submit, or class="primary": Merge) is filled with the accent, which each theme sets; its
@@ -1353,6 +1355,13 @@ button.danger {
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* an unowned tmux window's name, in Other windows: cut short as a row's name is */
+.other-name {
+  max-width: 100%;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

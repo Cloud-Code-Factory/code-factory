@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CloudIcon } from "../CloudIcon";
+import { WorkerIcon } from "../WorkerIcon";
 import type { Closed, DeskItem } from "./Desktop";
 import { byName, nameOf } from "./order";
 
@@ -25,7 +25,7 @@ type Row = Pick<DeskItem, "key" | "name" | "label" | "repo" | "status" | "status
 // A phone's Windows list, in two groups, each A to Z by name (order.ts): everything waiting on you, with a window
 // or not, then everything else, the windows the desktop would show, the running jobs whose window closed and the
 // tmux windows code-factory doesn't own that aren't open. A row shows the window's name, its repo, its status and
-// the worker it runs on (a cloud before the name, all that an unowned tmux window's row says of it), with a chevron; the whole row opens it full screen. Needs you folds into it: a job waiting
+// the worker it runs on (an icon before the name, all that an unowned tmux window's row says of it), with a chevron; the whole row opens it full screen. Needs you folds into it: a job waiting
 // on you shows why, and one waiting with no window (waiting) has its row in the first group, a tap showing its
 // window as Needs you's Show window does. A row also shows its details: a job's issue links, pull request, use
 // figures and error, the links tappable on their own while the rest of the row stays the one tap target. After the
@@ -64,7 +64,7 @@ export function WindowList({
     <>
       <span className="win-row-main">
         <span className="win-row-name">
-          <CloudIcon worker={it.worker ?? it.taskWorker} spoken={!it.worker} />
+          <WorkerIcon worker={it.worker ?? it.taskWorker} spoken={!it.worker} />
           {it.name ?? it.label}
         </span>
         <span className="win-row-meta">
@@ -127,7 +127,7 @@ export function WindowList({
       <button type="button" className="win-row" data-open="false" onClick={() => onPick(c.key, false)}>
         <span className="win-row-main">
           <span className="win-row-name">
-            <CloudIcon worker={c.worker} spoken />
+            <WorkerIcon worker={c.worker} spoken />
             {c.label}
           </span>
         </span>
