@@ -12,6 +12,12 @@ import (
 type Reach struct {
 	mu sync.Mutex
 	m  map[string]*reachState
+	up map[string]answers
+}
+
+// answers is the run of answers a worker has given since it last came back.
+type answers struct {
+	from, last time.Time // from is zero when it hasn't been down
 }
 
 type reachState struct {
@@ -36,15 +42,21 @@ func (r *Reach) Note(alias string, err error) (changed bool) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	now := time.Now()
 	st := r.m[alias]
 	if err == nil || !IsUnreachable(err) {
-		if st == nil {
-			return false
+		run := r.up[alias]
+		run.last = now
+		if st != nil {
+			run.from = now
 		}
+		if r.up == nil {
+			r.up = map[string]answers{}
+		}
+		r.up[alias] = run
 		delete(r.m, alias)
-		return true
+		return st != nil
 	}
-	now := time.Now()
 	if st == nil {
 		if r.m == nil {
 			r.m = map[string]*reachState{}
@@ -73,6 +85,24 @@ func (r *Reach) Down(alias string) (since time.Time, msg string, down bool) {
 	return st.since, st.msg, true
 }
 
+// Answered is whether alias has answered a command since t, without having been down since.
+func (r *Reach) Answered(alias string, t time.Time) bool {
+	run := r.run(alias)
+	return run.last.After(t) && !run.from.After(t)
+}
+
+// CameBack is whether alias has been down and answered again since t.
+func (r *Reach) CameBack(alias string, t time.Time) bool { return r.run(alias).from.After(t) }
+
+func (r *Reach) run(alias string) answers {
+	if r == nil {
+		return answers{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.up[alias]
+}
+
 // Due says whether to try alias now: always while it is reachable, and once its backoff has passed while it isn't.
 func (r *Reach) Due(alias string) bool {
 	if r == nil {
@@ -92,4 +122,5 @@ func (r *Reach) Forget(alias string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.m, alias)
+	delete(r.up, alias)
 }

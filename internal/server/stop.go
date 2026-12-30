@@ -1,9 +1,6 @@
 package server
 
-import (
-	"context"
-	"net/http"
-)
+import "net/http"
 
 // stop ends a running job: POST /api/stop {id}. Its window goes, its claims are released, its worktree and branch
 // stay. 404 for an unknown job, 409 for one that isn't running; 502 when tmux or GitHub failed part way (the job
@@ -21,10 +18,10 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 }
 
 // unknownWindows lists the windows no running job or blank terminal owns, on the Mac and on the workers (a worker's
-// as the last round trip to it read them); nil (null to the page) when the Mac's tmux can't be read, which isn't the
-// same as no windows ([]).
-func (s *Server) unknownWindows(ctx context.Context) []Window {
-	ws, err := s.Jobs.Unknown(ctx)
+// as the last round trip to it read them), without waiting on either; nil (null to the page) when the Mac's tmux
+// couldn't be read the last time, which isn't the same as no windows ([]).
+func (s *Server) unknownWindows() []Window {
+	ws, err := s.Jobs.LastUnknown()
 	if err != nil {
 		return nil
 	}

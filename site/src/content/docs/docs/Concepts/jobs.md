@@ -89,6 +89,11 @@ The sessions run on a tmux server of Code Factory's own (`tmux -L code-factory`)
 run `tmux -L code-factory attach`. After an update from a version that used the default server, jobs already running
 there stay on it, and Code Factory moves to its own server the next time it starts with none left there.
 
+On this Mac, jobs give way to other work: a job's session, with every build and test it starts, runs at a lower CPU
+priority than Code Factory, its tmux server and your other apps. When nothing else needs the CPU, jobs still use all of
+it. Terminals you open by hand (blank, triage and review ones) and jobs on workers run at normal priority. There is no
+setting for this.
+
 A job's session always starts in Claude Code's auto permission mode, whatever the account's Claude settings set (a
 `permissions.defaultMode` of `bypassPermissions` in its `settings.json`, say), on this Mac or a worker. So routine
 commands run without asking. An action auto mode turns down doesn't ask you: the session is told no and tries another
@@ -199,6 +204,22 @@ counts too.
 The merge step is the exception. A session that stops there without finishing the merge is a
 [stuck merge](/docs/concepts/merging/#stuck-merges), whatever it asks: it waits for you, but holds no slot.
 
+### When a session isn't responding
+
+On a busy machine, a session's screen can take too long to read. That says nothing about the session, so the job keeps the
+status it had: it doesn't fail, its turn isn't ended, and you aren't notified. Code Factory goes on trying, and a turn or a
+session that did end meanwhile is noticed once the screen can be read.
+
+Meanwhile the job is marked **Not responding**, with when its screen was last read, such as "last read 3:40:05 PM": the
+status beside the mark is from then, and may be old. A Claude terminal is marked the same way. The mark is in the window's
+title bar and in the **Terminals** view; on a phone, in **Overview** and **Windows**. It goes by itself the next time the
+screen is read. A job or terminal whose worker can't be reached says **worker unreachable** instead.
+
+Nothing is typed into the session until then. Your **Merge** click is refused with `the session isn't responding: try again
+in a moment`; a step Code Factory was to type itself, such as the merge, is typed once the session responds. If it stops
+responding while something is being typed, Code Factory can't tell whether that went in, and doesn't type it again: look at
+the session's window first. A job whose next step was being typed then shows as **stalled**.
+
 ## Slots: how many run at once
 
 Each repo has a number of **sessions at once**, set in its settings (the gear by its name); 1 unless you change it. Each
@@ -245,9 +266,11 @@ With Auto on, a repo starts nothing while:
   slot frees) and again before each start, so it stops as soon as pressure turns critical; warn doesn't pause, and CPU
   plays no part. The pause lifts by itself on the first pass that reads pressure below critical. With workers the
   pause is per machine: jobs go to the machines that aren't paused, and Auto pauses as a whole only when every
-  machine is (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
+  machine is held back (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
 
   ![The console under a memory pause: the header reads pressure critical and says Auto is paused, while two jobs keep working](../../../../assets/shots/console-memory-pause.png)
+- **This Mac is slow.** While the header says [**This Mac is slow**](/docs/faq/#this-mac-is-slow), Auto starts nothing new
+  on this Mac, so that it can recover (see [While this Mac is slow](/docs/where-jobs-run/#while-this-mac-is-slow)).
 - **The repo's Auto is paused.** Its card shows an amber ⚠ beside the Auto switch; hover over it, tab to it or tap it
   to read why: two failed jobs in a row (click **Resume Auto**, beside the ⚠, once you've dealt with them), its account
   at its usage cap, or its account's login ended. The last

@@ -223,5 +223,5 @@ what doesn't apply:
   can't be read.
 
 With no finish time there is no chip: nothing is running or queued, everything with work left is paused, or no repo
-has an estimate yet. Each repo's card says which. The global Pause and a memory pause don't hold back a repo with
+has an estimate yet. Each repo's card says which. The global Pause, a memory pause and a slow Mac don't hold back a repo with
 Auto off: nothing of its own starts anyway, and its running jobs carry on.

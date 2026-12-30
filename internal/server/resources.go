@@ -16,24 +16,23 @@ import (
 const workerReadTimeout = 5 * time.Second
 
 // resourceUse fills in resource use on a state read, the only time it is sampled: the machine's figures, and each
-// running job's and blank terminal's process tree, from one tmux call (each pane's root process) and one process
-// listing. A job or terminal with no live process gets no figures.
+// running job's and blank terminal's process tree, from each pane's root process as last read in the background
+// (jobs.Manager.ReadMacTmux: a state read never waits on tmux) and one process listing. A job or terminal with no live process gets no figures.
 func (s *Server) resourceUse(ctx context.Context, st *State, all []state.Job, terms []state.Terminal) {
 	if s.Resources == nil {
 		return
 	}
 	roots := map[string]int{}
 	if s.Jobs != nil {
-		if pids, err := s.Jobs.Tmux.PanePIDs(ctx); err == nil {
-			for _, j := range all {
-				if jobs.Running(j) && j.Worker == "" && pids[j.Pane] > 0 { // a worker's panes aren't this machine's
-					roots["job:"+j.ID] = pids[j.Pane]
-				}
+		pids := s.Jobs.MacPanePIDs()
+		for _, j := range all {
+			if jobs.Running(j) && j.Worker == "" && pids[j.Pane] > 0 { // a worker's panes aren't this machine's
+				roots["job:"+j.ID] = pids[j.Pane]
 			}
-			for _, t := range terms {
-				if t.Worker == "" && pids[t.Pane] > 0 {
-					roots["term:"+t.ID] = pids[t.Pane]
-				}
+		}
+		for _, t := range terms {
+			if t.Worker == "" && pids[t.Pane] > 0 {
+				roots["term:"+t.ID] = pids[t.Pane]
 			}
 		}
 	}

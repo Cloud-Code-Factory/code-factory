@@ -41,13 +41,27 @@ func TestIdleClock(t *testing.T) {
 		{"unchanged since", state.Job{ID: "a", Status: state.Working, Since: at(5)}, true, "n", at(11), 2 * time.Second},
 		{"another job", state.Job{ID: "b", Status: state.Working, Since: t0}, true, "m", at(12), 0},
 	} {
-		if got := c.idleFor(step.j, step.idle, step.mark, step.now); got != step.want {
+		if got := c.idleFor(step.j, step.idle, step.mark, step.now, 0, 0); got != step.want {
 			t.Errorf("%s: idle for %v, want %v", step.what, got, step.want)
 		}
 	}
 	c.forget("a")
-	if got := c.idleFor(state.Job{ID: "a", Status: state.Working, Since: at(5)}, true, "n", at(13)); got != 0 {
+	if got := c.idleFor(state.Job{ID: "a", Status: state.Working, Since: at(5)}, true, "n", at(13), 0, 0); got != 0 {
 		t.Errorf("after forget: idle for %v", got)
+	}
+}
+
+// With the checks far apart, as on a slow Mac, each adds no more than one at the usual pace would: a job idle on the
+// first two of them hasn't been idle for the grace yet.
+func TestIdleClockWithTheChecksFarApart(t *testing.T) {
+	var c idleClock
+	t0 := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	j := state.Job{ID: "a", Status: state.Working}
+	for _, step := range []struct{ at, want int }{{0, 0}, {30, 2}, {60, 4}, {61, 5}, {91, 7}} {
+		got := c.idleFor(j, true, "m", t0.Add(time.Duration(step.at)*time.Second), time.Hour, 2*time.Second)
+		if want := time.Duration(step.want) * time.Second; got != want {
+			t.Errorf("after %d seconds: idle for %v, want %v", step.at, got, want)
+		}
 	}
 }
 
@@ -66,7 +80,7 @@ func TestLostStopWaitsLongerWithBackgroundTasks(t *testing.T) {
 		}
 		m := &Manager{Store: store, Cfg: &config.Config{}}
 		const grace = time.Millisecond
-		ended := func() bool { return m.lostStop(context.Background(), j, true, "> ", grace) }
+		ended := func() bool { return m.lostStop(context.Background(), j, true, "> ", grace, 0) }
 		ended() // the first idle check
 		time.Sleep(5 * grace)
 		if got := ended(); got == bg {
@@ -108,7 +122,7 @@ func TestLostStopWaitsForTheFirstTranscript(t *testing.T) {
 	}
 	m := &Manager{Store: store, Cfg: &config.Config{Accounts: []config.Account{{Name: "work", ConfigDir: cfgDir}}}}
 	const grace = time.Millisecond
-	ended := func() bool { return m.lostStop(context.Background(), j, true, "> ", grace) }
+	ended := func() bool { return m.lostStop(context.Background(), j, true, "> ", grace, 0) }
 	ended()
 	time.Sleep(5 * grace)
 	if ended() {
@@ -138,6 +152,19 @@ func TestLostStopWaitsForTheFirstTranscript(t *testing.T) {
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		if got, _ := store.Job(j.ID); got.Status == state.Stalled {
 			break
+		}
+	}
+}
+
+// Past the grace the time counts as it passes: a wait of many graces isn't stretched by checks that have thinned out.
+func TestIdleTimePastTheGraceIsntLimited(t *testing.T) {
+	c := &idleClock{}
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	j := state.Job{ID: "a", Status: state.Working, Since: t0}
+	for i, want := range []int{0, 2, 4, 6, 36, 66} {
+		now := t0.Add(time.Duration(i) * 30 * time.Second)
+		if got := c.idleFor(j, true, "m", now, 6*time.Second, 2*time.Second); got != time.Duration(want)*time.Second {
+			t.Errorf("check %d: %v, want %ds", i, got, want)
 		}
 	}
 }

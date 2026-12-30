@@ -20,7 +20,7 @@ const ALIVE_MS = 5000;
 const CONNECTING_MS = 15000;
 // How long any socket has to open, and then to send its first screen, before it is given up and another tried: on a
 // network that drops everything, a browser can take minutes to say so. Longer than the server takes to say a worker
-// can't be reached (internal/tmux remoteLimit), which it does before it opens the socket.
+// can't be reached (internal/tmux callLimit), which it does before it opens the socket.
 const OPEN_MS = 30000;
 
 export type Size = { cols: number; rows: number };

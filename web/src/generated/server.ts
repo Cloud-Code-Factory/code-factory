@@ -35,7 +35,7 @@ export interface State {
   terminals: BlankTerminal[];
   /**
    * UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
-   * null when tmux can't be read (not the same as none: the page keeps the windows it had).
+   * null when tmux couldn't be read (not the same as none: the page keeps the windows it had).
    */
   unknownWindows: Window[] | null;
   needsYou: NeedsYou[]; // every job and Claude terminal waiting on you (needsyou.go)
@@ -46,11 +46,10 @@ export interface State {
   upNext: DisplayNext[];
   paused: boolean; // the global Pause: nothing starts by itself
   /**
-   * MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
-   * alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
-   * works. Never a pause on a repo.
+   * AutoHeld: every machine is held back, by a memory pause (MemoryPausedOn) or, for the Mac, by being slow (MacSlow), so
+   * Auto starts nothing new in any repo; running jobs carry on and Start by hand still works. Never a pause on a repo.
    */
-  memoryPaused: boolean;
+  autoHeld: boolean;
   /**
    * MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
    * nothing new on them, and the other machines carry on.
@@ -60,6 +59,10 @@ export interface State {
    * MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
    */
   macTesting?: boolean;
+  /**
+   * MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on, and Auto places nothing new there.
+   */
+  macSlow?: boolean;
   /**
    * QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
    * none before the first.
@@ -287,6 +290,19 @@ export interface Job {
    * worker is back. Not in Needs you.
    */
   unreachable?: string;
+  /**
+   * NotResponding: its screen can't be read, so its status may be old; none while it can, and while Unreachable.
+   */
+  notResponding?: NotResponding;
+}
+/**
+ * NotResponding marks a job or terminal whose screen can't be read now. It isn't a status, and isn't saved.
+ */
+export interface NotResponding {
+  /**
+   * LastRead is when its screen was last read; none when it wasn't since code-factory started.
+   */
+  lastRead?: string;
 }
 /**
  * RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
@@ -496,7 +512,7 @@ export interface GlobalEstimate {
   notEstimated: number /* int */; // repos with Auto on and no rate yet
   paused: number /* int */; // repos with Auto on, a rate and work left that pauses hold: not in Finish
   autoOff: number /* int */; // repos with Auto off and a typical job length: in Finish, counted apart
-  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 /**
  * Guide is GET /api/guide.
@@ -602,6 +618,11 @@ export interface BlankTerminal {
    */
   worker?: string;
   unreachable?: string;
+  /**
+   * NotResponding: a Claude terminal's screen can't be read, so what it waits on may be old; none while it can, and
+   * while Unreachable.
+   */
+  notResponding?: NotResponding;
   /**
    * Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
    * left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
@@ -1115,7 +1136,7 @@ export interface Display {
   upNext: DisplayNext[];
   upNextCount: number /* int */;
   /**
-   * AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+   * AutoPaused: the global Pause, or every machine being held back, holds Auto in every repo.
    */
   autoPaused: boolean;
   accounts: DisplayAccount[];

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // groups builds the repo's issue groups from its open issues (oldest first), and says why each issue that would be
@@ -259,7 +261,7 @@ func (t *tracker) blockersOf(n int) ([]int, error) {
 // readBlockersOf reads n's open blockers, oldest first: GitHub's native dependencies and the issues a `Blocked by`
 // line in its body names.
 func (t *tracker) readBlockersOf(ctx context.Context, n int) ([]int, error) {
-	native, err := apiList(ctx, fmt.Sprintf("repos/%s/issues/%d/dependencies/blocked_by", t.repo.Name, n))
+	native, err := github.List[apiIssue](ctx, fmt.Sprintf("repos/%s/issues/%d/dependencies/blocked_by", t.repo.Name, n))
 	if err != nil {
 		return nil, err
 	}

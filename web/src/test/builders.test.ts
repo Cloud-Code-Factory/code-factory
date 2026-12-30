@@ -43,7 +43,7 @@ describe("the test builders", () => {
       held: [], skipped: [], queueReading: false, missingLabels: [], triage: [], machines: [],
     });
     expect(state()).toMatchObject({
-      config: { status: "loaded" }, terminals: [], paused: false, memoryPaused: false, accounts: [], canChooseFolder: false,
+      config: { status: "loaded" }, terminals: [], paused: false, autoHeld: false, accounts: [], canChooseFolder: false,
       guideSeen: true, update: { newer: false, upgrade: { state: "idle" } }, remote: { internet: false, push: false },
     });
     expect(account()).toMatchObject({ name: "", loggedIn: true, usageCap: 70 });

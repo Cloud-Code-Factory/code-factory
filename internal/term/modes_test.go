@@ -6,7 +6,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
 )
 
 // Twenty terminals watching copy mode cost one tmux call per tick, not twenty; once the last has gone, the poll stops
@@ -16,7 +19,7 @@ func TestModesShareOnePoll(t *testing.T) {
 	m := newModes(func(context.Context) (map[string]bool, error) {
 		n := calls.Add(1)
 		return map[string]bool{"%1": n%2 == 0}, nil
-	})
+	}, nil)
 	m.interval = 5 * time.Millisecond
 
 	const n = 20
@@ -75,7 +78,7 @@ func TestModesKeepOnlyTheNewestForASlowReader(t *testing.T) {
 	var calls atomic.Int64
 	m := newModes(func(context.Context) (map[string]bool, error) {
 		return map[string]bool{"%1": calls.Add(1) > 5}, nil
-	})
+	}, nil)
 	m.interval = 2 * time.Millisecond
 	slow, cancelSlow := m.subscribe()
 	defer cancelSlow()
@@ -105,7 +108,7 @@ func TestModesBackOffWhileFailing(t *testing.T) {
 			return nil, errors.New("tmux is busy")
 		}
 		return map[string]bool{"%1": true}, nil
-	})
+	}, nil)
 	m.interval = time.Millisecond
 	m.maxWait = 8 * time.Millisecond
 	m.after = func(d time.Duration) <-chan time.Time {
@@ -129,14 +132,15 @@ func TestModesBackOffWhileFailing(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	ms := time.Millisecond
-	// The first poll goes at once; each failure doubles the wait from the base interval, up to the cap.
-	want := []time.Duration{2 * ms, 4 * ms, 8 * ms, 8 * ms, 8 * ms, ms, ms}
-	if len(waits) < len(want) {
-		t.Fatalf("waits %v, want at least %v", waits, want)
+	// The first poll goes at once; each failure doubles the wait from the base interval, up to the cap. A poll that is
+	// answered waits for the pace.
+	want := []time.Duration{2 * ms, 4 * ms, 8 * ms, 8 * ms, 8 * ms}
+	if len(waits) != len(want) {
+		t.Fatalf("waits %v, want %v", waits, want)
 	}
 	for i, w := range want {
 		if waits[i] != w {
-			t.Fatalf("waits %v, want %v first", waits, want)
+			t.Fatalf("waits %v, want %v", waits, want)
 		}
 	}
 }
@@ -145,8 +149,8 @@ func TestModesBackOffWhileFailing(t *testing.T) {
 func TestModesPollAtOnce(t *testing.T) {
 	m := newModes(func(context.Context) (map[string]bool, error) {
 		return map[string]bool{"%1": true}, nil
-	})
-	m.after = func(time.Duration) <-chan time.Time { return nil } // no wait ever ends
+	}, nil)
+	m.interval = time.Hour
 	ch, cancel := m.subscribe()
 	defer cancel()
 	select {
@@ -161,13 +165,64 @@ func TestModesPollAtOnce(t *testing.T) {
 
 // The cap is never below the base interval.
 func TestModesCapNeverBelowTheInterval(t *testing.T) {
-	m := newModes(nil)
+	m := newModes(nil, nil)
 	m.interval = 10 * time.Second
 	if got := m.backoff(m.interval); got != 10*time.Second {
 		t.Errorf("backoff from 10s with an 8s cap: %v, want 10s", got)
 	}
-	m = newModes(nil)
+	m = newModes(nil, nil)
 	if m.interval != 500*time.Millisecond || m.maxWait != 8*time.Second {
 		t.Errorf("defaults %v and %v, want 500ms and 8s", m.interval, m.maxWait)
+	}
+}
+
+// While the Mac answers late, the poll thins out, whether its calls are answered or time out; a call in time brings it
+// back at once.
+func TestModesThinOutOnASlowMac(t *testing.T) {
+	for name, late := range map[string]error{"answered late": nil, "timed out": context.DeadlineExceeded} {
+		synctest.Test(t, func(t *testing.T) {
+			mac := &slowness.Mac{}
+			var mu sync.Mutex
+			slow, polls := true, 0
+			m := newModes(func(context.Context) (map[string]bool, error) {
+				ended := mac.Begin()
+				mu.Lock()
+				is := slow
+				polls++
+				mu.Unlock()
+				if is {
+					time.Sleep(6 * time.Second)
+					ended(late == nil)
+					return nil, late
+				}
+				ended(true)
+				return nil, nil
+			}, mac)
+			count := func(over time.Duration) int {
+				mu.Lock()
+				before := polls
+				mu.Unlock()
+				time.Sleep(over)
+				mu.Lock()
+				defer mu.Unlock()
+				return polls - before
+			}
+			_, cancel := m.subscribe()
+			time.Sleep(3 * time.Minute)
+			if n := count(3 * time.Minute); n != 5 { // every 6 + 30 seconds
+				t.Errorf("%s: %d polls in 3 minutes, want 5", name, n)
+			}
+			for count(7*time.Second) > 0 { // until a pause is under way, not a poll
+			}
+			mu.Lock()
+			slow = false
+			mu.Unlock()
+			mac.Begin()(true)
+			if n := count(10 * time.Second); n < 20 {
+				t.Errorf("%s: %d polls in the 10 seconds after a call in time, want 2 a second", name, n)
+			}
+			cancel()
+			synctest.Wait()
+		})
 	}
 }

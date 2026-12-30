@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
@@ -52,6 +53,9 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	var refused jobs.Refused
 	switch {
 	case err == nil:
+		if t.Worker == "" {
+			s.Jobs.AskMacTmux(time.Second) // so the state has its processes at once, unless tmux is slow
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"terminal": s.terminalView(t)})
 	case errors.As(err, &unknown):
 		httpError(w, http.StatusNotFound, err.Error())

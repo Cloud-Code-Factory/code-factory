@@ -63,6 +63,9 @@ func terminalsNow(t *testing.T, s *testharness.Server) terminalsState {
 	return st
 }
 
+// awaitTmuxRead gives the server the time to read tmux in the background again, for a state that mustn't change with it.
+func awaitTmuxRead() { time.Sleep(4 * testharness.ScreenCheck) }
+
 // paneDir is the current folder of the pane in the window named name.
 func paneDir(t *testing.T, s *testharness.Server, name string) string {
 	t.Helper()
@@ -345,13 +348,10 @@ func TestBlankTerminalWhoseWindowIdNowNamesAnotherWindow(t *testing.T) {
 			}
 			switch step {
 			case "state":
-				st := terminalsNow(t, s)
-				if len(st.Terminals) != 0 {
-					t.Errorf("the stale record is listed: %+v", st.Terminals)
-				}
-				if len(st.UnknownWindows) != 1 || st.UnknownWindows[0].Name != "someone-elses" {
-					t.Errorf("the window that has the id now isn't listed as unknown: %+v", st.UnknownWindows)
-				}
+				s.WaitFor("the stale record to go, and the window that has the id now to be listed as unknown", func() bool {
+					st := terminalsNow(t, s)
+					return len(st.Terminals) == 0 && len(st.UnknownWindows) == 1 && st.UnknownWindows[0].Name == "someone-elses"
+				})
 			case "attach":
 				if code, status := closedWith(t, s, "terminal="+bt.ID); code != 4000 {
 					t.Errorf("attaching to the stale record: closed with %d, refused with %d; want 4000", code, status)
@@ -389,6 +389,7 @@ func TestRenamedBlankTerminalWindowIsStillItsOwn(t *testing.T) {
 			}
 			switch step {
 			case "state":
+				awaitTmuxRead()
 				st := terminalsNow(t, s)
 				if len(st.Terminals) != 1 || st.Terminals[0].ID != bt.ID {
 					t.Errorf("terminals: %+v", st.Terminals)
@@ -428,15 +429,14 @@ func TestBlankTerminalWindowWithoutTheOption(t *testing.T) {
 	if _, err := s.Tmux.Run(context.Background(), "set-option", "-w", "-u", "-t", w.ID, tmux.TerminalOption); err != nil {
 		t.Fatal(err)
 	}
+	awaitTmuxRead()
 	if st := terminalsNow(t, s); len(st.Terminals) != 1 || len(st.UnknownWindows) != 0 {
 		t.Errorf("by its name: %+v %+v", st.Terminals, st.UnknownWindows)
 	}
 	if _, err := s.Tmux.Run(context.Background(), "rename-window", "-t", w.ID, "renamed"); err != nil {
 		t.Fatal(err)
 	}
-	if st := terminalsNow(t, s); len(st.Terminals) != 0 {
-		t.Errorf("renamed: %+v", st.Terminals)
-	}
+	s.WaitFor("the renamed one to come off the list", func() bool { return len(terminalsNow(t, s).Terminals) == 0 })
 }
 
 // An unmarked window with a triage terminal's id and name may be a later terminal's of the same name: Close takes the
@@ -456,9 +456,10 @@ func TestATriageTerminalsWindowWithoutTheOptionIsLeftAlone(t *testing.T) {
 	if code, b := s.Post("/api/terminal/close", `{"id":"`+tt.ID+`"}`); code != http.StatusOK && code != http.StatusNotFound {
 		t.Fatalf("close: %d %s", code, b)
 	}
-	if st := terminalsNow(t, s); len(st.Terminals) != 0 || len(st.UnknownWindows) != 1 {
-		t.Errorf("after Close: %+v %+v, want no terminal and its window unowned", st.Terminals, st.UnknownWindows)
-	}
+	s.WaitFor("no terminal, and its window unowned", func() bool {
+		st := terminalsNow(t, s)
+		return len(st.Terminals) == 0 && len(st.UnknownWindows) == 1
+	})
 	if got, ok := jobWindow(t, s, tt.Name); !ok || got.ID != w.ID {
 		t.Errorf("the unmarked window was killed: %+v", got)
 	}
@@ -569,6 +570,10 @@ func TestBlankClaudesWorktreeOnClose(t *testing.T) {
 				case "exit":
 					s.TypeInto(bt.Name, "!exit")
 					s.WaitFor("it to drop off", func() bool { return len(terminalsNow(t, s).Terminals) == 0 })
+					s.WaitFor("its worktree to be seen to", func() bool { // it stays on the state file until then
+						b, err := os.ReadFile(filepath.Join(s.Dir, "state.json"))
+						return err == nil && !strings.Contains(string(b), bt.ID)
+					})
 				}
 				_, statErr := os.Stat(wt)
 				_, hasBranch := git(t, folder, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)

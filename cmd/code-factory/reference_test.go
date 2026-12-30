@@ -26,7 +26,7 @@ const referencePage = "../../site/src/content/docs/docs/reference.md"
 // only for tests or development.
 var (
 	internalCommands = []string{"gh", "git-credential", "launch", "spool", "statusline"}
-	developerFlags   = []string{"choose-folder", "plugin", "remote-idle", "screen-check", "worker-tmux-socket"}
+	developerFlags   = []string{"choose-folder", "plugin", "remote-idle", "screen-check", "slow-recovery", "tmux-late", "tmux-limit", "worker-tmux-socket"}
 )
 
 // ownBlocks are the blocks of the config file Code Factory writes for itself: the page has each as one row.

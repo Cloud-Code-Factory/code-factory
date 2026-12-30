@@ -2,17 +2,22 @@ package term
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
 )
 
 // modes is one poll of tmux's copy-mode state, shared by every open terminal: it asks tmux which panes are in a mode
-// every interval, only while someone is watching, and hands each watcher the whole answer.
+// every interval, less often while the Mac answers late (slowness.Pace), only while someone is watching, and hands each
+// watcher the whole answer.
 type modes struct {
 	poll     func(context.Context) (map[string]bool, error)
+	mac      *slowness.Mac                        // whose calls the polls are
 	interval time.Duration                        // between polls while tmux answers
-	maxWait  time.Duration                        // the longest wait while tmux keeps failing
-	after    func(time.Duration) <-chan time.Time // time.After; tests see the waits through it
+	maxWait  time.Duration                        // the longest wait while tmux keeps failing at once
+	after    func(time.Duration) <-chan time.Time // time.After; tests see the waits after a failure through it
 
 	mu      sync.Mutex
 	watch   map[chan map[string]bool]struct{}
@@ -20,9 +25,10 @@ type modes struct {
 	stop    chan struct{} // closed to stop the poll that is running
 }
 
-func newModes(poll func(context.Context) (map[string]bool, error)) *modes {
+func newModes(poll func(context.Context) (map[string]bool, error), mac *slowness.Mac) *modes {
 	return &modes{
 		poll:     poll,
+		mac:      mac,
 		interval: 500 * time.Millisecond,
 		maxWait:  8 * time.Second,
 		after:    time.After,
@@ -78,23 +84,31 @@ func (m *modes) run(stop chan struct{}) {
 		cancel()
 	}()
 	// The first poll goes at once, so a terminal opened on a pane already in copy mode hears so straight away.
-	wait := m.interval
+	pace := m.mac.Pace(m.interval)
+	defer pace.Stop()
+	wait := m.interval // the last one after a failure
 	for {
 		select {
 		case <-stop:
 			return
 		default:
 		}
-		if answer, err := m.poll(ctx); err != nil {
+		var due <-chan time.Time
+		answer, err := m.poll(ctx)
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			wait = m.backoff(wait)
+			due = m.after(wait)
 		} else {
 			wait = m.interval
+			due = pace.Next()
+		}
+		if err == nil {
 			m.deliver(stop, answer)
 		}
 		select {
 		case <-stop:
 			return
-		case <-m.after(wait):
+		case <-due:
 		}
 	}
 }

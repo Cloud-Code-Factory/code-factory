@@ -18,7 +18,7 @@ The name is `code-factory`, taking over from your old project of that name on Gi
 
 ## What it costs
 - **Not fully unattended.** A session waiting on a prompt keeps one of the repo's slots until you answer. A job waiting only for your Merge click frees its slot. Allow rules for routine commands keep the asks few, and a macOS notification says when one waits.
-- **No "finished" event.** `Stop` and `Notification` hooks, passed with `--settings`, tell the server when a turn ends or a prompt shows; a screen check is the fallback. `gh pr view` decides merged.
+- **No "finished" event.** `Stop` and `Notification` hooks, passed with `--settings`, tell the server when a turn ends or a prompt shows; a screen check is the fallback. What GitHub says of the pull request decides merged.
 - **Safety:** the page controls sessions that can push and merge, so it listens on `127.0.0.1` only, with a token and Host and Origin checks. Remote access, off by default, is the one exception: see [ADR 0003](adr/0003-remote-access-on-its-own-listener.md).
 - **Your phone:** it can't reach `127.0.0.1`, so every session starts with `--remote-control <job name>`. That is `/rc` as a start flag: the session shows in the Claude app with nothing typed.
 - **Two limits on that:** it needs your normal `/login` (Remote Control refuses a `setup-token` token), and a session shows under the account that started it.

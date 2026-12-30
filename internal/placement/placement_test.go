@@ -24,6 +24,7 @@ const (
 	unchecked = "its readiness check hasn't finished yet"
 	lacksGH   = "it isn't ready: it needs gh sign-in"
 	pressure  = "its memory pressure is critical"
+	slow      = "it is slow"
 	offMac    = "Auto starts this repo's jobs on workers only"
 	onlyMac   = "Auto starts this repo's jobs on the Mac only"
 	lacksGo   = "it lacks go, which this repo needs (its \"Commands its jobs need on a worker\" setting): the Tools step of its setup " +
@@ -44,6 +45,7 @@ type world struct {
 	ready   map[string]workers.Readiness
 	testing map[string]bool
 	paused  map[string]bool // memory-paused
+	slow    bool            // the Mac is slow
 	// lastCloud and freshCloud are why the cloud account refuses, as last read and read afresh; asked counts the reads.
 	lastCloud, freshCloud string
 	asked                 int
@@ -64,6 +66,7 @@ func newWorld(t *testing.T) *world {
 		Testing:   func(alias string) bool { return w.testing[alias] },
 
 		MemoryPaused: func(alias string) bool { return w.paused[alias] },
+		MacSlow:      func() bool { return w.slow },
 		CloudWhy: func(_ context.Context, fresh bool) string {
 			if fresh {
 				w.asked++
@@ -109,6 +112,7 @@ func appMissing(w *world)   { cloud(w); w.c.GitHubApp = func(string) string { re
 func macTested(w *world)   { w.testing[""] = true }
 func macFull(w *world)     { w.fill("") }
 func macPaused(w *world)   { w.paused[""] = true }
+func macSlow(w *world)     { w.slow = true }
 func workersOnly(w *world) { w.repo.WhereJobsRun = config.WorkersOnly }
 
 // signIn is the default account signed out on a worker: blocks says that no account is usable there.
@@ -199,6 +203,9 @@ func TestWhatStopsWork(t *testing.T) {
 		{name: "a memory pause on a worker", worker: "mini", set: memoryPaused, auto: pressure},
 		{name: "a memory pause on the Mac", set: macPaused, auto: pressure},
 		{name: "a memory pause on another machine", worker: "mini", set: macPaused},
+		{name: "a slow Mac", set: macSlow, auto: slow},
+		{name: "a slow Mac, for a repo off workers", set: func(w *world) { offWorkers(w); macSlow(w) }, auto: slow},
+		{name: "a worker, while the Mac is slow", worker: "mini", set: macSlow},
 		{name: "the Mac, for a repo on workers only", set: workersOnly, auto: offMac},
 		{name: "a worker, for a repo on workers only", worker: "mini", set: workersOnly},
 		{name: "the cloud refuses", worker: "mini", set: capReached, auto: spent, jobRefused: spent},
@@ -236,6 +243,9 @@ func TestWhatStopsWork(t *testing.T) {
 		{name: "the Mac, workers only and a memory pause", set: all(workersOnly, macPaused), auto: pressure},
 		{name: "the Mac, workers only and full", set: all(workersOnly, macFull), auto: full, jobShown: full, jobRefused: full},
 		{name: "the Mac, a memory pause and full", set: all(macPaused, macFull), auto: pressure, jobShown: full, jobRefused: full},
+		{name: "the Mac, a memory pause and slow", set: all(macSlow, macPaused), auto: pressure},
+		{name: "the Mac, slow and full", set: all(macSlow, macFull), auto: slow, jobShown: full, jobRefused: full},
+		{name: "the Mac, slow and workers only", set: all(workersOnly, macSlow), auto: slow},
 		{name: "the Mac, workers only, a memory pause and full", set: all(workersOnly, macPaused, macFull), auto: pressure, jobShown: full, jobRefused: full},
 	} {
 		t.Run(c.name, func(t *testing.T) {

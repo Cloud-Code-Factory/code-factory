@@ -58,14 +58,14 @@ describe("Up next in a phone's Overview", () => {
 
   it.each([
     ["the global Pause", { paused: true }],
-    ["a memory pause", { memoryPaused: true, memoryPausedOn: [""] }],
+    ["a memory pause", { autoHeld: true, memoryPausedOn: [""] }],
   ])("says when Auto is paused in every repo by %s, with nothing next too", async (_, pause) => {
     const api = open({ upNext, ...pause });
     expect(await section()).toHaveTextContent("Auto is paused in every repo.");
     api.state = { ...api.state, upNext: [] };
     fireEvent.click(screen.getByRole("button", { name: /^(Pause all|Resume) starting$/ }));
     await waitFor(() => expect(screen.queryByText("Gears")).not.toBeInTheDocument());
-    if ("memoryPaused" in pause) expect(await section()).toHaveTextContent("Auto is paused in every repo.");
+    if ("autoHeld" in pause) expect(await section()).toHaveTextContent("Auto is paused in every repo.");
     else expect(screen.queryByRole("region", { name: "Up next" })).not.toBeInTheDocument();
   });
 

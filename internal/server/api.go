@@ -30,22 +30,23 @@ type State struct {
 	// Terminals are the blank terminals open now (terminals.go): not jobs, listed apart from them.
 	Terminals []BlankTerminal `json:"terminals"`
 	// UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
-	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
+	// null when tmux couldn't be read (not the same as none: the page keeps the windows it had).
 	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
 	NeedsYou       []NeedsYou `json:"needsYou"` // every job and Claude terminal waiting on you (needsyou.go)
 	// UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
 	// items as the wall display's summary, without its limit (display.go).
 	UpNext []DisplayNext `json:"upNext"`
 	Paused bool          `json:"paused"` // the global Pause: nothing starts by itself
-	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
-	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
-	// works. Never a pause on a repo.
-	MemoryPaused bool `json:"memoryPaused"`
+	// AutoHeld: every machine is held back, by a memory pause (MemoryPausedOn) or, for the Mac, by being slow (MacSlow), so
+	// Auto starts nothing new in any repo; running jobs carry on and Start by hand still works. Never a pause on a repo.
+	AutoHeld bool `json:"autoHeld"`
 	// MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
 	// nothing new on them, and the other machines carry on.
 	MemoryPausedOn []string `json:"memoryPausedOn,omitempty"`
 	// MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
 	MacTesting bool `json:"macTesting,omitempty"`
+	// MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on, and Auto places nothing new there.
+	MacSlow bool `json:"macSlow,omitempty"`
 	// QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
 	// none before the first.
 	QueuesReadAt string `json:"queuesReadAt,omitempty"`
@@ -206,6 +207,14 @@ type Job struct {
 	// Unreachable is since when its worker can't be reached: the job is kept, and caught up with once the
 	// worker is back. Not in Needs you.
 	Unreachable string `json:"unreachable,omitempty"`
+	// NotResponding: its screen can't be read, so its status may be old; none while it can, and while Unreachable.
+	NotResponding *NotResponding `json:"notResponding,omitempty"`
+}
+
+// NotResponding marks a job or terminal whose screen can't be read now. It isn't a status, and isn't saved.
+type NotResponding struct {
+	// LastRead is when its screen was last read; none when it wasn't since code-factory started.
+	LastRead string `json:"lastRead,omitempty"`
 }
 
 // RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
@@ -377,7 +386,7 @@ type GlobalEstimate struct {
 	NotEstimated int      `json:"notEstimated"`                                                                           // repos with Auto on and no rate yet
 	Paused       int      `json:"paused"`                                                                                 // repos with Auto on, a rate and work left that pauses hold: not in Finish
 	AutoOff      int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
-	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 
 // Guide is GET /api/guide.
@@ -455,6 +464,9 @@ type BlankTerminal struct {
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
+	// NotResponding: a Claude terminal's screen can't be read, so what it waits on may be old; none while it can, and
+	// while Unreachable.
+	NotResponding *NotResponding `json:"notResponding,omitempty"`
 	// Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
 	// left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
 	// Information only: not in Needs you.
@@ -852,7 +864,7 @@ type Display struct {
 	// UpNext is the next item of each repo that has one, those with Auto on first.
 	UpNext      []DisplayNext `json:"upNext"`
 	UpNextCount int           `json:"upNextCount"`
-	// AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+	// AutoPaused: the global Pause, or every machine being held back, holds Auto in every repo.
 	AutoPaused   bool             `json:"autoPaused"`
 	Accounts     []DisplayAccount `json:"accounts"`
 	AccountCount int              `json:"accountCount"`
