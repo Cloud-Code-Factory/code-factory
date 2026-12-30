@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
 
@@ -34,7 +35,8 @@ const (
 	CloseEnded websocket.StatusCode = 4000
 	// CloseSetup: the terminal couldn't be set up; the reason says why. The session may still be running.
 	CloseSetup websocket.StatusCode = 4001
-	// CloseUnreachable: the pane is on a worker that can't be reached. The page tries again until it can.
+	// CloseUnreachable: the pane is on a worker that can't be reached, or that refused an SSH session (the reason says
+	// so). The page tries again until it can.
 	CloseUnreachable websocket.StatusCode = 4002
 	// CloseAccess: the access of the device it was opened from ended (Admission). The session carries on; the page
 	// says so and doesn't try again.
@@ -143,7 +145,7 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	_, window, server, err := tm.LocateServer(r.Context(), pane)
 	if err != nil {
 		if tm.Unreachable(err) {
-			Unreachable(w, r)
+			Unreachable(w, r, err)
 			return
 		}
 		if errors.Is(err, tmux.ErrGone) {
@@ -179,7 +181,7 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	view, err := tm.NewView(r.Context(), window)
 	if err != nil {
 		if tm.Unreachable(err) {
-			_ = c.Close(CloseUnreachable, "the worker can't be reached")
+			_ = c.Close(CloseUnreachable, unreachableWhy(err))
 			return
 		}
 		if !tm.FromSlowMac(err) {
@@ -261,9 +263,28 @@ func Gone(w http.ResponseWriter, r *http.Request, why string) {
 	refuse(w, r, CloseEnded, why)
 }
 
-// Unreachable answers a request for a terminal on a worker that can't be reached, as Gone does: CloseUnreachable.
-func Unreachable(w http.ResponseWriter, r *http.Request) {
-	refuse(w, r, CloseUnreachable, "the worker can't be reached")
+// Unreachable answers a request for a terminal on a worker that can't be reached, as Gone does: CloseUnreachable. err is
+// what its tmux's call failed with.
+func Unreachable(w http.ResponseWriter, r *http.Request, err error) {
+	refuse(w, r, CloseUnreachable, unreachableWhy(err))
+}
+
+// CantReach is the reason of a CloseUnreachable for a worker that didn't answer.
+const CantReach = "the worker can't be reached"
+
+// unreachableWhy is what CloseUnreachable's reason says of err: a refused SSH session, which is logged, or CantReach.
+func unreachableWhy(err error) string {
+	var refused sshrefusal.Error
+	if !errors.As(err, &refused) {
+		return CantReach
+	}
+	slog.Warn("terminal: the worker refused an SSH session, so the page connects again", "err", err)
+	return Refused(refused)
+}
+
+// Refused is the reason of a CloseUnreachable for a worker that refused an SSH session.
+func Refused(e sshrefusal.Error) string {
+	return "the worker refused the connection (" + e.Reason + ")"
 }
 
 // CantOpen answers a request for a terminal that can't be opened now, as Gone does: CloseSetup, with why, which the page
@@ -349,7 +370,7 @@ func (s *session) screen(ctx context.Context) {
 	if s.tm.Remote() {
 		// The ssh the client ran over may have dropped and be back already: the session ended only if its pane is gone.
 		if _, _, err := s.tm.Locate(ctx, s.pane); !errors.Is(err, tmux.ErrGone) {
-			_ = s.c.Close(CloseUnreachable, "the worker can't be reached")
+			_ = s.c.Close(CloseUnreachable, unreachableWhy(err))
 			return
 		}
 	}

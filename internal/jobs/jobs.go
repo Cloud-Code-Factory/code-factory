@@ -78,6 +78,7 @@ type Manager struct {
 	serversMu      sync.Mutex
 	servers        map[string]*serverWatch
 	workerWindows  map[string][]tmux.Window
+	workerPIDs     map[string]map[string]int  // each worker's live panes' root processes, as last read (noteWorkerPIDs)
 	endedWindows   map[string]map[string]bool // by alias, the windows code-factory ended there (forgetWorkerWindow)
 	recoverOnReach map[string]map[string]bool // by alias, the ids of the jobs the restart check left there
 
@@ -106,7 +107,7 @@ type Manager struct {
 	grantMu   sync.Mutex
 	grantEnds map[string]chan struct{}
 	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd). It guards ended
-	// too: the terminals on the Mac whose session was seen to have ended, still on the state file (noteEnded).
+	// too: the terminals whose session was seen to have ended, still on the state file (noteEnded).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}
 	ended  map[string]bool
@@ -122,6 +123,7 @@ type Manager struct {
 
 	removals window.Removals // the removals of workers under way that may still put theirs back (KeepLeft)
 
+	mergeMu   sync.Mutex // one worker's usage is taken in at a time (takeUsage)
 	usageMu   sync.Mutex
 	usageLeft map[string]bool // worker\x00account pairs whose usage is being left out, logged once (sameLogin)
 }

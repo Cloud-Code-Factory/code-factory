@@ -43,19 +43,32 @@ type Collected struct {
 	// Tmux is the machine's tmux server as the collect found it; nil when it wasn't read (always on the Mac, whose
 	// server code-factory reads itself).
 	Tmux *TmuxSeen
+	// Panes is what the read of each pane asked for found, by its id. One whose screen passed panePartMax isn't there.
+	Panes map[string]tmux.PaneRead
 }
 
 // TmuxSeen is a machine's tmux server: its pid (0: none runs; -1: it couldn't be told), and the windows of
-// code-factory's session there (none when the session or the server isn't there).
+// code-factory's session there (none when the session or the server isn't there), and the root process of each live pane
+// on it, by the pane's id.
 type TmuxSeen struct {
 	Server  int
 	Windows []tmux.Window
+	PIDs    map[string]int
 }
 
 // tmuxPart names the collect's read of the machine's tmux server, and tmuxPartMax is the most of it read.
 const (
 	tmuxPart    = "tmux:"
 	tmuxPartMax = 256 << 10
+)
+
+// pidsPart names the collect's read of the panes' processes, and panePart starts the name of each pane's. panesMax is the
+// most of all the panes' screens read, which they share, and panePartMax the most of one.
+const (
+	pidsPart    = "pids:"
+	panePart    = "pane:"
+	panesMax    = 1 << 20
+	panePartMax = 256 << 10
 )
 
 // tmuxScript prints the machine's tmux server's pid ("0" when none runs, "?" when it couldn't be told), then the
@@ -125,12 +138,13 @@ func spoolParts(spools []Spool) []int64 {
 var usageFiles = filepath.ToSlash(accounts.UsageFile(".code-factory", "*"))
 
 // Collect reads what the spools of a machine's live jobs have gained since where each was read, the machine's
-// usage files, and its tmux server (Collected.Tmux), in one round trip however many spools there are. Each spool's part is bounded so that the whole
-// answer stays under the cap on a worker command's output (SpoolPart, spoolBudget). Handling the lines, and recording
+// usage files, its tmux server (Collected.Tmux), and the panes there whose ids are given (Collected.Panes), in one round
+// trip however many there are, as a worker's SSH side may refuse sessions that come too often. Each spool's part is
+// bounded so that the whole answer stays under the cap on a worker command's output (SpoolPart, spoolBudget). Handling the lines, and recording
 // how far each spool was read, are the caller's. On the Mac there is nothing to collect: hooks are posted, and the
 // usage files are already the Mac's. A worker known to be down, and not yet due another try, fails at once with no
 // round trip.
-func (m Machine) Collect(ctx context.Context, spools []Spool) (Collected, error) {
+func (m Machine) Collect(ctx context.Context, spools []Spool, panes ...string) (Collected, error) {
 	c := Collected{Spools: make([]Gained, len(spools))}
 	if !m.a.spooled() {
 		return c, nil
@@ -149,7 +163,13 @@ func (m Machine) Collect(ctx context.Context, spools []Spool) (Collected, error)
 			parts = append(parts, part{path: s.Path, max: each[i]})
 		}
 	}
-	parts = append(parts, part{path: tmuxPart, cmd: m.tmuxScript(), max: tmuxPartMax}, part{path: usageFiles, max: usagePart})
+	parts = append(parts, part{path: tmuxPart, cmd: m.tmuxScript(), max: tmuxPartMax}, part{path: usageFiles, max: usagePart},
+		part{path: pidsPart, cmd: m.a.tmux() + " list-panes -a -F " + quote(tmux.PIDsFormat), max: tmuxPartMax})
+	for _, p := range panes {
+		if script := tmux.PaneScript(m.a.tmux(), p); script != "" {
+			parts = append(parts, part{path: panePart + p, cmd: script, max: min(panePartMax, panesMax/int64(len(panes)))})
+		}
+	}
 	gots, err := m.a.read(ctx, parts)
 	if err != nil {
 		return c, m.failed("collecting the spools and usage", err)
@@ -170,6 +190,21 @@ func (m Machine) Collect(ctx context.Context, spools []Spool) (Collected, error)
 	for _, g := range gots[len(spools):] {
 		if g.path == tmuxPart {
 			c.Tmux = parseTmux(g.data)
+			continue
+		}
+		if g.path == pidsPart {
+			if c.Tmux != nil {
+				c.Tmux.PIDs = tmux.ParsePIDs(string(g.data))
+			}
+			continue
+		}
+		if p, ok := strings.CutPrefix(g.path, panePart); ok {
+			if g.size == int64(len(g.data)) { // cut short, it has lost its end, which the state is read from
+				if c.Panes == nil {
+					c.Panes = map[string]tmux.PaneRead{}
+				}
+				c.Panes[p] = tmux.ParsePane(string(g.data))
+			}
 			continue
 		}
 		if g.size >= 0 {

@@ -593,7 +593,11 @@ func start(o options) (*started, error) {
 	h.Jobs.Readiness = monitor.Last
 	// Each worker's figures and memory pressure, read over its connection.
 	remotes := &resources.Remotes{Run: func(ctx context.Context, alias, script string) ([]byte, error) {
-		return ssh.Run(ctx, alias, script)
+		out, err := ssh.Run(ctx, alias, script)
+		if _, ok := cfg.Worker(alias); ok && ctx.Err() == nil && workers.IsUnreachable(err) {
+			h.Jobs.Reach.Note(alias, err) // so no background read asks it again before its backoff is over
+		}
+		return out, err
 	}}
 	h.WorkerResources = remotes
 	operators := o.sshConfig
@@ -669,8 +673,8 @@ func start(o options) (*started, error) {
 			func(ctx context.Context) { h.Jobs.WatchMacTmux(ctx, o.screenCheck) },
 			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
 			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
-			// The hooks of jobs on workers, from their spools there.
-			func(ctx context.Context) { h.Jobs.WatchSpools(ctx, time.Second) },
+			// The jobs and terminals on workers: their hooks, from their spools there, and their screens.
+			func(ctx context.Context) { h.Jobs.WatchWorkers(ctx, o.screenCheck) },
 			func(ctx context.Context) { h.Sched.Run(ctx, o.refresh) },
 			// The certificate cloud workers are reached with.
 			certs.Watch,

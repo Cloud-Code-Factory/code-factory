@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
@@ -274,7 +275,8 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 	}
 	r.cancel()
 	_ = r.stdin.Close()
-	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 255 {
+	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil &&
+		(cmd.ProcessState.ExitCode() == 255 || !cmd.ProcessState.Success() && sshrefusal.Said(Strip(string(r.out)))) {
 		why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
 	}
 	why = failure(m.command(), err, cmd.ProcessState, why)

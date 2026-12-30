@@ -18,6 +18,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
@@ -184,10 +185,10 @@ func (m *Manager) Serve(w http.ResponseWriter, r *http.Request, t Target) {
 	m.Terms.ServeCommand(w, r, term.Command{
 		Cmd: m.Cmd(ctx, t.Worker, workers.FirstRunScript(id, t.ConfigDir), true),
 		End: cur.stop,
-		Ended: func(st *os.ProcessState, say func(string)) (websocket.StatusCode, string) {
+		Ended: func(st *os.ProcessState, drew string, say func(string)) (websocket.StatusCode, string) {
 			cancel()
 			<-watching
-			return m.ended(t, id, st, finished, say)
+			return m.ended(t, id, st, drew, finished, say)
 		},
 	})
 	cancel()
@@ -220,13 +221,16 @@ func (m *Manager) read(ctx context.Context, t Target, script string, limit time.
 
 // ended is what is left once the ssh running the terminal is gone, st being how: claude and its folder gone from the
 // worker, and the worker checked again if the setup is finished. It answers what the page's socket closes with.
-func (m *Manager) ended(t Target, id string, st *os.ProcessState, finished bool, say func(string)) (websocket.StatusCode, string) {
+func (m *Manager) ended(t Target, id string, st *os.ProcessState, drew string, finished bool, say func(string)) (websocket.StatusCode, string) {
 	end := func() bool {
 		return m.read(context.Background(), t, workers.FirstRunEndScript(id, t.ConfigDir), endLimit)
 	}
 	if st.ExitCode() == 255 { // ssh didn't get through, or dropped: the watchdog there ends it, sooner if this gets there
 		go end()
-		return term.CloseUnreachable, "the worker can't be reached"
+		return term.CloseUnreachable, term.CantReach
+	}
+	if refused, ok := sshrefusal.In("", drew); ok && !st.Success() { // nothing ran there
+		return term.CloseUnreachable, term.Refused(refused)
 	}
 	if why := workers.FirstRunFailure(st.ExitCode()); why != "" {
 		return term.CloseSetup, why

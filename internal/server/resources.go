@@ -119,8 +119,9 @@ func (s *Server) WatchWorkerUse(ctx context.Context, every time.Duration) {
 	}
 }
 
-// SampleWorkers samples each ready worker at once, over its connection: one tmux call for its running jobs' and blank
-// terminals' panes, and one run of the figures' script, which gives its addresses too. Each worker's sample is kept as soon as it is read, so a slow
+// SampleWorkers samples each ready worker at once, over its connection: one run of the figures' script,
+// which gives its addresses too. Its running jobs' and blank terminals' panes are as last read there
+// (jobs.Manager.WorkerPanePIDs), or read now when they weren't yet. Each worker's sample is kept as soon as it is read, so a slow
 // one holds back only its own.
 func (s *Server) SampleWorkers(ctx context.Context) {
 	if s.WorkerResources == nil || s.Workers == nil {
@@ -153,7 +154,13 @@ func (s *Server) SampleWorkers(ctx context.Context) {
 				}
 			}
 			if len(on) > 0 || len(onTerms) > 0 {
-				if pids, err := s.Jobs.TmuxOf(w.Alias).PanePIDs(ctx); err == nil {
+				pids, ok := s.Jobs.WorkerPanePIDs(w.Alias)
+				if !ok {
+					var err error
+					pids, err = s.Jobs.TmuxOf(w.Alias).PanePIDs(ctx)
+					ok = err == nil
+				}
+				if ok {
 					for _, j := range on {
 						if pids[j.Pane] > 0 {
 							roots["job:"+j.ID] = pids[j.Pane]

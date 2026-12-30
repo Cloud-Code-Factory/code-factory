@@ -26,14 +26,14 @@ func TestAnEndedReviewTerminalIsOffTheStateWhileItIsSeenTo(t *testing.T) {
 	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermClaude, Name: "r-review-20", PullRequest: 20, Branch: "gears",
 		WindowRecord: state.WindowRecord{Window: "@1", Pane: "%1"}})
 	m.Tmux = &tmux.Tmux{Bin: bin}
-	if got := m.LastTerminals(context.Background()); len(got) != 1 {
+	if got := m.LastTerminals(); len(got) != 1 {
 		t.Fatalf("before its end was read: %+v", got)
 	}
 	m.ReadMacTmux(context.Background())
 	if _, ok := m.Store.Terminal("t1"); !ok {
 		t.Fatal("it is off the state file already: the test holds nothing up")
 	}
-	if got := m.LastTerminals(context.Background()); len(got) != 0 {
+	if got := m.LastTerminals(); len(got) != 0 {
 		t.Errorf("still in the state: %+v", got)
 	}
 	if err := os.WriteFile(carryOn, nil, 0o600); err != nil {
@@ -57,11 +57,11 @@ func TestATerminalBeingClosedIsOffTheStateOnceItsWindowIsGone(t *testing.T) {
 	m.Tmux = &tmux.Tmux{Bin: bin}
 	done := m.awaitEnd("t1") // as Close has it
 	m.Terminals(context.Background())
-	if got := m.LastTerminals(context.Background()); len(got) != 0 {
+	if got := m.LastTerminals(); len(got) != 0 {
 		t.Errorf("still in the state: %+v", got)
 	}
 	done()
-	if got := m.LastTerminals(context.Background()); len(got) != 1 {
+	if got := m.LastTerminals(); len(got) != 1 {
 		t.Errorf("not in the state again after a Close that failed: %+v", got)
 	}
 }
@@ -87,7 +87,7 @@ func TestABackgroundReadDoesntWaitForAnEndedTerminal(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the read waits for the terminal's end")
 	}
-	if got := m.LastTerminals(context.Background()); len(got) != 0 {
+	if got := m.LastTerminals(); len(got) != 0 {
 		t.Errorf("still in the state: %+v", got)
 	}
 	done()

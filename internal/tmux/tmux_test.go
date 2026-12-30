@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 )
 
 // SendLine is your own send: it types where TypeLine does, and also answers the folder-trust check (code-factory
@@ -312,6 +314,72 @@ func TestCommandLine(t *testing.T) {
 
 // A failed call names the subcommand and carries tmux's own words and its exit status; Unreachable is only ever true
 // for a worker's tmux that ssh couldn't reach or that took too long.
+// workersAgree is what workers.IsUnreachable goes by for a refused session.
+func workersAgree(err error) bool { return errors.As(err, new(sshrefusal.Error)) }
+
+// Text whose SSH session was refused never got to the pane, so it is typed again later; an Enter refused after it left
+// the text there.
+func TestALineWhoseSSHSessionIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		refuse string
+		typed  bool
+	}{"the text": {"-l", false}, "the Enter": {"Enter", true}} {
+		tm := &Tmux{Bin: "tmux", Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+			if strings.Contains(script, "send-keys") && strings.Contains(script, c.refuse) {
+				return exec.CommandContext(ctx, "sh", "-c", "echo 'SSH session rejected: rate_limited' >&2; exit 1")
+			}
+			return exec.CommandContext(ctx, "true")
+		}}
+		err := tm.typeOnce(context.Background(), "%1", c.refuse, c.refuse == "-l")
+		var nr NotResponding
+		if !errors.As(err, &nr) || nr.Typed != c.typed {
+			t.Errorf("%s refused: %v (typed %v), want typed %v", name, err, nr.Typed, c.typed)
+		}
+	}
+}
+
+// A pane read by a script with more in it (PaneScript) reads as PaneStateServer has it.
+func TestPaneScriptReadsAsPaneState(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"live", "echo hello; exec cat"}, [2]string{"ended", "echo bye"})
+	ctx := context.Background()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if screen, err := tm.Capture(ctx, panes["live"], 0); err == nil && strings.Contains(screen, "hello") {
+			break
+		}
+	}
+	read := func(tmux, pane string) PaneRead {
+		out, err := exec.Command("sh", "-c", PaneScript(tmux, pane)).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParsePane(string(out))
+	}
+	at := "tmux -L " + tm.Socket
+	r := read(at, panes["live"])
+	state, agents, screen, server := tm.PaneStateServer(ctx, panes["live"])
+	if r != (PaneRead{state, agents, screen, server}) || r.Server == 0 || !strings.Contains(r.Screen, "hello") {
+		t.Errorf("read %+v, want %q %v %q %d", r, state, agents, screen, server)
+	}
+	over := &Tmux{Bin: "tmux", Socket: tm.Socket, Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", script)
+	}}
+	if state, agents, screen, server := over.PaneStateServer(ctx, panes["live"]); r != (PaneRead{state, agents, screen, server}) {
+		t.Errorf("over ssh %q %v %q %d, want %+v", state, agents, screen, server, r)
+	}
+	if r := read(at, "%999"); r.State != StateGone {
+		t.Errorf("a pane that isn't there: %+v", r)
+	}
+	if r := read(at+"-none", "%1"); r.State != StateGone {
+		t.Errorf("no server: %+v", r)
+	}
+	if r := read("false", "%1"); r.State != StateNotResponding {
+		t.Errorf("tmux failing otherwise: %+v", r)
+	}
+	if PaneScript("tmux", "%1; reboot") != "" {
+		t.Error("a script for what is no pane id")
+	}
+}
+
 func TestRunErrorsAndUnreachable(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "tmux")
@@ -342,6 +410,24 @@ func TestRunErrorsAndUnreachable(t *testing.T) {
 	failing := &Tmux{Bin: bin, Over: ssh("exit 1")}
 	if _, err := failing.Run(ctx, "has-session"); err == nil || failing.Unreachable(err) {
 		t.Errorf("tmux failing on the worker: %v", err)
+	}
+	told := 0
+	for _, status := range []string{"0", "1", "255"} {
+		refused := &Tmux{Bin: bin, Over: ssh("echo 'SSH session rejected: rate_limited' >&2; exit " + status), Refused: func(error) { told++ }}
+		_, err := refused.Run(ctx, "has-session")
+		if !refused.Unreachable(err) || !workersAgree(err) || !strings.Contains(err.Error(), "SSH session rejected: rate_limited") {
+			t.Errorf("a refused session, ssh exiting with %s: %v", status, err)
+		}
+		if s := refused.PaneState(ctx, "%1"); s != StateNotResponding {
+			t.Errorf("a pane whose read was refused is %q", s)
+		}
+	}
+	if told != 6 {
+		t.Errorf("Refused was told of %d refusals, want 6", told)
+	}
+	says := &Tmux{Bin: bin, Over: ssh("echo 'SSH session rejected: rate_limited'; exit 1")}
+	if _, err := says.Run(ctx, "has-session"); err == nil || says.Unreachable(err) {
+		t.Errorf("a command that prints the same words: %v", err)
 	}
 	slow := &Tmux{Bin: bin, Over: ssh("sleep 30")}
 	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)

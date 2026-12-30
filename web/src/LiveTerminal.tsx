@@ -492,7 +492,9 @@ export function LiveTerminal({
             : closed.how === "setup"
               ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: ${afterFailedSetup(target)}.`
               : closed.how === "unreachable"
-                ? "The worker can't be reached: the terminal connects again once it's back."
+                ? closed.why
+                  ? `${closed.why.charAt(0).toUpperCase()}${closed.why.slice(1)}: the terminal keeps trying to connect.`
+                  : "The worker can't be reached: the terminal connects again once it's back."
                 : closed.how === "access"
                   ? "This device's access has ended, so the terminal closed. The session itself carries on."
                   : "The connection was lost: connecting again…"}

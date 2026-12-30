@@ -1062,3 +1062,25 @@ func TestTheCheckNamesTheGitHubLogin(t *testing.T) {
 		t.Errorf("expired: %+v, want gh sign-in missing", r)
 	}
 }
+
+// A session the worker's SSH side refused is a worker that can't be reached, whatever ssh exits with, and keeps the
+// reason. A script that fails and prints the same words is a script that failed.
+func TestARefusedSessionIsUnreachable(t *testing.T) {
+	run := func(body string) error {
+		bin := filepath.Join(t.TempDir(), "ssh")
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		s := workers.SSH{Bin: bin, ControlDir: t.TempDir()}
+		_, err := s.Run(context.Background(), "mini", "true")
+		return err
+	}
+	for _, status := range []string{"0", "1", "255"} {
+		if err := run("echo 'SSH session rejected: rate_limited' >&2; exit " + status); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "SSH session rejected: rate_limited") {
+			t.Errorf("refused, exit %s: %v", status, err)
+		}
+	}
+	if err := run("echo 'SSH session rejected: rate_limited'; exit 1"); err == nil || workers.IsUnreachable(err) {
+		t.Errorf("a script printing the words: %v", err)
+	}
+}

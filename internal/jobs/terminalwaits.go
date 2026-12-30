@@ -17,29 +17,15 @@ import (
 // a prompt on its screen, or on a plain-text question that ended its turn. It is then in Needs you, with a notification,
 // as a job is. It stays no job: it has no status, OnChange isn't called, and nothing here answers it.
 
-// WatchTerminals runs the terminals' screen check until ctx ends: every interval for those on workers, waiting for no
-// worker (one still being read is left out of the next check), and at the Mac's pace (onMacsPace) for its own. It runs apart from the jobs'
-// (WatchScreens), so a terminal that is slow to read holds no job's screen up.
+// WatchTerminals runs the screen check of the Mac's terminals until ctx ends, at the Mac's pace (onMacsPace). It runs
+// apart from the jobs' (WatchScreens), so a terminal that is slow to read holds no job's screen up. Those on workers are
+// checked with what else is read there (WatchWorkers).
 func (m *Manager) WatchTerminals(ctx context.Context, every time.Duration) {
-	var reads sync.WaitGroup
-	defer reads.Wait()
-	reads.Go(func() {
-		m.onMacsPace(ctx, every, func() {
-			var mac sync.WaitGroup
-			m.checkTerminals(ctx, onMac, &mac)
-			mac.Wait()
-		})
+	m.onMacsPace(ctx, every, func() {
+		var mac sync.WaitGroup
+		m.checkTerminals(ctx, onMac, &mac)
+		mac.Wait()
 	})
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			m.checkTerminals(ctx, onWorker, &reads)
-		}
-	}
 }
 
 // CheckTerminals reads the screen of each open Claude terminal, never a shell's, and records what it waits on
@@ -80,14 +66,14 @@ func (m *Manager) checkTerminals(ctx context.Context, on func(alias string) bool
 				return
 			}
 			for _, t := range m.stillRunning(ctx, ts, ws) {
-				m.checkTerminal(ctx, t)
+				m.checkTerminal(ctx, t, screens{})
 			}
 		})
 	}
 }
 
-// checkTerminal reads t's screen, on a worker for at most termReadTimeout.
-func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
+// checkTerminal reads t's screen, unless had has it, on a worker for at most termReadTimeout.
+func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal, had screens) {
 	if now, ok := m.Store.Terminal(t.ID); !ok || !window.OfTerminal(now).Open() || !m.WorkerReachable(t.Worker) {
 		return // closed, or its worker dropped off, while those before it were read
 	}
@@ -97,7 +83,12 @@ func (m *Manager) checkTerminal(ctx context.Context, t state.Terminal) {
 		rctx, cancel = context.WithTimeout(ctx, termReadTimeout)
 		defer cancel()
 	}
-	turn := m.TmuxOf(t.Worker).PaneTurn(rctx, t.Pane)
+	var turn tmux.Turn
+	if r, ok := had.pane(t.Pane, time.Time{}); ok {
+		turn = r.Turn()
+	} else {
+		turn = m.TmuxOf(t.Worker).PaneTurn(rctx, t.Pane)
+	}
 	m.noteRead(window.OfTerminal(t), turn.State != tmux.StateNotResponding)
 	m.noteTerminal(ctx, t.ID, turn.State, turn.Asks)
 	m.noteReviewIdle(ctx, t.ID, turn)

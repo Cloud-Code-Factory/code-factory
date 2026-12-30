@@ -136,6 +136,10 @@ SSH didn't connect, the key needs a prompt, or the host key isn't the one you co
 said. Check that the machine is on, and that ssh reaches it from a terminal on this Mac. Code Factory tries it again by
 itself, first after a second and then less often, up to every 30 seconds, until it answers.
 
+If ssh said `SSH session rejected:` and a reason, such as `rate_limited`, the worker is on but its SSH side refused the
+connection. A hosted machine can limit how many it takes in a short time. Code Factory asks it less often meanwhile, and
+the worker shows **Unreachable** until it accepts them again.
+
 ### No route to host, but ssh works in a terminal
 
 A worker on your local network can show **Unreachable** with `No route to host`, such as
@@ -161,7 +165,7 @@ failed for it. Their sessions carry on on the worker, and each job:
   on you.
 - keeps its slot on the worker and in its repo.
 
-Its open job window says the worker can't be reached. Once the worker answers, the window connects again on the same screen,
+Its open job window says the worker can't be reached, or that it refused the connection, and why. Once the worker answers, the window connects again on the same screen,
 and Code Factory catches up on what the sessions did meanwhile: a turn that ended while the worker was away moves its job on.
 
 You can still **Stop** a job whose worker can't be reached: the job is stopped and its claims are released at once,
