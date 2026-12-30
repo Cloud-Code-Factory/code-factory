@@ -114,7 +114,7 @@ describe("blank terminals", () => {
 describe("blank terminals on a worker", () => {
   const placed = {
     ...widgets,
-    whereJobsRun: "workers-first" as const,
+    autoRunsOn: ["my-workers" as const, "mac" as const],
     triage: [{ number: 9, title: "Newer bug" }],
     machines: [
       { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },

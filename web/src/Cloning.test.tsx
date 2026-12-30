@@ -76,7 +76,7 @@ describe("a start that clones its repo", () => {
       repos: [
         {
           ...widgets,
-          whereJobsRun: "workers-first",
+          autoRunsOn: ["my-workers", "mac"],
           neverUseWorkers: false,
           cloning: true,
           machines: [

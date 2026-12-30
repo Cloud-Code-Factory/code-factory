@@ -59,7 +59,7 @@ func TestAMachineAddedByItsAddressRunsJobs(t *testing.T) {
 	before := listing(t, sshDir)
 	s := serveOnWith(t, w, testharness.Options{SSHConfig: operators, Workers: []testharness.Worker{},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
-		Repos:    []testharness.Repo{{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst}}})
+		Repos:    []testharness.Repo{{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}}})
 
 	connect := func(hostKey string) server.WorkerConnect {
 		t.Helper()

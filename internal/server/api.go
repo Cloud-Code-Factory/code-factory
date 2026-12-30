@@ -114,8 +114,8 @@ type RepoState struct {
 	// Machines are the machines its jobs could start on, the Mac first, each with why it can't take one now and
 	// Auto's pick marked: Start by hand offers them (scheduler.Machines).
 	Machines []scheduler.Machine `json:"machines"`
-	// WaitingForWorker is what its card says while it runs on workers only and its jobs wait for one, with why for each
-	// worker, or that nothing can start with no workers (scheduler.WaitingForWorker). Empty otherwise.
+	// WaitingForWorker is what its card says while the Mac is off for Auto and its jobs wait for a worker, with why for
+	// each of the kinds that are on, or that nothing can start with none (scheduler.WaitingForWorker). Empty otherwise.
 	WaitingForWorker string `json:"waitingForWorker,omitempty"`
 	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
 	// job length over its running jobs.
@@ -231,9 +231,10 @@ type RepoConfig struct {
 	Labels           config.Labels `json:"labels"`
 	SkipLabels       []string      `json:"skipLabels"`
 	Merge            string        `json:"merge" tstype:"'ask' | 'auto'"`
-	// WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
-	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
-	// NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; WhereJobsRun is then mac.
+	// AutoRunsOn is Where jobs run: the kinds of machine Auto starts its jobs on, in the order it tries them, at least one
+	// (ADR 0007). A kind that isn't in it is off.
+	AutoRunsOn []config.MachineKind `json:"autoRunsOn" tstype:"('mac' | 'my-workers' | 'cloud-workers')[]"`
+	// NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; AutoRunsOn is then the Mac alone.
 	NeverUseWorkers bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs for its jobs; none is [].
 	WorkerTools []string `json:"workerTools"`
@@ -279,16 +280,16 @@ type RepoEdit struct {
 	Folder *string `json:"folder,omitempty"` // a checkout of the same repo
 	// OwnClone true has the repo use its own clone in place of a folder: it goes with no Folder. A Folder alone is the way
 	// back. Neither makes a clone or deletes anything, and what runs stays where it started.
-	OwnClone         *bool          `json:"ownClone,omitempty"`
-	Account          *string        `json:"account,omitempty"` // "" is the default account
-	SessionsAtOnce   *int           `json:"sessionsAtOnce,omitempty"`
-	IssuesPerGroup   *int           `json:"issuesPerGroup,omitempty"`
-	OnlyAssignedToMe *bool          `json:"onlyAssignedToMe,omitempty"`
-	Labels           *config.Labels `json:"labels,omitempty"` // an empty name is its default
-	SkipLabels       *[]string      `json:"skipLabels,omitempty"`
-	Merge            *string        `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
-	WhereJobsRun     *string        `json:"whereJobsRun,omitempty" tstype:"'mac' | 'workers-first' | 'workers-only'"`
-	// NeverUseWorkers can't be on with a WhereJobsRun that uses workers: an edit that would leave both is refused.
+	OwnClone         *bool                 `json:"ownClone,omitempty"`
+	Account          *string               `json:"account,omitempty"` // "" is the default account
+	SessionsAtOnce   *int                  `json:"sessionsAtOnce,omitempty"`
+	IssuesPerGroup   *int                  `json:"issuesPerGroup,omitempty"`
+	OnlyAssignedToMe *bool                 `json:"onlyAssignedToMe,omitempty"`
+	Labels           *config.Labels        `json:"labels,omitempty"` // an empty name is its default
+	SkipLabels       *[]string             `json:"skipLabels,omitempty"`
+	Merge            *string               `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
+	AutoRunsOn       *[]config.MachineKind `json:"autoRunsOn,omitempty" tstype:"('mac' | 'my-workers' | 'cloud-workers')[]"`
+	// NeverUseWorkers can't be on with an AutoRunsOn that has workers: an edit that would leave both is refused.
 	NeverUseWorkers *bool `json:"neverUseWorkers,omitempty"`
 	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
 	WorkerTools *[]string `json:"workerTools,omitempty"`
@@ -652,8 +653,8 @@ type Workers struct {
 
 // WorkerRepo is a repo in a worker's setup.
 type WorkerRepo struct {
-	Name         string `json:"name"`
-	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
+	Name       string               `json:"name"`
+	AutoRunsOn []config.MachineKind `json:"autoRunsOn" tstype:"('mac' | 'my-workers' | 'cloud-workers')[]"` // as RepoConfig's
 }
 
 // MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names

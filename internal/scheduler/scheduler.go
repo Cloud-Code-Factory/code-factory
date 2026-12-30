@@ -1,7 +1,7 @@
 // Package scheduler is the refresh and Auto. Every refresh, and whenever a slot frees, it reads every repo's queue
 // from GitHub (the page shows that read) and, for each repo with Auto on, fills the repo's free slots (its sessions
-// at once) from it, each job on the machine placement picks (placement.go: a ready worker with free slots first, when the
-// repo may run on workers, and never the Mac when it runs on workers only). It starts nothing while the global Pause is on, while every machine is held back, or
+// at once) from it, each job on the machine placement picks (placement.go: by the repo's
+// Where jobs run, the first kind of machine with one that can take it). It starts nothing while the global Pause is on, while every machine is held back, or
 // while a repo's Auto is paused.
 //
 // A memory pause is per machine (memory.go) and never stored on a repo: a machine whose memory pressure is critical
@@ -225,7 +225,7 @@ func (s *Scheduler) pass(ctx context.Context) {
 			slog.Warn("reading the queue", "repo", repo.Name, "error", err)
 			continue
 		}
-		// Reading the queue takes a while: Auto goes by the settings as they are now, Workers only saved meanwhile too.
+		// Reading the queue takes a while: Auto goes by the settings as they are now, a new Where jobs run too.
 		repo, ok := s.Cfg.Repo(repo.Name)
 		if !ok {
 			continue // removed meanwhile
@@ -311,7 +311,7 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 				ms[i] = ms[i].passedOver(why)
 			}
 		}
-		m, ok := pick(ms)
+		m, ok := pick(repo, ms)
 		if !ok {
 			s.hold(repo.Name, noMachine(repo, ms))
 			return false, nil

@@ -29,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness/fakegithub"
@@ -105,13 +106,14 @@ type Repo struct {
 	// OnlyAssignedToMe picks only issues and specs assigned to Options.Me.
 	OnlyAssignedToMe bool     `json:"onlyAssignedToMe,omitempty"`
 	SkipLabels       []string `json:"skipLabels,omitempty"`
-	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"`  // 0: the default
-	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"`  // 0: the default
-	Merge            string   `json:"merge,omitempty"`           // ask (the default) or auto
-	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`    // config.MacOnly (the default), WorkersFirst or WorkersOnly
-	NeverUseWorkers  *bool    `json:"neverUseWorkers,omitempty"` // nil: as a config without it, on unless WhereJobsRun uses workers
-	WorkerTools      []string `json:"workerTools,omitempty"`     // the commands its jobs need on a worker
-	Model            string   `json:"model,omitempty"`           // opus or sonnet; empty: the default model
+	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"` // 0: the default
+	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
+	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
+	// AutoRunsOn is Where jobs run: the kinds of machine Auto uses, in order; nil: the Mac alone.
+	AutoRunsOn      []config.MachineKind `json:"autoRunsOn,omitempty"`
+	NeverUseWorkers *bool                `json:"neverUseWorkers,omitempty"` // nil: as a config without it, on unless AutoRunsOn has workers
+	WorkerTools     []string             `json:"workerTools,omitempty"`     // the commands its jobs need on a worker
+	Model           string               `json:"model,omitempty"`           // opus or sonnet; empty: the default model
 }
 
 // Account is an account the config names.

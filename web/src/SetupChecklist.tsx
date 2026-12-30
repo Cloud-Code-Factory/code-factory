@@ -7,7 +7,8 @@ import { MachinePanel, platformText, stepName } from "./MachineRow";
 import { PendingButton, usePending } from "./Pending";
 import { formatBytes } from "./Resources";
 import { takesOwnInstall } from "./ToolInstalls";
-import { type WhereJobsRun, WhereJobsRunOptions } from "./WhereJobsRun";
+import type { MachineKind } from "./machineKinds";
+import { KindsList, useSavedAtOnce } from "./WhereJobsRun";
 import { statusText } from "./WorkerReadiness";
 import { accountName, and, Fix, problemText, toolName, WorkerProblems } from "./WorkerProblems";
 
@@ -25,22 +26,24 @@ const nextStep = (steps: SetupStep[]) => steps.find((s) => s.state === "needs-yo
 export function SetupChecklist({
   worker,
   repos,
+  present,
   start,
   readOnly,
   numbers,
   saveNumbers,
   reload,
-  setWhereJobsRun,
+  setAutoRunsOn,
   onFinish,
 }: {
   worker: Worker;
   repos: WorkerRepo[];
+  present: MachineKind[]; // the kinds of machine there are
   start?: StepName;
   readOnly: boolean;
   numbers: ReactNode; // its two numbers and Test capacity, for the Capacity step
   saveNumbers: (n: Numbers) => Promise<boolean>;
   reload: () => Promise<unknown>;
-  setWhereJobsRun: (repo: string, where: WhereJobsRun) => Promise<unknown>;
+  setAutoRunsOn: (repo: string, kinds: MachineKind[]) => Promise<unknown>;
   onFinish: () => Promise<boolean>;
 }) {
   const { alias, setup } = worker;
@@ -57,7 +60,7 @@ export function SetupChecklist({
       case "connect":
         return <Connect worker={worker} step={step} />;
       case "repos":
-        return <Repos repos={repos} readOnly={readOnly} setWhereJobsRun={setWhereJobsRun} />;
+        return <Repos repos={repos} present={present} readOnly={readOnly} setAutoRunsOn={setAutoRunsOn} />;
       case "tools":
         return <Tools worker={worker} step={step} readOnly={readOnly} reload={reload} />;
       case "github":
@@ -190,49 +193,40 @@ function Connect({ worker, step }: { worker: Worker; step: SetupStep }) {
 
 function Repos({
   repos,
+  present,
   readOnly,
-  setWhereJobsRun,
+  setAutoRunsOn,
 }: {
   repos: WorkerRepo[];
+  present: MachineKind[];
   readOnly: boolean;
-  setWhereJobsRun: (repo: string, where: WhereJobsRun) => Promise<unknown>;
+  setAutoRunsOn: (repo: string, kinds: MachineKind[]) => Promise<unknown>;
 }) {
   if (repos.length === 0) return <p>There are no repos yet: add one in the Repos tab first.</p>;
   return (
     <>
       <p>
-        Where Auto starts each repo's jobs. It covers every worker, not only this one. A worker needs the tools and accounts of the
-        repos that may use workers: choosing workers here turns a repo's Never use workers off.
+        The kinds of machine Auto starts each repo's jobs on, in the order it tries them. A kind covers every worker of it, not only
+        this one. A worker needs the tools and accounts of the repos that may use workers: turning on a kind of worker here turns a
+        repo's Never use workers off.
       </p>
       <ul aria-label="Repos" className="setup-repos">
         {repos.map((r) => (
-          <RepoRow key={r.name} repo={r} readOnly={readOnly} save={(where) => setWhereJobsRun(r.name, where)} />
+          <RepoRow key={r.name} repo={r} present={present} readOnly={readOnly} save={(kinds) => setAutoRunsOn(r.name, kinds)} />
         ))}
       </ul>
     </>
   );
 }
 
-// RepoRow saves its repo's Where jobs run as soon as it is changed. While it is being saved it shows the new choice.
-function RepoRow({ repo, readOnly, save }: { repo: WorkerRepo; readOnly: boolean; save: (where: WhereJobsRun) => Promise<unknown> }) {
-  const id = useId();
-  const [saving, run] = usePending();
-  const [chosen, setChosen] = useState<WhereJobsRun | null>(null);
-  const choose = (where: WhereJobsRun) => {
-    setChosen(where);
-    void run(async () => {
-      await save(where);
-      setChosen(null);
-    });
-  };
+// RepoRow saves its repo's Where jobs run as soon as it is changed.
+function RepoRow({ repo, present, readOnly, save }: { repo: WorkerRepo; present: MachineKind[]; readOnly: boolean; save: (kinds: MachineKind[]) => Promise<unknown> }) {
+  const kinds = useSavedAtOnce(repo.autoRunsOn, save);
   return (
     <li>
-      <label htmlFor={id}>{repo.name}</label>
-      {/* Not disabled while it saves, which would lose the focus. */}
-      <select id={id} disabled={readOnly} aria-busy={saving} value={chosen ?? repo.whereJobsRun} onChange={(e) => !saving && choose(e.target.value as WhereJobsRun)}>
-        <WhereJobsRunOptions />
-      </select>
-      {saving && <span role="status">Saving…</span>}
+      <span className="setup-repo">{repo.name}</span>
+      <KindsList label={`Where jobs run in ${repo.name}`} present={present} readOnly={readOnly} {...kinds} />
+      {kinds.busy && <span role="status">Saving…</span>}
     </li>
   );
 }

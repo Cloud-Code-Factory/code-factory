@@ -389,8 +389,8 @@ func TestBlankTerminalsOnAWorkerForARepoOffWorkersAreRefused(t *testing.T) {
 func TestAFailedCloneOnAWorkerSaysSo(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{
-		{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
-		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+		{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
+		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
 	}})
 	for _, kind := range []string{"shell", "claude"} {
 		code, b := s.Post("/api/terminal", `{"repo":"acme/gadgets","kind":"`+kind+`","worker":"cf-test"}`)

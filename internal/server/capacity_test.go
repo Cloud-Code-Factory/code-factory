@@ -32,7 +32,7 @@ import (
 // which runs: a test begun there ends at once with an error.
 func capacityRig(t *testing.T, worker string) (*workersRig, *atomic.Int32) {
 	t.Helper()
-	return capacityRigWith(t, `{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "whereJobsRun": "workers-first"}`, worker)
+	return capacityRigWith(t, `{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "autoRunsOn":["my-workers","mac"]}`, worker)
 }
 
 // capacityRigWith is capacityRig with these repos.

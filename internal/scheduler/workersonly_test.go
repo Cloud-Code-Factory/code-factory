@@ -15,11 +15,11 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Where jobs run set to Workers only: Auto never uses the Mac, and the repo's jobs wait in the queue for a worker.
+// Where jobs run with My workers alone on: Auto never uses the Mac, and the repo's jobs wait in the queue for a worker.
 
 func workersOnly(name string, n int) config.Repo {
 	r := repo(name, n, true)
-	r.WhereJobsRun = config.WorkersOnly
+	r.AutoRunsOn = []config.MachineKind{config.MyWorkers}
 	return r
 }
 
@@ -234,11 +234,11 @@ func TestWorkersOnlyStartsByHandOnTheMac(t *testing.T) {
 // refuses the start doesn't send the job to the Mac.
 func TestWorkersOnlySavedDuringAPassStaysOffTheMac(t *testing.T) {
 	r := workersOnly("acme/widgets", 2)
-	r.WhereJobsRun = config.WorkersFirst
+	r.AutoRunsOn = []config.MachineKind{config.MyWorkers, config.TheMac}
 	w := newPlaceWorld(t, []config.Repo{r}, []config.Worker{{Alias: "mini", SessionsAtOnce: 2}}, 0)
 	w.s.Jobs = &jobs.Manager{Cfg: w.cfg, Store: w.store}
 	w.s.readQueue = func(context.Context, config.Repo) (tracker.Queue, error) {
-		w.cfg.Repos[0].WhereJobsRun = config.WorkersOnly
+		w.cfg.Repos[0].AutoRunsOn = []config.MachineKind{config.MyWorkers}
 		return w.q, nil
 	}
 	w.s.startItem = func(_ context.Context, _, _ string, _ []int, worker string) (state.Job, error) {

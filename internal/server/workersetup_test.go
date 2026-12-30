@@ -3,6 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func stepIn(t *testing.T, w server.WorkerView, name workers.StepName) workers.Se
 func TestAWorkerBeingSetUpTakesNothingUntilFinish(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Workers: []testharness.Worker{}, WorkerGhSignedOut: true, WorkerTokens: map[string]string{goodToken: "octocat"},
-		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersOnly}}})
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers}}}})
 	if code, b := s.Post("/api/workers", `{"alias":"cf-test","sessionsAtOnce":2}`); code != http.StatusOK {
 		t.Fatalf("add: %d %s", code, b)
 	}
@@ -36,7 +37,7 @@ func TestAWorkerBeingSetUpTakesNothingUntilFinish(t *testing.T) {
 		t.Helper()
 		var v server.Workers
 		s.GetJSON("/api/workers", &v)
-		if len(v.Workers) != 1 || len(v.Repos) != 1 || v.Repos[0].WhereJobsRun != config.WorkersOnly {
+		if len(v.Workers) != 1 || len(v.Repos) != 1 || !slices.Equal(v.Repos[0].AutoRunsOn, []config.MachineKind{config.MyWorkers}) {
 			t.Fatalf("the workers: %+v", v)
 		}
 		return v.Workers[0]

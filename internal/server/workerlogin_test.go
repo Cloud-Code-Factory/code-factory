@@ -22,7 +22,7 @@ func otherLoginOnWorker(t *testing.T, workerAuth string) *testharness.Server {
 	t.Helper()
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Auth: authHere, WorkerAuth: workerAuth,
 		Workers: []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}})
+		Repos:   []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}}})
 }
 
 type workerAccountsView struct {
@@ -87,7 +87,7 @@ func TestAutoChecksASpriteBeforeANewlyAllowedReposJob(t *testing.T) {
 		a, _ := accountNamed(accountsNow(t, s), "")
 		return a.LoggedIn
 	})
-	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","whereJobsRun":"workers-first","neverUseWorkers":false}`); code != http.StatusOK {
+	if code, b := s.Post("/api/repo", `{"name":"acme/widgets","autoRunsOn":["my-workers","mac"],"neverUseWorkers":false}`); code != http.StatusOK {
 		t.Fatalf("allowing it: %d %s", code, b)
 	}
 	setAuto(t, s, true)

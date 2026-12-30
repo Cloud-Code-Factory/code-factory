@@ -311,7 +311,7 @@ describe("Where jobs run", () => {
 
   it("covers a repo's setting and tools, slots, Auto's choice, waiting, the memory pause and starting by hand", () => {
     const text = main().textContent!;
-    for (const term of ["The Mac only", "Workers first, then the Mac", "Workers only", "Commands its jobs need on a worker", "Install Docker too",
+    for (const term of ["The Mac", "My workers", "Cloud workers", "Free first", "Fast first", "Commands its jobs need on a worker", "Install Docker too",
       "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "it is slow", "By hand on", "Never use workers", "next job", "Machines chip",
       "tmux -L code-factory attach"]) {
       expect(text).toContain(term);

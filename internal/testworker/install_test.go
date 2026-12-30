@@ -27,7 +27,7 @@ type installing struct {
 func installOn(t *testing.T, w Worker, more ...testharness.Repo) installing {
 	t.Helper()
 	s := testharness.Start(t, testharness.Options{SSHConfig: w.Config, LinuxBuild: w.Arch, Workers: []testharness.Worker{{Alias: w.Alias, SessionsAtOnce: 1}},
-		Repos: append([]testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst}}, more...)})
+		Repos: append([]testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}}, more...)})
 	return installing{s, t, w}
 }
 
@@ -325,9 +325,9 @@ func TestACanceledInstallEndsWhatRunsAsRoot(t *testing.T) {
 }
 
 // goRepo is a repo whose go.mod says mod, and whose jobs need tools on a worker.
-func goRepo(t *testing.T, name, where, mod string, tools ...string) testharness.Repo {
+func goRepo(t *testing.T, name string, where []config.MachineKind, mod string, tools ...string) testharness.Repo {
 	t.Helper()
-	r := testharness.Repo{Name: name, Folder: testharness.GitRepo(t), WhereJobsRun: where, WorkerTools: tools}
+	r := testharness.Repo{Name: name, Folder: testharness.GitRepo(t), AutoRunsOn: where, WorkerTools: tools}
 	if err := os.WriteFile(filepath.Join(r.Folder, "go.mod"), []byte("module "+name+"\n\n"+mod+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -339,9 +339,9 @@ func goRepo(t *testing.T, name, where, mod string, tools ...string) testharness.
 // installs nothing.
 func TestInstallingTheReposTools(t *testing.T) {
 	s := installOn(t, StartBare(t, Passwordless),
-		goRepo(t, "acme/api", config.WorkersFirst, "go 1.25.3", "go", "make", "cargo"),
-		goRepo(t, "acme/cli", config.WorkersOnly, "go 1.24", "go"),
-		goRepo(t, "acme/mac", config.MacOnly, "go 1.26.0", "go", "jq"))
+		goRepo(t, "acme/api", []config.MachineKind{config.MyWorkers, config.TheMac}, "go 1.25.3", "go", "make", "cargo"),
+		goRepo(t, "acme/cli", []config.MachineKind{config.MyWorkers}, "go 1.24", "go"),
+		goRepo(t, "acme/mac", []config.MachineKind{config.TheMac}, "go 1.26.0", "go", "jq"))
 	s.root("touch /run/fakedownloads/tamper-go")
 	s.run()
 	if st := s.waitFor("the install to fail", phase(workers.InstallFailed)); !strings.Contains(st.Error, "sha256sum") {
@@ -461,7 +461,7 @@ func TestInstallingWithTheOperatorsOwnCommand(t *testing.T) {
 // (packaging/worker/stub-systemd.sh), and the packages are stand-ins, which start root's daemon as the real ones do.
 func TestInstallingDocker(t *testing.T) {
 	w := StartBare(t, Passwordless)
-	s := installOn(t, w, testharness.Repo{Name: "acme/images", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"docker"}})
+	s := installOn(t, w, testharness.Repo{Name: "acme/images", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, WorkerTools: []string{"docker"}})
 	post := func(plan string, docker bool) (int, string) {
 		t.Helper()
 		b, _ := json.Marshal(map[string]any{"alias": w.Alias, "plan": plan, "docker": docker})
@@ -537,7 +537,7 @@ cf: systemctl --user show-environment` {
 // off before the packages are in, it is offered again and works; after, the operator's step carries on without root's.
 func TestAnInstallOfDockerThatIsCutOff(t *testing.T) {
 	w := StartBare(t, Passwordless)
-	s := installOn(t, w, testharness.Repo{Name: "acme/images", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst, WorkerTools: []string{"docker"}})
+	s := installOn(t, w, testharness.Repo{Name: "acme/images", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, WorkerTools: []string{"docker"}})
 	check := func() workers.SetupStep {
 		t.Helper()
 		if code, b := s.Post("/api/worker/check", `{"alias":"`+w.Alias+`"}`); code != http.StatusOK {

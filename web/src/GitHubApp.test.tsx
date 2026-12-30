@@ -44,7 +44,7 @@ describe("The Code Factory GitHub App in Settings", () => {
 
 describe("A repo without the Code Factory GitHub App", () => {
   const repo: RepoState = repoOf("acme/widgets", {
-    whereJobsRun: "workers-first",
+    autoRunsOn: ["my-workers", "mac"],
     machines: [
       { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
       { worker: "forge", kind: "cloud-workers", sessionsAtOnce: 4, slotsHeld: 0, why: "the Code Factory GitHub App isn't installed on this repo" },
@@ -69,15 +69,19 @@ describe("A repo without the Code Factory GitHub App", () => {
   });
 
   it("says nothing while it never uses workers, and what its jobs still run on otherwise", async () => {
-    const form = await repoSettings({ ...repo, whereJobsRun: "mac", neverUseWorkers: true });
+    const form = await repoSettings({ ...repo, autoRunsOn: ["mac"], neverUseWorkers: true });
     expect(within(form).queryByRole("note")).toBeNull();
     fireEvent.click(within(form).getByRole("checkbox", { name: "Never use workers" }));
     expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers, those you start by hand too.");
-    const where = within(form).getByRole("combobox", { name: "Where jobs run" });
-    fireEvent.change(where, { target: { value: "workers-first" } });
+    const kind = (name: string) => fireEvent.click(within(within(form).getByRole("list", { name: "Where jobs run" })).getByRole("checkbox", { name }));
+    kind("Cloud workers");
+    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers: they run on the Mac.");
+    kind("My workers");
     expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers and the Mac.");
-    fireEvent.change(where, { target: { value: "workers-only" } });
+    kind("The Mac");
     expect(within(form).getByRole("note")).toHaveTextContent("they run on your own workers only.");
+    kind("My workers");
+    expect(within(form).getByRole("note")).toHaveTextContent("stay off cloud workers, and wait in the queue.");
   });
 
   it("isn't there with the App installed", async () => {

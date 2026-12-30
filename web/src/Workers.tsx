@@ -22,6 +22,7 @@ import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { opensTheMac } from "./hash";
+import type { MachineKind } from "./machineKinds";
 import { errorMessage, PendingButton } from "./Pending";
 import { WorkerDisplay } from "./WorkerDisplay";
 import { SetupChecklist, type StepName } from "./SetupChecklist";
@@ -194,7 +195,7 @@ export function WorkersSettings() {
               justAdded={added === place}
               onToggle={() => toggle(place)}
             >
-              <WorkerDetails worker={w} repos={view.repos} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
+              <WorkerDetails worker={w} repos={view.repos} present={["mac", ...view.workers.map((x): MachineKind => (x.cloud ? "cloud-workers" : "my-workers"))]} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
               {says(place)}
             </MachineRow>
           );
@@ -252,6 +253,7 @@ function cloudStateText(w: Worker): string {
 function WorkerDetails({
   worker,
   repos,
+  present,
   readOnly,
   act,
   reload,
@@ -259,6 +261,7 @@ function WorkerDetails({
 }: {
   worker: Worker;
   repos: WorkerRepo[];
+  present: MachineKind[]; // the kinds of machine there are
   readOnly: boolean;
   act: Act;
   reload: () => Promise<unknown>;
@@ -288,12 +291,12 @@ function WorkerDetails({
       {!readOnly && !worker.state && <CapacityTest worker={worker} save={saveBoth} />}
     </>
   );
-  const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>
+  const setAutoRunsOn = (repo: string, autoRunsOn: MachineKind[]) =>
     act(
       at,
       async () => {
-        // Setting up a worker for a repo takes no extra step: a choice that uses workers turns Never use workers off too.
-        await editRepo(repo, whereJobsRun === "mac" ? { whereJobsRun } : { whereJobsRun, neverUseWorkers: false });
+        // Setting up a worker for a repo takes no extra step: a kind of worker that is on turns Never use workers off too.
+        await editRepo(repo, autoRunsOn.some((k) => k !== "mac") ? { autoRunsOn, neverUseWorkers: false } : { autoRunsOn });
         // What the worker needs may have changed with it: looked at now. The setting is saved whatever the check does.
         if (!worker.state) await checkWorker(alias).catch(() => {});
       },
@@ -315,12 +318,13 @@ function WorkerDetails({
         <SetupChecklist
           worker={worker}
           repos={repos}
+          present={present}
           start={repairing?.start}
           readOnly={readOnly}
           numbers={numbers}
           saveNumbers={saveBoth}
           reload={reload}
-          setWhereJobsRun={setWhereJobsRun}
+          setAutoRunsOn={setAutoRunsOn}
           onFinish={() => act(at, () => finishWorker(alias), `${alias} is set up, and takes jobs now.`)}
         />
       ) : (

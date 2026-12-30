@@ -42,7 +42,7 @@ describe("the slow Mac banner", () => {
   });
 
   it("leaves Auto out when it wouldn't use the Mac anyway", async () => {
-    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, whereJobsRun: "workers-only" }), repo("acme/gadgets")], macSlow: true }));
+    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, autoRunsOn: ["my-workers"] }), repo("acme/gadgets")], macSlow: true }));
     openLink();
     render(<App />);
     expect(await screen.findByText(banner)).toBeVisible();
@@ -60,7 +60,7 @@ describe("the slow Mac banner", () => {
       { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, why: "it is slow" },
       { worker: "mini", kind: "my-workers", sessionsAtOnce: 1, slotsHeld: 1, why: "its 1 session at once is in use" },
     ];
-    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, whereJobsRun: "workers-first", machines })], macSlow: true }));
+    installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, autoRunsOn: ["my-workers", "mac"], machines })], macSlow: true }));
     openLink();
     render(<App />);
     expect(await screen.findByText(/no machine can take one \(mini: its 1 session at once is in use; The Mac: it is slow\)/)).toBeVisible();

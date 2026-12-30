@@ -32,7 +32,7 @@ type Machine struct {
 	// unreachable. The menu may still show it, when it has no better one.
 	MenuDisabled bool `json:"menuDisabled,omitempty"`
 	// Pick is the machine Auto would start the repo's next job on: By hand on's default. None when no machine can take
-	// it: a repo on workers only never has it on this machine.
+	// it: it is always of a kind that is on for the repo.
 	Pick bool `json:"pick,omitempty"`
 	// why is what Why says, as placement or a refused start gave it: what Auto goes by. Not sent.
 	why placement.Reason

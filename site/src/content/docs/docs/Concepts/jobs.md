@@ -254,8 +254,8 @@ With Auto on, a repo starts nothing while:
   [with no folder of yours](/docs/reference/#a-repo-with-no-folder) clones it first; the other repos carry on. If Auto was
   turned off or paused by the time the clone is done, or the slots are taken, that job doesn't start and its item stays in
   the queue.
-- **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
-  says why for each (see [When jobs wait for a worker](/docs/where-jobs-run/#when-jobs-wait-for-a-worker)).
+- **Its jobs wait for a worker.** **The Mac** is off in the repo's **Where jobs run**, and no worker of the kinds that are on can
+  take a job: its card says why for each (see [When no machine can take a job](/docs/where-jobs-run/#when-no-machine-can-take-a-job)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to

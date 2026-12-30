@@ -96,11 +96,11 @@ Whether a machine, the Mac or a worker, can take a repo's work now, and why not.
 _Avoid_: eligibility, availability check
 
 **Where jobs run**:
-A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. It is on the repo's card, beside Auto, and in the repo's settings, and decides Auto's jobs alone. By hand on, on the card, is apart: it picks the machine for Start by hand and terminals, for the visit only, and Auto doesn't follow it.
-_Avoid_: May run on workers (the box it replaced), placement setting
+A repo's setting for the kinds of machine Auto starts its jobs on, and in what order: the Mac, My workers and Cloud workers, each on or off, with at least one on. Auto takes the first kind that has a machine able to take the job, and in it the machine with the most free slots; when no kind that is on has one, the job waits in the queue. The Mac alone for a new repo. Cloud workers is off until the operator turns it on for the repo. It is on the repo's card, beside Auto, in the repo's settings and in a worker's setup, and decides Auto's jobs alone. By hand on, on the card, is apart: it picks the machine for Start by hand and terminals, for the visit only, and Auto doesn't follow it.
+_Avoid_: May run on workers (a box it replaced), Workers first, Workers only (choices it replaced), placement setting
 
 **Never use workers**:
-A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac only. A repo that "may run on workers" has it off, even when Auto starts its jobs on the Mac only: a worker is checked for its account and tools.
+A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac alone. A repo that "may run on workers" has it off, even when the Mac is the only kind on for Auto: a worker is checked for its account and tools.
 
 **Cloud worker**:
 A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).

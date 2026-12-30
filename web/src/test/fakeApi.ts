@@ -628,8 +628,8 @@ function endNothing(api: FakeApi, req: { id: string }, closed: number[]): Respon
 // editRepo changes a repo's config; ownClone takes its folder away.
 function editRepo(api: FakeApi, req: RepoEdit & { name: string }): Response {
   if (api.repoRefusal) return refused(api.repoRefusal);
-  const where = req.whereJobsRun;
-  if (where) api.workers = { ...api.workers, repos: api.workers.repos.map((r) => (r.name === req.name ? { ...r, whereJobsRun: where } : r)) };
+  const kinds = req.autoRunsOn;
+  if (kinds) api.workers = { ...api.workers, repos: api.workers.repos.map((r) => (r.name === req.name ? { ...r, autoRunsOn: kinds } : r)) };
   const repo = api.state.repos.find((r) => r.name === req.name);
   if (!repo) return json(200, {});
   const { name: _name, ownClone, ...edit } = req;
