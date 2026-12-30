@@ -18,23 +18,27 @@ import (
 // or a working line in a form the check doesn't know, reads idle too, but changes the screen or the transcript.
 // idleClock counts that time, in memory: a restart starts it again.
 
-// idleClock keeps, per job, when the screen check first saw its pane idle, with the job's Since and what the session
-// showed (its mark) then.
+// idleClock keeps, per job, how long the screen check has seen its pane idle, with the job's Since and what the session
+// showed (its mark) all that time.
 type idleClock struct {
 	mu   sync.Mutex
 	seen map[string]idleMark
 }
 
 type idleMark struct {
-	first, since time.Time
-	mark         string
+	idle  time.Duration
+	last  time.Time // the last check that saw it idle; zero when a check since couldn't read it
+	since time.Time
+	mark  string
 }
 
 // idleFor notes a check at now that saw job j's pane idle, or not, with mark standing for what the session showed
 // (its screen and its transcript's size); it is how long the pane has read idle on every check since the first that
-// did, with j's status unchanged (its Since the same) and the same mark. 0 on that first check, and whenever the
-// pane didn't read idle.
-func (c *idleClock) idleFor(j state.Job, idle bool, mark string, now time.Time) time.Duration {
+// did, with j's status unchanged (its Since the same) and the same mark, less the time around checks that couldn't read
+// it (skip). Up to grace, one check adds at most most (0: no limit) to it: the checks thin out while the Mac is slow, and
+// a job has to read idle on as many of them as ever. After that it is the time that passed. 0 on that first check, and
+// whenever the pane didn't read idle.
+func (c *idleClock) idleFor(j state.Job, idle bool, mark string, now time.Time, grace, most time.Duration) time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !idle {
@@ -46,10 +50,30 @@ func (c *idleClock) idleFor(j state.Job, idle bool, mark string, now time.Time) 
 		if c.seen == nil {
 			c.seen = map[string]idleMark{}
 		}
-		c.seen[j.ID] = idleMark{first: now, since: j.Since, mark: mark}
+		c.seen[j.ID] = idleMark{last: now, since: j.Since, mark: mark}
 		return 0
 	}
-	return now.Sub(m.first)
+	if !m.last.IsZero() {
+		idle := now.Sub(m.last)
+		if most > 0 && m.idle < grace {
+			idle = min(idle, most)
+		}
+		m.idle += idle
+	}
+	m.last = now
+	c.seen[j.ID] = m
+	return m.idle
+}
+
+// skip notes a check that couldn't read job id's screen: the time from the check before it to the next one that can isn't
+// idle time, and what was counted before stays.
+func (c *idleClock) skip(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if m, ok := c.seen[id]; ok {
+		m.last = time.Time{}
+		c.seen[id] = m
+	}
 }
 
 // forget drops job id's idle time.

@@ -237,7 +237,7 @@ func (m *Manager) checkReviews(ctx context.Context) (wait func()) {
 func (m *Manager) noteReviewIdle(ctx context.Context, id string, turn tmux.Turn) {
 	seen, running := turn.State, turn.Running
 	t, ok := m.Store.Terminal(id)
-	if !ok || t.PullRequest == 0 || t.Merged || seen == tmux.StateGone || seen == tmux.StateDead {
+	if !ok || t.PullRequest == 0 || t.Merged || !read(seen) {
 		return
 	}
 	apply := func(x *state.Terminal) {
@@ -276,12 +276,15 @@ func (m *Manager) markPullRead(id string, n int) {
 }
 
 // CanMergeTerminal is whether t's window offers Merge now: a review terminal whose pull request was open when last read,
-// from the repo's own branch checked out there, and whose session is idle. The click checks it all again (MergeTerminal).
+// from the repo's own branch checked out there, and whose session is idle and responds. The click checks it all again (MergeTerminal).
 func (m *Manager) CanMergeTerminal(t state.Terminal) bool {
 	if t.PullRequest == 0 || !t.Mergeable || t.Merged || !t.Idle {
 		return false
 	}
 	if _, down := m.Away(window.OfTerminal(t)); down {
+		return false
+	}
+	if m.screens.unread(window.OfTerminal(t)) {
 		return false
 	}
 	m.pullMu.Lock()
@@ -318,10 +321,11 @@ func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal,
 	if why := whyNotMergeable(pr, t.Branch); why != "" {
 		return refused(why)
 	}
-	ctx, cancel := context.WithTimeout(ctx, pullReadTimeout)
-	defer cancel()
 	tm := m.TmuxOf(t.Worker)
 	turn := tm.PaneTurn(ctx, t.Pane)
+	if turn.State == tmux.StateNotResponding {
+		return refused(tmux.NotResponding{}.Error())
+	}
 	if _, why := screenWait(turn.State, t.Worktree, t.Worker); why != "" {
 		return refused("its session waits for your answer: " + why)
 	}

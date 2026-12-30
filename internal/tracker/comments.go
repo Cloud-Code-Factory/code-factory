@@ -1,14 +1,13 @@
 package tracker
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // trusted are the author_associations of a trusted author (docs/agents/trust.md); plugin/scripts/issue-context.ts has
@@ -24,27 +23,18 @@ func TrustedCommentSince(ctx context.Context, repo string, number, had int, sinc
 	path := fmt.Sprintf("repos/%s/issues/%d/comments", repo, number)
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	out, err := ghOut(ctx, "api", "--paginate", path+"?per_page=100") // oldest first
+	comments, err := github.List[struct {
+		Body        string    `json:"body"`
+		Association string    `json:"author_association"`
+		CreatedAt   time.Time `json:"created_at"`
+	}](ctx, path) // oldest first
 	if err != nil {
 		return false, err
 	}
-	d := json.NewDecoder(bytes.NewReader(out))
-	i := 0
-	for d.More() {
-		var page []struct {
-			Body        string    `json:"body"`
-			Association string    `json:"author_association"`
-			CreatedAt   time.Time `json:"created_at"`
-		}
-		if err := d.Decode(&page); err != nil {
-			return false, fmt.Errorf("gh api %s: %w", path, err)
-		}
-		for _, c := range page {
-			isNew := (had >= 0 && i >= had) || !c.CreatedAt.Before(since)
-			i++
-			if isNew && slices.Contains(trusted, c.Association) && !claims.IsOwn(c.Body) {
-				return true, nil
-			}
+	for i, c := range comments {
+		isNew := (had >= 0 && i >= had) || !c.CreatedAt.Before(since)
+		if isNew && slices.Contains(trusted, c.Association) && !claims.IsOwn(c.Body) {
+			return true, nil
 		}
 	}
 	return false, nil

@@ -37,6 +37,9 @@ func (m mac) gate(ctx context.Context, w What) (gated, error) {
 
 func (m mac) starting(kind uses.Kind) (func(), error) { return m.uses.Begin("", kind) }
 
+// LaunchDir is where the launch files of the Mac's windows go, in dir, code-factory's folder.
+func LaunchDir(dir string) string { return filepath.Join(dir, "launch") }
+
 // open on the Mac: the window's environment is code-factory's own, cleaned, with the account's config folder; a
 // job's hooks post to the hook listener with its token, which only its environment carries. A Claude session's has its
 // Nodes too (withNode).
@@ -45,7 +48,7 @@ func (m mac) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 	if tm == nil {
 		tm = &tmux.Tmux{Bin: "tmux"}
 	}
-	launch := filepath.Join(m.dir, "launch")
+	launch := LaunchDir(m.dir)
 	acct := s.what.Account
 	env := sessions.CleanEnv(m.env, acct.ConfigDir)
 	claude, notice := m.claude, ""

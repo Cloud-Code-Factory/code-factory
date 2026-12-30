@@ -2,11 +2,13 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
 )
 
@@ -48,7 +50,7 @@ func (m *Manager) windowAlive(ctx context.Context, j state.Job) bool {
 
 // Send types your text (one line, already cleaned: tmux.CleanText) into a running job's session and presses Enter,
 // answering the folder-trust check and Claude Code's first-run setup too (tmux.SendLine). A job with no running
-// session, or a session showing a permission prompt or menu (nothing is typed then), is Refused.
+// session, or a session showing a permission prompt or menu or not responding (nothing is typed then), is Refused.
 func (m *Manager) Send(ctx context.Context, id, text string) (state.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -60,6 +62,9 @@ func (m *Manager) Send(ctx context.Context, id, text string) (state.Job, error) 
 		return j, Refused{fmt.Sprintf("job %s has no running session: it's %s", j.Name, j.Status)}
 	}
 	if err := m.TmuxOf(j.Worker).SendLine(ctx, j.Pane, text); err != nil {
+		if n := (tmux.NotResponding{}); errors.As(err, &n) && n.Typed {
+			return j, Refused{err.Error()} // it may have been sent
+		}
 		return j, Refused{"nothing was sent: " + err.Error()}
 	}
 	return j, nil

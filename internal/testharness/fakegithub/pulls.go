@@ -1,9 +1,8 @@
-package main
+package fakegithub
 
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -44,28 +43,7 @@ func prList(w World, args []string) {
 		}
 		out = append(out, pickPR(repo, pr, one(f, "--json")))
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(out)
-}
-
-// prView answers `gh pr view <number|branch> --repo R --json F`.
-func prView(w World, which string, args []string) {
-	f := flags(args, "--repo", "--json")
-	repo := one(f, "--repo")
-	if msg, ok := w.Failures[repo]; ok {
-		fail(msg)
-	}
-	if msg, ok := w.PRFailures[repo]; ok {
-		fail(msg)
-	}
-	prs := slices.Clone(w.Pulls[repo])
-	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
-	for _, pr := range prs {
-		if strconv.Itoa(pr.Number) == which || pr.Head == which {
-			_ = json.NewEncoder(os.Stdout).Encode(pickPR(repo, pr, one(f, "--json")))
-			return
-		}
-	}
-	fail(fmt.Sprintf("no pull requests found for branch %q", which))
+	_ = json.NewEncoder(w.out).Encode(out)
 }
 
 func prState(pr PR) string {
@@ -163,7 +141,7 @@ func openPulls(w World, repo, query, after string, paginate bool) {
 		if len(errs) > 0 {
 			answer["errors"] = errs
 		}
-		_ = json.NewEncoder(os.Stdout).Encode(answer)
+		_ = json.NewEncoder(w.out).Encode(answer)
 		if len(errs) > 0 {
 			fail("gh: " + w.TeamsError)
 		}
@@ -171,6 +149,32 @@ func openPulls(w World, repo, query, after string, paginate bool) {
 			return
 		}
 	}
+}
+
+// branchPulls answers the query for the pull requests from a branch of that name in any repository, whatever their state,
+// newest first: the page of 100 that starts at after ("" the first).
+func branchPulls(w World, repo, query, branch, after string) {
+	for _, part := range []string{"first: 100", "field: CREATED_AT, direction: DESC", "after: $endCursor", "pageInfo { hasNextPage endCursor }"} {
+		if !strings.Contains(query, part) {
+			fail("fake gh wants " + part + " in the query for a branch's pull requests " + query)
+		}
+	}
+	if msg, ok := w.Failures[repo]; ok {
+		fail(msg)
+	}
+	if msg, ok := w.PRFailures[repo]; ok {
+		fail(msg)
+	}
+	prs := slices.DeleteFunc(slices.Clone(w.Pulls[repo]), func(pr PR) bool { return pr.Head != branch })
+	sort.Slice(prs, func(a, b int) bool { return prs[a].Number > prs[b].Number })
+	start, _ := strconv.Atoi(after)
+	end := min(start+100, len(prs))
+	nodes := []map[string]any{}
+	for _, pr := range prs[start:end] {
+		nodes = append(nodes, pickPR(repo, pr, "number,state,url,isCrossRepository"))
+	}
+	_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+		"pullRequests": map[string]any{"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": end < len(prs), "endCursor": strconv.Itoa(end)}}}}})
 }
 
 // onePull answers the query for one pull request, open or not: its state, its branch and whether that is still there.
@@ -193,7 +197,7 @@ func onePull(w World, repo, number string) {
 		for _, id := range pr.Commits[max(0, len(pr.Commits)-100):] {
 			commits = append(commits, map[string]any{"commit": map[string]string{"oid": id}})
 		}
-		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
+		_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": map[string]any{
 			"pullRequest": map[string]any{"state": prState(pr), "headRefName": pr.Head, "isCrossRepository": pr.CrossRepository, "headRef": ref,
 				"commits": map[string]any{"nodes": commits}}}}})
 		return
@@ -220,6 +224,6 @@ func reviewSearch(w World, search string) {
 			nodes = append(nodes, map[string]any{"number": pr.Number})
 		}
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"data": map[string]any{"search": map[string]any{
+	_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"search": map[string]any{
 		"nodes": nodes, "pageInfo": map[string]any{"hasNextPage": false, "endCursor": nil}}}})
 }

@@ -30,7 +30,7 @@ const (
 	PROpen        Status = "pr-open"        // its pull request is open; its session stopped for your answer, or Merge Auto couldn't type the merge step past a prompt
 	AwaitingMerge Status = "awaiting-merge" // Merge Ask: its pull request waits for your Merge click
 	Merging       Status = "merging"        // its session runs /code-factory:merge
-	Merged        Status = "merged"         // gh pr view says merged: claims released, window gone, clean worktree removed
+	Merged        Status = "merged"         // GitHub says merged: claims released, window gone, clean worktree removed
 	MergeStuck    Status = "merge-stuck"    // the merge couldn't finish (Waiting says why): a failed job, waiting on you
 	// Stalled: the flow couldn't move the job on for a reason that is no prompt on its screen (its pull request
 	// couldn't be read, say); Waiting says why. A line typed into its session sets it working again.
@@ -171,12 +171,15 @@ type Job struct {
 	WaitKind string    `json:"waitKind,omitempty"` // in needs you: permission_prompt, idle_prompt, elicitation_dialog, screen, trust, setup, answer, or flow
 	// Asked is what its session had stopped to ask you, while a prompt on its screen has that wait's place: a menu you
 	// opened there, say. The wait is back once the prompt closes with the session idle.
-	Asked    string    `json:"asked,omitempty"`
-	Since    time.Time `json:"since,omitzero"` // when its status last changed
-	Step     string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
-	PR       int       `json:"pr,omitempty"`   // its pull request's number, once there is one
-	PRURL    string    `json:"prUrl,omitempty"`
-	LastLine string    `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook)
+	Asked string    `json:"asked,omitempty"`
+	Since time.Time `json:"since,omitzero"` // when its status last changed
+	Step  string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
+	PR    int       `json:"pr,omitempty"`   // its pull request's number, once there is one
+	PRURL string    `json:"prUrl,omitempty"`
+	// StepWaits: its session wasn't responding when its next step in the merge flow was due, and nothing was typed: the
+	// step is taken once the session responds. Cleared when its status changes.
+	StepWaits bool   `json:"stepWaits,omitempty"`
+	LastLine  string `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook); while it works, only a turn's whose end is still to be seen on its screen
 	// Background: its last Stop hook came while background tasks (agents, shells) still ran, so its turn isn't over
 	// though its screen may read idle. Cleared when its turn ends.
 	Background bool `json:"background,omitempty"`
@@ -241,7 +244,7 @@ type File struct {
 	// LastActivity is when there was last activity (activity.go).
 	LastActivity time.Time `json:"lastActivity,omitzero"`
 	// Saved is when the file was last written: the last time this code-factory is known to have run, at which a
-	// restart ends a memory pause the file can't hold (auto.go).
+	// restart ends a hold of every machine the file can't hold (auto.go).
 	Saved time.Time `json:"saved,omitzero"`
 }
 
@@ -251,8 +254,8 @@ type Store struct {
 	mu   sync.Mutex
 	f    File
 	now  func() time.Time // the clock (tests set it); nil: time.Now
-	// memoryPaused: a memory pause is on (auto.go). Never in the file, so a restart starts with none.
-	memoryPaused bool
+	// machinesHeld: every machine is held back from Auto (auto.go). Never in the file, so a restart starts with it off.
+	machinesHeld bool
 }
 
 func (s *Store) clock() time.Time {
@@ -279,7 +282,7 @@ func openAt(path string, now func() time.Time) (*Store, error) {
 		return nil, err
 	}
 	// An Auto paused in a file written before paused time was kept starts its pause now, so it isn't counted as Auto time.
-	// One whose pause ended with the last run (a memory pause, never kept) ends it at the last save, the last time
+	// One whose pause ended with the last run (every machine held back, never kept) ends it at the last save, the last time
 	// the pause is known to have been on: the time code-factory wasn't running isn't paused time.
 	// It is saved now, or a restart before the next save would start that pause again later.
 	at, settled := s.clock(), false

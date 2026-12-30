@@ -356,11 +356,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if s.Jobs != nil {
 		all = s.Jobs.Store.Jobs()
 		st.Paused = s.Jobs.Store.Paused()
-		st.MemoryPaused = s.Jobs.Store.MemoryPaused()
+		st.AutoHeld = s.Jobs.Store.MachinesHeld()
 		if s.Sched != nil {
 			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
 		}
 		st.MacTesting = s.Uses.Testing(capacity.Mac)
+		st.MacSlow = s.Jobs.MacSlow()
 		st.QueuesReadAt = s.queuesReadAt()
 		for _, j := range all {
 			if !j.Dismissed {
@@ -369,19 +370,21 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				if since, down := s.Jobs.Away(window.OfJob(j)); down {
 					v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 				}
+				v.NotResponding = s.notResponding(window.OfJob(j))
 				st.Jobs = append(st.Jobs, v)
 			}
 		}
-		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
+		terms = s.Jobs.LastTerminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
 			if since, down := s.Jobs.Away(window.OfTerminal(t)); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 			}
+			v.NotResponding = s.notResponding(window.OfTerminal(t))
 			st.Terminals = append(st.Terminals, v)
 		}
-		st.UnknownWindows = s.unknownWindows(r.Context())
+		st.UnknownWindows = s.unknownWindows()
 		s.resourceUse(r.Context(), &st, all, terms)
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
@@ -395,8 +398,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()
-	// A memory pause holds every repo back as the global Pause does: no finish estimate under either.
-	held := st.Paused || st.MemoryPaused
+	// Every machine being held back holds every repo back as the global Pause does: no finish estimate under either.
+	held := st.Paused || st.AutoHeld
 	ests, estOK := make([]estimate.Repo, len(repos)), make([]bool, len(repos))
 	var wg sync.WaitGroup
 	for i, repo := range repos {
@@ -448,6 +451,19 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
 	}
 	writeJSONGzip(w, r, st)
+}
+
+// notResponding is the mark of a job or terminal whose window is w and whose screen can't be read now; nil: none.
+func (s *Server) notResponding(w window.Window) *NotResponding {
+	last, is := s.Jobs.NotResponding(w)
+	if !is {
+		return nil
+	}
+	mark := &NotResponding{}
+	if !last.IsZero() {
+		mark.LastRead = last.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return mark
 }
 
 // triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.

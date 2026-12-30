@@ -9,7 +9,7 @@ import (
 	"syscall"
 )
 
-// GitHubCode is the one-time code the fake `gh auth login` prints (fakegh's authLogin).
+// GitHubCode is the one-time code the fake `gh auth login` prints (fakegithub's authLogin).
 const GitHubCode = "ABCD-1234"
 
 // SetGitHubLoginMode says what the fake `gh auth login` does from now on: "nocode" never gets a code, "old" waits for

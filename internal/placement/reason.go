@@ -40,6 +40,7 @@ const (
 	HoldsBack                // the worker takes other repos' jobs, but not this one's, for its account, tools or GitHub access (ADR 0018)
 	OtherLogin               // the repo's account is signed in to another login there than on the Mac
 	MemoryPause              // the machine's memory pressure is critical
+	MacSlow                  // the Mac is slow (package slowness)
 	SlotsFull                // the machine's own slots are all held
 	OffTheMac                // the Mac, for a repo on workers only: after what else is wrong there, which a start by hand meets too
 	KeptToTheMac             // a worker, for a repo whose jobs Auto starts on the Mac only: after what else is wrong there, as for OffTheMac
@@ -73,6 +74,7 @@ var effects = [kinds][works]effect{
 	HoldsBack:    {Auto: stops, ByHand: passes, Terminal: passes},
 	OtherLogin:   {Auto: stops, ByHand: passes, Terminal: passes},
 	MemoryPause:  {Auto: stops, ByHand: passes, Terminal: passes},
+	MacSlow:      {Auto: stops, ByHand: passes, Terminal: passes},
 	SlotsFull:    {Auto: stops, ByHand: stops, Terminal: passes},
 	OffTheMac:    {Auto: stops, ByHand: passes, Terminal: passes},
 	KeptToTheMac: {Auto: stops, ByHand: passes, Terminal: passes},
@@ -151,6 +153,8 @@ func (r Reason) clause() workers.Clause {
 		return workers.Says("Auto starts this repo's jobs on the Mac only")
 	case MemoryPause:
 		return workers.Its("memory pressure is critical")
+	case MacSlow:
+		return workers.It("is slow")
 	case SlotsFull:
 		if r.atOnce == 1 {
 			return workers.Its("1 session at once is in use")

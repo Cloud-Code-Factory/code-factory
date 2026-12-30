@@ -50,7 +50,7 @@ func TestAWorkerAtCriticalPressureTakesNoNewAutoJobs(t *testing.T) {
 	if got := w.on(); got["alpha"] != 0 || got["beta"] != 2 || got[""] != 4 {
 		t.Errorf("started %v; want none on alpha, 2 on beta and the rest here", w.started)
 	}
-	if w.store.MemoryPaused() {
+	if w.store.MachinesHeld() {
 		t.Error("a memory pause on Auto as a whole, with only one machine at critical pressure")
 	}
 	if got := w.s.MemoryPausedOn(); !slices.Equal(got, []string{"alpha"}) {
@@ -73,7 +73,7 @@ func TestThisMachineAtCriticalPressureLeavesTheWorkers(t *testing.T) {
 	if got := w.on(); got[""] != 0 || got["mini"] != 2 {
 		t.Errorf("started %v; want 2 on mini and none here", w.started)
 	}
-	if w.store.MemoryPaused() {
+	if w.store.MachinesHeld() {
 		t.Error("a memory pause on Auto as a whole, with a worker still at normal pressure")
 	}
 	var why string
@@ -101,7 +101,7 @@ func TestEveryMachineAtCriticalPressureHoldsAuto(t *testing.T) {
 	if len(w.started) != 0 {
 		t.Fatalf("started %v with every machine critical", w.started)
 	}
-	if !w.store.MemoryPaused() {
+	if !w.store.MachinesHeld() {
 		t.Error("no memory pause with every machine critical")
 	}
 	if a := w.store.AutoOf("acme/widgets"); a.PausedSince.IsZero() {
@@ -112,7 +112,7 @@ func TestEveryMachineAtCriticalPressureHoldsAuto(t *testing.T) {
 	if got := w.on(); got["mini"] != 2 || got[""] != 0 {
 		t.Errorf("started %v once mini dropped to warn; want 2 on mini", w.started)
 	}
-	if w.store.MemoryPaused() {
+	if w.store.MachinesHeld() {
 		t.Error("the memory pause didn't lift")
 	}
 }
@@ -256,5 +256,150 @@ func TestThePassKeepsAWorkersMemoryWhileJobsRunThere(t *testing.T) {
 	pass()
 	if _, ok := w.store.WorkerMemory("mini"); ok {
 		t.Error("kept once the worker was removed")
+	}
+}
+
+// withSlowMac gives w's scheduler a Mac that is slow while *slow is true.
+func (w *placeWorld) withSlowMac(slow *bool) {
+	w.s.Placement.MacSlow = func() bool { return *slow }
+}
+
+// heldFor is the last why logged for holding repo back.
+func heldFor(logs *logtest.Recorder, repo string) (why string) {
+	for _, l := range logs.Find("Auto holding back") {
+		if l.Attrs["repo"] == repo {
+			why = l.Attrs["why"]
+		}
+	}
+	return why
+}
+
+// A slow Mac takes no new Auto jobs, while a worker with room does; a repo that never uses workers waits for the Mac, and
+// a start by hand there still works. It lifts by itself.
+func TestASlowMacLeavesTheWorkers(t *testing.T) {
+	logs := logtest.Capture(t)
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 4, true), repo("acme/local", 2, false)},
+		[]config.Worker{{Alias: "mini", SessionsAtOnce: 2}}, 0)
+	slow := true
+	w.withSlowMac(&slow)
+	w.withPressure(map[string]string{"": resources.PressureNormal, "mini": resources.PressureNormal})
+	w.memoryPass()
+	if got := w.on(); got[""] != 0 || got["mini"] != 2 {
+		t.Errorf("started %v; want 2 on mini and none here", w.started)
+	}
+	if w.store.MachinesHeld() {
+		t.Error("Auto is held back as a whole, with a worker that takes jobs")
+	}
+	if got, want := heldFor(logs, "acme/local"), "no machine can take a job (the Mac: it is slow; mini: this repo may not run on workers (Never use workers, in its settings, is on))"; got != want {
+		t.Errorf("acme/local held back for %q, want %q", got, want)
+	}
+	if m := w.s.ShownMachines(w.cfg.RepoList()[1])[0]; m.Why != "it is slow" || m.StartWhy != "" || m.TerminalWhy != "" {
+		t.Errorf("the Mac on the repo's card: %+v", m)
+	}
+	slow = false
+	w.memoryPass()
+	if got := w.on(); got[""] != 4 || got["mini"] != 2 {
+		t.Errorf("started %v once the Mac kept up; want 4 here too", w.started)
+	}
+}
+
+// With every machine held back, each for its own reason, Auto is held back as a whole: its paused time counts, and the log
+// names the actual cause.
+func TestEveryMachineHeldBackHoldsAuto(t *testing.T) {
+	mini := []config.Worker{{Alias: "mini", SessionsAtOnce: 2}}
+	for name, c := range map[string]struct {
+		ws          []config.Worker
+		slow        bool
+		mac, worker string
+		why         string // "": not held back as a whole
+	}{
+		"a slow Mac alone":                        {nil, true, resources.PressureNormal, "", "the Mac is slow"},
+		"a slow Mac, its pressure unknown":        {nil, true, "", "", "the Mac is slow"},
+		"a slow Mac at critical pressure":         {nil, true, resources.PressureCritical, "", "the Mac's memory pressure is critical"},
+		"a slow Mac and a paused worker":          {mini, true, resources.PressureNormal, resources.PressureCritical, "the Mac is slow, and every worker's memory pressure is critical"},
+		"every machine paused":                    {mini, false, resources.PressureCritical, resources.PressureCritical, "every machine's memory pressure is critical"},
+		"a slow Mac and a worker being set up":    {[]config.Worker{{Alias: "mini", SettingUp: true}}, true, resources.PressureNormal, "", "the Mac is slow"},
+		"a slow Mac and a worker with room":       {mini, true, resources.PressureNormal, resources.PressureNormal, ""},
+		"a Mac that keeps up and a paused worker": {mini, false, resources.PressureNormal, resources.PressureCritical, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := logtest.Capture(t)
+			w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 1, true)}, c.ws, 0)
+			w.withSlowMac(&c.slow)
+			p := map[string]string{}
+			if c.mac != "" {
+				p[""] = c.mac
+			}
+			if c.worker != "" {
+				p["mini"] = c.worker
+			}
+			w.withPressure(p)
+			w.memoryPass()
+			held := c.why != ""
+			if got := w.store.MachinesHeld(); got != held {
+				t.Errorf("Auto held back as a whole: %v, want %v", got, held)
+			}
+			if got := len(w.started) == 0; got != held {
+				t.Errorf("started %v", w.started)
+			}
+			if a := w.store.AutoOf("acme/widgets"); a.PausedSince.IsZero() == held {
+				t.Errorf("paused time counted: %v, want %v", !held, held)
+			}
+			if got := heldFor(logs, "acme/widgets"); held && got != c.why {
+				t.Errorf("held back for %q, want %q", got, c.why)
+			}
+		})
+	}
+}
+
+// Between two starts of a pass the Mac turns slow: the pass starts nothing more there.
+func TestAMacTurningSlowStopsThePass(t *testing.T) {
+	for name, ws := range map[string][]config.Worker{"no workers": nil, "a worker that is full": {{Alias: "mini", SessionsAtOnce: 1}}} {
+		t.Run(name, func(t *testing.T) {
+			w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 4, true)}, ws, 0)
+			slow := false
+			w.withSlowMac(&slow)
+			start := w.s.startItem
+			w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
+				defer func() { slow = worker == "" }()
+				return start(ctx, repo, kind, numbers, worker)
+			}
+			w.withPressure(map[string]string{"": resources.PressureNormal, "mini": resources.PressureNormal})
+			w.memoryPass()
+			if got := w.on(); got[""] != 1 {
+				t.Errorf("started %v; want one here, before the Mac turned slow", w.started)
+			}
+		})
+	}
+}
+
+// The Mac's slowness changing is told at once: Auto's hold follows without a pass, and once the Mac keeps up a pass is
+// asked for.
+func TestTheHoldFollowsTheMacsSlowness(t *testing.T) {
+	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 1, true)}, nil, 0)
+	slow := true
+	w.withSlowMac(&slow)
+	select { // turning Auto on asked for one
+	case <-w.s.kicks():
+	default:
+	}
+	w.s.MacSlowChanged()
+	if !w.store.MachinesHeld() {
+		t.Error("Auto isn't held back once the Mac is slow")
+	}
+	select {
+	case <-w.s.kicks():
+		t.Error("a pass was asked for on a Mac that just became slow")
+	default:
+	}
+	slow = false
+	w.s.MacSlowChanged()
+	if w.store.MachinesHeld() {
+		t.Error("Auto is still held back once the Mac keeps up")
+	}
+	select {
+	case <-w.s.kicks():
+	default:
+		t.Error("no pass was asked for once the Mac keeps up")
 	}
 }

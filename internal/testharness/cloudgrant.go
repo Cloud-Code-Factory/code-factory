@@ -33,7 +33,7 @@ type fakeGitHubToken struct {
 }
 
 // GitHubTokensFile is the file in the fake gh's folder that says which tokens it accepts: written by the fake Code
-// Factory Cloud (ServeGitHub), read by fakegh when GH_TOKEN is set.
+// Factory Cloud (ServeGitHub), read by fakegithub when GH_TOKEN is set.
 const GitHubTokensFile = "tokens.json"
 
 // Now is the fake's clock: this machine's, moved on by Advance.

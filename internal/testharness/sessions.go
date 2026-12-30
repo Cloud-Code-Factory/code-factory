@@ -120,24 +120,6 @@ func (s *Server) SetAuth(auth string) {
 	}
 }
 
-// BreakTmuxReads makes the server's tmux fail to list windows from now on, or, with broken false, work again. The
-// server must have been started with Options.BreakableTmux.
-func (s *Server) BreakTmuxReads(broken bool) {
-	s.t.Helper()
-	if s.tmuxBroken == "" {
-		s.t.Fatal("BreakTmuxReads needs Options.BreakableTmux")
-	}
-	if !broken {
-		if err := os.Remove(s.tmuxBroken); err != nil && !os.IsNotExist(err) {
-			s.t.Fatal(err)
-		}
-		return
-	}
-	if err := os.WriteFile(s.tmuxBroken, nil, 0o600); err != nil {
-		s.t.Fatal(err)
-	}
-}
-
 // FolderPick is what the fake osascript's folder picker does: answer Folder (as osascript does, with a trailing
 // slash), or Cancel (AppleScript error -128), or Fail with this message. Hold keeps it open until
 // ReleaseFolderPicker.

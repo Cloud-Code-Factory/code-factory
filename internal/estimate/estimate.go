@@ -14,7 +14,7 @@ import (
 // Why there is no finish time.
 const (
 	NotYet     = "not-yet"     // no job merged since Auto was turned on: no rate yet
-	Paused     = "paused"      // Auto is paused (its own pauses, a memory pause or the global Pause)
+	Paused     = "paused"      // Auto is paused (its own pauses, every machine held back or the global Pause)
 	QueueEmpty = "queue-empty" // no work left
 	NoHistory  = "no-history"  // Auto off: no job ever merged, so no typical job length to learn from
 	NoJobs     = "no-jobs"     // Auto off: no live jobs, so nothing to finish

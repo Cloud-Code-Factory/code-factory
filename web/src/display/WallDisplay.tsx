@@ -12,10 +12,10 @@ export function WallDisplay() {
   return <Screen summary={summary} />;
 }
 
-// isDimmed is whether the page is dimmed: as the Mac says, and while it can't be reached as it last said.
+// isDimmed is whether the page is dimmed: as the Mac last said, also while it is slow or can't be reached.
 function isDimmed(summary: Summary): boolean {
   if (summary.kind === "ok") return summary.data.dimmed;
-  return summary.kind === "away" && !!summary.lastAnswer?.dimmed;
+  return summary.kind === "away" && !!summary.lastAnswer?.data.dimmed;
 }
 
 // useDimmed marks the page dimmed or not (display.css has its colours), fading from one to the other where the browser
@@ -46,7 +46,7 @@ export function Screen({ summary }: { summary: Summary }) {
     case "away":
       return <Away why={summary.why} last={summary.lastAnswer} now={summary.now} />;
     case "ok":
-      return <Now d={summary.data} />;
+      return <Now d={summary.data} age={summary.age} />;
   }
 }
 
@@ -63,15 +63,18 @@ function Away({ why, last, now }: { why: "unreachable" | "blocked"; last?: LastA
   return (
     <Message title={why === "blocked" ? "The Mac has blocked this screen for a while" : "Can't reach the Mac"}>
       {why === "blocked" && "Too many wrong tokens came from its address. "}
-      {last ? `It last answered at ${clock(last.answeredAt)}, ${ago((now - last.at) / 1000)}.` : "It hasn't answered since this page opened."} Trying again.
+      {last ? `It last answered at ${clock(last.data.answeredAt)}, ${ago((now - last.at) / 1000)}.` : "It hasn't answered since this page opened."} Trying again.
     </Message>
   );
 }
 
-function Now({ d }: { d: Display }) {
+// Now is the Mac's last answer, whose age in seconds is given once it is old. That line is over a corner that is empty in
+// every layout, so it takes no row from the rest.
+function Now({ d, age }: { d: Display; age?: number }) {
   const [longest, ...others] = d.needsYou;
   return (
     <>
+      {age !== undefined && <p className="slow">The Mac is slow to answer. Last updated {age}s ago.</p>}
       {longest ? <Takeover d={d} longest={longest} others={others} /> : <Work d={d} />}
       <Footer d={d} takeover={!!longest} />
     </>
@@ -272,8 +275,8 @@ function Health({ w }: { w: DisplayWorker }) {
   );
 }
 
-// Mac is the Mac with a green dot, as it answers, and its own figures, where it has any. There is no red dot: when the
-// Mac doesn't answer, Away has the whole screen.
+// Mac is the Mac with a green dot, as it answers, and its own figures, where it has any. The dot is grey while it is
+// slow to answer (display.css), and never red: when the Mac can't be reached, Away has the whole screen.
 function Mac({ d }: { d: Display }) {
   return (
     <span className="mac">

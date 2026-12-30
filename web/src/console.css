@@ -431,6 +431,16 @@ header.top .memory-pause {
   background: var(--bad-bg);
   color: var(--bad-text);
 }
+/* A slow Mac: the same line, amber. */
+header.top .slow-mac {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  font-size: 0.85em;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
 .use {
   color: var(--muted);
   font-size: 0.85em;
@@ -1319,7 +1329,7 @@ button.danger {
   gap: var(--s1) var(--s3);
   overflow-wrap: anywhere;
 }
-.run-facts > span:not([data-status], .job-unreachable),
+.run-facts > span:not([data-status], .job-unreachable, .not-responding),
 section[aria-labelledby="other-windows"] li > span:not(:first-child),
 section[aria-labelledby="accounts"] li > span {
   color: var(--muted);
@@ -1576,8 +1586,9 @@ body:has(.win-full) main {
   font-size: 12px;
   white-space: nowrap;
 }
-/* its worker can't be reached: kept, not failed, and not waiting on you */
-.job-unreachable {
+/* its worker can't be reached, or its screen can't be read: kept, not failed, and not waiting on you */
+.job-unreachable,
+.not-responding {
   display: inline-block;
   padding: 1px var(--s2);
   border-radius: 999px;
@@ -1586,6 +1597,13 @@ body:has(.win-full) main {
   background: var(--off-bg);
   color: var(--off-text);
   box-shadow: inset 0 0 0 1px var(--border);
+}
+/* its screen can't be read: in a narrow title bar the mark is cut short before the buttons are, in full in its tooltip */
+.win-heading .not-responding {
+  flex: 0 1 auto;
+  min-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .win-title button {
   padding: 2px var(--s2);

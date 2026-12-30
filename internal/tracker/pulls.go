@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // openPulls is every open pull request of the repo, newest first, from one paged GraphQL query, and a second for Mine
@@ -17,50 +19,28 @@ func openPulls(ctx context.Context, repo string) ([]PullRequest, error) {
 		Viewer     ghUser `json:"viewer"`
 		Repository struct {
 			PullRequests struct {
-				Nodes    []ghPull `json:"nodes"`
-				PageInfo struct {
-					HasNextPage bool   `json:"hasNextPage"`
-					EndCursor   string `json:"endCursor"`
-				} `json:"pageInfo"`
+				Nodes    []ghPull        `json:"nodes"`
+				PageInfo github.PageInfo `json:"pageInfo"`
 			} `json:"pullRequests"`
 		} `json:"repository"`
 	}
 	var prs []PullRequest
 	var teams []int // the indexes in prs of those a team is asked to review, not Mine otherwise
-	args := []string{"api", "graphql", "--paginate", "-f", "query=" + pullsQuery, "-F", "owner=" + owner, "-F", "name=" + name}
-	for cursor := ""; ; {
-		call := args
-		if cursor != "" {
-			call = append(slices.Clone(args), "-f", "endCursor="+cursor)
-		}
-		out, ghErr := ghOut(ctx, call...)
-		// A team the sign-in may not read is an error beside the page's data. gh prints that page, but reads no further
-		// and exits 1: the next call goes on from there.
-		stopped := false
-		cursor = ""
-		err := graphqlPages(out, "reviewRequests", func(d data, forgiven bool) {
-			stopped = forgiven
-			for _, n := range d.Repository.PullRequests.Nodes {
-				pr := n.view()
-				pr.Mine = n.isFor(d.Viewer.Login)
-				if !pr.Mine && n.asksTeam() {
-					teams = append(teams, len(prs))
-				}
-				prs = append(prs, pr)
+	// A team the sign-in may not read is an error beside the page's data.
+	q := github.Question{Query: pullsQuery, Vars: map[string]any{"owner": owner, "name": name}, Forgive: "reviewRequests"}
+	err := github.Query(ctx, q, func(d data) github.PageInfo {
+		for _, n := range d.Repository.PullRequests.Nodes {
+			pr := n.view()
+			pr.Mine = n.isFor(d.Viewer.Login)
+			if !pr.Mine && n.asksTeam() {
+				teams = append(teams, len(prs))
 			}
-			if p := d.Repository.PullRequests.PageInfo; forgiven && p.HasNextPage {
-				cursor = p.EndCursor
-			}
-		})
-		if ghErr != nil && !stopped {
-			return nil, ghErr
+			prs = append(prs, pr)
 		}
-		if err != nil {
-			return nil, err
-		}
-		if !stopped || cursor == "" {
-			break
-		}
+		return d.Repository.PullRequests.PageInfo
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(teams) > 0 {
 		mine := teamReviews(ctx, repo)
@@ -80,15 +60,16 @@ func teamReviews(ctx context.Context, repo string) map[int]bool {
 			Nodes []struct {
 				Number int `json:"number"`
 			} `json:"nodes"`
+			PageInfo github.PageInfo `json:"pageInfo"`
 		} `json:"search"`
 	}
 	mine := map[int]bool{}
-	out, _ := ghOut(ctx, "api", "graphql", "--paginate", "-f", "query="+teamReviewsQuery,
-		"-f", "search=repo:"+repo+" is:pr is:open review-requested:@me")
-	_ = graphqlPages(out, "", func(d data, _ bool) {
+	q := github.Question{Query: teamReviewsQuery, Vars: map[string]any{"search": "repo:" + repo + " is:pr is:open review-requested:@me"}}
+	_ = github.Query(ctx, q, func(d data) github.PageInfo {
 		for _, n := range d.Search.Nodes {
 			mine[n.Number] = true
 		}
+		return d.Search.PageInfo
 	})
 	return mine
 }

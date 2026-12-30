@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness/fakegithub"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 )
 
@@ -39,7 +40,7 @@ type PR struct {
 	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
 }
 
-// FailPRs makes every gh pr call about repo, and the query for its open pull requests, fail from now on, with msg ("" lets them work again).
+// FailPRs makes every gh pr call about repo, and every query for its pull requests, fail from now on, with msg ("" lets them work again).
 func (s *Server) FailPRs(repo, msg string) {
 	s.t.Helper()
 	s.editWorld("prFailures", func(raw json.RawMessage) any {
@@ -82,13 +83,34 @@ func (s *Server) SetMe(login string) {
 	s.editWorld("me", func(json.RawMessage) any { return login })
 }
 
-// SetGhDelay makes every gh call from now on take this long before it answers, as Options.GhDelay does from the start.
+// RefuseSignIn makes GitHub refuse gh's sign-in on the Mac from now on, whatever the call, or take it again.
+func (s *Server) RefuseSignIn(refused bool) {
+	s.t.Helper()
+	s.editWorld("signInRefused", func(json.RawMessage) any { return refused })
+}
+
+// MacToken is the token the fake gh on the Mac is signed in with until SetMacToken changes it.
+const MacToken = fakegithub.DefaultToken
+
+// SetMacToken has the fake gh on the Mac signed in with another token from now on: GitHub takes no other.
+func (s *Server) SetMacToken(token string) {
+	s.t.Helper()
+	s.editWorld("macToken", func(json.RawMessage) any { return token })
+}
+
+// SignOutGh signs the fake gh on the Mac out, or in again. GitHub goes on taking the token it had.
+func (s *Server) SignOutGh(out bool) {
+	s.t.Helper()
+	s.editWorld("macSignedOut", func(json.RawMessage) any { return out })
+}
+
+// SetGhDelay makes every call to GitHub from now on, gh's too, take this long before it answers, as Options.GhDelay does from the start.
 func (s *Server) SetGhDelay(d time.Duration) {
 	s.t.Helper()
 	s.editWorld("delayMs", func(json.RawMessage) any { return d.Milliseconds() })
 }
 
-// HoldGh holds every gh call from now on, which answers only once release is called: what the server does meanwhile, it
+// HoldGh holds every call to GitHub from now on, gh's and over HTTP, which answers only once release is called: what the server does meanwhile, it
 // does without GitHub's answer, however slow the machine is. The end of the test releases them too, passed or failed, and
 // waits for the held gh processes to be gone.
 func (s *Server) HoldGh() (release func()) {
@@ -144,7 +166,7 @@ func (s *Server) holdGh(file string) (release func()) {
 	return release
 }
 
-// heldGh is the process of each gh call HoldGh has held so far, the ones released since included.
+// heldGh is the process of each call of gh's HoldGh has held so far, the ones released since included.
 func (s *Server) heldGh() []int {
 	files, _ := os.ReadDir(filepath.Join(s.ghDir, "held"))
 	var pids []int

@@ -126,6 +126,20 @@ h2 .more {
   color: var(--muted);
 }
 
+/* How old the data is, while the Mac is slow to answer: at the top right, beside a heading. */
+.slow {
+  position: absolute;
+  top: 1.2rem;
+  right: 1.6rem;
+  padding: 0 0.8rem;
+  border-radius: 0.6rem;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: 0 0 0 1px var(--warn-border);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .takeover {
   margin: -1.2rem -1.6rem 0;
   padding: 1.2rem 1.6rem 0.8rem;
@@ -375,7 +389,8 @@ footer .more {
   white-space: nowrap;
 }
 
-/* How a machine is: green (the Mac answers, a worker is OK), red (a problem), or grey (not known yet). */
+/* How a machine is: green (the Mac answers, a worker is OK), red (a problem), or grey (not known yet, or the Mac
+   slow to answer). */
 .dot {
   display: inline-block;
   width: 0.9rem;
@@ -390,7 +405,8 @@ footer .more {
 }
 
 [data-health="checking"] .dot,
-[data-health="setting-up"] .dot {
+[data-health="setting-up"] .dot,
+.slow ~ * .mac .dot {
   background: var(--muted);
 }
 

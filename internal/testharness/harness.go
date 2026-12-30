@@ -14,7 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +29,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness/fakegithub"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	cfplugin "github.com/Cloud-Code-Factory/code-factory/plugin"
 )
@@ -146,9 +150,14 @@ type Options struct {
 	Refresh time.Duration
 	// Listen is the address it is told to listen on; empty is a free loopback port.
 	Listen string
-	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose list-windows BreakTmuxReads
-	// can make fail, as when tmux can't be read.
+	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose calls FailTmux, HangTmux and
+	// DelayTmux break until MendTmux (tmuxbreak.go), as when tmux can't be read or the machine is slow.
 	BreakableTmux bool
+	// TmuxLimit is how long the server gives one call to the Mac's tmux (-tmux-limit); 0: the usual.
+	TmuxLimit time.Duration
+	// TmuxLate is how long a call to the Mac's tmux takes before it is late (-tmux-late), and SlowRecovery how long every
+	// call must be in time before a slow Mac no longer is (-slow-recovery); 0: the usual.
+	TmuxLate, SlowRecovery time.Duration
 	// ChooseFolder tells the server it can show the folder picker (the fake osascript's; SetFolderPicker says what
 	// it answers), as on macOS.
 	ChooseFolder bool
@@ -270,7 +279,7 @@ type Server struct {
 	cancel context.CancelFunc
 	stderr *strings.Builder
 
-	tmuxBroken string // the file whose presence makes the breakable tmux's reads fail (Options.BreakableTmux)
+	tmuxBreaks string // the folder that says how the breakable tmux's calls break (Options.BreakableTmux)
 }
 
 // MacName is what the Mac a server or a CLI under test runs on is called (scutil --get ComputerName), with the
@@ -358,6 +367,7 @@ func (s *Server) UseFakesHere() {
 	s.t.Helper()
 	s.t.Setenv("PATH", filepath.Dir(Binary(s.t))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	s.t.Setenv("FAKE_GH_DIR", s.ghDir)
+	github.Refresh() // this process may remember another server's gh
 }
 
 func moduleRoot() (string, error) {
@@ -463,6 +473,11 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 			t.Fatal(err)
 		}
 	}
+	api := serveGitHub(ghDir)
+	t.Cleanup(api.Close)
+	if err := fakegithub.ServeAt(ghDir, api.URL); err != nil {
+		t.Fatal(err)
+	}
 	writeJSON(t, filepath.Join(ghDir, "issues.json"), map[string]any{"issues": o.Issues, "failures": o.GhFailures, "me": o.Me, "myTeams": o.MyTeams, "teamsError": o.TeamsError, "labels": o.Labels,
 		"graphqlErrors": o.GraphQLErrors, "pulls": o.Pulls, "delayMs": o.GhDelay.Milliseconds(), "clones": o.Clones,
 		"workerSignedOut": o.WorkerGhSignedOut, "workerExpired": o.WorkerGhExpired,
@@ -513,6 +528,15 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		"-remote-bind", "127.0.0.1", // remote access, when a test's config turns it on, on loopback only
 		"-tmux-socket", sock, "-screen-check", ScreenCheck.String(), "-refresh", refresh.String(),
 		fmt.Sprintf("-choose-folder=%t", o.ChooseFolder)}
+	if o.TmuxLimit > 0 {
+		s.argv = append(s.argv, "-tmux-limit", o.TmuxLimit.String())
+	}
+	if o.TmuxLate > 0 {
+		s.argv = append(s.argv, "-tmux-late", o.TmuxLate.String())
+	}
+	if o.SlowRecovery > 0 {
+		s.argv = append(s.argv, "-slow-recovery", o.SlowRecovery.String())
+	}
 	if o.RemoteIdle != 0 {
 		s.argv = append(s.argv, "-remote-idle", o.RemoteIdle.String())
 	}
@@ -528,19 +552,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	s.env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_GH_DIR="+ghDir,
 		"FAKE_CLAUDE_DIR="+claudeDir, "FAKE_OSASCRIPT_DIR="+claudeDir)
 	if o.BreakableTmux {
-		s.tmuxBroken = filepath.Join(dir, "tmux-broken")
+		s.tmuxBreaks = filepath.Join(dir, "tmux-breaks")
 		wrap := filepath.Join(dir, "tmux-bin")
-		real, err := exec.LookPath("tmux")
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := "#!/bin/sh\nif [ -e '" + s.tmuxBroken + "' ]; then\n\tfor a in \"$@\"; do\n\t\tif [ \"$a\" = list-windows ]; then echo 'tmux broken by the test' >&2; exit 1; fi\n\tdone\nfi\nexec '" + real + "' \"$@\"\n"
-		if err := os.MkdirAll(wrap, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(wrap, "tmux"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		breakableTmux(t, wrap, s.tmuxBreaks)
 		s.env = append(s.env, "PATH="+wrap+string(os.PathListSeparator)+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	if o.LinuxBuild != "" {
@@ -619,6 +633,18 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	t.Cleanup(s.Kill)
 	return s, s.launch()
+}
+
+// serveGitHub serves the fake GitHub for the world in ghDir. It is on the IPv6 loopback address where there is one: the
+// ports its connections take are then none that Docker could give a test worker, on 127.0.0.1, as other tests run.
+func serveGitHub(ghDir string) *httptest.Server {
+	api := httptest.NewUnstartedServer(fakegithub.Handler(ghDir))
+	if l, err := net.Listen("tcp", "[::1]:0"); err == nil {
+		_ = api.Listener.Close()
+		api.Listener = l
+	}
+	api.Start()
+	return api
 }
 
 // leadToClones has git on the Mac, whose home folder is home, find each repo in clones at its folder when it is asked for
@@ -957,10 +983,16 @@ func firstReads(state []byte) bool {
 	return false
 }
 
-// Calls is every gh invocation so far, each as its arguments.
-func (s *Server) Calls() [][]string {
+// Calls is every call GitHub got so far, each as gh's arguments: a read made over HTTP is the gh api call that makes the
+// same one, once however many pages it has. gh's own calls that reach no repo (its token, say) are among them.
+func (s *Server) Calls() [][]string { return s.ghCalls("calls.jsonl") }
+
+// GhRuns is every gh process started so far, on the Mac or a worker, by its arguments: Calls without the reads made over HTTP.
+func (s *Server) GhRuns() [][]string { return s.ghCalls("runs.jsonl") }
+
+func (s *Server) ghCalls(file string) [][]string {
 	s.t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.ghDir, "calls.jsonl"))
+	b, err := os.ReadFile(filepath.Join(s.ghDir, file))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -968,7 +1000,10 @@ func (s *Server) Calls() [][]string {
 		s.t.Fatal(err)
 	}
 	var calls [][]string
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for line := range strings.Lines(string(b)) {
+		if !strings.HasSuffix(line, "\n") {
+			break // gh is still writing it
+		}
 		var c []string
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			s.t.Fatal(err)

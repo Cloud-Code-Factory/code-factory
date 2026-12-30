@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 func ReadFile(ctx context.Context, repo, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fileLimit)
 	defer cancel()
-	out, err := ghOut(ctx, "api", "repos/"+repo+"/contents/"+path)
+	out, err := github.Gh(ctx, "api", "repos/"+repo+"/contents/"+path)
 	if err != nil {
 		return nil, err
 	}

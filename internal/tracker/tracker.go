@@ -1,20 +1,16 @@
-// Package tracker is the gh queries for a repo: what is in its queue, and why an issue is held out of it.
+// Package tracker is what GitHub says of a repo: what is in its queue, and why an issue is held out of it.
 package tracker
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // Numbers is the spec's number, or the group's issue numbers in dependency order.
@@ -77,7 +73,7 @@ type Queue struct {
 }
 
 // TriageIssue is one issue of the triage queue. Mine: the login gh is signed in as on the Mac opened it or is assigned
-// to it; false for every issue when that login couldn't be read.
+// to it; false for every issue when that login isn't known.
 type TriageIssue struct {
 	Issue
 	Mine bool
@@ -137,10 +133,10 @@ func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 // readQueue is the repo's queue, but its open pull requests. skipped are the numbers the operator skipped (specs and
 // issues alike): they stay out.
 //
-// Its gh calls run side by side where they don't depend on each other (the per-issue ones in readSlots): the signed-in
-// user, the issue list, the sub-issue tree and the label checks first, then one blocked_by call per issue that could
-// go in a group and per ready ticket of a spec that could be picked. The queue is the same as one read call by call
-// would make. The tree (places.go) says which issues are specs: without it the read fails.
+// Its reads run side by side where they don't depend on each other (the per-issue ones in readSlots): the signed-in
+// user (when it isn't remembered: github.Login), the issue list, the sub-issue tree and the label checks first, then one
+// blocked_by call per issue that could go in a group and per ready ticket of a spec that could be picked. The queue is
+// the same as one read call by call would make. The tree (places.go) says which issues are specs: without it the read fails.
 func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 	started := time.Now()
 	var (
@@ -159,9 +155,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		}
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		var u ghUser
-		userErr = gh(ctx, &u, "api", "user")
-		me = u.Login
+		me, userErr = github.Login(ctx)
 	})
 	wg.Go(func() {
 		list, listErr = openIssues(ctx, r.Name)
@@ -170,12 +164,13 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	wg.Go(func() { tree, treeErr = subIssueTree(ctx, r.Name) })
 	wg.Go(func() { missing, labelErr = MissingLabels(ctx, r) })
 	wg.Wait()
-	if userErr != nil {
-		if r.OnlyAssignedToMe {
-			return Queue{}, userErr
-		}
-		// It only says which triage issues are Mine: none is, until a later read.
-		slog.Warn("reading gh's login, which says which triage issues are yours", "repo", r.Name, "error", userErr)
+	if userErr == nil && r.OnlyAssignedToMe {
+		// The reads beside it may have found that gh is signed in as someone else since: it is remembered otherwise.
+		me, userErr = github.Login(ctx)
+	}
+	// Without "only assigned to me" the login only says which triage issues are Mine: none is, until a later read.
+	if userErr != nil && r.OnlyAssignedToMe {
+		return Queue{}, userErr
 	}
 	if listErr != nil {
 		return Queue{}, listErr
@@ -272,43 +267,25 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	return q, nil
 }
 
-// openIssues is every open issue of the repo (pull requests left out), however many there are: the REST list, page
-// after page, as gh api --paginate prints them.
+// openIssues is every open issue of the repo (pull requests left out), however many there are.
 func openIssues(ctx context.Context, repo string) ([]ghIssue, error) {
-	path := "repos/" + repo + "/issues"
-	out, err := ghOut(ctx, "api", "--paginate", path+"?state=open&per_page=100")
-	if err != nil {
-		return nil, err
-	}
-	var list []ghIssue
-	d := json.NewDecoder(bytes.NewReader(out))
-	for d.More() {
-		var page []ghIssue
-		if err := d.Decode(&page); err != nil {
-			return nil, fmt.Errorf("gh api %s: %w", path, err)
-		}
-		for _, is := range page {
-			if is.PullRequest == nil {
-				list = append(list, is)
-			}
-		}
-	}
-	return list, nil
+	list, err := github.List[ghIssue](ctx, "repos/"+repo+"/issues?state=open")
+	return slices.DeleteFunc(list, func(is ghIssue) bool { return is.PullRequest != nil }), err
 }
 
-// readsAtOnce is how many of the per-issue gh calls run at a time, across every Read under way (several repos read
+// mineTimeout is the longest a read waits for gh's login when it can do without: only Mine needs it.
+const mineTimeout = 15 * time.Second
+
+// readsAtOnce is how many of the per-issue calls run at a time, across every Read under way (several repos read
 // at once share them), so as not to meet GitHub's secondary rate limits.
 const readsAtOnce = 8
 
 // readSlots are the readsAtOnce slots fanOut's calls take.
 var readSlots = make(chan struct{}, readsAtOnce)
 
-// callTimeout is the longest one of fanOut's calls may hold its slot: a gh call stuck on a stalled network fails
+// callTimeout is the longest one of fanOut's calls may hold its slot: a call stuck on a stalled network fails
 // rather than hold up every other read.
 const callTimeout = 2 * time.Minute
-
-// mineTimeout is the longest a read waits for gh's login when only Mine needs it.
-const mineTimeout = 15 * time.Second
 
 // fanOut runs f for 0..n-1, each in one of the readSlots. The first to fail cancels the rest, and its error is the
 // answer. f never calls fanOut, so a slot is never held while waiting for another.
@@ -362,95 +339,65 @@ type treeNode struct {
 	parent        int
 }
 
-// subIssueTree is every open issue's place among sub-issues, from one paginated GraphQL query, so that finding the
+// subIssueTree is every open issue's place among sub-issues, from one paged GraphQL query, so that finding the
 // specs doesn't take a sub_issues call per open issue.
 func subIssueTree(ctx context.Context, repo string) (map[int]treeNode, error) {
 	owner, name, _ := strings.Cut(repo, "/")
-	out, err := ghOut(ctx, "api", "graphql", "--paginate", "-f", "query="+subIssueQuery, "-F", "owner="+owner, "-F", "name="+name)
-	if err != nil {
-		return nil, err
-	}
-	return parseSubIssueTree(out, repo)
-}
-
-// parseSubIssueTree reads subIssueTree's pages, as gh api graphql --paginate prints them; an error in any page's
-// errors field (a 200 answer can carry one, with no data) is an error. A parent in another repo isn't a parent here:
-// its number names a different issue. The repos are told apart by node id, which a rename or transfer leaves alone
-// (GraphQL answers for a renamed repo under its new name), and by name, against repo, only where an id is missing.
-func parseSubIssueTree(out []byte, repo string) (map[int]treeNode, error) {
 	tree := map[int]treeNode{}
-	type data struct {
-		Repository struct {
-			ID     string `json:"id"`
-			Issues struct {
-				Nodes []struct {
-					Number  int `json:"number"`
-					Summary struct {
-						Total     int `json:"total"`
-						Completed int `json:"completed"`
-					} `json:"subIssuesSummary"`
-					Parent *struct {
-						Number     int `json:"number"`
-						Repository struct {
-							ID            string `json:"id"`
-							NameWithOwner string `json:"nameWithOwner"`
-						} `json:"repository"`
-					} `json:"parent"`
-				} `json:"nodes"`
-			} `json:"issues"`
-		} `json:"repository"`
-	}
-	err := graphqlPages(out, "", func(d data, _ bool) {
-		here := d.Repository.ID
-		for _, n := range d.Repository.Issues.Nodes {
-			tn := treeNode{subIssues: n.Summary.Total, openSubIssues: n.Summary.Total - n.Summary.Completed}
-			if p := n.Parent; p != nil {
-				pr := p.Repository
-				sameRepo := pr.ID == here
-				if here == "" || pr.ID == "" {
-					sameRepo = pr.NameWithOwner == "" || strings.EqualFold(pr.NameWithOwner, repo)
-				}
-				if sameRepo {
-					tn.parent = p.Number
-				}
-			}
-			tree[n.Number] = tn
-		}
-	})
+	err := github.Query(ctx, github.Question{Query: subIssueQuery, Vars: map[string]any{"owner": owner, "name": name}},
+		func(page subIssuePage) github.PageInfo {
+			page.addTo(tree, repo)
+			return page.Repository.Issues.PageInfo
+		})
 	if err != nil {
 		return nil, err
 	}
 	return tree, nil
 }
 
-// graphqlPages hands each the data of every page in out, as gh api graphql --paginate prints them; an error in any
-// page's errors field (a 200 answer can carry one, with or without data) is an error, unless it is about something under
-// the field forgive ("" none), which is null in the data then: forgiven says the page has such an error.
-func graphqlPages[T any](out []byte, forgive string, each func(data T, forgiven bool)) error {
-	d := json.NewDecoder(bytes.NewReader(out))
-	for d.More() {
-		var page struct {
-			Data   T `json:"data"`
-			Errors []struct {
-				Message string `json:"message"`
-				Path    []any  `json:"path"`
-			} `json:"errors"`
-		}
-		if err := d.Decode(&page); err != nil {
-			return fmt.Errorf("gh api graphql: %w", err)
-		}
-		var msgs []string
-		for _, e := range page.Errors {
-			if forgive == "" || !slices.Contains(e.Path, any(forgive)) {
-				msgs = append(msgs, e.Message)
+// subIssuePage is a page of subIssueQuery's answer.
+type subIssuePage struct {
+	Repository struct {
+		ID     string `json:"id"`
+		Issues struct {
+			Nodes []struct {
+				Number  int `json:"number"`
+				Summary struct {
+					Total     int `json:"total"`
+					Completed int `json:"completed"`
+				} `json:"subIssuesSummary"`
+				Parent *struct {
+					Number     int `json:"number"`
+					Repository struct {
+						ID            string `json:"id"`
+						NameWithOwner string `json:"nameWithOwner"`
+					} `json:"repository"`
+				} `json:"parent"`
+			} `json:"nodes"`
+			PageInfo github.PageInfo `json:"pageInfo"`
+		} `json:"issues"`
+	} `json:"repository"`
+}
+
+// addTo adds the page's issues to repo's tree. A parent in another repo isn't a parent here:
+// its number names a different issue. The repos are told apart by node id, which a rename or transfer leaves alone
+// (GraphQL answers for a renamed repo under its new name), and by name, against repo, only where an id is missing.
+func (p subIssuePage) addTo(tree map[int]treeNode, repo string) {
+	here := p.Repository.ID
+	for _, n := range p.Repository.Issues.Nodes {
+		tn := treeNode{subIssues: n.Summary.Total, openSubIssues: n.Summary.Total - n.Summary.Completed}
+		if p := n.Parent; p != nil {
+			pr := p.Repository
+			sameRepo := pr.ID == here
+			if here == "" || pr.ID == "" {
+				sameRepo = pr.NameWithOwner == "" || strings.EqualFold(pr.NameWithOwner, repo)
+			}
+			if sameRepo {
+				tn.parent = p.Number
 			}
 		}
-		if len(msgs) > 0 {
-			return fmt.Errorf("gh api graphql: %s", strings.Join(msgs, "; "))
-		}
-		each(page.Data, len(page.Errors) > 0)
+		tree[n.Number] = tn
 	}
-	return nil
 }
 
 const subIssueQuery = `query($owner: String!, $name: String!, $endCursor: String) {
@@ -533,7 +480,7 @@ type apiIssue struct {
 func OpenSubIssues(ctx context.Context, repo string, number int) (open []int, elsewhere bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	subs, err := apiList(ctx, fmt.Sprintf("repos/%s/issues/%d/sub_issues", repo, number))
+	subs, err := github.List[apiIssue](ctx, fmt.Sprintf("repos/%s/issues/%d/sub_issues", repo, number))
 	if err != nil {
 		return nil, false, err
 	}
@@ -548,74 +495,4 @@ func OpenSubIssues(ctx context.Context, repo string, number int) (open []int, el
 		}
 	}
 	return open, elsewhere, nil
-}
-
-// apiList is every issue a REST list call returns, page after page (gh api --paginate prints each page as its own
-// JSON array).
-func apiList(ctx context.Context, path string) ([]apiIssue, error) {
-	out, err := ghOut(ctx, "api", "--paginate", path+"?per_page=100")
-	if err != nil {
-		return nil, err
-	}
-	var all []apiIssue
-	d := json.NewDecoder(bytes.NewReader(out))
-	for d.More() {
-		var page []apiIssue
-		if err := d.Decode(&page); err != nil {
-			return nil, fmt.Errorf("gh api %s: %w", path, err)
-		}
-		all = append(all, page...)
-	}
-	return all, nil
-}
-
-// callName is how an error names a gh call: its first two arguments that aren't flags (gh api and its path, without
-// the query string), so the panel says which repo and which read failed.
-func callName(args []string) []string {
-	var name []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
-		a, _, _ = strings.Cut(a, "?")
-		if name = append(name, a); len(name) == 2 {
-			break
-		}
-	}
-	return name
-}
-
-// gh runs gh with args and decodes its JSON output into v.
-func gh(ctx context.Context, v any, args ...string) error {
-	out, err := ghOut(ctx, args...)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(out, v)
-}
-
-// ghSignedOut is gh's exit code when the call needs a sign-in and there is none.
-const ghSignedOut = 4
-
-// ghOut runs gh with args and returns what it prints, on a failure too; a failure says what gh said on stderr.
-func ghOut(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) {
-			return nil, fmt.Errorf("gh: %w", err)
-		}
-		if exitErr.ExitCode() == ghSignedOut {
-			return out, fmt.Errorf("gh isn't signed in to GitHub on the Mac.\n%s", msg)
-		}
-		return out, fmt.Errorf("gh %s: %s", strings.Join(callName(args), " "), msg)
-	}
-	return out, nil
 }
