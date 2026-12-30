@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CloudIcon } from "../CloudIcon";
 import { Chevron } from "../desktop/WindowList";
 
 // OverviewRow is one row of an Overview section, drawn as a row of the Windows list is but named by its title, which
@@ -6,6 +7,7 @@ import { Chevron } from "../desktop/WindowList";
 // taps. Without, only they do.
 export function OverviewRow({
   title,
+  worker,
   where,
   why,
   time,
@@ -16,6 +18,7 @@ export function OverviewRow({
   onOpen,
 }: {
   title: string;
+  worker?: string; // the worker it runs on, which where names: a cloud before the title
   where: ReactNode; // its repo, and what else says where it is
   why?: string;
   time?: string;
@@ -28,7 +31,10 @@ export function OverviewRow({
   const body = (
     <>
       <span className="win-row-main">
-        <span className="overview-title">{title}</span>
+        <span className="overview-title">
+          <CloudIcon worker={worker} />
+          {title}
+        </span>
         <span className="win-row-meta">
           <span>{where}</span>
           {time && <span>{time}</span>}

@@ -139,6 +139,36 @@ svg.icon {
   display: block;
   flex: none;
 }
+/* The cloud before the name of what runs on a worker (CloudIcon): never cut or shrunk, the name is. In a line of text
+   (a row's name) it sits on the text's line; in a title bar or taskbar button it is an item of its own. */
+.cloud {
+  display: inline-block;
+  flex: none;
+}
+.win-row-name > .cloud {
+  margin-right: 0.4em;
+  vertical-align: -0.125em;
+}
+/* An Overview title wraps: beside its cloud, never under it, so the cloud isn't left on a line alone. */
+.overview-title:has(> .cloud) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+}
+.overview-title > .cloud {
+  top: 0.125em;
+}
+/* over the tap area a row's button stretches over the row, for its tooltip; a tap on it is still the button's */
+.win-row .cloud {
+  position: relative;
+  z-index: 1;
+}
+.win-title > .cloud {
+  font-size: 16px;
+}
+.task > .cloud {
+  font-size: 14px;
+}
 /* a primary button (a form's submit, or class="primary": Merge) is filled with the accent, which each theme sets; its
    hover mixes the fill toward the accent text, as the border accent wouldn't show on it. Disabled and pending, it
    dims and shows the progress cursor as every button does. */

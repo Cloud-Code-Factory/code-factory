@@ -226,6 +226,17 @@ h2 .more {
   font-weight: 600;
 }
 
+/* The cloud of a job on a worker (CloudIcon): in the title's line, which is cut at its other end. */
+.jobs .title .cloud {
+  display: inline-block;
+  margin-right: 0.6rem;
+  vertical-align: -0.125em;
+}
+
+.jobs .cloud svg {
+  display: block;
+}
+
 .jobs .elapsed,
 .jobs .status {
   text-align: right;
