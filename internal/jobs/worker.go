@@ -96,8 +96,10 @@ func (s screens) pane(id string, since time.Time) (tmux.PaneRead, bool) {
 	return r, ok && since.Before(s.at) && time.Since(s.at) < screensFresh
 }
 
-// readWorker is one round of WatchWorkers on worker alias, whose live jobs with a spool are jobs.
+// readWorker is one round of WatchWorkers on worker alias, whose live jobs with a spool are jobs. When the worker answers
+// but what it was asked can't be read, as with a full disk there, each screen is read on its own.
 func (m *Manager) readWorker(ctx context.Context, alias string, jobs []state.Job, grace time.Duration) {
+	jobs = m.asNow(jobs)
 	var panes []string
 	for _, j := range m.Store.Jobs() {
 		if j.Worker == alias && j.Status.Live() && j.Pane != "" {
@@ -121,7 +123,13 @@ func (m *Manager) readWorker(ctx context.Context, alias string, jobs []state.Job
 	if len(terms) == 0 {
 		return
 	}
-	if c.Tmux == nil || c.Tmux.Server < 0 {
+	var ws []tmux.Window
+	if c.Tmux != nil {
+		ws, ok = c.Tmux.Windows, c.Tmux.Server >= 0
+	} else {
+		ws, ok = m.terminalWindows(ctx, alias)
+	}
+	if !ok {
 		for _, t := range terms {
 			if t.Kind == state.TermClaude {
 				m.noteRead(window.OfTerminal(t), false)
@@ -129,11 +137,23 @@ func (m *Manager) readWorker(ctx context.Context, alias string, jobs []state.Job
 		}
 		return
 	}
-	for _, t := range m.stillRunning(ctx, terms, c.Tmux.Windows) {
+	for _, t := range m.stillRunning(ctx, terms, ws) {
 		if t.Kind == state.TermClaude {
 			m.checkTerminal(ctx, t, seen)
 		}
 	}
+}
+
+// asNow is those of jobs that are still live, as they are now: the round before may have handled hooks since they were
+// listed, and reading their spools from where they were then would handle those again.
+func (m *Manager) asNow(jobs []state.Job) []state.Job {
+	var out []state.Job
+	for _, j := range jobs {
+		if now, ok := m.Store.Job(j.ID); ok && now.Worker == j.Worker && now.Spool != "" && now.Status.Live() {
+			out = append(out, now)
+		}
+	}
+	return out
 }
 
 // ReadSpools reads what each live job on a worker has added to its spool since the last read, and the worker's usage
@@ -224,7 +244,7 @@ func (m *Manager) pruneOnReach(asked map[string][]state.Job) {
 }
 
 // collect reads the spools of jobs, all live on worker alias, its usage files, its tmux server and panes there (ids), in
-// one round trip, and handles what came but the panes, which are the caller's; it is false when it couldn't be read. Then it does what waited for the worker to answer (the restart check's pass over its jobs,
+// one round trip, and handles what came but the panes, which are the caller's; it is false when the worker couldn't be reached. Then it does what waited for the worker to answer (the restart check's pass over its jobs,
 // recoverWorker, and catchUp).
 func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job, panes ...string) (machine.Collected, bool) {
 	spools := make([]machine.Spool, len(jobs))
@@ -265,7 +285,7 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job, p
 		m.takeUsage(alias, c.Usage)
 	}
 	m.catchUp(ctx, alias)
-	return c, err == nil
+	return c, true
 }
 
 // handleGained handles what j's spool has gained (machine.Gained), up to a part.

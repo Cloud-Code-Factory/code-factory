@@ -445,3 +445,37 @@ func TestARefusingWorkerIsBackedOffAndCaughtUpWith(t *testing.T) {
 		t.Errorf("handled %q, want %q", handled(), append(want, "later"))
 	}
 }
+
+// A round's jobs may have been listed before the round before it had handled their hooks: those aren't handled again.
+func TestARoundListedBeforeTheLastEndedHandlesNoHookTwice(t *testing.T) {
+	m, j, spool, _, handled := spoolJob(t)
+	appendSpool(t, spool, hookLine("first", 0)+hookLine("second", 0))
+	listed := []state.Job{j}
+	m.readWorker(context.Background(), "cf-test", listed, time.Hour)
+	m.readWorker(context.Background(), "cf-test", listed, time.Hour)
+	if got := handled(); !slices.Equal(got, []string{"first", "second"}) {
+		t.Errorf("handled %q, want each once", got)
+	}
+}
+
+// A worker that answers, but whose spools and usage can't be read, as with its disk full, still has its screens checked.
+func TestAWorkerWhoseSpoolsCantBeReadHasItsScreensChecked(t *testing.T) {
+	m, j, _, _, _ := spoolJob(t)
+	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+		x.Status, x.WaitKind, x.Waiting, x.Pane, x.Window = state.NeedsYou, waitScreen, "a prompt on its screen", "%1", "@1"
+		x.Since = time.Now().Add(-time.Minute)
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "ssh")
+	script := "#!/bin/sh\ncase \"$*\" in *mktemp*) echo 'mktemp: No space left on device' >&2; exit 1;; *capture-pane*) printf '0 7\\n✻ Working… (3s · esc to interrupt)\\n'; exit 0;; esac\nexit 1\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.Workers = &workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}
+	m.readWorker(context.Background(), "cf-test", []state.Job{j}, time.Second)
+	if now, _ := m.Store.Job(j.ID); now.Status != state.Working {
+		t.Errorf("its answered prompt wasn't seen: %+v", now)
+	}
+}
