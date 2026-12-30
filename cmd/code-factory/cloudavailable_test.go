@@ -10,33 +10,7 @@ import (
 const (
 	noAddress   = `{"repos": []}`
 	withAddress = `{"repos": [], "remote": {"relay": {"cloudAddress": "https://cloud.example.net"}}}`
-	unavailable = "Code Factory Cloud isn't available yet"
 )
-
-// needsPlaceholder skips a test of Code Factory Cloud without an address once config.DefaultCloudAddress is a real one:
-// it then always has one.
-func needsPlaceholder(t *testing.T) {
-	t.Helper()
-	if (config.Relay{}).CloudAvailable() {
-		t.Skip("config.DefaultCloudAddress is a real address")
-	}
-}
-
-// Without an address, every `code-factory cloud` command says Code Factory Cloud isn't available yet, with a config
-// file or without one.
-func TestCloudCommandWithoutAnAddress(t *testing.T) {
-	needsPlaceholder(t)
-	dir := t.TempDir()
-	writeConfig(t, dir, noAddress)
-	for _, d := range []string{dir, t.TempDir()} {
-		for _, args := range [][]string{nil, {"sign-in"}, {"status"}, {"sign-out"}, {"nonsense"}, {"status", "extra"}} {
-			code, out, errOut := runCloud(t, d, args...)
-			if code != 1 || out != "" || errOut != "code-factory: "+unavailable+"\n" {
-				t.Errorf("cloud %v: %d %q %q", args, code, out, errOut)
-			}
-		}
-	}
-}
 
 func TestCloudUsageWithAnAddress(t *testing.T) {
 	dir := t.TempDir()
@@ -48,17 +22,9 @@ func TestCloudUsageWithAnAddress(t *testing.T) {
 	}
 }
 
-// `code-factory remote relay on` says the same, and changes nothing; off still works.
-func TestRemoteRelayWithoutAnAddress(t *testing.T) {
-	needsPlaceholder(t)
+// `code-factory remote relay on` refuses a config it can't read, and off turns the Relay level off without an account.
+func TestRemoteRelayAndTheConfig(t *testing.T) {
 	dir := t.TempDir()
-	if code, _, errOut := runRemote(t, dir, "relay", "on"); code != 1 || errOut != "code-factory: "+unavailable+"\n" {
-		t.Errorf("relay on, no config file: %d %q", code, errOut)
-	}
-	writeConfig(t, dir, noAddress)
-	if code, _, errOut := runRemote(t, dir, "relay", "on"); code != 1 || errOut != "code-factory: "+unavailable+"\n" {
-		t.Errorf("relay on: %d %q", code, errOut)
-	}
 	writeConfig(t, dir, `{"repos": [`)
 	if code, _, errOut := runRemote(t, dir, "relay", "on"); code != 1 || !strings.Contains(errOut, "reading the config") {
 		t.Errorf("relay on, a config that can't be read: %d %q", code, errOut)
@@ -72,7 +38,7 @@ func TestRemoteRelayWithoutAnAddress(t *testing.T) {
 	}
 }
 
-// The remote usage has the Relay level only with an address, and so has enroll's refusal.
+// The remote usage has the Relay level, and so has enroll's refusal, with the config's address or the default one.
 func TestRemoteUsageAndTheRelay(t *testing.T) {
 	check := func(name, config string, want bool) {
 		t.Helper()
@@ -91,6 +57,5 @@ func TestRemoteUsageAndTheRelay(t *testing.T) {
 		}
 	}
 	check("with an address", withAddress, true)
-	needsPlaceholder(t)
-	check("without one", noAddress, false)
+	check("the default address", noAddress, true)
 }

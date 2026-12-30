@@ -7,12 +7,11 @@ import (
 	"strings"
 )
 
-// DefaultCloudAddress is Code Factory Cloud's address when the config names none. Released versions keep calling it, so it
-// has to go on working. A Mac that never signs in sends nothing there.
+// DefaultCloudAddress is Code Factory Cloud's address when the config names none. Being a real address, it
+// shows Code Factory Cloud to everyone (Relay.CloudAvailable). A Mac that never signs in still sends nothing to it.
 const DefaultCloudAddress = "https://app.codefactory.cloud"
 
-// placeholderCloudAddress is what DefaultCloudAddress was before there was a production address: with it, Code Factory
-// Cloud isn't available (Relay.CloudAvailable). Leave it as it is.
+// placeholderCloudAddress is what DefaultCloudAddress is in a build that is to hide Code Factory Cloud: leave it as it is.
 const placeholderCloudAddress = "https://cloud.code-factory.invalid"
 
 // ErrCloudUnavailable refuses what needs Code Factory Cloud while it has no address (Relay.CloudAvailable).
