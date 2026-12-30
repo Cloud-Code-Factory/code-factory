@@ -4,8 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestSweepFoldersRemovesOnlyDeadRuns(t *testing.T) {
@@ -62,6 +64,18 @@ func TestSweepFoldersRemovesOnlyDeadRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = in.Close(); _ = orphan.Wait() })
+	// Start can return before the system shows the new program's environment: on Linux it reads as empty at first.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		all, err := processes(true)
+		if err == nil && slices.ContainsFunc(all, func(p process) bool {
+			return p.pid == orphan.Process.Pid && p.has("TMPDIR="+orphaned)
+		}) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the live test, %d, wasn't seen with its TMPDIR in 10 s (error %v)", orphan.Process.Pid, err)
+		}
+	}
 	stop()
 
 	here, err := place()
