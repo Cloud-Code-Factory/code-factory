@@ -275,7 +275,7 @@ func TestTerminalStaysWhenTypingFails(t *testing.T) {
 		return strings.Contains(out, "read-only")
 	})
 	if err := tm.Type(ctx, panes["work"], []byte("x")); err == nil {
-		t.Skip("this tmux takes keys with a read-only client attached")
+		testenv.SkipTmuxTakesKeys(t)
 	}
 	logged := captureLog(t)
 	write(ctx, t, c, websocket.MessageBinary, "dropped\r")
