@@ -111,8 +111,7 @@ export function RepoFields({
 // switch). onSave resolves once saved, or throws the reason.
 // label names the button where "Settings" alone wouldn't say whose (the app's Settings lists every repo). With gear,
 // the button is the gear icon (named "Settings for <repo>" unless label says otherwise), as in a repo's panel header.
-// With onRemove, the modal also has Remove repo, after a confirmation. open and setOpen are for a page that opens the modal
-// from elsewhere too.
+// With onRemove, the modal also has Remove repo, after a confirmation.
 export function RepoSettings({
   repo,
   accounts,
@@ -121,8 +120,6 @@ export function RepoSettings({
   onRemove,
   label,
   gear = false,
-  open: opened,
-  setOpen: onOpen,
 }: {
   repo: RepoState;
   accounts: Account[];
@@ -131,12 +128,8 @@ export function RepoSettings({
   onRemove?: (repo: string) => Promise<void>;
   label?: string;
   gear?: boolean;
-  open?: boolean;
-  setOpen?: (open: boolean) => void;
 }) {
-  const [own, setOwn] = useState(false);
-  const open = opened ?? own;
-  const setOpen = onOpen ?? setOwn;
+  const [open, setOpen] = useState(false);
   return (
     <>
       {gear ? (
