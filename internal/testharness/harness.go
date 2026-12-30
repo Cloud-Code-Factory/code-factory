@@ -999,7 +999,10 @@ func (s *Server) ghCalls(file string) [][]string {
 		s.t.Fatal(err)
 	}
 	var calls [][]string
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for line := range strings.Lines(string(b)) {
+		if !strings.HasSuffix(line, "\n") {
+			break // gh is still writing it
+		}
 		var c []string
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			s.t.Fatal(err)

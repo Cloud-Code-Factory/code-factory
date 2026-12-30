@@ -41,7 +41,8 @@ func githubWith(t *testing.T, pr string, asked func()) (cases string) {
 	t.Cleanup(srv.Close)
 	github.Refresh() // another test's sign-in is remembered
 	return `"api /") echo '{"current_user_url":"` + srv.URL + `/user"}' ;;
-"auth token") echo t ;;`
+"auth token") echo t ;;
+"config get http_unix_socket") ;;`
 }
 
 // slowEnding is a folder with a fake tmux whose window @1, a dead pane of job acme-1, takes its time to be killed: the

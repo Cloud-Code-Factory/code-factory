@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
@@ -38,9 +39,10 @@ func TestAnEndedReviewTerminalIsOffTheStateWhileItIsSeenTo(t *testing.T) {
 	if err := os.WriteFile(carryOn, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m.awaitEnd("t1")()
-	if ts := m.Store.Terminals(); len(ts) != 0 {
-		t.Errorf("still on the state file: %+v", ts)
+	for end := time.Now().Add(10 * time.Second); len(m.Store.Terminals()) != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("still on the state file: %+v", m.Store.Terminals())
+		}
 	}
 }
 
@@ -54,12 +56,44 @@ func TestATerminalBeingClosedIsOffTheStateOnceItsWindowIsGone(t *testing.T) {
 		WindowRecord: state.WindowRecord{Window: "@1", Pane: "%1"}})
 	m.Tmux = &tmux.Tmux{Bin: bin}
 	done := m.awaitEnd("t1") // as Close has it
-	m.ReadMacTmux(context.Background())
+	m.Terminals(context.Background())
 	if got := m.LastTerminals(context.Background()); len(got) != 0 {
 		t.Errorf("still in the state: %+v", got)
 	}
 	done()
 	if got := m.LastTerminals(context.Background()); len(got) != 1 {
 		t.Errorf("not in the state again after a Close that failed: %+v", got)
+	}
+}
+
+// Removing an ended terminal's worktree doesn't hold up the read of the Mac's tmux, and is begun once.
+func TestABackgroundReadDoesntWaitForAnEndedTerminal(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "tmux")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncase \"$*\" in *list-panes*) exit 0 ;; esac\necho '@9 %9 0  home'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := withTerminals(t, state.Terminal{ID: "t1", Repo: "o/r", Kind: state.TermShell, Name: "r-shell",
+		WindowRecord: state.WindowRecord{Window: "@1", Pane: "%1"}})
+	m.Tmux = &tmux.Tmux{Bin: bin}
+	done := m.awaitEnd("t1") // its worktree is being removed
+	read := make(chan struct{})
+	go func() {
+		m.ReadMacTmux(context.Background())
+		m.ReadMacTmux(context.Background())
+		close(read)
+	}()
+	select {
+	case <-read:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read waits for the terminal's end")
+	}
+	if got := m.LastTerminals(context.Background()); len(got) != 0 {
+		t.Errorf("still in the state: %+v", got)
+	}
+	done()
+	for end := time.Now().Add(10 * time.Second); len(m.Store.Terminals()) != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("never dropped")
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -39,6 +40,21 @@ func newClient(readSignIn func(context.Context) (signIn, error)) *client {
 	c.signIn = memory[signIn]{read: readSignIn, warn: warnSignIn, finish: true}
 	c.login = memory[login]{read: c.readLogin, warn: warnLogin}
 	return c
+}
+
+// over is the HTTP client that reaches GitHub as gh does with s: through its Unix socket, when it has one. What listens
+// there is spoken to in plain HTTP, whatever the address, as gh does.
+func (c *client) over(s signIn) *http.Client {
+	if s.socket == "" {
+		return c.http
+	}
+	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return new(net.Dialer).DialContext(ctx, "unix", s.socket)
+	}
+	return &http.Client{
+		Transport:     &http.Transport{DialContext: dial, DialTLSContext: dial, DisableKeepAlives: true},
+		CheckRedirect: sameHost,
+	}
 }
 
 // sameHost follows a redirect, as a renamed repo answers with, only within the API it came from: the token goes nowhere else.
@@ -247,7 +263,7 @@ func (c *client) send(ctx context.Context, s signIn, name string, request func(c
 	if r.Body != nil {
 		r.Header.Set("Content-Type", "application/json; charset=utf-8")
 	}
-	resp, err := c.http.Do(r)
+	resp, err := c.over(s).Do(r)
 	if err == nil {
 		a.status, a.header = resp.StatusCode, resp.Header
 		a.body, err = io.ReadAll(resp.Body)

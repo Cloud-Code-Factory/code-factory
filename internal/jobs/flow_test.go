@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
@@ -38,5 +40,27 @@ func TestStuckReasonWithoutAWindow(t *testing.T) {
 	m = &Manager{Tmux: &tmux.Tmux{Bin: "false"}}
 	if got, err := m.stuckReason(context.Background(), state.Job{Pane: "%7"}, pr); !errors.As(err, new(tmux.NotResponding)) {
 		t.Errorf("a tmux that can't be asked: %q %v", got, err)
+	}
+}
+
+// A merge that Auto couldn't type, its session not responding, no longer waits to be typed once Merge is Ask: it is for
+// your click then. Under Auto it goes on waiting while the session doesn't respond.
+func TestAMergeStopsWaitingForItsSessionOnceMergeIsAsk(t *testing.T) {
+	for merge, waits := range map[string]bool{config.MergeAuto: true, config.MergeAsk: false} {
+		m := withTerminals(t)
+		m.Cfg = &config.Config{Repos: []config.Repo{{Name: "o/r", Merge: merge}}}
+		m.Tmux = &tmux.Tmux{Bin: "false"}
+		if err := m.Store.Put(state.Job{ID: "a", Repo: "o/r", Pane: "%7", PR: 7, Status: state.AwaitingMerge, StepWaits: true}); err != nil {
+			t.Fatal(err)
+		}
+		m.stepAgain(context.Background(), "a")
+		for end := time.Now().Add(10 * time.Second); !m.startSettle("a step"); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("the step never ended")
+			}
+		}
+		if j, _ := m.Store.Job("a"); j.StepWaits != waits || j.Status != state.AwaitingMerge {
+			t.Errorf("Merge %s: waits %v, %s; want %v, awaiting merge", merge, j.StepWaits, j.Status, waits)
+		}
 	}
 }

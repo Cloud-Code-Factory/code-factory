@@ -148,7 +148,7 @@ func (m *Manager) ReadMacTmux(ctx context.Context) {
 		return
 	}
 	if err == nil {
-		m.stillRunning(ctx, open, ws)
+		m.dropInBackground(ctx, open, ws)
 	}
 	if len(window.InUse(m.Store.Jobs(), m.Store.Terminals(), "")) == 0 {
 		return
@@ -160,6 +160,16 @@ func (m *Manager) ReadMacTmux(ctx context.Context) {
 	m.mac.mu.Lock()
 	defer m.mac.mu.Unlock()
 	m.mac.pids = pids
+}
+
+// dropInBackground is stillRunning for the background read, which removing a worktree mustn't hold up: those of open that
+// have ended are off the state at once (noteEnded), and dropped on their own. One noted already is being dropped.
+func (m *Manager) dropInBackground(ctx context.Context, open []state.Terminal, ws []tmux.Window) {
+	_, gone := whichRun(open, ws)
+	gone = slices.DeleteFunc(gone, func(t state.Terminal) bool { return !m.noteEnded(t) })
+	if len(gone) > 0 {
+		go m.dropAll(ctx, gone)
+	}
 }
 
 // MacSlow is whether the Mac is slow now, as its tmux calls show.

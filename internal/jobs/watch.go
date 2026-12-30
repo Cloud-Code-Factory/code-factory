@@ -559,7 +559,7 @@ func (m *Manager) lostStop(ctx context.Context, j state.Job, idle bool, screen s
 	// a transcript still not found is somewhere machine.Transcript doesn't look. Before then, a screen idle and unchanged
 	// backgroundGrace times the grace still ends the turn (not more, for a job with background tasks too): the job
 	// mustn't stay busy for ever.
-	if still := m.idle.idleFor(j, true, mark, time.Now(), most); still < wait || !started && !j.Hooked && still < grace*backgroundGrace {
+	if still := m.idle.idleFor(j, true, mark, time.Now(), grace, most); still < wait || !started && !j.Hooked && still < grace*backgroundGrace {
 		return false
 	}
 	m.idle.forget(j.ID)

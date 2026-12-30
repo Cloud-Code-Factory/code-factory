@@ -142,7 +142,10 @@ const assignTimeout = 15 * time.Second
 func (m *Manager) assignTriaged(ctx context.Context, repo config.Repo, t state.Terminal) state.Terminal {
 	ctx, cancel := context.WithTimeout(ctx, assignTimeout)
 	defer cancel()
-	err := claims.AssignIfNobodys(ctx, repo, t.Issue, github.Login)
+	err := claims.AssignIfNobodys(ctx, repo, t.Issue, func(ctx context.Context) (string, error) {
+		github.Refresh() // gh makes the change as who it is signed in as now, which the login in memory may not be
+		return github.Login(ctx)
+	})
 	if err == nil {
 		return t
 	}
@@ -582,17 +585,22 @@ func (m *Manager) LastTerminals(ctx context.Context) []state.Terminal {
 }
 
 // noteEnded notes that t, on the Mac, was seen to have ended, so the state leaves it out until whoever claims its end is
-// through (claimEnd): a dropEnded of it must follow. Nothing for one on a worker, whose windows a state read reads.
-func (m *Manager) noteEnded(t state.Terminal) {
+// through (claimEnd): a dropEnded of it must follow. It is false when that was noted already. Nothing for one on a
+// worker, whose windows a state read reads.
+func (m *Manager) noteEnded(t state.Terminal) bool {
 	if t.Worker != "" {
-		return
+		return false
 	}
 	m.endMu.Lock()
 	defer m.endMu.Unlock()
+	if m.ended[t.ID] {
+		return false
+	}
 	if m.ended == nil {
 		m.ended = map[string]bool{}
 	}
 	m.ended[t.ID] = true
+	return true
 }
 
 // openTerminals is the state file's terminals that weren't closed.
@@ -648,16 +656,28 @@ func (m *Manager) terminals(ctx context.Context, askMac bool) []state.Terminal {
 // stillRunning is those of ts, all on the machine whose windows ws are, that still run; the others have ended, and
 // come off the list as Terminals says.
 func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tmux.Window) []state.Terminal {
-	var out, gone []state.Terminal
-	for _, t := range ts {
-		i := slices.IndexFunc(ws, window.OfTerminal(t).Is)
-		if i >= 0 && !ws[i].Dead {
-			out = append(out, t)
-			continue
-		}
+	out, gone := whichRun(ts, ws)
+	for _, t := range gone {
 		m.noteEnded(t) // all of them first: dropping one can wait on its worktree
-		gone = append(gone, t)
 	}
+	m.dropAll(ctx, gone)
+	return out
+}
+
+// whichRun is those of ts, all on the machine whose windows ws are, that still run, and those that have ended.
+func whichRun(ts []state.Terminal, ws []tmux.Window) (run, gone []state.Terminal) {
+	for _, t := range ts {
+		if i := slices.IndexFunc(ws, window.OfTerminal(t).Is); i >= 0 && !ws[i].Dead {
+			run = append(run, t)
+		} else {
+			gone = append(gone, t)
+		}
+	}
+	return run, gone
+}
+
+// dropAll drops the ended terminals gone, one after another (dropEnded).
+func (m *Manager) dropAll(ctx context.Context, gone []state.Terminal) {
 	var errs []error
 	for _, t := range gone {
 		if err := m.dropEnded(ctx, t); err != nil {
@@ -667,7 +687,6 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 	if err := errors.Join(errs...); err != nil {
 		slog.Warn("blank terminals: dropping the ended ones", "error", err)
 	}
-	return out
 }
 
 // dropEnded takes t, which has ended, off the state file: its window, dead, is killed while it is still its own, and

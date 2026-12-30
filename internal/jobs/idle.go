@@ -35,10 +35,10 @@ type idleMark struct {
 // idleFor notes a check at now that saw job j's pane idle, or not, with mark standing for what the session showed
 // (its screen and its transcript's size); it is how long the pane has read idle on every check since the first that
 // did, with j's status unchanged (its Since the same) and the same mark, less the time around checks that couldn't read
-// it (skip). One check adds at most most (0: no limit) to it: the checks thin out while the Mac is slow, and a job has to read
-// idle on as many of them as ever. 0 on that first check, and whenever the
-// pane didn't read idle.
-func (c *idleClock) idleFor(j state.Job, idle bool, mark string, now time.Time, most time.Duration) time.Duration {
+// it (skip). Up to grace, one check adds at most most (0: no limit) to it: the checks thin out while the Mac is slow, and
+// a job has to read idle on as many of them as ever. After that it is the time that passed. 0 on that first check, and
+// whenever the pane didn't read idle.
+func (c *idleClock) idleFor(j state.Job, idle bool, mark string, now time.Time, grace, most time.Duration) time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !idle {
@@ -55,7 +55,7 @@ func (c *idleClock) idleFor(j state.Job, idle bool, mark string, now time.Time, 
 	}
 	if !m.last.IsZero() {
 		idle := now.Sub(m.last)
-		if most > 0 {
+		if most > 0 && m.idle < grace {
 			idle = min(idle, most)
 		}
 		m.idle += idle

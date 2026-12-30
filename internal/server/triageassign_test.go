@@ -199,3 +199,16 @@ func TestAStalledGitHubDoesntHoldStartTriageUp(t *testing.T) {
 		t.Errorf("notices %q", ns)
 	}
 }
+
+// Once gh is signed in as someone else, Start triage assigns the issue to that login with no Refresh, though GitHub still
+// takes the old token: gh makes the change as who it is signed in as now.
+func TestStartTriageAssignsWhoGhIsSignedInAsNow(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := assignServer(t, true)
+	passes(s) // the login is in memory
+	s.SetMe("robin")
+	startTriage(t, s, "1")
+	if got := s.Assignees("acme/widgets", 1); !slices.Equal(got, []string{"robin"}) {
+		t.Errorf("#1 is assigned to %q, want robin", got)
+	}
+}

@@ -159,6 +159,9 @@ func Main() {
 		authLogin(dir, w, args[2:])
 		return
 	}
+	if slices.Equal(args, []string{"config", "get", "http_unix_socket"}) { // before signIn, as it needs none: it isn't set
+		return
+	}
 	me := signIn(dir, w, args)
 	if writes(args) {
 		lockWorld(dir)

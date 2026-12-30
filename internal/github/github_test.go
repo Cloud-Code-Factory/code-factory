@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -46,7 +49,7 @@ func start(t *testing.T, h http.HandlerFunc, tokens ...string) *fakeGitHub {
 		defer f.mu.Unlock()
 		token := f.tokens[min(f.lookups, len(f.tokens)-1)]
 		f.lookups++
-		return signIn{srv.URL, token}, nil
+		return signIn{api: srv.URL, token: token}, nil
 	})
 	return f
 }
@@ -259,7 +262,7 @@ func TestControlCharactersAreWrittenOut(t *testing.T) {
 // However it is printed, a sign-in doesn't show its token, nor does a failed read.
 func TestTheTokenIsNeverPrinted(t *testing.T) {
 	const token = "gho_secret"
-	s := signIn{"https://api.github.com", token}
+	s := signIn{api: "https://api.github.com", token: token}
 	f := start(t, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }, token)
 	_, _, err := get[int](t.Context(), f.client, "x")
 	if err == nil {
@@ -286,5 +289,31 @@ func TestCallName(t *testing.T) {
 		if got := callName(c.args); got != c.want {
 			t.Errorf("callName(%q) = %q, want %q", c.args, got, c.want)
 		}
+	}
+}
+
+// Where gh reaches GitHub through a Unix socket, so do the reads, in plain HTTP as gh speaks there.
+func TestReadsGoThroughGhsUnixSocket(t *testing.T) {
+	dir, err := os.MkdirTemp("", "cf") // a socket's path has to be short
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `[%q]`, r.Host+r.URL.Path+" "+r.Header.Get("Authorization"))
+	})}
+	go func() { _ = srv.Serve(l) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	c := newClient(func(context.Context) (signIn, error) {
+		return signIn{api: "https://api.github.invalid", token: "t", socket: socket}, nil
+	})
+	got, err := list[string](t.Context(), c, "repos/acme/widgets/issues")
+	if want := "api.github.invalid/repos/acme/widgets/issues Bearer t"; err != nil || !slices.Equal(got, []string{want}) {
+		t.Errorf("%q, %v; want %q", got, err, want)
 	}
 }

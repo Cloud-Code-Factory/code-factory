@@ -1329,7 +1329,7 @@ button.danger {
   gap: var(--s1) var(--s3);
   overflow-wrap: anywhere;
 }
-.run-facts > span:not([data-status], .job-unreachable),
+.run-facts > span:not([data-status], .job-unreachable, .not-responding),
 section[aria-labelledby="other-windows"] li > span:not(:first-child),
 section[aria-labelledby="accounts"] li > span {
   color: var(--muted);
@@ -1586,8 +1586,9 @@ body:has(.win-full) main {
   font-size: 12px;
   white-space: nowrap;
 }
-/* its worker can't be reached: kept, not failed, and not waiting on you */
-.job-unreachable {
+/* its worker can't be reached, or its screen can't be read: kept, not failed, and not waiting on you */
+.job-unreachable,
+.not-responding {
   display: inline-block;
   padding: 1px var(--s2);
   border-radius: 999px;

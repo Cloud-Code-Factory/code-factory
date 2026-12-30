@@ -159,7 +159,7 @@ func (s *Scheduler) settleHold() {
 
 // allHeldWhy is why every machine is held back from Auto, as the log says it, or "" when one isn't. The caller holds memMu.
 func (s *Scheduler) allHeldWhy() string {
-	slow := s.Placement != nil && s.Placement.MacSlow != nil && s.Placement.MacSlow()
+	slow := s.macSlow()
 	if !s.mem[""] && !slow {
 		return ""
 	}
@@ -193,11 +193,16 @@ func (s *Scheduler) machinesHeldWhy() string {
 	return s.heldWhy
 }
 
+// macSlow is whether the Mac is slow now.
+func (s *Scheduler) macSlow() bool {
+	return s.Placement != nil && s.Placement.MacSlow != nil && s.Placement.MacSlow()
+}
+
 // MacSlowChanged is told as the Mac becomes slow or recovers (slowness.Mac.OnChange): Auto's hold follows at once. A pass,
 // which would only add to the load of a slow Mac, is asked for once it keeps up.
 func (s *Scheduler) MacSlowChanged() {
 	s.settleHold()
-	if s.Placement == nil || s.Placement.MacSlow == nil || !s.Placement.MacSlow() {
+	if !s.macSlow() {
 		s.Kick()
 	}
 }

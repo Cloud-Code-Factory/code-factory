@@ -80,8 +80,9 @@ func TestARepeatedReadStartsGhOnlyForItsToken(t *testing.T) {
 			t.Errorf("GitHub wasn't asked for %q", read)
 		}
 	}
+	signIn := []string{"api /", "auth token", "config get http_unix_socket"}
 	for _, r := range s.GhRuns()[runs:] {
-		if !slices.Equal(r, []string{"api", "/"}) && !slices.Equal(r, []string{"auth", "token"}) {
+		if !slices.Contains(signIn, strings.Join(r, " ")) {
 			t.Errorf("gh was run: %q", r)
 		}
 	}

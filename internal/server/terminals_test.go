@@ -570,6 +570,10 @@ func TestBlankClaudesWorktreeOnClose(t *testing.T) {
 				case "exit":
 					s.TypeInto(bt.Name, "!exit")
 					s.WaitFor("it to drop off", func() bool { return len(terminalsNow(t, s).Terminals) == 0 })
+					s.WaitFor("its worktree to be seen to", func() bool { // it stays on the state file until then
+						b, err := os.ReadFile(filepath.Join(s.Dir, "state.json"))
+						return err == nil && !strings.Contains(string(b), bt.ID)
+					})
 				}
 				_, statErr := os.Stat(wt)
 				_, hasBranch := git(t, folder, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)

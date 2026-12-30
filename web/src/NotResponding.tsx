@@ -8,7 +8,7 @@ export function NotResponding({ of }: { of: Job | BlankTerminal }) {
   const { lastRead } = of.notResponding;
   const text = `Not responding, ${lastRead ? `last read ${clock(lastRead)}` : "not read yet"}`;
   return (
-    <span className="job-unreachable not-responding" title={`${text}: its screen can't be read, so what is shown of it may be old. Code Factory keeps trying`}>
+    <span className="not-responding" title={`${text}: its screen can't be read, so what is shown of it may be old. Code Factory keeps trying`}>
       {text}
     </span>
   );

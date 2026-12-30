@@ -160,11 +160,17 @@ func (m *Manager) mergeWaiting(ctx context.Context, which func(state.Job) bool) 
 		if j.Status != state.AwaitingMerge || !which(j) {
 			continue
 		}
-		if live, ok := m.Cfg.Repo(j.Repo); !ok || live.Merge != config.MergeAuto {
+		if !m.mergesByItself(j.Repo) {
 			continue
 		}
 		m.typeStepFrom(ctx, state.AwaitingMerge, j, MergeLine, state.StepMerge, state.Merging, j.PR, j.PRURL)
 	}
+}
+
+// mergesByItself is whether repo's Merge is Auto now.
+func (m *Manager) mergesByItself(repo string) bool {
+	live, ok := m.Cfg.Repo(repo)
+	return ok && live.Merge == config.MergeAuto
 }
 
 // Merge is your Merge click: it types /code-factory:merge into a job whose pull request is open and waits (for the
@@ -253,7 +259,7 @@ func (m *Manager) stepWaits(j state.Job, err error) bool {
 }
 
 // stepAgain takes the step that waited for job id's session to respond, on its own: it reads GitHub and waits on m.mu.
-// What the step is, is decided afresh.
+// What the step is, is decided afresh: a merge that waits for your click by now is none.
 func (m *Manager) stepAgain(ctx context.Context, id string) {
 	key := id + " step"
 	if !m.startSettle(key) {
@@ -264,6 +270,15 @@ func (m *Manager) stepAgain(ctx context.Context, id string) {
 		ctx := context.WithoutCancel(ctx)
 		m.turnEnded(ctx, id)
 		m.mergeWaiting(ctx, func(j state.Job) bool { return j.ID == id && j.StepWaits })
+		if _, _, err := m.Store.Update(id, func(x *state.Job) bool {
+			if !x.StepWaits || x.Status != state.AwaitingMerge || m.mergesByItself(x.Repo) {
+				return false
+			}
+			x.StepWaits = false
+			return true
+		}); err != nil {
+			slog.Error("saving that a job's next step no longer waits for its session", "job", id, "error", err)
+		}
 	}()
 }
 

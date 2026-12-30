@@ -14,8 +14,9 @@ import (
 // signIn is gh's sign-in on the Mac: its token, and the address of the API that takes it. The token is a secret, kept in
 // memory only (ADR 0021): it goes in the Authorization header of a request to that address, and nowhere else.
 type signIn struct {
-	api   string // such as https://api.github.com
-	token string
+	api    string // such as https://api.github.com
+	token  string
+	socket string // the Unix socket gh reaches GitHub through (its http_unix_socket setting), or ""
 }
 
 // String leaves the token out, should a signIn ever be printed or logged.
@@ -57,7 +58,16 @@ func readSignIn(ctx context.Context) (signIn, error) {
 	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
 		return signIn{}, errors.New("gh auth token: gh's answer isn't a token")
 	}
-	return signIn{api: api, token: token}, nil
+	return signIn{api: api, token: token, socket: unixSocket(ctx)}, nil
+}
+
+// unixSocket is gh's http_unix_socket setting, "" without one: a gh that can't say has none.
+func unixSocket(ctx context.Context) string {
+	out, err := runGh(ctx, "config", "get", "http_unix_socket")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // safeAddress says whether the token may be sent to api: over HTTPS, or to this machine itself, as the tests' GitHub is.
