@@ -428,8 +428,8 @@ func terminalEnv(env []string, goos string) []string {
 	return out
 }
 
-// utf8Locale is a UTF-8 locale every machine running goos has: macOS always installs en_US.UTF-8, which a Linux worker
-// often hasn't generated.
+// utf8Locale is the UTF-8 locale a machine running goos is sure, or on Linux most likely, to have: macOS always installs
+// en_US.UTF-8, which a Linux worker often hasn't generated, where C.UTF-8 is missing only from old distributions.
 func utf8Locale(goos string) string {
 	if goos == "darwin" {
 		return "en_US.UTF-8"

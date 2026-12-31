@@ -78,6 +78,8 @@ first prompt through its merge. A job you [resume](#resuming-a-job) goes on in t
 builds only the tickets that have it; the spec itself [doesn't need it](/docs/concepts/queue/#specs). When its work is
 done and it has no pull request yet, Code Factory types `/code-factory:pull-request` into it; when the pull request is
 to be merged, `/code-factory:merge`.
+The session starts with a UTF-8 locale when Code Factory has none to pass on, as [every terminal
+does](/docs/concepts/terminals/).
 
 Each running job's session shows as a window on the console's desktop, where you can watch it and type into it. **Show
 window**, a window icon in the **Terminals** view and a button in **Needs you**, brings it to the front. Because sessions run in tmux and not

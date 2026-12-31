@@ -26,6 +26,10 @@ and starts with Remote Control on, as a job's does, so you can reach it from you
 window's name: such as `code-factory-claude-7079` for a blank one, `code-factory-triage-9` for issue 9's triage terminal,
 and `code-factory-review-20` for pull request 20's review terminal.
 
+When Code Factory's own environment, or the worker's, sets no locale (`LC_ALL`, `LC_CTYPE` or `LANG`), every terminal and
+job starts with a UTF-8 one: `LANG=en_US.UTF-8` on a Mac, `LANG=C.UTF-8` on Linux. For another in a shell, set `LANG` in
+its startup file, such as `~/.zshrc`.
+
 ## Closing a terminal
 
 The X at the far right of a terminal's window, **Close**, ends the terminal and whatever is running in it, as the X on
@@ -43,9 +47,6 @@ The X of a tmux window Code Factory didn't open only closes the view, without as
 These are the shell and the Claude session you open with **Shell** and **Claude** in the repo's card.
 
 A **Shell** works in the repo's own checkout, not in a worktree, so you can look around and run commands there.
-When Code Factory's own environment, or the worker's, sets no locale (`LC_ALL`, `LC_CTYPE` or `LANG`), every terminal and
-job starts with a UTF-8 one: `LANG=en_US.UTF-8` on a Mac, `LANG=C.UTF-8` on Linux. For another in a shell, set `LANG` in
-its startup file, such as `~/.zshrc`.
 
 A **Claude** terminal works in a worktree and branch of its own, as a job does, so it never shares the checkout with
 another session: `.claude/worktrees/term-<id>` in the repo, on the branch `code-factory/term-<id>`, starting
