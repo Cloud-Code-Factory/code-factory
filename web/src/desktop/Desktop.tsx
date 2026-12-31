@@ -142,7 +142,7 @@ export interface DeskItem {
   status?: string;
   statusKey?: string;
   worker?: string;
-  taskWorker?: string; // an unowned tmux window's worker: named on its taskbar button, but not in its title bar or the Windows list, where only its icon (WorkerIcon) says it
+  taskWorker?: string; // an unowned tmux window's worker: named on its taskbar button, but not in its title bar or the Windows list, where only its icon (MachineIcon) says it
   why?: string; // waiting on you: why, as Needs you says it, and what to know before answering
   note?: string;
   details?: ReactNode; // what else the row shows: a job's issue links, pull request, use figures and error

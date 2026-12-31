@@ -75,7 +75,7 @@ import { useFavicon } from "./favicon";
 import { MachineFigures } from "./Resources";
 import { SlowMac } from "./SlowMac";
 import { UpdateBanner, updateShown } from "./Update";
-import { kindsOf, WorkerKinds } from "./WorkerIcon";
+import { kindsOf, WorkerKinds } from "./MachineIcon";
 import { browserPush } from "./webPush";
 import { InstallBanner } from "./Install";
 import { consoleLevel } from "./webInstall";

@@ -1,5 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import { WorkerIcon } from "../WorkerIcon";
+import { MachineIcon } from "../MachineIcon";
 import { useKeyboardFit } from "../keyboardFit";
 import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
 import { TAP_SLOP } from "../terminalGestures";
@@ -272,7 +272,7 @@ export function WindowFrame(p: {
             </svg>
           </button>
         )}
-        <WorkerIcon worker={p.worker} spoken={p.workerUnnamed} />
+        <MachineIcon worker={p.worker} spoken={p.workerUnnamed} />
         <div className="win-heading">
           {p.heading}
           {p.attention && (

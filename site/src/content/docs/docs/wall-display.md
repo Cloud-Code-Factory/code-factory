@@ -12,9 +12,9 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 
 - **Needs you** takes over all but the foot of the screen as soon as something waits on you, with what has waited longest
   large.
-- **Running now** lists each running job, the machine it runs on, for how long, and its status. A server or a
-  cloud before the title means the job is on a worker, and
-  [which kind](/docs/using-the-console/#which-machine-a-window-is-on).
+- **Running now** lists each running job, the machine it runs on, for how long, and its status. The icon
+  before the title says which machine too: [an Apple logo](/docs/using-the-console/#which-machine-a-window-is-on) for the
+  Mac, a server or a cloud for a worker.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each

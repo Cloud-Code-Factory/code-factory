@@ -1,8 +1,8 @@
-import { WorkerIcon } from "../WorkerIcon";
+import { MachineIcon } from "../MachineIcon";
 
 // The taskbar: a button per window, minimized or not, and one per tmux window code-factory doesn't own that isn't
 // open yet, in one A to Z order by name (Desktop.tsx sorts them, with order.ts). A click shows a window (or minimizes the one in front); a window waiting on you shows a badge, and
-// flashes when it starts waiting. A window on a worker has the worker's icon before its name and the worker in a tag after it; the name is cut short first
+// flashes when it starts waiting. A window has its machine's icon before its name, and one on a worker the worker in a tag after it; the name is cut short first
 // (console.css). Written fresh after the console's Taskbar (SOURCE.md), cut down: no spaces, laptop
 // marks, tints or reordering tmux windows by dragging.
 
@@ -37,7 +37,7 @@ export function Taskbar({ items, onActivate }: { items: TaskItem[]; onActivate: 
             data-flash={it.flash || undefined}
             onClick={() => onActivate(it.key)}
           >
-            <WorkerIcon worker={it.worker} tooltip={false} />
+            <MachineIcon worker={it.worker} tooltip={false} />
             <span className="task-label">{it.name}</span>
             {it.worker && <span className="task-worker">{it.worker}</span>}
             {it.attention && (
