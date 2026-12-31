@@ -26,11 +26,12 @@
 //     `!stop-shells-late` as that but drawing its finished line a moment after the hook, `!stop-bare <message>` fires the Stop hook with no message (read from the transcript), `!stop-lost` ends the turn
 //     with no Stop hook (as if its post was lost), `!notify <type>` fires the Notification hook of that type at an
 //     idle screen, `!notify-shells <type>` at one saying background shells still run (`!notify-shells-wrapped <type>` with
-//     that line wrapped, as on a narrow pane), `!idle-shells-late` fires
-//     idle_prompt at a busy screen and then draws that line, `!shells-running` draws that line with no hook,
+//     that line wrapped, as on a narrow pane, `!notify-monitor <type>` with a monitor on it), `!stop-bg-idle` fires the
+//     Stop hook with a background task running and then idle_prompt, its screen saying nothing of the task, `!idle-shells-late` fires
+//     idle_prompt at a busy screen and then draws that line, `!shells-running` draws that line with no hook (`!monitor-running` with a monitor on it),
 //     `!stop-ask` fires the Stop hook with a permission dialog on screen, `!question` shows a question's dialog and `!trust` the folder-trust check (no
 //     hook), `!plain <message>` ends the turn on Claude Code's own screen, the message above its input box, with no hook
-//     (`!plain-shells <message>` with background shells still running), `!clear` empties that screen as /clear does,
+//     (`!plain-shells <message>` with background shells still running, `!plain-monitor <message>` with a monitor), `!clear` empties that screen as /clear does,
 //     `!first-run` Claude Code's first-run theme picker and `!login` its "Select login method" (no hook, no
 //     transcript), `!starting` a still, idle-looking startup screen with no transcript yet, `!quiet-run` prints a line every 50ms with no working line until the next cue (a long tool run), `!exit`
 //     ends the session (as a crash or /exit would), `!sh <script>` runs script with sh in the session's folder and

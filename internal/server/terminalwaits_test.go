@@ -130,12 +130,13 @@ func TestAClaudeTerminalWithAPromptNeedsYou(t *testing.T) {
 }
 
 // A plain-text question waits until the screen no longer ends on it, across a restart with no second notification. A turn
-// that ended any other way, or with background shells still running, doesn't wait.
+// that ended any other way, or with background shells or a monitor still running, doesn't wait.
 func TestAPlainQuestionWaitsUntilItIsGone(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := widgets(t, testharness.Options{})
 	bt := openBlank(t, s, "acme/widgets", "claude")
-	for _, line := range []string{"!plain Why did it fail? A limit, which I raised.", "!plain-shells Shall I merge it once CI passes?"} {
+	for _, line := range []string{"!plain Why did it fail? A limit, which I raised.", "!plain-shells Shall I merge it once CI passes?",
+		"!plain-monitor Shall I merge it when the monitor reports?"} {
 		s.TypeInto(bt.Name, line)
 		_, msg, _ := strings.Cut(line, " ")
 		s.WaitFor("the turn to end", func() bool { return strings.Contains(s.Screen(bt.Name), "⏺ "+msg) })

@@ -51,6 +51,7 @@ func TestLastMessageAsks(t *testing.T) {
 
 		"shells running, above a long answer": {"⏺ Which one?\n\n✻ Worked for 3s · done 11:15 AM · 2 shells\n  still running\n\n" +
 			under(79, "the first"+strings.Repeat("\n  and more", 30)), AsksNo},
+		"a monitor running":      {"⏺ Which one?\n\n✻ Baked for 0s · done 4:33 PM · 1 shell, 1 monitor still running\n\n" + box, AsksNo},
 		"a statement":            {"⏺ Done." + finished + box, AsksNo},
 		"a question earlier":     {"⏺ Why did it fail?\n\n  A limit. I raised it." + finished + box, AsksNo},
 		"in the same paragraph":  {"⏺ Which one? Let me know." + finished + box, AsksNo},

@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"cmp"
 	"net/http"
 	"slices"
 	"strings"
@@ -405,16 +406,17 @@ func notified(t *testing.T, s *testharness.Server) {
 	})
 }
 
-// A session whose turn is over while background shells still run (the skills wait on CI and the Claude review in
+// A session whose turn is over while background shells or a monitor still run (the skills wait on CI and the Claude review in
 // them) sits at its prompt, and about a minute later Claude Code sends idle_prompt. Nothing waits on you: the job stays
-// working, or merging, and out of Needs you, whether the screen already said the shells run when the hook arrived or
-// says so just after (the hook's settle reads it), and a job already in Needs you from idle_prompt goes back on the
+// working, or merging, and out of Needs you, whether the screen already said they run when the hook arrived or
+// says so just after (the hook's settle reads it), or only the last Stop hook did; and a job already in Needs you from idle_prompt goes back on the
 // next screen check once its screen says so, even with the finished line wrapped on a narrow pane.
 // Once the session says it is done, the flow goes on.
-func TestIdlePromptWhileBackgroundShellsRunIsntNeedsYou(t *testing.T) {
+func TestIdlePromptWhileBackgroundTasksRunIsntNeedsYou(t *testing.T) {
 	testharness.Parallel(t)
 	for _, step := range []string{"working", "merging"} {
-		for _, cue := range []string{"!notify-shells idle_prompt", "!notify-shells-wrapped idle_prompt", "!idle-shells-late", "!notify idle_prompt"} {
+		for _, cue := range []string{"!notify-shells idle_prompt", "!notify-shells-wrapped idle_prompt", "!idle-shells-late",
+			"!notify-monitor idle_prompt", "!stop-bg-idle", "!notify idle_prompt", "!notify idle_prompt, then !monitor-running"} {
 			t.Run(step+" "+cue, func(t *testing.T) {
 				var s *testharness.Server
 				var j job
@@ -425,21 +427,26 @@ func TestIdlePromptWhileBackgroundShellsRunIsntNeedsYou(t *testing.T) {
 					s, j, branch = merging(t)
 					s.WaitFor("merging", func() bool { return jobByID(s, j.ID).Status == "merging" })
 				}
+				cue, then, _ := strings.Cut(cue, ", then ")
+				before := len(s.Notifications()) // a merging job's: it waited for the Merge click
 				s.TypeInto(j.Name, cue)
 				notified(t, s)
 				if cue == "!notify idle_prompt" {
-					// In Needs you from idle_prompt with nothing running; then the screen says shells run, with no hook:
+					// In Needs you from idle_prompt with nothing running; then the screen says tasks run, with no hook:
 					// only the screen check can take it out.
 					s.WaitFor("needs you", func() bool { got, _ := status(s, j.ID); return got == "needs-you" })
 					if _, st := status(s, j.ID); len(st.NeedsYou) != 1 || st.NeedsYou[0].Kind != "idle_prompt" {
 						t.Fatalf("needs you: %+v, want one idle_prompt wait", st.NeedsYou)
 					}
-					s.TypeInto(j.Name, "!shells-running")
+					s.TypeInto(j.Name, cmp.Or(then, "!shells-running"))
 					s.WaitFor("back to "+step, func() bool { got, _ := status(s, j.ID); return got == step })
 				}
 				time.Sleep(8 * testharness.ScreenCheck)
 				if got, st := status(s, j.ID); got != step || len(st.NeedsYou) != 0 {
-					t.Errorf("with background shells running: %q %+v", got, st.NeedsYou)
+					t.Errorf("with background tasks running: %q %+v", got, st.NeedsYou)
+				}
+				if n := s.Notifications()[before:]; cue != "!notify idle_prompt" && len(n) != 0 {
+					t.Errorf("notified: %q", n)
 				}
 
 				if step == "working" {
@@ -464,6 +471,21 @@ func TestIdlePromptWithNothingRunningIsNeedsYou(t *testing.T) {
 	time.Sleep(8 * testharness.ScreenCheck)
 	if got, st := status(s, j.ID); got != "needs-you" || len(st.NeedsYou) != 1 {
 		t.Errorf("after the screen checks: %q %+v", got, st.NeedsYou)
+	}
+}
+
+// A permission prompt on the screen puts a job whose last Stop hook listed running background tasks in Needs you, with
+// its hook or without.
+func TestAPermissionPromptAfterAStopWithBackgroundTasksIsNeedsYou(t *testing.T) {
+	testharness.Parallel(t)
+	for _, cue := range []string{"!ask", "!ask-quiet"} {
+		t.Run(cue, func(t *testing.T) {
+			s, j := startedJob(t)
+			s.TypeInto(j.Name, "!stop-bg-idle")
+			notified(t, s)
+			s.TypeInto(j.Name, cue)
+			s.WaitFor("needs you", func() bool { got, _ := status(s, j.ID); return got == "needs-you" })
+		})
 	}
 }
 
