@@ -729,7 +729,11 @@ func (s *Server) Confirm() {
 // <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
 // <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session with the words in it, a line in ../refused.log for each. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
-// (Server.WorkerKex).
+// (Server.WorkerKex). While <WorkerHome>/../full exists (Server.WorkerReadsFail), a command that makes a temporary file fails.
+//
+// It refuses a command as a Fly Sprite's SSH side does, which checks its quotes before running it: a backslash escapes what
+// comes after it, in single quotes too, where a shell takes it as it is, and quotes left open are an invalid_command. Tried
+// on a real Sprite (#368): echo 'a\' is refused, and echo 'a\' 'b\' runs.
 const fakeSSH = `#!/bin/sh
 echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
 while [ $# -gt 0 ]; do
@@ -760,6 +764,21 @@ if [ -n "$verbose" ]; then
 	echo "debug1: kex: host key algorithm: ssh-ed25519" >&2
 	echo "debug1: kex: server->client cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
 	echo "debug1: kex: client->server cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
+fi
+if ! printf '%s\n' "$*" | LC_ALL=C awk '{
+	n = length($0)
+	for (i = 1; i <= n; i++) {
+		c = substr($0, i, 1)
+		if (c == "\\") i++
+		else if (open == "" && (c == "\"" || c == "\047")) open = c
+		else if (c == open) open = ""
+	}
+} END { exit open != "" }'; then
+	echo "SSH exec failed: invalid_command" >&2
+	exit 1
+fi
+if [ -e "$FAKE_WORKER_HOME/../full" ]; then
+	case "$*" in *mktemp*) echo "mktemp: No space left on device" >&2; exit 1 ;; esac
 fi
 HOME="$FAKE_WORKER_HOME"; FAKE_ON_WORKER=1; export HOME FAKE_ON_WORKER
 cd "$HOME" || exit 255
@@ -850,6 +869,22 @@ func (s *Server) WorkerDown(down bool) {
 		return
 	}
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerReadsFail makes the reads of what the fake worker's jobs do fail there, as on a full disk, or work again: the
+// worker still answers (Options.FakeWorker).
+func (s *Server) WorkerReadsFail(fail bool) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "full")
+	var err error
+	if fail {
+		err = os.WriteFile(f, nil, 0o600)
+	} else {
+		err = os.Remove(f)
+	}
+	if err != nil {
 		s.t.Fatal(err)
 	}
 }

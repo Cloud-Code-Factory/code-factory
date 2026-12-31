@@ -410,10 +410,11 @@ func (t *Tmux) SendKeys(ctx context.Context, pane, keys string, literal bool) er
 }
 
 // Most text one tmux call carries, and most one send-keys word carries: tmux refuses a command over its message size
-// (about 16 KiB).
+// (about 16 KiB). Over ssh, an apostrophe takes 16 bytes of the one word the command is (workers.SSH.Cmd), which Linux
+// holds to 128 KiB.
 const (
-	maxChunk = 8 << 10
-	maxBatch = 8 << 10
+	maxChunk = 6 << 10
+	maxBatch = 6 << 10
 )
 
 // keyNames are the escape sequences Type gives tmux as keys, so tmux encodes them as the pane's app asked.

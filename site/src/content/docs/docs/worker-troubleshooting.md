@@ -8,8 +8,8 @@ line. Then go to what you see:
 
 - **[Needs you](#needs-you)**: something stops all its jobs, such as a missing tool or a [locked
   Keychain](#keychain-locked-macos-workers).
-- **[Ready, with a warning](#ready-with-a-warning)**: something holds back some repos' jobs, or the connection uses
-  [outdated encryption](#outdated-encryption).
+- **[Ready, with a warning](#ready-with-a-warning)**: something holds back some repos' jobs, its [jobs can't be
+  read](#jobs-that-cant-be-read), or the connection uses [outdated encryption](#outdated-encryption).
 - **[Unreachable](#unreachable)**, or a job with a **worker unreachable** badge: SSH doesn't connect, sometimes [though it
   does from a terminal](#no-route-to-host-but-ssh-works-in-a-terminal).
 - **[Asleep](#asleep)**: a Fly Sprite with nothing running there.
@@ -103,6 +103,7 @@ it holds back, if any:
 | **acme/api needs docker, and its daemon doesn't answer**: `docker` is there but can't be used | That repo's jobs | Run what the **Tools** step shows: see [Docker on a worker](/docs/where-jobs-run/#docker-on-a-worker) |
 | **Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** | Nothing, but that repo's builds may fail | [**Install**](/docs/where-jobs-run/#tools-a-repo-needs) in the **Tools** step |
 | The SSH connection uses outdated encryption | Nothing | [Update the SSH server or your settings](#outdated-encryption) |
+| **What its jobs do can't be read** | Nothing, but Code Factory may not notice that a job there ended or needs you | [See why](#jobs-that-cant-be-read) |
 
 A Fly Sprite can also have a note that it [can't hold itself awake](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs).
 
@@ -129,6 +130,17 @@ It is only a warning: the worker stays ready and jobs run there. To fix it:
 
 Code Factory reads this when you add a worker, when you click **Check again**, and about once a day; an asleep Fly Sprite is
 never woken for it. Behind a `ProxyJump`, only the worker's own connection counts, not the jump host's.
+
+### Jobs that can't be read
+
+Every 2 seconds Code Factory reads what the jobs on a worker do: whether one ended its turn, asks for something or finished.
+When the worker answers but those reads keep failing for about 10 seconds, the worker shows **What its jobs do can't be
+read**, with the error in the Mac's console. The jobs themselves go on, but their status here may be old. Open a job's terminal to see
+where it stands.
+
+Fix what the error names, such as a full disk (`No space left on device`). The warning goes with the first read that works, and
+what the jobs did meanwhile is caught up with. If the error isn't about the worker itself,
+[update Code Factory](/docs/updating/).
 
 ## Unreachable
 

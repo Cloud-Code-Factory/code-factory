@@ -200,8 +200,27 @@ func (s SSH) cmd(ctx context.Context, alias, script string, tty bool, ctl string
 	if tty {
 		args = append([]string{"-t"}, args...)
 	}
-	// The worker's login shell may be any (fish, csh): the script always runs under sh.
-	return exec.CommandContext(ctx, s.bin(), append(args, "/bin/sh -c "+shellQuote(script))...)
+	return exec.CommandContext(ctx, s.bin(), append(args, underSh(script))...)
+}
+
+// underSh is the command line that runs script with /bin/sh, whatever the shell that reads it. A worker's login shell may
+// be any, and before it a Fly Sprite's SSH side refuses a line whose quotes it takes to be unbalanced (invalid_command):
+// both it and fish read a backslash before a quote in single quotes as an escape, which sh doesn't, and csh takes no
+// newline or ! there. So none of these is in the line: each quote, backslash, !, % and byte that isn't printable ASCII goes as
+// a backslash and its three octal digits, which the first sh's printf, whose format it is, turns back. The rest stays as it is, to be read in ps and a
+// log. The second sh runs the script as sh -c alone would, its input and terminal untouched.
+func underSh(script string) string {
+	var b strings.Builder
+	b.WriteString(`/bin/sh -c 'exec /bin/sh -c "$(printf "$1")"' sh '`)
+	for i := range len(script) {
+		if c := script[i]; c < ' ' || c > '~' || strings.IndexByte(`'"\!%`, c) >= 0 {
+			fmt.Fprintf(&b, `\%03o`, c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
 }
 
 // IsUnreachable says whether err, from running a Cmd, is ssh not getting through (exit 255) rather than the script
@@ -447,6 +466,9 @@ func claudeCommand(config, alias, claude, dir, args string) string {
 			d = remotePath(d)
 		}
 		remote = "CLAUDE_CONFIG_DIR=" + d + " " + remote
+	}
+	if strings.Contains(remote, `\`) { // a folder with a quote or a backslash in its name
+		remote = underSh(remote)
 	}
 	alias = shellWord(alias)
 	ssh := "ssh"
@@ -1070,6 +1092,9 @@ func (r Readiness) ForRemote(alias string) Readiness {
 		if p.Kind == ProblemOtherLogin {
 			p.Login, p.MacLogin, p.Text = nil, nil, differentLogin(p.Account, alias, "", "")
 			out.Problems[i] = p
+		}
+		if p.Kind == ProblemReads {
+			out.Problems[i].Error = ""
 		}
 	}
 	for i, c := range r.Accounts {

@@ -174,7 +174,7 @@ esac
 		tmux: &tmux.Tmux{Bin: "tmux", Socket: sock},
 		trips: func() int {
 			b, _ := os.ReadFile(filepath.Join(home, "..", "ssh.log"))
-			return strings.Count(string(b), "/bin/sh -c 'PATH=") // each command over ssh starts so (workers.SSH.Cmd)
+			return strings.Count(string(b), " sh 'PATH=") // each command over ssh starts so (workers.SSH.Cmd)
 		},
 		repo: config.Repo{Name: "acme/widgets", Folder: testharness.GitRepo(t)},
 		base: func(t *testing.T) string { return git(t, src, "rev-parse", "HEAD") },
