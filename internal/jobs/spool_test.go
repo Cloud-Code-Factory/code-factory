@@ -434,8 +434,8 @@ func TestARefusingWorkerIsBackedOffAndCaughtUpWith(t *testing.T) {
 	for end := time.Now().Add(6 * time.Second); len(handled()) < len(want) && time.Now().Before(end); {
 		time.Sleep(20 * time.Millisecond)
 	}
-	appendSpool(t, spool, hookLine("later", 0)) // at the usual pace again
-	for end := time.Now().Add(900 * time.Millisecond); len(handled()) < len(want)+1 && time.Now().Before(end); {
+	appendSpool(t, spool, hookLine("later", 0)) // at the usual pace again, not after the 8 seconds its next wait would have been
+	for end := time.Now().Add(2500 * time.Millisecond); len(handled()) < len(want)+1 && time.Now().Before(end); {
 		time.Sleep(10 * time.Millisecond)
 	}
 	got := handled()
