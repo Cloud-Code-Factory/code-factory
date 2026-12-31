@@ -155,7 +155,7 @@ func (t *Tmux) process(ctx context.Context, input []byte, a []string) (string, e
 	}
 	err := cmd.Run()
 	if t.Over != nil && ctx.Err() == nil {
-		if refused, ok := sshrefusal.In(stdout.String(), stderr.String()); ok {
+		if refused, ok := sshrefusal.In(stdout.String(), stderr.String()); ok && (err != nil || !refused.SpendLimit) {
 			err = failure(a, "", refused)
 			if t.Refused != nil {
 				t.Refused(err)

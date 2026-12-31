@@ -284,6 +284,9 @@ func unreachableWhy(err error) string {
 
 // Refused is the reason of a CloseUnreachable for a worker that refused an SSH session.
 func Refused(e sshrefusal.Error) string {
+	if e.SpendLimit {
+		return "the worker is stopped at its spend limit"
+	}
 	return "the worker refused the connection (" + e.Reason + ")"
 }
 

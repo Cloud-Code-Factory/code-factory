@@ -727,7 +727,7 @@ func (s *Server) Confirm() {
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
 // <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
-// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session, a line in ../refused.log for each. With -v it
+// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session with the words in it, a line in ../refused.log for each. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
 // (Server.WorkerKex).
 const fakeSSH = `#!/bin/sh
@@ -752,7 +752,7 @@ shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
 if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
 	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
-	echo "SSH session rejected: rate_limited" >&2
+	cat "$FAKE_WORKER_HOME/../refuse" >&2
 	exit 1
 fi
 if [ -n "$verbose" ]; then
@@ -858,6 +858,22 @@ func (s *Server) WorkerDown(down bool) {
 // ssh says so on stderr and exits with 1, and the command never runs (Options.FakeWorker).
 func (s *Server) WorkerRefuses(refuse bool) {
 	s.t.Helper()
+	s.refuse(refuse, "SSH session rejected: rate_limited")
+}
+
+// FlySpendLimit is what Fly says of a Sprite stopped at its spend limit.
+const FlySpendLimit = "This Sprite reached its spend limit of $2.00 for December 2026, so it is stopped. To start it now, " +
+	"an org admin can raise the limit above this month's spend, or remove the limit. Otherwise, it can start again on January 1."
+
+// WorkerAtSpendLimit is WorkerRefuses for a Sprite that Fly stopped at its spend limit, or started again.
+func (s *Server) WorkerAtSpendLimit(stopped bool) {
+	s.t.Helper()
+	s.refuse(stopped, "SSH exec failed: "+FlySpendLimit)
+}
+
+// refuse has the fake worker's ssh say says in place of running anything, or run its commands again.
+func (s *Server) refuse(refuse bool, says string) {
+	s.t.Helper()
 	f := filepath.Join(s.WorkerHome, "..", "refuse")
 	if !refuse {
 		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
@@ -865,7 +881,7 @@ func (s *Server) WorkerRefuses(refuse bool) {
 		}
 		return
 	}
-	if err := os.WriteFile(f, nil, 0o600); err != nil {
+	if err := os.WriteFile(f, []byte(says+"\n"), 0o600); err != nil {
 		s.t.Fatal(err)
 	}
 }

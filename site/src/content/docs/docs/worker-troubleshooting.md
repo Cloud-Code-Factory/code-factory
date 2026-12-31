@@ -140,6 +140,14 @@ If ssh said `SSH session rejected:` and a reason, such as `rate_limited`, the wo
 connection. A hosted machine can limit how many it takes in a short time. Code Factory asks it less often meanwhile, and
 the worker shows **Unreachable** until it accepts them again.
 
+### Stopped at its spend limit
+
+A Fly Sprite that has reached its monthly spend limit is stopped by Fly and shows **Unreachable**, with the limit as the
+reason. No job starts there, and those it had are [kept](#when-a-worker-cant-be-reached). The details quote what Fly
+says: an admin of its Fly organization can raise or remove the limit; otherwise it can start again next month.
+
+Code Factory keeps trying it, so it is ready again by itself once it can start.
+
 ### No route to host, but ssh works in a terminal
 
 A worker on your local network can show **Unreachable** with `No route to host`, such as
@@ -165,7 +173,7 @@ failed for it. Their sessions carry on on the worker, and each job:
   on you.
 - keeps its slot on the worker and in its repo.
 
-Its open job window says the worker can't be reached, or that it refused the connection, and why. Once the worker answers, the window connects again on the same screen,
+Its open job window says the worker can't be reached, that it is stopped at its spend limit, or that it refused the connection, and why. Once the worker answers, the window connects again on the same screen,
 and Code Factory catches up on what the sessions did meanwhile: a turn that ended while the worker was away moves its job on.
 
 You can still **Stop** a job whose worker can't be reached: the job is stopped and its claims are released at once,

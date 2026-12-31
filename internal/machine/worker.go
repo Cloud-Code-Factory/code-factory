@@ -171,7 +171,8 @@ func (w worker) open(ctx context.Context, s *Start, o Opening) (Opened, error) {
 			slog.Warn("a launch file left on a worker", "worker", w.alias, "file", file, "error", rerr)
 		}
 		if workers.IsUnreachable(err) || errors.Is(err, context.DeadlineExceeded) {
-			w.note(ctx, workers.UnreachableError{Msg: err.Error()})
+			err = w.ssh.Unreachable(w.alias, err)
+			w.note(ctx, err)
 			return got, fmt.Errorf("worker %s %w: %w", w.alias, ErrUnreachable, err)
 		}
 		return got, err

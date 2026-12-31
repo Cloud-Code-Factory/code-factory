@@ -247,6 +247,9 @@ but the spend cap this Mac can't reach them until you put it right. New ones go 
 repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), your own workers or this Mac, which none of this
 affects, and wait in the queue when there is none.
 
+A cloud worker can also be [stopped at its spend limit](/docs/worker-troubleshooting/#stopped-at-its-spend-limit). It then
+shows **Unreachable**, saying so, and can be used again next month, or once you raise your spend cap on **Your account**.
+
 If only one repo's jobs never go to cloud workers, the [Code Factory GitHub App](#the-code-factory-github-app) isn't
 installed on it.
 

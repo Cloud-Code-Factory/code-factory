@@ -275,9 +275,14 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 	}
 	r.cancel()
 	_ = r.stdin.Close()
-	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil &&
-		(cmd.ProcessState.ExitCode() == 255 || !cmd.ProcessState.Success() && sshrefusal.Said(Strip(string(r.out)))) {
-		why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
+	stopped := false // at its spend limit
+	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil && !cmd.ProcessState.Success() {
+		refused, ok := sshrefusal.In("", Strip(string(r.out)))
+		if stopped = refused.SpendLimit; stopped {
+			why = r.st.Worker + " is stopped at its spend limit"
+		} else if ok || cmd.ProcessState.ExitCode() == 255 {
+			why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
+		}
 	}
 	why = failure(m.command(), err, cmd.ProcessState, why)
 	r.st.Code = "" // of no more use
@@ -294,7 +299,7 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 				why = "GitHub refused the token"
 			}
 		}
-		if last := lastLines(out); last != "" {
+		if last := lastLines(out); last != "" && !stopped {
 			why += ": " + last
 		}
 		r.endUse()
