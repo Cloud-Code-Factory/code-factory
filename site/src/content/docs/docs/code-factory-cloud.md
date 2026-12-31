@@ -204,10 +204,12 @@ cap](#billing-usage-and-the-spend-cap) is reached.
 
 ### Billing, usage and the spend cap
 
-Cloud workers are billed to your Code Factory Cloud account: a monthly subscription, the same however many you have, plus
-what they use while they run ([Pricing](/pricing/) has both). A cloud worker sleeps when it has no jobs, so an idle cloud worker costs little, and [stays awake while it has
-jobs](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jobs run overnight. Its
-keep-awake token comes from Code Factory Cloud, limited to that one worker, so you need no `fly` login on this Mac.
+Cloud workers are billed to your Code Factory Cloud account: a monthly subscription, the same however many you have,
+plus what they use while they run ([Pricing](/pricing/) has both). A cloud worker sleeps when it has no jobs, so an
+idle cloud worker costs little, and [stays awake while it has
+jobs](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jobs run overnight.
+Its keep-awake token comes from Code Factory Cloud, limited to that one worker, so you need no `fly` login on this
+Mac.
 
 This is separate from Claude usage: a job on a cloud worker runs on your own Claude account, which counts its usage
 toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
