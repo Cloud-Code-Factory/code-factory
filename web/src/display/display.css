@@ -463,22 +463,24 @@ footer ul:has([data-health]:nth-child(3)):has(.usage) {
 
   .usage {
     grid-area: 2 / 1 / auto / -1;
-    margin-left: 3.45rem; /* as the name is, past its dot and icon */
+    margin-left: calc(2.1rem + 1em); /* as the name is, past its dot and icon */
   }
 
   li + li > .usage {
-    margin-left: 5.05rem;
+    margin-left: calc(3.7rem + 1em);
   }
 }
 
-/* Two cloud workers with their usage, under a graph: smaller, for that one line to hold a count of the rest too. */
+/* Three workers and a count of the rest, or two cloud workers with their usage under a graph: smaller, for one line to hold
+   them and the count without cutting names short. */
+footer ul:has([data-health]:nth-child(3) + .more),
 .graph ~ ul:has([data-health]:nth-child(1) .usage):has([data-health]:nth-child(2) .usage) {
   font-size: 1.2rem;
 }
 
 /* Room for the dot and the icon, whatever is cut. */
 footer [data-health] b {
-  min-width: 3.45rem;
+  min-width: calc(2.1rem + 1em);
 }
 
 footer [data-health="problem"] .health {
