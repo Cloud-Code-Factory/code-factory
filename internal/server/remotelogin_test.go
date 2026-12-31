@@ -42,7 +42,7 @@ func signInCalls(worker string) []signInCall {
 	}
 	return []signInCall{
 		{"start", "POST", "/api/login", `{` + field + `"configDir": "` + dir + `"}`},
-		{"code", "POST", "/api/login/code", `{` + field + `"configDir": "` + dir + `", "code": "abc"}`},
+		{"code", "POST", "/api/login/code", `{` + field + `"configDir": "` + dir + `", "code": "abc#def"}`},
 		{"cancel", "POST", "/api/login/cancel", `{` + field + `"configDir": "` + dir + `"}`},
 		{"state", "GET", "/api/login?configDir=" + url.QueryEscape(dir) + query, ""},
 	}

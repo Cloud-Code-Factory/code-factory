@@ -169,8 +169,8 @@ the console on this Mac can install on a worker.
 - **GitHub**: click **Sign in**, then enter the one-time code it shows on GitHub's page. Jobs clone, push and open pull
   requests with this sign-in. [GitHub on a worker](/docs/worker-sign-ins/#github-on-a-worker) has the details, and how to give
   it less with a token.
-- **Claude accounts**: click **Sign in** beside each account, sign in to the same login as on this Mac, and paste the code
-  claude.ai shows. Then click **First run** and go through Claude Code's setup. See
+- **Claude accounts**: click **Sign in** beside each account, sign in to the same login as on this Mac on the claude.ai page
+  that opens, and paste the code it shows. Then click **First run** and go through Claude Code's setup. See
   [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker).
 
 ## Capacity
@@ -302,8 +302,8 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
    hand](/docs/where-jobs-run/#start-by-hand)).
 
 The job's row says **on** and the worker's name. The first job of a repo there takes longer, as it clones the repo, and
-Claude Code may ask [whether to trust the folder](/docs/faq/#a-job-asks-whether-to-trust-its-folder): answer it in the job's
-window.
+Claude Code may ask [whether to trust the folder](/docs/faq/#a-job-asks-whether-to-trust-its-folder) and [whether to use
+its full-screen renderer](/docs/faq/#a-job-asks-whether-to-use-the-full-screen-renderer): answer both in the job's window.
 
 ## Set up a worker by hand
 

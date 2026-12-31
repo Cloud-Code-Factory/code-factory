@@ -134,7 +134,7 @@ export interface FakeApi {
   // The Sign in logins, by config folder ("" the default account), as GET /api/login answers them; a worker's by
   // loginKey(worker, folder). POST /api/login starts one (waiting, with FAKE_LOGIN_URL) unless one runs; loginRefusal
   // makes it fail with that error instead. A code signs it in (the account with that folder then shows signed in, here
-  // or in the worker's readiness) unless it is "bad", as claude refuses one; loginRuns counts starts.
+  // or in the worker's readiness) unless it is "bad#code", as claude refuses one; loginRuns counts starts.
   logins: Record<string, LoginState>;
   loginRuns: number;
   loginRefusal?: string;
@@ -948,7 +948,7 @@ function loginCode(api: FakeApi, req: LoginRequest & { code: string }): Response
   const key = loginKey(worker, dir);
   const cur = api.logins[key] ?? blankLogin(dir, worker);
   const login: LoginState =
-    req.code === "bad"
+    req.code === "bad#code"
       ? { ...blankLogin(dir, worker), phase: "failed", url: cur.url, error: "claude auth login failed (exit status 1): Login failed: Invalid code" }
       : { ...blankLogin(dir, worker), phase: "checking", url: cur.url };
   api.logins = { ...api.logins, [key]: login };
