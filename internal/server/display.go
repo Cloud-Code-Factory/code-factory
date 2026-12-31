@@ -329,7 +329,7 @@ func (s *Server) display(now time.Time, on string) Display {
 	usage := s.usageCents()
 	for _, wk := range s.cfg.WorkerList() {
 		health := s.workerHealth(wk)
-		v := DisplayWorker{Name: wk.Alias, Health: health, UsageCents: usage[wk.Alias]}
+		v := DisplayWorker{Name: wk.Alias, Kind: workerKind(wk), Health: health, UsageCents: usage[wk.Alias]}
 		if health == "ok" {
 			v.Figures = s.displayWorkerFigures(wk.Alias, now)
 		}

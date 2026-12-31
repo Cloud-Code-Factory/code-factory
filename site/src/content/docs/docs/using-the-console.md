@@ -246,9 +246,10 @@ and leaves out a section with nothing in it. From top to bottom:
   nothing.
 - **Accounts**: what is left of each account's [usage](/docs/concepts/accounts-and-usage/) windows, such as
   `5 h 62%, 7 d 48% left`. One at its usage cap, or that can't start jobs, is marked in amber and says why.
-- **Machines**: this Mac's CPU and memory, amber or red as in the header, and a line for each
-  [worker](/docs/workers/) with its own and how it is: **OK**, **problem**, **checking** or **being set up**. A worker
-  whose figures can't be read, such as one that's asleep, shows `–` in their place. A line for a
+- **Machines**: a line for this Mac and for each [worker](/docs/workers/), with its CPU and memory, amber or red as in the
+  header. The dot by a name says how the machine is, and the icon [which kind](#which-machine-a-window-is-on) it is. By a
+  worker, green is OK, red is a **problem**, and grey is one **checking** or **being set up**, in words too for all but OK.
+  By **The Mac**, the dot is green, or grey while the Mac is slow. A worker whose figures can't be read, such as one that's asleep, shows `–` in their place. A line for a
   [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), which isn't available yet, also has its usage
   this month.
 

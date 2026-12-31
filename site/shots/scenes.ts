@@ -1187,8 +1187,8 @@ scenes.push({
       ],
       accountCount: 2,
       workers: [
-        { name: "forge", health: "ok", figures: { cpu: 64, memory: 58 } },
-        { name: "mini", health: "ok", figures: { cpu: 7, memory: 31 } },
+        { name: "forge", kind: "own", health: "ok", figures: { cpu: 64, memory: 58 } },
+        { name: "mini", kind: "own", health: "ok", figures: { cpu: 7, memory: 31 } },
       ],
       workerCount: 2,
       mac: { cpu: 22, memory: 47 },

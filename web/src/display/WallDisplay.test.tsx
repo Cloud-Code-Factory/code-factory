@@ -211,12 +211,12 @@ describe("the wall display with nothing waiting", () => {
     await open({
       accounts: [{ name: "", left: [{ window: "five_hour", percent: 62 }, { window: "seven_day", percent: 48 }] }, { name: "work", left: [] }],
       accountCount: 2,
-      workers: [{ name: "forge", health: "ok" }, { name: "anvil", health: "problem" }, { name: "box", health: "setting-up" }],
+      workers: [{ name: "forge", kind: "own", health: "ok" }, { name: "anvil", kind: "own", health: "problem" }, { name: "box", kind: "own", health: "setting-up" }],
       workerCount: 3,
     });
     expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
     expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forgeanvil problembox being set up$/);
-    const mac = screen.getByText("The Mac").parentElement!;
+    const mac = screen.getByText("The Mac").closest<HTMLElement>(".mac")!;
     expect(mac).toHaveTextContent(/^The Mac$/);
     expect(mac.querySelector(".dot")).toBeInTheDocument();
     expect(screen.queryByText(/answered/)).not.toBeInTheDocument();
@@ -229,9 +229,9 @@ describe("CPU and memory on the wall display", () => {
   const machines: Partial<Display> = {
     mac: { cpu: 12, memory: 41 },
     workers: [
-      { name: "forge", health: "ok", figures: { cpu: 23, memory: 58, level: "warn" } },
-      { name: "anvil", health: "ok", figures: { memory: 97, level: "critical" } },
-      { name: "box", health: "problem" },
+      { name: "forge", kind: "own", health: "ok", figures: { cpu: 23, memory: 58, level: "warn" } },
+      { name: "anvil", kind: "own", health: "ok", figures: { memory: 97, level: "critical" } },
+      { name: "box", kind: "own", health: "problem" },
     ],
     workerCount: 3,
   };
@@ -253,9 +253,9 @@ describe("CPU and memory on the wall display", () => {
   it("says what a cloud worker has used this month, however it is, and nothing for a worker whose usage isn't known", async () => {
     const cloud: Partial<Display> = {
       workers: [
-        { name: "forge", health: "ok", figures: { cpu: 23, memory: 58 }, usageCents: 1840 },
-        { name: "anvil", health: "problem", usageCents: 0 },
-        { name: "mini", health: "ok", figures: { cpu: 5, memory: 40 } },
+        { name: "forge", kind: "cloud", health: "ok", figures: { cpu: 23, memory: 58 }, usageCents: 1840 },
+        { name: "anvil", kind: "cloud", health: "problem", usageCents: 0 },
+        { name: "mini", kind: "own", health: "ok", figures: { cpu: 5, memory: 40 } },
       ],
       workerCount: 3,
     };
@@ -281,7 +281,7 @@ describe("CPU and memory on the wall display", () => {
     ["checking", " checking", undefined],
     ["setting-up", " being set up", undefined],
   ] as const)("has a dot by a worker that is %s, on the workers line and by its graphs, and says OK only to assistive technology", async (health, word, label) => {
-    const one: Partial<Display> = { workers: [{ name: "forge", health }], workerCount: 1 };
+    const one: Partial<Display> = { workers: [{ name: "forge", kind: "own", health }], workerCount: 1 };
     const check = (place: HTMLElement) => {
       expect(place).toHaveAttribute("data-health", health);
       expect(place.querySelectorAll(".dot")).toHaveLength(1);
@@ -296,6 +296,31 @@ describe("CPU and memory on the wall display", () => {
     const own = screen.getByRole("region", { name: /^forge/ });
     expect(own).toHaveTextContent(`forge${word}CPU –Memory –`);
     check(own);
+  });
+
+  it("has an icon for each machine's kind between its dot and its name: at the foot, by the graphs and in a takeover", async () => {
+    // marks are what a name is made of, in the page's order.
+    const marks = (place: Element) => {
+      const [dot, icon, name] = place.querySelector("b")!.children;
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+      return [dot!.className, icon!.getAttribute("data-icon"), name!.textContent];
+    };
+    const mac = () => marks(screen.getByText("The Mac").closest(".mac")!);
+    const fleet: Partial<Display> = {
+      workers: [{ name: "forge", kind: "own", health: "ok" }, { name: "nimbus", kind: "cloud", health: "checking" }],
+      workerCount: 2,
+    };
+    await open(fleet);
+    expect(workers().map(marks)).toEqual([["dot", "server", "forge"], ["dot", "cloud", "nimbus"]]);
+    expect(mac()).toEqual(["dot", "apple", "The Mac"]);
+    cleanup();
+    await open({ ...fleet, graph: { ...graph, worker: "nimbus" }, needsYou: [wait()], needsYouCount: 1 });
+    expect(marks(screen.getByRole("region", { name: /^nimbus/ }))).toEqual(["dot", "cloud", "nimbus"]);
+    expect(within(screen.getByRole("main")).getByText("The Mac")).toBeInTheDocument();
+    expect(mac()).toEqual(["dot", "apple", "The Mac"]);
+    cleanup();
+    await open(); // no workers
+    expect(mac()).toEqual(["dot", "apple", "The Mac"]);
   });
 
   it("names the worker it is on once, by its graphs, and the others on the workers line", async () => {
@@ -318,7 +343,7 @@ describe("CPU and memory on the wall display", () => {
     expect(own).toHaveTextContent("Memory 58%");
     expect(graphs()).toEqual([]);
     cleanup();
-    await open({ workers: [{ name: "forge", health: "problem" }], workerCount: 1, graph });
+    await open({ workers: [{ name: "forge", kind: "own", health: "problem" }], workerCount: 1, graph });
     expect(screen.getByRole("img", { name: "CPU not known now" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent("CPU –");
   });

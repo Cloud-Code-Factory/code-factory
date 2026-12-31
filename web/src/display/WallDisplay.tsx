@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { MachineIcon } from "../MachineIcon";
+import { MachineName } from "../MachineName";
 import { thisMonth } from "../money";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
@@ -268,17 +269,14 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
   );
 }
 
-// Health is a worker's name behind a dot, coloured by the data-health of what it is in, and a word for how it is unless
-// it's OK: then the dot alone says so. The dot is in the name's box, where a long name is cut and the dot never is.
+// Health is a worker's name behind its dot and icon, and a word for how it is unless it's OK: then the dot alone says so.
 function Health({ w }: { w: DisplayWorker }) {
-  const ok = w.health === "ok";
   return (
     <>
       <b>
-        <span className="dot" {...(ok ? { role: "img", "aria-label": healthWords.ok } : { "aria-hidden": true })} />
-        {w.name}
+        <MachineName worker={w.name} kind={w.kind} health={w.health} />
       </b>
-      {!ok && (
+      {w.health !== "ok" && (
         <>
           {" "}
           <span className="health">{healthWords[w.health]}</span>
@@ -288,13 +286,14 @@ function Health({ w }: { w: DisplayWorker }) {
   );
 }
 
-// Mac is the Mac with a green dot, as it answers, and its own figures, where it has any. The dot is grey while it is
+// Mac is the Mac with a green dot, as it answers, its icon and its own figures, where it has any. The dot is grey while it is
 // slow to answer (display.css), and never red: when the Mac can't be reached, Away has the whole screen.
 function Mac({ d }: { d: Display }) {
   return (
     <span className="mac">
-      <span className="dot" aria-hidden="true" />
-      <b>The Mac</b>
+      <b>
+        <MachineName />
+      </b>
       {d.mac && (
         <>
           {" "}

@@ -1244,6 +1244,7 @@ export interface DisplayLeft {
  */
 export interface DisplayWorker {
   name: string;
+  kind: 'cloud' | 'own'; // as WorkerHealth's
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
   figures?: DisplayFigures;
   /**
