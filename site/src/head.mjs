@@ -1,6 +1,6 @@
 // @ts-check
-// Tags in the <head> of every page: the docs' (Starlight's `head` option in astro.config.mjs) and Home's
-// (src/pages/index.astro).
+// Tags in the <head> of every page: the docs' (Starlight's `head` option in astro.config.mjs) and the
+// product pages' (src/layouts/ProductPage.astro).
 
 // Cloudflare Web Analytics: cookieless page views, no consent banner. The token is public; it comes from the
 // dashboard's Web Analytics site for codefactory.cloud, set as the repo variable CF_WEB_ANALYTICS_TOKEN, which the

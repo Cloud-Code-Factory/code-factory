@@ -1,9 +1,10 @@
 // /llms.txt and each page's Markdown copy, as `astro build` wrote them to dist/ (make test-site builds first).
-// The pages are Home, then the sidebar's, from src/site-settings.mjs, so a new page is covered with no change here.
+// The pages are Home, Pricing, then the sidebar's, from src/site-settings.mjs, so a new page is covered with no change here.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as home from "../src/home";
+import * as pricing from "../src/pricing";
 import { markdownUrl, sidebarIds } from "../src/markdown-copy";
 import { description, sidebar } from "../src/site-settings.mjs";
 
@@ -36,14 +37,16 @@ describe("llms.txt", () => {
     expect(built("llms.txt").startsWith(`# Code Factory\n\n> ${description}\n`)).toBe(true);
   });
 
-  it("links Home's Markdown copy first, with its title and description", () => {
-    const first = built("llms.txt").match(/^- .*$/m)![0];
-    expect(first).toBe(`- [Code Factory](${site}/index.md): ${home.summary}`);
+  it("links Home's Markdown copy first, then Pricing's, each with its title and description", () => {
+    expect(built("llms.txt").match(/^- .*$/gm)!.slice(0, 2)).toEqual([
+      `- [Code Factory](${site}/index.md): ${home.summary}`,
+      `- [Pricing](${site}/pricing/index.md): ${pricing.summary}`,
+    ]);
   });
 
-  it("links every sidebar page's Markdown copy after it, in sidebar order", () => {
+  it("links every sidebar page's Markdown copy after them, in sidebar order", () => {
     const linked = [...built("llms.txt").matchAll(/^- \[[^\]]+\]\(([^)]+)\)/gm)].map((m) => m[1]);
-    expect(linked).toEqual([`${site}/index.md`, ...copies]);
+    expect(linked).toEqual([`${site}/index.md`, `${site}/pricing/index.md`, ...copies]);
     expect(ids.length).toBeGreaterThanOrEqual(9);
   });
 });
@@ -55,6 +58,7 @@ describe("Home's Markdown copy", () => {
     for (const text of [home.pitch, home.summary, `\n${home.installCommand}\n`, home.cost, home.macOnly]) expect(copy).toContain(text);
     expect(copy).toContain(`\n${home.tagline}\n\n**${home.pitch}**\n`);
     for (const { name, text } of home.steps) expect(copy).toContain(`**${name}:** ${text}`);
+    expect(copy).toContain(`${home.cost} [See pricing](${site}/pricing/).`);
     expect(copy).toContain(`](${site}/docs/)`);
     for (const path of ["install", "concepts/accounts-and-usage", "remote-access", "workers"]) {
       expect(copy).toContain(`](${site}/docs/${path}/)`);

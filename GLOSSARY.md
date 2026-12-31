@@ -103,7 +103,7 @@ _Avoid_: May run on workers (a box it replaced), Workers first, Workers only (ch
 A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac alone. A repo that "may run on workers" has it off, even when the Mac is the only kind on for Auto: a worker is checked for its account and tools.
 
 **Cloud worker**:
-A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
+A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by subscription plus usage, the usage against the spend cap (ADR 0013).
 _Avoid_: managed worker, hosted worker
 
 **Code Factory GitHub App**:
@@ -111,7 +111,7 @@ The GitHub App that gives jobs on cloud workers GitHub access: each job gets sho
 _Avoid_: bot, the GitHub integration
 
 **Spend cap**:
-The monthly limit on cloud worker charges, set on the Code Factory Cloud account page. Once it is reached, no new job starts on a cloud worker; jobs already running finish.
+The monthly limit on cloud workers' usage charges, set on the Code Factory Cloud account page. Once it is reached, no new job starts on a cloud worker; jobs already running finish.
 _Avoid_: budget, quota, limit
 
 **Keep-awake hold**:
