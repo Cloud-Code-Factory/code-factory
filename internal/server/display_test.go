@@ -19,6 +19,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -451,15 +452,22 @@ func (w *wall) add(t *testing.T, j cfstate.Job) {
 
 func (w *wall) summary(t *testing.T) (server.Display, string) {
 	t.Helper()
-	r := httptestRequest("GET", "/api/display", "127.0.0.1:7390")
+	var d server.Display
+	body := w.get(t, "/api/display", &d)
+	return d, body
+}
+
+// get decodes what path answers into v, and returns it as it came.
+func (w *wall) get(t *testing.T, path string, v any) string {
+	t.Helper()
+	r := httptestRequest("GET", path, "127.0.0.1:7390")
 	r.RemoteAddr = "127.0.0.1:50000"
 	r.Header.Set("Authorization", "Bearer "+strings.Repeat("a", 64))
 	rec := serve(w.s, r)
-	var d server.Display
-	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || rec.Code != http.StatusOK {
-		t.Fatalf("the summary: %d %s (%v)", rec.Code, rec.Body, err)
+	if err := json.Unmarshal(rec.Body.Bytes(), v); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%s: %d %s (%v)", path, rec.Code, rec.Body, err)
 	}
-	return d, rec.Body.String()
+	return rec.Body.String()
 }
 
 // keys are the JSON fields of type t and of those in it, by dotted path.
@@ -483,7 +491,7 @@ func TestTheSummaryHoldsOnlyWhatTheDisplayShows(t *testing.T) {
 	testharness.Parallel(t)
 	want := strings.Fields(`answeredAt dimmed theme page
 		needsYou needsYou.repo needsYou.numbers needsYou.pullRequest needsYou.title needsYou.wait needsYou.seconds needsYouCount
-		running running.repo running.numbers running.title running.worker running.workerKind running.status running.seconds running.unreachable runningCount
+		running running.repo running.numbers running.title running.worker running.workerKind running.status running.seconds running.unreachable runningCount finish
 		failed failed.repo failed.title failedCount
 		upNext upNext.repo upNext.numbers upNext.title upNext.auto upNextCount autoPaused
 		accounts accounts.name accounts.left accounts.left.window accounts.left.percent accountCount
@@ -684,8 +692,63 @@ func TestTheSummaryStartsNoRead(t *testing.T) {
 	if d, body := w.summary(t); len(d.UpNext) != 0 || len(d.Workers) != 1 || d.Workers[0].Health != "checking" {
 		t.Errorf("nothing read yet: %s", body)
 	}
-	if _, ok := w.s.Jobs.LastQueue("acme/widgets"); ok {
+	if _, read, _ := w.s.Jobs.LastQueue("acme/widgets"); read {
 		t.Error("a read was started")
+	}
+}
+
+// The summary's finish is the console's, in the Mac's zone, though the queue isn't read yet or its read failed: neither is
+// an empty queue. With Auto on, that leaves the repo not estimated, unless a pause has its running jobs count alone. Asking
+// reads nothing.
+// Serial: it sets PATH (t.Setenv), which a parallel test can't.
+func TestTheSummarysFinishWithoutAQueue(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	now := time.Now().UTC()
+	for name, c := range map[string]struct{ auto, paused, finish bool }{
+		"Auto off":         {false, false, true},
+		"Auto on":          {true, false, false},
+		"Auto on, paused":  {true, true, true},
+		"Auto off, paused": {false, true, true},
+	} {
+		w := startWall(t)
+		w.s.Jobs.Tmux = &tmux.Tmux{Bin: "tmux", Socket: "code-factory-finish-test"}
+		w.add(t, cfstate.Job{ID: "m", Repo: "acme/widgets", Numbers: []int{3}, Status: cfstate.Merged, Started: now.Add(-3 * time.Hour), Since: now.Add(-2 * time.Hour)})
+		w.add(t, cfstate.Job{ID: "r", Repo: "acme/widgets", Numbers: []int{5}, Status: cfstate.Working, Started: now.Add(-20 * time.Minute), Since: now.Add(-20 * time.Minute)})
+		if _, err := w.store.UpdateAuto("acme/widgets", func(a *cfstate.Auto) bool { a.On, a.Since = c.auto, now.Add(-4*time.Hour); return true }); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.store.SetPaused(c.paused); err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if c.finish {
+			want = now.Add(40 * time.Minute).Local().Format(time.RFC3339) // the typical job length is 60m
+		}
+		if d, _ := w.summary(t); d.Finish != want {
+			t.Errorf("%s, never read: finish %q, want %q", name, d.Finish, want)
+		}
+		if _, read, _ := w.s.Jobs.LastQueue("acme/widgets"); read {
+			t.Errorf("%s: a read was started", name)
+		}
+		if _, err := w.s.Jobs.RefreshQueue(t.Context(), config.Repo{Name: "acme/widgets", Folder: "/secret/folder"}); err == nil {
+			t.Fatal("the queue was read without gh")
+		}
+		if d, _ := w.summary(t); d.Finish != want {
+			t.Errorf("%s, its read failed: finish %q, want %q", name, d.Finish, want)
+		}
+		var st estimateState
+		w.get(t, "/api/state", &st)
+		console := ""
+		if st.Estimate != nil && st.Estimate.Finish != "" {
+			at, err := time.Parse(time.RFC3339, st.Estimate.Finish)
+			if err != nil {
+				t.Fatal(err)
+			}
+			console = at.Local().Format(time.RFC3339)
+		}
+		if console != want {
+			t.Errorf("%s: the console's finish is %q, want %q", name, console, want)
+		}
 	}
 }
 

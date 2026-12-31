@@ -6,18 +6,22 @@ description: Show what Code Factory is doing on a screen that's always on, such 
 A **wall display** is a page for a screen that's always on, such as a small screen on a Raspberry Pi, a monitor or a
 TV. It shows what Code Factory is doing, and can't change anything: there is nothing on it to press.
 
-![A wall display: two running jobs, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the other worker and the Mac](../../../assets/shots/wall-display.png)
+![A wall display: two running jobs and when they should be done, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the other worker and the Mac](../../../assets/shots/wall-display.png)
 
 ## What it shows
 
 - **Needs you** takes over all but the foot of the screen as soon as something waits on you, with what has waited longest
   large.
 
-  ![A wall display with Needs you over all but the foot: a job that has a question, large, with how long it has waited, and under it one that asks for permission](../../../assets/shots/wall-display-needs-you.png)
+  ![A wall display with Needs you over all but the foot: a job that has a question, large, with how long it has waited, under it one that asks for permission, and one more running with when it should be done](../../../assets/shots/wall-display-needs-you.png)
 
 - **Running now** lists each running job, the machine it runs on, for how long, and its status. The icon
   before the title says [which machine](/docs/using-the-console/#which-machine-a-window-is-on) too: an Apple logo is the
   Mac.
+- **When it should be done** is beside the number of running jobs, such as `done ~15:04 (in 34m)`, with the date first
+  when that isn't today. It is the finish time over all repos that the console shows at its top, by this Mac's clock in
+  24-hour time. [Accounts and usage](/docs/concepts/accounts-and-usage/#all-repos) says how it is worked out. When the
+  console has none, or no job runs that isn't waiting on you, it isn't there.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each

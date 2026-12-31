@@ -867,13 +867,16 @@ type Display struct {
 	Theme string `json:"theme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
 	// changes, after an update.
-	Page          string           `json:"page"`
-	NeedsYou      []DisplayWait    `json:"needsYou"` // the longest waiting first
-	NeedsYouCount int              `json:"needsYouCount"`
-	Running       []DisplayJob     `json:"running"` // the running jobs that don't wait on you
-	RunningCount  int              `json:"runningCount"`
-	Failed        []DisplayFailure `json:"failed"` // the failed jobs not in Needs you and not dismissed, the newest first
-	FailedCount   int              `json:"failedCount"`
+	Page          string        `json:"page"`
+	NeedsYou      []DisplayWait `json:"needsYou"` // the longest waiting first
+	NeedsYouCount int           `json:"needsYouCount"`
+	Running       []DisplayJob  `json:"running"` // the running jobs that don't wait on you
+	RunningCount  int           `json:"runningCount"`
+	// Finish is the finish estimate over all repos, the console's own (GlobalEstimate), with the Mac's zone. Left out when
+	// there is none.
+	Finish      string           `json:"finish,omitempty"`
+	Failed      []DisplayFailure `json:"failed"` // the failed jobs not in Needs you and not dismissed, the newest first
+	FailedCount int              `json:"failedCount"`
 	// UpNext is the next item of each repo that has one, those with Auto on first.
 	UpNext      []DisplayNext `json:"upNext"`
 	UpNextCount int           `json:"upNextCount"`

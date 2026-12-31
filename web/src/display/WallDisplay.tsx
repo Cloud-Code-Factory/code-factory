@@ -3,7 +3,7 @@ import { MachineIcon } from "../MachineIcon";
 import { MachineName } from "../MachineName";
 import { thisMonth } from "../money";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
-import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
+import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, timeLeft, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
 import { useTheme } from "./theme";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
@@ -75,13 +75,13 @@ function Away({ why, last, now }: { why: "unreachable" | "blocked"; last?: LastA
 }
 
 // Now is the Mac's last answer, whose age in seconds is given once it is old. That line is over a corner that is empty in
-// every layout, so it takes no row from the rest.
+// every layout, or that Running now's finish leaves free (display.css), so it takes no row from the rest.
 function Now({ d, age, updating }: { d: Display; age?: number; updating?: boolean }) {
   const [longest, ...others] = d.needsYou;
   return (
     <>
       {age !== undefined && (
-        <p className="slow">
+        <p className="slow" data-updating={updating || undefined}>
           {updating ? `Code Factory was updated: loading its new page. Last updated ${ago(age)}.` : `The Mac is slow to answer. Last updated ${age}s ago.`}
         </p>
       )}
@@ -122,7 +122,10 @@ function Takeover({ d, longest, others }: { d: Display; longest: DisplayWait; ot
       )}
       <p className="rest">
         {more(d.needsYouCount - d.needsYou.length)}
-        <span>{d.runningCount} running</span>
+        <span>
+          {d.runningCount} running
+          {d.runningCount > 0 && d.finish && <>, <Finish at={d.finish} now={d.answeredAt} /></>}
+        </span>
         {d.failedCount > 0 && <span>{d.failedCount} failed</span>}
         <Mac d={d} />
       </p>
@@ -157,6 +160,7 @@ function Work({ d }: { d: Display }) {
           <h2 id="running">
             Running now <span className="count">{d.runningCount}</span>
             {more(d.runningCount - d.running.length)}
+            {d.runningCount > 0 && d.finish && <> <Finish at={d.finish} now={d.answeredAt} /></>}
           </h2>
           {d.running.length > 0 && (
             <ul className="jobs">
@@ -204,6 +208,17 @@ function Work({ d }: { d: Display }) {
         </section>
       )}
     </main>
+  );
+}
+
+// Finish is when all repos should finish, and the time left until then as the Mac answered.
+function Finish({ at, now }: { at: string; now: string }) {
+  const today = at.slice(0, 10) === now.slice(0, 10);
+  return (
+    <span className="finish">
+      done ~{!today && `${day(at)}, `}
+      {clock(at)} (in {timeLeft(new Date(at), new Date(now))})
+    </span>
   );
 }
 
@@ -381,5 +396,8 @@ function numbers(ns: number[]): string {
 
 // clock is the time of day of an RFC 3339 time in its own zone: the Mac's, whatever this device's clock and zone say.
 const clock = (at: string): string => at.slice(11, 16);
+
+// day is the date of an RFC 3339 time in its own zone, "Dec 23".
+const day = (at: string): string => new Date(at.slice(0, 10)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 const ago = (seconds: number): string => (seconds < 60 ? "less than a minute ago" : `${duration(seconds)} ago`);

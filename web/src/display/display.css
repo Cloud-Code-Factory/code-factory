@@ -138,8 +138,18 @@ h2 .count {
   color: var(--text);
 }
 
-h2 .more {
+h2 .more,
+h2 .finish {
   font-weight: normal;
+}
+
+.finish {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+h2 .finish {
+  margin-left: 0.6rem;
 }
 
 .message {
@@ -171,6 +181,17 @@ h2 .more {
   box-shadow: 0 0 0 1px var(--warn-border);
   font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* Beside a finish estimate by Running now, both are smaller, so its longest form fits. The line that says a new page is
+   loading leaves it no room. */
+.slow:has(~ .work .finish),
+.slow ~ .work .finish {
+  font-size: 1.2rem;
+}
+
+.slow[data-updating] ~ .work .finish {
+  display: none;
 }
 
 .takeover {
@@ -243,6 +264,13 @@ h2 .more {
 .rest {
   display: flex;
   gap: 1.6rem;
+  white-space: nowrap;
+}
+
+/* Smaller with a finish estimate, for one line to hold its longest form, the counts and the Mac. */
+.rest:has(.finish) {
+  gap: 1.2rem;
+  font-size: 1.35rem;
 }
 
 .jobs li {
