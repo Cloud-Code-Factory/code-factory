@@ -55,6 +55,8 @@ type Issue struct {
 	// RefuseClose makes every gh issue close of it fail, and RefuseEdits every gh issue edit (Server.Refuse sets them).
 	RefuseClose bool `json:"refuseClose,omitempty"`
 	RefuseEdits bool `json:"refuseEdits,omitempty"`
+	// Status is its status's name on GitHub (Server.SetIssueStatus); empty is Backlog, or Done once closed.
+	Status string `json:"status,omitempty"`
 	// IgnoreAssignees leaves its assignees as they are when one is added, with no error, as GitHub does for a login that
 	// can't be assigned in the repo.
 	IgnoreAssignees bool `json:"ignoreAssignees,omitempty"`

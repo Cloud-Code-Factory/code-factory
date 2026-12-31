@@ -38,6 +38,9 @@ type PR struct {
 	Assignees     []string `json:"assignees,omitempty"`
 	Reviewers     []string `json:"reviewers,omitempty"`
 	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
+	// Closes are the issues it closes, and MergedAt is when it merged.
+	Closes   []int     `json:"closes,omitempty"`
+	MergedAt time.Time `json:"mergedAt,omitzero"`
 }
 
 // FailPRs makes every gh pr call about repo, and every query for its pull requests, fail from now on, with msg ("" lets them work again).
@@ -236,7 +239,7 @@ func (s *Server) CloseIssue(repo string, number int) {
 		_ = json.Unmarshal(raw, &issues)
 		for i, is := range issues[repo] {
 			if is.Number == number {
-				issues[repo][i].State = "CLOSED"
+				issues[repo][i].State, issues[repo][i].Status = "CLOSED", "" // Done
 			}
 		}
 		return issues
