@@ -51,8 +51,9 @@ type SSH struct {
 	// Held says whether alias is a worker not to be connected to yet: a cloud worker still being made, whose host keys
 	// aren't known, or one whose Host entry isn't written yet. Every command to it fails as unreachable, with no connection made. nil: none is.
 	Held func(alias string) bool
-	// Certify gets a cloud worker's connection its certificate (CloudCerts.Ready), before every command to one. Its error
-	// is why there can be none: the command then fails as unreachable, with no connection made. nil: none is needed.
+	// Certify gets a cloud worker's connection its certificate and makes it (CloudCerts.Connect), before every command to
+	// one, unless it is there. Its error is why there can be none: the command then fails as unreachable, and is never
+	// sent. nil: none is needed.
 	Certify func(ctx context.Context, alias string) error
 }
 
@@ -185,7 +186,8 @@ func (s SSH) SearchPath() string {
 // Cmd is the command that runs script with /bin/sh on the worker, with s.Path in front of its PATH, over the shared
 // connection; the caller sets its input and output and runs it. With tty, ssh gives the script a terminal (ssh -t),
 // as tmux attach needs. ssh exits 255 when it didn't get through (IsUnreachable tells), as the command for a worker
-// that is held (Held) or has no certificate (Certify) does. For a cloud worker it may first wait for a certificate.
+// that is held (Held) or couldn't be connected to (Certify) does. For a cloud worker it may first wait for a certificate
+// and the shared connection.
 func (s SSH) Cmd(ctx context.Context, alias, script string, tty bool) *exec.Cmd {
 	if err := s.blocked(ctx, alias); err != nil {
 		return exec.CommandContext(ctx, "/bin/sh", "-c", `echo "$1" >&2; exit 255`, "sh", err.Error())

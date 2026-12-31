@@ -7,7 +7,7 @@ import (
 )
 
 // cloudCerts are the certificates ssh reaches cfg's cloud workers with, from Code Factory Cloud at the config's address
-// with the token in dir. It has ssh ask it before each connection to one; write writes the ssh config again.
+// with the token in dir. It has ssh ask it before each command to one; write writes the ssh config again.
 func cloudCerts(cfg *config.Config, dir string, ssh *workers.SSH, write func() error) *workers.CloudCerts {
 	c := &workers.CloudCerts{Dir: dir, SSH: ssh, WriteConfig: write,
 		Client: func() *cloud.Client {
@@ -26,6 +26,6 @@ func cloudCerts(cfg *config.Config, dir string, ssh *workers.SSH, write func() e
 			}
 			return out
 		}}
-	ssh.Certify = c.Ready
+	ssh.Certify = c.Connect
 	return c
 }
