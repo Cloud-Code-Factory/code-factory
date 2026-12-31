@@ -3,7 +3,7 @@ import { type CloudAccount, type CloudApp, type CloudStatus, getCloud, signInToC
 import { Cost } from "./Cost";
 import { Actions } from "./Field";
 import { errorMessage } from "./Pending";
-import { dollars } from "./money";
+import { dollars, thisMonth } from "./money";
 
 const POLL_MS = 1000; // how often a sign-in under way is checked on
 const REFRESH_MS = 30_000; // how often the account is read again while signed in
@@ -221,10 +221,10 @@ function StatusPageLink() {
 // CloudSpend is cloud workers' usage this month against the spend cap, and, once it is reached, that no new job
 // starts on them. The cap is changed on the account page.
 function CloudSpend({ account }: { account: CloudAccount }) {
-  const used = dollars(account.usageCents ?? 0);
+  const used = account.usageCents ?? 0;
   return (
     <>
-      <p>{account.spendCapCents ? `${used} of ${dollars(account.spendCapCents)} spend cap this month` : `${used} this month`}</p>
+      <p>{account.spendCapCents ? `${dollars(used)} of ${dollars(account.spendCapCents)} spend cap this month` : thisMonth(used)}</p>
       {account.spendCapReached && (
         <p role="alert">
           Your spend cap is reached: jobs running on cloud workers finish, and no new one starts on them until you raise

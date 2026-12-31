@@ -414,6 +414,39 @@ footer b {
   color: var(--text);
 }
 
+footer ul:has(li:nth-child(3)):has(.usage) [data-health] b {
+  max-width: 8rem;
+}
+
+/* Three workers with a cloud worker's usage among them don't fit on one line: the usage goes under its worker. Three
+   columns for each: its name, how it is, and the rest of a usage wider than those. Names alone give way, the longest first.
+   Under a graph there are two at most, and no room for a second line. */
+footer ul:has([data-health]:nth-child(3)):has(.usage) {
+  display: grid;
+  grid-template-columns: repeat(3, auto auto minmax(0, 1fr)) auto;
+  width: fit-content;
+  max-width: 100%;
+
+  li[data-health] {
+    display: grid;
+    grid-template: subgrid / subgrid;
+    grid-area: 1 / auto / span 2 / span 3;
+  }
+
+  [data-health] b {
+    max-width: 9.5rem;
+  }
+
+  .usage {
+    grid-area: 2 / 1 / auto / -1;
+    margin-left: 1.5rem; /* as the name is, past its dot */
+  }
+
+  li + li > .usage {
+    margin-left: 3.1rem;
+  }
+}
+
 /* A name with a dot in its box: room for the dot whatever is cut. */
 footer [data-health] b {
   min-width: 1.5rem;
@@ -493,7 +526,8 @@ footer .more {
 }
 
 .graph .health,
-.graph .figures {
+.graph .figures,
+.graph .usage {
   flex: none;
 }
 

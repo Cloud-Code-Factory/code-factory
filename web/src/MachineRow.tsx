@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import type { SetupStep, Worker } from "./api";
-import { dollars } from "./money";
+import { thisMonth } from "./money";
 
 const STEP_NAMES: Record<SetupStep["step"], string> = {
   connect: "Connect",
@@ -67,7 +67,7 @@ export function workerExtras(w: Worker): string {
   const warnings = problems.length - blocking;
   return [
     w.cloud ? "Cloud worker" : "",
-    w.usageCents !== undefined ? `${dollars(w.usageCents)} this month` : "",
+    w.usageCents !== undefined ? thisMonth(w.usageCents) : "",
     w.settingUp ? (w.canFinish ? "Ready to finish" : waiting ? `${stepName(waiting.step)} needs you` : "") : "",
     w.settingUp ? "" : blocking > 0 ? (blocking === 1 ? "1 problem stops its jobs" : `${blocking} problems stop its jobs`) : "",
     warnings > 0 && !w.settingUp ? `${warnings} ${warnings === 1 ? "warning" : "warnings"}` : "",

@@ -248,7 +248,8 @@ and leaves out a section with nothing in it. From top to bottom:
   `5 h 62%, 7 d 48% left`. One at its usage cap, or that can't start jobs, is marked in amber and says why.
 - **Machines**: this Mac's CPU and memory, amber or red as in the header, and a line for each
   [worker](/docs/workers/) with its own and how it is: **OK**, **problem**, **checking** or **being set up**. A worker
-  whose figures can't be read, such as one that's asleep, shows `–` in their place.
+  whose figures can't be read, such as one that's asleep, shows `–` in their place. A cloud worker's line also has its
+  [usage this month](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), when that is known.
 
 With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
 points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**. The desktop has no

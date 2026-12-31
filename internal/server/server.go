@@ -161,6 +161,8 @@ type Server struct {
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
 	cloudAvail *cloud.Availability
+	// usage is each cloud worker's usage this month as last read (cloudspend.go), under cloudMu.
+	usage *cloud.Usage
 	// app is the Code Factory GitHub App as the account last said (githubapp.go).
 	app appCache
 
@@ -390,8 +392,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
+	usage := s.usageCents()
 	for _, wk := range s.cfg.WorkerList() {
-		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Kind: workerKind(wk), Health: s.workerHealth(wk)})
+		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Kind: workerKind(wk), Health: s.workerHealth(wk), UsageCents: usage[wk.Alias]})
 	}
 	toolsOn := s.toolsOnWorkers()
 	st.DefaultModel = s.cfg.GlobalModel()
