@@ -302,8 +302,8 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
    hand](/docs/where-jobs-run/#start-by-hand)).
 
 The job's row says **on** and the worker's name. The first job of a repo there takes longer, as it clones the repo, and
-Claude Code may ask [whether to trust the folder](/docs/faq/#a-job-asks-whether-to-trust-its-folder): answer it in the job's
-window.
+Claude Code may ask [whether to trust the folder](/docs/faq/#a-job-asks-whether-to-trust-its-folder) and [whether to use
+its full-screen renderer](/docs/faq/#a-job-asks-whether-to-use-the-full-screen-renderer): answer both in the job's window.
 
 ## Set up a worker by hand
 
