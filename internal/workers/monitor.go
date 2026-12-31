@@ -96,7 +96,8 @@ func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness
 	if r.Status != Unreachable {
 		m.readAlgorithms(ctx, alias, fresh, forgot)
 	}
-	if fresh && r.Sprite && r.Status != Unreachable && !slices.Contains(r.Notes, SpriteNote) {
+	// A check that failed on the worker (found nil) has no note either, and says nothing of whether it can hold itself awake.
+	if fresh && r.Sprite && r.found != nil && r.Status != Unreachable && !slices.Contains(r.Notes, SpriteNote) {
 		m.Holds.Retry(alias)
 	}
 	m.mu.Lock()

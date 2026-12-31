@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
@@ -237,10 +238,15 @@ func (s SSH) canHold(ctx context.Context, alias, user string, hasFly, hasToken, 
 	return hasToken || s.tokens().CanGive(ctx, Sprite{Alias: alias, Name: name, Org: org}, refused)
 }
 
+// holding has a one-place channel for each Sprite, by its ssh config and alias: full while a HoldAwake is under way on it.
+var holding sync.Map
+
 // HoldAwake starts the Sprite alias's hold loop, its jobs' tmux server being socket: it gives the Sprite its
 // token first if it has none, or its last one was refused (from its token source), then (re)starts the loop in
 // HoldSession, so a loop that was just ending as this job started doesn't leave the job without one. With no fly there
 // every hold fails, whatever the token, so a refused one isn't replaced. A worker that isn't a Sprite is left alone.
+// One runs at a time on each Sprite: a job's start beside a renewal (HoldRenewals) finds the token the other put there,
+// rather than have a second one minted.
 func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	host, user, _ := s.target(ctx, alias)
 	if !IsSprite(host) {
@@ -249,6 +255,14 @@ func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	name, org, ok := SpriteOf(user)
 	if !ok {
 		return fmt.Errorf("the SSH user of %s, %q, isn't a Sprite's NAME--default--ORG", alias, user)
+	}
+	v, _ := holding.LoadOrStore([2]string{s.Config, alias}, make(chan struct{}, 1))
+	turn := v.(chan struct{})
+	select {
+	case turn <- struct{}{}:
+		defer func() { <-turn }()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for another keep-awake start on %s: %w", alias, ctx.Err())
 	}
 	out, err := s.Run(ctx, alias, `if [ -e "$HOME/`+HoldRefusedFile+`" ]; then PATH="$PATH:$HOME/.fly/bin"; `+
 		`if command -v fly >/dev/null 2>&1; then echo refused; else echo no-fly; fi; elif [ -s "$HOME/`+HoldTokenFile+`" ]; then echo yes; fi; exit 0`)
@@ -278,7 +292,7 @@ func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	script := fmt.Sprintf(`PATH="%s:$PATH:$HOME/.fly/bin"; export PATH; mkdir -p "$HOME/%s" && echo "$$-$(date +%%s)" > "$HOME/%s" || exit 1; `+
 		`%s has-session -t %s 2>/dev/null || %s new-session -d -s %s -n hold /bin/sh -c %s || %s has-session -t %s`,
 		s.SearchPath(), path.Dir(holdGen), holdGen, t, hs, t, HoldSession, shellQuote(HoldScript(socket, name, HoldRenew, HoldEvery)), t, hs)
-	if have != "yes" {
+	if have == "refused" {
 		// The old token's mark goes last, once a loop runs: cut short before that, the Sprite is still seen to need this.
 		script += ` && rm -f "$HOME/` + HoldRefusedFile + `"`
 	}

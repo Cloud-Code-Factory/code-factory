@@ -169,6 +169,67 @@ func TestCheckAgainEndsTheWaitForAToken(t *testing.T) {
 	}
 }
 
+// A check that fails on the worker says nothing of its token: the note and the wait stay.
+func TestAFailedCheckAgainKeepsTheWaitForAToken(t *testing.T) {
+	f := spriteWorker(t, true, false)
+	f.flyHere(true)
+	h, _ := renewals()
+	h.Read("sprite", true)(errors.New("no token"))
+	ssh := f.ssh()
+	ssh.Path = `$(kill -9 $$)` // the check's script dies as it starts
+	m := &workers.Monitor{SSH: ssh, Accounts: func() []workers.Account { return accounts }, Holds: h}
+	r := m.Test(context.Background(), "sprite")
+	if r.Status != workers.NotReady || !slices.ContainsFunc(r.Problems, func(p workers.Problem) bool { return p.Kind == workers.ProblemCheckFailed }) {
+		t.Fatalf("the check didn't fail: %+v", r)
+	}
+	if !slices.Contains(r.Notes, workers.SpriteNote) || !h.Failing("sprite") {
+		t.Errorf("notes %q, failing %v", r.Notes, h.Failing("sprite"))
+	}
+	if h.Read("sprite", true) != nil {
+		t.Error("tried again at once")
+	}
+}
+
+// slowTokens gives a token once let is closed, and says on asked each time it is asked for one.
+type slowTokens struct{ asked, let chan struct{} }
+
+func (s slowTokens) CanGive(context.Context, workers.Sprite, bool) bool { return true }
+
+func (s slowTokens) Token(context.Context, workers.Sprite, bool) (string, error) {
+	s.asked <- struct{}{}
+	<-s.let
+	return "fm2_new", nil
+}
+
+// A job's start beside a renewal takes the token the renewal gives: one is minted, not two.
+func TestAStartBesideARenewalMintsOneToken(t *testing.T) {
+	f := spriteWorker(t, true, true)
+	f.tool("sprite", "tmux", "exit 0")
+	f.file("sprite", "home/"+workers.HoldRefusedFile, "")
+	ssh := f.ssh()
+	toks := slowTokens{asked: make(chan struct{}, 2), let: make(chan struct{})}
+	ssh.Tokens = toks
+	errs := make(chan error, 2)
+	hold := func() { errs <- ssh.HoldAwake(context.Background(), "sprite", "") }
+	go hold()
+	<-toks.asked
+	go hold()
+	select {
+	case <-toks.asked:
+		t.Error("a second token asked for beside the first")
+	case <-time.After(500 * time.Millisecond):
+	}
+	close(toks.let)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if len(toks.asked) != 0 {
+		t.Error("a second token asked for after the first")
+	}
+}
+
 // A job's hold loop runs with a token revoked before it started: it marks the token refused, the Sprite is given a new one
 // while the job runs, and the same loop holds the Sprite awake with it. The token is in no log and on no command line.
 func TestARunningLoopTakesTheNewToken(t *testing.T) {

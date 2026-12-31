@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -186,9 +187,10 @@ func TestASpritesRefusedTokenIsReplacedWhileItsJobRuns(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(s.WorkerHome, ".code-factory", "sprite-token")); err != nil || string(b) != "fm2_harness\n" {
 		t.Errorf("token %q %v", b, err)
 	}
-	if _, err := os.Stat(filepath.Join(s.WorkerHome, ".code-factory", "keep-awake.refused")); err == nil {
-		t.Error("the refused mark is still there")
-	}
+	s.WaitFor("the refused mark to go", func() bool { // fly logs a hold before it is done, and the mark goes after
+		_, err := os.Stat(filepath.Join(s.WorkerHome, ".code-factory", "keep-awake.refused"))
+		return errors.Is(err, os.ErrNotExist)
+	})
 	if strings.Contains(strings.Join(sshLog(s), "\n")+s.KillAndLog(), "fm2_harness") {
 		t.Error("the token in a log")
 	}
