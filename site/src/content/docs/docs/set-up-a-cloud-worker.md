@@ -76,8 +76,9 @@ is on it. You can go on with **Repos** in the next step meanwhile.
 
 ## 5. Go through the setup checklist
 
-The worker's details are now a checklist. A step that is **Done** needs nothing, the first that **Needs you** is open,
-and you can click any step to open or close it. A cloud worker has no GitHub step: steps 2 and 3 were that.
+The worker's details are now a checklist. The first step that **Needs you** is open, and you can click any step to open or
+close it. A step that is **Done** needs nothing, except **Repos**, which you go through either way. A cloud worker has no
+GitHub step: steps 2 and 3 were that.
 
 ### Connect
 
@@ -86,7 +87,7 @@ Nothing to do. It is **Done** once the machine is made and Code Factory has reac
 ### Repos
 
 Each repo has a list of the kinds of machine Auto may start its jobs on, in the order it tries them. **Cloud workers** is off until
-you turn it on.
+you turn it on. The step can say **Done** before you do, as when a repo already uses workers of your own: click it to open it.
 
 1. Under each repo you chose in step 3, tick **Cloud workers**.
 2. Move it above **The Mac** with its **↑** button, so that Auto tries it first. Below a Mac with no limit of its own, it
@@ -99,7 +100,9 @@ Each change is saved at once.
 ### Tools
 
 Usually nothing to do, as in the picture above: a cloud worker comes with what every job needs. If a repo needs more, the step
-names what is missing: click **Install**, then **Run these commands**.
+names what is missing: click **Install**, then **Run these commands**. What it lists under **Install by hand** instead, such as
+Docker or a tool Code Factory doesn't know, is yours to install: see [Tools a repo
+needs](/docs/where-jobs-run/#tools-a-repo-needs).
 
 ### Claude accounts
 
