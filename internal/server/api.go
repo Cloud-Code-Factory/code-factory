@@ -954,6 +954,7 @@ type DisplayLeft struct {
 // readiness check ends, and setting-up until its setup is finished. A worker with no current figures has none.
 type DisplayWorker struct {
 	Name    string          `json:"name"`
+	Kind    string          `json:"kind" tstype:"'cloud' | 'own'"` // as WorkerHealth's
 	Health  string          `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 	Figures *DisplayFigures `json:"figures,omitempty"`
 	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.

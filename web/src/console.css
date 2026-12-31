@@ -1937,6 +1937,32 @@ body:has(.win-full) main {
 .overview-lines > li[data-attention="true"] > strong {
   color: var(--warn-text);
 }
+/* A machine's dot, icon and name (MachineName): the name alone wraps, beside the two, which stay on its first line. */
+.overview-lines > li > strong:has(> .dot) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+}
+.overview-lines .runs-on {
+  position: relative;
+  top: 0.125em;
+}
+/* How a machine is, in the wall display's colours (display.css): green (OK), red (a problem), or grey (not known yet, or
+   the Mac slow to answer). */
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--done-text);
+}
+[data-health="problem"] .dot {
+  background: var(--bad-text);
+}
+:is([data-health="checking"], [data-health="setting-up"], [data-health="slow"]) .dot {
+  background: var(--muted);
+}
 .overview-lines p {
   flex-basis: 100%;
   margin: var(--s1) 0 0;

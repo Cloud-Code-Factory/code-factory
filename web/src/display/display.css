@@ -407,15 +407,39 @@ footer ul:has(li:nth-child(3)) b {
 }
 
 footer ul:has(li:nth-child(3)) [data-health] b {
-  max-width: 9.5rem;
+  max-width: 11.45rem;
 }
 
 footer b {
   color: var(--text);
 }
 
+/* A machine's dot, icon and name (MachineName): the name alone is cut. */
+footer b:has(> .dot),
+.mac b {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.dot,
+b > .runs-on {
+  flex: none;
+  align-self: center;
+}
+
+b > .runs-on svg {
+  display: block;
+}
+
+.machine-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 footer ul:has(li:nth-child(3)):has(.usage) [data-health] b {
-  max-width: 8rem;
+  max-width: 9.95rem;
 }
 
 /* Three workers with a cloud worker's usage among them don't fit on one line: the usage goes under its worker. Three
@@ -434,22 +458,27 @@ footer ul:has([data-health]:nth-child(3)):has(.usage) {
   }
 
   [data-health] b {
-    max-width: 9.5rem;
+    max-width: 11.45rem;
   }
 
   .usage {
     grid-area: 2 / 1 / auto / -1;
-    margin-left: 1.5rem; /* as the name is, past its dot */
+    margin-left: 3.45rem; /* as the name is, past its dot and icon */
   }
 
   li + li > .usage {
-    margin-left: 3.1rem;
+    margin-left: 5.05rem;
   }
 }
 
-/* A name with a dot in its box: room for the dot whatever is cut. */
+/* Two cloud workers with their usage, under a graph: smaller, for that one line to hold a count of the rest too. */
+.graph ~ ul:has([data-health]:nth-child(1) .usage):has([data-health]:nth-child(2) .usage) {
+  font-size: 1.2rem;
+}
+
+/* Room for the dot and the icon, whatever is cut. */
 footer [data-health] b {
-  min-width: 1.5rem;
+  min-width: 3.45rem;
 }
 
 footer [data-health="problem"] .health {
@@ -469,10 +498,8 @@ footer .more {
 /* How a machine is: green (the Mac answers, a worker is OK), red (a problem), or grey (not known yet, or the Mac
    slow to answer). */
 .dot {
-  display: inline-block;
   width: 0.9rem;
   height: 0.9rem;
-  margin-right: 0.6rem;
   border-radius: 50%;
   background: var(--done-text);
 }
@@ -522,7 +549,7 @@ footer .more {
 
 .graph b {
   flex: 0 1 auto;
-  max-width: 17.5rem;
+  max-width: 19.45rem;
 }
 
 .graph .health,
@@ -531,7 +558,7 @@ footer .more {
   flex: none;
 }
 
-.graph svg {
+.graph > svg {
   flex: 1 1 0;
   min-width: 10rem;
   height: 2.6rem;
@@ -540,7 +567,7 @@ footer .more {
   box-shadow: 0 0 0 1px var(--border);
 }
 
-.graph path {
+.graph > svg path {
   fill: none;
   stroke: var(--accent);
   stroke-width: 0.2rem;

@@ -1,22 +1,34 @@
 import type { MachineUse, State } from "../api";
+import { MachineName } from "../MachineName";
 import { thisMonth } from "../money";
 import { memoryUsed } from "../Resources";
 import { healthWords, machineUse } from "../sharedWords";
 
 // MachinesSection is a line for the Mac and one for each worker, with its CPU and memory now, as the header's chip has
-// them, how a worker is, and what a cloud worker has used this month. A worker with no current figures keeps its line, with
-// placeholders; a usage that isn't known has none.
+// them, how it is (a dot, and a word for a worker that isn't OK), and what a cloud worker has used this month. A worker with
+// no current figures keeps its line, with placeholders; a usage that isn't known has none. The Mac's dot is grey while it is
+// slow, which the banner over the page puts in words.
 export function MachinesSection({ state }: { state: State }) {
   return (
     <section aria-labelledby="overview-machines">
       <h2 id="overview-machines">Machines</h2>
       <ul className="overview-lines">
-        <li>
-          <strong>The Mac</strong> <Figures machine={state.machine} />
+        <li data-health={state.macSlow ? "slow" : "ok"}>
+          <strong>
+            <MachineName />
+          </strong>{" "}
+          <Figures machine={state.machine} />
         </li>
         {state.workerHealth?.map((w) => (
-          <li key={w.worker} data-attention={w.health === "problem" || undefined}>
-            <strong>{w.worker}</strong> <span>{healthWords[w.health]}</span>{" "}
+          <li key={w.worker} data-health={w.health} data-attention={w.health === "problem" || undefined}>
+            <strong>
+              <MachineName worker={w.worker} kind={w.kind} health={w.health} />
+            </strong>{" "}
+            {w.health !== "ok" && (
+              <>
+                <span>{healthWords[w.health]}</span>{" "}
+              </>
+            )}
             <Figures machine={state.workerMachines?.find((m) => m.worker === w.worker)?.machine} />
             {w.usageCents !== undefined && (
               <>

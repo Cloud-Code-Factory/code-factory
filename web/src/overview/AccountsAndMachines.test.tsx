@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MachineUse, State } from "../api";
 import { App } from "../App";
@@ -21,6 +22,11 @@ function open(state: Partial<State>) {
 
 const section = (name: string) => screen.findByRole("region", { name });
 const lines = async (name: string) => within(await section(name)).getAllByRole("listitem");
+// marks are what a line's name is made of, in the page's order.
+const marks = (li: HTMLElement) => {
+  const [dot, icon, name] = li.querySelector("strong")!.children;
+  return [dot!.className, icon!.getAttribute("data-icon"), name!.textContent];
+};
 const texts = async (name: string) => (await lines(name)).map((li) => li.textContent);
 
 beforeEach(() => {
@@ -75,7 +81,7 @@ describe("Overview's Machines", () => {
     });
     expect(await texts("Machines")).toEqual([
       "The Mac CPU – mem 25% warn",
-      "forge OK CPU 12% mem 25% critical",
+      "forge CPU 12% mem 25% critical",
       "broken problem CPU – mem –",
       "unseen checking CPU – mem –",
       "fresh being set up CPU – mem –",
@@ -85,7 +91,45 @@ describe("Overview's Machines", () => {
     expect(within(forge!).getByText(/^CPU/)).toHaveAttribute("data-level", "critical");
     expect(within(broken!).getByText(/^CPU/)).not.toHaveAttribute("data-level");
     expect(broken).toHaveAttribute("data-attention", "true");
-    expect(within(await section("Machines")).queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("has a dot, an icon and the name of each machine, in this order, and says OK only to assistive technology", async () => {
+    open({
+      machine: use(),
+      workerHealth: [
+        { worker: "forge", kind: "own", health: "ok" },
+        { worker: "nimbus", kind: "cloud", health: "ok" },
+        { worker: "broken", kind: "cloud", health: "problem" },
+        { worker: "unseen", kind: "own", health: "checking" },
+        { worker: "fresh", kind: "own", health: "setting-up" },
+      ],
+    });
+    const rows = await lines("Machines");
+    expect(rows.map((li) => [li.getAttribute("data-health"), ...marks(li)])).toEqual([
+      ["ok", "dot", "apple", "The Mac"],
+      ["ok", "dot", "server", "forge"],
+      ["ok", "dot", "cloud", "nimbus"],
+      ["problem", "dot", "cloud", "broken"],
+      ["checking", "dot", "server", "unseen"],
+      ["setting-up", "dot", "server", "fresh"],
+    ]);
+    expect(rows.map((li) => within(li).queryAllByRole("img").map((el) => el.getAttribute("aria-label")))).toEqual([[], ["OK"], ["OK"], [], [], []]);
+    expect(screen.queryByText("OK")).not.toBeInTheDocument();
+  });
+
+  it("has the Mac's dot grey while the Mac is slow, with no word for it on the line", async () => {
+    open({ machine: use(), macSlow: true });
+    const [mac] = await lines("Machines");
+    expect(mac).toHaveAttribute("data-health", "slow");
+    expect(mac!.textContent).toBe("The Mac CPU 12% mem 25%");
+  });
+
+  it("colours the dots as the wall display does", () => {
+    const css = (file: string) => readFileSync(`src/${file}`, "utf8");
+    const dot = (file: string, selector: string) => css(file).split(selector)[1]?.match(/background: (.*?);/)?.[1];
+    expect(dot("console.css", "\n.dot {")).toBe(dot("display/display.css", "\n.dot {"));
+    expect(dot("console.css", '[data-health="problem"] .dot {')).toBe(dot("display/display.css", '[data-health="problem"] .dot {'));
+    expect(dot("console.css", '[data-health="slow"]) .dot {')).toBe(dot("display/display.css", ".slow ~ * .mac .dot {"));
   });
 
   it("says what a cloud worker has used this month, however it is, and nothing for a worker whose usage isn't known", async () => {
@@ -101,10 +145,10 @@ describe("Overview's Machines", () => {
     });
     expect(await texts("Machines")).toEqual([
       "The Mac CPU 12% mem 25%",
-      "forge OK CPU 12% mem 25% $18.40 this month",
+      "forge CPU 12% mem 25% $18.40 this month",
       "anvil problem CPU – mem – $0.00 this month",
-      "unread OK CPU – mem –",
-      "mini OK CPU – mem –",
+      "unread CPU – mem –",
+      "mini CPU – mem –",
     ]);
   });
 

@@ -92,8 +92,8 @@ func TestTheStateHasNoHealthWithoutWorkers(t *testing.T) {
 	}
 }
 
-// The state says which workers are cloud ones, on a remote device as on the Mac, and the summary the kind of each running
-// job's worker: none for the Mac, or for a worker no longer in the config. A Fly Sprite the operator set up is their own.
+// The state says which workers are cloud ones, on a remote device as on the Mac, and the summary the kind of each worker
+// and of each running job's: none for the Mac, or for a worker no longer in the config. A Fly Sprite the operator set up is their own.
 func TestTheStateAndTheSummarySayEachWorkersKind(t *testing.T) {
 	testharness.Parallel(t)
 	f := startFleet(t, "hosted", "mini", "sprite")
@@ -118,6 +118,15 @@ func TestTheStateAndTheSummarySayEachWorkersKind(t *testing.T) {
 		t.Fatalf("the state on a tablet: %d %s (%v)", rec.Code, rec.Body, err)
 	}
 	check("on a tablet", remote)
+
+	d, body := f.summary(t)
+	got := map[string]string{}
+	for _, w := range d.Workers {
+		got[w.Name] = w.Kind
+	}
+	if !maps.Equal(got, kinds) {
+		t.Errorf("the workers' kinds in the summary: %v, want %v: %s", got, kinds, body)
+	}
 
 	for worker, kind := range map[string]string{"hosted": "cloud", "mini": "own", "sprite": "own", "gone": "", "": ""} {
 		id := "on-" + worker

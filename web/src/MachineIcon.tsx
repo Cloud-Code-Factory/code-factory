@@ -9,17 +9,18 @@ export const WorkerKinds = createContext<ReadonlyMap<string, WorkerKind>>(new Ma
 // kindsOf is WorkerKinds' value from the state's workers.
 export const kindsOf = (workers: WorkerHealth[] | undefined): ReadonlyMap<string, WorkerKind> => new Map(workers?.map((w) => [w.worker, w.kind]));
 
-// MachineIcon marks which machine something runs on, before the name of a window, a running job or a Terminals view row, in
-// the console and on the wall display: the Apple logo on the Mac (no worker), a cloud on a cloud worker, a server on any
+// MachineIcon marks which machine something runs on, before the name of a window, a running job or a Terminals view row, or
+// the machine itself before its own name (MachineName), in the console and on the wall display: the Apple logo on the Mac (no worker), a cloud on a cloud worker, a server on any
 // other, one whose kind isn't known (it left the config) included. The drawings are inline SVGs about 1em square in the
 // text's color, told apart by shape alone: the logo is solid, the other two outlines.
 //
 // No worker says the Mac, so leave the icon out where the machine isn't known or isn't to be marked. The kind is the
-// console's WorkerKinds', unless kind gives it: the wall display's jobs carry their own.
+// console's WorkerKinds', unless kind gives it: the wall display's jobs and workers carry their own.
 //
 // It is decorative where the worker is named beside it, in text or in the accessible name, and always on the Mac, which a
 // screen reader tells by no worker being named. Where a worker isn't named (an unowned tmux window's title bar and Windows
-// list row), spoken gives it the tooltip's words for a screen reader. tooltip is false on a taskbar button, which has its own.
+// list row), spoken gives it the tooltip's words for a screen reader. tooltip is false on a taskbar button, which has
+// its own, and by a machine's own name (MachineName), where nothing "runs on" it.
 export function MachineIcon({ worker, kind, spoken = false, tooltip = true }: { worker?: string; kind?: WorkerKind; spoken?: boolean; tooltip?: boolean }) {
   const kinds = useContext(WorkerKinds);
   const is = worker ? (kind ?? kinds.get(worker)) : undefined;

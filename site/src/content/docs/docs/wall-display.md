@@ -21,9 +21,10 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
   machine uses now, where that is known. The figures turn amber or red when the console's do. A
   [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), which isn't available yet, also has its usage
   this month.
-- **The dot** by a machine's name says how it is. By a worker, green is OK, red is a problem, and grey is one being checked or
+- **The dot** by a machine's name says how it is, and the icon after it
+  [which kind](/docs/using-the-console/#which-machine-a-window-is-on) of machine it is. By a worker, green is OK, red is a problem, and grey is one being checked or
   set up, with a word for anything but OK. By **The Mac**, green means it answers the display, and grey that it is slow to.
-- **On a worker's own screen**, that worker has a line of its own: its dot, and two graphs of its CPU and memory over the last
+- **On a worker's own screen**, that worker has a line of its own: its dot and icon, and two graphs of its CPU and memory over the last
   30 minutes, with a gap for any time without figures. The graphs start empty when Code Factory starts.
 
 The graphs show only on a [worker's](/docs/workers/) own screen, whether you set the display up from Settings or by hand. This
