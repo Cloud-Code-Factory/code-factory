@@ -113,6 +113,21 @@ func TestARevokedCertificateIsReplacedOnAFirstConnection(t *testing.T) {
 	r.wantTokens(t, "after it", 2)
 }
 
+// So it is when the host has a banner, which ssh prints beside the closure it says nothing of.
+func TestARevokedCertificateIsReplacedWhenTheHostHasABanner(t *testing.T) {
+	r := startCerts(t)
+	r.host.set(func(h *cloudHost) { h.banner = "Welcome to this host.\n" })
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	r.host.set(func(h *cloudHost) { h.lingers = time.Second })
+	r.revoke()
+	if err := r.run(t); err != nil {
+		t.Error(err)
+	}
+	r.wantTokens(t, "after it", 2)
+}
+
 // Commands that find the token revoked at once share one new certificate, to one cloud worker or to several.
 func TestConnectionsThatFailTogetherShareOneNewCertificate(t *testing.T) {
 	r := startCerts(t)

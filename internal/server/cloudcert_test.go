@@ -41,7 +41,8 @@ func TestTheAppAndTheCLIGetACloudWorkersCertificate(t *testing.T) {
 }
 
 // With a certificate whose token was revoked, a job starts on a cloud worker as it does with a good one, and Check again on
-// the worker's card finds it Ready: each gets another certificate by itself.
+// the worker's card finds it Ready: each gets another certificate by itself, unless it is sent on a connection a background
+// command made just before, when the next one gets it.
 func TestARevokedCertificateIsReplacedByAStartAndByCheckAgain(t *testing.T) {
 	testharness.Parallel(t)
 	t.Run("start", func(t *testing.T) {
@@ -50,9 +51,7 @@ func TestARevokedCertificateIsReplacedByAStartAndByCheckAgain(t *testing.T) {
 		if j := startOnWorker(t, s); j.Status != "working" {
 			t.Errorf("job %+v", j)
 		}
-		if n := len(fake.SSHTokens()); n != 2 {
-			t.Errorf("%d tokens", n)
-		}
+		s.WaitFor("another certificate", func() bool { return len(fake.SSHTokens()) == 2 })
 	})
 	t.Run("check again", func(t *testing.T) {
 		s, fake := cloudWorkerServer(t)
@@ -63,9 +62,7 @@ func TestARevokedCertificateIsReplacedByAStartAndByCheckAgain(t *testing.T) {
 		if st := workerStatus(t, s, "cf-test"); st != string(workers.Ready) {
 			t.Errorf("it is %s", st)
 		}
-		if n := len(fake.SSHTokens()); n != 2 {
-			t.Errorf("%d tokens", n)
-		}
+		s.WaitFor("another certificate", func() bool { return len(fake.SSHTokens()) == 2 })
 	})
 }
 

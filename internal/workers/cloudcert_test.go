@@ -44,6 +44,8 @@ type cloudHost struct {
 	closes bool
 	// lingers is how long a connection it is to close stays open first, taking sessions and running nothing.
 	lingers time.Duration
+	// banner is what it says before a sign-in.
+	banner string
 	// drops has it close the connection after running a command with this in it, before saying how that ended.
 	drops string
 }
@@ -99,6 +101,11 @@ func (h *cloudHost) serve(c net.Conn, key ssh.Signer, fake *testharness.Cloud) {
 		}
 		return nil, err
 	}}
+	cfg.BannerCallback = func(ssh.ConnMetadata) string {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return h.banner
+	}
 	cfg.AddHostKey(key)
 	conn, chans, reqs, err := ssh.NewServerConn(c, cfg)
 	if err != nil {

@@ -34,7 +34,7 @@ type closure struct {
 	wait time.Duration // how long after that it gets no other
 }
 
-// closedSilently is a try that ended with nothing said: the host took its session, then closed the connection, which only the
+// closedSilently is why a try failed when ssh doesn't say: the host took its session, then closed the connection, which only the
 // shared connection's own process, in the background by then, was told.
 const closedSilently = "the host closed the connection"
 
@@ -42,10 +42,15 @@ const closedSilently = "the host closed the connection"
 // token can cause. A host that closes one before that (kex_exchange_identification) says nothing of the token.
 var closedOnce = regexp.MustCompile(`(?m)^(Connection to .* closed by remote host|Shared connection to .* closed|` +
 	`Failed to connect to new control master|Read from remote host .*|client_loop: send disconnect: .*|` +
-	`mux_client_request_(session|alive): (read from master failed|write packet|send fds failed).*|` + closedSilently + `|.*Permission denied \(.*\))\.?\s*$`)
+	`mux_client_request_(session|alive): (read from master failed|write packet|send fds failed).*|.*Permission denied \(.*\))\.?\s*$`)
 
-// tookHostKey matches what ssh says when it takes a host's key on the first connection, which is no failure.
-var tookHostKey = regexp.MustCompile(`(?m)^Warning: Permanently added .* to the list of known hosts\.\s*$`)
+// letIn matches what ssh says, at LogLevel VERBOSE, once the host let it in: a connection that ends after that was closed by
+// the host, whatever else ssh or the host printed, such as a banner.
+var letIn = regexp.MustCompile(`(?m)^Authenticated to .*$`)
+
+// asides matches what ssh says at LogLevel VERBOSE that is no failure.
+var asides = regexp.MustCompile(`(?m)^(Authenticated to .*|Transferred: sent .*|Bytes per second: sent .*|` +
+	`Warning: Permanently added .* to the list of known hosts\.)\s*$`)
 
 // Connect is nil once a command may be sent to a cloud worker: there is a certificate (Ready), and a shared connection made
 // with it that ran a command. When the host closes the connection as it does for a revoked token, it gets another
@@ -100,14 +105,14 @@ func listening(ctx context.Context, path string) bool {
 // open makes and tries alias's connection, and once more with another certificate if the host closed it.
 func (c *CloudCerts) open(alias string) error {
 	used := fileID(cloudCertPath(c.key()))
-	err := c.SSH.tryConnection(alias)
-	if err != nil && closedOnce.MatchString(err.Error()) {
+	closed, err := c.SSH.tryConnection(alias)
+	if closed {
 		renewed, why := c.another(alias, used)
 		if why != nil {
 			return why
 		}
 		if renewed {
-			err = c.SSH.tryConnection(alias)
+			_, err = c.SSH.tryConnection(alias)
 		}
 	}
 	if err == nil {
@@ -156,29 +161,36 @@ func (c *CloudCerts) another(alias, used string) (bool, error) {
 
 // tryConnection makes alias's shared connection, unless there is one, and runs a command on it that does nothing. The error
 // is what ssh said when it didn't get through or the worker refused the session. Any other failure is left for the command
-// that comes next to meet.
-func (s SSH) tryConnection(alias string) error {
+// that comes next to meet. closed is whether the host closed the connection as it does for a revoked token.
+func (s SSH) tryConnection(alias string) (closed bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cloudOpenTimeout)
 	defer cancel()
 	cmd := s.cmd(ctx, alias, "exit 0", false, s.readyControlDir())
-	// First, so it is over the operator's own: an ssh told to be quiet would say of no failure what it was.
-	cmd.Args = slices.Insert(cmd.Args, 1, "-o", "LogLevel=INFO")
+	// First, so it is over the operator's own: ssh then says whether it was let in (letIn), and what failed.
+	cmd.Args = slices.Insert(cmd.Args, 1, "-o", "LogLevel=VERBOSE")
 	stderr := &firstPart{n: 64 << 10}
 	cmd.Stderr = stderr
 	cmd.WaitDelay = time.Second // the shared connection may hold its output open
-	err := cmd.Run()
+	err = cmd.Run()
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
-		return nil
+		return false, nil
 	}
 	if ctx.Err() != nil {
-		return errors.New("no answer in time")
+		return false, errors.New("no answer in time")
 	}
-	said := strings.TrimSpace(tookHostKey.ReplaceAllString(stderr.String(), ""))
-	if _, refused := sshrefusal.In("", said); !refused && !IsUnreachable(err) {
-		return nil
+	said := strings.TrimSpace(asides.ReplaceAllString(stderr.String(), ""))
+	if _, refused := sshrefusal.In("", said); refused {
+		return false, errors.New(said)
+	}
+	if !IsUnreachable(err) {
+		return false, nil
+	}
+	closed = closedOnce.MatchString(said)
+	if !closed && letIn.MatchString(stderr.String()) {
+		closed, said = true, strings.TrimSpace(said+"\n"+closedSilently)
 	}
 	if said == "" {
-		said = closedSilently
+		said = err.Error()
 	}
-	return errors.New(said)
+	return closed, errors.New(said)
 }
