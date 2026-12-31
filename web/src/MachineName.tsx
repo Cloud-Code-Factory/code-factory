@@ -13,7 +13,7 @@ export function MachineName({ worker, kind, health }: { worker?: string; kind?: 
     <>
       <span className="dot" {...(worker && health === "ok" ? { role: "img", "aria-label": healthWords.ok } : { "aria-hidden": true })} />
       <MachineIcon worker={worker} kind={kind} tooltip={false} />
-      <span className="machine-name">{worker || "The Mac"}</span>
+      <span className="machine-label">{worker || "The Mac"}</span>
     </>
   );
 }
