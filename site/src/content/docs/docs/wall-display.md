@@ -12,9 +12,9 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 
 - **Needs you** takes over all but the foot of the screen as soon as something waits on you, with what has waited longest
   large.
-- **Running now** lists each running job, the machine it runs on, for how long, and its status. A server or a
-  cloud before the title means the job is on a worker, and
-  [which kind](/docs/using-the-console/#which-machine-a-window-is-on).
+- **Running now** lists each running job, the machine it runs on, for how long, and its status. The icon
+  before the title says [which machine](/docs/using-the-console/#which-machine-a-window-is-on) too: an Apple logo is the
+  Mac.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
@@ -44,10 +44,9 @@ The page is made for 800 × 480, and fills any larger screen. It goes light or d
 you [choose one](#light-or-dark) for a worker's screen.
 
 :::caution[Titles are readable on the screen and on the network]
-A wall display shows the titles of your issues and pull requests, private repos' included, and each worker's figures, usage
-this month among them, to anyone who can see the screen. It works at the LAN level, which is plain HTTP, so anyone who can
-watch the network's traffic can read them too,
-and take the display link's token, which opens the wall display and nothing else.
+Anyone who can see the screen can read all that a wall display shows, the titles of your issues and pull requests in
+private repos included. It works at the LAN level, which is plain HTTP, so anyone who can watch the network's
+traffic can read them too, and take the display link's token, which opens the wall display and nothing else.
 :::
 
 ## Creating and opening the display link

@@ -309,7 +309,7 @@ func TestTheCLIRemovingAWorkerEndsWhatThePageRunsThere(t *testing.T) {
 	s.WaitFor("the first-run claude to be gone", func() bool { return s.LiveFirstRuns() == 0 })
 }
 
-// On a Sprite stopped at its spend limit a sign-in fails saying so, without Fly's advice, which isn't for a cloud worker.
+// On a Sprite stopped at its spend limit a sign-in fails saying so, with Fly's advice.
 func TestSignInOnAWorkerAtItsSpendLimitFails(t *testing.T) {
 	testharness.Parallel(t)
 	s := signedOutWorker(t)
@@ -317,7 +317,7 @@ func TestSignInOnAWorkerAtItsSpendLimitFails(t *testing.T) {
 	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work"}); code != http.StatusOK {
 		t.Fatalf("sign in: %d %q", code, msg)
 	}
-	if st := waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "failed"); st.Error != "cf-test is stopped at its spend limit" {
+	if st := waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "failed"); st.Error != "cf-test is stopped at its spend limit. Fly says: "+testharness.FlySpendLimit {
 		t.Fatalf("the error is %q", st.Error)
 	}
 }

@@ -164,3 +164,32 @@ func TestASlowUsageReadIsNotTheLastWord(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A sign-in that couldn't be read for a moment has the usage read again at once, not usageEvery later; one still gone, or
+// a read that fails since, doesn't have it read over and over.
+func TestUsageIsReadAgainAfterATokenThatCouldNotBeRead(t *testing.T) {
+	r := startUsage(t, 1840)
+	r.read(t)
+	file := filepath.Join(r.c.Dir, cloud.TokenFile)
+	tok, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	r.want(t, "without the token", nil)
+	if err := os.WriteFile(file, tok, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r.want(t, "with it back", nil); !r.usage.Due() {
+		t.Error("no read is due with the token back")
+	}
+	r.fake.GoDown()
+	if err := r.usage.Read(context.Background()); err == nil {
+		t.Fatal("the read didn't fail")
+	}
+	if r.want(t, "after a failed read", nil); r.usage.Due() {
+		t.Error("a read is due right after one that failed")
+	}
+}

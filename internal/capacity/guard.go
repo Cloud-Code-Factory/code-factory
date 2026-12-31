@@ -95,7 +95,7 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		default:
 			refused, ok := sshrefusal.In("", install.Text(said))
 			if refused.SpendLimit {
-				m.stop(t, workers.StopError, worker+" is stopped at its spend limit")
+				m.stop(t, workers.StopError, m.stopped(worker, refused))
 				close(g.gone)
 				return
 			}
@@ -121,6 +121,14 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		}
 	}()
 	return g
+}
+
+// stopped is Stopped, or without one what it stands for.
+func (m *Manager) stopped(worker string, refused sshrefusal.Error) string {
+	if m.Stopped != nil {
+		return m.Stopped(worker, refused)
+	}
+	return refused.Stopped(worker)
 }
 
 // wait waits until the guard is ready; false when ctx ends first.

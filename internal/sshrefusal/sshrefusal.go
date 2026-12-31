@@ -24,6 +24,12 @@ func (e Error) Error() string {
 	return start + " " + e.Reason
 }
 
+// Stopped is what to tell the operator of worker, a Sprite of their own, of an e at the spend limit. workers.SSH.Stopped
+// tells a cloud worker's.
+func (e Error) Stopped(worker string) string {
+	return worker + " is stopped at its spend limit. Fly says: " + e.Reason
+}
+
 // start is how a refusal begins, and spent how one at the spend limit does, after spentStart.
 const (
 	start      = "SSH session rejected:"

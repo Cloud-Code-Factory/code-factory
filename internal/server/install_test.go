@@ -179,7 +179,7 @@ func TestAnInstallAndACapacityTestOnASpriteAtItsSpendLimit(t *testing.T) {
 	stopped := func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
 		return exec.CommandContext(ctx, "sh", "-c", "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1")
 	}
-	const want = "box is stopped at its spend limit"
+	const want = "box is stopped at its spend limit. Fly says: This Sprite reached its spend limit of $2.00, so it is stopped."
 	rig, _ := installs(t)
 	rig.h.Installs.Cmd = stopped
 	plan := rig.shownPlan(t)

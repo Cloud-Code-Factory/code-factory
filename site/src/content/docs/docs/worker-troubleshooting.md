@@ -143,8 +143,9 @@ the worker shows **Unreachable** until it accepts them again.
 ### Stopped at its spend limit
 
 A Fly Sprite that has reached its monthly spend limit is stopped by Fly and shows **Unreachable**, with the limit as the
-reason. No job starts there, and those it had are [kept](#when-a-worker-cant-be-reached). The details quote what Fly
-says: an admin of its Fly organization can raise or remove the limit; otherwise it can start again next month.
+reason. No job starts there, and those it had are [kept](#when-a-worker-cant-be-reached). It can start again next
+month. For a Sprite you added yourself, the details quote what Fly says: an admin of its Fly organization can raise or
+remove the limit sooner.
 
 Code Factory keeps trying it, so it is ready again by itself once it can start.
 

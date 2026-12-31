@@ -608,7 +608,7 @@ func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
 	const refusal = "echo 'SSH session rejected: rate_limited' >&2; exit 1"
 	const why = "the worker refused the connection (rate_limited)"
 	const spent = "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1"
-	const stopped = "the worker is stopped at its spend limit"
+	const stopped = "the worker is stopped at its spend limit: Settings › Workers says when it can start"
 	for name, c := range map[string]struct {
 		call, script, why string
 		code              websocket.StatusCode

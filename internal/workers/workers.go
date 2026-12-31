@@ -259,30 +259,27 @@ func (c *capped) Write(p []byte) (int, error) {
 // UnreachableError too. Output past OutputCap stops the script and fails the call, naming the worker and the cap: the
 // worker answered, so it isn't an UnreachableError.
 func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader) ([]byte, error) {
-	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, ranScript+script, false) })
+	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, sshrefusal.RanScript+script, false) })
 }
 
-// ranScript has a script say on stderr that it runs, with ranMark, which run takes out again. A refused session's ssh says
-// so on stderr and exits as a script can, so without the mark a script that failed with the same words would be taken
-// for one that never ran, and its worker for one that can't be reached.
-const (
-	ranMark   = "code-factory: the script runs"
-	ranScript = "echo '" + ranMark + "' >&2\n"
-)
-
 // Unreachable is err, which IsUnreachable is true of, from any command to alias, as an UnreachableError. Of a Sprite
-// stopped at its spend limit it says that, and what the operator can do: for a cloud worker, whose Fly organization
-// isn't theirs, not what Fly says.
+// stopped at its spend limit it says what Stopped does.
 func (s SSH) Unreachable(alias string, err error) UnreachableError {
 	var refused sshrefusal.Error
-	switch {
-	case !errors.As(err, &refused) || !refused.SpendLimit:
-		return UnreachableError{err.Error()}
-	case s.cloud(alias):
-		return UnreachableError{alias + " is stopped at its spend limit for this month: it can be used again next month, " +
-			"or once you raise your spend cap on your Code Factory Cloud account page"}
+	if errors.As(err, &refused) && refused.SpendLimit {
+		return UnreachableError{s.Stopped(alias, refused)}
 	}
-	return UnreachableError{alias + " is stopped at its spend limit. Fly says: " + refused.Reason}
+	return UnreachableError{err.Error()}
+}
+
+// Stopped is that alias, a Sprite, is stopped at its spend limit, which refused says, and what the operator can do: for a
+// cloud worker, whose Fly organization isn't theirs, not what Fly says.
+func (s SSH) Stopped(alias string, refused sshrefusal.Error) string {
+	if s.cloud(alias) {
+		return alias + " is stopped at its spend limit for this month: it can be used again next month, " +
+			"or once you raise your spend cap on your Code Factory Cloud account page"
+	}
+	return refused.Stopped(alias)
 }
 
 // run is RunWith for the command make gives.
@@ -304,7 +301,7 @@ func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(c
 	if stdout.over {
 		return out, fmt.Errorf("on %s: its output passed the cap of %d MiB, so the command was stopped", alias, OutputCap>>20)
 	}
-	said, ran := cutLine(stderr.String(), ranMark)
+	said, ran := sshrefusal.CutRan(stderr.String())
 	if refused, ok := sshrefusal.In(stdout.buf.String(), said); ok && !ran && ctx.Err() == nil && (err != nil || !refused.SpendLimit) {
 		return nil, s.Unreachable(alias, fmt.Errorf("ssh %s: %w", alias, refused))
 	}
@@ -328,15 +325,6 @@ func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(c
 		return out, UnreachableError{fmt.Sprintf("ssh %s: %s", alias, msg)}
 	}
 	return out, nil
-}
-
-// cutLine is said without its first line that is just line, and whether it had one.
-func cutLine(said, line string) (string, bool) {
-	before, after, ok := strings.Cut("\n"+said, "\n"+line+"\n")
-	if !ok {
-		return said, false
-	}
-	return strings.TrimPrefix(before+"\n"+after, "\n"), true
 }
 
 // Close ends the worker's shared connection, if one is open, rather than leave it open for ControlPersist: an asleep

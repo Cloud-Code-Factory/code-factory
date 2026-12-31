@@ -71,6 +71,9 @@ func (u *Usage) Cents() map[string]int64 {
 	now := u.now()
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if tok != u.tok && u.tok != "" {
+		u.triedTok = "" // due at once, in case the token only couldn't be read just now
+	}
 	if tok != u.tok || now.Sub(u.at) > usageKept {
 		u.tok, u.cents = "", nil
 	}
