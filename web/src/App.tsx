@@ -73,7 +73,9 @@ import { RemoteChip } from "./Remote";
 import { TerminalAllowed } from "./Terminal";
 import { useFavicon } from "./favicon";
 import { MachineFigures } from "./Resources";
+import { SlowMac } from "./SlowMac";
 import { UpdateBanner, updateShown } from "./Update";
+import { kindsOf, WorkerKinds } from "./MachineIcon";
 import { browserPush } from "./webPush";
 import { InstallBanner } from "./Install";
 import { consoleLevel } from "./webInstall";
@@ -442,13 +444,14 @@ export function App() {
     <NamesFolders.Provider value={namesFolders}>
     <TerminalAllowed.Provider value={terminalAllowed}>
     <CloningRepos.Provider value={load.kind === "ok" ? cloningIn(load.state.repos) : []}>
+    <WorkerKinds.Provider value={load.kind === "ok" ? kindsOf(load.state.workerHealth) : kindsOf(undefined)}>
     <SkipCloseConfirm.Provider value={load.kind === "ok" && load.state.skipCloseTerminalConfirm === true}>
       {/* Behind a phone's window full screen the header stays, still drawn but out of reach (inert), rather than going
           and coming back: iOS sometimes left a header made anew undrawn until the page scrolled (#77). */}
       <HeaderCovered.Provider value={fullOn !== null}>
         <header className="top" inert={phoneFull}>
           {/* Three zones: the machine at the left, what waits on you in the middle, Auto's state and the buttons at the
-              right. What Auto can't do goes on lines of its own under them. */}
+              right. A slow Mac and what Auto can't do go on lines of their own under them. */}
           <div className="header-left">
             <div className="title">
               <h1>Code Factory</h1>
@@ -512,9 +515,15 @@ export function App() {
               </div>
             )}
           </div>
+          {load.kind === "ok" && configured && load.state.macSlow && (
+            <SlowMac
+              remote={load.state.remote.remote}
+              auto={load.state.repos.some((r) => r.auto && r.autoRunsOn.includes("mac"))}
+            />
+          )}
           {load.kind === "ok" && configured && (
             <AutoStatus
-              memoryPaused={load.state.memoryPaused}
+              autoHeld={load.state.autoHeld}
               memoryPausedOn={load.state.memoryPausedOn ?? []}
               macTesting={load.state.macTesting}
             />
@@ -762,6 +771,7 @@ export function App() {
         )}
       </main>
     </SkipCloseConfirm.Provider>
+    </WorkerKinds.Provider>
     </CloningRepos.Provider>
     </TerminalAllowed.Provider>
     </NamesFolders.Provider>

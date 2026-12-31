@@ -35,7 +35,7 @@ export interface State {
   terminals: BlankTerminal[];
   /**
    * UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
-   * null when tmux can't be read (not the same as none: the page keeps the windows it had).
+   * null when tmux couldn't be read (not the same as none: the page keeps the windows it had).
    */
   unknownWindows: Window[] | null;
   needsYou: NeedsYou[]; // every job and Claude terminal waiting on you (needsyou.go)
@@ -46,11 +46,10 @@ export interface State {
   upNext: DisplayNext[];
   paused: boolean; // the global Pause: nothing starts by itself
   /**
-   * MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
-   * alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
-   * works. Never a pause on a repo.
+   * AutoHeld: every machine is held back, by a memory pause (MemoryPausedOn) or, for the Mac, by being slow (MacSlow), so
+   * Auto starts nothing new in any repo; running jobs carry on and Start by hand still works. Never a pause on a repo.
    */
-  memoryPaused: boolean;
+  autoHeld: boolean;
   /**
    * MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
    * nothing new on them, and the other machines carry on.
@@ -60,6 +59,10 @@ export interface State {
    * MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
    */
   macTesting?: boolean;
+  /**
+   * MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on, and Auto places nothing new there.
+   */
+  macSlow?: boolean;
   /**
    * QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
    * none before the first.
@@ -114,8 +117,8 @@ export interface State {
    */
   workerMachines?: WorkerMachine[];
   /**
-   * WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
-   * none without workers.
+   * WorkerHealth is each worker's kind and how it is, in the config's order, as the wall display's summary says it
+   * (display.go); none without workers.
    */
   workerHealth?: WorkerHealth[];
 }
@@ -166,8 +169,8 @@ export interface RepoState extends RepoConfig {
    */
   machines: scheduler.Machine[];
   /**
-   * WaitingForWorker is what its card says while it runs on workers only and its jobs wait for one, with why for each
-   * worker, or that nothing can start with no workers (scheduler.WaitingForWorker). Empty otherwise.
+   * WaitingForWorker is what its card says while the Mac is off for Auto and its jobs wait for a worker, with why for
+   * each of the kinds that are on, or that nothing can start with none (scheduler.WaitingForWorker). Empty otherwise.
    */
   waitingForWorker?: string;
   /**
@@ -287,6 +290,19 @@ export interface Job {
    * worker is back. Not in Needs you.
    */
   unreachable?: string;
+  /**
+   * NotResponding: its screen can't be read, so its status may be old; none while it can, and while Unreachable.
+   */
+  notResponding?: NotResponding;
+}
+/**
+ * NotResponding marks a job or terminal whose screen can't be read now. It isn't a status, and isn't saved.
+ */
+export interface NotResponding {
+  /**
+   * LastRead is when its screen was last read; none when it wasn't since code-factory started.
+   */
+  lastRead?: string;
 }
 /**
  * RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
@@ -309,11 +325,12 @@ export interface RepoConfig {
   skipLabels: string[];
   merge: 'ask' | 'auto';
   /**
-   * WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
+   * AutoRunsOn is Where jobs run: the kinds of machine Auto starts its jobs on, in the order it tries them, at least one
+   * (ADR 0007). A kind that isn't in it is off.
    */
-  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
+  autoRunsOn: ('mac' | 'my-workers' | 'cloud-workers')[];
   /**
-   * NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; WhereJobsRun is then mac.
+   * NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; AutoRunsOn is then the Mac alone.
    */
   neverUseWorkers: boolean;
   /**
@@ -381,9 +398,9 @@ export interface RepoEdit {
   labels?: config.Labels; // an empty name is its default
   skipLabels?: string[];
   merge?: 'ask' | 'auto';
-  whereJobsRun?: 'mac' | 'workers-first' | 'workers-only';
+  autoRunsOn?: ('mac' | 'my-workers' | 'cloud-workers')[];
   /**
-   * NeverUseWorkers can't be on with a WhereJobsRun that uses workers: an edit that would leave both is refused.
+   * NeverUseWorkers can't be on with an AutoRunsOn that has workers: an edit that would leave both is refused.
    */
   neverUseWorkers?: boolean;
   /**
@@ -496,7 +513,7 @@ export interface GlobalEstimate {
   notEstimated: number /* int */; // repos with Auto on and no rate yet
   paused: number /* int */; // repos with Auto on, a rate and work left that pauses hold: not in Finish
   autoOff: number /* int */; // repos with Auto off and a typical job length: in Finish, counted apart
-  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 /**
  * Guide is GET /api/guide.
@@ -602,6 +619,11 @@ export interface BlankTerminal {
    */
   worker?: string;
   unreachable?: string;
+  /**
+   * NotResponding: a Claude terminal's screen can't be read, so what it waits on may be old; none while it can, and
+   * while Unreachable.
+   */
+  notResponding?: NotResponding;
   /**
    * Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
    * left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
@@ -811,11 +833,18 @@ export interface WorkerMachine {
   sampled: string;
 }
 /**
- * WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+ * WorkerHealth is a worker as every device sees it: its kind, for its icon, and whether it can take jobs, from its last
+ * readiness check, in DisplayWorker's four words.
  */
 export interface WorkerHealth {
   worker: string;
+  kind: 'cloud' | 'own'; // a cloud worker, or the operator's own (workerKind)
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
+  /**
+   * UsageCents is a cloud worker's usage this month, in US cents, as last read from Code Factory Cloud: left out while it
+   * isn't known, which isn't the same as 0, and for the operator's own workers.
+   */
+  usageCents?: number /* int64 */;
 }
 /**
  * Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -843,7 +872,7 @@ export interface Workers {
  */
 export interface WorkerRepo {
   name: string;
-  whereJobsRun: 'mac' | 'workers-first' | 'workers-only';
+  autoRunsOn: ('mac' | 'my-workers' | 'cloud-workers')[]; // as RepoConfig's
 }
 /**
  * MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
@@ -889,8 +918,7 @@ export interface WorkerView {
    */
   unavailable?: string;
   /**
-   * UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
-   * console only.
+   * UsageCents is a cloud worker's usage this month, as WorkerHealth's.
    */
   usageCents?: number /* int64 */;
   /**
@@ -908,6 +936,11 @@ export interface WorkerView {
    * once the display link was replaced or revoked. The Mac's console only; "" when there is none.
    */
   wallDisplay?: 'set-up' | 'unfinished' | 'old-link';
+  /**
+   * WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
+   * is no wall display.
+   */
+  wallDisplayTheme?: 'device' | 'light' | 'dark';
   /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
@@ -1099,6 +1132,11 @@ export interface Display {
    */
   dimmed: boolean;
   /**
+   * Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
+   * isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+   */
+  theme?: 'device' | 'light' | 'dark';
+  /**
    * Page names the built display page this Code Factory serves: a display left open loads itself again when it
    * changes, after an update.
    */
@@ -1115,7 +1153,7 @@ export interface Display {
   upNext: DisplayNext[];
   upNextCount: number /* int */;
   /**
-   * AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+   * AutoPaused: the global Pause, or every machine being held back, holds Auto in every repo.
    */
   autoPaused: boolean;
   accounts: DisplayAccount[];
@@ -1164,6 +1202,7 @@ export interface DisplayJob {
   numbers: number /* int */[];
   title: string;
   worker?: string; // the worker it runs on; none for the Mac
+  workerKind?: 'cloud' | 'own'; // as WorkerHealth's; none for the Mac, or a worker no longer in the config
   status: string; // state.Status, which the display words as the console does
   seconds: number /* int64 */; // since it started
   unreachable?: boolean;
@@ -1205,8 +1244,13 @@ export interface DisplayLeft {
  */
 export interface DisplayWorker {
   name: string;
+  kind: 'cloud' | 'own'; // as WorkerHealth's
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
   figures?: DisplayFigures;
+  /**
+   * UsageCents is a cloud worker's usage this month, as WorkerHealth's.
+   */
+  usageCents?: number /* int64 */;
 }
 /**
  * DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

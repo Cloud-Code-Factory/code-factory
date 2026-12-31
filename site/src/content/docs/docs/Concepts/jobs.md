@@ -78,6 +78,8 @@ first prompt through its merge. A job you [resume](#resuming-a-job) goes on in t
 builds only the tickets that have it; the spec itself [doesn't need it](/docs/concepts/queue/#specs). When its work is
 done and it has no pull request yet, Code Factory types `/code-factory:pull-request` into it; when the pull request is
 to be merged, `/code-factory:merge`.
+The session starts with a UTF-8 locale when Code Factory has none to pass on, as [every terminal
+does](/docs/concepts/terminals/).
 
 Each running job's session shows as a window on the console's desktop, where you can watch it and type into it. **Show
 window**, a window icon in the **Terminals** view and a button in **Needs you**, brings it to the front. Because sessions run in tmux and not
@@ -88,6 +90,11 @@ The sessions run on a tmux server of Code Factory's own (`tmux -L code-factory`)
 `tmux kill-server` or anything else that ends the default server leaves them alone. To look at them from a terminal,
 run `tmux -L code-factory attach`. After an update from a version that used the default server, jobs already running
 there stay on it, and Code Factory moves to its own server the next time it starts with none left there.
+
+On this Mac, jobs give way to other work: a job's session, with every build and test it starts, runs at a lower CPU
+priority than Code Factory, its tmux server and your other apps. When nothing else needs the CPU, jobs still use all of
+it. Terminals you open by hand (blank, triage and review ones) and jobs on workers run at normal priority. There is no
+setting for this.
 
 A job's session always starts in Claude Code's auto permission mode, whatever the account's Claude settings set (a
 `permissions.defaultMode` of `bypassPermissions` in its `settings.json`, say), on this Mac or a worker. So routine
@@ -199,6 +206,22 @@ counts too.
 The merge step is the exception. A session that stops there without finishing the merge is a
 [stuck merge](/docs/concepts/merging/#stuck-merges), whatever it asks: it waits for you, but holds no slot.
 
+### When a session isn't responding
+
+On a busy machine, a session's screen can take too long to read. That says nothing about the session, so the job keeps the
+status it had: it doesn't fail, its turn isn't ended, and you aren't notified. Code Factory goes on trying, and a turn or a
+session that did end meanwhile is noticed once the screen can be read.
+
+Meanwhile the job is marked **Not responding**, with when its screen was last read, such as "last read 3:40:05 PM": the
+status beside the mark is from then, and may be old. A Claude terminal is marked the same way. The mark is in the window's
+title bar and in the **Terminals** view; on a phone, in **Overview** and **Windows**. It goes by itself the next time the
+screen is read. A job or terminal whose worker can't be reached says **worker unreachable** instead.
+
+Nothing is typed into the session until then. Your **Merge** click is refused with `the session isn't responding: try again
+in a moment`; a step Code Factory was to type itself, such as the merge, is typed once the session responds. If it stops
+responding while something is being typed, Code Factory can't tell whether that went in, and doesn't type it again: look at
+the session's window first. A job whose next step was being typed then shows as **stalled**.
+
 ## Slots: how many run at once
 
 Each repo has a number of **sessions at once**, set in its settings (the gear by its name); 1 unless you change it. Each
@@ -224,8 +247,10 @@ you can **Start** a queue item by hand at any time, on any machine with a free s
 With Auto on, a repo starts nothing while:
 
 - **Every slot is in use.** The next item starts as soon as one frees.
-- **No machine can take a job.** This Mac's own sessions at once are in use, and no worker the repo may run on is
-  ready with a free slot (see [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)).
+- **No machine can take a job.** No machine of the kinds that are on in the repo's **Where jobs run** is ready with a free slot
+  (see [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job)). With **The Mac** off there, its jobs wait for a
+  worker, and its card says why for each (see [When no machine can take a
+  job](/docs/where-jobs-run/#when-no-machine-can-take-a-job)).
 - **A machine's capacity is being tested.** Until the test ends, no job or terminal starts on that machine, by Auto or by
   hand: a worker (see [Test capacity](/docs/add-a-worker/#test-capacity)) or this Mac (see
   [Test this Mac](/docs/add-a-worker/#test-this-mac)). The others carry on.
@@ -233,8 +258,6 @@ With Auto on, a repo starts nothing while:
   [with no folder of yours](/docs/reference/#a-repo-with-no-folder) clones it first; the other repos carry on. If Auto was
   turned off or paused by the time the clone is done, or the slots are taken, that job doesn't start and its item stays in
   the queue.
-- **Its jobs wait for a worker.** The repo's **Where jobs run** is **Workers only**, and no worker can take a job: its card
-  says why for each (see [When jobs wait for a worker](/docs/where-jobs-run/#when-jobs-wait-for-a-worker)).
 - **The global Pause is on.** The Pause icon (two bars) at the top of the console, **Pause all starting**, stops
   every repo from starting work by itself; running jobs carry on, and **Start** by hand still works. While it's on, an
   amber **Paused** tag shows beside a Play icon (a triangle), **Resume starting**, which lifts it. Hover either icon to
@@ -245,9 +268,11 @@ With Auto on, a repo starts nothing while:
   slot frees) and again before each start, so it stops as soon as pressure turns critical; warn doesn't pause, and CPU
   plays no part. The pause lifts by itself on the first pass that reads pressure below critical. With workers the
   pause is per machine: jobs go to the machines that aren't paused, and Auto pauses as a whole only when every
-  machine is (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
+  machine is held back (see [Memory pause on each machine](/docs/where-jobs-run/#memory-pause-on-each-machine)).
 
   ![The console under a memory pause: the header reads pressure critical and says Auto is paused, while two jobs keep working](../../../../assets/shots/console-memory-pause.png)
+- **This Mac is slow.** While the header says [**This Mac is slow**](/docs/faq/#this-mac-is-slow), Auto starts nothing new
+  on this Mac, so that it can recover (see [While this Mac is slow](/docs/where-jobs-run/#while-this-mac-is-slow)).
 - **The repo's Auto is paused.** Its card shows an amber ⚠ beside the Auto switch; hover over it, tab to it or tap it
   to read why: two failed jobs in a row (click **Resume Auto**, beside the ⚠, once you've dealt with them), its account
   at its usage cap, or its account's login ended. The last

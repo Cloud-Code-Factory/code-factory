@@ -32,7 +32,9 @@ A package or word that matches no tests fails.
 
 ### Tests in CI
 
-The `Test` workflow (`.github/workflows/test.yml`) runs `make test` on every pull request (and on pushes to `main` that change `go.sum`, a lockfile or the workflow, to keep the shared caches warm), as three parallel jobs, each its own check: Go (`make test-go`), Node (`make test-web`, `make test-plugin`, `make test-site`) and Packaging (`make test-packaging`). One failing doesn't stop the others. The Go job restores a build cache the `Go cache` workflow (`.github/workflows/go-cache.yml`) saves on each push to `main`. The Go job sets `CODE_FACTORY_REQUIRE_TMUX` and `CODE_FACTORY_REQUIRE_WORKER`, so the tmux and Docker worker tests fail rather than skip without them; locally they still skip.
+The `Test` workflow (`.github/workflows/test.yml`) runs `make test` on every pull request (and on pushes to `main` that change `go.sum`, a lockfile or the workflow, to keep the shared caches warm), as parallel jobs, each its own check: Go (`make test-go`), Newer tmux (below), Node (`make test-web`, `make test-plugin`, `make test-site`) and Packaging (`make test-packaging`). One failing doesn't stop the others. The Go job restores a build cache the `Go cache` workflow (`.github/workflows/go-cache.yml`) saves on each push to `main`. The Go job sets `CODE_FACTORY_REQUIRE_TMUX` and `CODE_FACTORY_REQUIRE_WORKER`, so the tmux and Docker worker tests fail rather than skip without them; locally they still skip.
+
+The Newer tmux job runs `make test-go PKG="./internal/tmux ./internal/term"` again on tmux 3.8a, as the Go job has the runner's own, older tmux. It builds tmux from its release's source and caches it; the version and checksum are pinned in the job's `env`. It sets `CODE_FACTORY_REQUIRE_TMUX`, and `CODE_FACTORY_REQUIRE_TMUX_REFUSES_KEYS`, with which `TestTerminalStaysWhenTypingFails` fails rather than skips on a tmux that takes keys while a read-only client is attached (before 3.7).
 
 Those run on Linux. The `Mac tests` workflow (`.github/workflows/mac-tests.yml`) runs `make test` on a Mac every night on `main`, as the release's Build job does, and by hand on any branch: run it on one that changes what runs on a Mac, such as a script for workers.
 
@@ -45,7 +47,7 @@ The public site's pages (Home, the product page at `/`, whose words are in `site
 - **Using the console**: the side panel, windows, images, installing it, phones, push notifications.
 - **Remote access**: the levels, turning it on, links and tokens, passkeys, what a remote device can do. **Cloudflare Tunnel** and **Wall display**: each its own subject.
 - **Workers**: what one is and whether to add one. **Add a worker**: setup, tools, capacity. **Where jobs run**: a repo's workers and tools, slots, Auto's choice, the By hand on menu. **Worker sign-ins and security**: GitHub and Claude there, and what a worker holds. **Worker troubleshooting**: its states, problems, warnings and readiness. **Fly Sprites**: their setup.
-- **Code Factory Cloud**: everything that needs it: the Relay level, and cloud workers, which aren't available yet. Other pages keep at most a sentence and a link, which says so of cloud workers, except Reference, which has its commands and fields.
+- **Code Factory Cloud**: everything that needs it: the Relay level and cloud workers. Other pages keep at most a sentence and a link, except Reference, which has its commands and fields.
 - **Updating and uninstalling**: these, and where state is kept. **Reference**: every command, flag, config field and repo setting, with its default. **FAQ / troubleshooting**: a common problem and its fix.
 - Home, when something it says stops being true.
 

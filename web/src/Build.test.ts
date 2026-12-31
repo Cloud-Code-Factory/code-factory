@@ -68,6 +68,9 @@ describe("the built page", () => {
       // Nothing on it moves: its one animation is the fade between dimmed and not.
       if (f.endsWith(".css")) expect(files.get(f)!.replace(/::view-transition-(old|new)\(root\)\{[^}]*\}/g, ""), f).not.toMatch(/@keyframes|animation|transition/);
     }
+    // Its own script runs again under another address (newPage.ts): a script that imports it would run it twice.
+    const own = linked.find((f) => f.startsWith("assets/display-"))!.replace("assets/", "");
+    for (const [f, text] of files) if (f.endsWith(".js")) expect(text, f).not.toContain(own);
     expect(files.get("display.html")).not.toContain("splash");
     expect(files.get("display.html")).toContain('<meta name="display-page" content="'); // the server fills it in
   });

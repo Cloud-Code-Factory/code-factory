@@ -28,16 +28,54 @@ describe("Code Factory Cloud settings", () => {
     await within(section).findByRole("button", { name: "Sign in" });
     expect(section.querySelector("p")).toHaveTextContent("Code Factory is free and needs no account.");
     expect(item(section, "Relay")).toHaveTextContent("Paid · subscription");
-    expect(section).not.toHaveTextContent(/included|cloud workers/i);
+    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · billed by use");
+    expect(item(section, "Relay")).toHaveTextContent("Open the console from anywhere");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Workers that Code Factory Cloud runs for you.");
+    expect(section).not.toHaveTextContent(/included/i);
   });
 
-  it("says nothing about cloud workers, the GitHub App or spend without cloud workers", async () => {
+  it("says nothing about the GitHub App or spend without cloud workers", async () => {
     const api = installFakeApi(noRepos);
     const account = { login: "bob", id: 2, relay: true, usageCents: 100, spendCapCents: 5000, app: { installed: false, repos: [], installUrl: "https://github.com/apps/x" } };
     api.cloud = { signedIn: true, account, accountPage: "https://cloud.example.net/account" };
     const section = await openCloudSettings();
     await within(section).findByText("bob");
-    expect(section).not.toHaveTextContent(/cloud workers|GitHub App|spend/i);
+    expect(section).not.toHaveTextContent(/GitHub App|repos|spend|this month/i);
+    expect(within(section).queryByRole("link", { name: "Select repos" })).not.toBeInTheDocument();
+  });
+
+  it("shows a signed-in account as rows, without the text for someone deciding whether to sign up", async () => {
+    const api = installFakeApi(noRepos);
+    api.cloud = { signedIn: true, account: { ...alice, usageCents: 114, spendCapCents: 2500 }, accountPage: "https://cloud.example.net/account" };
+    const section = await openCloudSettings();
+    const account = await within(section).findByRole("listitem", { name: "Account" });
+    expect(account).toHaveTextContent("alice");
+    const link = within(account).getByRole("link", { name: "Your account" });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(account).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(within(section).getAllByRole("listitem").map((li) => li.getAttribute("aria-label"))).toEqual(["Account", "Relay", "Cloud workers"]);
+    expect(section).not.toHaveTextContent(/is free|Paid|from anywhere|runs for you|Signed in as|Workers tab|to subscribe/);
+  });
+
+  it("doesn't say what the account includes when it couldn't be read", async () => {
+    installFakeApi(noRepos).cloud = { signedIn: true, accountPage: "https://cloud.example.net/account", error: "connection refused" };
+    const section = await openCloudSettings();
+    expect(await within(section).findByRole("alert")).toHaveTextContent("connection refused");
+    expect(within(section).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/included/i);
+  });
+
+  it("says when signing out failed, and stays signed in", async () => {
+    const api = installFakeApi(noRepos);
+    api.cloud = { signedIn: true, account: alice, accountPage: "https://cloud.example.net/account" };
+    const section = await openCloudSettings();
+    const signOut = await within(section).findByRole("button", { name: "Sign out" });
+    api.fail = { status: 500, error: "no answer" };
+    fireEvent.click(signOut);
+    expect(await within(section).findByRole("alert")).toHaveTextContent("no answer");
+    expect(within(section).getByText("alice")).toBeInTheDocument();
+    expectStatusLink(section);
   });
 
   it("signs in: shows GitHub's code, opens its page, then the account once signed in", async () => {
@@ -55,8 +93,8 @@ describe("Code Factory Cloud settings", () => {
     api.cloud = { signedIn: true, account: alice, accountPage: api.cloud.accountPage };
     await poll();
     expect(await within(section).findByText("alice")).toBeInTheDocument();
-    expect(item(section, "Relay")).toHaveTextContent("Included, at alice.relay.example");
-    expect(item(section, "Cloud workers")).toHaveTextContent(/Paid · billed by use.*Included, up to 3 at once/);
+    expect(item(section, "Relay")).toHaveTextContent("alice.relay.example");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Up to 3 at once");
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", "https://cloud.example.net/account");
     expect(within(section).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(within(section).queryByText("WDJB-MJHT")).not.toBeInTheDocument();
@@ -111,7 +149,7 @@ describe("Code Factory Cloud settings", () => {
     const section = await openCloudSettings();
     expect(await within(section).findByText("bob")).toBeInTheDocument();
     expect(item(section, "Relay")).toHaveTextContent("Not included");
-    expect(section).not.toHaveTextContent(/cloud workers/i);
+    expect(item(section, "Cloud workers")).toHaveTextContent("Not included");
     fireEvent.click(within(section).getByRole("button", { name: "Sign out" }));
     expect(await within(section).findByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(within(section).queryByText("bob")).not.toBeInTheDocument();
@@ -124,6 +162,7 @@ describe("Code Factory Cloud settings", () => {
     const section = await openCloudSettings();
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", accountPage);
     expect(within(section).queryByRole("button")).not.toBeInTheDocument();
+    expect(section).toHaveTextContent("Sign out on your Mac");
     expect(section).not.toHaveTextContent(/signed in/i); // the token may have been revoked since
     expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
   });
@@ -141,11 +180,11 @@ describe("Code Factory Cloud settings", () => {
 
 // expectStatusLink checks that the tab's last line links to the status page, in a new tab.
 function expectStatusLink(section: HTMLElement) {
-  const link = within(section).getByRole("link", { name: "Code Factory Cloud's status" });
+  const link = within(section).getByRole("link", { name: "Service status" });
   expect(link).toHaveAttribute("href", "https://status.codefactory.cloud");
   expect(link).toHaveAttribute("target", "_blank");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
-  expect(section.lastElementChild).toHaveTextContent("Something not working? See Code Factory Cloud's status.");
+  expect(section.lastElementChild).toHaveTextContent(/^Service status$/);
   expect(section.lastElementChild).toContainElement(link);
 }
 

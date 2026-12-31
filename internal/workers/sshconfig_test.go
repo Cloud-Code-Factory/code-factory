@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -110,7 +111,7 @@ func TestOwnSSHConfigRefusesAnIncludeSSHWouldExpand(t *testing.T) {
 // A cloud worker's Host entry goes in code-factory's own file, ahead of the operator's: their Host * defaults
 // don't change how it is reached, and their own aliases still resolve.
 func TestCloudWorkerEntriesComeBeforeTheOperatorsConfig(t *testing.T) {
-	needSSH(t)
+	testenv.RequireCloudSSH(t)
 	user := filepath.Join(t.TempDir(), "config")
 	if err := os.WriteFile(user, []byte("Host mini\n  HostName mini.example.net\nHost *\n  User op\n  Port 2222\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -125,7 +126,8 @@ func TestCloudWorkerEntriesComeBeforeTheOperatorsConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"hostname sprites.dev\n", "user forge--default--cfc-alice\n", "port 22\n", "identitiesonly yes\n"} {
+	for _, want := range []string{"hostname sprites.dev\n", "user forge--default--cfc-alice\n", "port 22\n", "identitiesonly yes\n",
+		"kexalgorithms mlkem768x25519-sha256\n", "certificatefile " + filepath.Join(dir, workers.CloudKeyName+"-cert") + "\n"} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("ssh -G forge lacks %q:\n%s", want, out)
 		}

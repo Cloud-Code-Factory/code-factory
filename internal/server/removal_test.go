@@ -107,7 +107,7 @@ func TestAStartDuringARemovalIsRefused(t *testing.T) {
 			if when == "once it has the worker" && c.kind == uses.SignIn {
 				continue // nothing comes in between there: it starts under the lock that a removal ends it with
 			}
-			rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "whereJobsRun": "workers-first"}], "workers": [`+box+`]}`)
+			rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "autoRunsOn":["my-workers","mac"]}], "workers": [`+box+`]}`)
 			rig.checker.results["box"] = lacks("claude")
 			rig.checker.Check(t.Context(), "box")
 			plan := rig.shownPlan(t).ID

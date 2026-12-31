@@ -30,22 +30,23 @@ type State struct {
 	// Terminals are the blank terminals open now (terminals.go): not jobs, listed apart from them.
 	Terminals []BlankTerminal `json:"terminals"`
 	// UnknownWindows are windows in code-factory's tmux session that no running job owns: shown, never touched.
-	// null when tmux can't be read (not the same as none: the page keeps the windows it had).
+	// null when tmux couldn't be read (not the same as none: the page keeps the windows it had).
 	UnknownWindows []Window   `json:"unknownWindows" tstype:"Window[] | null"`
 	NeedsYou       []NeedsYou `json:"needsYou"` // every job and Claude terminal waiting on you (needsyou.go)
 	// UpNext is the next item of each repo that has one in its queue as last read, those with Auto on first: the same
 	// items as the wall display's summary, without its limit (display.go).
 	UpNext []DisplayNext `json:"upNext"`
 	Paused bool          `json:"paused"` // the global Pause: nothing starts by itself
-	// MemoryPaused: a memory pause holds Auto as a whole (every machine's memory pressure is critical, this one's
-	// alone with no workers), so Auto starts nothing new in any repo; running jobs carry on and Start by hand still
-	// works. Never a pause on a repo.
-	MemoryPaused bool `json:"memoryPaused"`
+	// AutoHeld: every machine is held back, by a memory pause (MemoryPausedOn) or, for the Mac, by being slow (MacSlow), so
+	// Auto starts nothing new in any repo; running jobs carry on and Start by hand still works. Never a pause on a repo.
+	AutoHeld bool `json:"autoHeld"`
 	// MemoryPausedOn are the machines memory-paused now ("" the Mac, else a worker's alias): Auto places
 	// nothing new on them, and the other machines carry on.
 	MemoryPausedOn []string `json:"memoryPausedOn,omitempty"`
 	// MacTesting: the Mac is running a capacity test, so no job or terminal starts there until it ends.
 	MacTesting bool `json:"macTesting,omitempty"`
+	// MacSlow: the Mac is slow, its tmux answering late (package slowness). Running jobs carry on, and Auto places nothing new there.
+	MacSlow bool `json:"macSlow,omitempty"`
 	// QueuesReadAt is when the last pass (the refresh, or the refresh icon's) finished reading the queues from GitHub;
 	// none before the first.
 	QueuesReadAt string `json:"queuesReadAt,omitempty"`
@@ -75,8 +76,8 @@ type State struct {
 	// WorkerMachines are each ready worker's resource use as last sampled in the background, in the config's order;
 	// a worker not sampled yet has none (resources.go).
 	WorkerMachines []WorkerMachine `json:"workerMachines,omitempty"`
-	// WorkerHealth is how every worker is, in the config's order, as the wall display's summary says it (display.go);
-	// none without workers.
+	// WorkerHealth is each worker's kind and how it is, in the config's order, as the wall display's summary says it
+	// (display.go); none without workers.
 	WorkerHealth []WorkerHealth `json:"workerHealth,omitempty"`
 }
 
@@ -113,8 +114,8 @@ type RepoState struct {
 	// Machines are the machines its jobs could start on, the Mac first, each with why it can't take one now and
 	// Auto's pick marked: Start by hand offers them (scheduler.Machines).
 	Machines []scheduler.Machine `json:"machines"`
-	// WaitingForWorker is what its card says while it runs on workers only and its jobs wait for one, with why for each
-	// worker, or that nothing can start with no workers (scheduler.WaitingForWorker). Empty otherwise.
+	// WaitingForWorker is what its card says while the Mac is off for Auto and its jobs wait for a worker, with why for
+	// each of the kinds that are on, or that nothing can start with none (scheduler.WaitingForWorker). Empty otherwise.
 	WaitingForWorker string `json:"waitingForWorker,omitempty"`
 	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
 	// job length over its running jobs.
@@ -206,6 +207,14 @@ type Job struct {
 	// Unreachable is since when its worker can't be reached: the job is kept, and caught up with once the
 	// worker is back. Not in Needs you.
 	Unreachable string `json:"unreachable,omitempty"`
+	// NotResponding: its screen can't be read, so its status may be old; none while it can, and while Unreachable.
+	NotResponding *NotResponding `json:"notResponding,omitempty"`
+}
+
+// NotResponding marks a job or terminal whose screen can't be read now. It isn't a status, and isn't saved.
+type NotResponding struct {
+	// LastRead is when its screen was last read; none when it wasn't since code-factory started.
+	LastRead string `json:"lastRead,omitempty"`
 }
 
 // RepoConfig is a repo's config as the page edits it (Auto is in RepoState, from the state file).
@@ -222,9 +231,10 @@ type RepoConfig struct {
 	Labels           config.Labels `json:"labels"`
 	SkipLabels       []string      `json:"skipLabels"`
 	Merge            string        `json:"merge" tstype:"'ask' | 'auto'"`
-	// WhereJobsRun is where Auto puts its jobs: the Mac only, workers first then the Mac, or workers only (ADR 0007).
-	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
-	// NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; WhereJobsRun is then mac.
+	// AutoRunsOn is Where jobs run: the kinds of machine Auto starts its jobs on, in the order it tries them, at least one
+	// (ADR 0007). A kind that isn't in it is off.
+	AutoRunsOn []config.MachineKind `json:"autoRunsOn" tstype:"('mac' | 'my-workers' | 'cloud-workers')[]"`
+	// NeverUseWorkers keeps its jobs and terminals off workers, those started by hand too; AutoRunsOn is then the Mac alone.
 	NeverUseWorkers bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs for its jobs; none is [].
 	WorkerTools []string `json:"workerTools"`
@@ -270,16 +280,16 @@ type RepoEdit struct {
 	Folder *string `json:"folder,omitempty"` // a checkout of the same repo
 	// OwnClone true has the repo use its own clone in place of a folder: it goes with no Folder. A Folder alone is the way
 	// back. Neither makes a clone or deletes anything, and what runs stays where it started.
-	OwnClone         *bool          `json:"ownClone,omitempty"`
-	Account          *string        `json:"account,omitempty"` // "" is the default account
-	SessionsAtOnce   *int           `json:"sessionsAtOnce,omitempty"`
-	IssuesPerGroup   *int           `json:"issuesPerGroup,omitempty"`
-	OnlyAssignedToMe *bool          `json:"onlyAssignedToMe,omitempty"`
-	Labels           *config.Labels `json:"labels,omitempty"` // an empty name is its default
-	SkipLabels       *[]string      `json:"skipLabels,omitempty"`
-	Merge            *string        `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
-	WhereJobsRun     *string        `json:"whereJobsRun,omitempty" tstype:"'mac' | 'workers-first' | 'workers-only'"`
-	// NeverUseWorkers can't be on with a WhereJobsRun that uses workers: an edit that would leave both is refused.
+	OwnClone         *bool                 `json:"ownClone,omitempty"`
+	Account          *string               `json:"account,omitempty"` // "" is the default account
+	SessionsAtOnce   *int                  `json:"sessionsAtOnce,omitempty"`
+	IssuesPerGroup   *int                  `json:"issuesPerGroup,omitempty"`
+	OnlyAssignedToMe *bool                 `json:"onlyAssignedToMe,omitempty"`
+	Labels           *config.Labels        `json:"labels,omitempty"` // an empty name is its default
+	SkipLabels       *[]string             `json:"skipLabels,omitempty"`
+	Merge            *string               `json:"merge,omitempty" tstype:"'ask' | 'auto'"`
+	AutoRunsOn       *[]config.MachineKind `json:"autoRunsOn,omitempty" tstype:"('mac' | 'my-workers' | 'cloud-workers')[]"`
+	// NeverUseWorkers can't be on with an AutoRunsOn that has workers: an edit that would leave both is refused.
 	NeverUseWorkers *bool `json:"neverUseWorkers,omitempty"`
 	// WorkerTools are the commands a worker needs for its jobs: each a command's name; empty asks for nothing.
 	WorkerTools *[]string `json:"workerTools,omitempty"`
@@ -377,7 +387,7 @@ type GlobalEstimate struct {
 	NotEstimated int      `json:"notEstimated"`                                                                           // repos with Auto on and no rate yet
 	Paused       int      `json:"paused"`                                                                                 // repos with Auto on, a rate and work left that pauses hold: not in Finish
 	AutoOff      int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
-	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause or a memory pause), queue-empty or no-jobs
+	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 
 // Guide is GET /api/guide.
@@ -455,6 +465,9 @@ type BlankTerminal struct {
 	// can't be reached: the terminal is kept, not dropped.
 	Worker      string `json:"worker,omitempty"`
 	Unreachable string `json:"unreachable,omitempty"`
+	// NotResponding: a Claude terminal's screen can't be read, so what it waits on may be old; none while it can, and
+	// while Unreachable.
+	NotResponding *NotResponding `json:"notResponding,omitempty"`
 	// Notice is what to know about the commit a Claude terminal's branch started at (a fetch that failed, local commits
 	// left out), then why a triage terminal's issue wasn't assigned to you, in a repo set to only assigned to me.
 	// Information only: not in Needs you.
@@ -616,10 +629,15 @@ type WorkerMachine struct {
 	Sampled string             `json:"sampled"`
 }
 
-// WorkerHealth is whether a worker can take jobs, from its last readiness check, in DisplayWorker's four kinds.
+// WorkerHealth is a worker as every device sees it: its kind, for its icon, and whether it can take jobs, from its last
+// readiness check, in DisplayWorker's four words.
 type WorkerHealth struct {
 	Worker string `json:"worker"`
+	Kind   string `json:"kind" tstype:"'cloud' | 'own'"` // a cloud worker, or the operator's own (workerKind)
 	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	// UsageCents is a cloud worker's usage this month, in US cents, as last read from Code Factory Cloud: left out while it
+	// isn't known, which isn't the same as 0, and for the operator's own workers.
+	UsageCents *int64 `json:"usageCents,omitempty"`
 }
 
 // Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -640,8 +658,8 @@ type Workers struct {
 
 // WorkerRepo is a repo in a worker's setup.
 type WorkerRepo struct {
-	Name         string `json:"name"`
-	WhereJobsRun string `json:"whereJobsRun" tstype:"'mac' | 'workers-first' | 'workers-only'"`
+	Name       string               `json:"name"`
+	AutoRunsOn []config.MachineKind `json:"autoRunsOn" tstype:"('mac' | 'my-workers' | 'cloud-workers')[]"` // as RepoConfig's
 }
 
 // MacView is the Mac's own line in the list of machines: its OS and CPU, named as a worker's readiness check names
@@ -678,8 +696,7 @@ type WorkerView struct {
 	// Unavailable says why a cloud worker takes no job now: this Mac signed out of Code Factory Cloud, the
 	// account not including cloud workers, or its spend cap reached. "" when it can.
 	Unavailable string `json:"unavailable,omitempty"`
-	// UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
-	// console only.
+	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.
 	UsageCents *int64 `json:"usageCents,omitempty"`
 	// SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
 	SettingUp bool `json:"settingUp,omitempty"`
@@ -690,6 +707,9 @@ type WorkerView struct {
 	// WallDisplay says a wall display is on its screen: set-up, unfinished when no setup has gone through, or old-link
 	// once the display link was replaced or revoked. The Mac's console only; "" when there is none.
 	WallDisplay string `json:"wallDisplay,omitempty" tstype:"'set-up' | 'unfinished' | 'old-link'"`
+	// WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
+	// is no wall display.
+	WallDisplayTheme string `json:"wallDisplayTheme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
 	Setup []workers.SetupStep `json:"setup"`
 }
@@ -840,6 +860,9 @@ type Display struct {
 	AnsweredAt string `json:"answeredAt"`
 	// Dimmed is whether to be dimmed now, the same for every display (nighthours.go).
 	Dimmed bool `json:"dimmed"`
+	// Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
+	// isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+	Theme string `json:"theme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
 	// changes, after an update.
 	Page          string           `json:"page"`
@@ -852,7 +875,7 @@ type Display struct {
 	// UpNext is the next item of each repo that has one, those with Auto on first.
 	UpNext      []DisplayNext `json:"upNext"`
 	UpNextCount int           `json:"upNextCount"`
-	// AutoPaused: the global Pause or a memory pause holds Auto in every repo.
+	// AutoPaused: the global Pause, or every machine being held back, holds Auto in every repo.
 	AutoPaused   bool             `json:"autoPaused"`
 	Accounts     []DisplayAccount `json:"accounts"`
 	AccountCount int              `json:"accountCount"`
@@ -893,9 +916,10 @@ type DisplayJob struct {
 	Repo        string `json:"repo"`
 	Numbers     []int  `json:"numbers"`
 	Title       string `json:"title"`
-	Worker      string `json:"worker,omitempty"` // the worker it runs on; none for the Mac
-	Status      string `json:"status"`           // state.Status, which the display words as the console does
-	Seconds     int64  `json:"seconds"`          // since it started
+	Worker      string `json:"worker,omitempty"`                              // the worker it runs on; none for the Mac
+	WorkerKind  string `json:"workerKind,omitempty" tstype:"'cloud' | 'own'"` // as WorkerHealth's; none for the Mac, or a worker no longer in the config
+	Status      string `json:"status"`                                        // state.Status, which the display words as the console does
+	Seconds     int64  `json:"seconds"`                                       // since it started
 	Unreachable bool   `json:"unreachable,omitempty"`
 }
 
@@ -930,8 +954,11 @@ type DisplayLeft struct {
 // readiness check ends, and setting-up until its setup is finished. A worker with no current figures has none.
 type DisplayWorker struct {
 	Name    string          `json:"name"`
+	Kind    string          `json:"kind" tstype:"'cloud' | 'own'"` // as WorkerHealth's
 	Health  string          `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 	Figures *DisplayFigures `json:"figures,omitempty"`
+	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.
+	UsageCents *int64 `json:"usageCents,omitempty"`
 }
 
 // DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

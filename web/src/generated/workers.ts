@@ -91,7 +91,7 @@ export interface ToolCheck {
  * sentence.
  */
 export interface Problem {
-  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption';
+  kind: 'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption' | 'reads';
   /**
    * Blocks says the worker takes no jobs because of it; without, it is a warning.
    */
@@ -121,7 +121,7 @@ export interface Problem {
    */
   docker?: 'missing' | 'stopped' | 'denied' | 'silent';
   outdated?: string[]; // what is outdated on the SSH connection: "key exchange (<its name>)"
-  error?: string; // why the check failed
+  error?: string; // why the check failed, or, for the Mac's console only, the reads
 }
 /**
  * SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows

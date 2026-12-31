@@ -7,6 +7,7 @@ import { useNarrow } from "./desktop/narrow";
 import { BaseNotice } from "./BaseNotice";
 import { IssueLinks } from "./IssueLink";
 import { JobMachine, TerminalMachine } from "./JobMachine";
+import { NotResponding } from "./NotResponding";
 import { MergeButton, MergeTerminalButton, PullRequestAnchor, PullRequestLink } from "./Merge";
 import { Modal } from "./Modal";
 import { statusWord } from "./statusWords";
@@ -18,6 +19,7 @@ import { UseFigures } from "./Resources";
 import { CloseIcon, WINDOW_CLOSE, WindowButton } from "./RowIcons";
 import { ClearFinishedButton, DismissButton, ResumeButton, StopButton, UnknownWindows } from "./Stop";
 import { JobTerminal, TerminalAllowed } from "./Terminal";
+import { MachineIcon } from "./MachineIcon";
 
 // Blank terminals: a shell (in a repo's checkout) or a Claude Code session (in a worktree of its own) opened by hand, in a tmux window of their own:
 // the session has no prompt, but a triage terminal's (Start triage) starts with /triage <n>, and a review terminal's
@@ -219,6 +221,7 @@ function RepoGroup({
             <Row
               key={j.id}
               name={j.name}
+              worker={j.worker}
               buttons={
                 <>
                   {j.live && <WindowButton does="Show window" of={j.name} onClick={() => onShowJob(j)} />}
@@ -233,6 +236,7 @@ function RepoGroup({
                 <IssueLinks repo={j.repo} numbers={j.numbers} />
               </span>{" "}
               <span data-status={j.status}>{statusWord(j.status)}</span>
+              <NotResponding of={j} />
               {j.live && <UseFigures use={j.resources} />}
               <PullRequestLink job={j} />
               {j.error && <span> {j.error}</span>}
@@ -247,6 +251,7 @@ function RepoGroup({
             <Row
               key={t.id}
               name={t.name}
+              worker={t.worker}
               buttons={
                 <>
                   <WindowButton does="Show window" of={t.name} onClick={() => onShowTerminal(t)} />
@@ -255,7 +260,7 @@ function RepoGroup({
               }
             >
               <TerminalMachine terminal={t} />
-              <span>{KIND[t.kind]}</span> <MergedMark terminal={t} /> <NeedsYouMark terminal={t} />
+              <span>{KIND[t.kind]}</span> <MergedMark terminal={t} /> <NeedsYouMark terminal={t} /> <NotResponding of={t} />
               <UseFigures use={t.resources} /> <BaseNotice of={t} />
             </Row>
           ))}
@@ -265,14 +270,15 @@ function RepoGroup({
   );
 }
 
-// Row is a job's or blank terminal's row: its name with its buttons at the right edge, then the rest of it below, so
+// Row is a job's or blank terminal's row: its machine's icon and its name, with its buttons at the right edge, then the rest of it below, so
 // that however long the text is it never moves them. A name too long for the line is cut short, and its tooltip has it
 // in full.
-function Row({ name, buttons, children }: { name: string; buttons: ReactNode; children: ReactNode }) {
+function Row({ name, worker, buttons, children }: { name: string; worker?: string; buttons: ReactNode; children: ReactNode }) {
   return (
     <li>
       <div className="run-head">
         <span className="run-name" title={name}>
+          <MachineIcon worker={worker} />
           {name}
         </span>
         <span className="run-buttons">{buttons}</span>
@@ -294,11 +300,12 @@ function MergedMark({ terminal }: { terminal: BlankTerminal }) {
   return <span data-status="merged">{statusWord("merged")}</span>;
 }
 
-// TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: a
-// triage terminal's issue link, a review terminal's pull request link, its use figures, and its notice.
+// TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: that
+// it isn't responding, a triage terminal's issue link, a review terminal's pull request link, its use figures, and its notice.
 export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
   return (
     <>
+      <NotResponding of={t} />
       {t.issue && <IssueLinks repo={t.repo} numbers={[t.issue]} />}
       {t.pullRequest && <PullRequestAnchor href={pullUrl(t.repo, t.pullRequest)} number={t.pullRequest} />}
       <UseFigures use={t.resources} />
@@ -322,7 +329,7 @@ export function blankWindow(
     status: t.waitKind ? statusWord("needs-you") : t.merged ? statusWord("merged") : KIND[t.kind],
     statusKey: t.waitKind ? "needs-you" : t.merged ? "merged" : undefined,
     worker: t.worker,
-    details: (t.resources || t.issue || t.pullRequest || t.notice) && <TerminalDetails terminal={t} />,
+    details: (t.notResponding || t.resources || t.issue || t.pullRequest || t.notice) && <TerminalDetails terminal={t} />,
     heading: (
       <>
         <span className="win-name" title={`${t.name}: a blank ${KIND[t.kind]} in ${t.repo}${t.worker ? ` on ${t.worker}` : ""}`}>
@@ -332,6 +339,7 @@ export function blankWindow(
         <span>{KIND[t.kind]}</span>
         <MergedMark terminal={t} />
         <NeedsYouMark terminal={t} />
+        <NotResponding of={t} />
         <MergeTerminalButton terminal={t} />
         {t.kind === "claude" && <OpenInClaude name={t.name} of={{ terminal: t.id }} />}
       </>

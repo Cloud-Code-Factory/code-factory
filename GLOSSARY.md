@@ -43,9 +43,21 @@ _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen t
 Every job and Claude terminal waiting on you, the longest waiting first, each with why. The desktop shows it as a chip in the header that opens the list; a phone, at the top of Overview; a wall display, over all of its screen but the foot (the accounts, the workers and any graph).
 _Avoid_: banner, alerts
 
+**Not responding**:
+A session whose screen couldn't be read in time, as on a busy Mac: tmux gave no answer, or couldn't be asked. It says nothing of the session, so a job keeps its status, its turn isn't ended, nobody is notified, and nothing is typed into it until its screen can be read again. The console marks the job or terminal, with when its screen was last read, until then. It isn't a job status and isn't saved. Not **gone**, which is only what tmux itself answers when the window or its server isn't there: that fails a job.
+_Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
+
+**Slow Mac**:
+The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on, and Auto starts nothing new there, as in a memory pause. While its calls are late, code-factory checks its jobs and terminals less often, up to 30 seconds apart instead of 2, until the first one in time; those on workers are checked as usual. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
+_Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
+
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target
+
+**Kind of machine**:
+Who runs a machine: the Mac; **My workers**, every worker the operator set up, a Fly Sprite of their own included, whatever it costs them; or **Cloud workers**, those Code Factory Cloud runs. Where jobs run orders kinds, never single machines, so a worker added later has its place already.
+_Avoid_: local worker (the Mac is the local machine), free or paid worker, tier
 
 **Use** (of a machine):
 Something Code Factory runs on a machine, from the moment it is given the machine until it gives it back: a job or a blank terminal, open or only starting, a capacity test, an install, a change to a wall display, a first-run terminal, or a sign-in. Whatever wants to run there asks for the machine first, and gets it or is told which use is in the way. A capacity test runs beside no other use but a sign-in; any other two may run together. Once a worker is removed nothing is given it, and what it was given ends, all at once; one added again under its alias is another worker. A Fly Sprite with no use is asleep. Reading or checking a machine isn't a use, and neither is what its CPU and memory are at (resource use).
@@ -84,18 +96,18 @@ Whether a machine, the Mac or a worker, can take a repo's work now, and why not.
 _Avoid_: eligibility, availability check
 
 **Where jobs run**:
-A repo's setting for the machines Auto starts its jobs on: the Mac only (the default), workers first then the Mac, or workers only, whose jobs wait in the queue while no worker can take one. It is on the repo's card, beside Auto, and in the repo's settings, and decides Auto's jobs alone. By hand on, on the card, is apart: it picks the machine for Start by hand and terminals, for the visit only, and Auto doesn't follow it.
-_Avoid_: May run on workers (the box it replaced), placement setting
+A repo's setting for the kinds of machine Auto starts its jobs on, and in what order: the Mac, My workers and Cloud workers, each on or off, with at least one on. Auto takes the first kind that has a machine able to take the job, and in it the machine with the most free slots; when no kind that is on has one, the job waits in the queue. The Mac alone for a new repo. Cloud workers is off until the operator turns it on for the repo. It is on the repo's card, beside Auto, in the repo's settings and in a worker's setup, and decides Auto's jobs alone. By hand on, on the card, is apart: it picks the machine for Start by hand and terminals, for the visit only, and Auto doesn't follow it.
+_Avoid_: May run on workers (a box it replaced), Workers first, Workers only (choices it replaced), placement setting
 
 **Never use workers**:
-A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac only. A repo that "may run on workers" has it off, even when Auto starts its jobs on the Mac only: a worker is checked for its account and tools.
+A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac alone. A repo that "may run on workers" has it off, even when the Mac is the only kind on for Auto: a worker is checked for its account and tools.
 
 **Cloud worker**:
-A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file and a key of code-factory's own; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
+A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
 _Avoid_: managed worker, hosted worker
 
 **Code Factory GitHub App**:
-The GitHub App that gives jobs on cloud workers GitHub access: each job gets short-lived user access tokens that act as the operator, for the repos where the App is installed, through a grant that ends with the job. No gh sign-in is stored on a cloud worker (ADR 0013).
+The GitHub App that gives jobs on cloud workers GitHub access: each job gets short-lived user access tokens that act as the operator, for its own repo alone, on which the App must be installed, through a grant that ends with the job. No gh sign-in is stored on a cloud worker (ADR 0013).
 _Avoid_: bot, the GitHub integration
 
 **Spend cap**:
@@ -135,7 +147,7 @@ A repo's pull requests that are open on GitHub, whoever opened them: drafts, for
 _Avoid_: pending PRs, PR queue
 
 **Mine** (of a triage issue or an open pull request):
-One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
+One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac, which Code Factory remembers for an hour or until Refresh; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
 _Avoid_: assigned to me
 
 **Review terminal**:
@@ -174,7 +186,7 @@ The used percentage of either usage window (5-hour or weekly) at which Auto paus
 _Avoid_: limit, quota
 
 **Memory pause**:
-Auto starting nothing new on a machine (this one or a worker), in every repo, while that machine's memory pressure is critical. Jobs go to the machines that aren't paused; running jobs carry on, and Start by hand still works. It lifts by itself once pressure drops below critical.
+Auto starting nothing new on a machine (this one or a worker), in every repo, while that machine's memory pressure is critical. Jobs go to the machines that aren't held back; running jobs carry on, and Start by hand still works. It lifts by itself once pressure drops below critical. A **slow Mac** is held back in the same way, but isn't memory-paused. When every machine is held back, for either reason, Auto as a whole is.
 _Avoid_: memory hold, throttle
 
 **Failed job**:
@@ -223,7 +235,7 @@ The median time from start to merge, less any time between an end and a resume, 
 _Avoid_: merge rate, average job time
 
 **Finish estimate**:
-When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause and a memory pause don't hold back a repo with Auto off: its running jobs carry on.
+When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause, a memory pause and a slow Mac don't hold back a repo with Auto off: its running jobs carry on.
 _Avoid_: ETA, forecast
 
 **Config status**:
@@ -289,7 +301,7 @@ The token a device signs in with at the LAN level, apart from the one the Mac's 
 _Avoid_: remote password, device key
 
 **Wall display**:
-A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from.
+A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from. It also shows what each cloud worker has used this month, in dollars, to anyone who can see the screen; never the account's total or spend cap. One set up from the console is light, dark, or as its device is, as chosen for that worker. While the Mac is slow to answer, its last data stays up, with its age once that is over 15 seconds; after 75 seconds without an answer, a message that the Mac can't be reached takes over. That goes by the answers the display gets, not by whether the Mac counts as a **slow Mac**.
 _Avoid_: dashboard, kiosk, status page, overview (a phone's tab of the console)
 
 **Night hours**:

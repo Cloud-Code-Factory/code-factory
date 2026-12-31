@@ -13,6 +13,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
@@ -20,7 +21,6 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
-	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // UnknownRepo is a repo name the config doesn't have.
@@ -70,7 +70,7 @@ type TerminalOpening struct {
 // missing; on a worker, its readiness check) or a worktree that can't be made is Refused, with nothing opened; when
 // it ends, endTerminal removes the worktree. Both run on the repo's account's environment, without the forbidden
 // variables. No slot is held, here or on a worker. A machine that
-// can't take one (placement: the repo's Where jobs run is The Mac only, it is being set up, or it runs a capacity test) is
+// can't take one (placement: the repo's Never use workers is on, it is being set up, or it runs a capacity test) is
 // a WorkerNotReady. On a cloud worker it reaches GitHub through a grant of its own, as a job does:
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //
@@ -141,7 +141,10 @@ const assignTimeout = 15 * time.Second
 func (m *Manager) assignTriaged(ctx context.Context, repo config.Repo, t state.Terminal) state.Terminal {
 	ctx, cancel := context.WithTimeout(ctx, assignTimeout)
 	defer cancel()
-	err := claims.AssignIfNobodys(ctx, repo, t.Issue)
+	err := claims.AssignIfNobodys(ctx, repo, t.Issue, func(ctx context.Context) (string, error) {
+		github.Refresh() // gh makes the change as who it is signed in as now, which the login in memory may not be
+		return github.Login(ctx)
+	})
 	if err == nil {
 		return t
 	}
@@ -444,6 +447,7 @@ func (m *Manager) claimEnd(id string) (done func(), busy <-chan struct{}) {
 		m.endMu.Lock()
 		defer m.endMu.Unlock()
 		delete(m.ending, id)
+		delete(m.ended, id) // it is off the state file, or its end failed and it is listed again
 		close(c)
 	}, nil
 }
@@ -489,7 +493,7 @@ const termReadTimeout = 5 * time.Second
 // terminal on a machine whose windows can't be read is kept as it is.
 func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Window, bool) {
 	if alias == "" {
-		ws, err := m.Tmux.Windows(ctx, sessions.TmuxSession)
+		ws, err := m.macWindows(ctx)
 		return ws, err == nil
 	}
 	if m.Workers == nil {
@@ -505,7 +509,7 @@ func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Win
 	ws, err := tm.Windows(ctx, sessions.TmuxSession)
 	if err != nil {
 		if tm.Unreachable(err) {
-			m.Reach.Note(alias, workers.UnreachableError{Msg: err.Error()})
+			m.Reach.Note(alias, m.Workers.Unreachable(alias, err))
 		}
 		return nil, false
 	}
@@ -569,12 +573,7 @@ func (m *Manager) Terminal(ctx context.Context, id string) (state.Terminal, bool
 // file has them: one on a worker that can't be reached is kept, and shown unreachable (Away). One
 // closed while its worker couldn't be reached isn't listed.
 func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
-	var all []state.Terminal
-	for _, t := range m.Store.Terminals() {
-		if window.OfTerminal(t).Open() {
-			all = append(all, t)
-		}
-	}
+	all := m.openTerminals()
 	if len(all) == 0 {
 		return all
 	}
@@ -614,17 +613,62 @@ func (m *Manager) Terminals(ctx context.Context) []state.Terminal {
 	return out
 }
 
+// LastTerminals is Terminals without waiting on any tmux, for the state: one that ended by itself comes off the list with
+// the next background read (ReadMacTmux, or on a worker WatchWorkers), also while its worktree is still being seen to (dropEnded).
+func (m *Manager) LastTerminals() []state.Terminal {
+	m.endMu.Lock()
+	ended := maps.Clone(m.ended) // before the state file is read: one that comes off both meanwhile isn't listed
+	m.endMu.Unlock()
+	return slices.DeleteFunc(m.openTerminals(), func(t state.Terminal) bool { return ended[t.ID] })
+}
+
+// noteEnded notes that t was seen to have ended, so the state leaves it out until whoever claims its end is
+// through (claimEnd): a dropEnded of it must follow. It is false when that was noted already.
+func (m *Manager) noteEnded(t state.Terminal) bool {
+	m.endMu.Lock()
+	defer m.endMu.Unlock()
+	if m.ended[t.ID] {
+		return false
+	}
+	if m.ended == nil {
+		m.ended = map[string]bool{}
+	}
+	m.ended[t.ID] = true
+	return true
+}
+
+// openTerminals is the state file's terminals that weren't closed.
+func (m *Manager) openTerminals() []state.Terminal {
+	return slices.DeleteFunc(m.Store.Terminals(), func(t state.Terminal) bool { return !window.OfTerminal(t).Open() })
+}
+
 // stillRunning is those of ts, all on the machine whose windows ws are, that still run; the others have ended, and
 // come off the list as Terminals says.
 func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tmux.Window) []state.Terminal {
-	var out []state.Terminal
-	var errs []error
+	out, gone := whichRun(ts, ws)
+	for _, t := range gone {
+		m.noteEnded(t) // all of them first: dropping one can wait on its worktree
+	}
+	m.dropAll(ctx, gone)
+	return out
+}
+
+// whichRun is those of ts, all on the machine whose windows ws are, that still run, and those that have ended.
+func whichRun(ts []state.Terminal, ws []tmux.Window) (run, gone []state.Terminal) {
 	for _, t := range ts {
-		i := slices.IndexFunc(ws, window.OfTerminal(t).Is)
-		if i >= 0 && !ws[i].Dead {
-			out = append(out, t)
-			continue
+		if i := slices.IndexFunc(ws, window.OfTerminal(t).Is); i >= 0 && !ws[i].Dead {
+			run = append(run, t)
+		} else {
+			gone = append(gone, t)
 		}
+	}
+	return run, gone
+}
+
+// dropAll drops the ended terminals gone, one after another (dropEnded).
+func (m *Manager) dropAll(ctx context.Context, gone []state.Terminal) {
+	var errs []error
+	for _, t := range gone {
 		if err := m.dropEnded(ctx, t); err != nil {
 			errs = append(errs, err)
 		}
@@ -632,7 +676,6 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 	if err := errors.Join(errs...); err != nil {
 		slog.Warn("blank terminals: dropping the ended ones", "error", err)
 	}
-	return out
 }
 
 // dropEnded takes t, which has ended, off the state file: its window, dead, is killed while it is still its own, and
@@ -643,6 +686,7 @@ func (m *Manager) stillRunning(ctx context.Context, ts []state.Terminal, ws []tm
 // (awaitReviewEnds), and one code-factory stopped in the middle of is ended when it starts again. When its worker can't be
 // reached to end it, it stays there as closed (takeOff), and is ended once the worker is back.
 func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
+	m.noteEnded(t) // before the claim: Close may have it, and be seeing to its worktree
 	var done func()
 	onBranch := window.CloseRule(t) == machine.RemoveIfPushed
 	wait := t.Worker == "" && !onBranch
@@ -655,6 +699,7 @@ func (m *Manager) dropEnded(ctx context.Context, t state.Terminal) error {
 		done()
 		return nil // ended, or closed, since its machine's windows were read
 	}
+	m.noteEnded(t) // again: one that had the claim until now, and couldn't end it, took the note with it
 	endThenRemove := func() error {
 		defer done()
 		ended, err := m.endTerminal(ctx, t, window.CloseRule(t))

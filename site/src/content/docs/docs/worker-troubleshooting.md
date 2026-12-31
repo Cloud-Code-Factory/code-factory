@@ -8,8 +8,8 @@ line. Then go to what you see:
 
 - **[Needs you](#needs-you)**: something stops all its jobs, such as a missing tool or a [locked
   Keychain](#keychain-locked-macos-workers).
-- **[Ready, with a warning](#ready-with-a-warning)**: something holds back some repos' jobs, or the connection uses
-  [outdated encryption](#outdated-encryption).
+- **[Ready, with a warning](#ready-with-a-warning)**: something holds back some repos' jobs, its [jobs can't be
+  read](#jobs-that-cant-be-read), or the connection uses [outdated encryption](#outdated-encryption).
 - **[Unreachable](#unreachable)**, or a job with a **worker unreachable** badge: SSH doesn't connect, sometimes [though it
   does from a terminal](#no-route-to-host-but-ssh-works-in-a-terminal).
 - **[Asleep](#asleep)**: a Fly Sprite with nothing running there.
@@ -43,13 +43,13 @@ its jobs, then:
 - **Wall display**, on a Linux worker of your own, shows what Code Factory is doing on the worker's screen: see [On a worker,
   from Settings](/docs/wall-display/#on-a-worker-from-settings).
 - **Check again** runs the readiness check now.
-- **Remove**, apart from the rest, takes the worker out. It is refused while the worker still has live jobs or
-  open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or
+- **Remove**, apart from the rest, takes the worker out, after asking you to confirm. You can add the machine again
+  later. It is refused while the worker still has live jobs or open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or
   terminal is starting there too: try again in a moment. Removing it with
   the CLI calls off what is only just starting instead. Anything else Code Factory runs there is ended. Neither a job that was stopped,
   failed or merged nor a terminal you closed holds the worker, even if that was while it couldn't be reached: their windows
   there are left as they are, and the job stays in your **Jobs** list. For a worker
-  with a wall display it offers to remove the display first, which it can't do later; **Remove only the worker** leaves the
+  with a wall display the question is a different one: it offers to remove the display first, which it can't do later; **Remove only the worker** leaves the
   display there, and works when the worker can't be reached.
 
 This Mac's details have its jobs and the same two numbers. Leave its **Sessions at once** empty for no cap, which is the
@@ -103,6 +103,7 @@ it holds back, if any:
 | **acme/api needs docker, and its daemon doesn't answer**: `docker` is there but can't be used | That repo's jobs | Run what the **Tools** step shows: see [Docker on a worker](/docs/where-jobs-run/#docker-on-a-worker) |
 | **Go is 1.22.4: the go.mod of acme/api asks for 1.25.3** | Nothing, but that repo's builds may fail | [**Install**](/docs/where-jobs-run/#tools-a-repo-needs) in the **Tools** step |
 | The SSH connection uses outdated encryption | Nothing | [Update the SSH server or your settings](#outdated-encryption) |
+| **What its jobs do can't be read** | Nothing, but Code Factory may not notice that a job there ended or needs you | [See why](#jobs-that-cant-be-read) |
 
 A Fly Sprite can also have a note that it [can't hold itself awake](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs).
 
@@ -130,11 +131,35 @@ It is only a warning: the worker stays ready and jobs run there. To fix it:
 Code Factory reads this when you add a worker, when you click **Check again**, and about once a day; an asleep Fly Sprite is
 never woken for it. Behind a `ProxyJump`, only the worker's own connection counts, not the jump host's.
 
+### Jobs that can't be read
+
+Every 2 seconds Code Factory reads what the jobs on a worker do: whether one ended its turn, asks for something or finished.
+When the worker answers but those reads keep failing for about 10 seconds, the worker shows **What its jobs do can't be
+read**, with the error in the Mac's console. The jobs themselves go on, but their status here may be old. Open a job's terminal to see
+where it stands.
+
+Fix what the error names, such as a full disk (`No space left on device`). The warning goes with the first read that works, and
+what the jobs did meanwhile is caught up with. If the error isn't about the worker itself,
+[update Code Factory](/docs/updating/).
+
 ## Unreachable
 
 SSH didn't connect, the key needs a prompt, or the host key isn't the one you confirmed. The worker's details show what ssh
 said. Check that the machine is on, and that ssh reaches it from a terminal on this Mac. Code Factory tries it again by
 itself, first after a second and then less often, up to every 30 seconds, until it answers.
+
+If ssh said `SSH session rejected:` and a reason, such as `rate_limited`, the worker is on but its SSH side refused the
+connection. A hosted machine can limit how many it takes in a short time. Code Factory asks it less often meanwhile, and
+the worker shows **Unreachable** until it accepts them again.
+
+### Stopped at its spend limit
+
+A Fly Sprite that has reached its monthly spend limit is stopped by Fly and shows **Unreachable**, with the limit as the
+reason. No job starts there, and those it had are [kept](#when-a-worker-cant-be-reached). It can start again next
+month. For a Sprite you added yourself, the details quote what Fly says: an admin of its Fly organization can raise or
+remove the limit sooner.
+
+Code Factory keeps trying it, so it is ready again by itself once it can start.
 
 ### No route to host, but ssh works in a terminal
 
@@ -161,7 +186,7 @@ failed for it. Their sessions carry on on the worker, and each job:
   on you.
 - keeps its slot on the worker and in its repo.
 
-Its open job window says the worker can't be reached. Once the worker answers, the window connects again on the same screen,
+Its open job window says the worker can't be reached, that it is stopped at its spend limit, or that it refused the connection, and why. Once the worker answers, the window connects again on the same screen,
 and Code Factory catches up on what the sessions did meanwhile: a turn that ended while the worker was away moves its job on.
 
 You can still **Stop** a job whose worker can't be reached: the job is stopped and its claims are released at once,

@@ -59,11 +59,8 @@ func (e RepoEdit) apply(r *config.Repo) error {
 	if e.OnlyAssignedToMe != nil {
 		r.OnlyAssignedToMe = *e.OnlyAssignedToMe
 	}
-	if e.WhereJobsRun != nil {
-		r.WhereJobsRun = *e.WhereJobsRun
-		if r.WhereJobsRun == "" {
-			return config.Invalid{Msg: fmt.Sprintf("whereJobsRun is %s, %s or %s", config.MacOnly, config.WorkersFirst, config.WorkersOnly)}
-		}
+	if e.AutoRunsOn != nil { // the config's checks refuse an empty or unknown one
+		r.AutoRunsOn = *e.AutoRunsOn
 	}
 	if e.NeverUseWorkers != nil { // with a worker choice, saved or in this edit, the config's checks refuse it
 		r.NeverUseWorkers = *e.NeverUseWorkers
@@ -286,7 +283,7 @@ func (s *Server) addRepoToConfig(ctx context.Context, req RepoAdd, accounts []co
 		}
 		c.Repos = append(c.Repos, config.Repo{Name: name, Folder: folder, Account: req.Account, SessionsAtOnce: req.SessionsAtOnce,
 			IssuesPerGroup: req.IssuesPerGroup, OnlyAssignedToMe: req.OnlyAssignedToMe, SkipLabels: []string{}, Merge: config.MergeAsk,
-			WhereJobsRun: config.MacOnly, NeverUseWorkers: true})
+			AutoRunsOn: []config.MachineKind{config.TheMac}, NeverUseWorkers: true})
 		return nil
 	})
 	return name, err
@@ -388,7 +385,7 @@ func repoConfigView(r config.Repo) RepoConfig {
 		installs = map[string]string{}
 	}
 	return RepoConfig{Name: r.Name, Folder: r.Folder, CloneFolder: config.Repo{Name: r.Name}.MacFolder(""), Account: r.Account, SessionsAtOnce: r.SessionsAtOnce, IssuesPerGroup: r.GroupSize(),
-		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, WhereJobsRun: r.WhereJobsRun,
+		OnlyAssignedToMe: r.OnlyAssignedToMe, Labels: r.Labels, SkipLabels: skip, Merge: r.Merge, AutoRunsOn: r.AutoKinds(),
 		NeverUseWorkers: r.NeverUseWorkers,
 		WorkerTools:     tools, WorkerToolInstalls: installs, Model: r.Model}
 }

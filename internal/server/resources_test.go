@@ -49,7 +49,8 @@ func TestBlankTerminalResourceUseCountsItsChildren(t *testing.T) {
 	})
 	s.TypeInto(bt.Name, "yes > /dev/null")
 	// How much of a core the child gets depends on what else the machine runs, but its shell, waiting for it, uses none:
-	// so any CPU will do that goes on for longer than the shell takes to start it.
+	// so any CPU will do that goes on for longer than the shell takes to start it. Not on polls in a row: Linux's ps gives
+	// CPU time in whole seconds, so a child with less than a core to itself shows none on some.
 	busy := 0
 	s.WaitFor("the child's CPU in the terminal's figure", func() bool {
 		time.Sleep(1100 * time.Millisecond) // a tree's CPU is read over at least a second
@@ -57,8 +58,6 @@ func TestBlankTerminalResourceUseCountsItsChildren(t *testing.T) {
 		if len(st.Terminals) == 1 && st.Terminals[0].Resources != nil && st.Terminals[0].Resources.CPU != nil &&
 			*st.Terminals[0].Resources.CPU > 1 {
 			busy++
-		} else {
-			busy = 0
 		}
 		return busy == 3
 	})

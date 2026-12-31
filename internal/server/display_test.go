@@ -481,13 +481,13 @@ func keys(t reflect.Type, at string) []string {
 // The summary has these fields and no others, and nothing it was made from but doesn't show gets out in them.
 func TestTheSummaryHoldsOnlyWhatTheDisplayShows(t *testing.T) {
 	testharness.Parallel(t)
-	want := strings.Fields(`answeredAt dimmed page
+	want := strings.Fields(`answeredAt dimmed theme page
 		needsYou needsYou.repo needsYou.numbers needsYou.pullRequest needsYou.title needsYou.wait needsYou.seconds needsYouCount
-		running running.repo running.numbers running.title running.worker running.status running.seconds running.unreachable runningCount
+		running running.repo running.numbers running.title running.worker running.workerKind running.status running.seconds running.unreachable runningCount
 		failed failed.repo failed.title failedCount
 		upNext upNext.repo upNext.numbers upNext.title upNext.auto upNextCount autoPaused
 		accounts accounts.name accounts.left accounts.left.window accounts.left.percent accountCount
-		workers workers.name workers.health workers.figures workers.figures.cpu workers.figures.memory workers.figures.level workerCount
+		workers workers.name workers.kind workers.health workers.figures workers.figures.cpu workers.figures.memory workers.figures.level workers.usageCents workerCount
 		mac mac.cpu mac.memory mac.level graph graph.worker graph.cpu graph.memory`)
 	if got := keys(reflect.TypeOf(server.Display{}), ""); !slices.Equal(got, want) {
 		t.Errorf("the summary's fields:\n%q, want\n%q", got, want)
@@ -741,7 +741,7 @@ func TestAWorkerWithAProblemIsNeverLeftOut(t *testing.T) {
 	w.s.Workers = &workers.Monitor{SSH: workers.SSH{Bin: "/usr/bin/false"}, Accounts: func() []workers.Account { return nil }}
 	w.s.Workers.Check(t.Context(), "bad")
 	d, body := w.summary(t)
-	if d.WorkerCount != 4 || len(d.Workers) != 3 || d.Workers[0] != (server.DisplayWorker{Name: "bad", Health: "problem"}) {
+	if d.WorkerCount != 4 || len(d.Workers) != 3 || d.Workers[0] != (server.DisplayWorker{Name: "bad", Kind: "own", Health: "problem"}) {
 		t.Errorf("workers: %s", body)
 	}
 }

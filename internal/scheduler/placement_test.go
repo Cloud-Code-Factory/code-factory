@@ -99,11 +99,11 @@ func (w *placeWorld) on() map[string]int {
 }
 
 func repo(name string, n int, onWorkers bool) config.Repo {
-	where := config.MacOnly
+	where := []config.MachineKind{config.TheMac}
 	if onWorkers {
-		where = config.WorkersFirst
+		where = []config.MachineKind{config.MyWorkers, config.TheMac}
 	}
-	return config.Repo{Name: name, SessionsAtOnce: n, WhereJobsRun: where, NeverUseWorkers: !onWorkers, Labels: config.Labels{InProgress: "in-progress"}}
+	return config.Repo{Name: name, SessionsAtOnce: n, AutoRunsOn: where, NeverUseWorkers: !onWorkers, Labels: config.Labels{InProgress: "in-progress"}}
 }
 
 // A repo that may not run on workers runs every job on the Mac, however much room the workers have.
@@ -122,7 +122,7 @@ func TestTheMacOnlyKeepsAutoOffWorkersAndNothingElse(t *testing.T) {
 	r.NeverUseWorkers = false
 	w := newPlaceWorld(t, []config.Repo{r}, []config.Worker{{Alias: "mini", SessionsAtOnce: 4}}, 2)
 	ms := w.s.Machines(r)
-	if m := ms[1]; m.Why != "Auto starts this repo's jobs on the Mac only" || !m.WhyAutoOnly || m.StartWhy != "" || m.TerminalWhy != "" || m.MenuDisabled || m.Pick {
+	if m := ms[1]; m.Why != "Auto doesn't start this repo's jobs on My workers" || !m.WhyAutoOnly || m.StartWhy != "" || m.TerminalWhy != "" || m.MenuDisabled || m.Pick {
 		t.Errorf("the worker: %+v", m)
 	}
 	if !ms[0].Pick {
@@ -139,7 +139,7 @@ func TestTheMacOnlySavedDuringAPassStopsStartsOnWorkers(t *testing.T) {
 	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 3, true)}, []config.Worker{{Alias: "mini", SessionsAtOnce: 4}}, 0)
 	start := w.s.startItem
 	w.s.startItem = func(ctx context.Context, repo, kind string, numbers []int, worker string) (state.Job, error) {
-		w.cfg.Repos[0].WhereJobsRun = config.MacOnly
+		w.cfg.Repos[0].AutoRunsOn = []config.MachineKind{config.TheMac}
 		return start(ctx, repo, kind, numbers, worker)
 	}
 	w.pass()
@@ -297,7 +297,7 @@ func TestThisMachineCapHoldsAcrossRepos(t *testing.T) {
 	if len(ms) != 1 || ms[0].Worker != "" || !strings.Contains(ms[0].Why, "4 sessions at once") {
 		t.Errorf("machines %+v, want the Mac full", ms)
 	}
-	if _, ok := pick(ms); ok {
+	if _, ok := pick(w.cfg.RepoList()[1], ms); ok {
 		t.Error("a full machine was picked")
 	}
 }
@@ -343,12 +343,12 @@ func TestMachinesCarryPlacementsAnswers(t *testing.T) {
 	w.ready["down"] = workers.Readiness{Status: workers.Unreachable}
 	w.ready["half"] = workers.Readiness{Status: workers.NotReady, Missing: []string{"tmux"}}
 	for i, want := range []Machine{
-		{SessionsAtOnce: 1},
-		{Worker: "new", SessionsAtOnce: 1, Why: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
-		{Worker: "full", SessionsAtOnce: 1, SlotsHeld: 1, Why: full, StartWhy: full},
-		{Worker: "down", SessionsAtOnce: 1, Why: down, StartWhy: down, MenuDisabled: true},
-		{Worker: "half", SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux"},
-		{Worker: "free", SessionsAtOnce: 1, Pick: true},
+		{Kind: config.TheMac, SessionsAtOnce: 1},
+		{Worker: "new", Kind: config.MyWorkers, SessionsAtOnce: 1, Why: setup, StartWhy: setup, TerminalWhy: setup, MenuDisabled: true},
+		{Worker: "full", Kind: config.MyWorkers, SessionsAtOnce: 1, SlotsHeld: 1, Why: full, StartWhy: full},
+		{Worker: "down", Kind: config.MyWorkers, SessionsAtOnce: 1, Why: down, StartWhy: down, MenuDisabled: true},
+		{Worker: "half", Kind: config.MyWorkers, SessionsAtOnce: 1, Why: "it isn't ready: it needs tmux"},
+		{Worker: "free", Kind: config.MyWorkers, SessionsAtOnce: 1, Pick: true},
 	} {
 		got := w.s.Machines(w.cfg.RepoList()[0])[i]
 		if got.why.String() != got.Why {
@@ -481,7 +481,7 @@ func TestAutoTellsAMachinesRefusalFromAnItems(t *testing.T) {
 // only through the App. They still run on self-run workers and on the Mac; with the App installed on the repo, the
 // cloud worker takes them too.
 func TestARepoWithoutTheGitHubAppStaysOffCloudWorkers(t *testing.T) {
-	widgets, gadgets := repo("acme/widgets", 3, true), repo("acme/gadgets", 2, true)
+	widgets, gadgets := ordered("acme/widgets", 3, mine, cloud, mac), ordered("acme/gadgets", 2, mine, cloud, mac)
 	cloudy := config.Worker{Alias: "forge", SessionsAtOnce: 8, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}}
 	w := newPlaceWorld(t, []config.Repo{widgets, gadgets}, []config.Worker{cloudy, {Alias: "mini", SessionsAtOnce: 1}}, 0)
 	w.s.Placement.GitHubApp = func(repo string) string {
@@ -500,7 +500,7 @@ func TestARepoWithoutTheGitHubAppStaysOffCloudWorkers(t *testing.T) {
 // Without anything that answers for the App, a cloud worker takes no job: its jobs couldn't reach GitHub.
 func TestACloudWorkerTakesNoJobWithNothingToAskAboutTheApp(t *testing.T) {
 	cloudy := config.Worker{Alias: "forge", SessionsAtOnce: 8, Cloud: &config.CloudWorker{ID: "cw_1", Host: "sprites.dev", User: "forge"}}
-	w := newPlaceWorld(t, []config.Repo{repo("acme/widgets", 2, true)}, []config.Worker{cloudy}, 0)
+	w := newPlaceWorld(t, []config.Repo{ordered("acme/widgets", 2, cloud, mac)}, []config.Worker{cloudy}, 0)
 	w.pass()
 	if got := w.on(); got["forge"] != 0 || got[""] != 2 {
 		t.Errorf("started %v, want both on the Mac", w.started)

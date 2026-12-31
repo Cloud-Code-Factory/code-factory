@@ -4,8 +4,8 @@ name: Test
 # main that change what the caches are keyed on.
 # Not a required check (branch protection isn't on this plan): the merge skill waits for every check that ran
 # and stops on a red one, so this is what stands between a pull request and a merge no test run has seen.
-# The suites don't depend on each other, so they run as three parallel jobs, each its own check ("Test / Go",
-# "Test / Node", "Test / Packaging"), and a run takes about as long as the Go suite. No job needs another and there's
+# The suites don't depend on each other, so they run as parallel jobs, each its own check ("Test / Go",
+# "Test / Newer tmux", "Test / Node", "Test / Packaging"), and a run takes about as long as the Go suite. No job needs another and there's
 # no matrix, so a failing job cancels nothing: every job runs to the end and reports. Each job installs only what its
 # suites need. The steps call the Makefile targets, so CI runs exactly what `make test` runs locally.
 # Go: tmux is installed because the end-to-end tests (internal/testharness) and the tmux and terminal packages' tests
@@ -13,6 +13,10 @@ name: Test
 # runner that lost tmux can't pass green with most of the suite skipped. The worker suite (internal/testworker)
 # starts a Linux worker in Docker, which this runner has; without Docker it skips, and CODE_FACTORY_REQUIRE_WORKER
 # makes it fail instead. The page isn't built here: web/dist/.gitkeep is all the binary embeds, as in a fresh checkout.
+# Newer tmux: the tmux and terminal packages' tests again, on a pinned tmux newer than the runner's, as people with a
+# current Homebrew have: tmux 3.7 on refuses keys while a read-only client is attached, and the runner's (3.6) takes
+# them. CODE_FACTORY_REQUIRE_TMUX_REFUSES_KEYS (internal/testenv) makes the test of that fail rather than skip. tmux is
+# built from its release's source, checked against a pinned checksum, and cached.
 # Node: the page, the plugin and the site, none of which runs Go. One after another: run at once (make -j) on this runner's
 # 4 CPUs they took longer, and the plugin's timed tests ran out of time.
 # Packaging: Go, for the Linux builds' test (packaging/workers_test.sh): both arches are built, so a darwin-only import
@@ -22,8 +26,9 @@ name: Test
 # Minutes: the org's plan has a monthly allowance, and a job is billed by the minute, rounded up. A merged pull request was
 # tested on its own run, so a push to main doesn't run it all again, except when it changes go.sum, a lockfile or this file.
 # Those are what the Node and Packaging jobs' caches are keyed on, and only caches saved on main reach every pull request:
-# without that run, every pull request after a change to one would build from cold. The Go job's cache is Go cache's
-# (go-cache.yml), saved on every push to main.
+# without that run, every pull request after a change to one would build from cold. The Newer tmux job's tmux is cached
+# likewise, keyed on the version and checksum in this file. The Go build cache that job and the Go job restore is Go
+# cache's (go-cache.yml), saved on every push to main.
 # Trust: pull_request (never pull_request_target), so a fork's pull request runs with no secrets and a read-only token.
 # It reads no secret. The caches it saves on a pull request reach only that pull request; the shared ones come from main.
 on:
@@ -79,6 +84,82 @@ jobs:
 
       - name: Go
         run: make test-go
+
+  newer-tmux:
+    name: Newer tmux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The pinned tmux. To move to another: its version, and the SHA-256 of its release's tmux-<version>.tar.gz.
+      TMUX_VERSION: 3.8a
+      TMUX_SHA256: fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9
+      CODE_FACTORY_REQUIRE_TMUX: "1"
+      CODE_FACTORY_REQUIRE_TMUX_REFUSES_KEYS: "1"
+    steps:
+      - uses: actions/checkout@v7
+
+      # The OS version is in the key because tmux is linked against the image's libevent and ncurses.
+      - name: Name the tmux cache
+        id: tmux
+        run: |
+          . /etc/os-release
+          echo "key=tmux-$ID-$VERSION_ID-$RUNNER_ARCH-$TMUX_VERSION-$TMUX_SHA256" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        id: tmux-cache
+        with:
+          path: ~/newer-tmux
+          key: ${{ steps.tmux.outputs.key }}
+
+      - name: Build tmux
+        if: steps.tmux-cache.outputs.cache-hit != 'true'
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSL --retry 3 -o tmux.tar.gz "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz"
+          echo "$TMUX_SHA256  tmux.tar.gz" | sha256sum -c -
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gcc libc6-dev make bison pkg-config libevent-dev libncurses-dev
+          tar -xzf tmux.tar.gz --strip-components=1
+          ./configure --prefix="$HOME/newer-tmux"
+          make -j"$(nproc)"
+          make install
+
+      # Later steps find the pinned tmux first; the check fails if they don't, so the job can't run on the runner's own.
+      - name: Put tmux on PATH
+        run: echo "$HOME/newer-tmux/bin" >> "$GITHUB_PATH"
+      # A cached tmux needs libevent and ncurses, which come with the image's own tmux. An image that lost them gets them as
+      # what Ubuntu's tmux depends on; the pinned one stays first on PATH.
+      - name: Install tmux's libraries
+        run: tmux -V || { sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends tmux; }
+      - name: Check the tmux version
+        run: |
+          command -v tmux
+          tmux -V
+          [ "$(tmux -V)" = "tmux $TMUX_VERSION" ]
+
+      # Saved before the tests, so a run whose tests fail keeps it too.
+      - uses: actions/cache/save@v6
+        if: steps.tmux-cache.outputs.cache-hit != 'true'
+        with:
+          path: ~/newer-tmux
+          key: ${{ steps.tmux.outputs.key }}
+
+      # As the Go job's.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
+
+      - name: tmux and terminal packages
+        run: make test-go PKG="./internal/tmux ./internal/term"
 
   node:
     name: Node

@@ -24,7 +24,7 @@ const algorithmsTimeout = 20 * time.Second
 // connection of its own: a command on the shared one negotiates nothing, so it shows nothing. Never part of Check,
 // which every job's start runs.
 func (s SSH) algorithms(ctx context.Context, alias string) (algorithms, bool) {
-	if s.held(alias) {
+	if s.blocked(ctx, alias) != nil {
 		return algorithms{}, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, algorithmsTimeout)

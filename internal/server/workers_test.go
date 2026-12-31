@@ -568,7 +568,7 @@ func TestRemoveWorkerWithOnlyEndedJobs(t *testing.T) {
 // the list's order, so once the other worker is checked, the Sprite's would have come.
 func TestSavingARepoToolsLeavesAnAsleepSpriteAsleep(t *testing.T) {
 	testharness.Parallel(t)
-	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "/tmp", "whereJobsRun": "workers-first"}],
+	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "/tmp", "autoRunsOn":["my-workers","mac"]}],
 		"workers": [{"alias": "sprite", "sessionsAtOnce": 2}, {"alias": "mini", "sessionsAtOnce": 2}]}`)
 	rig.checker.sprites = map[string]bool{"sprite": true}
 	if resp := rig.do("POST", "/api/repo", `{"name": "acme/widgets", "workerTools": ["go"]}`); resp.StatusCode != http.StatusOK {
@@ -589,7 +589,7 @@ func TestSavingARepoToolsLeavesAnAsleepSpriteAsleep(t *testing.T) {
 // A worker removed while a changed repo's tools are looked for on the workers before it isn't checked after: that would
 // keep a result for a worker already forgotten.
 func TestAWorkerRemovedDuringTheToolsChecksIsntChecked(t *testing.T) {
-	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "/w", "whereJobsRun": "workers-first"}],
+	rig := startWorkers(t, `{"repos": [{"name": "acme/widgets", "folder": "/w", "autoRunsOn":["my-workers","mac"]}],
 		"workers": [{"alias": "mini", "sessionsAtOnce": 1}, {"alias": "box", "sessionsAtOnce": 1}, {"alias": "nas", "sessionsAtOnce": 1}]}`)
 	rig.checker.during = func(alias string) {
 		if alias != "mini" {

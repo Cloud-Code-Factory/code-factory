@@ -101,6 +101,33 @@ func TestAnInstallRunsTheServersPlanOnly(t *testing.T) {
 	}
 }
 
+// An SSH session the worker refuses is a lost connection, not a command of the plan's that failed.
+func TestAnInstallWhoseSessionIsRefusedLostTheConnection(t *testing.T) {
+	rig, _ := installs(t)
+	rig.h.Installs.Cmd = func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", refusedSession)
+	}
+	plan := rig.shownPlan(t)
+	if resp := rig.do("POST", "/api/worker/install", `{"alias":"box","plan":"`+plan.ID+`"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("install: %d", resp.StatusCode)
+	}
+	var v struct{ Install workers.Install }
+	for deadline := time.Now().Add(20 * time.Second); v.Install.Error == ""; time.Sleep(20 * time.Millisecond) {
+		if err := json.NewDecoder(rig.do("GET", "/api/worker/install?alias=box", "").Body).Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the install never failed: %+v", v.Install)
+		}
+	}
+	if !strings.Contains(v.Install.Error, "the connection to box was lost") || !strings.Contains(v.Install.Error, "rate_limited") {
+		t.Errorf("the error is %q", v.Install.Error)
+	}
+}
+
+// refusedSession is an ssh whose session the worker refused.
+const refusedSession = "echo 'SSH session rejected: rate_limited' >&2; exit 1"
+
 // The machine is checked again before anything runs: a plan it no longer needs, or one that can't be checked, is refused,
 // and the page then has the plan for it as it is.
 func TestAnInstallRefusesAPlanTheMachineChangedUnder(t *testing.T) {
@@ -144,5 +171,40 @@ func TestARemoteDeviceInstallsNothing(t *testing.T) {
 	}
 	if len(sent()) != 0 {
 		t.Errorf("sent to the worker: %q", sent())
+	}
+}
+
+// A Sprite stopped at its spend limit is named as that, by an install and a capacity test alike.
+func TestAnInstallAndACapacityTestOnASpriteAtItsSpendLimit(t *testing.T) {
+	stopped := func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1")
+	}
+	const want = "box is stopped at its spend limit. Fly says: This Sprite reached its spend limit of $2.00, so it is stopped."
+	rig, _ := installs(t)
+	rig.h.Installs.Cmd = stopped
+	plan := rig.shownPlan(t)
+	if resp := rig.do("POST", "/api/worker/install", `{"alias":"box","plan":"`+plan.ID+`"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("install: %d", resp.StatusCode)
+	}
+	var v struct{ Install workers.Install }
+	for deadline := time.Now().Add(20 * time.Second); v.Install.Error == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if err := json.NewDecoder(rig.do("GET", "/api/worker/install?alias=box", "").Body).Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v.Install.Error != want {
+		t.Errorf("the install's error is %q", v.Install.Error)
+	}
+
+	rig, _ = capacityRig(t, box)
+	rig.h.Capacity.Cmd = stopped
+	if resp := rig.do("POST", "/api/worker/capacity", testBox); resp.StatusCode != http.StatusOK {
+		t.Fatalf("capacity test: %d %s", resp.StatusCode, refusal(t, resp))
+	}
+	for deadline := time.Now().Add(20 * time.Second); rig.h.Capacity.State("box").Phase != workers.CapacityDone && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := rig.h.Capacity.State("box").Error; got != want {
+		t.Errorf("the capacity test's error is %q", got)
 	}
 }

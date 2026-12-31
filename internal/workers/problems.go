@@ -24,6 +24,7 @@ const (
 	ProblemRepoGo       ProblemKind = "repo-go"        // go is older than the repos' go.mod files ask for: Repos, Need, Found
 	ProblemRepoDocker   ProblemKind = "repo-docker"    // docker isn't there, or its daemon doesn't answer the user: Repos, Tools, Docker
 	ProblemEncryption   ProblemKind = "encryption"     // the SSH connection uses outdated encryption: Outdated
+	ProblemReads        ProblemKind = "reads"          // what its jobs do can't be read, though it answers: Error
 )
 
 // add notes a problem, and its text where the CLI prints it: Missing when it stops jobs, else Warnings.

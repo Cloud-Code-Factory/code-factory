@@ -247,9 +247,9 @@ describe("Wall display", () => {
     }
   });
 
-  it("shows the display, and a worker's settings for it", () => {
+  it("shows the display, with and without Needs you, and a worker's settings for it", () => {
     const shots = [...page("docs/wall-display/index.html").querySelectorAll("main img")].map((img) => img.getAttribute("src")!);
-    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "workers-wall-display"]);
+    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "wall-display-needs-you", "workers-wall-display"]);
   });
 });
 
@@ -311,8 +311,8 @@ describe("Where jobs run", () => {
 
   it("covers a repo's setting and tools, slots, Auto's choice, waiting, the memory pause and starting by hand", () => {
     const text = main().textContent!;
-    for (const term of ["The Mac only", "Workers first, then the Mac", "Workers only", "Commands its jobs need on a worker", "Install Docker too",
-      "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "By hand on", "Never use workers", "next job", "Machines chip",
+    for (const term of ["The Mac", "My workers", "Cloud workers", "Free first", "Fast first", "Commands its jobs need on a worker", "Install Docker too",
+      "sessions at once", "Implementers at once", "the most free slots", "Waiting for a worker", "memory pressure is critical", "it is slow", "By hand on", "Never use workers", "next job", "Set a limit", "Machines chip",
       "tmux -L code-factory attach"]) {
       expect(text).toContain(term);
     }
@@ -403,11 +403,11 @@ describe("Code Factory Cloud", () => {
     }
   });
 
-  it("says once, first under Cloud workers, that they aren't available yet", () => {
-    const notes = main().querySelectorAll(".starlight-aside");
-    expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toContain("Not available yet");
-    expect(notes[0].previousElementSibling?.querySelector("h2")?.id).toBe("cloud-workers");
+  it("no longer says that anything isn't available yet", () => {
+    for (const url of ORDER.filter((url) => url !== "/docs/release-notes/")) {
+      const text = page(join(url, "index.html")).querySelector("main")!.textContent!.replace(/\s+/g, " ");
+      expect(text, url).not.toMatch(/available yet/i);
+    }
   });
 
   it("shows the relay's settings, the cloud workers and the Cloud settings", () => {
@@ -415,17 +415,15 @@ describe("Code Factory Cloud", () => {
     expect(shots).toEqual(["cloud-settings", "remote-relay", "workers-cloud"]);
   });
 
-  // The page is the one place to change when cloud workers open, so elsewhere they are only named, linked and said to be
-  // unavailable.
+  // The page is the one place that explains it, so elsewhere it is only named and linked.
   // Release notes describe their own version and stay as written.
-  it("is linked wherever another page names it, which says of cloud workers that they aren't available yet", () => {
+  it("is linked wherever another page names it", () => {
     let mentions = 0;
     for (const url of ORDER.filter((url) => url !== CLOUD && url !== "/docs/release-notes/")) {
       for (const block of page(join(url, "index.html")).querySelectorAll(".sl-markdown-content :is(p, li:not(:has(p, li)), tr)")) {
         const text = block.textContent!.replace(/\s+/g, " ");
         if (!/Code Factory Cloud|Relay|cloud worker|Code Factory GitHub App|spend cap/i.test(text)) continue;
         mentions++;
-        if (/cloud worker|Code Factory GitHub App|spend cap/i.test(text)) expect(text, url).toMatch(/available yet/);
         expect(block.querySelector(`a[href^="${CLOUD}"]`), `${url}: ${text}`).not.toBeNull();
       }
     }

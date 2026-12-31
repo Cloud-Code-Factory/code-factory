@@ -96,20 +96,20 @@ export function GlobalFinish({ estimate }: { estimate?: GlobalEstimate }) {
 }
 
 // AutoStatus is the header's lines on what Auto can't do now. The one line a memory pause shows while it is on (it
-// covers every repo, so no repo repeats it): Auto paused when every machine is memory-paused, else the machines Auto
-// places nothing new on. And a line while the Mac is running a capacity test.
+// covers every repo, so no repo repeats it): Auto paused when the Mac and every worker are memory-paused, else the machines
+// Auto places nothing new on. That the Mac is slow is the slow Mac banner's to say (SlowMac). And a line while the Mac is running a capacity test.
 export function AutoStatus({
-  memoryPaused,
+  autoHeld,
   memoryPausedOn = [],
   macTesting = false,
 }: {
-  memoryPaused: boolean;
+  autoHeld: boolean; // every machine is held back, by a memory pause or, for the Mac, by being slow
   memoryPausedOn?: string[];
   macTesting?: boolean; // the Mac is running a capacity test
 }) {
   return (
     <>
-      {memoryPaused ? (
+      {autoHeld && memoryPausedOn.includes("") ? (
         <p role="status" className="memory-pause">
           {memoryPausedOn.some((m) => m !== "")
             ? "Auto paused: every machine's memory pressure is critical. Running jobs carry on."
@@ -123,7 +123,7 @@ export function AutoStatus({
               memoryPausedOn.map((m) => (m === "" ? "the Mac" : m)),
             )}
             : {memoryPausedOn.length === 1 ? "its" : "their"} memory pressure is
-            critical. Jobs go to the other machines; running jobs carry on.
+            critical. {autoHeld ? "Running jobs carry on." : "Jobs go to the other machines; running jobs carry on."}
           </p>
         )
       )}

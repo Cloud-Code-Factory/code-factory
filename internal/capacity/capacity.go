@@ -29,6 +29,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -100,6 +101,9 @@ func Copies(m Machine) []int {
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
+	// Stopped is what is said of a worker that is stopped at its spend limit (workers.SSH.Stopped); nil: what
+	// sshrefusal.Error.Stopped says.
+	Stopped func(worker string, refused sshrefusal.Error) string
 	// Read reads the worker's memory (resources.Remotes.Pressure).
 	Read func(ctx context.Context, worker string) (resources.Reading, error)
 	// Hold asks for the worker for a test (uses.Uses.Begin), which has it until release is called, or says why it can't

@@ -26,6 +26,10 @@ and starts with Remote Control on, as a job's does, so you can reach it from you
 window's name: such as `code-factory-claude-7079` for a blank one, `code-factory-triage-9` for issue 9's triage terminal,
 and `code-factory-review-20` for pull request 20's review terminal.
 
+When Code Factory's own environment, or the worker's, sets no locale (`LC_ALL`, `LC_CTYPE` or `LANG`), every terminal and
+job starts with a UTF-8 one: `LANG=en_US.UTF-8` on a Mac, `LANG=C.UTF-8` on Linux. For another in a shell, set `LANG` in
+its startup file, such as `~/.zshrc`.
+
 ## Closing a terminal
 
 The X at the far right of a terminal's window, **Close**, ends the terminal and whatever is running in it, as the X on
@@ -130,7 +134,8 @@ Code's own there (such as `/clear` or `/cost`), or the terminal ends.
 A plain-text question is read from the screen, so one can be missed. A session that finished its turn any other way isn't
 marked, including one that asked earlier in its message, or without a question mark ("Let me know which you prefer."), nor
 is one whose background agents or shells still run. A **Shell** is never checked. On a worker that can't be reached, a
-terminal stays as it was last seen until the worker is back.
+terminal stays as it was last seen until the worker is back, and so does one whose session [isn't
+responding](/docs/concepts/jobs/#when-a-session-isnt-responding); a review terminal has no **Merge** meanwhile.
 
 ## Terminals on a worker
 

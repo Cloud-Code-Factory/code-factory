@@ -65,12 +65,15 @@ type Repo struct {
 	// IssuesPerGroup is how many of its oldest available issues an issue group starts from, 1 to MaxIssuesPerGroup;
 	// a group holds at most twice that with their blockers. 0 (not set) is DefaultIssuesPerGroup.
 	IssuesPerGroup int `json:"issuesPerGroup,omitempty"`
-	// WhereJobsRun is where Auto puts its jobs (ADR 0007): MacOnly (the default), WorkersFirst or WorkersOnly. A file
-	// with the older mayRunOnWorkers loads as WorkersFirst (UnmarshalJSON). It decides Auto's jobs alone: read it through
-	// AutoOffWorkers and OnlyOnWorkers.
-	WhereJobsRun string `json:"whereJobsRun"`
+	// AutoRunsOn is Where jobs run (ADR 0007): the kinds of machine Auto starts its jobs on, in the order it tries them. A
+	// kind that isn't in it is off. nil (not set) is the Mac alone; an empty list is refused. It decides Auto's jobs alone:
+	// read it through AutoKinds and AutoUses. A file without it loads from the older settings (UnmarshalJSON).
+	AutoRunsOn []MachineKind `json:"autoRunsOn"`
+	// cloudToo says AutoRunsOn was read from an older setting that used workers, whichever they were: normalize then adds
+	// CloudWorkers, if the config being loaded has one.
+	cloudToo bool
 	// NeverUseWorkers keeps everything of the repo's off workers: Auto's jobs, those started by hand and terminals. It goes
-	// only with MacOnly. A file without it loads with it on unless WhereJobsRun uses workers (UnmarshalJSON), so an update
+	// only with the Mac alone in AutoRunsOn. A file without it loads with it on unless that has workers (UnmarshalJSON), so an update
 	// lets nothing new reach a worker; a save writes it either way. Read it through MayRunOnWorkers.
 	NeverUseWorkers bool `json:"neverUseWorkers"`
 	// WorkerTools are the commands a worker needs on its PATH, beyond the ones every worker has, to run its jobs (such as
@@ -89,46 +92,81 @@ type Repo struct {
 	Model string `json:"model,omitempty"`
 }
 
-// Where a repo's jobs run (Repo.WhereJobsRun).
-const (
-	MacOnly      = "mac"           // The Mac only
-	WorkersFirst = "workers-first" // Workers first, then the Mac: Auto uses the Mac when no worker can take a job
-	WorkersOnly  = "workers-only"  // Workers only: Auto never uses the Mac, and waits for a worker
-)
-
 // MayRunOnWorkers says whether any of the repo's jobs and terminals may go to workers: Never use workers is off. Auto's
-// may still not (AutoOffWorkers).
+// may still not (AutoUses).
 func (r Repo) MayRunOnWorkers() bool { return !r.NeverUseWorkers }
 
-// AutoOffWorkers says whether Auto keeps the repo's jobs off workers.
-func (r Repo) AutoOffWorkers() bool {
-	return r.WhereJobsRun != WorkersFirst && r.WhereJobsRun != WorkersOnly
+// AutoKinds are the kinds of machine Auto starts the repo's jobs on, in the order it tries them: the Mac alone when none
+// is set.
+func (r Repo) AutoKinds() []MachineKind {
+	if len(r.AutoRunsOn) == 0 {
+		return []MachineKind{TheMac}
+	}
+	return r.AutoRunsOn
 }
 
-// OnlyOnWorkers says whether Auto keeps the repo's jobs off the Mac.
-func (r Repo) OnlyOnWorkers() bool { return r.WhereJobsRun == WorkersOnly }
+// AutoUses says whether the kind is on for the repo: Auto may start its jobs there.
+func (r Repo) AutoUses(kind MachineKind) bool { return slices.Contains(r.AutoKinds(), kind) }
 
-// UnmarshalJSON reads a repo, taking the setting WhereJobsRun replaced, mayRunOnWorkers, for it when the file has no
-// whereJobsRun: true is WorkersFirst, false the default. With no neverUseWorkers, it is on for a repo whose jobs stay on
-// the Mac, which also kept those started by hand and terminals there before that setting. The next save writes
-// whereJobsRun and neverUseWorkers alone.
+// theMacAlone says whether Auto keeps the repo's jobs off workers of every kind.
+func (r Repo) theMacAlone() bool { return slices.Equal(r.AutoKinds(), []MachineKind{TheMac}) }
+
+// checkAutoRunsOn refuses a list with no kind, an unknown one or one twice, and workers for a repo that never uses them.
+func (r Repo) checkAutoRunsOn() error {
+	if len(r.AutoRunsOn) == 0 {
+		return Invalid{fmt.Sprintf("repo %s: Where jobs run (autoRunsOn) is empty: it needs at least one of %s", r.Name, kindNames())}
+	}
+	for i, k := range r.AutoRunsOn {
+		if !slices.Contains(machineKinds, k) {
+			return Invalid{fmt.Sprintf("repo %s: Where jobs run (autoRunsOn) has %q, which isn't one of %s", r.Name, k, kindNames())}
+		}
+		if slices.Contains(r.AutoRunsOn[:i], k) {
+			return Invalid{fmt.Sprintf("repo %s: Where jobs run (autoRunsOn) has %s twice", r.Name, k)}
+		}
+	}
+	if r.NeverUseWorkers && !r.theMacAlone() {
+		return Invalid{fmt.Sprintf("repo %s: Never use workers (neverUseWorkers) is on, so Where jobs run (autoRunsOn) can only be The Mac alone ([%q])",
+			r.Name, TheMac)}
+	}
+	return nil
+}
+
+// UnmarshalJSON reads a repo. With no autoRunsOn, it takes the settings that came before it: whereJobsRun (mac,
+// workers-first or workers-only), or the older box mayRunOnWorkers, which on is workers-first. Workers were then of one
+// kind, so where they were used, normalize also turns CloudWorkers on when the config has one. With no neverUseWorkers, it
+// is on for a repo whose jobs stay on the Mac, which also kept those started by hand and terminals there before that
+// setting. The next save writes autoRunsOn and neverUseWorkers alone.
 func (r *Repo) UnmarshalJSON(b []byte) error {
 	type plain Repo
 	if err := json.Unmarshal(b, (*plain)(r)); err != nil {
 		return err
 	}
 	var file struct {
-		MayRunOnWorkers bool  `json:"mayRunOnWorkers"`
-		NeverUseWorkers *bool `json:"neverUseWorkers"`
+		WhereJobsRun    string `json:"whereJobsRun"`
+		MayRunOnWorkers bool   `json:"mayRunOnWorkers"`
+		NeverUseWorkers *bool  `json:"neverUseWorkers"`
 	}
 	if err := json.Unmarshal(b, &file); err != nil {
 		return err
 	}
-	if r.WhereJobsRun == "" && file.MayRunOnWorkers {
-		r.WhereJobsRun = WorkersFirst
+	if r.AutoRunsOn == nil {
+		where := file.WhereJobsRun
+		if where == "" && file.MayRunOnWorkers {
+			where = "workers-first"
+		}
+		switch where {
+		case "", "mac":
+			r.AutoRunsOn = []MachineKind{TheMac}
+		case "workers-first":
+			r.AutoRunsOn, r.cloudToo = []MachineKind{MyWorkers, TheMac}, true
+		case "workers-only":
+			r.AutoRunsOn, r.cloudToo = []MachineKind{MyWorkers}, true
+		default:
+			return Invalid{fmt.Sprintf("repo %s: whereJobsRun is %q, not mac, workers-first or workers-only (autoRunsOn has replaced it)", r.Name, where)}
+		}
 	}
 	if file.NeverUseWorkers == nil {
-		r.NeverUseWorkers = r.AutoOffWorkers()
+		r.NeverUseWorkers = r.theMacAlone()
 	}
 	return nil
 }
@@ -323,6 +361,7 @@ func (c *Config) ClaudeBin() string {
 
 func (r Repo) clone() Repo {
 	r.SkipLabels = slices.Clone(r.SkipLabels)
+	r.AutoRunsOn = slices.Clone(r.AutoRunsOn)
 	r.WorkerToolInstalls = maps.Clone(r.WorkerToolInstalls)
 	return r
 }
@@ -624,16 +663,15 @@ func (c *Config) normalize() error {
 		default:
 			return Invalid{fmt.Sprintf("repo %s: merge is %q, not ask or auto", r.Name, r.Merge)}
 		}
-		switch r.WhereJobsRun {
-		case "":
-			r.WhereJobsRun = MacOnly
-		case MacOnly, WorkersFirst, WorkersOnly:
-		default:
-			return Invalid{fmt.Sprintf("repo %s: whereJobsRun is %q, not %s, %s or %s", r.Name, r.WhereJobsRun, MacOnly, WorkersFirst, WorkersOnly)}
+		if r.AutoRunsOn == nil {
+			r.AutoRunsOn = []MachineKind{TheMac}
 		}
-		if r.NeverUseWorkers && !r.AutoOffWorkers() {
-			return Invalid{fmt.Sprintf("repo %s: Never use workers (neverUseWorkers) is on, so Where jobs run (whereJobsRun) can only be The Mac only (%s), not %s",
-				r.Name, MacOnly, r.WhereJobsRun)}
+		if r.cloudToo && slices.ContainsFunc(c.Workers, func(w Worker) bool { return w.Kind() == CloudWorkers }) {
+			r.AutoRunsOn = slices.Insert(r.AutoRunsOn, slices.Index(r.AutoRunsOn, MyWorkers)+1, CloudWorkers)
+		}
+		r.cloudToo = false // a cloud worker added from now on turns nothing on
+		if err := r.checkAutoRunsOn(); err != nil {
+			return err
 		}
 		if err := checkModel(r.Model, "repo "+r.Name+": model"); err != nil {
 			return err

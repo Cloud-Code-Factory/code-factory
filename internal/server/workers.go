@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
 	"net/http"
@@ -43,7 +42,7 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 		v.Mac.MacSuggestion = s.macSuggestion(r.Context())
 	}
 	for _, repo := range s.cfg.RepoList() {
-		v.Repos = append(v.Repos, WorkerRepo{Name: repo.Name, WhereJobsRun: cmp.Or(repo.WhereJobsRun, config.MacOnly)})
+		v.Repos = append(v.Repos, WorkerRepo{Name: repo.Name, AutoRunsOn: repo.AutoKinds()})
 	}
 	for _, wk := range s.cfg.WorkerList() {
 		wv := WorkerView{Alias: wk.Alias, SessionsAtOnce: wk.SessionsAtOnce, ImplementersAtOnce: wk.Implementers(), Jobs: s.jobsOn(wk.Alias),
@@ -63,7 +62,7 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 			wv.AfterJobs = workers.AfterJobs(s.Jobs.Store, wk)
 		}
 		if local {
-			wv.WallDisplay = s.wallDisplayOf(wk)
+			wv.WallDisplay, wv.WallDisplayTheme = s.wallDisplayOf(wk), wallDisplayThemeOf(wk)
 		}
 		setup := s.setupOf(wk, wv.Readiness, !local)
 		wv.Setup, wv.CanFinish = setup.Steps(), wk.SettingUp && setup.Ready()

@@ -38,12 +38,12 @@ describe("the test builders", () => {
 
   it("fill in every field the server always sends, as it sends them when there is nothing to say", () => {
     expect(repo("acme/widgets")).toMatchObject({
-      sessionsAtOnce: 1, issuesPerGroup: 5, onlyAssignedToMe: false, skipLabels: [], merge: "ask", whereJobsRun: "mac", neverUseWorkers: true, workerTools: [], workerToolInstalls: {},
+      sessionsAtOnce: 1, issuesPerGroup: 5, onlyAssignedToMe: false, skipLabels: [], merge: "ask", autoRunsOn: ["mac"], neverUseWorkers: true, workerTools: [], workerToolInstalls: {},
       labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
       held: [], skipped: [], queueReading: false, missingLabels: [], triage: [], machines: [],
     });
     expect(state()).toMatchObject({
-      config: { status: "loaded" }, terminals: [], paused: false, memoryPaused: false, accounts: [], canChooseFolder: false,
+      config: { status: "loaded" }, terminals: [], paused: false, autoHeld: false, accounts: [], canChooseFolder: false,
       guideSeen: true, update: { newer: false, upgrade: { state: "idle" } }, remote: { internet: false, push: false },
     });
     expect(account()).toMatchObject({ name: "", loggedIn: true, usageCap: 70 });

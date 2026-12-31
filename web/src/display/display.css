@@ -14,8 +14,41 @@
   cursor: none;
 }
 
+/* The theme chosen for this display (theme.ts), whatever its device has. Dark is palette.css's dark colours again: a test
+   keeps the two the same. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #15171b;
+  --panel: #1e2126;
+  --text: #e5e7eb;
+  --muted: #9aa1ad;
+  --border: #343941;
+  --row: #24282e;
+  --accent: #5b8ff0;
+  --accent-text: #0d1117;
+  --control: #262a30;
+
+  --warn-bg: #3d3214;
+  --warn-border: #b38a26;
+  --warn-text: #f5d27a;
+  --bad-bg: #44201d;
+  --bad-text: #ffaaa3;
+  --done-bg: #1b3a25;
+  --done-text: #8fdca6;
+  --off-bg: #30343a;
+  --off-text: #b9bec7;
+  --busy-bg: #1d2d4a;
+  --busy-text: #9fc0ff;
+}
+
 /* Dimmed (WallDisplay.tsx), light mode or dark: palette.css's dark colours at about half their values, which is about a
-   quarter of their light. The quieter texts keep a little more, to be readable up close. */
+   quarter of their light. The quieter texts keep a little more, to be readable up close. After the themes, to win over
+   them. */
 :root[data-dimmed] {
   color-scheme: dark;
 
@@ -126,6 +159,20 @@ h2 .more {
   color: var(--muted);
 }
 
+/* How old the data is, while the Mac is slow to answer: at the top right, beside a heading. */
+.slow {
+  position: absolute;
+  top: 1.2rem;
+  right: 1.6rem;
+  padding: 0 0.8rem;
+  border-radius: 0.6rem;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: 0 0 0 1px var(--warn-border);
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .takeover {
   margin: -1.2rem -1.6rem 0;
   padding: 1.2rem 1.6rem 0.8rem;
@@ -210,6 +257,17 @@ h2 .more {
 .jobs .title {
   font-size: 1.9rem;
   font-weight: 600;
+}
+
+/* The Apple logo, cloud or server of the machine a job is on (MachineIcon): in the title's line, which is cut at its other end. */
+.jobs .title .runs-on {
+  display: inline-block;
+  margin-right: 0.6rem;
+  vertical-align: -0.125em;
+}
+
+.jobs .runs-on svg {
+  display: block;
 }
 
 .jobs .elapsed,
@@ -349,16 +407,80 @@ footer ul:has(li:nth-child(3)) b {
 }
 
 footer ul:has(li:nth-child(3)) [data-health] b {
-  max-width: 9.5rem;
+  max-width: 11.45rem;
 }
 
 footer b {
   color: var(--text);
 }
 
-/* A name with a dot in its box: room for the dot whatever is cut. */
+/* A machine's dot, icon and name (MachineName): the name alone is cut. */
+footer b:has(> .dot),
+.mac b {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.dot,
+b > .runs-on {
+  flex: none;
+  align-self: center;
+}
+
+b > .runs-on svg {
+  display: block;
+}
+
+.machine-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+footer ul:has(li:nth-child(3)):has(.usage) [data-health] b {
+  max-width: 9.95rem;
+}
+
+/* Three workers with a cloud worker's usage among them don't fit on one line: the usage goes under its worker. Three
+   columns for each: its name, how it is, and the rest of a usage wider than those. Names alone give way, the longest first.
+   Under a graph there are two at most, and no room for a second line. */
+footer ul:has([data-health]:nth-child(3)):has(.usage) {
+  display: grid;
+  grid-template-columns: repeat(3, auto auto minmax(0, 1fr)) auto;
+  width: fit-content;
+  max-width: 100%;
+
+  li[data-health] {
+    display: grid;
+    grid-template: subgrid / subgrid;
+    grid-area: 1 / auto / span 2 / span 3;
+  }
+
+  [data-health] b {
+    max-width: 11.45rem;
+  }
+
+  .usage {
+    grid-area: 2 / 1 / auto / -1;
+    margin-left: calc(2.1rem + 1em); /* as the name is, past its dot and icon */
+  }
+
+  li + li > .usage {
+    margin-left: calc(3.7rem + 1em);
+  }
+}
+
+/* Three workers and a count of the rest, or two cloud workers with their usage under a graph: smaller, for one line to hold
+   them and the count without cutting names short. */
+footer ul:has([data-health]:nth-child(3) + .more),
+.graph ~ ul:has([data-health]:nth-child(1) .usage):has([data-health]:nth-child(2) .usage) {
+  font-size: 1.2rem;
+}
+
+/* Room for the dot and the icon, whatever is cut. */
 footer [data-health] b {
-  min-width: 1.5rem;
+  min-width: calc(2.1rem + 1em);
 }
 
 footer [data-health="problem"] .health {
@@ -375,12 +497,11 @@ footer .more {
   white-space: nowrap;
 }
 
-/* How a machine is: green (the Mac answers, a worker is OK), red (a problem), or grey (not known yet). */
+/* How a machine is: green (the Mac answers, a worker is OK), red (a problem), or grey (not known yet, or the Mac
+   slow to answer). */
 .dot {
-  display: inline-block;
   width: 0.9rem;
   height: 0.9rem;
-  margin-right: 0.6rem;
   border-radius: 50%;
   background: var(--done-text);
 }
@@ -390,7 +511,8 @@ footer .more {
 }
 
 [data-health="checking"] .dot,
-[data-health="setting-up"] .dot {
+[data-health="setting-up"] .dot,
+.slow ~ * .mac .dot {
   background: var(--muted);
 }
 
@@ -429,15 +551,16 @@ footer .more {
 
 .graph b {
   flex: 0 1 auto;
-  max-width: 17.5rem;
+  max-width: 19.45rem;
 }
 
 .graph .health,
-.graph .figures {
+.graph .figures,
+.graph .usage {
   flex: none;
 }
 
-.graph svg {
+.graph > svg {
   flex: 1 1 0;
   min-width: 10rem;
   height: 2.6rem;
@@ -446,7 +569,7 @@ footer .more {
   box-shadow: 0 0 0 1px var(--border);
 }
 
-.graph path {
+.graph > svg path {
   fill: none;
   stroke: var(--accent);
   stroke-width: 0.2rem;

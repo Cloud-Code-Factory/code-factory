@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -248,11 +249,16 @@ type Launch struct {
 	// Claude: the command is claude (a job's session, a blank Claude terminal or a triage terminal), not a shell. The
 	// launcher adds BuiltInInstructions to its system prompt (appendInstructions).
 	Claude bool `json:"claude,omitempty"`
+	// Nice, when not 0, is the CPU priority (nice value) the launcher takes just before it becomes the command, so that
+	// everything the command starts inherits it and the tmux server doesn't: a job's on the Mac (jobNice).
+	Nice int `json:"nice,omitempty"`
 }
 
-// Start opens s's tmux window, which runs `self launch <file>` (self: this binary), and returns it.
+// Start opens s's tmux window on the Mac, which runs `self launch <file>` (self: this binary), and returns it. The
+// session runs at a lower priority (jobNice).
 func Start(ctx context.Context, t *tmux.Tmux, self, launchDir string, s Spec) (tmux.Window, error) {
-	return Open(ctx, t, self, launchDir, s.SessionID, s.Name, true, "", Launch{Dir: s.Dir, Argv: s.Argv(), Env: s.Env, Claude: true})
+	return Open(ctx, t, self, launchDir, s.SessionID, s.Name, true, "", Launch{Dir: s.Dir, Argv: s.Argv(), Env: s.Env,
+		Claude: true, Nice: jobNice})
 }
 
 // Open opens a window named name in code-factory's tmux session that runs l through `self launch <file>`; the file
@@ -279,8 +285,8 @@ func Open(ctx context.Context, t *tmux.Tmux, self, launchDir, id, name string, k
 }
 
 // RunLaunch is the launcher: it reads and removes the file, then becomes the command (exec), in its folder, with
-// exactly its environment, plus a color terminal type when it has none (terminalEnv). Jobs and blank terminals all
-// start here, so none of them can go without color.
+// exactly its environment, plus a color terminal type and a UTF-8 locale when it has none (terminalEnv). Jobs and
+// blank terminals all start here, so none of them can go without either.
 func RunLaunch(file string) error {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -309,7 +315,12 @@ func RunLaunch(file string) error {
 	if l.Claude {
 		argv = appendInstructions(argv, BuiltInInstructions)
 	}
-	return execve(bin, argv, terminalEnv(env))
+	if l.Nice != 0 {
+		if err := lowerPriority(l.Nice); err != nil { // it runs all the same
+			noteProblem(file, fmt.Sprintf("its session doesn't run at a lower priority: %v", err))
+		}
+	}
+	return execve(bin, argv, terminalEnv(env, runtime.GOOS))
 }
 
 // BuiltInInstructions is what every Claude session code-factory starts is told in its system prompt, on every machine
@@ -385,12 +396,21 @@ func AppendSpool(file string, in io.Reader) error {
 // gets neither from launchd, so claude and the shell would turn color off. TERM is xterm-256color rather than
 // tmux-256color: tmux renders it just as well, and its terminfo entry is on every machine, where tmux-256color's is
 // missing from older ncurses (programs then fail to start or fall back to no color).
-func terminalEnv(env []string) []string {
-	out := make([]string, 0, len(env)+2)
+//
+// The locale is missing from Finder's environment too, and programs then don't use UTF-8 (CocoaPods crashes). When none
+// of LC_ALL, LC_CTYPE and LANG has a value, LANG is set to goos's UTF-8 locale; when any has one, all are kept as they
+// are, UTF-8 or not: it is the user's choice.
+func terminalEnv(env []string, goos string) []string {
+	isLocale := func(k string) bool { return k == "LC_ALL" || k == "LC_CTYPE" || k == "LANG" }
+	hasLocale := slices.ContainsFunc(env, func(kv string) bool {
+		k, v, _ := strings.Cut(kv, "=")
+		return isLocale(k) && v != ""
+	})
+	out := make([]string, 0, len(env)+3)
 	have := map[string]bool{}
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
-		if (k == "TERM" || k == "COLORTERM") && v == "" {
+		if v == "" && (k == "TERM" || k == "COLORTERM" || isLocale(k) && !hasLocale) {
 			continue
 		}
 		have[k] = true
@@ -402,7 +422,19 @@ func terminalEnv(env []string) []string {
 	if !have["COLORTERM"] {
 		out = append(out, "COLORTERM=truecolor")
 	}
+	if !hasLocale {
+		out = append(out, "LANG="+utf8Locale(goos))
+	}
 	return out
+}
+
+// utf8Locale is the UTF-8 locale a machine running goos is sure, or on Linux most likely, to have: macOS always installs
+// en_US.UTF-8, which a Linux worker often hasn't generated, where C.UTF-8 is missing only from old distributions.
+func utf8Locale(goos string) string {
+	if goos == "darwin" {
+		return "en_US.UTF-8"
+	}
+	return "C.UTF-8"
 }
 
 // LookPath finds name on the PATH in env (the job's, not the tmux server's).

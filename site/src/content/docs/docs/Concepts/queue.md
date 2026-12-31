@@ -8,9 +8,9 @@ start, shown in the repo's card in the console's side panel (its **Repos** view)
 
 Code Factory reads every repo from GitHub every few minutes (every 3 by default), and again right after it changes
 something there. To read GitHub now, click the refresh icon at the top of the **Repos** view (**Refresh from GitHub**).
-It reads every repo's queue, triage queue and open pull requests, notices pull requests merged on GitHub, and has Auto
-fill any free slots. The icon spins until that's done. Hover over it to see when GitHub was last read, such as
-**Read from GitHub 2 min ago**.
+It reads every repo's queue, triage queue and open pull requests, checks which account `gh` is signed in as, notices
+pull requests merged on GitHub, and has Auto fill any free slots. The icon spins until that's done. Hover over it to see
+when GitHub was last read, such as **Read from GitHub 2 min ago**.
 
 A repo you've just added says **Reading issues from GitHub…** until its queue has been read for the first time. A repo
 whose queue couldn't be read shows the error in its card.
@@ -128,7 +128,10 @@ The **Triage** and **Open pull requests** sections each have a switch at the top
   as you), that is assigned to you, or whose review is requested from you, by name or through a team you're in. When your
   `gh` sign-in can't read your teams, a review requested only from a team isn't counted.
 
-You are the account `gh` is signed in as on the Mac. While that account can't be read, no issue counts as yours.
+You are the account `gh` is signed in as on the Mac. Code Factory remembers it and checks it again every hour, so after
+signing `gh` in as another account, click **Refresh from GitHub** to have **Mine** and **Only assigned to me** go by the new
+one at once. When a check fails because GitHub doesn't answer, the last account known still counts. While none is known, no
+issue counts as yours.
 
 While **Mine** is on, the heading counts yours out of them all, such as **Triage (2 of 14)**, and the filter searches
 only yours. Each switch starts on **All**, and each browser remembers your choice for each repo. Neither has anything to
@@ -209,8 +212,8 @@ And in the repo's settings:
   every machine.
 - **Issues per group** sets how many of the oldest ready issues an [issue group](#issue-groups) starts from, 1 to 10 (5 by
   default). A change reads the queue again.
-- **Where jobs run**, once you have [workers](/docs/workers/), says whether Auto starts its jobs on this Mac, on workers or
-  on both (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). It is on the repo's card too.
+- **Where jobs run**, once you have [workers](/docs/workers/), says which kinds of machine Auto starts its jobs on, and in
+  what order (see [Which jobs run on a worker](/docs/where-jobs-run/#which-jobs-run-on-a-worker)). The repo's card shows the order.
 
 ## The triage queue
 

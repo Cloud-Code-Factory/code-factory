@@ -46,14 +46,22 @@ export function imagePlace(target: TerminalTarget): { job: string } | { terminal
   }
 }
 
-// afterFailedSetup is what to do when target's terminal couldn't be set up.
-export function afterFailedSetup(target: TerminalTarget): string {
+// RECONNECT is the name of the button that connects a disconnected terminal again (LiveTerminal.tsx).
+export const RECONNECT = "Reconnect the terminal";
+
+// canReconnect is whether target's terminal has that button.
+export function canReconnect(target: TerminalTarget): boolean {
   switch (target.kind) {
     case "job":
     case "blank":
     case "window":
-      return "reload the page to connect again";
+      return true;
     case "first-run":
-      return "close it to try again";
+      return false; // each of its connections starts a new claude
   }
+}
+
+// afterFailedSetup is what to do when target's terminal couldn't be set up.
+export function afterFailedSetup(target: TerminalTarget): string {
+  return canReconnect(target) ? `use ${RECONNECT}, in the window's title bar, to try again` : "close it to try again";
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   addCloudWorker,
   addWorker,
@@ -22,7 +23,8 @@ import { JobsSuggestion } from "./JobsSuggestion";
 import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { opensTheMac } from "./hash";
-import { errorMessage, PendingButton } from "./Pending";
+import type { MachineKind } from "./machineKinds";
+import { errorMessage, PendingButton, usePending } from "./Pending";
 import { WorkerDisplay } from "./WorkerDisplay";
 import { SetupChecklist, type StepName } from "./SetupChecklist";
 import { WorkerReadiness } from "./WorkerReadiness";
@@ -48,8 +50,18 @@ type Act = (at: string, what: () => Promise<unknown>, done: string, doneAt?: str
 export function WorkersSettings() {
   const [view, setView] = useState<Workers | null>(null);
   const [open, setOpen] = useState<string | null>(() => (opensTheMac(window.location.hash) ? MAC : null)); // the one place that is open
-  const [added, setAdded] = useState<string | null>(null); // the machine added here last
+  const [focused, setFocused] = useState<string | null>(null); // the machine whose line takes the focus: added, or linked to, here last
   const [said, setSaid] = useState<{ at: string; problem?: string; note?: string } | null>(null);
+  useEffect(() => {
+    // A link to the Mac's details followed here, such as a repo's Where jobs run in a checklist: they open in place.
+    const show = () => {
+      if (!opensTheMac(window.location.hash)) return;
+      setOpen(MAC);
+      setFocused(MAC);
+    };
+    window.addEventListener("hashchange", show);
+    return () => window.removeEventListener("hashchange", show);
+  }, []);
   const addButton = useRef<HTMLButtonElement>(null);
   const newId = useId();
 
@@ -100,14 +112,14 @@ export function WorkersSettings() {
   };
   const toggle = (place: string) => {
     setSaid(null);
-    setAdded(null);
+    setFocused(null);
     setOpen(open === place ? null : place);
   };
   const add = async (name: string, what: () => Promise<unknown>, done: string) => {
     const place = workerPlace(name);
     if (!(await act(NEW, what, done, place))) return false;
     setOpen(place);
-    setAdded(place);
+    setFocused(place);
     return true;
   };
   const remove = async (alias: string) => {
@@ -157,6 +169,7 @@ export function WorkersSettings() {
           platform={platformText(view.mac)}
           load={loadText(view.mac.jobs.length, view.machineSessionsAtOnce)}
           open={open === MAC}
+          takesFocus={focused === MAC}
           onToggle={() => toggle(MAC)}
         >
           <Jobs names={view.mac.jobs} />
@@ -191,10 +204,10 @@ export function WorkersSettings() {
               load={loadText(w.jobs.length, w.sessionsAtOnce)}
               extras={workerExtras(w)}
               open={open === place}
-              justAdded={added === place}
+              takesFocus={focused === place}
               onToggle={() => toggle(place)}
             >
-              <WorkerDetails worker={w} repos={view.repos} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
+              <WorkerDetails worker={w} repos={view.repos} present={["mac", ...view.workers.map((x): MachineKind => (x.cloud ? "cloud-workers" : "my-workers"))]} macUncapped={view.machineSessionsAtOnce === 0} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
               {says(place)}
             </MachineRow>
           );
@@ -252,6 +265,8 @@ function cloudStateText(w: Worker): string {
 function WorkerDetails({
   worker,
   repos,
+  present,
+  macUncapped,
   readOnly,
   act,
   reload,
@@ -259,6 +274,8 @@ function WorkerDetails({
 }: {
   worker: Worker;
   repos: WorkerRepo[];
+  present: MachineKind[]; // the kinds of machine there are
+  macUncapped: boolean; // the Mac has no sessions at once of its own
   readOnly: boolean;
   act: Act;
   reload: () => Promise<unknown>;
@@ -267,9 +284,17 @@ function WorkerDetails({
   const { alias } = worker;
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
-  const [removing, setRemoving] = useState(false); // Remove was pressed on a worker with a wall display
+  const question = worker.wallDisplay ? "display" : "worker"; // what Remove asks: about its wall display, or only whether to
+  const [asked, setAsked] = useState<typeof question | null>(null); // the question Remove opened
+  if (asked && asked !== question) setAsked(null); // its display came or went: the other question waits for a press of its own
+  const asking = asked === question;
   const [removeDisplay, setRemoveDisplay] = useState(false); // its display is to go first: WorkerDisplay shows how, once
   const implementers = useRef<HTMLInputElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const keep = () => {
+    flushSync(() => setAsked(null)); // Remove is back, so it can take the focus
+    removeButton.current?.focus();
+  };
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
   const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
   const saveBoth = (n: Numbers) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers });
@@ -288,12 +313,12 @@ function WorkerDetails({
       {!readOnly && !worker.state && <CapacityTest worker={worker} save={saveBoth} />}
     </>
   );
-  const setWhereJobsRun = (repo: string, whereJobsRun: WorkerRepo["whereJobsRun"]) =>
+  const setAutoRunsOn = (repo: string, autoRunsOn: MachineKind[]) =>
     act(
       at,
       async () => {
-        // Setting up a worker for a repo takes no extra step: a choice that uses workers turns Never use workers off too.
-        await editRepo(repo, whereJobsRun === "mac" ? { whereJobsRun } : { whereJobsRun, neverUseWorkers: false });
+        // Setting up a worker for a repo takes no extra step: a kind of worker that is on turns Never use workers off too.
+        await editRepo(repo, autoRunsOn.some((k) => k !== "mac") ? { autoRunsOn, neverUseWorkers: false } : { autoRunsOn });
         // What the worker needs may have changed with it: looked at now. The setting is saved whatever the check does.
         if (!worker.state) await checkWorker(alias).catch(() => {});
       },
@@ -315,12 +340,14 @@ function WorkerDetails({
         <SetupChecklist
           worker={worker}
           repos={repos}
+          present={present}
+          macUncapped={macUncapped}
           start={repairing?.start}
           readOnly={readOnly}
           numbers={numbers}
           saveNumbers={saveBoth}
           reload={reload}
-          setWhereJobsRun={setWhereJobsRun}
+          setAutoRunsOn={setAutoRunsOn}
           onFinish={() => act(at, () => finishWorker(alias), `${alias} is set up, and takes jobs now.`)}
         />
       ) : (
@@ -362,36 +389,66 @@ function WorkerDetails({
           <PendingButton busyLabel="Checking…" onClick={() => act(at, () => checkWorker(alias), `Checked ${alias}.`)}>
             Check again
           </PendingButton>
-          {worker.wallDisplay ? (
-            <button type="button" className="danger" aria-expanded={removing} onClick={() => setRemoving(!removing)}>
+          {(worker.wallDisplay || !asking) && (
+            <button
+              ref={removeButton}
+              type="button"
+              className="danger"
+              aria-expanded={worker.wallDisplay ? asking : undefined}
+              onClick={() => setAsked(asking ? null : question)}
+            >
               Remove
             </button>
-          ) : (
-            <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
-              Remove
-            </PendingButton>
           )}
         </div>
       )}
-      {!readOnly && removing && worker.wallDisplay && (
+      {!readOnly && asking && !worker.wallDisplay && <ConfirmRemove worker={worker} onRemove={onRemove} onCancel={keep} />}
+      {!readOnly && asking && worker.wallDisplay && (
         <div role="group" aria-label={`Remove ${alias}`} className="install">
           <p>
             {alias} has a wall display, which Code Factory can remove only while {alias} is a worker it can reach. Left there, it goes on
             showing the wall display, and its file with the display token stays.
           </p>
           <div className="capacity-actions">
-            <button type="button" onClick={() => (setRemoving(false), setRepairing(null), setRemoveDisplay(true))}>
+            <button type="button" onClick={() => (setAsked(null), setRepairing(null), setRemoveDisplay(true))}>
               Remove the wall display first
             </button>
             <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
               Remove only the worker
             </PendingButton>
-            <button type="button" onClick={() => setRemoving(false)}>
+            <button type="button" onClick={() => setAsked(null)}>
               Keep it
             </button>
           </div>
         </div>
       )}
     </>
+  );
+}
+
+// ConfirmRemove asks before a worker without a wall display is removed, in place of its Remove. The focus starts on
+// Cancel, the choice that changes nothing. A refusal is said in the worker's details, and the question stays.
+function ConfirmRemove({ worker, onRemove, onCancel }: { worker: Worker; onRemove: () => Promise<void>; onCancel: () => void }) {
+  const id = useId();
+  const [removing, run] = usePending();
+  return (
+    <div role="alertdialog" aria-labelledby={`${id}-name`} aria-describedby={`${id}-what`} className="install">
+      <p>
+        <span id={`${id}-name`}>Remove {worker.alias}?</span>{" "}
+        <span id={`${id}-what`}>
+          {worker.cloud
+            ? "The worker and its disk are deleted at Code Factory Cloud. This can't be undone."
+            : "Code Factory stops using this machine. You can add it again."}
+        </span>
+      </p>
+      <div className="capacity-actions">
+        <PendingButton className="danger" busyLabel="Removing…" pending={removing} onClick={() => run(onRemove)}>
+          Remove
+        </PendingButton>
+        <button type="button" autoFocus disabled={removing} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }

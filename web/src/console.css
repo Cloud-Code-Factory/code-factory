@@ -120,24 +120,67 @@ a.icon-button {
   height: 2em;
   padding: 0;
 }
-/* the link takes the look a button has already */
-a.icon-button {
+/* a link that looks like a button with words */
+a.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s1) var(--s3);
+  white-space: nowrap;
+}
+/* the links take the look a button has already */
+a.icon-button,
+a.button {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--control);
   color: inherit;
   text-decoration: none;
 }
-a.icon-button:hover {
+a.icon-button:hover,
+a.button:hover {
   border-color: var(--accent);
 }
-a.icon-button:focus-visible {
+a.icon-button:focus-visible,
+a.button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 svg.icon {
   display: block;
   flex: none;
+}
+/* The Apple logo, cloud or server before the name of what runs on a machine (MachineIcon): never cut or shrunk, the name is. In a line of text
+   (a row's name) it sits on the text's line; in a title bar or taskbar button it is an item of its own. */
+.runs-on {
+  display: inline-block;
+  flex: none;
+}
+.win-row-name > .runs-on,
+.run-name > .runs-on,
+.other-name > .runs-on {
+  margin-right: 0.4em;
+  vertical-align: -0.125em;
+}
+/* An Overview title wraps: beside its icon, never under it, so the icon isn't left on a line alone. */
+.overview-title:has(> .runs-on) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+}
+.overview-title > .runs-on {
+  top: 0.125em;
+}
+/* over the tap area a row's button stretches over the row, for its tooltip; a tap on it is still the button's */
+.win-row .runs-on {
+  position: relative;
+  z-index: 1;
+}
+.win-title > .runs-on {
+  font-size: 16px;
+}
+.task > .runs-on {
+  font-size: 14px;
 }
 /* a primary button (a form's submit, or class="primary": Merge) is filled with the accent, which each theme sets; its
    hover mixes the fill toward the accent text, as the border accent wouldn't show on it. Disabled and pending, it
@@ -430,6 +473,16 @@ header.top .memory-pause {
   font-size: 0.85em;
   background: var(--bad-bg);
   color: var(--bad-text);
+}
+/* A slow Mac: the same line, amber. */
+header.top .slow-mac {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--radius);
+  font-size: 0.85em;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }
 .use {
   color: var(--muted);
@@ -1305,6 +1358,13 @@ button.danger {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* an unowned tmux window's name, in Other windows: cut short as a row's name is */
+.other-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .run-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -1319,7 +1379,7 @@ button.danger {
   gap: var(--s1) var(--s3);
   overflow-wrap: anywhere;
 }
-.run-facts > span:not([data-status], .job-unreachable),
+.run-facts > span:not([data-status], .job-unreachable, .not-responding),
 section[aria-labelledby="other-windows"] li > span:not(:first-child),
 section[aria-labelledby="accounts"] li > span {
   color: var(--muted);
@@ -1576,8 +1636,9 @@ body:has(.win-full) main {
   font-size: 12px;
   white-space: nowrap;
 }
-/* its worker can't be reached: kept, not failed, and not waiting on you */
-.job-unreachable {
+/* its worker can't be reached, or its screen can't be read: kept, not failed, and not waiting on you */
+.job-unreachable,
+.not-responding {
   display: inline-block;
   padding: 1px var(--s2);
   border-radius: 999px;
@@ -1586,6 +1647,13 @@ body:has(.win-full) main {
   background: var(--off-bg);
   color: var(--off-text);
   box-shadow: inset 0 0 0 1px var(--border);
+}
+/* its screen can't be read: in a narrow title bar the mark is cut short before the buttons are, in full in its tooltip */
+.win-heading .not-responding {
+  flex: 0 1 auto;
+  min-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .win-title button {
   padding: 2px var(--s2);
@@ -1617,6 +1685,16 @@ body:has(.win-full) main {
   height: 24px;
   padding: 0;
   font-size: 16px;
+}
+/* holds its terminal's reconnect button, there only while disconnected: empty, it takes no room or gap */
+.win-slot {
+  display: contents;
+}
+/* busy, it keeps the keyboard, so it isn't disabled, but looks it */
+.win-slot button[aria-disabled="true"] {
+  border-color: var(--border);
+  opacity: 0.5;
+  cursor: progress;
 }
 /* why closing it failed: one line before the X, cut short, in full in its tooltip */
 .win-title > [role="alert"] {
@@ -1858,6 +1936,32 @@ body:has(.win-full) main {
 }
 .overview-lines > li[data-attention="true"] > strong {
   color: var(--warn-text);
+}
+/* A machine's dot, icon and name (MachineName): the name alone wraps, beside the two, which stay on its first line. */
+.overview-lines > li > strong:has(> .dot) {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+}
+.overview-lines .runs-on {
+  position: relative;
+  top: 0.125em;
+}
+/* How a machine is, in the wall display's colours (display.css): green (OK), red (a problem), or grey (not known yet, or
+   the Mac slow to answer). */
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--done-text);
+}
+[data-health="problem"] .dot {
+  background: var(--bad-text);
+}
+:is([data-health="checking"], [data-health="setting-up"], [data-health="slow"]) .dot {
+  background: var(--muted);
 }
 .overview-lines p {
   flex-basis: 100%;
@@ -2369,8 +2473,12 @@ button.terminal-live {
 
 /* a touch screen: tabs, buttons and a checkbox's row are a finger's height */
 @media (pointer: coarse) {
-  dialog.modal :is(button, [role="tab"]),
+  dialog.modal :is(button, a.button, [role="tab"]),
   dialog.modal .control > label {
+    min-height: 44px;
+  }
+  .kinds label,
+  .kinds button {
     min-height: 44px;
   }
   .repo-options > [role="option"] {
@@ -2605,8 +2713,48 @@ input[role="switch"]:checked::before {
 .cloud-offers p {
   margin: var(--s1) 0 0;
 }
-/* the status page's line, set apart from Sign in or Sign out above it */
-.cloud-settings > .actions + p {
+/* the signed-in account there, a row each: a name left and its value or buttons right, wrapping when narrow, a long name
+   or list of repos too */
+.cloud-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cloud-rows > li {
+  display: block;
+}
+.cloud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+dialog.modal .cloud-rows > li > .cloud-row:first-child {
+  margin-top: 0;
+}
+.cloud-row > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cloud-row > .cloud-row-text {
+  flex: 1 1 10rem;
+}
+.cloud-row-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+/* the status page's line, last */
+.cloud-status {
+  margin: var(--s3) 0 0;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--border);
+}
+.cloud-rows + .cloud-status {
+  margin-top: 0;
+}
+.cloud-settings > .actions + .cloud-status {
   margin-top: var(--s4);
 }
 
@@ -3046,7 +3194,7 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   gap: var(--s1) var(--s2);
   padding: var(--s1) 0;
 }
-.setup-repos > li > label {
+.setup-repos > li > .setup-repo {
   flex: 0 1 16em;
   overflow-wrap: anywhere;
 }
@@ -3241,8 +3389,74 @@ dialog.modal section > ul.machines > li.machine > .machine-panel {
   flex: none;
   gap: var(--s2) var(--s3);
 }
-.auto-controls select {
-  width: 14.5rem;
+/* where Auto runs: the order may be long, and breaks between lines on a phone rather than widening the card */
+.auto-runs-on-wrap {
+  max-width: 100%;
+}
+.auto-runs-on {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+}
+/* The list it opens hangs under the button (no top: where it would sit in the flow) from the controls' own left edge, and
+   is never wider than them, so it stays inside the side panel and a phone's screen. */
+.auto-runs-on-popover {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(26em, 100%);
+  margin-top: var(--s1);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.15);
+  overflow-wrap: anywhere;
+}
+.auto-runs-on-popover > p {
+  margin: var(--s1) 0 0;
+}
+/* A repo's Where jobs run (WhereJobsRun.tsx): a row for each kind of machine, its box first and its up and down at the
+   right, in one column. */
+.kinds {
+  flex: 1 1 18em;
+  min-width: 0;
+  max-width: 26em;
+}
+.kinds > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kinds > ul > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+  min-height: 2.2em;
+  margin: 0;
+  padding: 0;
+}
+.kind-why {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.kinds-note {
+  margin: var(--s1) 0 0;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+.kind-moves {
+  display: flex;
+  gap: var(--s1);
+  margin-left: auto;
+}
+.kind-moves > button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
 }
 .help-icon-wrap {
   flex: none;

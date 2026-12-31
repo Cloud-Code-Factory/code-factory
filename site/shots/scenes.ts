@@ -368,7 +368,8 @@ scenes.push({
     ],
     jobs: [checkout, invoices],
     accounts: [account("", 38, 52), account("work", 21, 44)],
-    memoryPaused: true,
+    autoHeld: true,
+    memoryPausedOn: [""],
     machine: { cpuPercent: 61, memoryUsedBytes: Math.round(31.2 * GB), memoryTotalBytes: 32 * GB, pressure: "critical" },
   }),
   terminals: { j1: busy.terminals!.j1, j2: busy.terminals!.j2 },
@@ -386,7 +387,7 @@ scenes.push({
         auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 3,
-        whereJobsRun: "workers-first",
+        autoRunsOn: ["my-workers", "mac"],
         queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
       }),
     ],
@@ -863,7 +864,7 @@ scenes.push({
   }),
   api: {
     "/api/workers": workers({
-      repos: [{ name: `${ORG}/storefront`, whereJobsRun: "workers-first" }, { name: `${ORG}/billing-api`, whereJobsRun: "mac" }],
+      repos: [{ name: `${ORG}/storefront`, autoRunsOn: ["my-workers", "mac"] }, { name: `${ORG}/billing-api`, autoRunsOn: ["mac"] }],
       workers: [
         worker({
           alias: "box", sessionsAtOnce: 1, implementersAtOnce: 4, settingUp: true,
@@ -968,7 +969,8 @@ scenes.push({
 });
 
 // The console's Cloud settings (Code Factory Cloud, "Signing in to Code Factory Cloud"): an account that
-// includes the relay, with its hostname.
+// includes cloud workers, their usage this month against the spend cap, and where the Code Factory GitHub App is
+// installed.
 scenes.push({
   name: "cloud-settings",
   viewport: { width: 1400, height: 1000 },
@@ -986,7 +988,8 @@ scenes.push({
     "/api/cloud": {
       signedIn: true,
       account: {
-        login: "sam", id: 1, relay: true, relayHostname: "sam.relay.example.net",
+        login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 2315,
+        app: { installed: true, repos: [`${ORG}/storefront`, `${ORG}/billing-api`], installUrl: "https://github.com/apps/code-factory/installations/new" },
       },
       accountPage: "https://cloud.example.net/account",
     } satisfies CloudStatus,
@@ -994,7 +997,7 @@ scenes.push({
   then: (page) => page.getByRole("button", { name: "Sign out" }).scrollIntoViewIfNeeded(),
 });
 
-// Placement (Where jobs run, "Start by hand"): a repo with Auto on, on workers first, its next job and its By hand on menu
+// Placement (Where jobs run, "Start by hand"): a repo with Auto on, on My workers first, its next job and its By hand on menu
 // both on Auto's pick (the Mac mini with the most free slots). The box isn't ready.
 scenes.push({
   name: "workers-placement",
@@ -1005,11 +1008,11 @@ scenes.push({
         auto: true,
         sessionsAtOnce: 4,
         slotsHeld: 2,
-        whereJobsRun: "workers-first",
+        autoRunsOn: ["my-workers", "mac"],
         machines: [
-          { worker: "", sessionsAtOnce: 0, slotsHeld: 1 },
-          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
-          { worker: "box", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 1 },
+          { worker: "mini", kind: "my-workers", sessionsAtOnce: 5, slotsHeld: 1, pick: true },
+          { worker: "box", kind: "my-workers", sessionsAtOnce: 2, slotsHeld: 0, why: "it isn't ready: it needs tmux, gh sign-in" },
         ],
         queue: [
           spec(205, "Saved carts"),
@@ -1035,7 +1038,7 @@ scenes.push({
     repos: [
       repo("storefront", {
         sessionsAtOnce: 4,
-        whereJobsRun: "workers-first",
+        autoRunsOn: ["my-workers", "mac"],
         workerTools: ["just", "go", "make", "protoc"],
         toolChecks: {
           have: ["curl", "go", "jq", "make", "python3"],
@@ -1043,8 +1046,8 @@ scenes.push({
         },
         workerToolInstalls: { just: "curl -fsSL https://just.systems/install.sh | bash -s -- --to ~/.local/bin" },
         machines: [
-          { worker: "", sessionsAtOnce: 0, slotsHeld: 0 },
-          { worker: "mini", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+          { worker: "mini", kind: "my-workers", sessionsAtOnce: 5, slotsHeld: 0, pick: true },
         ],
         queue: [spec(205, "Saved carts")],
       }),
@@ -1139,7 +1142,7 @@ scenes.push({
       { repo: `${ORG}/docs-site`, numbers: [23], title: "Search the docs by version", auto: "off" },
     ],
     accounts: [account("", 38, 52), account("work", 74, 61, { capped })],
-    workerHealth: [{ worker: "forge", health: "ok" }, { worker: "mini", health: "ok" }],
+    workerHealth: [{ worker: "forge", kind: "own", health: "ok" }, { worker: "mini", kind: "own", health: "ok" }],
     workerMachines: [
       workerMachine({ worker: "forge", machine: { cpuPercent: 91, memoryUsedBytes: 38 * GB, memoryTotalBytes: 64 * GB, level: "warn" } }),
       workerMachine({ worker: "mini", machine: { cpuPercent: 7, memoryUsedBytes: 5 * GB, memoryTotalBytes: 16 * GB } }),
@@ -1167,7 +1170,7 @@ scenes.push({
       needsYouCount: 0,
       running: [
         { repo: `${ORG}/storefront`, numbers: [212, 214], title: "Gift cards at checkout", status: "working", seconds: 18 * 60 },
-        { repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", status: "merging", seconds: 101 * 60 },
+        { repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", workerKind: "own", status: "merging", seconds: 101 * 60 },
       ],
       runningCount: 2,
       failed: [{ repo: `${ORG}/docs-site`, title: "Dark mode for code blocks" }],
@@ -1185,8 +1188,8 @@ scenes.push({
       ],
       accountCount: 2,
       workers: [
-        { name: "forge", health: "ok", figures: { cpu: 64, memory: 58 } },
-        { name: "mini", health: "ok", figures: { cpu: 7, memory: 31 } },
+        { name: "forge", kind: "own", health: "ok", figures: { cpu: 64, memory: 58 } },
+        { name: "mini", kind: "own", health: "ok", figures: { cpu: 7, memory: 31 } },
       ],
       workerCount: 2,
       mac: { cpu: 22, memory: 47 },
@@ -1195,6 +1198,27 @@ scenes.push({
         cpu: halfHour((i) => 38 + 24 * Math.sin(i / 5) + 9 * Math.sin(i * 1.9), 64),
         memory: halfHour((i) => 40 + i * 0.3 + 3 * Math.sin(i / 3), 58),
       },
+    } satisfies Display,
+  },
+});
+
+// The same display while something waits on you (Wall display, "What it shows"): Needs you over all but the foot.
+const wallDisplay = scenes.find((s) => s.name === "wall-display")!;
+scenes.push({
+  ...wallDisplay,
+  name: "wall-display-needs-you",
+  api: {
+    "/api/display": {
+      ...(wallDisplay.api!["/api/display"] as Display),
+      needsYou: [
+        { repo: `${ORG}/storefront`, numbers: [212, 214], title: "Gift cards at checkout", wait: "question", seconds: 12 * 60 },
+        { repo: `${ORG}/docs-site`, numbers: [15], title: "Dark mode for code blocks", wait: "permission", seconds: 4 * 60 },
+      ],
+      needsYouCount: 2,
+      running: [{ repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", workerKind: "own", status: "merging", seconds: 101 * 60 }],
+      runningCount: 1,
+      failed: [],
+      failedCount: 0,
     } satisfies Display,
   },
 });

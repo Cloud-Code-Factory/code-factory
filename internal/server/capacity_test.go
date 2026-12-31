@@ -32,7 +32,7 @@ import (
 // which runs: a test begun there ends at once with an error.
 func capacityRig(t *testing.T, worker string) (*workersRig, *atomic.Int32) {
 	t.Helper()
-	return capacityRigWith(t, `{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "whereJobsRun": "workers-first"}`, worker)
+	return capacityRigWith(t, `{"name": "acme/widgets", "folder": "`+t.TempDir()+`", "autoRunsOn":["my-workers","mac"]}`, worker)
 }
 
 // capacityRigWith is capacityRig with these repos.
@@ -207,6 +207,25 @@ func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 	}
 	if resp := rig.do("POST", "/api/worker/capacity/dismiss", `{"alias":"box"}`); resp.StatusCode != http.StatusOK || rig.h.Capacity.State("box").Phase != "" {
 		t.Errorf("dismissed: %d %+v", resp.StatusCode, rig.h.Capacity.State("box"))
+	}
+}
+
+// An SSH session the worker refuses is a lost connection, not a folder that couldn't be made there.
+func TestACapacityTestWhoseSessionIsRefusedLostTheConnection(t *testing.T) {
+	rig, _ := capacityRig(t, box)
+	rig.h.Capacity.Cmd = func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", refusedSession)
+	}
+	if resp := rig.do("POST", "/api/worker/capacity", testBox); resp.StatusCode != http.StatusOK {
+		t.Fatalf("start: %d %s", resp.StatusCode, refusal(t, resp))
+	}
+	for deadline := time.Now().Add(20 * time.Second); rig.h.Capacity.State("box").Phase != workers.CapacityDone; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("it never ended: %+v", rig.h.Capacity.State("box"))
+		}
+	}
+	if v := rig.h.Capacity.State("box"); !strings.Contains(v.Error, "the connection to box was lost") || !strings.Contains(v.Error, "rate_limited") {
+		t.Errorf("the error is %q", v.Error)
 	}
 }
 

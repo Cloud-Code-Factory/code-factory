@@ -110,20 +110,20 @@ func TestAutoTimeLeavesOutAMemoryPause(t *testing.T) {
 	s := clockAt(t, path, &now)
 	turnOn(t, s, now)
 	now = t0.Add(time.Hour)
-	if err := s.SetMemoryPaused(true); err != nil {
+	if err := s.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
-	if !s.MemoryPaused() {
+	if !s.MachinesHeld() {
 		t.Fatal("no memory pause after setting it")
 	}
-	if !s.AutoOf("acme/widgets").PausedNow(s.Paused() || s.MemoryPaused()) {
+	if !s.AutoOf("acme/widgets").PausedNow(s.Paused() || s.MachinesHeld()) {
 		t.Error("Auto isn't paused now under a memory pause")
 	}
 	now = t0.Add(3 * time.Hour)
 	if got := autoTime(s, now); got != time.Hour {
 		t.Errorf("under a memory pause: %v, want 1h", got)
 	}
-	if err := s.SetMemoryPaused(false); err != nil {
+	if err := s.SetMachinesHeld(false); err != nil {
 		t.Fatal(err)
 	}
 	now = t0.Add(4 * time.Hour)
@@ -132,14 +132,14 @@ func TestAutoTimeLeavesOutAMemoryPause(t *testing.T) {
 	}
 
 	// The global Pause on through a memory pause: lifting one leaves Auto paused by the other.
-	if err := s.SetMemoryPaused(true); err != nil {
+	if err := s.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetPaused(true); err != nil {
 		t.Fatal(err)
 	}
 	now = t0.Add(5 * time.Hour)
-	if err := s.SetMemoryPaused(false); err != nil {
+	if err := s.SetMachinesHeld(false); err != nil {
 		t.Fatal(err)
 	}
 	now = t0.Add(6 * time.Hour)
@@ -153,15 +153,15 @@ func TestAutoTimeLeavesOutAMemoryPause(t *testing.T) {
 
 	// A restart while a memory pause is on: no memory pause after it. The pause ends at the last save before the
 	// restart (7h), not at the restart, so the downtime isn't paused time.
-	if err := s.SetMemoryPaused(true); err != nil {
+	if err := s.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
 	now = t0.Add(8 * time.Hour)
 	s = clockAt(t, path, &now)
-	if s.MemoryPaused() {
+	if s.MachinesHeld() {
 		t.Error("a memory pause after a restart")
 	}
-	if a := s.AutoOf("acme/widgets"); a.PausedNow(s.Paused() || s.MemoryPaused()) || len(a.Pauses) != 0 {
+	if a := s.AutoOf("acme/widgets"); a.PausedNow(s.Paused() || s.MachinesHeld()) || len(a.Pauses) != 0 {
 		t.Errorf("after the restart: %+v", a)
 	}
 	now = t0.Add(9 * time.Hour)
@@ -178,15 +178,15 @@ func TestAMemoryPauseEndsAtTheLastKnownTimeAcrossARestart(t *testing.T) {
 	s := clockAt(t, path, &now)
 	turnOn(t, s, now)
 	now = t0.Add(time.Hour)
-	if err := s.SetMemoryPaused(true); err != nil {
+	if err := s.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
 	now = t0.Add(time.Hour + 30*time.Second) // read again within the minute: not saved again
-	if err := s.SetMemoryPaused(true); err != nil {
+	if err := s.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
 	now = t0.Add(2 * time.Hour) // still critical an hour on: saved again
-	if err := s.SetMemoryPaused(true); err != nil {
+	if err := s.SetMachinesHeld(true); err != nil {
 		t.Fatal(err)
 	}
 	// code-factory stops here, and starts again three hours later.

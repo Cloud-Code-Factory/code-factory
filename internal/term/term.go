@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/creack/pty"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 )
 
@@ -34,7 +35,8 @@ const (
 	CloseEnded websocket.StatusCode = 4000
 	// CloseSetup: the terminal couldn't be set up; the reason says why. The session may still be running.
 	CloseSetup websocket.StatusCode = 4001
-	// CloseUnreachable: the pane is on a worker that can't be reached. The page tries again until it can.
+	// CloseUnreachable: the pane is on a worker that can't be reached, or that refused an SSH session (the reason says
+	// so). The page tries again until it can.
 	CloseUnreachable websocket.StatusCode = 4002
 	// CloseAccess: the access of the device it was opened from ended (Admission). The session carries on; the page
 	// says so and doesn't try again.
@@ -67,6 +69,9 @@ type Terminals struct {
 	slots chan struct{} // one held by each open terminal
 	modes *modes        // the copy-mode poll the local terminals share
 	sizes sizes         // which screen sets each window's size
+	// Ended, when set, is called when a session on this machine's tmux has ended, before its terminal closes: the page
+	// then reads the state, which mustn't have it any more.
+	Ended func()
 
 	mu sync.Mutex
 	// admitted are the open terminals with an Admission; this machine's own have none, so nothing here closes them.
@@ -75,7 +80,7 @@ type Terminals struct {
 
 // New makes the terminals of this machine's tmux t.
 func New(t *tmux.Tmux) *Terminals {
-	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode), admitted: map[*session]bool{},
+	return &Terminals{tm: t, slots: make(chan struct{}, maxOpen), modes: newModes(t.PanesInMode, t.Mac), admitted: map[*session]bool{},
 		sizes: sizes{windows: map[windowKey]*sized{}}}
 }
 
@@ -140,7 +145,7 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	_, window, server, err := tm.LocateServer(r.Context(), pane)
 	if err != nil {
 		if tm.Unreachable(err) {
-			Unreachable(w, r)
+			Unreachable(w, r, err)
 			return
 		}
 		if errors.Is(err, tmux.ErrGone) {
@@ -148,7 +153,9 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 			return
 		}
 		// No proof that it is gone: refused, so the page tries again.
-		slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
+		if !tm.FromSlowMac(err) {
+			slog.Warn("terminal: couldn't look the pane up", "pane", pane, "err", err)
+		}
 		jsonError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
 		return
 	}
@@ -174,10 +181,16 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	view, err := tm.NewView(r.Context(), window)
 	if err != nil {
 		if tm.Unreachable(err) {
-			_ = c.Close(CloseUnreachable, "the worker can't be reached")
+			_ = c.Close(CloseUnreachable, unreachableWhy(err))
 			return
 		}
-		slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
+		if !tm.FromSlowMac(err) {
+			slog.Warn("terminal: no view", "pane", pane, "window", window, "err", err)
+		}
+		if errors.Is(err, context.DeadlineExceeded) { // tmux gave no answer: the page tries again
+			_ = c.Close(websocket.StatusTryAgainLater, "tmux isn't responding")
+			return
+		}
 		_ = c.Close(CloseSetup, "couldn't open that window")
 		return
 	}
@@ -197,6 +210,9 @@ func (t *Terminals) ServeOn(w http.ResponseWriter, r *http.Request, tm *tmux.Tmu
 	scr.attached(f)
 
 	s := &session{c: c, tm: tm, pane: pane, pty: f, cmd: cmd, scr: scr, adm: adm, gone: make(chan struct{})}
+	if !tm.Remote() {
+		s.ended = t.Ended
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	var wg sync.WaitGroup
 	defer close(s.gone) // after the teardown
@@ -247,9 +263,32 @@ func Gone(w http.ResponseWriter, r *http.Request, why string) {
 	refuse(w, r, CloseEnded, why)
 }
 
-// Unreachable answers a request for a terminal on a worker that can't be reached, as Gone does: CloseUnreachable.
-func Unreachable(w http.ResponseWriter, r *http.Request) {
-	refuse(w, r, CloseUnreachable, "the worker can't be reached")
+// Unreachable answers a request for a terminal on a worker that can't be reached, as Gone does: CloseUnreachable. err is
+// what its tmux's call failed with.
+func Unreachable(w http.ResponseWriter, r *http.Request, err error) {
+	refuse(w, r, CloseUnreachable, unreachableWhy(err))
+}
+
+// CantReach is the reason of a CloseUnreachable for a worker that didn't answer.
+const CantReach = "the worker can't be reached"
+
+// unreachableWhy is what CloseUnreachable's reason says of err: a refused SSH session, which is logged, or CantReach.
+func unreachableWhy(err error) string {
+	var refused sshrefusal.Error
+	if !errors.As(err, &refused) {
+		return CantReach
+	}
+	slog.Warn("terminal: the worker refused an SSH session, so the page connects again", "err", err)
+	return Refused(refused)
+}
+
+// Refused is the reason of a CloseUnreachable for a worker that refused an SSH session. What to do about a spend limit
+// depends on whose worker it is and doesn't fit in a reason: the worker's own line says it.
+func Refused(e sshrefusal.Error) string {
+	if e.SpendLimit {
+		return "the worker is stopped at its spend limit: Settings › Workers says when it can start"
+	}
+	return "the worker refused the connection (" + e.Reason + ")"
 }
 
 // CantOpen answers a request for a terminal that can't be opened now, as Gone does: CloseSetup, with why, which the page
@@ -271,12 +310,13 @@ func refuse(w http.ResponseWriter, r *http.Request, code websocket.StatusCode, w
 
 // session is one open terminal.
 type session struct {
-	c    *websocket.Conn
-	tm   *tmux.Tmux // nil for a terminal on a command of its own (ServeCommand)
-	pane string     // the job's own pane, which keys go to
-	pty  *os.File
-	cmd  *exec.Cmd
-	scr  *screen // its part in the window's size; nil with tm
+	c     *websocket.Conn
+	tm    *tmux.Tmux // nil for a terminal on a command of its own (ServeCommand)
+	pane  string     // the job's own pane, which keys go to
+	pty   *os.File
+	cmd   *exec.Cmd
+	scr   *screen // its part in the window's size; nil with tm
+	ended func()  // Terminals.Ended; nil: none
 
 	adm    Admission     // how its device was let in; nil on this machine's own page
 	ending atomic.Bool   // its device's access ended (endAccess): nothing more goes in or out
@@ -314,13 +354,14 @@ func (s *session) endAccess() {
 // screen copies what the attach client draws to the browser until the pty ends, then closes with why.
 func (s *session) screen(ctx context.Context) {
 	buf := make([]byte, screenChunk)
+	first := opening{over: !s.tm.Remote()}
 	for {
 		n, err := s.pty.Read(buf)
 		if s.ending.Load() {
 			return // endAccess closes the socket, saying why
 		}
-		if n > 0 {
-			if werr := s.c.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
+		if show := first.take(buf[:n]); len(show) > 0 {
+			if werr := s.c.Write(ctx, websocket.MessageBinary, show); werr != nil {
 				return
 			}
 		}
@@ -331,12 +372,22 @@ func (s *session) screen(ctx context.Context) {
 	if ctx.Err() != nil {
 		return // torn down: nothing ended
 	}
+	if refused, ok := first.refused(); ok { // the client never ran, which says nothing of the pane
+		_ = s.c.Close(CloseUnreachable, unreachableWhy(refused))
+		return
+	}
+	if show := first.rest(); len(show) > 0 {
+		_ = s.c.Write(ctx, websocket.MessageBinary, show)
+	}
 	if s.tm.Remote() {
 		// The ssh the client ran over may have dropped and be back already: the session ended only if its pane is gone.
 		if _, _, err := s.tm.Locate(ctx, s.pane); !errors.Is(err, tmux.ErrGone) {
-			_ = s.c.Close(CloseUnreachable, "the worker can't be reached")
+			_ = s.c.Close(CloseUnreachable, unreachableWhy(err))
 			return
 		}
+	}
+	if s.ended != nil {
+		s.ended()
 	}
 	_ = s.c.Close(CloseEnded, "the terminal ended")
 }
@@ -404,87 +455,145 @@ type message struct {
 
 var pong = []byte(`{"type":"pong"}`)
 
-// input handles the browser's frames one at a time, in order, until reading fails.
+// maxTyped is the most frames read ahead of the one tmux is being given.
+const maxTyped = 256
+
+// input handles the browser's frames, in order, until reading fails. Those that wait on tmux are handled beside the
+// reading (typing), so that a tmux that is slow to answer doesn't keep a ping, or the browser's own pong, from being
+// seen, which would close the terminal.
 func (s *session) input(ctx context.Context) {
+	reading, stop := context.WithCancel(ctx)
+	defer stop()
+	typed := make(chan typedFrame, maxTyped)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer stop() // the terminal should end
+		s.typing(ctx, typed)
+	}()
+	defer func() {
+		close(typed)
+		<-done
+	}()
 	for {
-		typ, data, err := s.c.Read(ctx)
+		typ, data, err := s.c.Read(reading)
 		if err != nil {
 			return
 		}
 		if s.ending.Load() {
 			continue // until the close handshake is over
 		}
-		if typ == websocket.MessageBinary {
-			if !s.keys(ctx, data) {
-				return
+		f := typedFrame{keys: data}
+		if typ != websocket.MessageBinary {
+			f = typedFrame{}
+			if json.Unmarshal(data, &f.message) != nil {
+				continue
 			}
-			continue
 		}
-		var m message
-		if json.Unmarshal(data, &m) != nil {
-			continue
-		}
-		switch m.Type {
+		switch f.message.Type {
 		case "resize":
-			cols, rows := clampSize(m.Cols, m.Rows)
-			if s.scr != nil {
-				s.scr.resize(size{cols, rows}, m.Background)
-				continue
-			}
-			if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
-				slog.Warn("terminal: resize", "err", err)
-			}
-		case "scroll":
-			if s.tm == nil {
-				continue // no history to scroll
-			}
-			if err := s.tm.Scroll(ctx, s.pane, m.Lines); err != nil {
-				slog.Warn("terminal: scroll", "pane", s.pane, "err", err)
-			}
-		case "leave":
-			if s.tm == nil {
-				continue
-			}
-			if err := s.tm.LeaveCopyMode(ctx, s.pane); err != nil {
-				slog.Warn("terminal: leave copy mode", "pane", s.pane, "err", err)
-			}
+			s.resize(f.message)
+			continue
 		case "ping":
 			if err := s.c.Write(ctx, websocket.MessageText, pong); err != nil {
 				return
+			}
+			continue
+		}
+		select {
+		case typed <- f:
+		case <-reading.Done():
+			return
+		}
+	}
+}
+
+// typedFrame is a frame that waits on tmux: keys, or a message to scroll or leave copy mode.
+type typedFrame struct {
+	keys    []byte // nil for a message
+	message message
+}
+
+// typing hands frames to the session one at a time until there are no more, or the terminal should end. What came while
+// tmux gave no answer is dropped with what it was asked: typed late, it would go in without what was before it.
+func (s *session) typing(ctx context.Context, frames <-chan typedFrame) {
+	for f := range frames {
+		if s.ending.Load() {
+			continue
+		}
+		var err error
+		switch {
+		case f.keys != nil:
+			var ok bool
+			if ok, err = s.keys(ctx, f.keys); !ok {
+				return
+			}
+		case s.tm == nil: // no history to scroll
+		case f.message.Type == "scroll":
+			if err = s.tm.Scroll(ctx, s.pane, f.message.Lines); err != nil && !s.tm.FromSlowMac(err) {
+				slog.Warn("terminal: scroll", "pane", s.pane, "err", err)
+			}
+		case f.message.Type == "leave":
+			if err = s.tm.LeaveCopyMode(ctx, s.pane); err != nil && !s.tm.FromSlowMac(err) {
+				slog.Warn("terminal: leave copy mode", "pane", s.pane, "err", err)
+			}
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			for n := len(frames); n > 0; n-- {
+				<-frames
 			}
 		}
 	}
 }
 
+// resize gives the terminal the page's size.
+func (s *session) resize(m message) {
+	cols, rows := clampSize(m.Cols, m.Rows)
+	if s.scr != nil {
+		s.scr.resize(size{cols, rows}, m.Background)
+		return
+	}
+	if err := pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}); err != nil {
+		slog.Warn("terminal: resize", "err", err)
+	}
+}
+
 // keys handles a binary frame: a terminal's reply goes to the pty, anything else is typed into the pane. It is false
-// when the terminal should end. With no pane, everything goes to the pty.
-func (s *session) keys(ctx context.Context, data []byte) bool {
+// when the terminal should end; an error is keys that were dropped. With no pane, everything goes to the pty.
+func (s *session) keys(ctx context.Context, data []byte) (bool, error) {
 	if s.scr != nil && isFocus(data) {
 		s.scr.focused(data)
-		return true
+		return true, nil
 	}
 	if s.tm == nil || isReply(data) {
 		if s.scr != nil && usesMouse(data) {
 			s.scr.typed()
 		}
 		_, err := s.pty.Write(data)
-		return err == nil
+		return err == nil, err
 	}
 	s.scr.typed()
 	err := s.tm.Type(ctx, s.pane, data)
 	if err == nil {
-		return true
+		return true, nil
 	}
 	if ctx.Err() != nil {
-		return false
+		return false, err
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		// tmux may have typed them, so they aren't sent again, and it says nothing of the pane.
+		if !s.tm.FromSlowMac(err) {
+			slog.Warn("terminal: tmux gave no answer to keys", "pane", s.pane, "bytes", len(data))
+		}
+		return true, err
 	}
 	if _, _, lerr := s.tm.Locate(ctx, s.pane); errors.Is(lerr, tmux.ErrGone) {
 		_ = s.c.Close(CloseEnded, "the job's pane is gone")
-		return false
+		return false, err
 	}
 	// tmux can refuse or time out for other reasons: drop these keys, keep the terminal.
 	slog.Warn("terminal: keys dropped", "pane", s.pane, "bytes", len(data), "err", err)
-	return true
+	return true, err
 }
 
 // accept completes the WebSocket handshake. The caller has checked the Origin, so the library doesn't.

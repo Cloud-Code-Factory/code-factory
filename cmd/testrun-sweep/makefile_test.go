@@ -26,6 +26,12 @@ esac
 echo "$(basename "$PWD"): $name $*" >>"$STUB_LOG"
 if [ "$name $1" = "go test" ]; then
 	echo "TMUX=${TMUX-none} TMUX_PANE=${TMUX_PANE-none} own=$([ -n "$TMPDIR" ] && [ "$TMPDIR" = "$TMUX_TMPDIR" ] && echo yes)" >>"$STUB_LOG"
+	echo "CODE_FACTORY_GRANT=${CODE_FACTORY_GRANT-none} GIT_CONFIG_COUNT=${GIT_CONFIG_COUNT-none}" >>"$STUB_LOG"
+	case $PATH in
+	"$GIVEN_PATH") echo "PATH as given" ;;
+	"${GIVEN_PATH#/job/bin:}") echo "PATH without the gh shim" ;;
+	*) echo "PATH=$PATH, given $GIVEN_PATH" ;;
+	esac >>"$STUB_LOG"
 fi
 `
 
@@ -94,7 +100,8 @@ func newTree(t *testing.T) *tree {
 	return tr
 }
 
-// make runs make as from a tmux pane, and returns what it printed, the commands it ran, and whether it passed.
+// make runs make as from the tmux pane of a job on a cloud worker, with its GitHub access (machine.grantEnv). It returns what
+// make printed, the commands it ran, and whether it passed.
 func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool) {
 	tr.t.Helper()
 	goBin, err := exec.LookPath("go")
@@ -109,8 +116,13 @@ func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool
 		return slices.Contains([]string{"MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS", "MAKELEVEL", "PKG", "FILE", "TEST_PKG",
 			"TEST_FILE", "GO_TEST_LOAD", "GOFLAGS"}, name)
 	})
-	cmd.Env = append(cmd.Env, "PATH="+tr.bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REAL_GO="+goBin,
-		"STUB_LOG="+tr.log, "TMUX=/live,1,0", "TMUX_PANE=%1")
+	// The job's gh shim first, and an empty entry, which is to stay as it is.
+	path := "/job/bin:" + tr.bin + "::" + os.Getenv("PATH")
+	cmd.Env = append(cmd.Env, "PATH="+path, "GIVEN_PATH="+path, "REAL_GO="+goBin,
+		"STUB_LOG="+tr.log, "TMUX=/live,1,0", "TMUX_PANE=%1",
+		"CODE_FACTORY_GRANT=/job/grant.json", "GIT_CONFIG_COUNT=2",
+		"GIT_CONFIG_KEY_0=credential.https://github.com.helper", "GIT_CONFIG_VALUE_0=",
+		"GIT_CONFIG_KEY_1=credential.https://github.com.helper", "GIT_CONFIG_VALUE_1=!false")
 	cmd.Env = append(cmd.Env, env...)
 	b, err := cmd.CombinedOutput()
 	log, _ := os.ReadFile(tr.log)
@@ -121,7 +133,7 @@ func (tr *tree) make(env []string, args ...string) (out, ran string, passed bool
 // sweep's arguments, a folder and a PID, are left out (sweepArgs).
 func goRun(pkgs string) string {
 	return "tree: go run ./cmd/testrun-sweep\ntree: go vet " + pkgs + "\ntree: go test -count=1 -parallel 8 " + pkgs +
-		"\nTMUX=none TMUX_PANE=none own=yes\ntree: go run ./cmd/testworker-sweep"
+		"\nTMUX=none TMUX_PANE=none own=yes\nCODE_FACTORY_GRANT=none GIT_CONFIG_COUNT=none\nPATH without the gh shim\ntree: go run ./cmd/testworker-sweep"
 }
 
 func sweepArgs(ran string) string {
@@ -146,6 +158,7 @@ func TestPartOfASuite(t *testing.T) {
 		"an empty PKG":         {nil, []string{"test-go", "PKG="}, goRun("./...")},
 		"one package":          {nil, []string{"test-go", "PKG=./internal/a"}, goRun("./internal/a")},
 		"several packages":     {nil, []string{"test-go", "PKG=./internal/a ./internal/b"}, goRun("./internal/a ./internal/b")},
+		"outside a job":        {[]string{"CODE_FACTORY_GRANT="}, []string{"test-go"}, strings.Replace(goRun("./..."), "PATH without the gh shim", "PATH as given", 1)},
 		"one without tests":    {nil, []string{"test-go", "PKG=./internal/a ./internal/none"}, goRun("./internal/a ./internal/none")},
 		"every console test":   {nil, []string{"test-web"}, "web: npm run typecheck\nweb: npm test"},
 		"console tests":        {nil, []string{"test-web", "FILE=Queue"}, "web: npm run typecheck\nweb: npm test -- src/Queue.test.tsx src/QueueSections.test.tsx"},

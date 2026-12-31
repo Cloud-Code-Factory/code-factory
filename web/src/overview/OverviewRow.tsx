@@ -6,6 +6,7 @@ import { Chevron } from "../desktop/WindowList";
 // taps. Without, only they do.
 export function OverviewRow({
   title,
+  icon,
   where,
   why,
   time,
@@ -16,6 +17,7 @@ export function OverviewRow({
   onOpen,
 }: {
   title: string;
+  icon?: ReactNode; // before the title: the icon of the machine it runs on, in Running now alone
   where: ReactNode; // its repo, and what else says where it is
   why?: string;
   time?: string;
@@ -28,7 +30,10 @@ export function OverviewRow({
   const body = (
     <>
       <span className="win-row-main">
-        <span className="overview-title">{title}</span>
+        <span className="overview-title">
+          {icon}
+          {title}
+        </span>
         <span className="win-row-meta">
           <span>{where}</span>
           {time && <span>{time}</span>}

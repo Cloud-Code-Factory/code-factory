@@ -83,6 +83,8 @@ export function problemText(p: Problem): string {
     }
     case "encryption":
       return `The SSH connection uses an outdated ${and(p.outdated ?? [])}`;
+    case "reads":
+      return `What its jobs do can't be read, so one may end or need you with nothing here to say so${p.error ? `: ${p.error}` : ""}`;
   }
   return (p as Problem).text;
 }
@@ -91,6 +93,7 @@ export function problemText(p: Problem): string {
 const HELP: Partial<Record<Problem["kind"], string>> = {
   keychain: "#keychain-locked-macos-workers",
   encryption: "#outdated-encryption",
+  reads: "#jobs-that-cant-be-read",
 };
 
 // problemKey keeps a problem's row, and a sign-in under way in it, while the server's answer changes: an account's

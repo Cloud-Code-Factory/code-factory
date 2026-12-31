@@ -14,7 +14,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +29,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testharness/fakegithub"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	cfplugin "github.com/Cloud-Code-Factory/code-factory/plugin"
 )
@@ -101,13 +106,14 @@ type Repo struct {
 	// OnlyAssignedToMe picks only issues and specs assigned to Options.Me.
 	OnlyAssignedToMe bool     `json:"onlyAssignedToMe,omitempty"`
 	SkipLabels       []string `json:"skipLabels,omitempty"`
-	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"`  // 0: the default
-	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"`  // 0: the default
-	Merge            string   `json:"merge,omitempty"`           // ask (the default) or auto
-	WhereJobsRun     string   `json:"whereJobsRun,omitempty"`    // config.MacOnly (the default), WorkersFirst or WorkersOnly
-	NeverUseWorkers  *bool    `json:"neverUseWorkers,omitempty"` // nil: as a config without it, on unless WhereJobsRun uses workers
-	WorkerTools      []string `json:"workerTools,omitempty"`     // the commands its jobs need on a worker
-	Model            string   `json:"model,omitempty"`           // opus or sonnet; empty: the default model
+	SessionsAtOnce   int      `json:"sessionsAtOnce,omitempty"` // 0: the default
+	IssuesPerGroup   int      `json:"issuesPerGroup,omitempty"` // 0: the default
+	Merge            string   `json:"merge,omitempty"`          // ask (the default) or auto
+	// AutoRunsOn is Where jobs run: the kinds of machine Auto uses, in order; nil: the Mac alone.
+	AutoRunsOn      []config.MachineKind `json:"autoRunsOn,omitempty"`
+	NeverUseWorkers *bool                `json:"neverUseWorkers,omitempty"` // nil: as a config without it, on unless AutoRunsOn has workers
+	WorkerTools     []string             `json:"workerTools,omitempty"`     // the commands its jobs need on a worker
+	Model           string               `json:"model,omitempty"`           // opus or sonnet; empty: the default model
 }
 
 // Account is an account the config names.
@@ -144,11 +150,18 @@ type Options struct {
 	GhDelay time.Duration
 	// Refresh is how often the server reads the queues from GitHub; 0 is the harness's Refresh.
 	Refresh time.Duration
+	// ScreenCheck is how often the server reads its sessions' screens, and its workers; 0 is the harness's ScreenCheck.
+	ScreenCheck time.Duration
 	// Listen is the address it is told to listen on; empty is a free loopback port.
 	Listen string
-	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose list-windows BreakTmuxReads
-	// can make fail, as when tmux can't be read.
+	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose calls FailTmux, HangTmux and
+	// DelayTmux break until MendTmux (tmuxbreak.go), as when tmux can't be read or the machine is slow.
 	BreakableTmux bool
+	// TmuxLimit is how long the server gives one call to the Mac's tmux (-tmux-limit); 0: the usual.
+	TmuxLimit time.Duration
+	// TmuxLate is how long a call to the Mac's tmux takes before it is late (-tmux-late), and SlowRecovery how long every
+	// call must be in time before a slow Mac no longer is (-slow-recovery); 0: the usual.
+	TmuxLate, SlowRecovery time.Duration
 	// ChooseFolder tells the server it can show the folder picker (the fake osascript's; SetFolderPicker says what
 	// it answers), as on macOS.
 	ChooseFolder bool
@@ -173,6 +186,8 @@ type Options struct {
 	// (-R, -L, -D), as hosts such as Fly Sprites refuse ssh -R, but takes the options that turn it off. Its calls go
 	// to <WorkerHome>/../ssh.log.
 	FakeWorker bool
+	// OldSSH makes that fake ssh one that lacks the key exchange cloud workers need.
+	OldSSH bool
 	// WorkerHostname is the host ssh -G reports for the fake worker, such as a Fly Sprite's (*.sprites.dev); empty:
 	// localhost.
 	WorkerHostname string
@@ -270,7 +285,7 @@ type Server struct {
 	cancel context.CancelFunc
 	stderr *strings.Builder
 
-	tmuxBroken string // the file whose presence makes the breakable tmux's reads fail (Options.BreakableTmux)
+	tmuxBreaks string // the folder that says how the breakable tmux's calls break (Options.BreakableTmux)
 }
 
 // MacName is what the Mac a server or a CLI under test runs on is called (scutil --get ComputerName), with the
@@ -358,6 +373,7 @@ func (s *Server) UseFakesHere() {
 	s.t.Helper()
 	s.t.Setenv("PATH", filepath.Dir(Binary(s.t))+string(os.PathListSeparator)+os.Getenv("PATH"))
 	s.t.Setenv("FAKE_GH_DIR", s.ghDir)
+	github.Refresh() // this process may remember another server's gh
 }
 
 func moduleRoot() (string, error) {
@@ -463,6 +479,11 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 			t.Fatal(err)
 		}
 	}
+	api := serveGitHub(ghDir)
+	t.Cleanup(api.Close)
+	if err := fakegithub.ServeAt(ghDir, api.URL); err != nil {
+		t.Fatal(err)
+	}
 	writeJSON(t, filepath.Join(ghDir, "issues.json"), map[string]any{"issues": o.Issues, "failures": o.GhFailures, "me": o.Me, "myTeams": o.MyTeams, "teamsError": o.TeamsError, "labels": o.Labels,
 		"graphqlErrors": o.GraphQLErrors, "pulls": o.Pulls, "delayMs": o.GhDelay.Milliseconds(), "clones": o.Clones,
 		"workerSignedOut": o.WorkerGhSignedOut, "workerExpired": o.WorkerGhExpired,
@@ -500,6 +521,10 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	if refresh == 0 {
 		refresh = Refresh
 	}
+	screenCheck := o.ScreenCheck
+	if screenCheck == 0 {
+		screenCheck = ScreenCheck
+	}
 	t.Cleanup(func() { killTmux(sock) })
 	plugin := filepath.Join(root, "plugin")
 
@@ -511,8 +536,17 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	s.argv = []string{filepath.Join(bin, "code-factory"), "-config", cfg, "-dir", stateDir, "-listen", listen,
 		"-remote-bind", "127.0.0.1", // remote access, when a test's config turns it on, on loopback only
-		"-tmux-socket", sock, "-screen-check", ScreenCheck.String(), "-refresh", refresh.String(),
+		"-tmux-socket", sock, "-screen-check", screenCheck.String(), "-refresh", refresh.String(),
 		fmt.Sprintf("-choose-folder=%t", o.ChooseFolder)}
+	if o.TmuxLimit > 0 {
+		s.argv = append(s.argv, "-tmux-limit", o.TmuxLimit.String())
+	}
+	if o.TmuxLate > 0 {
+		s.argv = append(s.argv, "-tmux-late", o.TmuxLate.String())
+	}
+	if o.SlowRecovery > 0 {
+		s.argv = append(s.argv, "-slow-recovery", o.SlowRecovery.String())
+	}
 	if o.RemoteIdle != 0 {
 		s.argv = append(s.argv, "-remote-idle", o.RemoteIdle.String())
 	}
@@ -528,19 +562,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	s.env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_GH_DIR="+ghDir,
 		"FAKE_CLAUDE_DIR="+claudeDir, "FAKE_OSASCRIPT_DIR="+claudeDir)
 	if o.BreakableTmux {
-		s.tmuxBroken = filepath.Join(dir, "tmux-broken")
+		s.tmuxBreaks = filepath.Join(dir, "tmux-breaks")
 		wrap := filepath.Join(dir, "tmux-bin")
-		real, err := exec.LookPath("tmux")
-		if err != nil {
-			t.Fatal(err)
-		}
-		script := "#!/bin/sh\nif [ -e '" + s.tmuxBroken + "' ]; then\n\tfor a in \"$@\"; do\n\t\tif [ \"$a\" = list-windows ]; then echo 'tmux broken by the test' >&2; exit 1; fi\n\tdone\nfi\nexec '" + real + "' \"$@\"\n"
-		if err := os.MkdirAll(wrap, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(wrap, "tmux"), []byte(script), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		breakableTmux(t, wrap, s.tmuxBreaks)
 		s.env = append(s.env, "PATH="+wrap+string(os.PathListSeparator)+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	if o.LinuxBuild != "" {
@@ -576,6 +600,9 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 		s.workerCLI = []string{"-ssh", fake, "-worker-path", bin + string(os.PathListSeparator) + nodeDir}
 		s.argv = append(s.argv, s.workerCLI...)
 		s.env = append(s.env, "FAKE_WORKER_HOME="+s.WorkerHome)
+		if o.OldSSH {
+			s.env = append(s.env, "FAKE_SSH_KEX=curve25519-sha256")
+		}
 		if o.WorkerHostname != "" {
 			s.env = append(s.env, "FAKE_WORKER_HOSTNAME="+o.WorkerHostname)
 		}
@@ -619,6 +646,18 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	t.Cleanup(s.Kill)
 	return s, s.launch()
+}
+
+// serveGitHub serves the fake GitHub for the world in ghDir. It is on the IPv6 loopback address where there is one: the
+// ports its connections take are then none that Docker could give a test worker, on 127.0.0.1, as other tests run.
+func serveGitHub(ghDir string) *httptest.Server {
+	api := httptest.NewUnstartedServer(fakegithub.Handler(ghDir))
+	if l, err := net.Listen("tcp", "[::1]:0"); err == nil {
+		_ = api.Listener.Close()
+		api.Listener = l
+	}
+	api.Start()
+	return api
 }
 
 // leadToClones has git on the Mac, whose home folder is home, find each repo in clones at its folder when it is asked for
@@ -687,14 +726,20 @@ func (s *Server) Confirm() {
 // fakeSSH is the fake worker's ssh (Options.FakeWorker): it takes ssh's options, refuses forwarding of any kind (an
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
-// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off. With -v it
+// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
+// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session with the words in it, a line in ../refused.log for each. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
-// (Server.WorkerKex).
+// (Server.WorkerKex). While <WorkerHome>/../full exists (Server.WorkerReadsFail), a command that makes a temporary file fails.
+//
+// It refuses a command as a Fly Sprite's SSH side does, which checks its quotes before running it: a backslash escapes what
+// comes after it, in single quotes too, where a shell takes it as it is, and quotes left open are an invalid_command. Tried
+// on a real Sprite (#368): echo 'a\' is refused, and echo 'a\' 'b\' runs.
 const fakeSSH = `#!/bin/sh
 echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-G) echo "hostname ${FAKE_WORKER_HOSTNAME:-localhost}"; [ -n "$FAKE_WORKER_USER" ] && echo "user $FAKE_WORKER_USER"; exit 0 ;;
+	-Q) echo "${FAKE_SSH_KEX:-mlkem768x25519-sha256}"; exit 0 ;;
 	-R*|-L*|-D*|-W*) echo "fake ssh: forwarding refused" >&2; exit 255 ;;
 	-o) case "$2" in
 		ForwardAgent=no|ForwardX11=no|ClearAllForwardings=yes) ;;
@@ -709,11 +754,31 @@ while [ $# -gt 0 ]; do
 done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
+if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
+	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
+	cat "$FAKE_WORKER_HOME/../refuse" >&2
+	exit 1
+fi
 if [ -n "$verbose" ]; then
 	echo "debug1: kex: algorithm: $(cat "$FAKE_WORKER_HOME/../kex" 2>/dev/null || echo curve25519-sha256)" >&2
 	echo "debug1: kex: host key algorithm: ssh-ed25519" >&2
 	echo "debug1: kex: server->client cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
 	echo "debug1: kex: client->server cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
+fi
+if ! printf '%s\n' "$*" | LC_ALL=C awk '{
+	n = length($0)
+	for (i = 1; i <= n; i++) {
+		c = substr($0, i, 1)
+		if (c == "\\") i++
+		else if (open == "" && (c == "\"" || c == "\047")) open = c
+		else if (c == open) open = ""
+	}
+} END { exit open != "" }'; then
+	echo "SSH exec failed: invalid_command" >&2
+	exit 1
+fi
+if [ -e "$FAKE_WORKER_HOME/../full" ]; then
+	case "$*" in *mktemp*) echo "mktemp: No space left on device" >&2; exit 1 ;; esac
 fi
 HOME="$FAKE_WORKER_HOME"; FAKE_ON_WORKER=1; export HOME FAKE_ON_WORKER
 cd "$HOME" || exit 255
@@ -804,6 +869,54 @@ func (s *Server) WorkerDown(down bool) {
 		return
 	}
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerReadsFail makes the reads of what the fake worker's jobs do fail there, as on a full disk, or work again: the
+// worker still answers (Options.FakeWorker).
+func (s *Server) WorkerReadsFail(fail bool) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "full")
+	var err error
+	if fail {
+		err = os.WriteFile(f, nil, 0o600)
+	} else {
+		err = os.Remove(f)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerRefuses makes the fake worker refuse every SSH session, as a cloud worker's rate limit does, or take them again:
+// ssh says so on stderr and exits with 1, and the command never runs (Options.FakeWorker).
+func (s *Server) WorkerRefuses(refuse bool) {
+	s.t.Helper()
+	s.refuse(refuse, "SSH session rejected: rate_limited")
+}
+
+// FlySpendLimit is what Fly says of a Sprite stopped at its spend limit.
+const FlySpendLimit = "This Sprite reached its spend limit of $2.00 for December 2026, so it is stopped. To start it now, " +
+	"an org admin can raise the limit above this month's spend, or remove the limit. Otherwise, it can start again on January 1."
+
+// WorkerAtSpendLimit is WorkerRefuses for a Sprite that Fly stopped at its spend limit, or started again.
+func (s *Server) WorkerAtSpendLimit(stopped bool) {
+	s.t.Helper()
+	s.refuse(stopped, "SSH exec failed: "+FlySpendLimit)
+}
+
+// refuse has the fake worker's ssh say says in place of running anything, or run its commands again.
+func (s *Server) refuse(refuse bool, says string) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "refuse")
+	if !refuse {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			s.t.Fatal(err)
+		}
+		return
+	}
+	if err := os.WriteFile(f, []byte(says+"\n"), 0o600); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -956,10 +1069,16 @@ func firstReads(state []byte) bool {
 	return false
 }
 
-// Calls is every gh invocation so far, each as its arguments.
-func (s *Server) Calls() [][]string {
+// Calls is every call GitHub got so far, each as gh's arguments: a read made over HTTP is the gh api call that makes the
+// same one, once however many pages it has. gh's own calls that reach no repo (its token, say) are among them.
+func (s *Server) Calls() [][]string { return s.ghCalls("calls.jsonl") }
+
+// GhRuns is every gh process started so far, on the Mac or a worker, by its arguments: Calls without the reads made over HTTP.
+func (s *Server) GhRuns() [][]string { return s.ghCalls("runs.jsonl") }
+
+func (s *Server) ghCalls(file string) [][]string {
 	s.t.Helper()
-	b, err := os.ReadFile(filepath.Join(s.ghDir, "calls.jsonl"))
+	b, err := os.ReadFile(filepath.Join(s.ghDir, file))
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -967,7 +1086,10 @@ func (s *Server) Calls() [][]string {
 		s.t.Fatal(err)
 	}
 	var calls [][]string
-	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+	for line := range strings.Lines(string(b)) {
+		if !strings.HasSuffix(line, "\n") {
+			break // gh is still writing it
+		}
 		var c []string
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			s.t.Fatal(err)

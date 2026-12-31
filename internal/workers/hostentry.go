@@ -21,8 +21,9 @@ const workerKnownHosts = "worker_known_hosts"
 type HostEntry struct {
 	Alias, HostName, User string
 	Port                  int // 0: 22
-	// Key is the cloud-worker key's path, the only key offered. "" is a worker added by its address: the operator's own
-	// keys and agent, as their ssh config has them, and the connection made to HostName itself.
+	// Key is the cloud-worker key's path, offered only with the certificate beside it (cloudCertPath). "" is a worker added
+	// by its address: the operator's own keys and agent, as their ssh config has them, and the connection made to HostName
+	// itself.
 	Key        string
 	KnownHosts string // its known hosts file's path
 	// HostKeys are the only keys its host may have, each as config.HostKey gives it: WriteSSHConfig writes them to
@@ -82,7 +83,13 @@ func (h HostEntry) entry() (string, error) {
 	}
 	fmt.Fprintf(&b, "  Port %d\n", port)
 	if h.Key != "" {
-		fmt.Fprintf(&b, "  IdentityFile \"%s\"\n  IdentitiesOnly yes\n", h.Key)
+		// PubkeyAcceptedAlgorithms: ssh offers a certificate's key by itself too, when the host refuses the certificate or
+		// there is none, and the host would then ask for the key to be approved. The comment names the certificate, so a
+		// renewed one has a shared connection of its own (controlPath).
+		// CertificateFile is a link to the key (cloudCertKey), which ssh reads the certificate beside, as its .pub: given the
+		// certificate's own file, ssh refused it as "invalid format".
+		fmt.Fprintf(&b, "  IdentityFile \"%s\"\n  CertificateFile \"%s\"\n  # certificate %s\n  IdentitiesOnly yes\n"+
+			"  PubkeyAcceptedAlgorithms %s\n  KexAlgorithms %s\n", h.Key, cloudCertKey(h.Key), fileID(cloudCertPath(h.Key)), ssh.CertAlgoED25519v01, cloudKex)
 	} else {
 		// Reached as its host key was read: at the address itself, asking for that kind of key, whatever an included
 		// Host * says.

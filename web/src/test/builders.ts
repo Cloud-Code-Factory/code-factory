@@ -48,8 +48,8 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
     skipLabels: [],
     merge: "ask",
-    whereJobsRun: "mac",
-    neverUseWorkers: (more.whereJobsRun ?? "mac") === "mac", // as a config without it loads
+    autoRunsOn: ["mac"],
+    neverUseWorkers: !(more.autoRunsOn ?? []).some((k) => k !== "mac"), // as a config without it loads
     workerTools: [],
     workerToolInstalls: {},
     model: "",
@@ -81,7 +81,7 @@ export function state(more: Partial<State> = {}): State {
     needsYou: [],
     upNext: [],
     paused: false,
-    memoryPaused: false,
+    autoHeld: false,
     accounts: [],
     defaultModel: "opus",
     canChooseFolder: false,

@@ -206,20 +206,18 @@ func TestUnknownWindowsAreNullWhenTmuxCantBeRead(t *testing.T) {
 	if _, err := s.Tmux.Run(context.Background(), "new-window", "-d", "-t", "=code-factory:", "-n", "by-hand", "sleep", "600"); err != nil {
 		t.Fatal(err)
 	}
-	s.BreakTmuxReads(true)
-	if got := unknown(); got != "null" {
-		t.Errorf("unknown windows when tmux can't be read: %s", got)
-	}
-	s.BreakTmuxReads(false)
+	s.FailTmux("list-windows")
+	s.WaitFor("unknown windows to be null when tmux can't be read", func() bool { return unknown() == "null" })
+	s.MendTmux()
 	var st struct {
 		UnknownWindows []struct {
 			Name string `json:"name"`
 		} `json:"unknownWindows"`
 	}
-	s.GetJSON("/api/state", &st)
-	if len(st.UnknownWindows) != 1 || st.UnknownWindows[0].Name != "by-hand" {
-		t.Errorf("unknown windows once tmux reads again: %+v", st.UnknownWindows)
-	}
+	s.WaitFor("the window by hand once tmux reads again", func() bool {
+		s.GetJSON("/api/state", &st)
+		return len(st.UnknownWindows) == 1 && st.UnknownWindows[0].Name == "by-hand"
+	})
 }
 
 // A Stop whose claims GitHub refused names each issue it refused, and only those; the job has stopped all the same.

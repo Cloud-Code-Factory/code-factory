@@ -171,7 +171,7 @@ func TestAWriteFromAnOlderReadKeepsAWorkerAddedSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, cfg := range []*config.Config{app, cli} {
-		file, err := workers.WriteWorkersSSHConfig(cfg, dir, filepath.Join(dir, "operators"))
+		file, err := workers.WriteWorkersSSHConfig(cfg, dir, filepath.Join(dir, "operators"), "")
 		if err != nil {
 			t.Fatal(err)
 		}

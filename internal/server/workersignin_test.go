@@ -92,8 +92,8 @@ func signedOutWorker(t *testing.T) *testharness.Server {
 	return testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", Home: home, WorkerAuth: signedOut,
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}, {Name: "off", ConfigDir: filepath.Join(home, ".claude-off")}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
-			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst},
+		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
+			{Name: "acme/gadgets", Folder: testharness.GitRepo(t), Account: "work", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
 			{Name: "acme/private", Folder: testharness.GitRepo(t), Account: "off"}}})
 }
 
@@ -176,7 +176,7 @@ func TestASignInHereAndOnAWorkerRunSideBySide(t *testing.T) {
 	s := testharness.Start(t, testharness.Options{FakeWorker: true, Me: "worker", WorkerAuth: signedOut, Auth: signedOut,
 		Accounts: []testharness.Account{{Name: "shared", ConfigDir: shared}},
 		Workers:  []testharness.Worker{{Alias: "cf-test", SessionsAtOnce: 1}},
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared", WhereJobsRun: config.WorkersFirst}}})
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "shared", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}}})
 
 	if code, st, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"configDir": shared}); code != http.StatusOK || st.Worker != "" {
 		t.Fatalf("sign in here: %d %+v %q", code, st, msg)
@@ -208,6 +208,20 @@ func TestSignInOnAnUnreachableWorkerFails(t *testing.T) {
 	}
 	st := waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "failed")
 	if !strings.Contains(st.Error, "ssh cf-test didn't get through") || !strings.Contains(st.Error, "Connection refused") {
+		t.Fatalf("the error is %q, want what ssh said", st.Error)
+	}
+}
+
+// A worker whose SSH side refuses the session does too, though ssh then exits as claude itself might.
+func TestSignInOnAWorkerThatRefusesTheSessionFails(t *testing.T) {
+	testharness.Parallel(t)
+	s := signedOutWorker(t)
+	s.WorkerRefuses(true)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work"}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %q", code, msg)
+	}
+	st := waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "failed")
+	if !strings.Contains(st.Error, "ssh cf-test didn't get through") || !strings.Contains(st.Error, "rate_limited") {
 		t.Fatalf("the error is %q, want what ssh said", st.Error)
 	}
 }
@@ -293,4 +307,17 @@ func TestTheCLIRemovingAWorkerEndsWhatThePageRunsThere(t *testing.T) {
 	}
 	s.WaitFor("claude auth login to be gone", func() bool { return s.LiveLogins() == 0 })
 	s.WaitFor("the first-run claude to be gone", func() bool { return s.LiveFirstRuns() == 0 })
+}
+
+// On a Sprite stopped at its spend limit a sign-in fails saying so, with Fly's advice.
+func TestSignInOnAWorkerAtItsSpendLimitFails(t *testing.T) {
+	testharness.Parallel(t)
+	s := signedOutWorker(t)
+	s.WorkerAtSpendLimit(true)
+	if code, _, msg := postWorkerLogin(t, s, "/api/login", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work"}); code != http.StatusOK {
+		t.Fatalf("sign in: %d %q", code, msg)
+	}
+	if st := waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "failed"); st.Error != "cf-test is stopped at its spend limit. Fly says: "+testharness.FlySpendLimit {
+		t.Fatalf("the error is %q", st.Error)
+	}
 }

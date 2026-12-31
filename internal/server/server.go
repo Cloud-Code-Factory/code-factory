@@ -145,6 +145,9 @@ type Server struct {
 	// WriteSSHConfig writes code-factory's own ssh config file again, with the Host entries of the config's cloud workers
 	// and of those added by their address: after one is added or removed. nil: no file (neither can be added).
 	WriteSSHConfig func() error
+	// CloudSSHWhy is why this Mac can't reach any cloud worker over SSH now, "" when nothing says so
+	// (workers.CloudCerts.Why); again asks Code Factory Cloud once more after a refusal. nil: nothing does.
+	CloudSSHWhy func(ctx context.Context, again bool) string
 	// CloseWorker ends the shared SSH connection to a worker, if one is open (workers.SSH.Close).
 	CloseWorker func(ctx context.Context, alias string)
 	// Connect makes the first connection to a machine added by its address (connect.go); nil: none can be.
@@ -158,6 +161,8 @@ type Server struct {
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
 	cloudAvail *cloud.Availability
+	// usage is each cloud worker's usage this month as last read (cloudspend.go), under cloudMu.
+	usage *cloud.Usage
 	// app is the Code Factory GitHub App as the account last said (githubapp.go).
 	app appCache
 
@@ -260,6 +265,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
 	s.handle("POST /api/worker/display/check", macOnly, s.configured(s.checkDisplay))
 	s.handle("POST /api/worker/display", macOnly, s.configured(s.startDisplay))
+	s.handle("POST /api/worker/display/theme", macOnly, s.configured(s.setDisplayTheme))
 	s.handle("GET /api/worker/display", macOnly, s.configured(s.displayRun))
 	s.handle("GET /api/worker/display/state", macOnly, s.configured(s.displayState))
 	s.handle("POST /api/worker/display/cancel", macOnly, s.configured(s.cancelDisplay))
@@ -353,11 +359,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if s.Jobs != nil {
 		all = s.Jobs.Store.Jobs()
 		st.Paused = s.Jobs.Store.Paused()
-		st.MemoryPaused = s.Jobs.Store.MemoryPaused()
+		st.AutoHeld = s.Jobs.Store.MachinesHeld()
 		if s.Sched != nil {
 			st.MemoryPausedOn = s.Sched.MemoryPausedOn()
 		}
 		st.MacTesting = s.Uses.Testing(capacity.Mac)
+		st.MacSlow = s.Jobs.MacSlow()
 		st.QueuesReadAt = s.queuesReadAt()
 		for _, j := range all {
 			if !j.Dismissed {
@@ -366,25 +373,28 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				if since, down := s.Jobs.Away(window.OfJob(j)); down {
 					v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 				}
+				v.NotResponding = s.notResponding(window.OfJob(j))
 				st.Jobs = append(st.Jobs, v)
 			}
 		}
-		terms = s.Jobs.Terminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
+		terms = s.Jobs.LastTerminals() // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
 			if since, down := s.Jobs.Away(window.OfTerminal(t)); down {
 				v.Unreachable = since.UTC().Format("2006-01-02T15:04:05Z")
 			}
+			v.NotResponding = s.notResponding(window.OfTerminal(t))
 			st.Terminals = append(st.Terminals, v)
 		}
-		st.UnknownWindows = s.unknownWindows(r.Context())
+		st.UnknownWindows = s.unknownWindows()
 		s.resourceUse(r.Context(), &st, all, terms)
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
+	usage := s.usageCents()
 	for _, wk := range s.cfg.WorkerList() {
-		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Health: s.workerHealth(wk)})
+		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Kind: workerKind(wk), Health: s.workerHealth(wk), UsageCents: usage[wk.Alias]})
 	}
 	toolsOn := s.toolsOnWorkers()
 	st.DefaultModel = s.cfg.GlobalModel()
@@ -392,8 +402,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()
-	// A memory pause holds every repo back as the global Pause does: no finish estimate under either.
-	held := st.Paused || st.MemoryPaused
+	// Every machine being held back holds every repo back as the global Pause does: no finish estimate under either.
+	held := st.Paused || st.AutoHeld
 	ests, estOK := make([]estimate.Repo, len(repos)), make([]bool, len(repos))
 	var wg sync.WaitGroup
 	for i, repo := range repos {
@@ -445,6 +455,19 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
 	}
 	writeJSONGzip(w, r, st)
+}
+
+// notResponding is the mark of a job or terminal whose window is w and whose screen can't be read now; nil: none.
+func (s *Server) notResponding(w window.Window) *NotResponding {
+	last, is := s.Jobs.NotResponding(w)
+	if !is {
+		return nil
+	}
+	mark := &NotResponding{}
+	if !last.IsZero() {
+		mark.LastRead = last.UTC().Format("2006-01-02T15:04:05Z")
+	}
+	return mark
 }
 
 // triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.
@@ -668,7 +691,7 @@ func (s *Server) noWindow(w http.ResponseWriter, r *http.Request, id, worker str
 	ws, err := tm.Windows(r.Context(), sessions.TmuxSession)
 	switch {
 	case tm.Unreachable(err):
-		term.Unreachable(w, r)
+		term.Unreachable(w, r, err)
 	case err != nil:
 		httpError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
 	case slices.ContainsFunc(ws, func(x tmux.Window) bool { return x.ID == id }):

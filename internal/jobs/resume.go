@@ -141,7 +141,11 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 	if err != nil {
 		return j, m.resumeRefused(st, j, err)
 	}
-	ws, err := m.TmuxOf(j.Worker).Windows(st.ctx, sessions.TmuxSession)
+	tm := m.TmuxOf(j.Worker)
+	ws, err := tm.Windows(st.ctx, sessions.TmuxSession)
+	if tm.Unreachable(err) {
+		err = fmt.Errorf("%w: %w", machine.ErrUnreachable, m.Workers.Unreachable(j.Worker, err))
+	}
 	if err != nil {
 		return j, m.resumeRefused(st, j, fmt.Errorf("couldn't look for its old window: %w", err))
 	}

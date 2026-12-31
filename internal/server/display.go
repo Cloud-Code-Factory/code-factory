@@ -297,7 +297,7 @@ const (
 )
 
 // displaySummary is GET /api/display: what the wall display shows, from what code-factory holds already. Reading it
-// starts no work: no GitHub or tmux read, no job, no worker check and no connection to a worker. The one thing it reads is
+// starts no work: no GitHub, tmux or Code Factory Cloud read, no job, no worker check and no connection to a worker. The one thing it reads is
 // this machine's own CPU and memory, without a process listing. Only when its address last did is kept, in memory.
 func (s *Server) displaySummary(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
@@ -326,9 +326,10 @@ func (s *Server) display(now time.Time, on string) Display {
 		}
 		d.Accounts = append(d.Accounts, v)
 	}
+	usage := s.usageCents()
 	for _, wk := range s.cfg.WorkerList() {
 		health := s.workerHealth(wk)
-		v := DisplayWorker{Name: wk.Alias, Health: health}
+		v := DisplayWorker{Name: wk.Alias, Kind: workerKind(wk), Health: health, UsageCents: usage[wk.Alias]}
 		if health == "ok" {
 			v.Figures = s.displayWorkerFigures(wk.Alias, now)
 		}
@@ -336,6 +337,9 @@ func (s *Server) display(now time.Time, on string) Display {
 	}
 	if on != "" {
 		d.Graph = s.workerGraph(on, now)
+		if wk, ok := s.cfg.Worker(on); ok {
+			d.Theme = wallDisplayThemeOf(wk)
+		}
 	}
 	// When some are left out, never the ones worth knowing about: the workers with a problem and the one the display is on,
 	// the accounts with least left.
@@ -409,14 +413,14 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 		case v.WaitsOnYou:
 		case v.Live:
 			_, down := s.Jobs.Away(window.OfJob(j))
-			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: jobTitle(j), Worker: j.Worker,
+			d.Running = append(d.Running, DisplayJob{Repo: j.Repo, Numbers: j.Numbers, Title: jobTitle(j), Worker: j.Worker, WorkerKind: s.jobWorkerKind(j.Worker),
 				Status: v.Status, Seconds: secondsSince(v.Started, now), Unreachable: down})
 		case v.Failed:
 			d.Failed = append(d.Failed, DisplayFailure{Repo: j.Repo, Title: jobTitle(j)})
 		}
 	}
 	slices.Reverse(d.Failed)
-	d.AutoPaused = store.Paused() || store.MemoryPaused()
+	d.AutoPaused = store.Paused() || store.MachinesHeld()
 	d.UpNext = append(d.UpNext, s.upNext(d.AutoPaused, now)...)
 
 	d.NeedsYou, d.NeedsYouCount = firstRows(d.NeedsYou, displayWaits)
@@ -522,6 +526,24 @@ func secondsSince(at string, now time.Time) int64 {
 		return 0
 	}
 	return max(0, int64(now.Sub(t)/time.Second))
+}
+
+// workerKind is which of the two kinds of worker wk is: a cloud worker, or the operator's own, a Fly Sprite they set up
+// included.
+func workerKind(wk config.Worker) string {
+	if wk.Cloud != nil {
+		return "cloud"
+	}
+	return "own"
+}
+
+// jobWorkerKind is the kind of the worker a job runs on; "" for the Mac, or for a worker no longer in the config.
+func (s *Server) jobWorkerKind(alias string) string {
+	wk, ok := s.cfg.Worker(alias)
+	if !ok {
+		return ""
+	}
+	return workerKind(wk)
 }
 
 // workerHealth is a worker's health, for the summary and the state: being set up, else as its last readiness check found

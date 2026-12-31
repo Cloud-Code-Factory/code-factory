@@ -122,7 +122,7 @@ func TestStartTriageOnAWorkerAssignsTheMacsLogin(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Me: "alex",
 		Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t),
-			WhereJobsRun: config.WorkersFirst, OnlyAssignedToMe: true}}})
+			AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, OnlyAssignedToMe: true}}})
 	s.SetWorkerLogin("builder")
 	const onIt = `{"repo":"acme/widgets","kind":"claude","issue":4,"worker":"cf-test"}`
 	if code, b := s.Post("/api/terminal", onIt); code != http.StatusConflict { // the triage skill isn't installed
@@ -197,5 +197,18 @@ func TestAStalledGitHubDoesntHoldStartTriageUp(t *testing.T) {
 	release()
 	if ns := terminalNotices(s); len(ns) != 1 || !strings.Contains(ns[0], "#1 wasn't assigned to you: GitHub didn't answer within ") {
 		t.Errorf("notices %q", ns)
+	}
+}
+
+// Once gh is signed in as someone else, Start triage assigns the issue to that login with no Refresh, though GitHub still
+// takes the old token: gh makes the change as who it is signed in as now.
+func TestStartTriageAssignsWhoGhIsSignedInAsNow(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := assignServer(t, true)
+	passes(s) // the login is in memory
+	s.SetMe("robin")
+	startTriage(t, s, "1")
+	if got := s.Assignees("acme/widgets", 1); !slices.Equal(got, []string{"robin"}) {
+		t.Errorf("#1 is assigned to %q, want robin", got)
 	}
 }

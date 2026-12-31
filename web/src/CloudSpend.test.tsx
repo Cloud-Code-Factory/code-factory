@@ -68,10 +68,17 @@ describe("Cloud worker spend", () => {
     const api = installFakeApi(noRepos);
     api.cloud = { signedIn: true, account: { ...alice, usageCents: 1234, spendCapCents: 5000 }, accountPage: api.cloud.accountPage };
     const section = await openAt("cloud", "Code Factory Cloud");
-    expect(await within(section).findByText(/\$12\.34 of your \$50\.00 spend cap/)).toBeInTheDocument();
+    expect(await within(section).findByText("$12.34 of $50.00 spend cap this month")).toBeInTheDocument();
     expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(section).getByRole("link", { name: "Your account" })).toHaveAttribute("href", "https://cloud.example.net/account");
-    expect(section).toHaveTextContent("your spend cap");
+  });
+
+  it("shows the total alone without a spend cap", async () => {
+    const api = installFakeApi(noRepos);
+    api.cloud = { signedIn: true, account: { ...alice, usageCents: 114 }, accountPage: api.cloud.accountPage };
+    const section = await openAt("cloud", "Code Factory Cloud");
+    expect(await within(section).findByText("$1.14 this month")).toBeInTheDocument();
+    expect(section).not.toHaveTextContent("spend cap");
   });
 
   it("says when the spend cap is reached", async () => {

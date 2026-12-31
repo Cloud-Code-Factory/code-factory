@@ -11,6 +11,10 @@
 export interface Machine {
   worker: string; // "" is this machine
   /**
+   * Kind is who runs it: the Mac itself, my workers (the operator's own) or cloud workers (Code Factory Cloud's).
+   */
+  kind: 'mac' | 'my-workers' | 'cloud-workers';
+  /**
    * SessionsAtOnce is its own sessions at once across every repo; 0 is no cap (this machine only).
    */
   sessionsAtOnce: number /* int */;
@@ -26,7 +30,7 @@ export interface Machine {
   /**
    * StartWhy is why Start by hand can't start a job there. A worker last seen unreachable has one, though a start that
    * reaches the server is checked afresh. What only a fresh check can tell (its readiness, Code Factory Cloud, the
-   * GitHub App) isn't one, nor is a memory pause.
+   * GitHub App) isn't one, nor is a memory pause or a slow Mac.
    */
   startWhy?: string;
   /**
@@ -40,7 +44,7 @@ export interface Machine {
   menuDisabled?: boolean;
   /**
    * Pick is the machine Auto would start the repo's next job on: By hand on's default. None when no machine can take
-   * it: a repo on workers only never has it on this machine.
+   * it: it is always of a kind that is on for the repo.
    */
   pick?: boolean;
 }

@@ -14,6 +14,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testwatch"
 )
 
 // SendLine is your own send: it types where TypeLine does, and also answers the folder-trust check (code-factory
@@ -187,7 +190,7 @@ func TestPanePIDs(t *testing.T) {
 // their terminal, each keeping a pty, until the machine had none left.
 func TestNewViewLeavesNoPlaceholder(t *testing.T) {
 	tm, _ := privateTmux(t, [2]string{"base", "cat"})
-	tm.limit = time.Minute // the views queue for one server: on CI's Macs the last of them waits past the usual limit
+	tm.Limit = time.Minute // the views queue for one server: on CI's Macs the last of them waits past the usual limit
 	ctx := context.Background()
 	// A placeholder only this run makes, short enough to wait past: any process still running it after that is stuck.
 	dur := fmt.Sprintf("2.%06d", os.Getpid()%1000000)
@@ -238,7 +241,13 @@ func TestNewViewLeavesNoPlaceholder(t *testing.T) {
 
 // ServerPID names the server while it runs, and reads 0 (not an error) once it has gone.
 func TestServerPID(t *testing.T) {
-	tm, _ := privateTmux(t, [2]string{"w", "sleep 30"})
+	tm, panes := privateTmux(t, [2]string{"w", "echo ready; sleep 30"})
+	// The pane's process starts as a copy of the server, with the server's socket open until it runs its command: a server
+	// killed before that would seem to be there still.
+	waitFor(t, "the pane's command to run", func() bool {
+		out, err := tm.Run(context.Background(), "capture-pane", "-p", "-t", panes["w"])
+		return err == nil && strings.Contains(out, "ready")
+	})
 	pid, err := tm.ServerPID(context.Background())
 	if err != nil || pid <= 0 {
 		t.Fatalf("running server: pid %d, error %v", pid, err)
@@ -246,6 +255,9 @@ func TestServerPID(t *testing.T) {
 	if err := exec.Command("tmux", "-L", tm.Socket, "kill-server").Run(); err != nil {
 		t.Fatal(err)
 	}
+	// kill-server returns before the server has exited, and a call that reaches it on its way out fails ("server exited
+	// unexpectedly"). The wait is for its process, not for what ServerPID says, which is what is tested.
+	waitFor(t, fmt.Sprintf("the killed server, %d, to exit", pid), func() bool { return !testwatch.Running(pid) })
 	pid, err = tm.ServerPID(context.Background())
 	if err != nil || pid != 0 {
 		t.Fatalf("gone server: pid %d, error %v; want 0, nil", pid, err)
@@ -312,6 +324,72 @@ func TestCommandLine(t *testing.T) {
 
 // A failed call names the subcommand and carries tmux's own words and its exit status; Unreachable is only ever true
 // for a worker's tmux that ssh couldn't reach or that took too long.
+// workersAgree is what workers.IsUnreachable goes by for a refused session.
+func workersAgree(err error) bool { return errors.As(err, new(sshrefusal.Error)) }
+
+// Text whose SSH session was refused never got to the pane, so it is typed again later; an Enter refused after it left
+// the text there.
+func TestALineWhoseSSHSessionIsRefused(t *testing.T) {
+	for name, c := range map[string]struct {
+		refuse string
+		typed  bool
+	}{"the text": {"-l", false}, "the Enter": {"Enter", true}} {
+		tm := &Tmux{Bin: "tmux", Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+			if strings.Contains(script, "send-keys") && strings.Contains(script, c.refuse) {
+				return exec.CommandContext(ctx, "sh", "-c", "echo 'SSH session rejected: rate_limited' >&2; exit 1")
+			}
+			return exec.CommandContext(ctx, "true")
+		}}
+		err := tm.typeOnce(context.Background(), "%1", c.refuse, c.refuse == "-l")
+		var nr NotResponding
+		if !errors.As(err, &nr) || nr.Typed != c.typed {
+			t.Errorf("%s refused: %v (typed %v), want typed %v", name, err, nr.Typed, c.typed)
+		}
+	}
+}
+
+// A pane read by a script with more in it (PaneScript) reads as PaneStateServer has it.
+func TestPaneScriptReadsAsPaneState(t *testing.T) {
+	tm, panes := privateTmux(t, [2]string{"live", "echo hello; exec cat"}, [2]string{"ended", "echo bye"})
+	ctx := context.Background()
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if screen, err := tm.Capture(ctx, panes["live"], 0); err == nil && strings.Contains(screen, "hello") {
+			break
+		}
+	}
+	read := func(tmux, pane string) PaneRead {
+		out, err := exec.Command("sh", "-c", PaneScript(tmux, pane)).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ParsePane(string(out))
+	}
+	at := "tmux -L " + tm.Socket
+	r := read(at, panes["live"])
+	state, agents, screen, server := tm.PaneStateServer(ctx, panes["live"])
+	if r != (PaneRead{state, agents, screen, server}) || r.Server == 0 || !strings.Contains(r.Screen, "hello") {
+		t.Errorf("read %+v, want %q %v %q %d", r, state, agents, screen, server)
+	}
+	over := &Tmux{Bin: "tmux", Socket: tm.Socket, Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", script)
+	}}
+	if state, agents, screen, server := over.PaneStateServer(ctx, panes["live"]); r != (PaneRead{state, agents, screen, server}) {
+		t.Errorf("over ssh %q %v %q %d, want %+v", state, agents, screen, server, r)
+	}
+	if r := read(at, "%999"); r.State != StateGone {
+		t.Errorf("a pane that isn't there: %+v", r)
+	}
+	if r := read(at+"-none", "%1"); r.State != StateGone {
+		t.Errorf("no server: %+v", r)
+	}
+	if r := read("false", "%1"); r.State != StateNotResponding {
+		t.Errorf("tmux failing otherwise: %+v", r)
+	}
+	if PaneScript("tmux", "%1; reboot") != "" {
+		t.Error("a script for what is no pane id")
+	}
+}
+
 func TestRunErrorsAndUnreachable(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "tmux")
@@ -342,6 +420,31 @@ func TestRunErrorsAndUnreachable(t *testing.T) {
 	failing := &Tmux{Bin: bin, Over: ssh("exit 1")}
 	if _, err := failing.Run(ctx, "has-session"); err == nil || failing.Unreachable(err) {
 		t.Errorf("tmux failing on the worker: %v", err)
+	}
+	told := 0
+	for _, status := range []string{"0", "1", "255"} {
+		refused := &Tmux{Bin: bin, Over: ssh("echo 'SSH session rejected: rate_limited' >&2; exit " + status), Refused: func(error) { told++ }}
+		_, err := refused.Run(ctx, "has-session")
+		if !refused.Unreachable(err) || !workersAgree(err) || !strings.Contains(err.Error(), "SSH session rejected: rate_limited") {
+			t.Errorf("a refused session, ssh exiting with %s: %v", status, err)
+		}
+		if s := refused.PaneState(ctx, "%1"); s != StateNotResponding {
+			t.Errorf("a pane whose read was refused is %q", s)
+		}
+	}
+	if told != 6 {
+		t.Errorf("Refused was told of %d refusals, want 6", told)
+	}
+	spent := &Tmux{Bin: bin, Over: ssh("echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1")}
+	if _, err := spent.Run(ctx, "has-session"); !spent.Unreachable(err) || Gone(err) || !workersAgree(err) {
+		t.Errorf("a Sprite stopped at its spend limit: %v", err)
+	}
+	if s := spent.PaneState(ctx, "%1"); s != StateNotResponding {
+		t.Errorf("a pane on a Sprite stopped at its spend limit is %q", s)
+	}
+	says := &Tmux{Bin: bin, Over: ssh("echo 'SSH session rejected: rate_limited'; exit 1")}
+	if _, err := says.Run(ctx, "has-session"); err == nil || says.Unreachable(err) {
+		t.Errorf("a command that prints the same words: %v", err)
 	}
 	slow := &Tmux{Bin: bin, Over: ssh("sleep 30")}
 	short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
@@ -568,6 +671,101 @@ func TestGoneIsTmuxsOwnAnswer(t *testing.T) {
 		}
 		if _, err := try.tm.Windows(try.ctx, "nope"); err == nil {
 			t.Errorf("%s: windows read as none", name)
+		}
+	}
+}
+
+// A listing of the windows that ran out of time isn't followed by a second call, which would only wait as long again.
+func TestWindowsAsksOnceWhenTmuxHangs(t *testing.T) {
+	dir := t.TempDir()
+	bin, calls := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1\" >> '"+calls+"'\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tm := &Tmux{Bin: bin, Limit: 500 * time.Millisecond}
+	if ws, err := tm.Windows(context.Background(), "jobs"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a tmux that hangs: %v, %v", ws, err)
+	}
+	if got, _ := os.ReadFile(calls); string(got) != "list-windows\n" {
+		t.Errorf("tmux was asked: %q", got)
+	}
+}
+
+// fakeTmux is a tmux that logs each call's command to calls, then runs script, a sh fragment with the command in $1 and
+// how many calls there have been in $n.
+func fakeTmux(t *testing.T, script string) (tm *Tmux, calls func() []string) {
+	t.Helper()
+	dir := t.TempDir()
+	bin, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1 $4\" >> '"+log+"'\nn=$(($(wc -l <'"+log+"')))\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &Tmux{Bin: bin, Limit: time.Second}, func() []string {
+		b, _ := os.ReadFile(log)
+		var out []string
+		for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			c, arg, _ := strings.Cut(l, " ")
+			if arg == "Enter" {
+				c = "Enter"
+			}
+			out = append(out, c)
+		}
+		return out
+	}
+}
+
+// A pane is gone only when tmux says so. Any other failure to read it is not responding.
+func TestAPaneIsGoneOnlyWhenTmuxSaysSo(t *testing.T) {
+	for name, try := range map[string]struct{ script, want string }{
+		"no such pane":          {"echo \"can't find pane: %7\" >&2; exit 1", StateGone},
+		"no server":             {"echo 'no server running on /tmp/tmux-501/x' >&2; exit 1", StateGone},
+		"no socket":             {"echo 'error connecting to /tmp/tmux-501/x (No such file or directory)' >&2; exit 1", StateGone},
+		"a socket out of reach": {"echo 'error connecting to /tmp/tmux-501/x (Permission denied)' >&2; exit 1", StateNotResponding},
+		"another failure":       {"echo 'lost server' >&2; exit 1", StateNotResponding},
+		"no answer":             {"exec sleep 30", StateNotResponding},
+		"gone between the two":  {"[ $1 = display-message ] && { echo '0 12'; exit; }; echo \"can't find pane: %7\" >&2; exit 1", StateGone},
+		"slow between the two":  {"[ $1 = display-message ] && { echo '0 12'; exit; }; exec sleep 30", StateNotResponding},
+	} {
+		tm, _ := fakeTmux(t, try.script)
+		if got := tm.PaneState(context.Background(), "%7"); got != try.want {
+			t.Errorf("%s: %q, want %q", name, got, try.want)
+		}
+	}
+	tm, _ := fakeTmux(t, "exec sleep 30")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := tm.PaneState(ctx, "%7"); got != StateNotResponding {
+		t.Errorf("a cancelled read: %q", got)
+	}
+	tm, _ = fakeTmux(t, "echo 'error connecting to /tmp/tmux-501/x (Permission denied)' >&2; exit 1")
+	if pid, err := tm.ServerPID(context.Background()); err == nil {
+		t.Errorf("a server out of reach was read as pid %d", pid)
+	}
+}
+
+// Nothing is typed into a session that isn't responding. Once it stopped responding after the text went in, Enter isn't
+// pressed, and no call that types is made twice.
+func TestTypingIntoASessionThatStopsResponding(t *testing.T) {
+	const idle = "case $1 in display-message) echo '0 12' ;; esac; exit 0\n"
+	for name, try := range map[string]struct {
+		script string
+		calls  []string
+		typed  bool
+	}{
+		"from the start":      {"exec sleep 30", []string{"display-message"}, false},
+		"as the text goes":    {"[ $1 = send-keys ] && exec sleep 30\n" + idle, []string{"display-message", "capture-pane", "send-keys"}, true},
+		"once the text is in": {"[ $n = 4 ] && exec sleep 30\n" + idle, []string{"display-message", "capture-pane", "send-keys", "display-message"}, true},
+		"as Enter goes": {"[ $n = 6 ] && exec sleep 30\n" + idle,
+			[]string{"display-message", "capture-pane", "send-keys", "display-message", "capture-pane", "Enter"}, true},
+	} {
+		tm, calls := fakeTmux(t, try.script)
+		err := tm.TypeLine(context.Background(), "%7", "hello")
+		var n NotResponding
+		if !errors.As(err, &n) || n.Typed != try.typed {
+			t.Errorf("%s: %v (typed %v), want typed %v", name, err, n.Typed, try.typed)
+		}
+		if got := calls(); !slices.Equal(got, try.calls) {
+			t.Errorf("%s: called %q, want %q", name, got, try.calls)
 		}
 	}
 }

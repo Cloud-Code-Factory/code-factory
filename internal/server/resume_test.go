@@ -313,6 +313,7 @@ func TestResumeIsRefusedWhileAnotherJobHasTheIssue(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("start: %d %s", code, msg)
 	}
+	s.WaitFor("the started session", func() bool { return strings.Contains(s.Screen(other.Name), "fake claude: session") })
 	refusedResume(t, s, j, "", "job "+other.Name+" has #3 now")
 }
 
@@ -542,7 +543,7 @@ func TestAResumedJobsEarlierFailureDoesntPauseAuto(t *testing.T) {
 func resumableOnWorker(t *testing.T) (*testharness.Server, workerJob) {
 	t.Helper()
 	s, _ := onWorker(t, testharness.Options{
-		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", WhereJobsRun: config.WorkersFirst}},
+		Repos:    []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), Account: "work", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}}},
 		Accounts: []testharness.Account{{Name: "work", ConfigDir: t.TempDir()}},
 	})
 	j := startOnWorker(t, s)

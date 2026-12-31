@@ -15,24 +15,12 @@ import (
 
 // The memory pause, per machine. A machine whose memory pressure is critical, this one or a worker, is
 // memory-paused: placement passes it over (Machines), so Auto places nothing new on it, and its running jobs carry
-// on. The other machines are unaffected. Only when every machine is memory-paused does the pause hold Auto as a whole
-// (state.Store.MemoryPaused): the hold the console's banner shows and Auto's paused time counts, as with no workers.
-
-// MemoryPauseReason is why a memory pause holds Auto back with no workers, as the log says it.
-const MemoryPauseReason = "the Mac's memory pressure is critical"
-
-// AllMemoryPauseReason is why it holds Auto back with workers: every machine is memory-paused.
-const AllMemoryPauseReason = "every machine's memory pressure is critical"
+// on. The other machines are unaffected. Placement passes over a slow Mac (package slowness) in the same way. Only when
+// every machine is held back, by a memory pause or by being slow, is Auto held back as a whole (settleHold,
+// state.Store.MachinesHeld), which its paused time counts.
 
 // workerPressureTimeout bounds one worker's pressure read, so a slow worker doesn't hold up the pass.
 const workerPressureTimeout = 15 * time.Second
-
-func (s *Scheduler) memoryPauseReason() string {
-	if s.Cfg != nil && len(s.Cfg.WorkerList()) > 0 {
-		return AllMemoryPauseReason
-	}
-	return MemoryPauseReason
-}
 
 // checkAllMemory reads every machine's memory pressure: this machine's, and each ready worker's over its connection
 // (at once). A worker being set up, or whose machine isn't ready, takes no job anyway, so it isn't read, and isn't paused; nor is an asleep Fly
@@ -126,10 +114,10 @@ func (s *Scheduler) noteWorkerPressure(alias, p string, err error) bool {
 }
 
 // checkMemory reads this machine's memory pressure, turns its memory pause on (critical) or off (anything else), and
-// brings the pause on Auto as a whole up to date: on while every machine is memory-paused. It says whether this
-// machine is paused. A failed read (unknown) is no pause, and is logged once until a read works again. A build with no
-// pressure source at all (resources.ErrNoPressure) is expected, so it is logged once at Info.
-func (s *Scheduler) checkMemory() bool {
+// brings the hold on Auto as a whole up to date (settleHold). A failed read (unknown) is no pause, and is logged once
+// until a read works again. A build with no pressure source at all (resources.ErrNoPressure) is expected, so it is logged
+// once at Info.
+func (s *Scheduler) checkMemory() {
 	on := false
 	if s.Pressure != nil {
 		p, err := s.Pressure()
@@ -154,17 +142,69 @@ func (s *Scheduler) checkMemory() bool {
 		s.mem = map[string]bool{}
 	}
 	s.mem[""] = on
-	all := on
+	s.memMu.Unlock()
+	s.settleHold()
+}
+
+// settleHold brings the hold on Auto as a whole up to date, from the memory pauses as last read and whether the Mac is
+// slow now: on while every machine is held back.
+func (s *Scheduler) settleHold() {
+	s.memMu.Lock() // to the end: of two at once, the later one's answer stays
+	defer s.memMu.Unlock()
+	s.heldWhy = s.allHeldWhy()
+	if err := s.Store.SetMachinesHeld(s.heldWhy != ""); err != nil {
+		slog.Warn("Auto: saving that every machine is held back", "error", err)
+	}
+}
+
+// allHeldWhy is why every machine is held back from Auto, as the log says it, or "" when one isn't. The caller holds memMu.
+func (s *Scheduler) allHeldWhy() string {
+	slow := s.macSlow()
+	if !s.mem[""] && !slow {
+		return ""
+	}
+	workers := false
 	if s.Cfg != nil {
 		for _, w := range s.Cfg.WorkerList() {
-			all = all && (w.SettingUp || s.mem[w.Alias]) // one being set up takes no jobs anyway
+			if w.SettingUp {
+				continue // it takes no jobs anyway
+			}
+			if !s.mem[w.Alias] {
+				return ""
+			}
+			workers = true
 		}
 	}
-	s.memMu.Unlock()
-	if err := s.Store.SetMemoryPaused(all); err != nil {
-		slog.Warn("Auto: saving the memory pause", "error", err)
+	switch {
+	case s.mem[""] && workers:
+		return "every machine's memory pressure is critical"
+	case s.mem[""]:
+		return "the Mac's memory pressure is critical"
+	case workers:
+		return "the Mac is slow, and every worker's memory pressure is critical"
 	}
-	return on
+	return "the Mac is slow"
+}
+
+// machinesHeldWhy is why every machine was held back when that was last settled, or "".
+func (s *Scheduler) machinesHeldWhy() string {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	return s.heldWhy
+}
+
+// macSlow is whether the Mac is slow now.
+func (s *Scheduler) macSlow() bool {
+	return s.Placement != nil && s.Placement.MacSlow != nil && s.Placement.MacSlow()
+}
+
+// MacSlowChanged is told as the Mac becomes slow or recovers (slowness.Mac.OnChange): Auto's hold follows at once. A pass,
+// which would only add to the load of a slow Mac, is asked for once it keeps up.
+func (s *Scheduler) MacSlowChanged() {
+	s.settleHold()
+	if !s.macSlow() {
+		s.Kick()
+	}
 }
 
 // memoryPaused says whether the machine (worker alias, "" this machine) is memory-paused, as last read.

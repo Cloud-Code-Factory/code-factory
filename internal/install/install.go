@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -45,6 +46,9 @@ var (
 type Manager struct {
 	// Cmd runs a script on a worker over its connection (workers.SSH.Cmd).
 	Cmd func(ctx context.Context, worker, script string, tty bool) *exec.Cmd
+	// Stopped is what is said of a worker that is stopped at its spend limit (workers.SSH.Stopped); nil: what
+	// sshrefusal.Error.Stopped says.
+	Stopped func(worker string, refused sshrefusal.Error) string
 	// Use asks for the worker for a run (uses.Uses.Begin), which has it until end is called: once the worker was checked
 	// again. An error is why it can't have it. nil: every run gets it.
 	Use func(worker string) (end func(), err error)
@@ -252,7 +256,7 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := m.Cmd(ctx, worker, script, false)
+	cmd := m.Cmd(ctx, worker, sshrefusal.RanScript+script, false)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); errors.Is(err, syscall.ESRCH) {
@@ -264,7 +268,8 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	}
 	cmd.WaitDelay = 2 * time.Second
 	w := &output{m: m, r: r, i: i}
-	cmd.Stdout, cmd.Stderr = w, w
+	out := &sshrefusal.RanWriter{W: w}
+	cmd.Stdout, cmd.Stderr = out, out
 	stdin, err := cmd.StdinPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -291,6 +296,7 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	}()
 	err = cmd.Wait()
 	close(ended)
+	out.Flush()
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
 		err = nil // a shared connection's master still holds the output open: the command itself ended well
 	}
@@ -302,9 +308,13 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	if r.why != "" {
 		return r.why
 	}
+	refused, never := sshrefusal.In("", Text(w.said))
+	never = never && !out.Ran
 	var exit *exec.ExitError
 	switch {
-	case workers.IsUnreachable(err):
+	case never && refused.SpendLimit:
+		return m.stopped(worker, refused)
+	case workers.IsUnreachable(err), never:
 		return "the connection to " + worker + " was lost" + after(w.said)
 	case i < 0:
 		return "its folder on " + worker + " couldn't be made" + after(w.said)
@@ -312,6 +322,14 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 		return fmt.Sprintf("%s failed (exit %d)", nameOf(r.runs[i]), exit.ExitCode())
 	}
 	return nameOf(r.runs[i]) + " failed: " + err.Error()
+}
+
+// stopped is Stopped, or without one what it stands for.
+func (m *Manager) stopped(worker string, refused sshrefusal.Error) string {
+	if m.Stopped != nil {
+		return m.Stopped(worker, refused)
+	}
+	return refused.Stopped(worker)
 }
 
 // nameOf is what a failure calls a command: its first line, which says enough of one that writes a whole file. Of the

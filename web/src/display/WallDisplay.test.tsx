@@ -1,9 +1,11 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Display, DisplayWait } from "../generated/server";
 import * as reload from "../reload";
 import { token as consoleToken } from "../token";
-import { POLL_MS, TIMEOUT_MS } from "./useSummary";
+import { START_MS } from "./newPage";
+import { POLL_MS } from "./useSummary";
 import { WallDisplay } from "./WallDisplay";
 
 const TOKEN = "d".repeat(64);
@@ -164,6 +166,23 @@ describe("the wall display with nothing waiting", () => {
     expect(screen.getByText("+4 more")).toBeInTheDocument();
   });
 
+  it("has a cloud or a server before the title of a job on a worker, by its kind, and an Apple logo on the Mac's", async () => {
+    const on = (worker: string, workerKind?: "cloud" | "own") => ({ ...running.running![0]!, worker, workerKind });
+    await open({ running: [...running.running!, on("nimbus", "cloud"), on("forge", "own"), on("gone")], runningCount: 4 });
+    const rows = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
+    const icons = rows.map((row) => row.querySelector(".title")!.firstElementChild!);
+    for (const icon of icons) {
+      expect(icon).toHaveClass("runs-on");
+      expect(icon).toHaveAttribute("aria-hidden", "true"); // the machine is named under the title
+    }
+    expect(icons.map((icon) => [icon.getAttribute("data-icon"), icon.getAttribute("title")])).toEqual([
+      ["apple", "Runs on the Mac"],
+      ["cloud", "Runs on the cloud worker nimbus"],
+      ["server", "Runs on your worker forge"],
+      ["server", "Runs on the worker gone"],
+    ]);
+  });
+
   it("shows failed jobs on a line, without taking over, until they are dismissed", async () => {
     await open({ ...running, failed: [{ repo: "acme/shop", title: "Broken" }], failedCount: 2 });
     expect(screen.getByRole("region", { name: "Failed" })).toHaveTextContent("2 failedBroken acme/shop +1 more");
@@ -192,12 +211,12 @@ describe("the wall display with nothing waiting", () => {
     await open({
       accounts: [{ name: "", left: [{ window: "five_hour", percent: 62 }, { window: "seven_day", percent: 48 }] }, { name: "work", left: [] }],
       accountCount: 2,
-      workers: [{ name: "forge", health: "ok" }, { name: "anvil", health: "problem" }, { name: "box", health: "setting-up" }],
+      workers: [{ name: "forge", kind: "own", health: "ok" }, { name: "anvil", kind: "own", health: "problem" }, { name: "box", kind: "own", health: "setting-up" }],
       workerCount: 3,
     });
     expect(screen.getByRole("list", { name: "Accounts" })).toHaveTextContent("Default account 5 h 62%, 7 d 48% leftwork usage not known");
     expect(screen.getByRole("list", { name: "Workers" })).toHaveTextContent(/^forgeanvil problembox being set up$/);
-    const mac = screen.getByText("The Mac").parentElement!;
+    const mac = screen.getByText("The Mac").closest<HTMLElement>(".mac")!;
     expect(mac).toHaveTextContent(/^The Mac$/);
     expect(mac.querySelector(".dot")).toBeInTheDocument();
     expect(screen.queryByText(/answered/)).not.toBeInTheDocument();
@@ -210,9 +229,9 @@ describe("CPU and memory on the wall display", () => {
   const machines: Partial<Display> = {
     mac: { cpu: 12, memory: 41 },
     workers: [
-      { name: "forge", health: "ok", figures: { cpu: 23, memory: 58, level: "warn" } },
-      { name: "anvil", health: "ok", figures: { memory: 97, level: "critical" } },
-      { name: "box", health: "problem" },
+      { name: "forge", kind: "own", health: "ok", figures: { cpu: 23, memory: 58, level: "warn" } },
+      { name: "anvil", kind: "own", health: "ok", figures: { memory: 97, level: "critical" } },
+      { name: "box", kind: "own", health: "problem" },
     ],
     workerCount: 3,
   };
@@ -231,6 +250,22 @@ describe("CPU and memory on the wall display", () => {
     expect(graphs()).toEqual([]);
   });
 
+  it("says what a cloud worker has used this month, however it is, and nothing for a worker whose usage isn't known", async () => {
+    const cloud: Partial<Display> = {
+      workers: [
+        { name: "forge", kind: "cloud", health: "ok", figures: { cpu: 23, memory: 58 }, usageCents: 1840 },
+        { name: "anvil", kind: "cloud", health: "problem", usageCents: 0 },
+        { name: "mini", kind: "own", health: "ok", figures: { cpu: 5, memory: 40 } },
+      ],
+      workerCount: 3,
+    };
+    await open(cloud);
+    expect(workers().map((r) => r.textContent)).toEqual(["forge CPU 23% mem 58% $18.40 this month", "anvil problem $0.00 this month", "mini CPU 5% mem 40%"]);
+    cleanup();
+    await open({ ...cloud, graph });
+    expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent(/Memory 58% \$18\.40 this month$/);
+  });
+
   it("draws the last half hour of the worker it is on, with a gap where there were no figures", async () => {
     await open({ ...machines, graph });
     const own = screen.getByRole("region", { name: "forge, the last 30 minutes" });
@@ -246,7 +281,7 @@ describe("CPU and memory on the wall display", () => {
     ["checking", " checking", undefined],
     ["setting-up", " being set up", undefined],
   ] as const)("has a dot by a worker that is %s, on the workers line and by its graphs, and says OK only to assistive technology", async (health, word, label) => {
-    const one: Partial<Display> = { workers: [{ name: "forge", health }], workerCount: 1 };
+    const one: Partial<Display> = { workers: [{ name: "forge", kind: "own", health }], workerCount: 1 };
     const check = (place: HTMLElement) => {
       expect(place).toHaveAttribute("data-health", health);
       expect(place.querySelectorAll(".dot")).toHaveLength(1);
@@ -261,6 +296,31 @@ describe("CPU and memory on the wall display", () => {
     const own = screen.getByRole("region", { name: /^forge/ });
     expect(own).toHaveTextContent(`forge${word}CPU –Memory –`);
     check(own);
+  });
+
+  it("has an icon for each machine's kind between its dot and its name: at the foot, by the graphs and in a takeover", async () => {
+    // marks are what a name is made of, in the page's order.
+    const marks = (place: Element) => {
+      const [dot, icon, name] = place.querySelector("b")!.children;
+      expect(icon).toHaveAttribute("aria-hidden", "true");
+      return [dot!.className, icon!.getAttribute("data-icon"), name!.textContent];
+    };
+    const mac = () => marks(screen.getByText("The Mac").closest(".mac")!);
+    const fleet: Partial<Display> = {
+      workers: [{ name: "forge", kind: "own", health: "ok" }, { name: "nimbus", kind: "cloud", health: "checking" }],
+      workerCount: 2,
+    };
+    await open(fleet);
+    expect(workers().map(marks)).toEqual([["dot", "server", "forge"], ["dot", "cloud", "nimbus"]]);
+    expect(mac()).toEqual(["dot", "apple", "The Mac"]);
+    cleanup();
+    await open({ ...fleet, graph: { ...graph, worker: "nimbus" }, needsYou: [wait()], needsYouCount: 1 });
+    expect(marks(screen.getByRole("region", { name: /^nimbus/ }))).toEqual(["dot", "cloud", "nimbus"]);
+    expect(within(screen.getByRole("main")).getByText("The Mac")).toBeInTheDocument();
+    expect(mac()).toEqual(["dot", "apple", "The Mac"]);
+    cleanup();
+    await open(); // no workers
+    expect(mac()).toEqual(["dot", "apple", "The Mac"]);
   });
 
   it("names the worker it is on once, by its graphs, and the others on the workers line", async () => {
@@ -283,7 +343,7 @@ describe("CPU and memory on the wall display", () => {
     expect(own).toHaveTextContent("Memory 58%");
     expect(graphs()).toEqual([]);
     cleanup();
-    await open({ workers: [{ name: "forge", health: "problem" }], workerCount: 1, graph });
+    await open({ workers: [{ name: "forge", kind: "own", health: "problem" }], workerCount: 1, graph });
     expect(screen.getByRole("img", { name: "CPU not known now" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent("CPU –");
   });
@@ -307,31 +367,100 @@ describe("CPU and memory on the wall display", () => {
 });
 
 describe("the wall display when the Mac doesn't answer", () => {
-  it.each([
+  const broken: [string, () => Response | Promise<Response>][] = [
     ["can't be reached", () => Promise.reject(new TypeError("network"))],
     ["never answers", () => new Promise<Response>(() => {})],
     ["fails", () => new Response("", { status: 502 })],
-  ])("drops the jobs when it %s, says when it last answered, and recovers by itself", async (_, broken) => {
+  ];
+  const slow = () => screen.queryByText(/slow to answer/)?.textContent;
+  const late = (ms: number, d: Partial<Display>) => () => new Promise<Response>((resolve) => setTimeout(() => resolve(Response.json(summary(d))), ms));
+
+  it.each(broken)("keeps the last data up when it %s, says how old it is, and gives way to a message after 75 seconds", async (_, answers) => {
     await open(running);
-    answer = broken;
-    await pass(POLL_MS + TIMEOUT_MS);
-    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
-    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 14:30, less than a minute ago.");
-    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
-    await pass(4 * 60_000);
-    expect(screen.getByRole("main")).toHaveTextContent(/14:30, 4 min ago/);
-    answer = ok(summary(running));
-    await pass(POLL_MS + TIMEOUT_MS);
+    answer = answers;
+    await pass(15_000);
     expect(screen.getByText("Gift cards")).toBeInTheDocument();
+    expect(slow()).toBeUndefined();
+    await pass(1000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 16s ago.");
+    await pass(24_000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 40s ago.");
+    await pass(1000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 41s ago.");
+    await pass(33_000);
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 74s ago.");
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+
+    await pass(1000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 14:30, 1 min ago. Trying again.");
+    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
+    expect(slow()).toBeUndefined();
+    await pass(3 * 60_000);
+    expect(screen.getByRole("main")).toHaveTextContent(/14:30, 4 min ago/);
+
+    answer = ok(summary(running));
+    await pass(35_000);
+    expect(screen.getByText("Gift cards")).toBeInTheDocument();
+    expect(slow()).toBeUndefined();
   });
 
-  it("says it is blocked, and keeps trying", async () => {
-    answer = () => Response.json({ error: "too many" }, { status: 429 });
+  it("keeps what needs you up", async () => {
+    await open({ needsYou: [wait()], needsYouCount: 1 });
+    answer = broken[0]![1];
+    await pass(74_000);
+    expect(within(screen.getByRole("region", { name: "Waiting longest" })).getByText("Saved carts")).toBeInTheDocument();
+    expect(slow()).toBe("The Mac is slow to answer. Last updated 74s ago.");
+  });
+
+  it("takes an answer that comes after 29 seconds, and is back to normal with it", async () => {
+    await open(running);
+    answer = late(29_000, { running: [{ ...running.running![0]!, title: "Coupons" }], runningCount: 1 });
+    await pass(33_000);
+    expect(slow()).toMatch(/33s ago/);
+    await pass(1000);
+    expect(screen.getByText("Coupons")).toBeInTheDocument();
+    expect(slow()).toBeUndefined();
+  });
+
+  it("gives a request up after 30 seconds, and asks again", async () => {
+    await open(running);
+    answer = broken[1]![1];
+    await pass(POLL_MS + 29_000);
+    expect(asked).toHaveLength(2);
+    await pass(1000 + POLL_MS);
+    expect(asked).toHaveLength(3);
+  });
+
+  it.each(broken)("is connecting for 75 seconds when it %s from the start", async (_, answers) => {
+    answer = answers;
     await open();
+    await pass(74_000);
+    expect(screen.getByRole("heading", { name: "Connecting to the Mac…" })).toBeInTheDocument();
+    await pass(1000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveTextContent("It hasn't answered since this page opened.");
+  });
+
+  it("says at once that it is blocked, and keeps trying", async () => {
+    await open(running);
+    answer = () => Response.json({ error: "too many" }, { status: 429 });
+    await pass(POLL_MS);
     expect(screen.getByRole("heading", { name: /blocked this screen/ })).toBeInTheDocument();
+    expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
     answer = ok(summary(running));
     await pass(POLL_MS);
     expect(screen.getByText("Gift cards")).toBeInTheDocument();
+  });
+
+  it("still says it is blocked when the next request fails, until the Mac hasn't answered for 75 seconds", async () => {
+    answer = () => Response.json({ error: "too many" }, { status: 429 });
+    await open();
+    answer = broken[0]![1];
+    await pass(74_000);
+    expect(screen.getByRole("heading", { name: /blocked this screen/ })).toBeInTheDocument();
+    await pass(1000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
   });
 });
 
@@ -352,10 +481,13 @@ describe("the wall display dimmed", () => {
     expect(dimmed()).toBe(false);
   });
 
-  it.each([true, false])("stays as it was while the Mac can't be reached (dimmed: %s), until it answers", async (was) => {
+  it.each([true, false])("stays as it was while the Mac is slow or can't be reached (dimmed: %s), until it answers", async (was) => {
     await open({ dimmed: was });
     answer = unreachable;
-    await pass(POLL_MS);
+    await pass(40_000);
+    expect(screen.getByText(/slow to answer/)).toBeInTheDocument();
+    expect(dimmed()).toBe(was);
+    await pass(35_000);
     expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
     expect(dimmed()).toBe(was);
     await pass(60 * 60_000);
@@ -391,19 +523,208 @@ describe("the wall display dimmed", () => {
   });
 });
 
-it("loads itself again once Code Factory has another version of the page", async () => {
-  const again = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
-  document.head.innerHTML = '<meta name="display-page" content="abc" />'; // as summary()'s page
-  await open(running);
-  await pass(POLL_MS);
-  expect(again).not.toHaveBeenCalled();
-  answer = ok(summary({ page: "def" }));
-  await pass(POLL_MS);
-  expect(again).toHaveBeenCalledTimes(1);
+describe("the wall display's theme", () => {
+  const theme = () => document.documentElement.getAttribute("data-theme");
+  const clear = () => document.documentElement.removeAttribute("data-theme");
+  afterEach(clear);
+  const next = async (d: Partial<Display>) => {
+    answer = ok(summary(d));
+    await pass(POLL_MS);
+  };
 
-  // The very first answer may already come from another version than the page did.
-  cleanup();
-  await open();
-  expect(again).toHaveBeenCalledTimes(2);
-  document.head.innerHTML = "";
+  it("is the device's until the Mac says light or dark, and again once it says to match it", async () => {
+    await open();
+    expect(theme()).toBeNull();
+    await next({ theme: "dark" });
+    expect(theme()).toBe("dark");
+    await next({ theme: "light" });
+    expect(theme()).toBe("light");
+    await next({ theme: "device" });
+    expect(theme()).toBeNull();
+  });
+
+  it("stays when an answer has none, and while the Mac can't be reached", async () => {
+    await open({ theme: "dark" });
+    await next({});
+    expect(theme()).toBe("dark");
+    answer = () => Promise.reject(new TypeError("network"));
+    await pass(80_000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(theme()).toBe("dark");
+  });
+
+  it("is there after a reload before the first answer, matching the device included", async () => {
+    await open({ theme: "dark" });
+    const reopen = async () => {
+      cleanup();
+      clear();
+      answer = () => new Promise<Response>(() => {});
+      await open();
+      expect(screen.getByRole("heading", { name: "Connecting to the Mac…" })).toBeInTheDocument();
+    };
+    await reopen();
+    expect(theme()).toBe("dark");
+    cleanup();
+    await open({ theme: "device" });
+    await reopen();
+    expect(theme()).toBeNull();
+  });
+
+  it("works with storage off, without being remembered", async () => {
+    const off = () => {
+      throw new Error("storage is off");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(off);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(off);
+    await open({ theme: "dark" });
+    expect(theme()).toBe("dark");
+    await next({});
+    expect(theme()).toBe("dark");
+  });
+
+  it("is kept while dimmed, for when it brightens", async () => {
+    await open({ theme: "light", dimmed: true });
+    expect(theme()).toBe("light");
+    expect(document.documentElement).toHaveAttribute("data-dimmed");
+    await next({ theme: "light" });
+    expect(theme()).toBe("light");
+    expect(document.documentElement).not.toHaveAttribute("data-dimmed");
+  });
+
+  it("has the shared palette's dark colours, and gives way to the dimmed ones", () => {
+    const [palette, display] = ["src/palette.css", "src/display/display.css"].map((f) => readFileSync(f, "utf8")) as [string, string];
+    const colours = (css: string, selector: string) => {
+      const from = css.indexOf(`${selector} {`);
+      expect(from, selector).toBeGreaterThan(-1);
+      return css.slice(from, css.indexOf("}", from)).match(/--[\w-]+: [^;]+/g);
+    };
+    const dark = colours(palette, ':root:not([data-theme="light"])');
+    expect(dark!.length).toBeGreaterThan(15);
+    expect(colours(display, ':root[data-theme="dark"]')).toEqual(dark);
+    // As specific as the themes, so it has to come after them.
+    expect(display.indexOf(":root[data-dimmed] {")).toBeGreaterThan(display.indexOf(':root[data-theme="dark"] {'));
+  });
+});
+
+describe("the wall display once Code Factory has another version of the page", () => {
+  const html = (page: string, css = "new") =>
+    `<!doctype html><html lang="en"><head><meta name="display-page" content="${page}"><script type="module" crossorigin src="/assets/display-1.js"></script>` +
+    `<link rel="modulepreload" crossorigin href="/assets/chunk-1.js"><link rel="stylesheet" crossorigin href="/assets/${css}.css"></head><body><div id="root"></div></body></html>`;
+  let serve: (path: string) => Response; // the page and its files
+  let got: string[]; // what was asked for of them
+  let reloaded: ReturnType<typeof vi.spyOn>;
+  const good = (path: string) => new Response(path === "/display" ? html("def") : "");
+  const shown = () => document.querySelector<HTMLMetaElement>('meta[name="display-page"]')?.content;
+  const script = () => document.querySelector("script")!.getAttribute("src")!;
+
+  beforeEach(() => {
+    reloaded = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
+    document.head.innerHTML = '<meta name="display-page" content="abc">'; // as summary()'s page
+    got = [];
+    serve = good;
+    const api = fetch;
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      if (path === "/api/display") return api(path, init);
+      got.push(path);
+      return serve(path);
+    });
+  });
+  afterEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+  });
+
+  it("puts the new page in its place without a navigation, and stops asking", async () => {
+    await open(running);
+    await pass(POLL_MS);
+    expect(got).toEqual([]);
+    expect(shown()).toBe("abc");
+
+    answer = ok(summary({ page: "def" }));
+    await pass(POLL_MS);
+    expect(shown()).toBe("def");
+    expect(document.compatMode).toBe("CSS1Compat");
+    expect([...got].sort()).toEqual([script(), "/assets/chunk-1.js", "/assets/new.css", "/display"].sort());
+    expect(window.location.href).not.toContain(TOKEN);
+    expect(window.localStorage.getItem("code-factory.display-token")).toBe(TOKEN);
+
+    // The old page is done: neither its polls nor a new link has it ask again.
+    const before = asked.length;
+    document.getElementById("root")!.textContent = "started";
+    window.history.replaceState(null, "", `/display#token=${NEW_TOKEN}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await pass(20 * POLL_MS);
+    expect(asked).toHaveLength(before);
+    expect(reloaded).not.toHaveBeenCalled();
+  });
+
+  it("does so when the very first answer comes from another version than the page did", async () => {
+    await open({ page: "def" });
+    await pass(0);
+    expect(shown()).toBe("def");
+  });
+
+  it("gives the page's script a new address each time, so it runs again when its name is the same", async () => {
+    await open({ page: "def" });
+    const first = script();
+    expect(first).toMatch(/^\/assets\/display-1\.js\?at=\d+$/);
+    cleanup();
+    await pass(1000);
+    serve = (path) => new Response(path === "/display" ? html("ghi", "newer") : "");
+    render(<WallDisplay />, { container: document.getElementById("root")! });
+    answer = ok(summary({ page: "ghi" }));
+    await pass(POLL_MS);
+    expect(shown()).toBe("ghi");
+    expect(script()).toMatch(/^\/assets\/display-1\.js\?at=\d+$/);
+    expect(script()).not.toBe(first);
+  });
+
+  const bad: [string, (path: string) => Response][] = [
+    ["can't be fetched", () => { throw new TypeError("network"); }],
+    ["is an error", () => new Response(html("def"), { status: 502 })],
+    ["is something else", () => new Response("<p>Sign in to the network</p>")],
+    ["is yet another version", (path) => new Response(path === "/display" ? html("xyz") : "")],
+    ["has a script that isn't there", (path) => (path.includes(".js") ? new Response("", { status: 404 }) : good(path))],
+    ["has a stylesheet that isn't there", (path) => (path.includes(".css") ? new Response("", { status: 404 }) : good(path))],
+  ];
+  it.each(bad)("keeps what it shows while the new page %s, and tries again", async (_, answers) => {
+    await open(running);
+    serve = answers;
+    answer = ok(summary({ page: "def" }));
+    await pass(2 * POLL_MS);
+    expect(got.filter((p) => p === "/display")).toHaveLength(2);
+    expect(shown()).toBe("abc");
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument(); // screen keeps to the body before a test's new page
+
+    serve = good;
+    await pass(POLL_MS);
+    expect(shown()).toBe("def");
+    expect(reloaded).not.toHaveBeenCalled();
+  });
+
+  it("says it is loading the new page, not that the Mac is away, for as long as the Mac answers", async () => {
+    await open(running);
+    serve = () => { throw new TypeError("network"); };
+    answer = ok(summary({ page: "def" }));
+    await pass(40 * POLL_MS);
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument();
+    expect(within(document.body).getByText(/^Code Factory was updated: loading its new page\. Last updated/)).toBeInTheDocument();
+
+    answer = () => { throw new TypeError("network"); };
+    await pass(20 * POLL_MS);
+    expect(within(document.body).getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+  });
+
+  it("reloads when the new page shows nothing, once the Mac has a good page", async () => {
+    await open({ page: "def" });
+    expect(shown()).toBe("def");
+    serve = () => { throw new TypeError("network"); };
+    await pass(START_MS + 2 * POLL_MS);
+    expect(reloaded).not.toHaveBeenCalled();
+    serve = good;
+    await pass(POLL_MS);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+    await pass(10 * POLL_MS);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+  });
 });

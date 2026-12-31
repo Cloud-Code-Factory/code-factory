@@ -47,17 +47,21 @@ func (w serverWatch) lostWith(j state.Job) (int, bool) {
 }
 
 // noteServer reads the Mac's tmux server's pid and logs a change: the first server seen, one that went, one that
-// took its place.
-func (m *Manager) noteServer(ctx context.Context) {
+// took its place. The screen check calls it with no jobs too, so that a slow Mac is always seen to recover. An error is
+// that read's, logged already.
+func (m *Manager) noteServer(ctx context.Context) error {
 	pid, err := m.Tmux.ServerPID(ctx)
 	if err != nil {
-		slog.Warn("reading the tmux server's pid", "error", err.Error())
-		return
+		if !m.Tmux.FromSlowMac(err) {
+			slog.Warn("reading the tmux server's pid", "error", err.Error())
+		}
+		return err
 	}
 	was, changed := m.server.note(pid, time.Now())
 	if changed {
 		logServer(was, pid, "socket", socketName(m.Tmux.Socket))
 	}
+	return nil
 }
 
 // noteWorkerServer records the pid of worker alias's tmux server, as a round trip to it read it, and logs a change.
@@ -136,17 +140,21 @@ func (m *Manager) noteWorkerWindows(alias string, ws []tmux.Window) {
 	m.workerWindows[alias] = slices.DeleteFunc(slices.Clone(ws), func(w tmux.Window) bool { return ended[w.ID] })
 }
 
-// end is machine.End on the machine alias names: a window it killed on a worker is no longer listed (forgetWorkerWindow).
+// end is machine.End on the machine alias names: a window it killed is no longer listed (forgetWorkerWindow; on the Mac,
+// macTmux.forget, and there one that was gone already too, as it was last read before that).
 func (m *Manager) end(ctx context.Context, alias string, e machine.Ending) (machine.Ended, error) {
 	ended, err := m.machineFor(alias).End(ctx, e)
-	if ended.Killed { // even when its worktree's removal then failed
+	switch {
+	case alias == "" && e.Window.ID != "" && (ended.Killed || err == nil):
+		m.mac.forget(e.Window.ID)
+	case ended.Killed: // even when its worktree's removal then failed
 		m.forgetWorkerWindow(alias, e.Window.ID)
 	}
 	return ended, err
 }
 
 // forgetWorkerWindow drops window (an id) from those last read on worker alias, once code-factory has ended it there,
-// and from a read under way as it went: it isn't listed as unknown. Nothing for the Mac, whose windows are read live.
+// and from a read under way as it went: it isn't listed as unknown. Nothing for the Mac (macTmux.forget).
 func (m *Manager) forgetWorkerWindow(alias, window string) {
 	if alias == "" || window == "" {
 		return
@@ -171,6 +179,26 @@ func (m *Manager) forgetWorkerWindows(keep []string) {
 	m.serversMu.Lock()
 	defer m.serversMu.Unlock()
 	maps.DeleteFunc(m.workerWindows, func(alias string, _ []tmux.Window) bool { return !slices.Contains(keep, alias) })
+	maps.DeleteFunc(m.workerPIDs, func(alias string, _ map[string]int) bool { return !slices.Contains(keep, alias) })
+}
+
+// noteWorkerPIDs records the root process of each live pane on worker alias's tmux server, as a round trip to it read them.
+func (m *Manager) noteWorkerPIDs(alias string, pids map[string]int) {
+	m.serversMu.Lock()
+	defer m.serversMu.Unlock()
+	if m.workerPIDs == nil {
+		m.workerPIDs = map[string]map[string]int{}
+	}
+	m.workerPIDs[alias] = pids
+}
+
+// WorkerPanePIDs is every live pane on worker alias's tmux server with its root process's pid, as last read (collect);
+// false when it wasn't yet. The map isn't to be changed.
+func (m *Manager) WorkerPanePIDs(alias string) (map[string]int, bool) {
+	m.serversMu.Lock()
+	defer m.serversMu.Unlock()
+	pids, ok := m.workerPIDs[alias]
+	return pids, ok
 }
 
 // lastWorkerWindows is the windows last read on each worker, by alias.

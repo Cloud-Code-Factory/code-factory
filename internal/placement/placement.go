@@ -28,6 +28,8 @@ type Checker struct {
 	// MemoryPaused says whether the machine ("" the Mac) is memory-paused, as last read: the scheduler reads it, and fills
 	// this in where it asks for Auto. nil: none is.
 	MemoryPaused func(alias string) bool
+	// MacSlow says whether the Mac is slow now (jobs.Manager.MacSlow); nil: it never is.
+	MacSlow func() bool
 	// CloudWhy says why cloud workers take no job now (ADR 0013: signed out, not included, or the spend cap reached), ""
 	// when they can: fresh asks the Code Factory Cloud account again, otherwise it is its last answer. nil: they are asked
 	// nothing.
@@ -128,12 +130,16 @@ func (c *Checker) holds(k Kind, repo config.Repo, w config.Worker, cloudWhy func
 			last, _ := c.readiness(w.Alias)
 			on, r.account = last.OtherLogin(repo.Account), repo.Account
 		}
-	case OffTheMac:
-		on = !isWorker && repo.OnlyOnWorkers()
-	case KeptToTheMac:
-		on = isWorker && repo.AutoOffWorkers()
+	case KindOff:
+		r.kind = config.TheMac
+		if isWorker {
+			r.kind = w.Kind()
+		}
+		on = !repo.AutoUses(r.kind)
 	case MemoryPause:
 		on = c.MemoryPaused != nil && c.MemoryPaused(w.Alias)
+	case MacSlow:
+		on = !isWorker && c.MacSlow != nil && c.MacSlow()
 	case SlotsFull:
 		on, r.atOnce = c.full(w), w.SessionsAtOnce
 	}

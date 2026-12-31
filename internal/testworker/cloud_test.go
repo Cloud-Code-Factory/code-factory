@@ -2,21 +2,27 @@ package testworker
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/term"
+	"github.com/Cloud-Code-Factory/code-factory/internal/testenv"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
-// Add cloud worker end to end: the fake Code Factory Cloud hands back this container as the "Sprite", letting
-// in the public key the Mac sent. The worker's alias is in code-factory's own ssh config and nowhere in ~/.ssh/config,
+// Add cloud worker end to end: the fake Code Factory Cloud hands back this container as the "Sprite", which lets
+// the Mac's key in only with its certificate. The worker's alias is in code-factory's own ssh config and nowhere in ~/.ssh/config,
 // it passes the real readiness check over ssh, and a job started on it runs in the container. Remove deletes it at
 // the fake and takes its alias away.
 //
@@ -25,6 +31,7 @@ import (
 // acme/widgets alone; its clone and a pull request opened in its session use them. Once the job ends, its grant is
 // revoked and its folder on the worker is gone.
 func TestACloudWorkerIsAddedRunsAJobAndIsRemoved(t *testing.T) {
+	testenv.RequireCloudSSH(t)
 	w := Start(t, "--add-host=host.docker.internal:host-gateway")
 	fake := testharness.StartCloud(t, testharness.CloudAccount{Login: "alice", ID: 1, Workers: true, WorkerLimit: 1})
 	fake.SignInAfter(0)
@@ -32,11 +39,13 @@ func TestACloudWorkerIsAddedRunsAJobAndIsRemoved(t *testing.T) {
 	fake.InstallApp("acme/widgets")
 	deleted := make(chan string, 1)
 	fake.Provision(func(name, pub string) (testharness.CloudWorkerHost, func(), error) {
-		if err := w.Authorize(pub); err != nil {
+		if err := w.AuthorizeCertificate(pub, testharness.CloudSSHPrincipal); err != nil {
 			return testharness.CloudWorkerHost{}, nil, err
 		}
 		return testharness.CloudWorkerHost{Host: w.HostName, User: "cf", Port: w.Port}, func() { deleted <- name }, nil
 	})
+	// Its certificate is renewed every 20 to 30 seconds, so the job runs through renewals.
+	fake.SSHTokenLife(40 * time.Second)
 	fake.ListenForWorkers("host.docker.internal")
 	fake.ServeGitHubWith(func(b []byte) error {
 		cmd := w.Command("mkdir -p ~/.fake-gh && cat > ~/.fake-gh/tokens.json.new && mv ~/.fake-gh/tokens.json.new ~/.fake-gh/tokens.json")
@@ -126,6 +135,8 @@ func TestACloudWorkerIsAddedRunsAJobAndIsRemoved(t *testing.T) {
 	folder := "~/.code-factory/grants/" + out.Job.ID
 	waitFor(t, w, "stat -c %a "+folder+" "+folder+"/grant.json", "700\n600")
 
+	testAnOpenTerminalOutlivesItsToken(t, w, s, fake, out.Job)
+
 	if code, b := s.Post("/api/worker/remove", `{"alias":"forge"}`); code != http.StatusConflict {
 		t.Errorf("remove with a job: %d %s", code, b)
 	}
@@ -154,4 +165,67 @@ func TestACloudWorkerIsAddedRunsAJobAndIsRemoved(t *testing.T) {
 	if cf, _ := os.ReadFile(filepath.Join(s.Dir, workers.SSHConfigName)); strings.Contains(string(cf), "forge") {
 		t.Errorf("its alias is still in code-factory's ssh config:\n%s", cf)
 	}
+}
+
+// testAnOpenTerminalOutlivesItsToken: with the job's terminal open, the certificate is renewed, and the terminal carries on.
+// Then the host closes the connection it is on, as it does when the token that was opened with ends: the terminal closes as
+// one whose worker can't be reached, which the page opens again, and the job is there as it was.
+func testAnOpenTerminalOutlivesItsToken(t *testing.T, w Worker, s *testharness.Server, fake *testharness.Cloud, job startedJob) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	open := func() *websocket.Conn {
+		t.Helper()
+		c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(s.URL, "http")+"/api/term?cols=100&rows=30&job="+job.ID,
+			&websocket.DialOptions{HTTPHeader: http.Header{"Origin": {s.URL}}, Subprotocols: []string{"code-factory.v1", "token." + s.Token}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	says := func(c *websocket.Conn, text string) {
+		t.Helper()
+		if err := c.Write(ctx, websocket.MessageBinary, []byte(text+"\r")); err != nil {
+			t.Fatal(err)
+		}
+		var seen strings.Builder
+		for !strings.Contains(seen.String(), "got: "+text) {
+			_, data, err := c.Read(ctx)
+			if err != nil {
+				t.Fatalf("reading: %v (got %q)", err, seen.String())
+			}
+			seen.Write(data)
+		}
+	}
+	c := open()
+	defer c.CloseNow()
+	says(c, "before-the-renewal")
+	had := len(fake.SSHTokens())
+	for len(fake.SSHTokens()) == had {
+		if ctx.Err() != nil {
+			t.Fatal("the certificate was never renewed")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	says(c, "after-the-renewal")
+	// The sshd process above the terminal's tmux client.
+	kill := `p=$(pgrep -f 'tmux .*attach' | head -1); while [ "$p" -gt 1 ]; do
+	case "$(ps -o args= -p "$p")" in *sshd*) kill "$p"; exit ;; esac
+	p=$(ps -o ppid= -p "$p" | tr -d ' '); done; exit 1`
+	if out, err := exec.Command("docker", "exec", w.Container, "sh", "-c", kill).CombinedOutput(); err != nil {
+		t.Fatalf("closing the terminal's connection: %v %s", err, out)
+	}
+	for {
+		_, _, err := c.Read(ctx)
+		if err == nil {
+			continue
+		}
+		if code := websocket.CloseStatus(err); code != term.CloseUnreachable {
+			t.Fatalf("the terminal closed with %v (%v)", code, err)
+		}
+		break
+	}
+	again := open()
+	defer again.CloseNow()
+	says(again, "after-the-end")
 }

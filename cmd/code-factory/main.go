@@ -45,6 +45,8 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/scheduler"
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/statusline"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
@@ -113,6 +115,9 @@ func main() {
 	tmuxSocket := flag.String("tmux-socket", autoSocket, "the tmux server the jobs run on: auto (a server of their own, tmux -L "+ownSocket+
 		", unless jobs from before still run on the default server), default (the default tmux server), or a name (tmux -L <name>)")
 	screenCheck := flag.Duration("screen-check", 2*time.Second, "how often to read the jobs' screens for a prompt, when a hook doesn't say")
+	tmuxLimit := flag.Duration("tmux-limit", 0, "how long one call to this machine's tmux may take (0: 20s)")
+	tmuxLate := flag.Duration("tmux-late", 0, "how long a call to this machine's tmux takes before it is late: two in a row and the Mac is slow (0: 5s)")
+	slowRecovery := flag.Duration("slow-recovery", 0, "how long every call must be in time before a slow Mac no longer is (0: 1m)")
 	refresh := flag.Duration("refresh", 3*time.Minute, "how often the queues (and pull requests waiting on you) are read from GitHub")
 	pluginFlag := flag.String("plugin", "", "Code Factory's plugin folder, such as a checkout's plugin/ (default: the plugin built in, written to <dir>/plugin/<version>)")
 	chooseFolder := flag.Bool("choose-folder", runtime.GOOS == "darwin", "show the macOS folder picker (osascript) for a repo's Folder and an account's Config folder")
@@ -131,7 +136,7 @@ func main() {
 		*cfgPath = filepath.Join(*dir, "config.json")
 	}
 	o := options{dir: *dir, cfgPath: *cfgPath, listen: *listen, remoteBind: *remoteBind, remoteIdle: *remoteIdle, tmuxSocket: *tmuxSocket, plugin: *pluginFlag,
-		screenCheck: *screenCheck, refresh: *refresh, chooseFolder: *chooseFolder, ssh: *sshBin, sshConfig: *sshConfig, workerSocket: *workerSocket, workerPath: *workerPath}
+		screenCheck: *screenCheck, tmuxLimit: *tmuxLimit, tmuxLate: *tmuxLate, slowRecovery: *slowRecovery, refresh: *refresh, chooseFolder: *chooseFolder, ssh: *sshBin, sshConfig: *sshConfig, workerSocket: *workerSocket, workerPath: *workerPath}
 	self, _ := os.Executable()
 	if *bar || inAppBundle(self) {
 		// Open at login is the app's only: the menu bar from a terminal (-menubar) never registers anything.
@@ -226,11 +231,12 @@ type options struct {
 	ssh, sshConfig, workerSocket, workerPath string
 	remoteBind                               string        // remote access's address, without the port ("" every interface)
 	remoteIdle                               time.Duration // how long remote access keeps an idle connection
-	screenCheck, refresh                     time.Duration
-	chooseFolder                             bool   // the folder picker (osascript), on macOS
-	app                                      bool   // running as Code Factory.app: Open at login is offered
-	self                                     string // the path the binary was started from ("" os.Executable)
-	restart                                  func() // restarts code-factory after an upgrade; nil: the Update button isn't offered
+	screenCheck, tmuxLimit, refresh          time.Duration
+	tmuxLate, slowRecovery                   time.Duration // when the Mac is slow
+	chooseFolder                             bool          // the folder picker (osascript), on macOS
+	app                                      bool          // running as Code Factory.app: Open at login is offered
+	self                                     string        // the path the binary was started from ("" os.Executable)
+	restart                                  func()        // restarts code-factory after an upgrade; nil: the Update button isn't offered
 }
 
 // inAppBundle is whether self is an app bundle's executable (<name>.app/Contents/MacOS/<binary>).
@@ -478,8 +484,10 @@ func start(o options) (*started, error) {
 	}
 	// tmux runs with the jobs' clean environment: a tmux server code-factory starts keeps it as its global one.
 	env := sessions.CleanEnv(os.Environ(), "")
-	sock := chooseSocket(context.Background(), o.tmuxSocket, store, &tmux.Tmux{Bin: "tmux", Env: env})
-	tm := &tmux.Tmux{Bin: "tmux", Socket: sock, Env: env}
+	slow := &slowness.Mac{Late: o.tmuxLate, Recovery: o.slowRecovery}
+	sock := chooseSocket(context.Background(), o.tmuxSocket, store, &tmux.Tmux{Bin: "tmux", Env: env, Mac: slow})
+	tm := &tmux.Tmux{Bin: "tmux", Socket: sock, Env: env, Limit: o.tmuxLimit, Mac: slow,
+		Kept: &tmux.Connection{Session: sessions.TmuxSession}}
 	console := consoleURL(fmt.Sprintf("127.0.0.1:%d", port), token)
 	// Inside Code Factory.app the notifications are the app's own, and a click opens the console (at the job it's
 	// about), as Open console does; from a terminal they go through osascript.
@@ -526,12 +534,12 @@ func start(o options) (*started, error) {
 	// own ssh config file, which includes ~/.ssh/config or the -ssh-config file.
 	// The Host entries of cloud workers and of those added by their address go in it, and it is written again when one is
 	// added or removed.
-	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig)
+	sshConfig, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig, o.ssh)
 	if err != nil {
 		return nil, fmt.Errorf("writing Code Factory's ssh config: %w", err)
 	}
 	h.WriteSSHConfig = func() error {
-		_, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig)
+		_, err := workers.WriteWorkersSSHConfig(cfg, o.dir, o.sshConfig, o.ssh)
 		return err
 	}
 	// A Sprite's keep-awake token: a cloud worker's from Code Factory Cloud, any other's from fly here.
@@ -539,6 +547,8 @@ func start(o options) (*started, error) {
 	ssh := &workers.SSH{Bin: o.ssh, Addressed: addressed, Config: sshConfig, Path: o.workerPath, ControlDir: filepath.Join(o.dir, "ssh"),
 		Tokens: keepAwakeTokens(cfg, o.dir), Cloud: func(alias string) bool { _, ok := cloudWorker(cfg, alias); return ok },
 		Held: h.HoldsWorker}
+	certs := cloudCerts(cfg, o.dir, ssh, h.WriteSSHConfig) // before ssh is copied
+	h.CloudSSHWhy = certs.Why
 	h.CloseWorker = ssh.Close
 	h.Connect = &workers.Connector{SSH: *ssh, Dir: o.dir, Include: o.sshConfig}
 	if err := h.Connect.Clear(); err != nil {
@@ -549,6 +559,7 @@ func start(o options) (*started, error) {
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
 		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir, made: &sync.Map{}}}
 	h.Terms = term.New(tm)
+	h.Terms.Ended = func() { h.Jobs.AskMacTmux(time.Second) }
 	h.Resources = &resources.Sampler{Src: resources.System{}, MinTicks: resources.TicksPerSecond * uint64(runtime.NumCPU())}
 	if o.chooseFolder {
 		h.Chooser = picker.OSAScript{}
@@ -583,7 +594,11 @@ func start(o options) (*started, error) {
 	h.Jobs.Readiness = monitor.Last
 	// Each worker's figures and memory pressure, read over its connection.
 	remotes := &resources.Remotes{Run: func(ctx context.Context, alias, script string) ([]byte, error) {
-		return ssh.Run(ctx, alias, script)
+		out, err := ssh.Run(ctx, alias, script)
+		if _, ok := cfg.Worker(alias); ok && ctx.Err() == nil && workers.IsUnreachable(err) {
+			h.Jobs.Reach.Note(alias, err) // so no background read asks it again before its backoff is over
+		}
+		return out, err
 	}}
 	h.WorkerResources = remotes
 	operators := o.sshConfig
@@ -594,12 +609,13 @@ func start(o options) (*started, error) {
 	h.CloudDir = o.dir // Code Factory Cloud: called only once signed in (internal/cloud)
 	h.MacName = cloud.MacName
 	// Whether a machine can take a repo's work: the jobs module asks before every start, the scheduler for the console.
-	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Uses.Testing, CloudWhy: h.CloudWhy,
+	h.Jobs.Placement = &placement.Checker{Cfg: cfg, Store: store, Readiness: monitor.Last, Testing: h.Uses.Testing, MacSlow: h.Jobs.MacSlow, CloudWhy: h.CloudWhy,
 		// A repo runs on cloud workers only where the Code Factory GitHub App is installed.
 		GitHubApp: h.GitHubAppWhy}
 	h.Sched = &scheduler.Scheduler{Cfg: cfg, Store: store, Jobs: h.Jobs, Accounts: h.Accounts, Pressure: resources.Pressure,
 		WorkerPressure: remotes.Pressure, Placement: h.Jobs.Placement,
 		CheckWorker: func(ctx context.Context, alias string) { monitor.Check(ctx, alias) }}
+	slow.OnChange(h.Sched.MacSlowChanged)
 	// Sign in: claude auth login per config folder, with the jobs' clean environment. Signed in, the account is checked
 	// again at once and Auto takes another pass, so a pause for its login lifts without waiting for the next check.
 	// A worker's account signs in there over the worker's connection; signed in, the worker is checked again at
@@ -615,25 +631,26 @@ func start(o options) (*started, error) {
 		h.Accounts.Recheck(context.Background(), configDir)
 		h.Sched.Kick()
 	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
-	}, OnWorkerSignedIn: checkSignedIn}
+		return ssh.Cmd(ctx, worker, sshrefusal.RanScript+workers.LoginScript(configDir), false)
+	}, Stopped: ssh.Stopped, OnWorkerSignedIn: checkSignedIn}
 	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
 	h.GitHubLogins = &login.Manager{GitHub: true, Use: h.Use(uses.SignIn), Worker: h.Uses.Now, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
+		return ssh.Cmd(ctx, worker, sshrefusal.RanScript+workers.GitHubLoginScript(), false)
 	}, RemoteToken: func(ctx context.Context, worker string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.GitHubTokenScript(), false)
-	}, OnWorkerSignedIn: checkSignedIn}
+		return ssh.Cmd(ctx, worker, sshrefusal.RanScript+workers.GitHubTokenScript(), false)
+	}, Stopped: ssh.Stopped, OnWorkerSignedIn: checkSignedIn}
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
 	h.FirstRuns = &firstrun.Manager{Worker: h.Uses.Now, Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
-	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") },
+	h.Installs = &install.Manager{Cmd: ssh.Cmd, Stopped: ssh.Stopped, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") },
 		Missing: h.ToolsMissing}
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)
+	h.Displays.Stopped = ssh.Stopped
 	// Copies of a built-in workload are run there, or on the Mac itself, to see how many implementers it keeps up with. It
 	// takes no job meanwhile.
-	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Worker: h.Uses.Now, Check: h.CapacityCheck, Dir: o.dir,
+	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Stopped: ssh.Stopped, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Worker: h.Uses.Now, Check: h.CapacityCheck, Dir: o.dir,
 		Local:      &capacity.Local{Env: sessions.CleanEnv(os.Environ(), ""), CPUs: runtime.NumCPU(), Memory: resources.System{}.Machine},
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Jobs.OnChange = h.Sched.OnChange
@@ -654,11 +671,15 @@ func start(o options) (*started, error) {
 			"recovered", runningJobs(store), "failed", wasRunning-runningJobs(store))
 		bg.start(
 			func(ctx context.Context) { h.Jobs.WatchScreens(ctx, o.screenCheck) },
+			// The Mac's windows, terminals and process ids, so that a state read never waits on its tmux.
+			func(ctx context.Context) { h.Jobs.WatchMacTmux(ctx, o.screenCheck) },
 			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
 			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
-			// The hooks of jobs on workers, from their spools there.
-			func(ctx context.Context) { h.Jobs.WatchSpools(ctx, time.Second) },
+			// The jobs and terminals on workers: their hooks, from their spools there, and their screens.
+			func(ctx context.Context) { h.Jobs.WatchWorkers(ctx, o.screenCheck) },
 			func(ctx context.Context) { h.Sched.Run(ctx, o.refresh) },
+			// The certificate cloud workers are reached with.
+			certs.Watch,
 			// The CLI's remote setup, terminal and confirm write the config file: their remote block applies here.
 			func(ctx context.Context) { sw.Watch(ctx, 2*time.Second) },
 			// The CLI's workers commands write the config file too: their workers are taken in here.
@@ -667,6 +688,8 @@ func start(o options) (*started, error) {
 			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },
+			// What the cloud workers have used this month, read here so a state read never waits on Code Factory Cloud.
+			func(ctx context.Context) { h.WatchCloudUsage(ctx, 15*time.Second) },
 		)
 	}
 	slog.Info("Code Factory started", "port", port, "config", o.cfgPath, "config_status", status.Status,

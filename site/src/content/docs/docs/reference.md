@@ -167,6 +167,7 @@ the machine, rather than here.
 | `workers[].address.user` | **User**, there too | None | The user to sign in as. |
 | `workers[].address.port` | **Port**, there too | 22 | Its SSH port. |
 | `workers[].address.hostKey` | Confirmed as you add it | None | The host key you confirmed, the only one it may answer with. |
+| `workers[].wallDisplay.theme` | **Wall display › Light or dark**, in the worker's details | None: matches the device | Whether the [wall display](/docs/wall-display/#light-or-dark) set up on its screen is `light` or `dark`. |
 
 Code Factory keeps these for itself. Leave them as they are:
 
@@ -176,8 +177,8 @@ Code Factory keeps these for itself. Leave them as they are:
 | `workers[].suggestNumbers` | Its numbers are to be set at the first check that reads its memory and CPUs. |
 | `workers[].added` | When it was added. |
 | `workers[].numbersChanged` | When its numbers last changed. |
-| `workers[].wallDisplay` | It has a [wall display](/docs/wall-display/#on-a-worker-from-settings) on its screen. |
-| `workers[].cloud` | How a [cloud worker](/docs/code-factory-cloud/#cloud-workers) is reached. They aren't available yet. |
+| `workers[].wallDisplay.link` | When the display link was made that its [wall display](/docs/wall-display/#on-a-worker-from-settings) last got. |
+| `workers[].cloud` | How a [cloud worker](/docs/code-factory-cloud/#cloud-workers) is reached. |
 
 ### Remote access
 
@@ -212,8 +213,8 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | `repos[].issuesPerGroup` | **Issues per group** | `5` | How many of the oldest ready issues an [issue group](/docs/concepts/queue/#issue-groups) starts from, 1 to 10. |
 | `repos[].account` | **Account**, once you have more than one | Empty: the default account | The [account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on) its jobs run on. |
 | `repos[].onlyAssignedToMe` | **Only assigned to me** | Off | Pick only issues and specs assigned to the GitHub user signed in to `gh`. **Start triage** [assigns that user](/docs/concepts/terminals/#triage-terminals) an issue that has no assignee. |
-| `repos[].whereJobsRun` | **Where jobs run**, once you have a worker | `mac` | [Where Auto starts its jobs](/docs/where-jobs-run/#which-jobs-run-on-a-worker): `mac` (**The Mac only**), `workers-first` (**Workers first, then the Mac**) or `workers-only` (**Workers only**). |
-| `repos[].neverUseWorkers` | **Never use workers**, once you have a worker | `true`, or `false` when `whereJobsRun` uses workers | [Keep everything of the repo's off workers](/docs/where-jobs-run/#never-use-workers), what you start by hand too. It can't be on with a `whereJobsRun` that uses workers. |
+| `repos[].autoRunsOn` | **Where jobs run**, once you have a worker | `["mac"]` | [The kinds of machine Auto starts its jobs on](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the order it tries them: a list of `mac` (**The Mac**), `my-workers` (**My workers**) and `cloud-workers` ([**Cloud workers**](/docs/code-factory-cloud/#cloud-workers)), such as `["my-workers", "mac"]`. A kind left out is off. At least one, and none twice. It replaces `whereJobsRun`, which is read only when this is missing. |
+| `repos[].neverUseWorkers` | **Never use workers**, once you have a worker | `true`, or `false` when `autoRunsOn` has workers | [Keep everything of the repo's off workers](/docs/where-jobs-run/#never-use-workers), what you start by hand too. It can't be on unless `autoRunsOn` is `["mac"]`. |
 | `repos[].workerTools` | **Commands its jobs need on a worker**, once you have a worker | None | [Commands a worker must have](/docs/where-jobs-run/#tools-a-repo-needs) to run its jobs, such as `["go", "make"]`. |
 | `repos[].workerToolInstalls` | **Install commands**, under that list | None | [Your own command](/docs/where-jobs-run/#your-own-install-commands) that installs one of `workerTools` on a worker, by its name, such as `{"just": "brew install just"}`. Plain text, shown on devices with remote access: put no secret in it. |
 | `repos[].labels.ready` | **Ready label** | `ready-for-agent` | The [label](/docs/prepare-your-work/) on issues that are ready to build. |

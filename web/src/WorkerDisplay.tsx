@@ -1,21 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelDisplay,
   checkDisplay,
   type DisplayCheck,
   type DisplayProblem,
   type DisplayState,
+  type DisplayTheme,
   getDisplay,
   getDisplayState,
   type Install,
   type InstallPlan,
+  setDisplayTheme,
   startDisplay,
   type Worker,
 } from "./api";
 import { DOCS } from "./docs";
+import { Field } from "./Field";
 import { useFollow } from "./follow";
 import { installing, Runs } from "./InstallTools";
-import { errorMessage, PendingButton } from "./Pending";
+import { errorMessage, PendingButton, usePending } from "./Pending";
 import { SettingsTabLink } from "./SettingsTabLink";
 
 const BROWSER = {
@@ -27,6 +30,8 @@ const BROWSER = {
 // stateText is how the worker's wall display is now, and when that machine last read what it shows.
 const stateText = (s: DisplayState) =>
   `${BROWSER[s.browser]} ${s.lastRead ? `It last read what it shows at ${new Date(s.lastRead).toLocaleString()}.` : "It hasn't read what it shows since Code Factory started."}`;
+
+const THEMES: Record<DisplayTheme, string> = { device: "Match the device", light: "Light", dark: "Dark" };
 
 // WorkerDisplay is the wall display on a worker's own screen (ADR 0020), by the rules an install has: Set up looks at the
 // machine and names what is missing, or shows the commands, which a second click runs by their plan's ID. Once set up it
@@ -43,6 +48,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
   const [check, setCheck] = useState<DisplayCheck | null>(null); // what a click on Set up or Repair found
   const [remove, setRemove] = useState<InstallPlan | null>(null); // the commands a click on Remove showed
   const [state, setState] = useState<DisplayState | null>(null);
+  const [firstTheme, setFirstTheme] = useState<DisplayTheme>("device"); // the one to set it up with, while there is no display
   const heading = useRef<HTMLHeadingElement>(null);
   const asked = useRef(onAsked);
   asked.current = onAsked;
@@ -52,8 +58,12 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     setState(await getDisplayState(alias));
   }, [alias]);
 
-  // How it is, asked once the details open and after each run.
   const set = wallDisplay !== undefined;
+  useEffect(() => {
+    if (set) setFirstTheme("device"); // a Remove forgets the choice: the next Set up starts anew
+  }, [set]);
+
+  // How it is, asked once the details open and after each run.
   useEffect(() => {
     if (set && !running) readState().catch(() => {}); // Check the display says why
   }, [set, running, readState]);
@@ -85,7 +95,13 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
     }
   };
   const start = async (plan: InstallPlan, choice: "set-up" | "remove") => {
-    await act(() => startDisplay(alias, plan.id ?? "", choice));
+    let unsaved: string | undefined;
+    await act(async () => {
+      const r = await startDisplay(alias, plan.id ?? "", choice, choice === "set-up" && !set ? firstTheme : undefined);
+      unsaved = r.unsaved;
+      return r.install;
+    });
+    if (unsaved) setProblem(unsaved);
     // Either way what was shown is done with: refused, the machine changed, and is looked at anew.
     setCheck(null);
     setRemove(null);
@@ -104,6 +120,7 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
           </a>
         </p>
       )}
+      {set && !(running && run?.choice === "remove") && <SavedTheme alias={alias} value={worker.wallDisplayTheme ?? "device"} reload={reload} />}
       {running ? (
         <>
           <p role="status">{run?.choice === "remove" ? `Removing the wall display from ${alias}…` : `Setting up the wall display on ${alias}…`}</p>
@@ -146,7 +163,11 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
               </>
             )}
           </div>
-          {check && <Found alias={alias} check={check} onRun={(plan) => start(plan, "set-up")} />}
+          {check && (
+            <Found alias={alias} check={check} onRun={(plan) => start(plan, "set-up")}>
+              {!set && <ThemeField value={firstTheme} onChange={setFirstTheme} />}
+            </Found>
+          )}
           {remove && (
             <div role="group" aria-label={`Remove the wall display from ${alias}`}>
               <p>These close its browser and delete its files and that browser&apos;s profile, and nothing else.</p>
@@ -163,8 +184,51 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
   );
 }
 
-// Found is what a look at the worker found: what is missing, each with its fix, or the commands that set the display up.
-function Found({ alias, check, onRun }: { alias: string; check: DisplayCheck; onRun: (plan: InstallPlan) => Promise<void> }) {
+// SavedTheme is the theme of a wall display that is set up. It saves as it is picked; a refusal shows in place.
+function SavedTheme({ alias, value, reload }: { alias: string; value: DisplayTheme; reload: () => Promise<unknown> }) {
+  const [saving, run] = usePending();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [picked, setPicked] = useState<DisplayTheme | null>(null); // the one being saved
+  const pick = (theme: DisplayTheme) =>
+    void run(async () => {
+      setProblem(null);
+      setPicked(theme);
+      try {
+        await setDisplayTheme(alias, theme);
+        await reload();
+      } catch (err: unknown) {
+        setProblem(errorMessage(err));
+      } finally {
+        setPicked(null);
+      }
+    });
+  return (
+    <>
+      <ThemeField value={picked ?? value} disabled={saving} onChange={pick} />
+      {problem && <p role="alert">{problem}</p>}
+    </>
+  );
+}
+
+function ThemeField({ value, disabled, onChange }: { value: DisplayTheme; disabled?: boolean; onChange: (theme: DisplayTheme) => void }) {
+  return (
+    <Field label="Light or dark" hint="In night hours it still dims. You can change this at any time, and the screen follows within seconds.">
+      {(id) => (
+        <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as DisplayTheme)}>
+          {Object.entries(THEMES).map(([theme, name]) => (
+            <option key={theme} value={theme}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+}
+
+// Found is what a look at the worker found: what is missing, each with its fix, or the commands that set the display up, with
+// children, what is chosen for it, before the button that runs them.
+function Found({ alias, check, onRun, children }: { alias: string; check: DisplayCheck; onRun: (plan: InstallPlan) => Promise<void>; children?: ReactNode }) {
   const { plan } = check;
   return (
     <div role="group" aria-label={`A wall display on ${alias}`}>
@@ -186,6 +250,7 @@ function Found({ alias, check, onRun }: { alias: string; check: DisplayCheck; on
             on. The display link for {check.address} is written with its token, which isn&apos;t shown here.
           </p>
           <Commands plan={plan} />
+          {children}
           <PendingButton busyLabel={`Checking ${alias}…`} onClick={() => onRun(plan)}>
             Run these commands
           </PendingButton>

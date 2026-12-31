@@ -1,12 +1,13 @@
 // Package scheduler is the refresh and Auto. Every refresh, and whenever a slot frees, it reads every repo's queue
 // from GitHub (the page shows that read) and, for each repo with Auto on, fills the repo's free slots (its sessions
-// at once) from it, each job on the machine placement picks (placement.go: a ready worker with free slots first, when the
-// repo may run on workers, and never the Mac when it runs on workers only). It starts nothing while the global Pause is on, while every machine is memory-paused, or
+// at once) from it, each job on the machine placement picks (placement.go: by the repo's
+// Where jobs run, the first kind of machine with one that can take it). It starts nothing while the global Pause is on, while every machine is held back, or
 // while a repo's Auto is paused.
 //
 // A memory pause is per machine (memory.go) and never stored on a repo: a machine whose memory pressure is critical
 // takes no new Auto jobs, and the others carry on. Each pass reads every machine's pressure, and reads the Mac's
-// again before each start; a machine's pause lifts on its first reading below critical. Starts by hand don't ask.
+// again before each start; a machine's pause lifts on its first reading below critical. A slow Mac is passed over in the
+// same way, and asked about at the same times. Starts by hand don't ask.
 //
 // A repo's pauses are a list (state.Auto.Pauses), each of a kind: the failed-jobs rule here adds and clears its
 // own; the usage cap and the login check (accounts.go) add theirs with Pause and lift them with Resume.
@@ -81,6 +82,8 @@ type Scheduler struct {
 	memMu         sync.Mutex
 	mem           map[string]bool
 	memUnreadable map[string]bool
+	// heldWhy is why every machine is held back from Auto, "" when one isn't (settleHold). Under memMu.
+	heldWhy string
 	// failedStamps is, by job id, the stamp (tracker.Item.Stamp) of a job's item as the first pass after it failed
 	// with no pull request read it, or heldAfterFailing when that read held it: Auto starts that item again only once
 	// its stamp differs. Kept in memory only: after a restart the first pass records it again, so Auto waits rather
@@ -94,8 +97,8 @@ type Scheduler struct {
 	// item a trusted author commented on since they failed (noteComments). Under stamps too, as failedStamps.
 	failedComments map[string]map[int]int
 	trustedSince   map[string]bool
-	// refusedStarts is, for each repo whose last pass ended for want of a machine, the workers that refused its start in
-	// it, and why (noteRefusals). Under refusals.
+	// refusedStarts is, for each repo, the machines ("" the Mac) that refused a start of its last pass, and why
+	// (noteRefusals). Under refusals.
 	refusals      sync.Mutex
 	refusedStarts map[string]map[string]placement.Reason
 	// startItem starts a queue item's job on the worker ("" the Mac); nil: Jobs.StartForAuto. Tests fake it.
@@ -222,7 +225,7 @@ func (s *Scheduler) pass(ctx context.Context) {
 			slog.Warn("reading the queue", "repo", repo.Name, "error", err)
 			continue
 		}
-		// Reading the queue takes a while: Auto goes by the settings as they are now, Workers only saved meanwhile too.
+		// Reading the queue takes a while: Auto goes by the settings as they are now, a new Where jobs run too.
 		repo, ok := s.Cfg.Repo(repo.Name)
 		if !ok {
 			continue // removed meanwhile
@@ -234,8 +237,8 @@ func (s *Scheduler) pass(ctx context.Context) {
 }
 
 func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Queue) error {
-	var refusals map[string]placement.Reason // refusedBy, once no machine is left
-	defer func() { s.noteRefusals(repo.Name, refusals) }()
+	refusedBy := map[string]placement.Reason{} // machines ("" the Mac) that refused a start this pass (jobs.WorkerNotReady), and why
+	defer func() { s.noteRefusals(repo.Name, refusedBy) }()
 	if err := s.checkFailed(repo.Name); err != nil {
 		return err
 	}
@@ -254,7 +257,6 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 	if why != "" {
 		return nil
 	}
-	refusedBy := map[string]placement.Reason{} // machines ("" the Mac) that refused a start this pass (jobs.WorkerNotReady), and why
 	for _, it := range q.Items {
 		if free <= 0 || ctx.Err() != nil || !s.canStart(repo.Name) {
 			return nil
@@ -264,7 +266,6 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		}
 		ok, err := s.startOnAMachine(ctx, repo, it, refusedBy)
 		if !ok {
-			refusals = refusedBy
 			return nil
 		}
 		var refused jobs.Refused
@@ -308,7 +309,7 @@ func (s *Scheduler) startOnAMachine(ctx context.Context, repo config.Repo, it tr
 				ms[i] = ms[i].passedOver(why)
 			}
 		}
-		m, ok := pick(ms)
+		m, ok := pick(repo, ms)
 		if !ok {
 			s.hold(repo.Name, noMachine(repo, ms))
 			return false, nil
@@ -394,7 +395,7 @@ func (s *Scheduler) startCloning(ctx context.Context, repo string, it tracker.It
 // paused since, or the slots taken.
 func (s *Scheduler) stillStarts(name string) bool {
 	repo, ok := s.Cfg.Repo(name)
-	if a := s.Store.AutoOf(name); !ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || s.Store.MemoryPaused() {
+	if a := s.Store.AutoOf(name); !ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || s.Store.MachinesHeld() {
 		return false
 	}
 	mac := s.Machines(repo)[0]
@@ -639,14 +640,14 @@ func (s *Scheduler) start(ctx context.Context, repo, kind string, numbers []int,
 	return s.Jobs.StartForAuto(ctx, repo, kind, numbers, worker, still)
 }
 
-// holdReason is why Auto, on in repo, starts nothing there now, or "": the global Pause, a memory pause, the repo's pauses, a
+// holdReason is why Auto, on in repo, starts nothing there now, or "": the global Pause, every machine held back, the repo's pauses, a
 // missing claim label (the repo's panel offers to create it), or no free slot.
 func (s *Scheduler) holdReason(repo config.Repo, q tracker.Queue, free int) string {
 	if s.Store.Paused() {
 		return "the global Pause is on"
 	}
-	if s.Store.MemoryPaused() {
-		return s.memoryPauseReason()
+	if why := s.machinesHeldWhy(); why != "" {
+		return why
 	}
 	if ps := s.Store.AutoOf(repo.Name).Pauses; len(ps) > 0 {
 		var whys []string
@@ -678,15 +679,15 @@ func (s *Scheduler) hold(repo, why string) {
 	}
 }
 
-// canStart: Auto is on in repo, nothing pauses it, the global Pause is off, and not every machine is memory-paused,
-// with the Mac's pressure read again now.
+// canStart: Auto is on in repo, nothing pauses it, the global Pause is off, and not every machine is held back,
+// with the Mac's pressure read again, and its slowness asked again, now.
 func (s *Scheduler) canStart(repo string) bool {
 	a := s.Store.AutoOf(repo)
 	if !a.On || len(a.Pauses) > 0 || s.Store.Paused() {
 		return false
 	}
 	s.checkMemory()
-	return !s.Store.MemoryPaused()
+	return !s.Store.MachinesHeld()
 }
 
 // checkFailed pauses repo's Auto when its last FailedInARow jobs to end (since Auto was turned on) all failed:

@@ -5,7 +5,7 @@ cask "code-factory" do
 
   url "https://github.com/Cloud-Code-Factory/homebrew-tap/releases/download/v#{version}/code-factory-#{version}.zip"
   name "Code Factory"
-  desc "Runs ready GitHub issues in Claude Code sessions, from the menu bar"
+  desc "Your GitHub issues, turned into pull requests, with Claude Code"
   homepage "https://github.com/Cloud-Code-Factory/homebrew-tap"
 
   depends_on formula: "gh"

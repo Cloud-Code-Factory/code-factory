@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -26,11 +27,11 @@ const referencePage = "../../site/src/content/docs/docs/reference.md"
 // only for tests or development.
 var (
 	internalCommands = []string{"gh", "git-credential", "launch", "spool", "statusline"}
-	developerFlags   = []string{"choose-folder", "plugin", "remote-idle", "screen-check", "worker-tmux-socket"}
+	developerFlags   = []string{"choose-folder", "plugin", "remote-idle", "screen-check", "slow-recovery", "tmux-late", "tmux-limit", "worker-tmux-socket"}
 )
 
 // ownBlocks are the blocks of the config file Code Factory writes for itself: the page has each as one row.
-var ownBlocks = []string{"workers[].cloud", "workers[].wallDisplay"}
+var ownBlocks = []string{"workers[].cloud"}
 
 // source is one of this package's files, parsed.
 func source(t *testing.T, name string) *ast.File {
@@ -303,6 +304,13 @@ func TestReferencePageHasEveryConfigFieldAndItsDefault(t *testing.T) {
 		program = append(program, path)
 		if path != "repos[].name" && !slices.Contains(ownBlocks, path) && !v.IsZero() {
 			defaults[path] = fmt.Sprint(v.Interface())
+			if v.Kind() == reflect.Slice { // as the file has it
+				b, err := json.Marshal(v.Interface())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defaults[path] = string(b)
+			}
 		}
 	})
 	page := map[string]string{}

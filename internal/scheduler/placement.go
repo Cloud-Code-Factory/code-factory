@@ -17,10 +17,10 @@ import (
 // Placing Auto's jobs (ADR 0007): which machine a job starts on. Whether a machine can take one, and why not, is package
 // placement's, as for a start by hand and a blank terminal; choosing among those that can is here. A job holds a slot on
 // its repo (the repo's sessions at once, across every machine) and on its machine (the machine's sessions at once, across
-// every repo: a worker's is set when it is added; this machine's is none unless you set one). Auto puts a job on a worker
-// first: the one that can take it with the most free slots, then by alias. It uses this machine only when no worker can
-// take it, or the repo's jobs run on the Mac only, and never when they run on workers only: they then wait in the
-// queue for a worker. Start by hand may pick any machine that can take the job now.
+// every repo: a worker's is set when it is added; this machine's is none unless you set one). Auto goes by the repo's Where
+// jobs run, an order of kinds of machine: the first kind with a machine that can take the job, and in it the machine with
+// the most free slots, then by alias. With none in any kind that is on, the job waits in the queue. Start by hand may
+// pick any machine that can take the job now.
 
 // free is how many more jobs the machine can take: unlimited without a cap.
 func (m Machine) free() int {
@@ -30,48 +30,59 @@ func (m Machine) free() int {
 	return m.SessionsAtOnce - m.SlotsHeld
 }
 
-// noWorkers is what a repo that runs on workers only says when the config has none.
-const noWorkers = "Nothing can start: this repo's jobs run on workers only, and there are no workers. Add one in Settings › Workers, " +
-	"change where Auto runs on the repo's card, or pick The Mac under By hand on to start a job there."
+// noneOfItsKinds is what a repo with the Mac off says when the config has no worker of the kinds that are on.
+func noneOfItsKinds(repo config.Repo) string {
+	var names []string
+	for _, k := range repo.AutoKinds() {
+		names = append(names, placement.KindName(k))
+	}
+	return "Nothing can start: this repo's jobs run on " + strings.Join(names, " and ") + " only, and there are none. Add one in Settings › Workers, " +
+		"change where Auto runs on the repo's card, or pick The Mac under By hand on to start a job there."
+}
+
+// ofItsKinds are the machines of ms whose kind is on for the repo.
+func ofItsKinds(repo config.Repo, ms []Machine) []Machine {
+	return slices.DeleteFunc(slices.Clone(ms), func(m Machine) bool { return !repo.AutoUses(m.Kind) })
+}
 
 // Machines are the machines a job of repo could start on, this machine first, then the workers in the config's
 // order, each with why it can't take one now, from Auto or by hand, and why no terminal opens there (placement), and
 // Auto's pick marked. It asks nothing of a worker or of Code Factory Cloud.
 func (s *Scheduler) Machines(repo config.Repo) []Machine {
 	jobs, p := s.Store.Jobs(), s.placement()
-	machine := func(worker string, atOnce int) Machine {
+	machine := func(worker string, kind config.MachineKind, atOnce int) Machine {
 		auto, start, terminal := p.Shown(repo, worker, placement.Auto), p.Shown(repo, worker, placement.ByHand), p.Shown(repo, worker, placement.Terminal)
-		return Machine{Worker: worker, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
+		return Machine{Worker: worker, Kind: kind, SessionsAtOnce: atOnce, SlotsHeld: placement.SlotsOn(jobs, worker),
 			StartWhy: start.String(), TerminalWhy: terminal.String(),
 			MenuDisabled: terminal.Kind != placement.None || start.Kind == placement.Unreachable}.passedOver(auto)
 	}
 	var ms []Machine
 	if s.Cfg == nil {
-		ms = append(ms, machine("", 0))
+		ms = append(ms, machine("", config.TheMac, 0))
 	} else {
-		ms = append(ms, machine("", s.Cfg.MachineSessionsAtOnce()))
+		ms = append(ms, machine("", config.TheMac, s.Cfg.MachineSessionsAtOnce()))
 		for _, w := range s.Cfg.WorkerList() {
-			ms = append(ms, machine(w.Alias, w.SessionsAtOnce))
+			ms = append(ms, machine(w.Alias, w.Kind(), w.SessionsAtOnce))
 		}
 	}
-	markPick(ms)
+	markPick(repo, ms)
 	return ms
 }
 
-// ShownMachines are Machines as the console shows them: a worker that refused repo's start in the last pass can't take
-// one, and isn't Auto's pick. Auto itself goes by Machines, so the next pass tries that worker again.
+// ShownMachines are Machines as the console shows them: a machine that refused repo's start in the last pass can't take
+// one, and isn't Auto's pick. Auto itself goes by Machines, so the next pass tries that machine again.
 func (s *Scheduler) ShownMachines(repo config.Repo) []Machine {
 	ms := s.withRefusals(repo.Name, s.Machines(repo))
 	for i := range ms {
 		ms[i].Why = ms[i].why.Unnamed() // the card names the machine beside it
 	}
-	markPick(ms)
+	markPick(repo, ms)
 	return ms
 }
 
-// markPick marks Auto's pick among ms, and no other.
-func markPick(ms []Machine) {
-	best, ok := pick(ms)
+// markPick marks Auto's pick for the repo among ms, and no other.
+func markPick(repo config.Repo, ms []Machine) {
+	best, ok := pick(repo, ms)
 	for i := range ms {
 		ms[i].Pick = ok && ms[i].Worker == best.Worker
 	}
@@ -113,45 +124,42 @@ func (m Machine) passedOver(why placement.Reason) Machine {
 	return m
 }
 
-// pick is Auto's machine among ms: the worker that can take a job with the most free slots (ties by alias), or this
-// machine when no worker can; false when no machine can.
-func pick(ms []Machine) (Machine, bool) {
-	var best Machine
-	found := false
-	for _, m := range ms {
-		if m.Worker == "" || m.why.Kind != placement.None {
-			continue
+// pick is Auto's machine for the repo among ms: in the first of its kinds with a machine that can take a job, the one with
+// the most free slots (ties by alias); false when no machine of a kind that is on can.
+func pick(repo config.Repo, ms []Machine) (Machine, bool) {
+	for _, kind := range repo.AutoKinds() {
+		var best Machine
+		found := false
+		for _, m := range ms {
+			if m.Kind != kind || m.why.Kind != placement.None {
+				continue
+			}
+			if !found || m.free() > best.free() || (m.free() == best.free() && cmp.Less(m.Worker, best.Worker)) {
+				best, found = m, true
+			}
 		}
-		if !found || m.free() > best.free() || (m.free() == best.free() && cmp.Less(m.Worker, best.Worker)) {
-			best, found = m, true
-		}
-	}
-	if found {
-		return best, true
-	}
-	for _, m := range ms {
-		if m.Worker == "" && m.why.Kind == placement.None {
-			return m, true
+		if found {
+			return best, true
 		}
 	}
 	return Machine{}, false
 }
 
-// WaitingForWorker is what the console says of a repo that runs on workers only while its jobs wait for a worker: each
-// worker and why it can't take one. With no workers, that nothing can start, whatever its Auto and queue. "" when a
-// worker can take a job, or none waits for one: Auto off or paused, the repo's own slots held, or nothing in the queue
+// WaitingForWorker is what the console says of a repo with the Mac off while its jobs wait for a worker: each worker of
+// the kinds that are on and why it can't take one. With no such worker, that nothing can start, whatever its Auto and
+// queue. "" when a worker can take a job, or none waits for one: Auto off or paused, the repo's own slots held, or nothing in the queue
 // that Auto would start now. A worker that refused its start in the last pass counts as unable to take one. ms are its
 // Machines, and q its queue as last read.
 func (s *Scheduler) WaitingForWorker(repo config.Repo, ms []Machine, q tracker.Queue) string {
-	if !repo.OnlyOnWorkers() {
+	if repo.AutoUses(config.TheMac) {
 		return ""
 	}
-	if !slices.ContainsFunc(ms, func(m Machine) bool { return m.Worker != "" }) {
-		return noWorkers
+	if len(ofItsKinds(repo, ms)) == 0 {
+		return noneOfItsKinds(repo)
 	}
 	ms = s.withRefusals(repo.Name, ms)
 	a := s.Store.AutoOf(repo.Name)
-	if _, ok := pick(ms); ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || q.Missing(repo.Labels.InProgress) ||
+	if _, ok := pick(repo, ms); ok || !a.On || len(a.Pauses) > 0 || s.Store.Paused() || q.Missing(repo.Labels.InProgress) ||
 		SlotsHeld(s.Store.Jobs(), repo.Name) >= repo.SessionsAtOnce {
 		return ""
 	}
@@ -160,11 +168,10 @@ func (s *Scheduler) WaitingForWorker(repo config.Repo, ms []Machine, q tracker.Q
 	}) {
 		return ""
 	}
-	return waitingWhy(ms)
+	return waitingWhy(ofItsKinds(repo, ms))
 }
 
-// noteRefusals keeps which workers refused repo's start in the pass that just ended for want of a machine, and why; nil
-// when it didn't end so.
+// noteRefusals keeps which machines refused a start of repo's in the pass that just ended, and why.
 func (s *Scheduler) noteRefusals(repo string, refusedBy map[string]placement.Reason) {
 	s.refusals.Lock()
 	defer s.refusals.Unlock()
@@ -174,14 +181,14 @@ func (s *Scheduler) noteRefusals(repo string, refusedBy map[string]placement.Rea
 	s.refusedStarts[repo] = maps.Clone(refusedBy)
 }
 
-// withRefusals is ms with the why of each worker that refused repo's start in the last pass (noteRefusals), where its
+// withRefusals is ms with the why of each machine that refused repo's start in the last pass (noteRefusals), where its
 // Machine gives none: a cloud worker that can't reach GitHub, say, still passes its readiness check.
 func (s *Scheduler) withRefusals(repo string, ms []Machine) []Machine {
 	s.refusals.Lock()
 	defer s.refusals.Unlock()
 	ms = slices.Clone(ms)
 	for i := range ms {
-		if why, refused := s.refusedStarts[repo][ms[i].Worker]; refused && ms[i].Worker != "" && ms[i].why.Kind == placement.None {
+		if why, refused := s.refusedStarts[repo][ms[i].Worker]; refused && ms[i].why.Kind == placement.None {
 			ms[i] = ms[i].passedOver(why)
 		}
 	}
@@ -193,19 +200,18 @@ func (s *Scheduler) withRefusals(repo string, ms []Machine) []Machine {
 func waitingWhy(ms []Machine) string {
 	var whys []string
 	for _, m := range ms {
-		if m.Worker != "" {
-			whys = append(whys, m.why.On(m.Worker))
-		}
+		whys = append(whys, m.why.On(m.Worker))
 	}
 	return "Waiting for a worker: " + strings.Join(whys, "; ")
 }
 
-// noMachine is why Auto starts nothing more in a repo for want of a machine: each machine and its why; for a repo on
-// workers only, what WaitingForWorker says.
+// noMachine is why Auto starts nothing more in a repo for want of a machine: each machine of the kinds that
+// are on and its why; for a repo with the Mac off, what WaitingForWorker says.
 func noMachine(repo config.Repo, ms []Machine) string {
-	if repo.OnlyOnWorkers() {
-		if len(ms) == 1 {
-			return noWorkers
+	ms = ofItsKinds(repo, ms)
+	if !repo.AutoUses(config.TheMac) {
+		if len(ms) == 0 {
+			return noneOfItsKinds(repo)
 		}
 		return waitingWhy(ms)
 	}

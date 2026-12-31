@@ -1,21 +1,27 @@
 import { useEffect } from "react";
+import { MachineIcon } from "../MachineIcon";
+import { MachineName } from "../MachineName";
+import { thisMonth } from "../money";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
 import { statusWord, WORKER_UNREACHABLE } from "../statusWords";
+import { useTheme } from "./theme";
 import { type LastAnswer, type Summary, useSummary } from "./useSummary";
 
 // The wall display (GET /display): a page to look at, with nothing to press. It shows one summary at a time, whole:
 // the server sends as many rows as fit (internal/server/display.go) and a count of the rest.
 export function WallDisplay() {
   const summary = useSummary();
-  useDimmed(isDimmed(summary));
+  const answer = lastData(summary);
+  useTheme(answer?.theme);
+  useDimmed(!!answer?.dimmed);
   return <Screen summary={summary} />;
 }
 
-// isDimmed is whether the page is dimmed: as the Mac says, and while it can't be reached as it last said.
-function isDimmed(summary: Summary): boolean {
-  if (summary.kind === "ok") return summary.data.dimmed;
-  return summary.kind === "away" && !!summary.lastAnswer?.dimmed;
+// lastData is the Mac's last answer, also while it is slow or can't be reached: how the page looks goes by it.
+function lastData(summary: Summary): Display | undefined {
+  if (summary.kind === "ok") return summary.data;
+  return summary.kind === "away" ? summary.lastAnswer?.data : undefined;
 }
 
 // useDimmed marks the page dimmed or not (display.css has its colours), fading from one to the other where the browser
@@ -46,7 +52,7 @@ export function Screen({ summary }: { summary: Summary }) {
     case "away":
       return <Away why={summary.why} last={summary.lastAnswer} now={summary.now} />;
     case "ok":
-      return <Now d={summary.data} />;
+      return <Now d={summary.data} age={summary.age} updating={summary.updating} />;
   }
 }
 
@@ -63,15 +69,22 @@ function Away({ why, last, now }: { why: "unreachable" | "blocked"; last?: LastA
   return (
     <Message title={why === "blocked" ? "The Mac has blocked this screen for a while" : "Can't reach the Mac"}>
       {why === "blocked" && "Too many wrong tokens came from its address. "}
-      {last ? `It last answered at ${clock(last.answeredAt)}, ${ago((now - last.at) / 1000)}.` : "It hasn't answered since this page opened."} Trying again.
+      {last ? `It last answered at ${clock(last.data.answeredAt)}, ${ago((now - last.at) / 1000)}.` : "It hasn't answered since this page opened."} Trying again.
     </Message>
   );
 }
 
-function Now({ d }: { d: Display }) {
+// Now is the Mac's last answer, whose age in seconds is given once it is old. That line is over a corner that is empty in
+// every layout, so it takes no row from the rest.
+function Now({ d, age, updating }: { d: Display; age?: number; updating?: boolean }) {
   const [longest, ...others] = d.needsYou;
   return (
     <>
+      {age !== undefined && (
+        <p className="slow">
+          {updating ? `Code Factory was updated: loading its new page. Last updated ${ago(age)}.` : `The Mac is slow to answer. Last updated ${age}s ago.`}
+        </p>
+      )}
       {longest ? <Takeover d={d} longest={longest} others={others} /> : <Work d={d} />}
       <Footer d={d} takeover={!!longest} />
     </>
@@ -197,7 +210,10 @@ function Work({ d }: { d: Display }) {
 function RunningJob({ j }: { j: DisplayJob }) {
   return (
     <li>
-      <span className="title">{j.title}</span>
+      <span className="title">
+        <MachineIcon worker={j.worker} kind={j.workerKind} />
+        {j.title}
+      </span>
       <span className="elapsed">{duration(j.seconds)}</span>
       <span className="where">
         {j.repo} {numbers(j.numbers)} · {j.worker || "the Mac"}
@@ -238,6 +254,7 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
                   <Figures f={w.figures} />
                 </>
               )}
+              <Usage w={w} />
             </li>
           ))}
           {rest(unshown)}
@@ -252,17 +269,14 @@ function Footer({ d, takeover }: { d: Display; takeover: boolean }) {
   );
 }
 
-// Health is a worker's name behind a dot, coloured by the data-health of what it is in, and a word for how it is unless
-// it's OK: then the dot alone says so. The dot is in the name's box, where a long name is cut and the dot never is.
+// Health is a worker's name behind its dot and icon, and a word for how it is unless it's OK: then the dot alone says so.
 function Health({ w }: { w: DisplayWorker }) {
-  const ok = w.health === "ok";
   return (
     <>
       <b>
-        <span className="dot" {...(ok ? { role: "img", "aria-label": healthWords.ok } : { "aria-hidden": true })} />
-        {w.name}
+        <MachineName worker={w.name} kind={w.kind} health={w.health} />
       </b>
-      {!ok && (
+      {w.health !== "ok" && (
         <>
           {" "}
           <span className="health">{healthWords[w.health]}</span>
@@ -272,13 +286,14 @@ function Health({ w }: { w: DisplayWorker }) {
   );
 }
 
-// Mac is the Mac with a green dot, as it answers, and its own figures, where it has any. There is no red dot: when the
-// Mac doesn't answer, Away has the whole screen.
+// Mac is the Mac with a green dot, as it answers, its icon and its own figures, where it has any. The dot is grey while it is
+// slow to answer (display.css), and never red: when the Mac can't be reached, Away has the whole screen.
 function Mac({ d }: { d: Display }) {
   return (
     <span className="mac">
-      <span className="dot" aria-hidden="true" />
-      <b>The Mac</b>
+      <b>
+        <MachineName />
+      </b>
       {d.mac && (
         <>
           {" "}
@@ -298,7 +313,19 @@ function Figures({ f }: { f: DisplayFigures }) {
   );
 }
 
-// Graph is the last half hour of the worker this display is on, how it is, and its figures now (none: they aren't known).
+// Usage is what a cloud worker has used this month, however it is; nothing for any other, or while it isn't known.
+function Usage({ w }: { w: DisplayWorker }) {
+  if (w.usageCents === undefined) return null;
+  return (
+    <>
+      {" "}
+      <span className="usage">{thisMonth(w.usageCents)}</span>
+    </>
+  );
+}
+
+// Graph is the last half hour of the worker this display is on, how it is, its figures now (none: they aren't known), and
+// its usage.
 function Graph({ graph, worker }: { graph: DisplayGraph; worker: DisplayWorker }) {
   const now = worker.figures;
   return (
@@ -306,6 +333,7 @@ function Graph({ graph, worker }: { graph: DisplayGraph; worker: DisplayWorker }
       <Health w={worker} />
       <Use what="CPU" now={now?.cpu} level={now?.level} points={graph.cpu} />
       <Use what="Memory" now={now?.memory} level={now?.level} points={graph.memory} />
+      <Usage w={worker} />
     </section>
   );
 }

@@ -172,12 +172,12 @@ func TestABlankClaudeOnAWorkerHasAWorktreeOfItsOwnThere(t *testing.T) {
 // workerWindowCommand is the command the worker's window named name started with.
 func workerWindowCommand(t *testing.T, s *testharness.Server, name string) string {
 	t.Helper()
-	out, err := s.WorkerTmux.Run(context.Background(), "list-windows", "-t", "=code-factory", "-F", "#{window_name}\t#{pane_start_command}")
+	out, err := s.WorkerTmux.Run(context.Background(), "list-windows", "-t", "=code-factory", "-F", "#{window_name} #{pane_start_command}")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, l := range strings.Split(out, "\n") {
-		if n, cmd, _ := strings.Cut(l, "\t"); n == name {
+		if n, cmd, _ := strings.Cut(l, " "); n == name {
 			return cmd
 		}
 	}
@@ -389,8 +389,8 @@ func TestBlankTerminalsOnAWorkerForARepoOffWorkersAreRefused(t *testing.T) {
 func TestAFailedCloneOnAWorkerSaysSo(t *testing.T) {
 	testharness.Parallel(t)
 	s, _ := onWorker(t, testharness.Options{Repos: []testharness.Repo{
-		{Name: "acme/widgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
-		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), WhereJobsRun: config.WorkersFirst},
+		{Name: "acme/widgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
+		{Name: "acme/gadgets", Folder: testharness.GitRepo(t), AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
 	}})
 	for _, kind := range []string{"shell", "claude"} {
 		code, b := s.Post("/api/terminal", `{"repo":"acme/gadgets","kind":"`+kind+`","worker":"cf-test"}`)

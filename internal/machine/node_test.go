@@ -197,9 +197,16 @@ func TestTheReposNodeLeavesClaudeAlone(t *testing.T) {
 
 // A job on a worker runs everything on the first node on its PATH.
 func TestAWorkersJobKeepsItsNode(t *testing.T) {
+	vars := []string{scriptsNodeVar, repoNodeVar, bashEnvVar}
+	for _, k := range vars { // the stand-in worker has this test's environment, and a session code-factory started has these
+		t.Setenv(k, "") // puts back what it was afterwards
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r := workerRig(t)
 	_, env := openWith(t, r, Job, "22")
-	for _, k := range []string{scriptsNodeVar, repoNodeVar, bashEnvVar} {
+	for _, k := range vars {
 		if v, ok := env[k]; ok {
 			t.Errorf("a worker's job has %s=%s", k, v)
 		}

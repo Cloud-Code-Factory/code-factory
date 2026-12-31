@@ -70,6 +70,7 @@ type Manager struct {
 	queues   tracker.Cache     // each repo's last queue read
 	idle     idleClock         // how long each busy job's screen has read idle (idle.go)
 	server   serverWatch       // the Mac's tmux server's pid, as the screen check last read it (server.go)
+	mac      macTmux           // the Mac's windows and panes, as last read (mactmux.go)
 
 	// serversMu guards what the round trips to the workers read of their tmux servers (server.go): each one's pid,
 	// the windows of code-factory's session there, and the workers whose jobs the restart check left until they are
@@ -77,6 +78,7 @@ type Manager struct {
 	serversMu      sync.Mutex
 	servers        map[string]*serverWatch
 	workerWindows  map[string][]tmux.Window
+	workerPIDs     map[string]map[string]int  // each worker's live panes' root processes, as last read (noteWorkerPIDs)
 	endedWindows   map[string]map[string]bool // by alias, the windows code-factory ended there (forgetWorkerWindow)
 	recoverOnReach map[string]map[string]bool // by alias, the ids of the jobs the restart check left there
 
@@ -104,11 +106,15 @@ type Manager struct {
 	// grantMu guards grantEnds: by job id, the last end of its grant under way (endGrantSoon), closed once it is over.
 	grantMu   sync.Mutex
 	grantEnds map[string]chan struct{}
-	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd).
+	// endMu guards ending: the blank terminals ending now, each with what closes once it has (claimEnd). It guards ended
+	// too: the terminals whose session was seen to have ended, still on the state file (noteEnded).
 	endMu  sync.Mutex
 	ending map[string]chan struct{}
+	ended  map[string]bool
 	// termChecks are the machines (a worker's alias, "" for the Mac) whose terminals' screens are being read.
 	termChecks sync.Map
+	// screens is when each session's screen was last read, and which can't be read now (unread.go).
+	screens screenReads
 
 	// settleMu guards settling, by startSettle's key: the hooks whose busy screen is being read again (settleStop),
 	// and the jobs the flow is typing a step into (typing).
@@ -117,6 +123,7 @@ type Manager struct {
 
 	removals window.Removals // the removals of workers under way that may still put theirs back (KeepLeft)
 
+	mergeMu   sync.Mutex // one worker's usage is taken in at a time (takeUsage)
 	usageMu   sync.Mutex
 	usageLeft map[string]bool // worker\x00account pairs whose usage is being left out, logged once (sameLogin)
 }

@@ -20,7 +20,7 @@ then quit and reopen Code Factory.
 
 ## gh is not signed in
 
-Code Factory reads issues, puts claims on them and merges pull requests as you, through `gh`. If `gh` isn't signed in,
+Code Factory reads issues, puts claims on them and merges pull requests as you, with `gh`'s sign-in. If `gh` isn't signed in,
 the [queue](/docs/concepts/queue/) can't be read. Check it, and sign in if it says you aren't:
 
 ```sh
@@ -117,9 +117,43 @@ The repo's account has used 70% of its 5-hour or weekly window, or whatever you 
 carry on, and Auto resumes by itself when the window resets. To let Auto run further, raise the cap in
 **Settings › Accounts**. See [Usage and the usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap).
 
+## This Mac is slow
+
+The [banner](/docs/using-the-console/#when-this-mac-is-slow) means that tmux, which the sessions on this Mac run in, took
+over 5 seconds to answer, twice in a row. Usually the Mac is busy with the jobs' builds and tests, or short of memory.
+Nothing has failed: running jobs carry on. A slow GitHub or worker doesn't cause it.
+
+So as not to add to the load, Code Factory checks the jobs and terminals on this Mac less often while answers are late: up
+to 30 seconds apart instead of 2. What the console shows of them may be that much older, and a prompt may take that much
+longer to notice. The first answer in time brings the checks back to normal. Jobs and terminals on workers are checked as
+usual throughout.
+
+Meanwhile Auto [starts nothing new on this Mac](/docs/where-jobs-run/#while-this-mac-is-slow), so that it can recover.
+**Start** by hand still works.
+
+You don't have to do anything: the banner goes once every answer has been in time for a minute. If it keeps coming back,
+give the Mac less to do at once:
+
+- Set or lower the Mac's [sessions at once](/docs/where-jobs-run/#slots-on-each-machine), so that fewer jobs run on it.
+- Quit other apps that use a lot of CPU or memory.
+- [Add a worker](/docs/add-a-worker/), so that jobs run on another machine.
+
+## A repo's jobs wait, or a worker is never used
+
+With Auto on, the repo's card says why. While its jobs wait, it names each machine Auto may use and what stops it, such as
+`Waiting for a worker: box is unreachable`. When its next job goes past the first kind of machine in the repo's order, the
+**next job** line has the reason for each machine passed over.
+
+- **Nothing can start:** there is no machine of the kinds that are on. [Add a worker](/docs/add-a-worker/), change the order
+  on the card, or pick **The Mac** under **By hand on** and start the job yourself.
+- **Your workers stay idle:** **The Mac** is above them in the order and has no limit of its own, so it takes every job
+  unless it is slow or low on memory. Move it down, or set its [sessions at once](/docs/where-jobs-run/#slots-on-each-machine).
+
+See [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job).
+
 ## What do cloud workers cost?
 
-They aren't available yet; once they are, they are billed by use, up to a monthly cap you set (see [Billing, usage and
+They are billed by use, up to a monthly cap you set (see [Billing, usage and
 the spend cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)). Your own workers cost nothing in Code Factory.
 
 ## A job says "worker unreachable"

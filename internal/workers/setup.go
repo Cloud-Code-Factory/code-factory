@@ -114,7 +114,7 @@ func (s Setup) step(name StepName) SetupStep {
 			continue
 		}
 		step.Problems = append(step.Problems, p)
-		if p.Kind != ProblemEncryption { // advice: it keeps no job off the worker
+		if p.Kind != ProblemEncryption && p.Kind != ProblemReads { // they keep no job off the worker, and no step fixes them
 			step.State = StepNeedsYou
 		}
 		step.Blocks = step.Blocks || p.Blocks

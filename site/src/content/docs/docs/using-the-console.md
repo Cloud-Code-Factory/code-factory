@@ -52,9 +52,26 @@ Only one of **Auto tile** and **Spotlight** is on at a time, and the browser rem
 own checkbox tiles the windows once; **Tile**, **Cascade** and **Auto tile** turn it off too. Either way, the windows it
 minimized come back.
 
-With [workers](/docs/workers/), the taskbar button of a job, a terminal or a tmux window Code Factory doesn't own has 
-the worker it's on in a tag after its name. A long name is cut short before the tag is; hover over the button for both in
-full. A window on this Mac has no tag.
+### Which machine a window is on
+
+An icon before the name, in the title bar and on the taskbar button, says which machine the window is on:
+
+- **An Apple logo**: this Mac.
+- **A server**: a [worker](/docs/workers/) of your own, a [Fly Sprite](/docs/fly-sprites/) you set up included.
+- **A cloud**: a cloud worker, one that [Code Factory Cloud](/docs/code-factory-cloud/#cloud-workers) runs.
+
+That goes for a job, a terminal and a tmux window Code Factory doesn't own, and for their rows in the side panel's
+**Terminals** view. For a window on a worker, the taskbar button also has the worker's name in a tag after the window's.
+A long name is cut short before the icon and the tag are; hover over the button for both names in full.
+
+## Reconnecting a terminal
+
+While a window's terminal is disconnected, its title bar has a refresh icon, **Reconnect the terminal**, on a phone too.
+It's there when the connection was lost, when the terminal's worker can't be reached, and when the terminal couldn't be
+set up. The first two also try again by themselves, waiting up to 30 seconds between tries; a terminal that couldn't be
+set up doesn't. Click the icon to try now: it reconnects only that window's terminal, without reloading the page, and
+spins while a try is under way. It isn't there once the session, or a
+[remote device's access](/docs/remote-access/#what-ends-a-devices-terminal), has ended.
 
 ## Adding images to a Claude window
 
@@ -129,6 +146,14 @@ rises or the CPU stays near full, and red at critical memory pressure. At critic
 itself on that machine (a [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)). Each running job and each
 open terminal shows its own share on its row, a job on a worker of that worker's machine. The figures are current
 values, read each time the console refreshes; CPU shows `–` until it has two readings.
+
+## When this Mac is slow
+
+While the Mac is slow to answer, as when several jobs build at once, one banner at the top of the console says **This
+Mac is slow. Running jobs carry on; Code Factory checks them less often.** When Auto is on in a repo that may use this
+Mac, it adds **Auto starts nothing new here**: jobs still go to
+[workers](/docs/where-jobs-run/#while-this-mac-is-slow). On another device it says **The Mac is slow**. It goes by itself once the Mac has kept up for a minute. A memory pause has a line of its own. See
+[what it means and what to do](/docs/faq/#this-mac-is-slow).
 
 ## Installing the console
 
@@ -211,7 +236,8 @@ and leaves out a section with nothing in it. From top to bottom:
   one to open its window. **Merge**, and **Close** and **End job** for a job with [nothing to build](/docs/concepts/jobs/#nothing-to-build),
   are on the row.
 - **Running now**: every other running job, with its repo, the machine it's on, for how long it has run and its status,
-  or **worker unreachable**. Tap one to open its window.
+  or **worker unreachable**. The icon before the title says
+  [which machine](#which-machine-a-window-is-on) too. Tap one to open its window.
 - **Failed**: failed jobs, the last started first, each with its error, **Dismiss** and, where it
   applies, [**Resume**](/docs/concepts/jobs/#resuming-a-job). They have no window to open.
 - **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
@@ -219,9 +245,11 @@ and leaves out a section with nothing in it. From top to bottom:
   nothing.
 - **Accounts**: what is left of each account's [usage](/docs/concepts/accounts-and-usage/) windows, such as
   `5 h 62%, 7 d 48% left`. One at its usage cap, or that can't start jobs, is marked in amber and says why.
-- **Machines**: this Mac's CPU and memory, amber or red as in the header, and a line for each
-  [worker](/docs/workers/) with its own and how it is: **OK**, **problem**, **checking** or **being set up**. A worker
-  whose figures can't be read, such as one that's asleep, shows `–` in their place.
+- **Machines**: a line for this Mac and for each [worker](/docs/workers/), with its CPU and memory, amber or red as in the
+  header. The dot by a name says how the machine is, and the icon [which kind](#which-machine-a-window-is-on) it is. By a
+  worker, green is OK, red is a **problem**, and grey is one **checking** or **being set up**, in words too for all but OK.
+  By **The Mac**, the dot is green, or grey while the Mac is slow. A worker whose figures can't be read, such as one that's asleep, shows `–` in their place. A line for a
+  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap) also has its usage this month.
 
 With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
 points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**. The desktop has no
@@ -235,8 +263,9 @@ points you to **Repos**. Shells, reviews that don't wait on you and finished job
 and each [terminal](/docs/concepts/terminals/).
 
 - Windows that wait on you come first, in alphabetical order, then all the others, also in alphabetical order.
-- Each row shows the window's name, its repo, its status and, for one on a [worker](/docs/workers/), the worker's name;
-  one waiting on you also says why.
+- Each row shows the window's name, its repo and its status; one waiting on you also says why. The icon
+  before the name says [which machine](#which-machine-a-window-is-on) it's on, an Apple logo for this Mac. The row
+  names a worker too, unless it's a tmux window Code Factory doesn't own.
 - A row also shows what the **Terminals** view shows of it: for a job, its issue links, its pull request, its CPU and
   memory while it runs, and its error if it has one; for a blank terminal, its CPU and memory; for a triage terminal, its
   issue link; and for a review terminal, its pull request link.
@@ -248,7 +277,7 @@ and each [terminal](/docs/concepts/terminals/).
 - With nothing open and nothing finished, the list points you to **Repos**.
 
 Tap a row to open its window full screen; opening a terminal does the same. The console's header makes way for the
-window's own bar: a back chevron, the window's name, its status and its buttons (such as **Merge**, the hand that
+window's own bar: a back chevron, its machine's icon, the window's name, its status and its buttons (such as **Merge**, the hand that
 stops a job, and the X that [closes a terminal](/docs/concepts/terminals/#closing-a-terminal)). While the on-screen
 keyboard is up, the window fits the space above it, so the line you type on stays in view. The back chevron, the browser's
 Back or your phone's back gesture take you back to the tab you opened it from, **Overview** or **Windows**, scrolled where

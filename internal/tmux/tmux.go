@@ -14,9 +14,13 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 )
 
 // Tmux is one tmux server: this machine's, or a worker's when Over is set.
@@ -27,8 +31,14 @@ type Tmux struct {
 	Host   string   // the machine Over reaches, which tells its tmux from another's; "" for this one
 	// Over, when set, runs a shell script on another machine (over ssh), with a terminal when tty is true.
 	Over func(ctx context.Context, script string, tty bool) *exec.Cmd
+	// Refused, when set, is told of each call whose SSH session the other machine refused.
+	Refused func(err error)
 
-	limit time.Duration // when set, the time limit on one call instead of the usual (tests only)
+	// Kept, when set, carries this machine's calls instead of a tmux process for each (Connection). Not used with Over.
+	Kept *Connection
+
+	Limit time.Duration // when set, the time limit on one call instead of the usual (tests only)
+	Mac   *slowness.Mac // told how long each call on the Mac takes; nil on a worker
 }
 
 var (
@@ -53,11 +63,17 @@ func checkWindow(w string) error {
 	return nil
 }
 
-// Time limits on one tmux call: a worker's may first have to wait for ssh to connect.
-const (
-	localLimit  = 5 * time.Second
-	remoteLimit = 20 * time.Second
-)
+// callLimit is the time limit on one tmux call: a busy Mac can hold any program up for seconds, and a worker's call may
+// first have to wait for ssh to connect.
+const callLimit = 20 * time.Second
+
+// limit is the time limit on one call.
+func (t *Tmux) limit() time.Duration {
+	if t.Limit > 0 {
+		return t.Limit
+	}
+	return callLimit
+}
 
 // Remote says whether this tmux runs on another machine.
 func (t *Tmux) Remote() bool { return t.Over != nil }
@@ -105,17 +121,29 @@ func (t *Tmux) Run(ctx context.Context, a ...string) (string, error) {
 	return t.runInput(ctx, nil, a...)
 }
 
-// runInput is Run with input on tmux's stdin.
-func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (string, error) {
-	limit := localLimit
-	if t.Over != nil {
-		limit = remoteLimit
-	}
-	if t.limit > 0 {
-		limit = t.limit
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
+// runInput is Run with input on tmux's stdin, which only a process of its own has.
+func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (out string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, t.limit())
 	defer cancel()
+	ended := t.Mac.Begin() // once, however the call is made
+	defer func() { ended(!cutOff(err)) }()
+	if t.Kept == nil || t.Over != nil {
+		return t.process(ctx, input, a)
+	}
+	if input == nil {
+		if out, err, ok := t.Kept.call(ctx, t, a); ok {
+			return out, failure(a, said(err), err)
+		}
+	}
+	out, err = t.process(ctx, input, a)
+	if err == nil {
+		t.Kept.answered(t, a)
+	}
+	return out, err
+}
+
+// process makes a call as a tmux process of its own.
+func (t *Tmux) process(ctx context.Context, input []byte, a []string) (string, error) {
 	cmd := t.Command(ctx, a...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -126,31 +154,47 @@ func (t *Tmux) runInput(ctx context.Context, input []byte, a ...string) (string,
 		cmd.WaitDelay = time.Second
 	}
 	err := cmd.Run()
+	if t.Over != nil && ctx.Err() == nil {
+		if refused, ok := sshrefusal.In(stdout.String(), stderr.String()); ok && (err != nil || !refused.SpendLimit) {
+			err = failure(a, "", refused)
+			if t.Refused != nil {
+				t.Refused(err)
+			}
+			return "", err
+		}
+	}
 	if err == nil {
 		return stdout.String(), nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
+		err = fmt.Errorf("%w (%w)", err, ctxErr)
+	}
+	return "", failure(a, stderr.String(), err)
+}
+
+// failure is the error of the call a that failed with err (nil: it didn't), tmux saying msg.
+func failure(a []string, msg string, err error) error {
+	if err == nil {
+		return nil
 	}
 	sub := ""
 	if len(a) > 0 {
 		sub = a[0]
 	}
-	msg := strings.TrimSpace(stderr.String())
-	if msg != "" {
+	if msg = strings.TrimSpace(msg); msg != "" {
 		msg = ": " + msg
 	}
-	if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
-		return "", fmt.Errorf("tmux %s%s: %w (%w)", sub, msg, err, ctxErr)
-	}
-	return "", fmt.Errorf("tmux %s%s: %w", sub, msg, err)
+	return fmt.Errorf("tmux %s%s: %w", sub, msg, err)
 }
 
-// Unreachable says whether err means the other machine couldn't be reached: ssh failed to connect (exit status 255)
-// or the call timed out. Never for this machine's tmux.
+// Unreachable says whether err means the other machine couldn't be reached: ssh failed to connect (exit status 255),
+// its SSH side refused the session (sshrefusal), or the call timed out. Never for this machine's tmux.
 func (t *Tmux) Unreachable(err error) bool {
 	if t.Over == nil || err == nil {
 		return false
 	}
 	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 255 {
+	if errors.As(err, &exit) && exit.ExitCode() == 255 || errors.As(err, new(sshrefusal.Error)) {
 		return true
 	}
 	return errors.Is(err, context.DeadlineExceeded)
@@ -160,16 +204,50 @@ func (t *Tmux) Unreachable(err error) bool {
 // says nothing about the pane.
 var ErrGone = errors.New("no such pane")
 
-// notThere is what tmux says (exit status 1) when it looked and what it was asked for isn't there, or no server is
-// running to have it ("no current target": a server that holds no session).
-var notThere = regexp.MustCompile(`(?m)(^|: )(can't find (pane|window|session)|no current target|no server running on |error connecting to .*\(No such file or directory\))`)
+// Gone or not responding: a pane, window, session or server is gone only when tmux itself answers that it isn't there
+// (Gone). Any other failure (a time limit, a cancelled request, a machine that can't be reached, a tmux that failed)
+// says nothing about it: it is not responding. This is the one place that tells the two apart.
 
-// saysNotThere is whether err, from Run, is tmux's own answer that what it was asked for isn't there, rather than a
-// tmux that couldn't be asked (a time limit, a cancelled request, a machine that can't be reached).
-func saysNotThere(err error) bool {
+// notThere is what tmux says (exit status 1) when it looked and what it was asked for isn't there ("no current target": a
+// server that holds no session), and noServer when no server is running to have it.
+var (
+	notThere = regexp.MustCompile(`(?m)(^|: )(can't find (pane|window|session)|no current target)`)
+	noServer = regexp.MustCompile(`(?m)(^|: )(no server running on |error connecting to .*\(No such file or directory\))`)
+)
+
+// Gone is whether err, from a call of this package, is tmux's own answer that what it was asked for isn't there.
+func Gone(err error) bool {
+	return saysNoServer(err) || answered(err) && notThere.MatchString(err.Error())
+}
+
+// saysNoServer is whether err is tmux's own answer that no server is running.
+func saysNoServer(err error) bool { return answered(err) && noServer.MatchString(err.Error()) }
+
+// answered is whether err is a tmux that ran and refused, in time.
+func answered(err error) bool {
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 1 && !errors.Is(err, context.DeadlineExceeded) &&
-		!errors.Is(err, context.Canceled) && notThere.MatchString(err.Error())
+	refused := errors.As(err, &exit) && exit.ExitCode() == 1 || errors.As(err, new(errRefused))
+	return refused && !cutOff(err)
+}
+
+// cutOff is whether err is a call given up before tmux answered. tmux may have carried it out, or do so yet: one that
+// changes something is never sent again.
+func cutOff(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+}
+
+// FromSlowMac is whether err is a call that got no answer in time from a Mac that is slow, which the log says once
+// already (slowness.Mac): it needs no line of its own.
+func (t *Tmux) FromSlowMac(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && t.Mac.Slow()
+}
+
+// unread is the state of a pane whose read failed with err.
+func unread(err error) string {
+	if Gone(err) {
+		return StateGone
+	}
+	return StateNotResponding
 }
 
 // literalArg makes s arrive as itself: tmux reads a word ending in ; as a command separator and drops the ;.
@@ -197,7 +275,9 @@ const (
 	StateFirstRun   = "needs-setup"
 	StateIdle       = "idle"
 	StateDead       = "dead"
-	StateGone       = "gone"
+	StateGone       = "gone" // tmux answered that the pane, or its server, isn't there
+	// StateNotResponding: the screen couldn't be read, which says nothing of the session.
+	StateNotResponding = "not-responding"
 )
 
 // Capture is pane's screen as plain text, with tmux's own line wraps joined, and with history lines of scrollback
@@ -231,25 +311,89 @@ func (t *Tmux) PaneStateServer(ctx context.Context, pane string) (state string, 
 	if !IsPane(pane) {
 		return StateGone, false, "", 0
 	}
-	out, err := t.Run(ctx, "display-message", "-p", "-t", pane, "#{pane_dead} #{pid}")
+	if t.Over != nil { // one round trip, not two
+		out, err := t.Run(ctx, paneArgs(pane)...)
+		if err != nil {
+			return unread(err), false, "", 0
+		}
+		r := readPane(out)
+		return r.State, r.Agents, r.Screen, r.Server
+	}
+	out, err := t.Run(ctx, "display-message", "-p", "-t", pane, paneFormat)
 	if err != nil {
-		return StateGone, false, "", 0
+		return unread(err), false, "", 0
 	}
-	f := strings.Fields(out)
-	if len(f) == 0 {
-		return StateGone, false, "", 0
-	}
-	if len(f) > 1 {
-		server, _ = strconv.Atoi(f[1])
-	}
-	if f[0] == "1" {
-		return StateDead, false, "", server
+	r := readPane(out + "\n")
+	if r.State == StateDead || r.State == StateNotResponding {
+		return r.State, false, "", r.Server
 	}
 	screen, err = t.Capture(ctx, pane, 0)
 	if err != nil {
-		return StateGone, false, "", server
+		return unread(err), false, "", r.Server
 	}
-	return screenState(screen), agentsRunning(screen), screen, server
+	return screenState(screen), agentsRunning(screen), screen, r.Server
+}
+
+// PaneRead is what one read of a pane found, as PaneStateServer gives it.
+type PaneRead struct {
+	State  string
+	Agents bool   // background agents or shells still run after the last turn
+	Screen string // "" when it couldn't be read, or the pane is dead
+	Server int    // the pid of the tmux server that answered; 0 when none did
+}
+
+const paneFormat = "#{pane_dead} #{pid}"
+
+// paneArgs is the one tmux call that reads pane: its paneFormat line, then its screen as Capture reads it.
+func paneArgs(pane string) []string {
+	return []string{"display-message", "-p", "-t", pane, paneFormat, ";", "capture-pane", "-p", "-J", "-t", pane}
+}
+
+// readPane reads what paneArgs' call printed.
+func readPane(out string) PaneRead {
+	first, screen, _ := strings.Cut(out, "\n")
+	f := strings.Fields(first)
+	if len(f) == 0 {
+		return PaneRead{State: StateNotResponding}
+	}
+	r := PaneRead{}
+	if len(f) > 1 {
+		r.Server, _ = strconv.Atoi(f[1])
+	}
+	if f[0] == "1" {
+		r.State = StateDead
+		return r
+	}
+	r.State, r.Agents, r.Screen = screenState(screen), agentsRunning(screen), screen
+	return r
+}
+
+// PaneScript is an sh line that reads pane with tmux (its sh words, with its server), for a script that reads more on
+// the same round trip; ParsePane reads what it prints. "" for what is no pane id.
+func PaneScript(tmux, pane string) string {
+	if !IsPane(pane) {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(tmux)
+	for _, a := range paneArgs(pane) {
+		b.WriteString(" " + shellQuote(a))
+	}
+	return b.String() + ` 2>&1; printf '\n%s' "$?"`
+}
+
+// ParsePane reads what PaneScript printed, whole: tmux's answer, then on the last line its exit status.
+func ParsePane(out string) PaneRead {
+	i := strings.LastIndexByte(out, '\n')
+	switch {
+	case i < 0:
+		return PaneRead{State: StateNotResponding}
+	case out[i+1:] == "0":
+		return readPane(out[:i])
+	case out[i+1:] == "1" && (notThere.MatchString(out[:i]) || noServer.MatchString(out[:i])):
+		return PaneRead{State: StateGone}
+	}
+	return PaneRead{State: StateNotResponding}
 }
 
 // SendKeys sends keys into pane: as literal characters, or as one named tmux key (such as Enter).
@@ -266,10 +410,11 @@ func (t *Tmux) SendKeys(ctx context.Context, pane, keys string, literal bool) er
 }
 
 // Most text one tmux call carries, and most one send-keys word carries: tmux refuses a command over its message size
-// (about 16 KiB).
+// (about 16 KiB). Over ssh, an apostrophe takes 16 bytes of the one word the command is (workers.SSH.Cmd), which Linux
+// holds to 128 KiB.
 const (
-	maxChunk = 8 << 10
-	maxBatch = 8 << 10
+	maxChunk = 6 << 10
+	maxBatch = 6 << 10
 )
 
 // keyNames are the escape sequences Type gives tmux as keys, so tmux encodes them as the pane's app asked.
@@ -381,7 +526,7 @@ func (t *Tmux) LocateServer(ctx context.Context, target string) (session, window
 		return "", "", "", err
 	}
 	out, err := t.Run(ctx, "display-message", "-p", "-t", target, "#{?window_id,#{pid},} #{window_id} #{session_name}")
-	if saysNotThere(err) {
+	if Gone(err) {
 		return "", "", "", fmt.Errorf("%w: %w", ErrGone, err)
 	}
 	if err != nil {
@@ -419,18 +564,16 @@ func viewStatus(view string) []string {
 	}
 }
 
-// holds says whether view exists and has window in it.
-func (t *Tmux) holds(ctx context.Context, view, window string) bool {
+// holds says whether view exists and has window in it. An error is a tmux that couldn't say.
+func (t *Tmux) holds(ctx context.Context, view, window string) (bool, error) {
 	out, err := t.Run(ctx, "list-windows", "-t", "="+view, "-F", "#{window_id}")
+	if Gone(err) {
+		return false, nil
+	}
 	if err != nil {
-		return false
+		return false, err
 	}
-	for _, w := range strings.Fields(out) {
-		if w == window {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Fields(out), window), nil
 }
 
 // NewView returns the view of window, making it when there is none: a session of its own holding just that window,
@@ -440,7 +583,11 @@ func (t *Tmux) NewView(ctx context.Context, window string) (string, error) {
 		return "", err
 	}
 	view := viewName(window)
-	if t.holds(ctx, view, window) {
+	there, err := t.holds(ctx, view, window)
+	if err != nil {
+		return "", err // it may be there, with other terminals attached to it
+	}
+	if there {
 		// The status row is cosmetic: a view that exists is still one to attach to when restyling it fails.
 		_, _ = t.Run(ctx, viewStatus(view)...)
 		return view, nil
@@ -448,8 +595,15 @@ func (t *Tmux) NewView(ctx context.Context, window string) (string, error) {
 	args := append([]string{"new-session", "-d", "-s", view}, literalArgs(placeholder)...)
 	args = append(args, ";", "link-window", "-a", "-d", "-s", window, "-t", "="+view+":^",
 		";", "kill-window", "-t", "="+view+":^")
-	_, err := t.Run(ctx, args...)
-	if err == nil || t.holds(ctx, view, window) { // a failure with the window linked in: another terminal made it
+	_, err = t.Run(ctx, args...)
+	there = err == nil
+	if err != nil {
+		var herr error
+		if there, herr = t.holds(ctx, view, window); herr != nil {
+			return "", err // as above; a half-made one goes by itself, with its placeholder
+		}
+	}
+	if there { // after a failure: another terminal made it
 		// Styled in a call of its own: tmux stops a command sequence at its first error, and a status row that can't
 		// be set mustn't keep the window from being linked in.
 		_, _ = t.Run(ctx, viewStatus(view)...)
@@ -525,6 +679,9 @@ func (t *Tmux) NewWindow(ctx context.Context, session, name, dir string, keepDea
 		return Window{}, errors.New("no command for the window")
 	}
 	if _, err := t.Run(ctx, "has-session", "-t", "="+session); err != nil {
+		if cutOff(err) || t.Unreachable(err) {
+			return Window{}, err // nothing says it is missing
+		}
 		if _, err := t.Run(ctx, "new-session", "-d", "-s", literalArg(session), "-n", "home", "-x", "200", "-y", "50"); err != nil {
 			if _, again := t.Run(ctx, "has-session", "-t", "="+session); again != nil {
 				return Window{}, err
@@ -590,11 +747,11 @@ func ParseWindows(out string) []Window {
 // Windows lists session's windows in order; none when tmux answers that there is no such session or no server.
 func (t *Tmux) Windows(ctx context.Context, session string) ([]Window, error) {
 	out, err := t.Run(ctx, "list-windows", "-t", "="+session, "-F", WindowsFormat)
-	if t.Unreachable(err) {
+	if t.Unreachable(err) || cutOff(err) {
 		return nil, err // has-session would only wait as long again
 	}
 	if err != nil {
-		if _, herr := t.Run(ctx, "has-session", "-t", "="+session); saysNotThere(herr) {
+		if _, herr := t.Run(ctx, "has-session", "-t", "="+session); Gone(herr) {
 			return nil, nil
 		}
 		return nil, err
@@ -642,7 +799,7 @@ func WindowNameEnding(head, tail string) string {
 func (t *Tmux) ServerPID(ctx context.Context) (int, error) {
 	out, err := t.Run(ctx, "display-message", "-p", "#{pid}")
 	if err != nil {
-		if msg := err.Error(); strings.Contains(msg, "no server running") || strings.Contains(msg, "error connecting to") {
+		if saysNoServer(err) {
 			return 0, nil
 		}
 		return 0, err
@@ -654,12 +811,23 @@ func (t *Tmux) ServerPID(ctx context.Context) (int, error) {
 	return pid, nil
 }
 
-// PanePIDs maps every live pane on the server to its root process's pid.
+// PIDsFormat is the list-panes format ParsePIDs reads.
+const PIDsFormat = "#{pane_id} #{pane_dead} #{pane_pid}"
+
+// PanePIDs maps every live pane on the server to its root process's pid; none when no server runs.
 func (t *Tmux) PanePIDs(ctx context.Context) (map[string]int, error) {
-	out, err := t.Run(ctx, "list-panes", "-a", "-F", "#{pane_id} #{pane_dead} #{pane_pid}")
+	out, err := t.Run(ctx, "list-panes", "-a", "-F", PIDsFormat)
+	if Gone(err) {
+		return map[string]int{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
+	return ParsePIDs(out), nil
+}
+
+// ParsePIDs reads list-panes output in PIDsFormat, skipping dead panes and lines it can't read.
+func ParsePIDs(out string) map[string]int {
 	pids := map[string]int{}
 	for _, l := range strings.Split(out, "\n") {
 		f := strings.Fields(l)
@@ -670,5 +838,5 @@ func (t *Tmux) PanePIDs(ctx context.Context) (map[string]int, error) {
 			pids[f[0]] = pid
 		}
 	}
-	return pids, nil
+	return pids
 }

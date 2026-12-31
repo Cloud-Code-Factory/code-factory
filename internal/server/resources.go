@@ -16,24 +16,23 @@ import (
 const workerReadTimeout = 5 * time.Second
 
 // resourceUse fills in resource use on a state read, the only time it is sampled: the machine's figures, and each
-// running job's and blank terminal's process tree, from one tmux call (each pane's root process) and one process
-// listing. A job or terminal with no live process gets no figures.
+// running job's and blank terminal's process tree, from each pane's root process as last read in the background
+// (jobs.Manager.ReadMacTmux: a state read never waits on tmux) and one process listing. A job or terminal with no live process gets no figures.
 func (s *Server) resourceUse(ctx context.Context, st *State, all []state.Job, terms []state.Terminal) {
 	if s.Resources == nil {
 		return
 	}
 	roots := map[string]int{}
 	if s.Jobs != nil {
-		if pids, err := s.Jobs.Tmux.PanePIDs(ctx); err == nil {
-			for _, j := range all {
-				if jobs.Running(j) && j.Worker == "" && pids[j.Pane] > 0 { // a worker's panes aren't this machine's
-					roots["job:"+j.ID] = pids[j.Pane]
-				}
+		pids := s.Jobs.MacPanePIDs()
+		for _, j := range all {
+			if jobs.Running(j) && j.Worker == "" && pids[j.Pane] > 0 { // a worker's panes aren't this machine's
+				roots["job:"+j.ID] = pids[j.Pane]
 			}
-			for _, t := range terms {
-				if t.Worker == "" && pids[t.Pane] > 0 {
-					roots["term:"+t.ID] = pids[t.Pane]
-				}
+		}
+		for _, t := range terms {
+			if t.Worker == "" && pids[t.Pane] > 0 {
+				roots["term:"+t.ID] = pids[t.Pane]
 			}
 		}
 	}
@@ -120,8 +119,9 @@ func (s *Server) WatchWorkerUse(ctx context.Context, every time.Duration) {
 	}
 }
 
-// SampleWorkers samples each ready worker at once, over its connection: one tmux call for its running jobs' and blank
-// terminals' panes, and one run of the figures' script, which gives its addresses too. Each worker's sample is kept as soon as it is read, so a slow
+// SampleWorkers samples each ready worker at once, over its connection: one run of the figures' script,
+// which gives its addresses too. Its running jobs' and blank terminals' panes are as last read there
+// (jobs.Manager.WorkerPanePIDs), or read now when they weren't yet. Each worker's sample is kept as soon as it is read, so a slow
 // one holds back only its own.
 func (s *Server) SampleWorkers(ctx context.Context) {
 	if s.WorkerResources == nil || s.Workers == nil {
@@ -154,7 +154,13 @@ func (s *Server) SampleWorkers(ctx context.Context) {
 				}
 			}
 			if len(on) > 0 || len(onTerms) > 0 {
-				if pids, err := s.Jobs.TmuxOf(w.Alias).PanePIDs(ctx); err == nil {
+				pids, ok := s.Jobs.WorkerPanePIDs(w.Alias)
+				if !ok {
+					var err error
+					pids, err = s.Jobs.TmuxOf(w.Alias).PanePIDs(ctx)
+					ok = err == nil
+				}
+				if ok {
 					for _, j := range on {
 						if pids[j.Pane] > 0 {
 							roots["job:"+j.ID] = pids[j.Pane]

@@ -158,6 +158,21 @@ func TestTheFirstRunTerminalFinishesAnAccountsSetupOnAWorker(t *testing.T) {
 	nothingLeft(t, s)
 }
 
+// A worker that refuses the terminal's SSH session closes it as one that can't be reached, so the page tries again, and
+// draws nothing, which the page would take for claude's screen. It opens once sessions are accepted.
+func TestAFirstRunTerminalWhoseSessionIsRefusedIsTriedAgain(t *testing.T) {
+	testharness.Parallel(t)
+	s := twoAccounts(t, testharness.Options{})
+	dir := workDir(t, s)
+	s.WorkerRefuses(true)
+	f := openFirstRun(t, s, dir)
+	if code := f.ends(); code != term.CloseUnreachable || f.seen.Len() != 0 {
+		t.Errorf("closed with %d, want %d; it showed %q", code, term.CloseUnreachable, f.seen.String())
+	}
+	s.WorkerRefuses(false)
+	openFirstRun(t, s, dir).shows("Choose the text style")
+}
+
 // However the terminal goes, nothing of it is left on the worker, even of a claude that ignores the hang-up, and it can
 // be opened again.
 func TestAFirstRunTerminalClosedEarlyLeavesNothingOnTheWorker(t *testing.T) {

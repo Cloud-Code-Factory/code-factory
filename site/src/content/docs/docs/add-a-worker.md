@@ -90,8 +90,9 @@ close it.
 ![A new worker's setup checklist in the console: Connect and Repos done, Tools open with tmux, git and Claude Code missing and the commands Install would run, those that use sudo marked, and GitHub and Claude accounts waiting for Tools](../../../assets/shots/workers-setup.png)
 
 - **Connect**: Code Factory reaches the machine over SSH, and its OS and CPU are ones it runs on. If not, it says why.
-- **Repos**: each repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), the same setting as on
-  the repo's card and in its settings, for every worker, not only this one. Choosing workers here turns the repo's [**Never use
+- **Repos**: each repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), the same list as in
+  the repo's settings: tick **My workers** and move it where you want it. It covers every worker of yours, not only this
+  one, and each change is saved at once. Turning on a kind of worker here turns the repo's [**Never use
   workers**](/docs/where-jobs-run/#never-use-workers) off. A worker needs the tools and accounts of the repos that may use
   workers.
 - **Tools**: what [a worker needs](#what-a-worker-needs) and this one lacks, your repos' own tools included. **Install**
@@ -294,9 +295,9 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
    still needs you for something that holds back only some repos, such as one more account. From then on the worker
    takes jobs.
 2. Check that a repo may use it: [**Never use workers**](/docs/where-jobs-run/#never-use-workers), in the repo's settings,
-   is off. For Auto to use it, [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), on the repo's card
-   too, is also **Workers first, then the Mac** or **Workers only**.
-3. With Auto on, the repo's next job goes to a worker that can take it. To start one yourself, pick the worker in the
+   is off. For Auto to use it, [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the same
+   settings, also has **My workers** on.
+3. With Auto on, and **My workers** above **The Mac**, the repo's next job goes to a worker that can take it. To start one yourself, pick the worker in the
    **By hand on** menu on the repo's card, then click **Start** beside a queue item (see [Start by
    hand](/docs/where-jobs-run/#start-by-hand)).
 
