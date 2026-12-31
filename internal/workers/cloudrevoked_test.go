@@ -89,6 +89,30 @@ func TestARevokedCertificateIsReplacedWhenTheHostClosesLate(t *testing.T) {
 	r.wantTokens(t, "after both", 2)
 }
 
+// So it is on the first connection to a worker, when all ssh says is that it took the host's key.
+func TestARevokedCertificateIsReplacedOnAFirstConnection(t *testing.T) {
+	r := startCerts(t)
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.cfg.AddWorker(config.Worker{Alias: "anvil", SessionsAtOnce: 1,
+		Cloud: &config.CloudWorker{ID: "cw_2", Host: "localhost", User: "me", Port: r.host.port}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.certs.WriteConfig(); err != nil {
+		t.Fatal(err)
+	}
+	r.certs.Workers = func() []string { return []string{"forge", "anvil"} }
+	r.ssh.Cloud = func(a string) bool { return a == "forge" || a == "anvil" }
+	defer r.ssh.Close(context.Background(), "anvil")
+	r.host.set(func(h *cloudHost) { h.lingers = time.Second })
+	r.revoke()
+	if _, err := r.ssh.Run(context.Background(), "anvil", "true"); err != nil {
+		t.Error(err)
+	}
+	r.wantTokens(t, "after it", 2)
+}
+
 // Commands that find the token revoked at once share one new certificate, to one cloud worker or to several.
 func TestConnectionsThatFailTogetherShareOneNewCertificate(t *testing.T) {
 	r := startCerts(t)
@@ -232,6 +256,23 @@ func TestAWorkerThatIsDownGetsNoNewCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.ssh.Close(context.Background(), "forge")
+	r.host.ln.Close()
+	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "Connection refused") {
+		t.Errorf("down: %v", err)
+	}
+	r.wantTokens(t, "down", 1)
+}
+
+// So it is when the operator's ssh config has ssh say nothing (LogLevel QUIET): that isn't taken for a host that closed one.
+func TestAQuietWorkerThatIsDownGetsNoNewCertificate(t *testing.T) {
+	r := startCerts(t)
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	r.ssh.Close(context.Background(), "forge")
+	if err := os.WriteFile(filepath.Join(r.dir, "operators"), []byte("Host *\n  LogLevel QUIET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r.host.ln.Close()
 	if err := r.run(t); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "Connection refused") {
 		t.Errorf("down: %v", err)

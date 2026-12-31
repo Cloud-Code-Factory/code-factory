@@ -6,6 +6,7 @@ import (
 	"net"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +42,10 @@ const closedSilently = "the host closed the connection"
 // token can cause. A host that closes one before that (kex_exchange_identification) says nothing of the token.
 var closedOnce = regexp.MustCompile(`(?m)^(Connection to .* closed by remote host|Shared connection to .* closed|` +
 	`Failed to connect to new control master|Read from remote host .*|client_loop: send disconnect: .*|` +
-	`mux_client_request_session: (read from master failed|write packet|send fds failed).*|` + closedSilently + `|.*Permission denied \(.*\))\.?\s*$`)
+	`mux_client_request_(session|alive): (read from master failed|write packet|send fds failed).*|` + closedSilently + `|.*Permission denied \(.*\))\.?\s*$`)
+
+// tookHostKey matches what ssh says when it takes a host's key on the first connection, which is no failure.
+var tookHostKey = regexp.MustCompile(`(?m)^Warning: Permanently added .* to the list of known hosts\.\s*$`)
 
 // Connect is nil once a command may be sent to a cloud worker: there is a certificate (Ready), and a shared connection made
 // with it that ran a command. When the host closes the connection as it does for a revoked token, it gets another
@@ -157,6 +161,8 @@ func (s SSH) tryConnection(alias string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cloudOpenTimeout)
 	defer cancel()
 	cmd := s.cmd(ctx, alias, "exit 0", false, s.readyControlDir())
+	// First, so it is over the operator's own: an ssh told to be quiet would say of no failure what it was.
+	cmd.Args = slices.Insert(cmd.Args, 1, "-o", "LogLevel=INFO")
 	stderr := &firstPart{n: 64 << 10}
 	cmd.Stderr = stderr
 	cmd.WaitDelay = time.Second // the shared connection may hold its output open
@@ -167,7 +173,7 @@ func (s SSH) tryConnection(alias string) error {
 	if ctx.Err() != nil {
 		return errors.New("no answer in time")
 	}
-	said := strings.TrimSpace(stderr.String())
+	said := strings.TrimSpace(tookHostKey.ReplaceAllString(stderr.String(), ""))
 	if _, refused := sshrefusal.In("", said); !refused && !IsUnreachable(err) {
 		return nil
 	}
