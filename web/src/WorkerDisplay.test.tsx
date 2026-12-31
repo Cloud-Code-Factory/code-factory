@@ -227,6 +227,20 @@ describe("A worker's wall display", () => {
     expect(posts(api, "/api/worker/remove")).toEqual([{ alias: "pi" }]);
   });
 
+  it("closes the question about removing its worker when it goes, and opens no other", async () => {
+    const api = fake(pi({ wallDisplay: "set-up" }));
+    const row = await openPi();
+    const controls = within(within(row).getByRole("group", { name: "Controls for pi" }));
+    fireEvent.click(controls.getByRole("button", { name: "Remove" }));
+    expect(within(row).getByRole("button", { name: "Remove only the worker" })).toBeVisible();
+    setTo(api, undefined);
+    fireEvent.click(controls.getByRole("button", { name: "Check again" })); // reads the workers again
+    await waitFor(() => expect(within(row).queryByRole("button", { name: "Remove only the worker" })).not.toBeInTheDocument());
+    expect(within(row).queryByRole("alertdialog")).not.toBeInTheDocument();
+    fireEvent.click(controls.getByRole("button", { name: "Remove" }));
+    expect(within(row).getByRole("alertdialog", { name: "Remove pi?" })).toBeVisible();
+  });
+
   it("is on no Mac, no cloud worker, and no remote device's page", async () => {
     for (const [w, canEdit] of [[pi({ readiness: { ...readiness, os: "darwin" } }), true], [pi({ cloud: true }), true], [pi(), false]] as const) {
       const api = fake(w);

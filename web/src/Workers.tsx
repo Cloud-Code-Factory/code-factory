@@ -284,12 +284,15 @@ function WorkerDetails({
   const { alias } = worker;
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
-  const [removing, setRemoving] = useState(false); // Remove was pressed, and asks first
+  const question = worker.wallDisplay ? "display" : "worker"; // what Remove asks: about its wall display, or only whether to
+  const [asked, setAsked] = useState<typeof question | null>(null); // the question Remove opened
+  if (asked && asked !== question) setAsked(null); // its display came or went: the other question waits for a press of its own
+  const asking = asked === question;
   const [removeDisplay, setRemoveDisplay] = useState(false); // its display is to go first: WorkerDisplay shows how, once
   const implementers = useRef<HTMLInputElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const keep = () => {
-    flushSync(() => setRemoving(false)); // Remove is back, so it can take the focus
+    flushSync(() => setAsked(null)); // Remove is back, so it can take the focus
     removeButton.current?.focus();
   };
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
@@ -386,34 +389,34 @@ function WorkerDetails({
           <PendingButton busyLabel="Checking…" onClick={() => act(at, () => checkWorker(alias), `Checked ${alias}.`)}>
             Check again
           </PendingButton>
-          {(worker.wallDisplay || !removing) && (
+          {(worker.wallDisplay || !asking) && (
             <button
               ref={removeButton}
               type="button"
               className="danger"
-              aria-expanded={worker.wallDisplay ? removing : undefined}
-              onClick={() => setRemoving(!removing)}
+              aria-expanded={worker.wallDisplay ? asking : undefined}
+              onClick={() => setAsked(asking ? null : question)}
             >
               Remove
             </button>
           )}
         </div>
       )}
-      {!readOnly && removing && !worker.wallDisplay && <ConfirmRemove worker={worker} onRemove={onRemove} onCancel={keep} />}
-      {!readOnly && removing && worker.wallDisplay && (
+      {!readOnly && asking && !worker.wallDisplay && <ConfirmRemove worker={worker} onRemove={onRemove} onCancel={keep} />}
+      {!readOnly && asking && worker.wallDisplay && (
         <div role="group" aria-label={`Remove ${alias}`} className="install">
           <p>
             {alias} has a wall display, which Code Factory can remove only while {alias} is a worker it can reach. Left there, it goes on
             showing the wall display, and its file with the display token stays.
           </p>
           <div className="capacity-actions">
-            <button type="button" onClick={() => (setRemoving(false), setRepairing(null), setRemoveDisplay(true))}>
+            <button type="button" onClick={() => (setAsked(null), setRepairing(null), setRemoveDisplay(true))}>
               Remove the wall display first
             </button>
             <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
               Remove only the worker
             </PendingButton>
-            <button type="button" onClick={() => setRemoving(false)}>
+            <button type="button" onClick={() => setAsked(null)}>
               Keep it
             </button>
           </div>
